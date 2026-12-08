@@ -21,6 +21,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { AuditService } from "../audit/audit.service";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/contract-formal-code-tombstone";
 import { normalizePaymentAgreementText } from "../contract/contract-payment-agreement";
@@ -67,6 +68,20 @@ const SETTLEMENT_CONTRACT_TYPE_KEYS = new Set([
 ]);
 
 const EDITABLE_TAKEOVER_STATUSES = new Set(["draft", "returned", "needs_supplement"]);
+
+function isPristineSimpleTakeoverDraft(takeover: Pick<
+  ContractTakeover,
+  "takeoverStatus" | "submittedAt" | "historicalBalanceConfirmedAt" | "reviewComment" | "activatedAt" | "confirmedAt"
+>) {
+  return (
+    takeover.takeoverStatus === "draft" &&
+    !takeover.submittedAt &&
+    !takeover.historicalBalanceConfirmedAt &&
+    !takeover.reviewComment &&
+    !takeover.activatedAt &&
+    !takeover.confirmedAt
+  );
+}
 
 function toSimpleTakeoverStatus(dbStatus: string): SimpleTakeoverStatus {
   if (dbStatus === "needs_supplement") return "returned";
@@ -355,14 +370,21 @@ export class ContractSimpleTakeoverService {
     if (!projectIds.length) return [];
 
     const statusFilter = simpleText(filters.status);
+    const statusWhere: Prisma.ContractTakeoverWhereInput = !statusFilter
+      ? { takeoverStatus: { notIn: ["abandoned", "voided"] } }
+      : statusFilter === "ended" || statusFilter === "abandoned"
+        ? { takeoverStatus: { in: ["abandoned", "voided"] } }
+        : { takeoverStatus: toDbTakeoverStatusFilter(statusFilter) };
     const takeovers = await this.prisma.contractTakeover.findMany({
       where: {
         projectId: { in: projectIds },
-        ...(statusFilter ? { takeoverStatus: toDbTakeoverStatusFilter(statusFilter) } : {})
+        ...statusWhere
       },
       orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }]
     });
     if (!takeovers.length) return [];
+
+    const isSuperAdmin = await isActiveSuperAdmin(this.prisma, actor);
 
     const [projects, contracts, versions, users] = await Promise.all([
       this.prisma.project.findMany({
@@ -401,7 +423,10 @@ export class ContractSimpleTakeoverService {
         roles = await this.visibility.effectiveRoleKeys(actor, takeover.projectId);
         rolesByProject.set(takeover.projectId, roles);
       }
-      if (!roles.some(role => (HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS as readonly string[]).includes(role))) {
+      if (
+        !isSuperAdmin &&
+        !roles.some(role => (HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS as readonly string[]).includes(role))
+      ) {
         continue;
       }
 
@@ -415,6 +440,18 @@ export class ContractSimpleTakeoverService {
         canPerform("contract.takeover.finance_facts.confirm", roles as never);
       const canReview = takeover.takeoverStatus === "pending_review" &&
         canPerform("contract.archive.confirm", roles as never);
+      const pristine = isPristineSimpleTakeoverDraft(takeover);
+      const isCreator = takeover.createdByUserId === actor && canPerform("contract.create", roles as never);
+      const canDeleteDraft = pristine && isCreator;
+      const isReturnedOrSubmittedDraft =
+        takeover.takeoverStatus === "needs_supplement" ||
+        takeover.takeoverStatus === "returned" ||
+        (takeover.takeoverStatus === "draft" && !pristine);
+      const canAbandon =
+        !takeover.activatedAt &&
+        !takeover.confirmedAt &&
+        ((isReturnedOrSubmittedDraft && (isCreator || isSuperAdmin)) ||
+          (isSuperAdmin && pristine && !isCreator));
 
       results.push({
         takeoverId: takeover.id,
@@ -433,8 +470,12 @@ export class ContractSimpleTakeoverService {
         signedScanCount: normalizedMeta.signedScanIds.length,
         takeoverStatus: toSimpleTakeoverStatus(takeover.takeoverStatus),
         reviewComment: takeover.reviewComment,
+        abandonReason: takeover.abandonReason ?? null,
+        abandonedAt: takeover.abandonedAt?.toISOString() ?? null,
         createdByName: userNameById.get(takeover.createdByUserId) ?? "",
         canEdit,
+        canDeleteDraft,
+        canAbandon,
         canFinanceReview,
         canReview,
         createdAt: takeover.createdAt.toISOString(),
@@ -769,6 +810,143 @@ export class ContractSimpleTakeoverService {
 
   async assertCanImportBill(takeoverId: string, actor: string) {
     await this.prisma.$transaction(tx => this.lockEditable(tx, takeoverId, actor));
+  }
+
+  async abandon(
+    takeoverId: string,
+    actor: string,
+    input: { action?: "delete_pristine_draft" | "abandon_application"; reason?: string } = {}
+  ) {
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw(Prisma.sql`SELECT 1 FROM "ContractTakeover" WHERE id = ${takeoverId} FOR UPDATE`);
+      const scope = await this.loadScope(tx, takeoverId);
+      const { takeover, contract, version } = scope;
+      await tx.$queryRaw(Prisma.sql`SELECT 1 FROM "Contract" WHERE id = ${contract.id} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT 1 FROM "ContractVersion" WHERE id = ${version.id} FOR UPDATE`);
+
+      const [roles, isSuperAdmin] = await Promise.all([
+        this.visibility.effectiveRoleKeys(actor, takeover.projectId),
+        isActiveSuperAdmin(tx, actor)
+      ]);
+      const isCreator = takeover.createdByUserId === actor && canPerform("contract.create", roles as never);
+      if (!isCreator && !isSuperAdmin) {
+        throw new ForbiddenException("只有历史合同接管经办人或系统管理员可以删除草稿或放弃退回的申请");
+      }
+      if (takeover.takeoverStatus === "abandoned") {
+        return {
+          takeoverId: takeover.id,
+          status: "abandoned" as const,
+          action: "abandon_application" as const,
+          abandonedAt: takeover.abandonedAt?.toISOString() ?? null,
+          alreadyEnded: true
+        };
+      }
+      if (
+        takeover.activatedAt ||
+        takeover.confirmedAt ||
+        !EDITABLE_TAKEOVER_STATUSES.has(takeover.takeoverStatus)
+      ) {
+        throw new ConflictException("当前历史合同接管状态不可放弃，仅草稿或退回修改状态可清理");
+      }
+
+      const [settlementCount, paymentCount] = await Promise.all([
+        typeof tx.settlement?.count === "function"
+          ? tx.settlement.count({ where: { contractId: contract.id } })
+          : Promise.resolve(0),
+        typeof tx.paymentRequest?.count === "function"
+          ? tx.paymentRequest.count({ where: { contractId: contract.id } })
+          : Promise.resolve(0)
+      ]);
+      if (settlementCount > 0 || paymentCount > 0) {
+        throw new ConflictException("该历史合同已关联结算或付款记录，不可放弃");
+      }
+
+      const pristine = isPristineSimpleTakeoverDraft(takeover);
+      const requestedAction =
+        input.action ?? (pristine && isCreator ? "delete_pristine_draft" : "abandon_application");
+
+      if (requestedAction === "delete_pristine_draft") {
+        if (!pristine || !isCreator) {
+          throw new ConflictException("当前历史合同已流转或非本人纯净草稿，请使用「放弃申请」");
+        }
+        const [result] = await tx.$queryRaw<Array<{ deleted: boolean }>>(Prisma.sql`
+          SELECT public.jg_delete_unsubmitted_takeover(${takeover.id}, ${actor}, (${takeover.updatedAt}::timestamptz AT TIME ZONE 'UTC')) AS deleted
+        `);
+        if (!result?.deleted) {
+          throw new ConflictException("接管草稿已有确认、审批或状态变化，不能直接删除，请刷新后核对");
+        }
+        return {
+          takeoverId: takeover.id,
+          status: "deleted" as const,
+          action: "delete_pristine_draft" as const,
+          abandonedAt: null,
+          alreadyEnded: false
+        };
+      }
+
+      const reason = simpleText(input.reason);
+      if (!reason) {
+        throw new BadRequestException("请填写放弃历史合同接管的原因");
+      }
+      if (pristine && !isSuperAdmin) {
+        throw new ConflictException("从未提交核对的草稿请直接使用「删除草稿」");
+      }
+
+      const now = new Date();
+      const updatedTakeover = await tx.contractTakeover.updateMany({
+        where: { id: takeover.id, takeoverStatus: takeover.takeoverStatus },
+        data: {
+          takeoverStatus: "abandoned",
+          abandonedAt: now,
+          abandonedByUserId: actor,
+          abandonReason: reason
+        }
+      });
+      if (updatedTakeover.count !== 1) {
+        throw new ConflictException("历史合同接管状态已变化，请刷新后重试");
+      }
+      const closedVersion = await tx.contractVersion.updateMany({
+        where: {
+          id: version.id,
+          status: { in: ["draft", "approval_rejected"] },
+          abandonedAt: null
+        },
+        data: {
+          status: "abandoned",
+          abandonedAt: now,
+          abandonedByUserId: actor,
+          abandonReason: reason
+        }
+      });
+      const closedTerms = await tx.paymentTermsVersion.updateMany({
+        where: { id: takeover.paymentTermsVersionId, status: "draft" },
+        data: { status: "voided" }
+      });
+      if (closedVersion.count !== 1 || closedTerms.count !== 1) {
+        throw new ConflictException("接管关联的合同版本或付款条款状态已变化，不可放弃，请刷新后核对");
+      }
+      await this.audit.record(tx, {
+        actorUserId: actor,
+        action: "contract_takeover.application.abandon",
+        businessType: "contract_takeover",
+        businessId: takeover.id,
+        metadata: {
+          projectId: takeover.projectId,
+          contractId: contract.id,
+          contractVersionId: version.id,
+          previousStatus: takeover.takeoverStatus,
+          reason,
+          bySuperAdmin: isSuperAdmin && !isCreator
+        }
+      });
+      return {
+        takeoverId: takeover.id,
+        status: "abandoned" as const,
+        action: "abandon_application" as const,
+        abandonedAt: now.toISOString(),
+        alreadyEnded: false
+      };
+    });
   }
 
   async submitReview(takeoverId: string, actor: string) {
@@ -1596,8 +1774,14 @@ export class ContractSimpleTakeoverService {
   }
 
   private async assertCanRead(projectId: string, actor: string) {
-    const roles = await this.visibility.effectiveRoleKeys(actor, projectId);
-    if (!roles.some(role => (HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS as readonly string[]).includes(role))) {
+    const [roles, isSuperAdmin] = await Promise.all([
+      this.visibility.effectiveRoleKeys(actor, projectId),
+      isActiveSuperAdmin(this.prisma, actor)
+    ]);
+    if (
+      !isSuperAdmin &&
+      !roles.some(role => (HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS as readonly string[]).includes(role))
+    ) {
       throw new ForbiddenException("当前账号无权查看该项目历史合同接管记录");
     }
   }
@@ -1909,7 +2093,7 @@ export class ContractSimpleTakeoverService {
     const meta = normalizeSimpleTakeoverMetadata(draft[SIMPLE_TAKEOVER_KEY]);
     const form = this.readForm(contract, version, draft);
     const notionBill = normalizeNotionBill(draft[NOTION_BILL_KEY], form.taxRatePercent);
-    const [files, project, roles, financeConfirmer] = await Promise.all([
+    const [files, project, roles, financeConfirmer, isSuperAdmin] = await Promise.all([
       meta.signedScanIds.length
         ? tx.fileObject.findMany({
             where: { id: { in: meta.signedScanIds } },
@@ -1923,7 +2107,8 @@ export class ContractSimpleTakeoverService {
             where: { id: takeover.historicalBalanceConfirmedByUserId },
             select: { name: true }
           })
-        : Promise.resolve(null)
+        : Promise.resolve(null),
+      isActiveSuperAdmin(tx, actor)
     ]);
 
     const fileById = new Map(files.map(file => [file.id, file]));
@@ -1937,6 +2122,18 @@ export class ContractSimpleTakeoverService {
     const editable = EDITABLE_TAKEOVER_STATUSES.has(takeover.takeoverStatus) &&
       takeover.createdByUserId === actor &&
       canPerform("contract.create", roles as never);
+    const pristine = isPristineSimpleTakeoverDraft(takeover);
+    const isCreator = takeover.createdByUserId === actor && canPerform("contract.create", roles as never);
+    const canDeleteDraft = pristine && isCreator;
+    const isReturnedOrSubmittedDraft =
+      takeover.takeoverStatus === "needs_supplement" ||
+      takeover.takeoverStatus === "returned" ||
+      (takeover.takeoverStatus === "draft" && !pristine);
+    const canAbandon =
+      !takeover.activatedAt &&
+      !takeover.confirmedAt &&
+      ((isReturnedOrSubmittedDraft && (isCreator || isSuperAdmin)) ||
+        (isSuperAdmin && pristine && !isCreator));
     const canFinanceReview = takeover.takeoverStatus === "pending_finance" &&
       canPerform("contract.takeover.finance_facts.confirm", roles as never);
     const canReview = takeover.takeoverStatus === "pending_review" &&
@@ -1965,6 +2162,8 @@ export class ContractSimpleTakeoverService {
         contractVersionId: version.id,
         takeoverStatus: toSimpleTakeoverStatus(takeover.takeoverStatus),
         reviewComment: takeover.reviewComment,
+        abandonReason: takeover.abandonReason ?? null,
+        abandonedAt: takeover.abandonedAt?.toISOString() ?? null,
         historicalSettledYuan: Number(takeover.historicalSettledCents) / 100,
         historicalPaidYuan: totalHistoricalPaidYuanFromTakeover(takeover),
         financeConfirmedByName: financeConfirmer?.name ?? null,
@@ -1999,6 +2198,8 @@ export class ContractSimpleTakeoverService {
       notionBill,
       signedScans,
       canEdit: editable,
+      canDeleteDraft,
+      canAbandon,
       canFinanceReview,
       canReview,
       readiness: {

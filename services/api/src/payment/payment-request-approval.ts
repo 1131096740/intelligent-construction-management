@@ -3,6 +3,7 @@ import { PAYMENT_TEXT_AGREEMENT_BASIS } from "./payment-text-agreement";
 import { randomUUID } from "node:crypto";
 import { paymentApprovalAmountEntryValues } from "./payment-approval-amount-business-entry-definition";
 import { BadRequestException, ConflictException, ForbiddenException, Logger } from "@nestjs/common";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { Prisma } from "@prisma/client";
 import {
   approvalElapsedHours,
@@ -222,8 +223,9 @@ export async function abandonReturnedRequest(
     if (!current) {
       throw new Error("未找到付款申请，请刷新付款台账后重试");
     }
+    const isSuperAdmin = await isActiveSuperAdmin(tx, actorUserId);
     if (current.status === "abandoned") {
-      if (current.abandonedByUserId !== actorUserId) {
+      if (current.abandonedByUserId !== actorUserId && !isSuperAdmin) {
         throw new ForbiddenException("只有当前付款申请人可以查看放弃结果");
       }
       return paymentPostResponseToApi(current);
@@ -255,7 +257,7 @@ export async function abandonReturnedRequest(
     if (!latestApproval || !revisionAction) {
       throw new ConflictException("付款申请没有有效的退回待修改审批记录，不能放弃申请");
     }
-    if (latestApproval.applicantUserId !== actorUserId) {
+    if (latestApproval.applicantUserId !== actorUserId && !isSuperAdmin) {
       throw new ForbiddenException("只有当前付款申请人可以放弃申请");
     }
 

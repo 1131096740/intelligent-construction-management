@@ -172,7 +172,7 @@ const contractReviewRetentionMigration = readFileSync(
   "utf8"
 );
 const temporaryContractAdvanceMigration = readFileSync(
-  join(process.cwd(), "prisma/migrations/20261208180000_temporary_contract_advance/migration.sql"),
+  join(process.cwd(), "prisma/migrations/20261208200000_temporary_contract_advance/migration.sql"),
   "utf8"
 );
 const registeredVoucherPreparedSource = readFileSync(

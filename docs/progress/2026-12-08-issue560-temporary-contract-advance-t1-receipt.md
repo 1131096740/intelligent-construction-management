@@ -3,13 +3,13 @@
 - 日期：2026-12-08
 - 关联 Issue：`#560`（阶段二，未签合同先付款的受控特批与三出口核销闭环）
 - 分支：`feat/560-temporary-contract-advance`（基于阶段一 `#559` 分支演进，待 `#570` 合入 `main` 后收口推送提 PR）
-- 数据库迁移基线：推进至 **368**（基于 `origin/main` 367 号现金账户付款主体迁移之上新增 `20261208180000_temporary_contract_advance`，Checksum `1cf9eb3cd796c1d93a08b05a7720b9194127ef4403aaee8b8c8106f20dc62f15`，`CANDIDATE368 = bcf756222bb7b113d29ecf93e50bebfbc605868914a7a1db32f3755ee41b610b`）
+- 数据库迁移基线：推进至 **369**（基于 `origin/main` 368 号退回单据放弃迁移之上新增 `20261208200000_temporary_contract_advance`，Checksum `1cf9eb3cd796c1d93a08b05a7720b9194127ef4403aaee8b8c8106f20dc62f15`，`CANDIDATE369 = 53c7b0c1f7e90602175e67f6b2ab1434f449e95173a6271a85d5c938030c4fe8`）
 - 验证分档：`验证分档: T1`（由 `scripts/verify-verification-tier.mjs --explain` 自动判定，触发 `migrations/`、`schema.prisma`、`payment`、`approval`、`contract`、`ledger`）
 - 外部影响：零生产服务器/生产库/COS 操作；仅在独立工作树本地验证；纯增量新增 6 张业务表、只增触发器、文件绑定专用物理守卫（`jg_guard_temporary_advance_file_binding_v1` + `FileObject` RESTRICT 外键），零改动 8 张 SHA-256 锁定核心表与密封的 `jg_file_business_binding_columns()` 闭包。
 
 ## 1. 变更范围摘要
 
-- **数据库迁移 366 与基线门禁**（`services/api/prisma/schema.prisma`、`services/api/prisma/migrations/20261208180000_temporary_contract_advance/migration.sql`、`database-dynamic-gate-manifest.json`、`dynamic-gate-353.cjs`、`local-staged-tail-qualification.cjs`、`run-database-dynamic-gate-local.cjs`）：
+- **数据库迁移 369 与基线门禁**（`services/api/prisma/schema.prisma`、`services/api/prisma/migrations/20261208200000_temporary_contract_advance/migration.sql`、`database-dynamic-gate-manifest.json`、`dynamic-gate-353.cjs`、`local-staged-tail-qualification.cjs`、`run-database-dynamic-gate-local.cjs`）：
   - 新增 6 张纯增量表：`TemporaryContractAdvance`、`TemporaryContractAdvanceAttachment`、`TemporaryContractAdvanceExecution`、`TemporaryContractAdvanceContractConversion`、`TemporaryContractAdvanceRefund`、`TemporaryContractAdvanceExpenseConversion`。
   - 增加金额守恒 CHECK 约束（`converted + refunded + expenseConverted <= paid`）、3 张财务事实子表的不可篡改 append-only 触发器（`jg_temporary_contract_advance_fact_append_only_v1`）、`ProjectFundingAllocation` 的 `temporary_contract_advance_execution` 枚举扩展、`PaymentRequest` 预付款余款撤回约束扩展，以及 `jiangkong_runtime` / `jiangkong_backup_reader` 最小权限授权。
 - **共享领域与权限治理**（`packages/shared-domain/src/temporary-contract-advance.ts`、`permissions.ts`、`navigation-access.ts`、`operating-projection-export.ts`、`contract-relationship.ts`）：

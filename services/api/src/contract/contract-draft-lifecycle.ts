@@ -638,7 +638,7 @@ export function projectContractDraftLifecycleViews<
       latestVisible &&
       latestVisible.status === "draft" &&
       latestDraftLifecycle?.contractLifecycleStage === "returned_editable" &&
-      contract.ownerUserId === actorUserId
+      (contract.ownerUserId === actorUserId || actorRoleKeys.includes("super_admin"))
     ),
     ended: Boolean(
       latest && (

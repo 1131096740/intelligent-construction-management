@@ -243,9 +243,17 @@ export class GeneralProcurementRequestService {
       const actionUsers = actions.length ? await tx.user.findMany({ where: { id: { in: actions.map(action => action.actorUserId) } }, select: { id: true, name: true } }) : [];
       const project = row.projectId ? await tx.project.findUnique({ where: { id: row.projectId }, select: { name: true } }) : null;
       const canEdit = row.applicantUserId === actorUserId && ["draft", "returned"].includes(row.status);
+      const isSuperAdmin = actor.globalRoleKeys.includes("super_admin");
+      const hasSubmittedHistory = Boolean(row.approvalInstanceId) || (Array.isArray(row.submissions) && row.submissions.length > 0);
+      const canAbandon =
+        ((row.status === "returned" || (row.status === "draft" && hasSubmittedHistory)) &&
+          (row.applicantUserId === actorUserId || isSuperAdmin)) ||
+        (isSuperAdmin && row.status === "draft" && row.applicantUserId !== actorUserId);
       const latest = Array.isArray(row.submissions) ? row.submissions.at(-1) : null;
       const frozenDefinition = latest && typeof latest === "object" && !Array.isArray(latest) ? latest.definitionSnapshot : null;
-      const entryDefinition = ["draft", "returned"].includes(row.status) ? GENERAL_PROCUREMENT_REQUEST_ENTRY_DEFINITION : frozenDefinition;
+      const entryDefinition = ["draft", "returned"].includes(row.status)
+        ? GENERAL_PROCUREMENT_REQUEST_ENTRY_DEFINITION
+        : frozenDefinition ?? (row.status === "abandoned" ? GENERAL_PROCUREMENT_REQUEST_ENTRY_DEFINITION : null);
       if (!entryDefinition || typeof entryDefinition !== "object" || Array.isArray(entryDefinition) || entryDefinition.key !== "general_procurement.request" || entryDefinition.version !== 2) throw new ConflictException("提交字段定义已失效，请联系管理员核对");
       return { id: row.id, code: row.code, entryDefinition, requestProtocolVersion: 2, scope: row.scope, projectId: row.projectId, projectName: project?.name ?? "公司日常",
         companyEntityId: row.companyEntityId, companyName: row.companyNameSnapshot, applicantName: row.applicantNameSnapshot,
@@ -253,6 +261,7 @@ export class GeneralProcurementRequestService {
         reason: row.reason, lines: row.lines, estimatedAmount: generalRequestEstimateText(row.estimatedAmount), lineSummary: generalRequestLineSummary(row.lines as unknown as GeneralProcurementRequestLine[]), requestedAmountCents: row.requestedAmountCents?.toString() ?? null, status: row.status,
         statusLabel: GENERAL_PROCUREMENT_STATUS_LABELS[row.status], revision: row.revision, canEdit, canSubmit: canEdit,
         canDeleteDraft: row.status === "draft" && row.applicantUserId === actorUserId && !row.approvalInstanceId,
+        canAbandon,
         canReview: reviewDuties.length > 0, reviewDuties, canProcure: row.status === "approved_pending_procurement" && actor.globalRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role)), canWithdraw: row.applicantUserId === actorUserId && row.status === "approval_pending",
         canArchive: false, canRequestPayment: false, canCancelPayment: false, archive: null, payments: [],
         paymentSummary: { reservedAmountCents: null, availableAmountCents: null }, currentNodeName: row.status === "approval_pending" ? "并联审批" : null, requiresSelfReviewConfirmation: reviewDuties.length > 0 && row.applicantUserId === actorUserId,

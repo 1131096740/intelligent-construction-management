@@ -1725,7 +1725,8 @@
         "contract_director",
         "contract_staff",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "super_admin"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -1749,7 +1750,8 @@
         "contract_director",
         "contract_staff",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "super_admin"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -1773,7 +1775,8 @@
         "contract_director",
         "contract_staff",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "super_admin"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -9196,6 +9199,28 @@
     },
     {
       "method": "POST",
+      "path": "/contract-takeovers/simple/:takeoverId/abandonment",
+      "normalizedKey": "POST /contract-takeovers/simple/:param/abandonment",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "abandon",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "contract_director",
+        "contract_staff",
+        "super_admin"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
       "path": "/contract-takeovers/simple/:takeoverId/approve-review",
       "normalizedKey": "POST /contract-takeovers/simple/:param/approve-review",
       "controller": "ContractSimpleTakeoverController",
@@ -9228,7 +9253,8 @@
         "contract_director",
         "contract_staff",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "super_admin"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -10093,6 +10119,24 @@
       "normalizedKey": "POST /expense-claims",
       "controller": "ExpenseClaimController",
       "handler": "create",
+      "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/expense-claims/:claimId/abandonment",
+      "normalizedKey": "POST /expense-claims/:param/abandonment",
+      "controller": "ExpenseClaimController",
+      "handler": "abandonReturnedClaim",
       "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
       "authorizationScope": "guard_metadata_only",
       "authentication": "authenticated",
@@ -11083,6 +11127,24 @@
       "normalizedKey": "POST /general-procurements",
       "controller": "GeneralProcurementController",
       "handler": "create",
+      "sourceFile": "services/api/src/general-procurement/general-procurement.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/general-procurements/:id/abandonment",
+      "normalizedKey": "POST /general-procurements/:param/abandonment",
+      "controller": "GeneralProcurementController",
+      "handler": "abandonReturnedRequest",
       "sourceFile": "services/api/src/general-procurement/general-procurement.controller.ts",
       "authorizationScope": "guard_metadata_only",
       "authentication": "authenticated",

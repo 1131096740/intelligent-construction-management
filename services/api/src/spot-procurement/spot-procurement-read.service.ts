@@ -2941,12 +2941,14 @@ export class SpotProcurementReadService {
           approval.businessType === SPOT_PROCUREMENT_BUSINESS_TYPES.application
       );
     const formalBlocker = procurementAbandonmentBlocker(input);
+    const isSuperAdmin = input.roleKeys.includes("super_admin");
+    const canAbandonAsAdmin = hasApprovalHistory && isSuperAdmin;
     const canAbandon =
       input.procurement.status === "draft" &&
       input.currentVersion.status === "draft" &&
-      input.actorUserId === input.procurement.handlerUserId &&
-      canCreate &&
-      formalBlocker === null;
+      formalBlocker === null &&
+      ((input.actorUserId === input.procurement.handlerUserId && canCreate) ||
+        canAbandonAsAdmin);
     const abnormalTerminationBaseReady =
       input.pilotEnabled &&
       input.procurement.status === "approved_in_progress" &&
@@ -2970,10 +2972,11 @@ export class SpotProcurementReadService {
         kind: "danger",
         roleKeys: input.roleKeys,
         requiredAction: "spot_procurement.create",
+        skipRoleCheck: canAbandonAsAdmin,
         enabled: canAbandon,
         disabledReason:
           formalBlocker ??
-          "只有保留物资岗位的当前采购经办人可放弃采购草稿",
+          "只有保留物资岗位的当前采购经办人或系统管理员可放弃采购草稿",
         requiresComment: hasApprovalHistory
       }),
       detailAction({
@@ -3153,9 +3156,13 @@ export class SpotProcurementReadService {
             false
           )
         : null;
+    const isSuperAdmin = input.roleKeys.includes("super_admin");
+    const canVoidAsAdminDraft =
+      input.payment.status === "draft" && isSuperAdmin;
     const canVoid =
       PAYMENT_VOIDABLE_STATUSES.has(input.payment.status) &&
-      input.roleKeys.some((role) => PROCUREMENT_VOID_ROLES.has(role));
+      (input.roleKeys.some((role) => PROCUREMENT_VOID_ROLES.has(role)) ||
+        canVoidAsAdminDraft);
     const canExecute =
       PAYMENT_EXECUTABLE_STATUSES.has(input.payment.status) &&
       input.remainingCompanyPaymentAmountCents > 0n &&
@@ -3248,6 +3255,7 @@ export class SpotProcurementReadService {
         kind: "danger",
         roleKeys: input.roleKeys,
         requiredAction: "spot_procurement.void",
+        skipRoleCheck: canVoidAsAdminDraft,
         enabled: canVoid,
         disabledReason: "仅项目经理或财务主管可在付款执行前作废",
         requiresComment: true
