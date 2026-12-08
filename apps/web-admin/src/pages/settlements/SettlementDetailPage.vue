@@ -82,6 +82,11 @@
     />
 
     <template v-if="settlementDetail">
+      <ApprovalRejectionBanner
+        business-type="settlement"
+        :business-id="settlementDetail.id"
+        :refresh-key="JSON.stringify(settlementDetail)"
+      />
       <nav
         class="detail-navigation"
         aria-label="结算详情分区"
@@ -650,6 +655,7 @@ import type {
   SettlementDetailReadModel
 } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
 import type { UploadFile } from "tdesign-vue-next";

@@ -50,6 +50,12 @@
     </t-card>
 
     <template v-else>
+      <ApprovalRejectionBanner
+        business-type="project_expense_request"
+        :business-id="String(route.params.expenseRequestId ?? '')"
+        :active="['draft', 'rejected', 'returned'].includes(detail.status)"
+        :refresh-key="`${detail.id}:${detail.status}`"
+      />
       <t-card
         class="section-card"
         title="支出信息"
@@ -383,6 +389,7 @@
 import { chinaDateTimeInput, requiredPastChinaDate } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import {
   computed,

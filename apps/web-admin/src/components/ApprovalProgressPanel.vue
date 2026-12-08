@@ -26,7 +26,14 @@ const error = ref("");
 let generation = 0;
 const requests = new Map<string, { requestId: string; reminderToken: string; recipientIds: string[] }>();
 const selections = ref<Record<string, { token: string; recipientIds: string[] }>>({});
-const names = (people: ApprovalPerson[]) => people.map(p => p.name).join("、") || "暂无有效人员";
+const names = (people: ApprovalPerson[], fallback = "暂无有效人员") => people.map(p => p.name).join("、") || fallback;
+const isActiveFlow = (flow: ApprovalProgress) => flow.status === "in_progress" || flow.status === "approval_pending";
+const nodePeople = (flow: ApprovalProgress, node: ApprovalProgress["nodes"][number]) => {
+  if (node.rejection) return node.rejection.actor.name;
+  if (flow.parallelCompletion && node.signatures?.length) return names(node.signatures);
+  const list = node.pending.length ? node.pending : node.participants;
+  return names(list, isActiveFlow(flow) ? "暂无有效人员" : "未分配审批人");
+};
 const time = (value: string) => new Date(value).toLocaleString("zh-CN");
 const minuteDateTime = (value: string) => new Date(value).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" });
 const shortTime = (value: string) => new Date(value).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
@@ -34,7 +41,7 @@ const shortTime = (value: string) => new Date(value).toLocaleTimeString("zh-CN",
 function parallelResult(flow: ApprovalProgress) {
   if (flow.status === "approved") return "审批已通过";
   if (flow.status === "rejected") return "已驳回";
-  if (flow.status === "returned" || flow.status === "returned_to_applicant") return "已退回修改";
+  if (flow.status === "returned" || flow.status === "returned_to_applicant") return "已驳回（退回申请人修改）";
   if (flow.status === "withdrawn") return "已撤回";
   if (flow.status === "in_progress" || flow.status === "approval_pending") {
     const counts = flow.parallelCompletion;
@@ -260,32 +267,44 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           >
             <template v-if="presentation === 'diagram' || flow.parallelCompletion">
               <strong>{{ node.name }}</strong>
-              <p v-if="flow.parallelCompletion && node.signatures?.length" class="approval-progress__node-people">
+              <p v-if="node.rejection" class="approval-progress__node-people">
+                {{ node.rejection.actor.name }}
+              </p>
+              <p v-else-if="flow.parallelCompletion && node.signatures?.length" class="approval-progress__node-people">
                 {{ names(node.signatures) }}
               </p>
               <p v-else class="approval-progress__node-people">
                 <template v-if="!flow.parallelCompletion || node.mode === '会签' || node.participants.length > 1">{{ node.mode }} · </template>
-                {{ names(node.pending.length ? node.pending : node.participants) }}
+                {{ nodePeople(flow, node) }}
               </p>
               <span class="approval-progress__node-status">{{ node.status === '处理中' ? (flow.parallelCompletion ? '待审批' : '当前办理') : node.status }}</span>
             </template>
             <template v-else>
               <strong>{{ index + 1 }}. {{ node.name }} · {{ node.status }}</strong>
-              <p>{{ node.mode }} · {{ names(node.participants) }}</p>
+              <p>{{ node.mode }} · {{ nodePeople(flow, node) }}</p>
             </template>
             <p v-if="presentation !== 'diagram' && !flow.parallelCompletion && node.pending.length">
               待处理：{{ names(node.pending) }}
             </p>
-            <p v-if="node.signatures?.length && flow.parallelCompletion" class="approval-progress__signed-time">
+            <p v-if="node.rejection && flow.parallelCompletion" class="approval-progress__signed-time">
+              <time :datetime="node.rejection.actedAt" :title="time(node.rejection.actedAt)">{{ shortTime(node.rejection.actedAt) }}</time>
+            </p>
+            <p v-else-if="node.signatures?.length && flow.parallelCompletion" class="approval-progress__signed-time">
               <template v-for="(signature, signatureIndex) in node.signatures" :key="signature.id">
                 <span v-if="signatureIndex" aria-hidden="true">、</span><time :datetime="signature.signedAt" :title="time(signature.signedAt)">{{ shortTime(signature.signedAt) }}</time>
               </template>
+            </p>
+            <p v-else-if="node.rejection">
+              已驳回：{{ node.rejection.actor.name }}（{{ time(node.rejection.actedAt) }}）
             </p>
             <p v-else-if="node.signatures?.length">
               已签字：{{ node.signatures.map(signature => `${signature.name}（${time(signature.signedAt)}）`).join('、') }}
             </p>
             <p v-else-if="presentation !== 'diagram' && !flow.parallelCompletion && (flow.status === 'in_progress' || flow.status === 'approval_pending')">
               未签（审批中，审批单对应位置留空）
+            </p>
+            <p v-if="node.rejection?.comment" class="approval-progress__rejection-comment">
+              驳回意见：{{ node.rejection.comment }}
             </p>
             <small v-if="node.legacyRoster">此历史节点未保存人员名单，以上为当前岗位人员；实际处理人以处理记录为准。</small>
             <DutySmsStatusPanel
@@ -310,6 +329,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           v-if="flow.parallelCompletion"
           class="approval-progress__parallel-endpoint approval-progress__parallel-result"
           :data-approved="flow.status === 'approved' || undefined"
+          :data-rejected="correctionStatuses.has(flow.status) || undefined"
         >
           <strong>本轮结果</strong> · {{ parallelResult(flow) }}
         </p>
@@ -549,9 +569,27 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   padding-inline: 0;
   height: auto;
 }
+.approval-progress__nodes--diagram > li[data-status="已驳回"] {
+  border-color: var(--jg-color-danger);
+}
+.approval-progress__rejection-comment {
+  grid-column: 1 / -1;
+  margin: var(--jg-space-xs) 0 0;
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-danger-soft);
+  color: var(--jg-color-danger);
+  font-size: var(--jg-font-size-meta);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .approval-progress__nodes--parallel > li[data-status="已通过"] .approval-progress__node-status { background: var(--jg-color-bg-success-soft); }
 .approval-progress__nodes--parallel > li[data-status="处理中"] .approval-progress__node-status { background: var(--jg-color-bg-brand-soft); }
 .approval-progress__nodes--parallel > li[data-status="已驳回"] .approval-progress__node-status { background: var(--jg-color-bg-danger-soft); }
+.approval-progress__nodes--parallel > li[data-status="未审批"] .approval-progress__node-status {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-tertiary);
+}
 .approval-progress__nodes--parallel > li:is([data-status="待配置"], [data-status="待其他有权人员"]) .approval-progress__node-status {
   background: var(--jg-color-bg-warning-soft);
   color: color-mix(in srgb, var(--jg-color-warning) 46%, var(--jg-color-text-primary));
@@ -576,6 +614,8 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 .approval-progress__parallel-start::before { inset-block-end: 0; background: var(--jg-color-brand); }
 .approval-progress__parallel-result::before { inset-block-start: 0; }
 .approval-progress__parallel-result[data-approved]::before { border-color: var(--jg-color-success); background: var(--jg-color-success); }
+.approval-progress__parallel-result[data-rejected] { color: var(--jg-color-danger); }
+.approval-progress__parallel-result[data-rejected]::before { border-color: var(--jg-color-danger); background: var(--jg-color-danger); }
 .approval-progress__parallel-endpoint strong { color: var(--jg-color-text-primary); }
 .approval-progress__parallel-start > span { display: block; }
 @container approval-flow (min-width: 58rem) {

@@ -22,6 +22,7 @@ import { spotPurchaseWorkItems } from "../spot-procurement/spot-purchase-work-it
 import { fundReviewWorkItems, fundTransferWorkItems } from "../fund-account/fund-account-work-items";
 import { principalReturnWorkItems } from "./principal-return-work-items";
 import { generalRequestWorkItems } from "../general-procurement/general-procurement-request-work-items";
+import { rejectedApprovalCorrectionWorkItems } from "./rejected-approval-work-items";
 import { generalRequestActor } from "../general-procurement/general-procurement-request-access";
 import {scopedSpotDutyNodeIndexes, SPOT_APPROVAL_DUTY_RESOURCE} from "../approval/spot-approval-duty-access";
 import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isApprovalDutyComplete, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
@@ -969,6 +970,7 @@ export class MeService {
         this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
         projectNameById
       ),
+      rejectedApprovalCorrectionWorkItems(this.prisma, userId, projectNameById, evaluatedAt),
       this.approvalWorkItems(scopes, userId, "pending", evaluatedAt)
     ]);
     return parts.flat();

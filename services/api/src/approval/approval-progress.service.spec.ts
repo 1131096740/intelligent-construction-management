@@ -849,3 +849,130 @@ it('列表与催办扫描一次加载用户和岗位目录，避免逐条重复�
   expect(db.position.findMany).toHaveBeenCalledTimes(1);
   expect(db.project.findUnique).toHaveBeenCalledTimes(1);
 });
+
+describe('驳回/退回节点与未审批候选人展示口径', () => {
+  it('并联费用退回后，驳回节点标为已驳回并带操作人与驳回意见，已通过保留时间，未审批保留原候选人', async () => {
+    const { service, instance, db, logs, users } = fixture();
+    users.push(
+      { id: 'finance', name: '桂丽', phone: '13800000010', isActive: true },
+      { id: 'chairman', name: '杨济旭', phone: '13800000011', isActive: true }
+    );
+    db.position.findMany.mockResolvedValue([
+      { id: 'p1', key: 'comprehensive_director' },
+      { id: 'p2', key: 'project_manager' },
+      { id: 'p3', key: 'finance_director' },
+      { id: 'p4', key: 'chairman' }
+    ]);
+    db.expenseClaim.findUnique.mockResolvedValue({
+      projectId: 'project', code: 'BX-20261208-002', applicantUserId: 'owner', handledByUserId: 'owner',
+      claimType: 'reimbursement', generalProcurementId: null, actualPurchaseBatchId: null,
+      status: 'draft', approvalInstanceId: null
+    } as never);
+    instance.status = 'returned';
+    instance.currentNodeIndex = 2;
+    instance.frozenNodes = [
+      {
+        name: '综合部主管', mode: 'any', roleKeys: ['comprehensive_director'], protocolVersion: 1,
+        executionMode: 'parallel', candidatePolicy: 'current_role_scope',
+        approvedRoleKeys: ['comprehensive_director'], candidateUserIds: ['first']
+      },
+      {
+        name: '项目经理', mode: 'any', roleKeys: ['project_manager'], protocolVersion: 1,
+        executionMode: 'parallel', candidatePolicy: 'current_role_scope',
+        approvedRoleKeys: ['project_manager'], candidateUserIds: ['later']
+      },
+      {
+        name: '财务主管', mode: 'any', roleKeys: ['finance_director'], protocolVersion: 1,
+        executionMode: 'parallel', candidatePolicy: 'current_role_scope',
+        candidateUserIds: ['finance']
+      },
+      {
+        name: '董事长/总经理', mode: 'any', roleKeys: ['chairman', 'general_manager'], protocolVersion: 1,
+        executionMode: 'parallel', candidatePolicy: 'current_role_scope',
+        candidateUserIds: ['chairman']
+      }
+    ] as unknown as FrozenApprovalNode[];
+    logs.push(
+      {
+        id: 'log-1', approvalInstanceId: 'flow', actorUserId: 'first', action: 'approve',
+        approvedRoleKey: 'comprehensive_director', createdAt: new Date('2026-12-08T06:25:36.000Z'),
+        comment: null, signatureFileIdSnapshot: 'sig-1', signatureSha256Snapshot: 'a'.repeat(64),
+        signatureVersionIdSnapshot: 'sv-1', representedUserId: 'first', metadata: { approverName: '杨颖' }
+      },
+      {
+        id: 'log-2', approvalInstanceId: 'flow', actorUserId: 'later', action: 'approve',
+        approvedRoleKey: 'project_manager', createdAt: new Date('2026-12-08T06:43:55.000Z'),
+        comment: null, signatureFileIdSnapshot: 'sig-2', signatureSha256Snapshot: 'b'.repeat(64),
+        signatureVersionIdSnapshot: 'sv-2', representedUserId: 'later', metadata: { approverName: '马利江' }
+      },
+      {
+        id: 'log-3', approvalInstanceId: 'flow', actorUserId: 'finance', action: 'return_to_applicant',
+        approvedRoleKey: 'finance_director', createdAt: new Date('2026-12-08T07:56:21.000Z'),
+        comment: '发票和报销金额不匹配，重新填，', signatureFileIdSnapshot: null, signatureSha256Snapshot: null,
+        signatureVersionIdSnapshot: null, representedUserId: 'finance', metadata: null
+      }
+    );
+
+    const progress = await service.detail('flow', 'owner');
+    expect(progress.rejection).toEqual({
+      nodeName: '财务主管',
+      actor: { id: 'finance', name: '桂丽' },
+      action: 'return_to_applicant',
+      comment: '发票和报销金额不匹配，重新填，',
+      actedAt: '2026-12-08T07:56:21.000Z',
+      canResubmit: true
+    });
+    expect(progress.nodes[0]).toMatchObject({
+      name: '综合部主管', status: '已通过',
+      signatures: [{ id: 'log-1', name: '杨颖', signedAt: '2026-12-08T06:25:36.000Z' }]
+    });
+    expect(progress.nodes[1]).toMatchObject({
+      name: '项目经理', status: '已通过',
+      signatures: [{ id: 'log-2', name: '马利江', signedAt: '2026-12-08T06:43:55.000Z' }]
+    });
+    expect(progress.nodes[2]).toMatchObject({
+      name: '财务主管', status: '已驳回',
+      participants: [{ id: 'finance', name: '桂丽' }],
+      rejection: {
+        id: 'log-3', actor: { id: 'finance', name: '桂丽' },
+        action: 'return_to_applicant', comment: '发票和报销金额不匹配，重新填，'
+      }
+    });
+    expect(progress.nodes[3]).toMatchObject({
+      name: '董事长/总经理', status: '未审批',
+      participants: [{ id: 'chairman', name: '杨济旭' }],
+      rejection: null
+    });
+  });
+
+  it('活跃重提轮次绝不泄漏上一轮的同意签字或驳回信息', async () => {
+    const { service, instance, logs } = fixture();
+    instance.status = 'in_progress';
+    instance.currentNodeIndex = 0;
+    logs.push(
+      {
+        id: 'old-approve', approvalInstanceId: 'flow', actorUserId: 'first', action: 'approve',
+        approvedRoleKey: 'comprehensive_director', createdAt: new Date('2026-12-08T06:00:00.000Z'),
+        comment: null, signatureFileIdSnapshot: 's', signatureSha256Snapshot: 'a'.repeat(64),
+        signatureVersionIdSnapshot: 'sv', representedUserId: 'first', metadata: null
+      },
+      {
+        id: 'old-reject', approvalInstanceId: 'flow', actorUserId: 'later', action: 'reject',
+        approvedRoleKey: 'project_manager', createdAt: new Date('2026-12-08T06:10:00.000Z'),
+        comment: '旧轮驳回意见', signatureFileIdSnapshot: null, signatureSha256Snapshot: null,
+        signatureVersionIdSnapshot: null, representedUserId: 'later', metadata: null
+      },
+      {
+        id: 'resubmit', approvalInstanceId: 'flow', actorUserId: 'owner', action: 'resubmit',
+        approvedRoleKey: null, createdAt: new Date('2026-12-08T06:20:00.000Z'),
+        comment: null, signatureFileIdSnapshot: null, signatureSha256Snapshot: null,
+        signatureVersionIdSnapshot: null, representedUserId: null, metadata: null
+      }
+    );
+
+    const progress = await service.detail('flow', 'owner');
+    expect(progress.rejection).toBeNull();
+    expect(progress.nodes[0].signatures).toEqual([]);
+    expect(progress.nodes[1].rejection).toBeNull();
+  });
+});

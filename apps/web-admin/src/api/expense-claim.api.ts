@@ -4,6 +4,18 @@ import { formatApiErrorMessage } from "./error-message";
 
 export type ExpenseClaimWorkbenchView = "all" | "drafts" | "in_progress" | "pending_funds";
 
+export interface ExpenseClaimLatestRejection {
+  approvalInstanceId: string;
+  nodeName: string;
+  actorUserId: string;
+  actorName: string;
+  roleKey: string | null;
+  action: "reject" | "return_to_applicant";
+  comment: string | null;
+  actedAt: string;
+  canResubmit: boolean;
+}
+
 export interface ExpenseClaimListItemReadModel {
   id: string;
   code: string;
@@ -28,6 +40,7 @@ export interface ExpenseClaimListItemReadModel {
   companyPayableAmountCents: string;
   fundedAmountCents: string;
   updatedAt: string;
+  latestRejection?: ExpenseClaimLatestRejection | null;
 }
 
 export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemReadModel, "handledByNameSnapshot"> {
@@ -124,6 +137,7 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
     approvalInstanceId?: string;
     actionableDuties?: Array<{ index: number; name: string }>;
   } | null;
+  latestRejection?: ExpenseClaimLatestRejection | null;
 }
 
 export interface ExpenseClaimSourcePurchase {
@@ -308,6 +322,7 @@ export interface ExpenseClaimLedgerRow {
   companyPayableAmountCents: string;
   fundedAmountCents: string;
   updatedAt: string;
+  latestRejection?: ExpenseClaimLatestRejection | null;
 }
 
 export interface ExpenseClaimLedgerQuery {

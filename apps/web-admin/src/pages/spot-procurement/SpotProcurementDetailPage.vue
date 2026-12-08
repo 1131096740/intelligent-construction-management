@@ -5,6 +5,7 @@ import ActualPurchaseBatchPanel from "../../components/ActualPurchaseBatchPanel.
 import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
 import {buildApprovalSelfReviewPayload} from "../../components/approval-self-review.config";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import type { BusinessSummaryTone } from "../../components/business-status-summary.config";
 import type { UploadFile } from "tdesign-vue-next";
 import {
@@ -1933,6 +1934,13 @@ onBeforeUnmount(() => {
         :state="actionState"
         :title="actionState === 'success' ? '操作已完成' : '操作未完成'"
         :description="actionMessage"
+      />
+
+      <ApprovalRejectionBanner
+        business-type="spot_procurement_version"
+        :business-id="detail.currentVersion.id"
+        :active="['draft', 'rejected', 'returned'].includes(detail.procurement.status)"
+        :refresh-key="`${detail.currentVersion.id}:${detail.procurement.status}`"
       />
 
       <JgDetailTabs
