@@ -1,4 +1,4 @@
-import { IsIn } from "class-validator";
+import { IsIn, IsOptional, ValidateIf } from "class-validator";
 import {
   IsCanonicalMoneyText,
   IsOptionalNonBlankText,
@@ -27,8 +27,15 @@ export class CreateOtherProjectPaymentDto {
   @IsCanonicalMoneyText({ typeMessage: "付款金额必须是文字", formatMessage: "付款金额必须按分填写为大于 0 的整数" })
   requestedAmountCents!: string;
 
+  @IsOptional()
+  @IsIn(["company", "public_cash", "pending"], {
+    message: "拟付款主体类型只能是主体公司、公共现金或待付款时确定"
+  })
+  paymentSubjectKind?: "company" | "public_cash" | "pending";
+
+  @ValidateIf((dto: CreateOtherProjectPaymentDto) => !dto.paymentSubjectKind || dto.paymentSubjectKind === "company")
   @IsRequiredText({ requiredMessage: "使用单位不能为空", typeMessage: "使用单位必须是文字", blankMessage: "使用单位不能为空白" })
-  companyEntityId!: string;
+  companyEntityId?: string | null;
 
   @IsOptionalNonBlankText({ typeMessage: "收款方式必须是文字", blankMessage: "收款方式不能为空白" })
   paymentMethod?: string;

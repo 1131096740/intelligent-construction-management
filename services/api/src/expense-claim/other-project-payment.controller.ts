@@ -54,6 +54,7 @@ export class OtherProjectPaymentController {
     }
     return this.claims.create(user.id, {
       claimType: "incidental_expense",
+      paymentSubjectKind: body.paymentSubjectKind,
       companyEntityId: body.companyEntityId,
       projectId: body.projectId,
       applicantUserId: user.id,

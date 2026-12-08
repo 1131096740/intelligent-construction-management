@@ -374,7 +374,7 @@ export class FundsWorkbenchService {
 
   private expenseRows(expense: {
     id: string; code: string; claimType: string; status: string; projectId: string | null; reason: string;
-    companyEntityNameSnapshot: string; paymentSubjectNameSnapshot: string | null; payeeNameSnapshot: string | null; requestedAmountCents: bigint;
+    companyEntityNameSnapshot: string | null; paymentSubjectNameSnapshot: string | null; payeeNameSnapshot: string | null; requestedAmountCents: bigint;
     companyPayableAmountCents: bigint; updatedAt: Date;
   }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>): FundRow[] {
     const project = expense.projectId ? projectById.get(expense.projectId) ?? null : null;

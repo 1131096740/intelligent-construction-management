@@ -94,8 +94,15 @@ export class CreateExpenseClaimDto {
     | "other_incidental"
     | GeneralProcurementPaymentCategory;
 
+  @IsOptional()
+  @IsIn(["company", "public_cash", "pending"], {
+    message: "拟付款主体类型不正确"
+  })
+  paymentSubjectKind?: "company" | "public_cash" | "pending";
+
+  @ValidateIf((_input, value) => value !== undefined && value !== null)
   @IsRequiredText({ requiredMessage: "使用单位不能为空", typeMessage: "使用单位必须是文字", blankMessage: "使用单位不能为空白" })
-  companyEntityId!: string;
+  companyEntityId?: string | null;
 
   @ValidateIf((_input, value) => value !== undefined && value !== null)
   @IsString({ message: "请选择项目成本承担公司或待归属" })

@@ -55,7 +55,7 @@ type ExpenseClaimApprovalRow = {
   incidentalExpenseCategory: string | null;
   actualPurchaseBatchId: string | null;
   projectId: string | null;
-  companyEntityId: string;
+  companyEntityId: string | null;
   costBearingCompanySpecified: boolean;
   costBearingCompanyEntityId: string | null;
   applicantUserId: string | null;
@@ -170,8 +170,11 @@ export class ExpenseClaimApprovalOperatingSourceAdapter
     );
     const companyId = source.costBearingCompanyEntityId === null
       ? null
-      : requiredJsonText(source,
-          source.costBearingCompanyEntityId === undefined ? "companyEntityId" : "costBearingCompanyEntityId", "费用确认");
+      : source.costBearingCompanyEntityId !== undefined
+        ? requiredJsonText(source, "costBearingCompanyEntityId", "费用确认")
+        : typeof source.companyEntityId === "string" && source.companyEntityId.trim()
+          ? source.companyEntityId.trim()
+          : null;
     const company: OperatingSubjectReference | null = companyId ? { kind: "participating_company", id: companyId } : null;
     const claimType = requiredJsonText(source, "claimType", "费用确认");
     const payee = claimPayee(source, claimType, "费用确认");

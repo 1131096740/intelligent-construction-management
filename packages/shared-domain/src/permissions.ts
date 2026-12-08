@@ -495,7 +495,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "comprehensive_director",
     "finance_director"
   ],
-  "spot_procurement.payment.execute": ["finance_staff"],
+  "spot_procurement.payment.execute": ["finance_staff", "comprehensive_director"],
   "spot_procurement.receipt.confirm": [
     "employee",
     "material_staff",

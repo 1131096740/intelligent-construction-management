@@ -466,6 +466,29 @@ describe("SpotProcurementPaymentService real-form draft", () => {
   });
 
   it.each([
+    ["public_cash", "公共现金"],
+    ["pending", "待付款时确定"]
+  ] as const)("lets payer task choose %s (%s) without forcing a companyEntityId", async (payerAccountKind, expectedLabel) => {
+    const { service, tx } = createHarness();
+    tx.$queryRaw.mockResolvedValueOnce([payment]);
+
+    await service.updatePayer("payment-1", "comprehensive-1", {
+      payerAccountKind,
+      paymentMethods: ["cash"]
+    });
+
+    expect(tx.companyEntity.findFirst).not.toHaveBeenCalled();
+    expect(tx.spotProcurementPayment.update).toHaveBeenCalledWith({
+      where: { id: "payment-1" },
+      data: expect.objectContaining({
+        payerAccountKind,
+        payerCompanyEntityId: null,
+        payerCompanyNameSnapshot: expectedLabel
+      })
+    });
+  });
+
+  it.each([
     ["finance_staff", "finance-1"],
     ["comprehensive_director", "comprehensive-1"],
     ["finance_director", "finance-director-1"]

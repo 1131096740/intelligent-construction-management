@@ -258,7 +258,7 @@ export class ExpenseClaimFundingNotificationService implements OnModuleInit, OnM
       businessLabel: "费用待办", dutyName: duty.label, businessCode: claim.code,
       scopeName: project.name, initiatorName: claim.applicantNameSnapshot,
       subject: claim.claimType === "reimbursement" ? "费用报销" : "零星费用",
-      participants: [claim.companyEntityNameSnapshot, claim.payeeNameSnapshot ?? claim.applicantNameSnapshot],
+      participants: [claim.paymentSubjectNameSnapshot ?? claim.companyEntityNameSnapshot ?? "待付款时确定", claim.payeeNameSnapshot ?? claim.applicantNameSnapshot],
       amountText: `${formatMoneyCentsAsPlainYuan(duty.remaining)} 元`,
       totalText: `${formatMoneyCentsAsPlainYuan(claim.requestedAmountCents)} 元`,
       details: lines.map(line => `${line.expenseCategory.trim().replace(/\s+/gu, " ").slice(0, 24)} ${formatMoneyCentsAsPlainYuan(line.amountCents)} 元`),

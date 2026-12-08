@@ -154,6 +154,7 @@ type ProjectionReadContext = {
   scope: ProjectionScopeInput;
   projectById: Map<string, { id: string; code: string; name: string }>;
   costAttributionByFactId?: Map<string, { companyEntityVersionId: string; companyName: string }>;
+  projectBorneExpenseClaimIds?: ReadonlySet<string>;
   expenseCashByImpactId: Map<string, ExpenseCashProjectionRow[]>;
   suppressedSettlementFactIds: ReadonlySet<string>;
   uncertainSettlementFactIds: ReadonlySet<string>;
@@ -961,6 +962,34 @@ export class OperatingProjectionService {
           }
         ])
       );
+      const expenseClaimDelegate = (
+        tx as unknown as {
+          expenseClaim?: {
+            findMany(args: {
+              where: {
+                projectId: { in: string[] };
+                costBearingCompanySpecified: true;
+                costBearingCompanyEntityId: null;
+              };
+              select: { id: true };
+            }): Promise<Array<{ id: string }>>;
+          };
+        }
+      ).expenseClaim;
+      const projectBorneExpenseClaimIds = new Set(
+        expenseClaimDelegate
+          ? (
+              await expenseClaimDelegate.findMany({
+                where: {
+                  projectId: { in: projectIds },
+                  costBearingCompanySpecified: true,
+                  costBearingCompanyEntityId: null
+                },
+                select: { id: true }
+              })
+            ).map((row) => row.id)
+          : []
+      );
       const expenseCashByImpactId = new Map<string, ExpenseCashProjectionRow[]>();
       const cashLinks = tx.expensePublicCashCostLink
         ? await tx.expensePublicCashCostLink.findMany({
@@ -1179,14 +1208,14 @@ export class OperatingProjectionService {
         memberships: participatingCompanies,
         maxFacts: MAX_RESTRICTION_INTEGRITY_FACTS,
         maxImpacts: MAX_RESTRICTION_INTEGRITY_IMPACTS,
-        mapFact: (row, impacts) => projectionFactFromStored(row, projectById, impacts, costAttributionByFactId)
+        mapFact: (row, impacts) => projectionFactFromStored(row, projectById, impacts, costAttributionByFactId, projectBorneExpenseClaimIds)
       });
       const expenseClaimRefundSnapshot = await buildExpenseClaimRefundSnapshot(tx, {
         projectIds, readAt, cutoffAt, filters: scope.filters,
         memberships: participatingCompanies,
         maxFacts: MAX_RESTRICTION_INTEGRITY_FACTS,
         maxImpacts: MAX_RESTRICTION_INTEGRITY_IMPACTS,
-        mapFact: (row, impacts) => projectionFactFromStored(row, projectById, impacts, costAttributionByFactId)
+        mapFact: (row, impacts) => projectionFactFromStored(row, projectById, impacts, costAttributionByFactId, projectBorneExpenseClaimIds)
       });
       const collectRefunds = (scope.kind === "project" || scope.kind === "projects") &&
         !scope.filters?.companyEntityId && !scope.filters?.constructionEnterpriseId && scope.filters?.sourceType !== "payment_execution_correction";
@@ -1214,7 +1243,8 @@ export class OperatingProjectionService {
             input.allowExactCentsForClose ? projectCloseExactCentsRow(fact) : fact,
             projectById,
             input.numericProtocolVersion ?? 1,
-            costAttributionByFactId
+            costAttributionByFactId,
+            projectBorneExpenseClaimIds
           ));
           accumulator.startFacts(mapped);
         },
@@ -1223,7 +1253,8 @@ export class OperatingProjectionService {
             const projected = projectExpenseCashCostImpact(
               versionedProjectionImpactFromStored(
                 input.allowExactCentsForClose ? projectCloseExactCentsRow(impact) : impact,
-                input.numericProtocolVersion ?? 1
+                input.numericProtocolVersion ?? 1,
+                projectBorneExpenseClaimIds
               ),
               impact.sourceType, expenseCashByImpactId.get(impact.id), companyEntityId, companyEntityVersionIds
             );
@@ -1743,6 +1774,7 @@ export class OperatingProjectionService {
             scope,
             projectById,
             costAttributionByFactId,
+            projectBorneExpenseClaimIds,
             expenseCashByImpactId,
             suppressedSettlementFactIds: streamed.suppressedSettlementFactIds,
             uncertainSettlementFactIds: settlementDeduplication.uncertainFactIds,
@@ -2421,15 +2453,21 @@ async function readFactDetailPageInTransaction(
     if (!rows.length) break;
     for (const row of rows) {
       const fact = context.numericProtocolVersion === 2
-        ? versionedProjectionFactFromStored({ ...row.fact, sourceSnapshot: row.fact.sourceSnapshot ?? {}, subjectSnapshot: row.fact.subjectSnapshot ?? {} }, context.projectById, 2, context.costAttributionByFactId)
-        : projectionFactFromDetailStored(row.fact, context.projectById, context.costAttributionByFactId);
+        ? versionedProjectionFactFromStored({ ...row.fact, sourceSnapshot: row.fact.sourceSnapshot ?? {}, subjectSnapshot: row.fact.subjectSnapshot ?? {} }, context.projectById, 2, context.costAttributionByFactId, context.projectBorneExpenseClaimIds)
+        : projectionFactFromDetailStored(row.fact, context.projectById, context.costAttributionByFactId, context.projectBorneExpenseClaimIds);
       if (row.numericProtocolVersion === 2 && row.amountCents !== null) throw new BadRequestException("新版经营明细混用了原分金额，请核对原资料");
+      const clearProjectBorneCostSubject =
+        row.fact.sourceType === "expense_claim_approval" &&
+        row.impactKind === "confirmed_cost" &&
+        Boolean(context.projectBorneExpenseClaimIds?.has(row.fact.sourceBusinessId));
       const storedImpact: ProjectionFactInput["impacts"][number] | ProjectionV2ImpactInput = row.numericProtocolVersion === 2
         ? { id: row.id, impactKind: row.impactKind, numericProtocolVersion: 2, amountCents: null,
           amountYuan: row.amountYuan === null ? null : row.amountYuan.toFixed(4), direction: row.direction,
-          subjectRole: row.subjectRole, subjectKind: row.subjectKind, subjectId: row.subjectId,
+          subjectRole: clearProjectBorneCostSubject ? null : row.subjectRole,
+          subjectKind: clearProjectBorneCostSubject ? null : row.subjectKind,
+          subjectId: clearProjectBorneCostSubject ? null : row.subjectId,
           costCategoryCode: row.costCategoryCode, fundPurpose: row.fundPurpose, impactSnapshot: row.impactSnapshot }
-        : projectionImpactFromDetailStored(row);
+        : projectionImpactFromDetailStored(row, clearProjectBorneCostSubject);
       after = {
         phase: "facts",
         occurredAt: fact.occurredAt,
@@ -2756,20 +2794,24 @@ function projectCloseExactCentsRow<Row extends {
   return { ...row, numericProtocolVersion: 1, amountCents: BigInt(amountYuan.slice(0, -2).replace(".", "")), amountYuan: null };
 }
 
-function versionedProjectionFactFromStored(fact: ProjectionStoredFact, projectById: Map<string, { id: string; code: string; name: string }>, protocol: 1 | 2, costAttributionByFactId?: Map<string, { companyEntityVersionId: string; companyName: string }>): ProjectionFactInput | ProjectionV2FactInput {
-  if (fact.numericProtocolVersion !== 2) return projectionFactFromStored(fact, projectById, [], costAttributionByFactId);
+function versionedProjectionFactFromStored(fact: ProjectionStoredFact, projectById: Map<string, { id: string; code: string; name: string }>, protocol: 1 | 2, costAttributionByFactId?: Map<string, { companyEntityVersionId: string; companyName: string }>, projectBorneExpenseClaimIds?: ReadonlySet<string>): ProjectionFactInput | ProjectionV2FactInput {
+  if (fact.numericProtocolVersion !== 2) return projectionFactFromStored(fact, projectById, [], costAttributionByFactId, projectBorneExpenseClaimIds);
   if (protocol !== 2) throw new BadRequestException("此经营读取协议不能表达新版四位金额，请使用新版经营读取入口");
   if (fact.amountCents !== null) throw new BadRequestException("新版经营事实混用了旧分金额，请核对原资料");
   const project = projectById.get(fact.projectId);
   return { numericProtocolVersion: 2, amountCents: null, amountYuan: fact.amountYuan === null ? null : fact.amountYuan.toFixed(4),
     id: fact.id, projectId: fact.projectId, projectCode: project?.code ?? "未知项目", projectName: project?.name ?? "未知项目", sourceType: fact.sourceType, sourceBusinessId: fact.sourceBusinessId, sourceVersion: fact.sourceVersion, sourceBusinessCode: fact.sourceBusinessCode,
     occurredAt: fact.occurredAt.toISOString(), confirmedAt: fact.confirmedAt.toISOString(), affiliateBusinessPartyVersionId: fact.affiliateBusinessPartyVersionId, affiliateNameSnapshot: fact.affiliateNameSnapshot, factKind: fact.factKind, operatingLevel: fact.operatingLevel, evidenceLevel: fact.evidenceLevel, direction: fact.direction, sourceSnapshot: fact.sourceSnapshot, entryKind: fact.entryKind, adjustsFactId: fact.adjustsFactId,
-    debtorSubject: fact.debtorSubjectKind && fact.debtorSubjectId ? { kind: fact.debtorSubjectKind, id: fact.debtorSubjectId } : null, creditorSubject: fact.creditorSubjectKind && fact.creditorSubjectId ? { kind: fact.creditorSubjectKind, id: fact.creditorSubjectId } : null, costBearingCompanySubject: costBearingSubject(fact, costAttributionByFactId), actualPayerSubject: fact.actualPayerSubjectKind && fact.actualPayerSubjectId ? { kind: fact.actualPayerSubjectKind, id: fact.actualPayerSubjectId } : null, subjectReferences: projectionFactSubjectReferences(fact), impacts: [] };
+    debtorSubject: fact.debtorSubjectKind && fact.debtorSubjectId ? { kind: fact.debtorSubjectKind, id: fact.debtorSubjectId } : null, creditorSubject: fact.creditorSubjectKind && fact.creditorSubjectId ? { kind: fact.creditorSubjectKind, id: fact.creditorSubjectId } : null, costBearingCompanySubject: costBearingSubject(fact, costAttributionByFactId, projectBorneExpenseClaimIds), actualPayerSubject: fact.actualPayerSubjectKind && fact.actualPayerSubjectId ? { kind: fact.actualPayerSubjectKind, id: fact.actualPayerSubjectId } : null, subjectReferences: projectionFactSubjectReferences(fact, projectBorneExpenseClaimIds), impacts: [] };
 }
-function versionedProjectionImpactFromStored(impact: StoredOperatingImpact, protocol: 1 | 2): ProjectionFactInput["impacts"][number] | ProjectionV2ImpactInput {
-  if (impact.numericProtocolVersion !== 2) return projectionImpactFromStored(impact);
+function versionedProjectionImpactFromStored(impact: StoredOperatingImpact, protocol: 1 | 2, projectBorneExpenseClaimIds?: ReadonlySet<string>): ProjectionFactInput["impacts"][number] | ProjectionV2ImpactInput {
+  const clearProjectBorneCostSubject =
+    impact.sourceType === "expense_claim_approval" &&
+    impact.impactKind === "confirmed_cost" &&
+    Boolean(projectBorneExpenseClaimIds?.has(impact.sourceBusinessId));
+  if (impact.numericProtocolVersion !== 2) return projectionImpactFromStored(impact, clearProjectBorneCostSubject);
   if (protocol !== 2 || impact.amountCents !== null) throw new BadRequestException("此经营读取协议不能表达新版四位影响，请使用新版经营读取入口");
-  return { numericProtocolVersion: 2, amountCents: null, amountYuan: impact.amountYuan === null ? null : impact.amountYuan.toFixed(4), id: impact.id, impactKind: impact.impactKind, direction: impact.direction, subjectRole: impact.subjectRole, subjectKind: impact.subjectKind, subjectId: impact.subjectId, costCategoryCode: impact.costCategoryCode, fundPurpose: impact.fundPurpose, description: impact.description, impactSnapshot: impact.impactSnapshot };
+  return { numericProtocolVersion: 2, amountCents: null, amountYuan: impact.amountYuan === null ? null : impact.amountYuan.toFixed(4), id: impact.id, impactKind: impact.impactKind, direction: impact.direction, subjectRole: clearProjectBorneCostSubject ? null : impact.subjectRole, subjectKind: clearProjectBorneCostSubject ? null : impact.subjectKind, subjectId: clearProjectBorneCostSubject ? null : impact.subjectId, costCategoryCode: impact.costCategoryCode, fundPurpose: impact.fundPurpose, description: impact.description, impactSnapshot: impact.impactSnapshot };
 }
 
 function projectExpenseCashCostImpact(
@@ -2822,7 +2864,8 @@ function projectionFactFromStored(
   fact: ProjectionStoredFact,
   projectById: Map<string, { id: string; code: string; name: string }>,
   impacts: StoredOperatingImpact[] = [],
-  costAttributionByFactId?: Map<string, { companyEntityVersionId: string; companyName: string }>
+  costAttributionByFactId?: Map<string, { companyEntityVersionId: string; companyName: string }>,
+  projectBorneExpenseClaimIds?: ReadonlySet<string>
 ): ProjectionFactInput {
   const project = projectById.get(fact.projectId);
   return {
@@ -2848,29 +2891,57 @@ function projectionFactFromStored(
     adjustsFactId: fact.adjustsFactId,
     debtorSubject: fact.debtorSubjectKind && fact.debtorSubjectId ? { kind: fact.debtorSubjectKind, id: fact.debtorSubjectId } : null,
     creditorSubject: fact.creditorSubjectKind && fact.creditorSubjectId ? { kind: fact.creditorSubjectKind, id: fact.creditorSubjectId } : null,
-    costBearingCompanySubject: costBearingSubject(fact, costAttributionByFactId),
+    costBearingCompanySubject: costBearingSubject(fact, costAttributionByFactId, projectBorneExpenseClaimIds),
     actualPayerSubject: fact.actualPayerSubjectKind && fact.actualPayerSubjectId ? { kind: fact.actualPayerSubjectKind, id: fact.actualPayerSubjectId } : null,
-    subjectReferences: projectionFactSubjectReferences(fact),
-    impacts: impacts.map(projectionImpactFromStored)
+    subjectReferences: projectionFactSubjectReferences(fact, projectBorneExpenseClaimIds),
+    impacts: impacts.map((impact) => projectionImpactFromStored(
+      impact,
+      impact.sourceType === "expense_claim_approval" &&
+        impact.impactKind === "confirmed_cost" &&
+        Boolean(projectBorneExpenseClaimIds?.has(impact.sourceBusinessId))
+    ))
   };
 }
 
 function projectionFactFromDetailStored(
   fact: DetailStoredFact,
   projectById: Map<string, { id: string; code: string; name: string }>,
-  costAttributionByFactId?: Map<string, { companyEntityVersionId: string; companyName: string }>
+  costAttributionByFactId?: Map<string, { companyEntityVersionId: string; companyName: string }>,
+  projectBorneExpenseClaimIds?: ReadonlySet<string>
 ): ProjectionFactInput {
   return projectionFactFromStored({
     ...fact,
     sourceSnapshot: fact.sourceSnapshot ?? {},
     subjectSnapshot: fact.subjectSnapshot ?? {}
-  }, projectById, [], costAttributionByFactId);
+  }, projectById, [], costAttributionByFactId, projectBorneExpenseClaimIds);
 }
 
 function costBearingSubject(
-  fact: { costBearingCompanySubjectKind: string | null; costBearingCompanySubjectId: string | null; subjectSnapshot: unknown },
-  costAttributionByFactId?: Map<string, { companyEntityVersionId: string; companyName: string }>
+  fact: {
+    id?: string;
+    sourceType?: string;
+    sourceBusinessId?: string;
+    costBearingCompanySubjectKind: string | null;
+    costBearingCompanySubjectId: string | null;
+    subjectSnapshot: unknown;
+  },
+  costAttributionByFactId?: Map<string, { companyEntityVersionId: string; companyName: string }>,
+  projectBorneExpenseClaimIds?: ReadonlySet<string>
 ) {
+  const attribution = costAttributionByFactId?.get(fact.id ?? "");
+  if (
+    fact.sourceType === "expense_claim_approval" &&
+    fact.sourceBusinessId &&
+    projectBorneExpenseClaimIds?.has(fact.sourceBusinessId)
+  ) {
+    return attribution
+      ? {
+          kind: "participating_company",
+          id: attribution.companyEntityVersionId,
+          name: attribution.companyName
+        }
+      : null;
+  }
   if (fact.costBearingCompanySubjectKind && fact.costBearingCompanySubjectId) {
     return {
       kind: fact.costBearingCompanySubjectKind,
@@ -2878,7 +2949,6 @@ function costBearingSubject(
       name: projectionSubjectName(fact.subjectSnapshot, "costBearingCompany")
     };
   }
-  const attribution = costAttributionByFactId?.get((fact as { id?: string }).id ?? "");
   return attribution
     ? {
         kind: "participating_company",
@@ -2923,16 +2993,17 @@ function projectionReplacementTargetFromStored(
 }
 
 function projectionImpactFromStored(
-  impact: StoredOperatingImpact
+  impact: StoredOperatingImpact,
+  clearCostBearingSubject = false
 ): ProjectionFactInput["impacts"][number] {
   return {
     id: impact.id,
     impactKind: impact.impactKind,
     amountCents: requireLegacyOperatingCents(impact),
     direction: impact.direction,
-    subjectRole: impact.subjectRole,
-    subjectKind: impact.subjectKind,
-    subjectId: impact.subjectId,
+    subjectRole: clearCostBearingSubject ? null : impact.subjectRole,
+    subjectKind: clearCostBearingSubject ? null : impact.subjectKind,
+    subjectId: clearCostBearingSubject ? null : impact.subjectId,
     costCategoryCode: impact.costCategoryCode,
     fundPurpose: impact.fundPurpose,
     description: impact.description,
@@ -2941,15 +3012,16 @@ function projectionImpactFromStored(
 }
 
 function projectionImpactFromDetailStored(
-  impact: DetailStoredImpact
+  impact: DetailStoredImpact,
+  clearCostBearingSubject = false
 ): ProjectionFactInput["impacts"][number] {
   return {
     id: impact.id,
     impactKind: impact.impactKind,
     amountCents: requireLegacyOperatingCents(impact),
     direction: impact.direction,
-    subjectKind: impact.subjectKind,
-    subjectId: impact.subjectId,
+    subjectKind: clearCostBearingSubject ? null : impact.subjectKind,
+    subjectId: clearCostBearingSubject ? null : impact.subjectId,
     costCategoryCode: impact.costCategoryCode,
     fundPurpose: impact.fundPurpose
   };
@@ -3346,7 +3418,8 @@ function projectionSubjectName(snapshot: unknown, role: string): string | null {
   return name || null;
 }
 
-export function projectionFactSubjectReferences(fact: {
+export function projectionFactSubjectReferences(
+  fact: {
   sourceType: string;
   sourceBusinessId: string;
   sourceSnapshot: unknown;
@@ -3363,20 +3436,26 @@ export function projectionFactSubjectReferences(fact: {
   costBearingCompanySubjectKind: string | null;
   costBearingCompanySubjectId: string | null;
   subjectSnapshot: unknown;
-}) {
+},
+  projectBorneExpenseClaimIds?: ReadonlySet<string>
+) {
+  const suppressCostBearingCompany =
+    fact.sourceType === "expense_claim_approval" &&
+    Boolean(fact.sourceBusinessId && projectBorneExpenseClaimIds?.has(fact.sourceBusinessId));
   const values = [
     [fact.debtorSubjectKind, fact.debtorSubjectId],
     [fact.creditorSubjectKind, fact.creditorSubjectId],
     [fact.approvedPayerSubjectKind, fact.approvedPayerSubjectId],
     [fact.actualPayerSubjectKind, fact.actualPayerSubjectId],
     [fact.payeeSubjectKind, fact.payeeSubjectId],
-    [fact.costBearingCompanySubjectKind, fact.costBearingCompanySubjectId]
+    ...(suppressCostBearingCompany ? [] : [[fact.costBearingCompanySubjectKind, fact.costBearingCompanySubjectId]])
   ];
   const direct = values
     .filter((value): value is [string, string] => Boolean(value[0] && value[1]))
     .map(([kind, id]) => ({ kind, id }));
   const snapshots = jsonRecord(fact.subjectSnapshot);
-  const aliases = Object.values(snapshots).flatMap((value) => {
+  const aliases = Object.entries(snapshots).flatMap(([key, value]) => {
+    if (suppressCostBearingCompany && key === "costBearingCompany") return [];
     const snapshot = jsonRecord(value);
     const kind = typeof snapshot.kind === "string" ? snapshot.kind : null;
     if (!kind) return [];
