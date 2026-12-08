@@ -3300,4 +3300,86 @@ describe("PaymentReadService", () => {
     );
     expect(sheet.getRow(2).getCell(5).value).toBe(1000);
   }, 20_000);
+
+  it("returns contract_advance application preview with effective total, agreement text, and 30% warning summary (#559)", async () => {
+    const prisma = {
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "cv-adv-1",
+          contractId: "contract-adv-1",
+          versionNo: 1,
+          status: "effective",
+          effectiveAt: new Date("2026-12-01T00:00:00.000Z"),
+          amountCents: 100_000_000n,
+          amountYuan: new Prisma.Decimal("1000000.0000"),
+          amountLimitType: "capped",
+          numericProtocolVersion: 2,
+          settlementMode: "settlement_required",
+          signingSubjectType: "our_company",
+          paymentAgreementText: "签合同后付 20% 预付款，发货结算时自动抵扣"
+        })
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "contract-adv-1",
+          projectId: "project-1",
+          code: "HT-MAT-2026-001",
+          name: "钢筋采购合同",
+          contractTypeKey: "material_purchase",
+          voidedAt: null
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({ id: "project-1", name: "一期项目" })
+      },
+      paymentTermsVersion: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "terms-adv-1",
+          originalText: "旧条款原文"
+        })
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pay-adv-paid",
+            sourceType: "contract_advance",
+            status: "paid",
+            requestedAmountCents: 35_000_000n,
+            approvedAmountCents: 35_000_000n,
+            paidAmountCents: 35_000_000n,
+            remainingWithdrawnCents: null
+          }
+        ])
+      },
+      $queryRaw: jest.fn((query: TemplateStringsArray | { strings?: readonly string[] }) => {
+        const sql = Array.isArray(query)
+          ? query.join(" ")
+          : "strings" in query
+            ? (query.strings ?? []).join(" ")
+            : "";
+        if (sql.includes("jg_read_text_payment_agreement_v1")) {
+          return Promise.resolve([{ agreementText: "签合同后付 20% 预付款（补充协议更新）" }]);
+        }
+        return Promise.resolve([]);
+      })
+    };
+    const service = new PaymentReadService(prisma as never);
+
+    const preview = await service.getContractApplication("cv-adv-1", undefined, "contract_advance");
+
+    expect(preview.paymentMode).toBe("contract_advance");
+    expect(preview.paymentAgreementText).toBe("签合同后付 20% 预付款（补充协议更新）");
+    expect(preview.advanceSummary).toMatchObject({
+      unlimitedTotal: false,
+      contractAmountCents: "100000000",
+      contractOccupiedCents: "35000000",
+      contractRemainingCents: "65000000",
+      advancePaidCents: "35000000",
+      warningThresholdRatioBps: 3000,
+      warningThresholdAmountCents: "30000000"
+    });
+    expect(preview.advanceSummary?.currentWarning.exceedsThreshold).toBe(true);
+    expect(preview.advanceSummary?.currentWarning.cumulativePercentText).toBe("35.00%");
+    expect(preview.capacity.maxRequestableCents).toBe("65000000");
+  });
 });

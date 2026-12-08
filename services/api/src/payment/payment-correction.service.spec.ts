@@ -462,4 +462,49 @@ describe("PaymentCorrectionService capacity enforcement (#511)", () => {
     });
     expect(confirmed.netPaidCents).toBe("7000000");
   });
+
+  it("blocks upward correction exceeding effective contract ceiling for contract_advance (#559)", async () => {
+    const { service } = createFixture({
+      payment: {
+        sourceType: "contract_advance",
+        signedSettlementId: null,
+        settlementId: null,
+        approvedAmountCents: 10_000_000n,
+        paidAmountCents: 4_000_000n
+      },
+      execution: {
+        amountCents: 4_000_000n
+      },
+      contractVersion: {
+        id: "ver-1",
+        contractId: "con-1",
+        effectiveAt: new Date("2026-10-01T00:00:00.000Z"),
+        amountCents: 8_000_000n,
+        amountYuan: new Prisma.Decimal("80000.0000"),
+        amountLimitType: "capped"
+      },
+      // Another active payment occupies 3,000,000 cents -> remaining for pay-1 is 5,000,000
+      contractPaymentRequests: [
+        {
+          id: "pay-other",
+          sourceType: "contract_advance",
+          status: "paid",
+          requestedAmountCents: 3_000_000n,
+          approvedAmountCents: 3_000_000n,
+          paidAmountCents: 3_000_000n,
+          remainingWithdrawnCents: null,
+          paymentTermsStageId: null
+        }
+      ]
+    });
+
+    await expect(
+      service.request("pay-1", "exec-1", "staff-1", {
+        correctedAmountCents: "5000001",
+        correctedPaidAt: "2026-11-02",
+        correctionReason: "预付款调高超过有效合同总额",
+        idempotencyKey: "req-adv-over"
+      })
+    ).rejects.toThrow("更正后超过有效合同可付总额，当前最多可更正为 50,000.00 元");
+  });
 });

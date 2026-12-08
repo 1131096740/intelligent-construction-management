@@ -73,6 +73,15 @@
             <template #contractTypeKey="{ row }">
               {{ contractTypeLabel(row.contractTypeKey) }}
             </template>
+            <template #partyAName="{ row }">
+              {{ row.partyAName || "—" }}
+            </template>
+            <template #createdByName="{ row }">
+              {{ row.createdByName || "—" }}
+            </template>
+            <template #updatedAt="{ row }">
+              {{ row.updatedAt ? dateFormat.format(new Date(row.updatedAt)) : "—" }}
+            </template>
             <template #amountYuan="{ row }">
               <span class="amount-num">¥ {{ formatMoney(row.amountYuan) }}</span>
             </template>
@@ -859,14 +868,17 @@ const statusFilterOptions = [
 
 const listColumns = [
   { colKey: "contractNo", title: "合同编号", width: 145 },
-  { colKey: "contractName", title: "合同名称", minWidth: 180 },
-  { colKey: "projectName", title: "所属项目", minWidth: 180 },
+  { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
+  { colKey: "projectName", title: "所属项目", minWidth: 180, ellipsis: true },
   { colKey: "contractTypeKey", title: "合同类型", width: 110 },
-  { colKey: "counterparty", title: "乙方单位", minWidth: 150 },
+  { colKey: "partyAName", title: "甲方单位", minWidth: 160, ellipsis: true },
+  { colKey: "counterparty", title: "乙方单位", minWidth: 150, ellipsis: true },
   { colKey: "amountYuan", title: "合同金额（含税）", width: 145, align: "right" as const },
   { colKey: "opening", title: "接管前已结 / 已付", width: 190, align: "right" as const },
   { colKey: "signedScanCount", title: "扫描件", width: 76, align: "center" as const },
+  { colKey: "createdByName", title: "录入人", width: 100 },
   { colKey: "takeoverStatus", title: "状态", width: 140 },
+  { colKey: "updatedAt", title: "更新时间", width: 160 },
   { colKey: "operation", title: "操作", width: 170, fixed: "right" as const }
 ];
 

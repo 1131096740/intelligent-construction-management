@@ -67,6 +67,7 @@ export type SignedSettlementLedgerRow = {
   confirmedAt: string | null;
   confirmedDate: string | null;
   confirmedAtText: string;
+  ownerName: string;
   reviewerName: string;
   status: string;
   statusLabel: string;
@@ -207,28 +208,28 @@ export class SignedSettlementLedgerService {
     if (settlements.length === 0) return [];
 
     const projectIds = [...new Set(settlements.map((settlement) => settlement.projectId))];
-    const reviewerIds = [
+    const userIds = [
       ...new Set(
         settlements
-          .map((settlement) => settlement.reviewedByUserId)
+          .flatMap((settlement) => [settlement.ownerUserId, settlement.reviewedByUserId])
           .filter((id): id is string => typeof id === "string" && id.length > 0)
       )
     ];
-    const [projects, roleKeysByProject, reviewers] = await Promise.all([
+    const [projects, roleKeysByProject, users] = await Promise.all([
       this.prisma.project.findMany({
         where: { id: { in: projectIds } },
         select: { id: true, name: true }
       }),
       this.projectVisibility.effectiveRoleKeysByProject(actorUserId, projectIds),
-      reviewerIds.length
+      userIds.length
         ? this.prisma.user.findMany({
-            where: { id: { in: reviewerIds } },
+            where: { id: { in: userIds } },
             select: { id: true, name: true }
           })
         : Promise.resolve([])
     ]);
     const projectNameById = new Map(projects.map((project) => [project.id, project.name]));
-    const reviewerNameById = new Map(reviewers.map((reviewer) => [reviewer.id, reviewer.name]));
+    const userNameById = new Map(users.map((user) => [user.id, user.name]));
 
     const visibleRows = settlements
       .filter((settlement) =>
@@ -240,7 +241,8 @@ export class SignedSettlementLedgerService {
         toLedgerRow(
           settlement,
           projectNameById.get(settlement.projectId) ?? "待确定",
-          reviewerNameById.get(settlement.reviewedByUserId ?? "") ?? "—"
+          userNameById.get(settlement.ownerUserId) ?? "—",
+          userNameById.get(settlement.reviewedByUserId ?? "") ?? "—"
         )
       )
       .filter((row) =>
@@ -257,6 +259,7 @@ export class SignedSettlementLedgerService {
               row.counterparty,
               row.contractKindLabel,
               row.relationshipLabel,
+              row.ownerName,
               row.reviewerName
             ]
           },
@@ -334,6 +337,7 @@ const LEDGER_COLUMNS: LedgerExcelColumn<SignedSettlementLedgerRow>[] = [
   { header: "确认序号", key: "confirmationNo", width: 12 },
   { header: "复核状态", key: "statusLabel", width: 14 },
   { header: "复核日期", key: "confirmedDate", width: 14, kind: "date", numFmt: LEDGER_DATE_FORMAT },
+  { header: "经办人 / 登记人", key: "ownerName", width: 14 },
   { header: "复核人", key: "reviewerName", width: 14 },
   { header: "更新时间", key: "updatedAt", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT }
 ];
@@ -351,6 +355,7 @@ function toLedgerRow(
     updatedAt: Date;
   },
   project: string,
+  ownerName: string,
   reviewerName: string
 ): SignedSettlementLedgerRow {
   const source = asRecord(settlement.confirmedContractSource);
@@ -380,6 +385,7 @@ function toLedgerRow(
     confirmedAt,
     confirmedDate: confirmedAt.slice(0, 10),
     confirmedAtText: confirmedAt.slice(0, 10),
+    ownerName,
     reviewerName,
     status: "confirmed",
     statusLabel: "已复核入账",

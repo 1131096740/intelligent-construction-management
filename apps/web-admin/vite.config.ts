@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 import {
   createTDesignOnDemandPlugins,
   resolveTDesignManualChunk
-} from "./src/build/tdesign-auto-import";
+} from "./scripts/tdesign-auto-import";
 
 export default defineConfig({
   plugins: [vue(), ...createTDesignOnDemandPlugins()],

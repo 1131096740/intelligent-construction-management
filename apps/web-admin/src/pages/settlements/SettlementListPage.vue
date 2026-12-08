@@ -135,7 +135,7 @@
         @action="loadSettlementLedger"
       />
 
-      <div class="jg-table-region jg-desktop-record-list">
+      <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
         <t-table
           v-if="!errorMessage && (ledgerLoading || filteredSettlementLedgerRows.length)"
           row-key="id"
@@ -144,6 +144,7 @@
           :columns="visibleSettlementLedgerColumns"
           :data="filteredSettlementLedgerRows"
           :loading="ledgerLoading"
+          horizontal-scroll-affixed-bottom
         >
           <template #currentNode="{ row }">
             <t-tag
@@ -186,6 +187,8 @@
             <strong>{{ row.settlementNo }}</strong>
             <span v-if="visibleSettlementColumnKeys.includes('project')" class="settlement-compact__meta">{{ row.project }}</span>
             <span v-if="visibleSettlementColumnKeys.includes('contractNo')" class="settlement-compact__meta">{{ row.contractNo }}</span>
+            <span v-if="visibleSettlementColumnKeys.includes('contractName') && row.contractName && row.contractName !== '-'" class="settlement-compact__meta">{{ row.contractName }}</span>
+            <span v-if="visibleSettlementColumnKeys.includes('counterparty') && row.counterparty && row.counterparty !== '-'" class="settlement-compact__meta">{{ row.counterparty }}</span>
             <details v-if="compactDetailColumns.length">
               <summary>办理信息</summary>
               <dl>
@@ -306,6 +309,7 @@ import {
   type SignedSettlementLedgerPage
 } from "../../api/core-flow-read.api";
 import {
+  mergeAddedDefaultColumns,
   normalizeVisibleColumnKeys,
   readPersonalTablePreferences,
   writePersonalTablePreferences
@@ -435,7 +439,7 @@ const visibleSettlementLedgerColumns = computed(() => {
   const columns = settlementLedgerColumns.filter((column) =>
     column.colKey === "operation" || column.colKey === "contractRelationshipLabel" || visible.has(String(column.colKey))
   );
-  const primaryKeys = ["settlementNo", "project", "contractNo", "amount"];
+  const primaryKeys = ["settlementNo", "project", "contractNo", "contractName", "counterparty", "amount"];
   return [
     ...primaryKeys.flatMap(key => columns.filter(column => column.colKey === key)),
     ...columns.filter(column => !primaryKeys.includes(column.colKey ?? ""))
@@ -479,17 +483,27 @@ function toggleSettlementColumn(key: string) {
   saveSettlementColumnPreferences();
 }
 
+const NEWLY_ADDED_SETTLEMENT_COLUMNS = ["contractName", "counterparty", "initiatorName"] as const;
+
 function loadSettlementColumnPreferences() {
   const storageKey = settlementPreferenceStorageKey.value;
   if (!storageKey) {
     visibleSettlementColumnKeys.value = [...configurableSettlementColumnKeys];
     return;
   }
-  visibleSettlementColumnKeys.value = readPersonalTablePreferences(
-    getPreferenceStorage(),
+  const storage = getPreferenceStorage();
+  const saved = readPersonalTablePreferences(
+    storage,
     storageKey,
     configurableSettlementColumnKeys
   ).visibleColumnKeys;
+  visibleSettlementColumnKeys.value = mergeAddedDefaultColumns(
+    storage,
+    storageKey,
+    saved,
+    configurableSettlementColumnKeys,
+    NEWLY_ADDED_SETTLEMENT_COLUMNS
+  );
 }
 
 function saveSettlementColumnPreferences() {
@@ -497,7 +511,8 @@ function saveSettlementColumnPreferences() {
   if (!storageKey) return;
   writePersonalTablePreferences(getPreferenceStorage(), storageKey, {
     query: "",
-    visibleColumnKeys: visibleSettlementColumnKeys.value
+    visibleColumnKeys: visibleSettlementColumnKeys.value,
+    knownColumnKeys: configurableSettlementColumnKeys
   });
 }
 

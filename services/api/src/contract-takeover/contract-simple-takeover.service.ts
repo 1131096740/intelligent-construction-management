@@ -425,6 +425,7 @@ export class ContractSimpleTakeoverService {
         contractNo: contract.code ?? (form.contractNo || contract.temporaryCode || ""),
         contractName: contract.name,
         contractTypeKey: contract.contractTypeKey ?? "other",
+        partyAName: form.partyA || contract.companyEntityName || version.companyEntityNameSnapshot || "",
         counterparty: contract.counterparty,
         amountYuan: version.amountYuan ? Number(version.amountYuan) : Number(version.amountCents) / 100,
         historicalSettledYuan: Number(takeover.historicalSettledCents) / 100,

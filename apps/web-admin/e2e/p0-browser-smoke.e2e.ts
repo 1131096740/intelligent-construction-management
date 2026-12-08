@@ -1165,6 +1165,7 @@ test("general procurement keeps SMS retry on the current independent duty", asyn
     estimatedAmount: null, approvals: [], submissions: [], payments: [], ...state
   } }));
   await page.route(match("/api/approval-forms/general_procurement/synthetic-general/capability"), route => route.fulfill({ status: 404, json: {} }));
+  await page.route(match("/api/approval-progress"), route => route.fulfill({ json: { items: [], nextCursor: null } }));
   const approval = [
     { attemptId: "procurement-original", dutyName: "部门并联审批", status: "failed", canRetry: true },
     { attemptId: "director-unknown", dutyName: "主管并联审批", status: "unknown", canRetry: false }

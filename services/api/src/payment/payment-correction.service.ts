@@ -21,6 +21,7 @@ import {
   sumContractDueAllocatedCentsForSettlement,
   sumProjectProxyPaymentCents
 } from "./payment-request-capacity";
+import { assertContractAdvanceCapacityForExistingPayment } from "./contract-advance-capacity";
 import { PAYMENT_TEXT_AGREEMENT_BASIS } from "./payment-text-agreement";
 import {
   loadSignedSettlementPaymentBasis,
@@ -560,6 +561,14 @@ export class PaymentCorrectionService {
 
       if (payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS) {
         await assertTextAgreementCapacity(tx, payment, nextPaid);
+      }
+
+      if (payment.sourceType === "contract_advance") {
+        await assertContractAdvanceCapacityForExistingPayment(tx, payment, nextPaid, {
+          lock,
+          errorPrefix: "更正后超过有效合同可付总额",
+          actionVerb: "更正为"
+        });
       }
     }
 
