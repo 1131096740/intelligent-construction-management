@@ -1,4 +1,0 @@
-phase=DONE
-exit_code=0
-container=removed
-final_exit_code=0
