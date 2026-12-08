@@ -57,8 +57,10 @@ const statusOptions = [
 const columns = [
   { colKey: "code", title: "付款编号", width: 150, fixed: "left" as const },
   { colKey: "procurementCode", title: "采购编号", width: 150 },
-  { colKey: "project", title: "项目", width: 180 },
-  { colKey: "merchantPayee", title: "商户 / 收款对象", width: 190 },
+  { colKey: "project", title: "项目", width: 180, ellipsis: true },
+  { colKey: "payerCompanyName", title: "付款主体（我方公司）", width: 170, ellipsis: true },
+  { colKey: "merchantPayee", title: "商户 / 收款对象", width: 190, ellipsis: true },
+  { colKey: "handlerName", title: "经办人 / 申请人", width: 124 },
   { colKey: "approvalAmount", title: "审批金额", width: 120, align: "right" as const },
   { colKey: "paymentProgress", title: "实付 / 退款 / 剩余", width: 190, align: "right" as const },
   { colKey: "receiptInvoice", title: "收货 / 发票", width: 180 },
@@ -170,8 +172,14 @@ const mobileRows = computed(() => rows.value.map((row) => ({
   id: row.id, title: row.merchantName ?? row.payee?.name ?? row.payeeName ?? "材料付款", code: row.code,
   meta: `${row.project.code} · ${row.project.name}`, status: row.statusLabel,
   amount: `审批金额 ${money(row.approvalAmountCents)}`,
-  facts: [{ label: "采购编号", value: row.procurement.code }, { label: "付款进度", value: paymentProgress(row) },
-    { label: "收货发票", value: receiptInvoice(row) }, { label: "当前办理", value: row.currentTask.label }],
+  facts: [
+    { label: "采购编号", value: row.procurement.code },
+    ...(row.payerCompanyName ? [{ label: "付款主体", value: row.payerCompanyName }] : []),
+    ...(row.handler?.name ? [{ label: "经办人", value: row.handler.name }] : []),
+    { label: "付款进度", value: paymentProgress(row) },
+    { label: "收货发票", value: receiptInvoice(row) },
+    { label: "当前办理", value: row.currentTask.label }
+  ],
   nextAction: taskPresentation(row).actionLabel
 })));
 onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
@@ -247,7 +255,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
       <label class="filter-field filter-field--keyword"><span>关键词</span><t-input
         v-model="filters.keyword"
         clearable
-        placeholder="付款编号、采购编号或商户"
+        placeholder="付款编号、采购编号、付款主体或商户"
         @enter="loadPayments"
       /></label>
     </BusinessTableToolbar>
@@ -320,7 +328,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
           :columns="columns"
           :data="rows"
           :loading="loading"
-          :scroll="{ x: 1_570 }"
+          :scroll="{ x: 1_864 }"
           horizontal-scroll-affixed-bottom
         >
           <template #code="{ row }">
@@ -337,8 +345,14 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
           <template #project="{ row }">
             {{ row.project.code }} · {{ row.project.name }}
           </template>
+          <template #payerCompanyName="{ row }">
+            {{ row.payerCompanyName || "待确定" }}
+          </template>
           <template #merchantPayee="{ row }">
             {{ row.merchantName ?? row.payee?.name ?? row.payeeName ?? row.procurement.supplierName ?? "待填写" }}
+          </template>
+          <template #handlerName="{ row }">
+            {{ row.handler?.name || "待确定" }}
           </template>
           <template #approvalAmount="{ row }">
             <strong class="amount-cell">{{ money(row.approvalAmountCents) }}</strong>

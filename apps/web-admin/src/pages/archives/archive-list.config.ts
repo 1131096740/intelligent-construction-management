@@ -35,6 +35,7 @@ export interface ArchiveLedgerRow {
   archiveStatus: string;
   statusTone: ArchiveTone;
   uploadDepartment: string;
+  uploadedByName?: string;
   confirmedBy: string;
   lastAction: string;
   createdAt?: string;
@@ -59,7 +60,7 @@ export const archiveFilterFields: ArchiveFilterField[] = [
   { key: "archiveStatus", label: "归档状态", placeholder: "全部状态", type: "select" },
   { key: "dateFrom", label: "开始日期", placeholder: "2026-01-01", type: "date" },
   { key: "dateTo", label: "结束日期", placeholder: "2026-12-31", type: "date" },
-  { key: "keyword", label: "关键词", placeholder: "业务编号/文件名称", type: "keyword" }
+  { key: "keyword", label: "关键词", placeholder: "业务编号/文件名称/上传人", type: "keyword" }
 ];
 
 export const archiveSummaryItems: ArchiveSummaryItem[] = [
@@ -82,6 +83,7 @@ export const archiveLedgerColumns: PrimaryTableCol<ArchiveLedgerRow>[] = [
   { colKey: "fileSource", title: "文件来源", minWidth: 220, ellipsis: true },
   { colKey: "archiveStatus", title: "归档状态", width: 96 },
   { colKey: "uploadDepartment", title: "上传部门", width: 88 },
+  { colKey: "uploadedByName", title: "上传人", width: 100 },
   { colKey: "confirmedBy", title: "确认/入账人", width: 100 },
   { colKey: "lastAction", title: "最近操作", width: 176 },
   { colKey: "operation", title: "操作", width: 148, fixed: "right" }
@@ -129,6 +131,8 @@ export function filterArchiveLedgerRows(
         row.fileSource,
         row.archiveStatus,
         row.uploadDepartment,
+        row.uploadedByName ?? "",
+        row.confirmedBy,
         contractText,
         normalize(row.counterpartyName ?? "")
       ].some((value) => normalize(value).includes(keyword));

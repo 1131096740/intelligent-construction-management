@@ -19,7 +19,11 @@ import {
 } from "./approval-pdf-labels";
 import { buildV3DocumentFromRenderInput } from "./approval-pdf-v3-mapper";
 import { additionalApprovalFacts, ADDITIONAL_APPROVAL_TITLES, type ApprovalBusinessFacts } from "./approval-business-facts";
-import { retainedApprovalSummary, type RetainedApprovalSummary } from "./retained-approval-summary";
+import {
+  resolveRetainedApprovalTargetPath,
+  retainedApprovalSummary,
+  type RetainedApprovalSummary
+} from "./retained-approval-summary";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { isFormalApprovalV6, markFormalApprovalPdf, watermarkApprovalPdf, watermarkApprovalPdfDocument } from "./approval-pdf-watermark";
 import { CONTRACT_RELATIONSHIP_LABELS, downstreamContractRelationship, isContractRelationship } from "@jiangkong/shared-domain";
@@ -631,13 +635,21 @@ export class ApprovalFormService implements OnModuleDestroy {
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {})
     });
     const candidateIds = candidates.map((candidate) => candidate.id);
+    const applicantIds = [...new Set(candidates.map((candidate) => candidate.applicantUserId).filter(Boolean))];
     const allCandidateLogs = candidateIds.length
       ? await this.prisma.approvalActionLog.findMany({
           where: { approvalInstanceId: { in: candidateIds } },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }]
         })
       : [];
-    const logsByInstanceId = new Map<string, typeof allCandidateLogs>();
+    const applicantUsers = applicantIds.length && typeof this.prisma.user?.findMany === "function"
+      ? await this.prisma.user.findMany({
+          where: { id: { in: applicantIds } },
+          select: { id: true, name: true }
+        })
+      : [];
+    const applicantNameById = new Map(applicantUsers.map((user) => [user.id, user.name]));
+    const logsByInstanceId = new Map<string, (typeof allCandidateLogs)[number][]>();
     for (const log of allCandidateLogs) {
       const key = log.approvalInstanceId ?? (candidateIds.length === 1 ? candidateIds[0] : undefined);
       if (!key) continue;
@@ -645,7 +657,21 @@ export class ApprovalFormService implements OnModuleDestroy {
       if (list) list.push(log);
       else logsByInstanceId.set(key, [log]);
     }
-    const items: Array<{ id: string; businessType: string; businessId: string; title: string; code: string; approvedAt: Date; available: boolean; unavailableReason: string | null; summary?: RetainedApprovalSummary }> = [];
+    const items: Array<{
+      id: string;
+      businessType: string;
+      businessId: string;
+      title: string;
+      code: string;
+      applicantName: string | null;
+      handlerName: string | null;
+      submittedAt: Date | null;
+      targetPath: string | null;
+      approvedAt: Date;
+      available: boolean;
+      unavailableReason: string | null;
+      summary?: RetainedApprovalSummary;
+    }> = [];
     for (const instance of candidates) {
       const latest = await this.prisma.approvalInstance.findFirst({
         where: { businessType: instance.businessType, businessId: instance.businessId },
@@ -676,9 +702,18 @@ export class ApprovalFormService implements OnModuleDestroy {
       const summary = available && !missingRetiredArchive
         ? await retainedApprovalSummary(this.prisma, instance, facts, actorUserId, this.projectVisibility)
         : undefined;
+      const targetPath = await resolveRetainedApprovalTargetPath(
+        this.prisma,
+        instance.businessType,
+        instance.businessId,
+        facts
+      );
+      const applicantName = applicantNameById.get(instance.applicantUserId) ?? facts?.applicantName ?? null;
+      const handlerName = summary?.handlerName ?? null;
       items.push({ id: instance.id, businessType: instance.businessType, businessId: instance.businessId,
         title: instance.businessType === "settlement" ? "历史结算单" : BUSINESS_TYPE_LABELS[instance.businessType],
-        code, summary, approvedAt: logs.at(-1)?.createdAt ?? instance.updatedAt,
+        code, applicantName, handlerName, submittedAt: instance.createdAt ?? null, targetPath, summary,
+        approvedAt: logs.at(-1)?.createdAt ?? instance.updatedAt,
         available: available && !missingRetiredArchive, unavailableReason: missingRetiredArchive || (available ? null : "历史审批或签名证据不完整，请核查原审批记录") });
     }
     return { items, nextCursor: candidates.length === 50 ? candidates.at(-1)!.id : null };

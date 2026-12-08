@@ -22,7 +22,7 @@
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "2d4ba22fd4bbcebb8de13fc3c59236005bcb76d8c3946411845d687b25275f2e",
+      "sha256": "86a0455cc202cd7b98359c44424b7d4ad7802dae57be5d3f34864e8ebd4c7bdd",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
@@ -42,7 +42,7 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "8e5565c2fb94556f0d60c381b95ec83a1c685ebf2d49a4c5afa336638b2ebb96",
+      "sha256": "05d7c7b83d4453cc9745da1a97d80b599dddfb3300efcbe901ccfc160e332350",
       "status": "ready",
       "summary": {
         "registeredActionCount": 401,
@@ -53,7 +53,7 @@
         "totalVueFileCount": 225,
         "parsedVueFileCount": 225,
         "reachableProductionModuleCount": 385,
-        "templateEventDirectiveCount": 1381,
+        "templateEventDirectiveCount": 1383,
         "propCallbackDirectiveCount": 4,
         "coveredProductionMutationConsumerCount": 395,
         "candidateProductionMutationConsumerCount": 395,
@@ -64,7 +64,7 @@
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "388f61961a38a8bf873f1c2e44e0b8ca92dd4751eb06afc753f111d7e1a8e327",
+      "sha256": "8e3b1dd610105fd646face8c55368987191a26034e0e1ad4ac1cb5cf910eb1e1",
       "status": "ready",
       "summary": {
         "routeCount": 815,

@@ -211,6 +211,7 @@
               <dt>合同</dt><dd>{{ row.contractName || "未关联合同" }}</dd>
               <dt>单位</dt><dd>{{ row.counterpartyName || "未记录相对方" }}</dd>
               <dt>上传部门</dt><dd>{{ row.uploadDepartment }}</dd>
+              <dt>上传人</dt><dd>{{ row.uploadedByName || "—" }}</dd>
               <dt>确认/入账人</dt><dd>{{ row.confirmedBy }}</dd>
               <dt>最近操作</dt><dd>{{ row.lastAction }}</dd>
             </dl>
@@ -266,6 +267,9 @@
           </template>
           <template #contractName="{ row }">
             {{ row.contractName || "未关联合同" }}
+          </template>
+          <template #uploadedByName="{ row }">
+            {{ row.uploadedByName || "—" }}
           </template>
           <template #operation="{ row }">
             <div class="archive-row-actions">
