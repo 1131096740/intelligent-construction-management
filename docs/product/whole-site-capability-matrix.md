@@ -6,19 +6,19 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `40ea5d674324e062fa6a4d5458e05c2f98675464dedccb34e34e0e2aa41222f3` |
+| nestRoutes | ready | `4554c5a83a1293775d1e9c037efa8d7d2ed6981b9734b52cfa40cf613e4f7fa0` |
 | webApiWrappers | ready | `9b3607ebe075bc1d0202abf3b3cdc68cdb3a5bc9dad2fedb1ba7bd4873069094` |
 | webPageActions | ready | `7a890322b65fab0aaf40fc3d4b9f2f6832ab290819687a59e835ff836c9b4292` |
-| routeUsage | ready | `87c22bf493ef497095f05f0155e2d4960a304166039003cbab606bcc24a15962` |
+| routeUsage | ready | `c2ab79189958b5437921d84c3701010d1c3bdde64608bf4207028c2dcdf57753` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 942 |
+| routeCount | 910 |
 | pageRouteCount | 616 |
 | externalTakeoverRouteCount | 73 |
-| exitCandidateRouteCount | 147 |
+| exitCandidateRouteCount | 115 |
 | internalTaskRouteCount | 106 |
 | unclassifiedRouteCount | 0 |
 | mainRequestBindingCount | 856 |
@@ -48,7 +48,6 @@
 | DELETE | /contract-versions/:toContractVersionId/bill-transitions | exit_candidate | none | — | — | not_applicable | — |
 | DELETE | /contract-workbench/:contractVersionId/parties/:partySnapshotId | exit_candidate | none | — | — | not_applicable | — |
 | DELETE | /projects/:projectId/participating-companies/:participantId | page | web_api_wrapper | apps/web-admin/src/api/project-operating-profile.api.ts#removeProjectParticipatingCompany | project-operating-profile.remove-participating-company | covered | — |
-| DELETE | /spot-procurements/:procurementId/receipt/photos/:photoId | exit_candidate | none | — | — | not_applicable | — |
 | GET | /account-security/options | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#fetchAccountOptions | — | not_applicable | — |
 | GET | /actual-purchase-batches/:batchId | internal_task | operator_endpoint | apps/web-admin/src/api/actual-purchase-batch.api.ts#fetchActualPurchaseBatch | — | not_applicable | — |
 | GET | /actual-purchase-batches | page | web_api_wrapper | apps/web-admin/src/api/actual-purchase-batch.api.ts#listActualPurchaseBatches | — | not_applicable | — |
@@ -410,7 +409,6 @@
 | PATCH | /spot-procurement-payments/:paymentId/draft | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#updateSpotProcurementPaymentDraft | spot-procurement-payment.draft.update | covered | — |
 | PATCH | /spot-procurement-payments/:paymentId/payer | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#updateSpotProcurementPaymentPayer | spot-procurement-payment.payer.update | covered | — |
 | PATCH | /spot-procurements/:procurementId/draft | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#updateSpotProcurementDraft | spot-procurement.create-draft.update<br>spot-procurement.draft.update | covered | — |
-| PATCH | /spot-procurements/:procurementId/receipt/draft | exit_candidate | none | — | — | not_applicable | — |
 | PATCH | /vat-rate-options/:optionId | exit_candidate | none | — | — | not_applicable | — |
 | POST | /account-security/applications/:id/reset-password | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#resetEmployeePassword | employee.admin-reset | covered | — |
 | POST | /account-security/phone-change-sms | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#sendPhoneChangeSms | employee.phone-change-sms | covered | — |
@@ -660,15 +658,7 @@
 | POST | /general-procurements/:id/submission | page | web_api_wrapper | apps/web-admin/src/api/general-procurement.api.ts#submitProcurement | general-procurement.submitProcurement | covered | — |
 | POST | /general-procurements/:id/withdrawal | page | web_api_wrapper | apps/web-admin/src/api/general-procurement.api.ts#withdrawProcurement | general-procurement.withdrawProcurement | covered | — |
 | POST | /general-procurements | page | web_api_wrapper | apps/web-admin/src/api/general-procurement.api.ts#createProcurement | general-procurement.createProcurement | covered | — |
-| POST | /global-invoices/:invoiceRecordId/void | exit_candidate | none | — | — | not_applicable | — |
-| POST | /global-invoices | exit_candidate | none | — | — | not_applicable | — |
-| POST | /global-invoices/red | exit_candidate | none | — | — | not_applicable | — |
-| POST | /global-invoices/reissue | exit_candidate | none | — | — | not_applicable | — |
 | POST | /integrations/jxc/sso-ticket | internal_task | operator_endpoint | — | — | not_applicable | — |
-| POST | /invoice-allocations/:allocationId/reversal | exit_candidate | none | — | — | not_applicable | — |
-| POST | /invoice-clearing-allocations/:clearingAllocationId/reversal | exit_candidate | none | — | — | not_applicable | — |
-| POST | /invoice-clearing-allocations | exit_candidate | none | — | — | not_applicable | — |
-| POST | /invoice-evidence-repair-impacts/:impactId/resolution | exit_candidate | none | — | — | not_applicable | — |
 | POST | /me/signature/canvas-handoffs/:token/complete | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#completeCanvasSignatureHandoff | signature.complete-canvas-handoff | covered | — |
 | POST | /me/signature/canvas-handoffs | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#createCanvasSignatureHandoff | signature.create-canvas-handoff | covered | — |
 | POST | /me/signature/canvas | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadCanvasSignature | signature.upload-canvas | covered | — |
@@ -911,7 +901,6 @@
 | POST | /spot-procurement-payments/:paymentId/abandonment | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#abandonSpotProcurementPaymentDraft | spot-procurement-payment.draft.abandon | covered | — |
 | POST | /spot-procurement-payments/:paymentId/approval-withdrawal | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#withdrawSpotProcurementPayment | spot-procurement-payment.withdraw | covered | — |
 | POST | /spot-procurement-payments/:paymentId/approval | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#executeSpotProcurementPaymentReviewAction | spot-procurement-payment.legacy-review-approve<br>spot-procurement-payment.legacy-review-return-to-applicant<br>spot-procurement-payment.review-approve<br>spot-procurement-payment.review-return-to-applicant | covered | — |
-| POST | /spot-procurement-payments/:paymentId/balance-execution | exit_candidate | none | — | — | not_applicable | — |
 | POST | /spot-procurement-payments/:paymentId/draft-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#uploadSpotProcurementPaymentDraftFile | spot-procurement-payment.draft-file.upload | covered | — |
 | POST | /spot-procurement-payments/:paymentId/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#retryDutySms | duty-sms.retry | covered | — |
 | POST | /spot-procurement-payments/:paymentId/execution-voucher-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#uploadSpotProcurementExecutionVoucherFile | spot-procurement-payment.execution-voucher.upload | covered | — |
@@ -928,26 +917,12 @@
 | POST | /spot-procurements/:procurementId/discrepancy | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#createSpotProcurementDiscrepancy | spot-procurement-receipt.discrepancy.confirm | covered | — |
 | POST | /spot-procurements/:procurementId/draft-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#uploadSpotProcurementDraftFile | spot-procurement.draft-file.upload | covered | — |
 | POST | /spot-procurements/:procurementId/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/multi-duty-sms.api.ts#retryMultiDutySms | multi-duty-sms.retry | covered | — |
-| POST | /spot-procurements/:procurementId/invoice-exceptions/:exceptionId/review | exit_candidate | none | — | — | not_applicable | — |
-| POST | /spot-procurements/:procurementId/invoice-exceptions | exit_candidate | none | — | — | not_applicable | — |
 | POST | /spot-procurements/:procurementId/invoice-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#uploadSpotProcurementInvoiceFile | spot-procurement-receipt.invoice-file.upload | covered | — |
-| POST | /spot-procurements/:procurementId/invoices | exit_candidate | none | — | — | not_applicable | — |
-| POST | /spot-procurements/:procurementId/no-invoice-confirmations/:confirmationId/review | exit_candidate | none | — | — | not_applicable | — |
-| POST | /spot-procurements/:procurementId/no-invoice-confirmations | exit_candidate | none | — | — | not_applicable | — |
 | POST | /spot-procurements/:procurementId/payment-drafts | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#recreateSpotProcurementPaymentDraft | spot-procurement.payment-draft.recreate | covered | — |
-| POST | /spot-procurements/:procurementId/receipt-photo-file-uploads | exit_candidate | none | — | — | not_applicable | — |
-| POST | /spot-procurements/:procurementId/receipt/delegations | exit_candidate | none | — | — | not_applicable | — |
-| POST | /spot-procurements/:procurementId/receipt/draft-reset | exit_candidate | none | — | — | not_applicable | — |
-| POST | /spot-procurements/:procurementId/receipt/duty-sms/retry | exit_candidate | none | — | — | not_applicable | — |
 | POST | /spot-procurements/:procurementId/receipt/pdf-refresh | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#refreshSpotProcurementReceiptPdf | spot-procurement.receipt-pdf-refresh | covered | — |
-| POST | /spot-procurements/:procurementId/receipt/photos | exit_candidate | none | — | — | not_applicable | — |
-| POST | /spot-procurements/:procurementId/receipt/review-revocation | exit_candidate | none | — | — | not_applicable | — |
-| POST | /spot-procurements/:procurementId/receipt/review | exit_candidate | none | — | — | not_applicable | — |
-| POST | /spot-procurements/:procurementId/receipt/submission | exit_candidate | none | — | — | not_applicable | — |
 | POST | /spot-procurements/:procurementId/refund-voucher-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#uploadSpotProcurementRefundVoucherFile<br>apps/web-admin/src/api/spot-procurement.api.ts#uploadSpotProcurementRefundVoucherForPayment | spot-procurement-payment.refund.record<br>spot-procurement-receipt.refund-voucher.upload | covered | — |
 | POST | /spot-procurements/:procurementId/refunds | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#recordSpotProcurementRefund<br>apps/web-admin/src/api/spot-procurement.api.ts#recordSpotProcurementRefundForPayment | spot-procurement-payment.refund.record<br>spot-procurement-receipt.refund.record | covered | — |
 | POST | /spot-procurements/:procurementId/submission | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#submitSpotProcurement | spot-procurement.submit | covered | — |
-| POST | /spot-procurements/:procurementId/supplier-balance-credit | exit_candidate | none | — | — | not_applicable | — |
 | POST | /spot-procurements/:procurementId/versions | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#createSpotProcurementVersion | spot-procurement.version.create | covered | — |
 | POST | /spot-procurements/:procurementId/voiding | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#voidSpotProcurement | spot-procurement.void | covered | — |
 | POST | /spot-procurements/projects/:projectId/draft-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#uploadSpotProcurementCreateFile | spot-procurement.create-file.upload | covered | — |
@@ -963,14 +938,7 @@
 | POST | /upward-receipt-matches/:id/duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#retryDutySms | duty-sms.retry | covered | — |
 | POST | /upward-receipt-matches | page | web_api_wrapper | apps/web-admin/src/api/upward-receipt-match.api.ts#prepareReceiptMatch | upward-receipt-match.prepareReceiptMatch | covered | — |
 | POST | /vat-rate-options | exit_candidate | none | — | — | not_applicable | — |
-| POST | /wage-statements/:statementId/confirm | exit_candidate | none | — | — | not_applicable | — |
-| POST | /wage-statements/:statementId/draft | exit_candidate | none | — | — | not_applicable | — |
-| POST | /wage-statements/:statementId/return | exit_candidate | none | — | — | not_applicable | — |
-| POST | /wage-statements/:statementId/revisions | exit_candidate | none | — | — | not_applicable | — |
 | POST | /wage-statements/:statementId/sensitive-export-ticket | internal_task | operator_endpoint | — | — | not_applicable | — |
-| POST | /wage-statements/:statementId/submit | exit_candidate | none | — | — | not_applicable | — |
-| POST | /wage-statements/approved-sources | exit_candidate | none | — | — | not_applicable | — |
-| POST | /wage-statements/drafts | exit_candidate | none | — | — | not_applicable | — |
 | PUT | /contract-bills/:billId/rows | exit_candidate | none | — | — | not_applicable | — |
 | PUT | /contract-drafts/:contractVersionId | internal_task | operator_endpoint | apps/web-admin/src/api/contract-workbench.api.ts#saveContractDraftAggregate | — | not_applicable | — |
 | PUT | /contract-drafts/:contractVersionId/rich-body | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-workbench.api.ts#saveRichBody | contract-draft.rich-body.save | covered | — |

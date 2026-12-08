@@ -653,12 +653,6 @@ describe("SpotProcurementPaymentController", () => {
         RequestMethod.POST,
         ":paymentId/executions",
         "spot_procurement.payment.execute"
-      ],
-      [
-        "executeSupplierBalance",
-        RequestMethod.POST,
-        ":paymentId/balance-execution",
-        "spot_procurement.balance.execute"
       ]
     ] as const;
 
@@ -672,6 +666,9 @@ describe("SpotProcurementPaymentController", () => {
         action
       );
     }
+    expect(SpotProcurementPaymentController.prototype).not.toHaveProperty(
+      "executeSupplierBalance"
+    );
   });
 
   it("validates the payment draft abandonment reason and rejects client provenance", async () => {

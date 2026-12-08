@@ -51,10 +51,9 @@ describe("工资承担历史入口", () => {
     ["statement-1/submit", "submit"],
     ["statement-1/return", "returnForReview"],
     ["statement-1/confirm", "confirm"]
-  ] as const)("禁止通过旧地址 %s 改写工资记录", async (path, handler) => {
+  ] as const)("旧地址 %s 已永久下线并返回 404", async (path, handler) => {
     const response = await fetch(`${await app.getUrl()}/wage-statements/${path}`, { method: "POST" });
-    expect(response.status).toBe(410);
-    expect(await response.json()).toMatchObject({ code: "OLD_WRITE_ENTRY_RETIRED" });
+    expect(response.status).toBe(404);
     expect(wages[handler]).not.toHaveBeenCalled();
   });
 

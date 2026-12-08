@@ -81,34 +81,6 @@ export const RETIRED_WRITE_ENTRIES: readonly RetiredWriteEntry[] = [
   { controller: "ExpenseClaimController", handler: "reverseRepayment" },
   { controller: "ExpenseClaimController", handler: "uploadDisbursementVoucherFile" },
   { controller: "ExpenseClaimController", handler: "uploadRepaymentVoucherFile" },
-  { controller: "InvoiceLedgerController", handler: "createClearingAllocation" },
-  { controller: "InvoiceLedgerController", handler: "createGlobalInvoice" },
-  { controller: "InvoiceLedgerController", handler: "createInvoiceException" },
-  {
-    controller: "InvoiceLedgerController",
-    handler: "createNoInvoiceConfirmation"
-  },
-  { controller: "InvoiceLedgerController", handler: "createProcurementInvoice" },
-  { controller: "InvoiceLedgerController", handler: "createRedGlobalInvoice" },
-  {
-    controller: "InvoiceLedgerController",
-    handler: "createReissueGlobalInvoice"
-  },
-  {
-    controller: "InvoiceLedgerController",
-    handler: "resolveEvidenceRepairImpact"
-  },
-  { controller: "InvoiceLedgerController", handler: "reverseAllocation" },
-  {
-    controller: "InvoiceLedgerController",
-    handler: "reverseClearingAllocation"
-  },
-  { controller: "InvoiceLedgerController", handler: "reviewInvoiceException" },
-  {
-    controller: "InvoiceLedgerController",
-    handler: "reviewNoInvoiceConfirmation"
-  },
-  { controller: "InvoiceLedgerController", handler: "voidGlobalInvoice" },
   { controller: "MeController", handler: "uploadSignature" },
   {
     controller: "OrganizationController",
@@ -157,30 +129,8 @@ export const RETIRED_WRITE_ENTRIES: readonly RetiredWriteEntry[] = [
   { controller: "SettlementTemplateGovernanceController", handler: "stop" },
   { controller: "SettlementTemplateGovernanceController", handler: "submit" },
   { controller: "SettlementTemplateGovernanceController", handler: "update" },
-  { controller: "SpotProcurementController", handler: "creditSupplierBalance" },
-  {
-    controller: "SpotProcurementPaymentController",
-    handler: "executeSupplierBalance"
-  },
-  { controller: "SpotProcurementReceiptController", handler: "attachPhoto" },
-  { controller: "SpotProcurementReceiptController", handler: "createDelegation" },
-  { controller: "SpotProcurementReceiptController", handler: "deleteDraftPhoto" },
-  { controller: "SpotProcurementReceiptController", handler: "resetDraft" },
-  { controller: "SpotProcurementReceiptController", handler: "retryDutySms" },
-  { controller: "SpotProcurementReceiptController", handler: "review" },
-  { controller: "SpotProcurementReceiptController", handler: "revokeReview" },
-  { controller: "SpotProcurementReceiptController", handler: "submit" },
-  { controller: "SpotProcurementReceiptController", handler: "updateDraft" },
-  { controller: "SpotProcurementReceiptController", handler: "uploadReceiptPhotoFile" },
   { controller: "VatRateOptionController", handler: "create" },
-  { controller: "VatRateOptionController", handler: "update" },
-  { controller: "WageStatementController", handler: "confirm" },
-  { controller: "WageStatementController", handler: "createApprovedSource" },
-  { controller: "WageStatementController", handler: "createDraft" },
-  { controller: "WageStatementController", handler: "createRevision" },
-  { controller: "WageStatementController", handler: "returnForReview" },
-  { controller: "WageStatementController", handler: "submit" },
-  { controller: "WageStatementController", handler: "updateDraft" }
+  { controller: "VatRateOptionController", handler: "update" }
 ] as const;
 
 const RETIRED_WRITE_ENTRY_KEYS = new Set(

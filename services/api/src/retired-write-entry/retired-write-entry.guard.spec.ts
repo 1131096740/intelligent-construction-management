@@ -2,6 +2,7 @@ import type { ExecutionContext } from "@nestjs/common";
 import { HttpException } from "@nestjs/common";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { InvoiceLedgerController } from "../invoice-ledger/invoice-ledger.controller";
 import { OrganizationController } from "../organization/organization.controller";
 
 import {
@@ -174,21 +175,8 @@ describe("issue #457 global invoice write retirement", () => {
     "createClearingAllocation",
     "reverseClearingAllocation",
     "resolveEvidenceRepairImpact"
-  ])("returns 410 OLD_WRITE_ENTRY_RETIRED for InvoiceLedgerController.%s", (handler) => {
-    const guard = new RetiredWriteEntryGuard();
-    try {
-      guard.canActivate(contextFor({ controller: "InvoiceLedgerController", handler, method: "POST" }));
-      throw new Error(`expected InvoiceLedgerController.${handler} to be retired`);
-    } catch (error) {
-      expect(error).toBeInstanceOf(HttpException);
-      expect((error as HttpException).getStatus()).toBe(410);
-      expect((error as HttpException).getResponse()).toEqual(
-        expect.objectContaining({
-          statusCode: 410,
-          code: "OLD_WRITE_ENTRY_RETIRED"
-        })
-      );
-    }
+  ])("permanently removed retired write InvoiceLedgerController.%s", (handler) => {
+    expect(InvoiceLedgerController.prototype).not.toHaveProperty(handler);
   });
 
   it.each([

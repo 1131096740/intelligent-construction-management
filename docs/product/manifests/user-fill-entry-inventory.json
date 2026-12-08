@@ -11,7 +11,7 @@
     "activeBusinessActionCount": 384,
     "technicalActionCount": 6,
     "activeBindingCount": 482,
-    "retiredWriteEntryCount": 134,
+    "retiredWriteEntryCount": 102,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
     "staleRetiredWriteCount": 0,
@@ -6462,13 +6462,6 @@
       "status": "gone"
     },
     {
-      "method": "DELETE",
-      "path": "/spot-procurements/:procurementId/receipt/photos/:photoId",
-      "controller": "SpotProcurementReceiptController",
-      "handler": "deleteDraftPhoto",
-      "status": "gone"
-    },
-    {
       "method": "PATCH",
       "path": "/contract-bills/:billId/rows/:rowKey",
       "controller": "ContractBillController",
@@ -6529,13 +6522,6 @@
       "path": "/settlement-template-versions/:versionId",
       "controller": "SettlementTemplateGovernanceController",
       "handler": "update",
-      "status": "gone"
-    },
-    {
-      "method": "PATCH",
-      "path": "/spot-procurements/:procurementId/receipt/draft",
-      "controller": "SpotProcurementReceiptController",
-      "handler": "updateDraft",
       "status": "gone"
     },
     {
@@ -6855,62 +6841,6 @@
     },
     {
       "method": "POST",
-      "path": "/global-invoices",
-      "controller": "InvoiceLedgerController",
-      "handler": "createGlobalInvoice",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/global-invoices/:invoiceRecordId/void",
-      "controller": "InvoiceLedgerController",
-      "handler": "voidGlobalInvoice",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/global-invoices/red",
-      "controller": "InvoiceLedgerController",
-      "handler": "createRedGlobalInvoice",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/global-invoices/reissue",
-      "controller": "InvoiceLedgerController",
-      "handler": "createReissueGlobalInvoice",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/invoice-allocations/:allocationId/reversal",
-      "controller": "InvoiceLedgerController",
-      "handler": "reverseAllocation",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/invoice-clearing-allocations",
-      "controller": "InvoiceLedgerController",
-      "handler": "createClearingAllocation",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/invoice-clearing-allocations/:clearingAllocationId/reversal",
-      "controller": "InvoiceLedgerController",
-      "handler": "reverseClearingAllocation",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/invoice-evidence-repair-impacts/:impactId/resolution",
-      "controller": "InvoiceLedgerController",
-      "handler": "resolveEvidenceRepairImpact",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
       "path": "/me/signature",
       "controller": "MeController",
       "handler": "uploadSignature",
@@ -7177,111 +7107,6 @@
     },
     {
       "method": "POST",
-      "path": "/spot-procurement-payments/:paymentId/balance-execution",
-      "controller": "SpotProcurementPaymentController",
-      "handler": "executeSupplierBalance",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/invoice-exceptions",
-      "controller": "InvoiceLedgerController",
-      "handler": "createInvoiceException",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/invoice-exceptions/:exceptionId/review",
-      "controller": "InvoiceLedgerController",
-      "handler": "reviewInvoiceException",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/invoices",
-      "controller": "InvoiceLedgerController",
-      "handler": "createProcurementInvoice",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/no-invoice-confirmations",
-      "controller": "InvoiceLedgerController",
-      "handler": "createNoInvoiceConfirmation",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/no-invoice-confirmations/:confirmationId/review",
-      "controller": "InvoiceLedgerController",
-      "handler": "reviewNoInvoiceConfirmation",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt-photo-file-uploads",
-      "controller": "SpotProcurementReceiptController",
-      "handler": "uploadReceiptPhotoFile",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/delegations",
-      "controller": "SpotProcurementReceiptController",
-      "handler": "createDelegation",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/draft-reset",
-      "controller": "SpotProcurementReceiptController",
-      "handler": "resetDraft",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/duty-sms/retry",
-      "controller": "SpotProcurementReceiptController",
-      "handler": "retryDutySms",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/photos",
-      "controller": "SpotProcurementReceiptController",
-      "handler": "attachPhoto",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/review",
-      "controller": "SpotProcurementReceiptController",
-      "handler": "review",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/review-revocation",
-      "controller": "SpotProcurementReceiptController",
-      "handler": "revokeReview",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/receipt/submission",
-      "controller": "SpotProcurementReceiptController",
-      "handler": "submit",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/spot-procurements/:procurementId/supplier-balance-credit",
-      "controller": "SpotProcurementController",
-      "handler": "creditSupplierBalance",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
       "path": "/standard-clause-versions/:versionId/discard",
       "controller": "ContractTemplateController",
       "handler": "discardClauseVersion",
@@ -7313,55 +7138,6 @@
       "path": "/vat-rate-options",
       "controller": "VatRateOptionController",
       "handler": "create",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/:statementId/confirm",
-      "controller": "WageStatementController",
-      "handler": "confirm",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/:statementId/draft",
-      "controller": "WageStatementController",
-      "handler": "updateDraft",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/:statementId/return",
-      "controller": "WageStatementController",
-      "handler": "returnForReview",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/:statementId/revisions",
-      "controller": "WageStatementController",
-      "handler": "createRevision",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/:statementId/submit",
-      "controller": "WageStatementController",
-      "handler": "submit",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/approved-sources",
-      "controller": "WageStatementController",
-      "handler": "createApprovedSource",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/drafts",
-      "controller": "WageStatementController",
-      "handler": "createDraft",
       "status": "gone"
     },
     {

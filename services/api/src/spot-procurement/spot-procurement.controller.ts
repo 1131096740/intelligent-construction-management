@@ -28,7 +28,6 @@ import { CreateProcurementDiscrepancyDto } from "./dto/create-procurement-discre
 import { ConfirmAbnormalTerminationDto } from "./dto/confirm-abnormal-termination.dto";
 import { CreateSpotProcurementDto } from "./dto/create-spot-procurement.dto";
 import { CreateSpotProcurementVersionDto } from "./dto/create-spot-procurement-version.dto";
-import { ExecuteSupplierBalanceDto } from "./dto/execute-supplier-balance.dto";
 import { RecordProcurementRefundDto } from "./dto/record-procurement-refund.dto";
 import { RequestAbnormalTerminationDto } from "./dto/request-abnormal-termination.dto";
 import { ReviewSpotProcurementDto } from "./dto/review-spot-procurement.dto";
@@ -331,20 +330,6 @@ export class SpotProcurementController {
     @Body() body: RecordProcurementRefundDto
   ) {
     return this.settlements.recordRefund(
-      procurementId,
-      user.id,
-      body
-    );
-  }
-
-  @Post(":procurementId/supplier-balance-credit")
-  @RequireProjectRole("spot_procurement.balance.execute")
-  creditSupplierBalance(
-    @Param("procurementId") procurementId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ExecuteSupplierBalanceDto
-  ) {
-    return this.settlements.creditSupplierBalance(
       procurementId,
       user.id,
       body
