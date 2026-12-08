@@ -51,7 +51,7 @@ Do not dilute Phase 1 with full material issuing, attendance, HR onboarding/offb
 ## Architecture Decisions
 
 - Web admin is the primary system: `Vue 3 + TypeScript + TDesign Web + Vite`.
-- Current repository still contains the legacy native WeChat mini-program skeleton and `/auth/wx-login`, but the approved target architecture is one responsive Web system for desktop and mobile. Retirement must follow the staged plan and production data gate.
+- The legacy native WeChat mini-program skeleton (`apps/miniprogram`) and `POST /auth/wx-login` were permanently retired in Stage 1 (owner decision `#523`, 2026-12-08, zero production hits/bindings); the system is one responsive Web system for desktop and mobile. The empty `User.wxOpenid` column remains until Stage 2 post-deploy cleanup.
 - Backend is the business center: `Node.js + NestJS + PostgreSQL`.
 - Deploy target: Tencent Cloud Lighthouse, HTTPS, PostgreSQL not public, Tencent COS private bucket.
 - Do not use fixed IP allowlists; use strong identity, permissions, private files, audit logs, and backups.
