@@ -1,6 +1,13 @@
 <template>
-  <section class="settlement-detail-page jg-responsive-flow">
-    <BusinessDetailHeader
+  <JgApprovalDetailShell
+    class="settlement-detail-page jg-responsive-flow"
+    :loading="detailLoading && !settlementDetail"
+    loading-label="正在读取结算详情"
+    loading-description="正在读取结算、审批、归档与付款关联信息，请稍候。"
+    :skeleton-tab-count="settlementDetailTabs.length"
+  >
+    <template #header>
+      <BusinessDetailHeader
       :business-code="settlementDetailHeaderView.businessCode"
       :title="settlementDetailHeaderView.title"
       :status="settlementDetailHeaderView.status"
@@ -38,32 +45,8 @@
           审计记录
         </t-button>
       </template>
-    </BusinessDetailHeader>
-
-    <section
-      v-if="detailLoading && !settlementDetail"
-      class="detail-loading-skeleton"
-      aria-label="正在读取结算详情"
-      aria-busy="true"
-    >
-      <div class="detail-loading-skeleton__tabs">
-        <span
-          v-for="tab in settlementDetailTabs.length"
-          :key="tab"
-        />
-      </div>
-      <div class="detail-loading-skeleton__panel">
-        <span class="detail-loading-skeleton__title" />
-        <span class="detail-loading-skeleton__text" />
-        <div class="detail-loading-skeleton__grid">
-          <span
-            v-for="item in 6"
-            :key="item"
-          />
-        </div>
-      </div>
-      <p>正在读取结算、审批、归档与付款关联信息，请稍候。</p>
-    </section>
+      </BusinessDetailHeader>
+    </template>
 
     <BusinessFeedback
       v-if="settlementDetailLoadError"
@@ -644,7 +627,7 @@
       :business-id="settlementDetail?.id"
       :refresh-key="JSON.stringify(settlementDetail)"
     />
-  </section>
+  </JgApprovalDetailShell>
 </template>
 
 <script setup lang="ts">
@@ -657,6 +640,7 @@ import type {
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
@@ -1353,109 +1337,12 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.settlement-detail-page {
-  display: grid;
-  container-type: inline-size;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  min-width: 0;
-  max-width: 1320px;
-  color: var(--jg-text-strong);
-}
-
-.detail-navigation {
-  min-width: 0;
-  padding: 0 16px;
-  background: var(--jg-bg-panel);
-  border: var(--jg-border-width-base) solid var(--jg-border);
-  border-radius: var(--jg-radius-panel);
-  overflow-x: auto;
-}
-
-.detail-navigation :deep(.t-tabs__nav-wrap) {
-  padding: 0;
-}
-
-.detail-navigation :deep(.t-tabs__nav-container::after),
-.detail-navigation :deep(.t-tabs__content) {
-  display: none;
-}
-
-.tab-content {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-}
-
-.content-panel,
-.content-panel--plain,
 .rule-section {
   min-width: 0;
-  padding: 20px 24px;
+  padding: var(--jg-space-lg-plus) var(--jg-space-xl);
   border: var(--jg-border-width-base) solid var(--jg-border);
   border-radius: var(--jg-radius-panel);
   background: var(--jg-bg-panel);
-}
-
-.section-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-  margin-bottom: 16px;
-  padding-bottom: 12px;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
-}
-
-.section-heading h2,
-.section-heading p,
-.calculation-note,
-.business-boundary p,
-.detail-loading-skeleton p {
-  margin: 0;
-}
-
-.section-heading h2 {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--jg-text-strong);
-}
-
-.section-heading p {
-  margin-top: 4px;
-  color: var(--jg-color-text-secondary);
-  font-size: 12px;
-}
-
-.meta-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px 24px;
-  margin: 0;
-}
-
-.meta-grid > div {
-  display: grid;
-  align-content: start;
-  gap: 4px;
-}
-
-.meta-grid dt,
-.info-list dt,
-.payable-item span {
-  color: var(--jg-text-muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.meta-grid dd,
-.info-list dd {
-  margin: 0;
-  color: var(--jg-text-strong);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
 }
 
 .overview-grid {
@@ -1480,12 +1367,12 @@ onBeforeUnmount(() => {
 .entry-history__item > p {
   margin: 0;
   color: var(--jg-color-text-secondary);
-  font-size: 12px;
+  font-size: var(--jg-font-size-meta);
 }
 
 .overview-section {
   min-width: 0;
-  padding: 20px 24px;
+  padding: var(--jg-space-lg-plus) var(--jg-space-xl);
 }
 
 .overview-section + .overview-section {
@@ -1496,63 +1383,29 @@ onBeforeUnmount(() => {
 .info-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px 24px;
+  gap: var(--jg-space-lg) var(--jg-space-xl);
   margin: 0;
 }
 
 .info-list > div {
   display: grid;
   align-content: start;
-  gap: 4px;
+  gap: var(--jg-space-xs);
 }
 
-.info-list dd,
-.meta-grid dd {
-  overflow-wrap: anywhere;
+.info-list dt {
+  color: var(--jg-text-muted);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-regular);
 }
 
-.flow-list {
-  display: grid;
-  gap: 0;
-}
-
-.flow-row {
-  display: grid;
-  grid-template-columns: var(--jg-layout-detail-flow-marker-width) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  padding: 6px 0;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
-  font-size: 13px;
+.info-list dd {
+  margin: 0;
   color: var(--jg-text-strong);
-}
-
-.flow-row:last-child {
-  border-bottom: 0;
-}
-
-.flow-dot {
-  width: var(--jg-layout-dot-sm);
-  height: var(--jg-layout-dot-sm);
-  border-radius: 50%;
-  background: var(--jg-color-text-muted);
-}
-
-.flow-dot--primary {
-  background: var(--jg-color-brand);
-}
-
-.flow-dot--warning {
-  background: var(--jg-color-warning);
-}
-
-.flow-dot--danger {
-  background: var(--jg-color-danger);
-}
-
-.flow-dot--success {
-  background: var(--jg-color-success);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .payable-calculation {
@@ -1591,54 +1444,10 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.tone-primary {
-  color: var(--jg-color-brand);
-}
-
-.tone-warning {
-  color: var(--jg-color-warning);
-}
-
-.tone-danger {
-  color: var(--jg-color-danger);
-}
-
-.tone-success {
-  color: var(--jg-color-success);
-}
-
 .calculation-note {
-  margin-top: 12px;
+  margin: var(--jg-space-md) 0 0;
   color: var(--jg-color-text-secondary);
-  font-size: 12px;
-}
-
-.business-boundary {
-  display: grid;
-  grid-template-columns: var(--jg-border-width-accent) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border: var(--jg-border-width-base) solid var(--jg-border);
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-brand-soft);
-}
-
-.business-boundary > span {
-  width: var(--jg-border-width-accent);
-  height: 100%;
-  min-height: var(--jg-layout-dot-md);
-  background: var(--jg-color-brand);
-}
-
-.business-boundary strong,
-.business-boundary p,
-.rule-list {
-  font-size: var(--jg-font-size-body);
-}
-
-.business-boundary p {
-  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .rule-list {
@@ -1648,167 +1457,26 @@ onBeforeUnmount(() => {
   margin: 0;
   padding-left: var(--jg-space-section);
   color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
 }
 
-.action-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(var(--jg-layout-detail-action-min-width), 1fr));
-  gap: var(--jg-space-lg);
-  margin-top: var(--jg-space-lg);
-}
-
-.action-group,
-.action-fields,
-.action-field,
 .self-review-field {
   display: grid;
   gap: var(--jg-space-sm);
 }
 
-.action-group {
-  align-content: start;
-  padding: var(--jg-space-lg);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-}
-
-.action-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-}
-
-.action-title strong {
-  font-size: var(--jg-font-size-body);
-}
-
-.action-title span,
-.action-field > small,
-.template-actions > span {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.action-fields {
-  grid-template-columns: repeat(auto-fit, minmax(var(--jg-layout-detail-action-field-min-width), 1fr));
-}
-
-.action-field--wide {
-  grid-column: 1 / -1;
-}
-
-.action-field > span {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-medium);
-}
-
-.action-field b {
-  color: var(--jg-color-danger);
-}
-
-.action-buttons,
-.template-actions,
-.chain-links {
+.template-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
-}
-
-.action-buttons--end {
-  justify-content: flex-end;
-}
-
-.template-actions {
   padding-top: var(--jg-space-sm);
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
-.table-panel {
-  padding-right: 0;
-  padding-left: 0;
-  overflow: hidden;
-}
-
-.table-panel .section-heading {
-  padding: 0 var(--jg-space-lg);
-}
-
-.table-panel :deep(.t-table__content) {
-  overflow-x: auto;
-}
-
-.table-panel :deep(.t-table th) {
-  height: var(--jg-layout-table-row-height);
-  background: var(--jg-color-bg-muted);
-  font-size: var(--jg-font-size-table-secondary);
-}
-
-.table-panel :deep(.t-table td) {
-  height: var(--jg-layout-table-row-height);
-  font-size: var(--jg-font-size-table-secondary);
-}
-
-.detail-loading-skeleton {
-  display: grid;
-  gap: var(--jg-space-lg);
-  padding: var(--jg-space-lg) 0;
-}
-
-.detail-loading-skeleton__tabs {
-  display: flex;
-  gap: var(--jg-space-xl);
-  padding-bottom: var(--jg-space-md);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-.detail-loading-skeleton__tabs span,
-.detail-loading-skeleton__title,
-.detail-loading-skeleton__text,
-.detail-loading-skeleton__grid span {
-  display: block;
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-muted);
-}
-
-.detail-loading-skeleton__tabs span {
-  width: 72px;
-  height: 20px;
-}
-
-.detail-loading-skeleton__panel {
-  display: grid;
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-lg);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-}
-
-.detail-loading-skeleton__title {
-  width: 160px;
-  height: 22px;
-}
-
-.detail-loading-skeleton__text {
-  width: min(100%, 440px);
-  height: 16px;
-}
-
-.detail-loading-skeleton__grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--jg-space-lg);
-}
-
-.detail-loading-skeleton__grid span {
-  height: 68px;
-}
-
-.detail-loading-skeleton p {
+.template-actions > span {
   color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-body);
+  font-size: var(--jg-font-size-meta);
 }
 
 .dual-status-strip {
@@ -1828,16 +1496,6 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-sm);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
-}
-
-:deep(.t-button:focus-visible),
-:deep(.t-link:focus-visible),
-:deep(.t-input:focus-within),
-:deep(.t-select-input:focus-within),
-:deep(.t-textarea:focus-within),
-:deep(.t-upload__trigger:focus-visible) {
-  outline: 2px solid var(--jg-color-focus-outline);
-  outline-offset: 2px;
 }
 
 @container (max-width: 850px) {
@@ -1865,8 +1523,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 980px) {
   .payable-calculation,
-  .rule-list,
-  .detail-loading-skeleton__grid {
+  .rule-list {
     grid-template-columns: 1fr;
   }
 
@@ -1877,26 +1534,6 @@ onBeforeUnmount(() => {
 
   .payable-item:last-child {
     border-bottom: 0;
-  }
-
-  .business-boundary {
-    grid-template-columns: var(--jg-border-width-accent) 1fr;
-  }
-
-  .business-boundary p {
-    grid-column: 2;
-  }
-}
-
-@media (max-width: 720px) {
-  .content-panel,
-  .action-group {
-    padding: var(--jg-space-md);
-  }
-
-  .action-title {
-    align-items: flex-start;
-    flex-direction: column;
   }
 }
 </style>

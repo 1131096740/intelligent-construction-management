@@ -1,0 +1,501 @@
+/* Shared layout & surface rules for approval detail pages using JgApprovalDetailShell.
+ * Descendant selectors use :where(.jg-approval-detail-shell) so page-scoped overrides
+ * retain higher specificity without !important while keeping rules isolated to detail shells.
+ */
+
+.jg-approval-detail-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+  width: 100%;
+  max-width: min(100%, 1320px);
+  min-width: 0;
+  color: var(--jg-color-text-primary);
+}
+
+:where(.jg-approval-detail-shell) .detail-navigation {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 var(--jg-space-lg);
+  background: var(--jg-bg-panel);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-panel);
+  overflow-x: auto;
+}
+
+:where(.jg-approval-detail-shell) .detail-navigation .t-tabs__nav-wrap {
+  padding: 0;
+}
+
+:where(.jg-approval-detail-shell) .detail-navigation .t-tabs__nav-container::after,
+:where(.jg-approval-detail-shell) .detail-navigation .t-tabs__content {
+  display: none;
+}
+
+:where(.jg-approval-detail-shell) .tab-content {
+  display: grid;
+  gap: var(--jg-space-lg);
+  min-width: 0;
+}
+
+:where(.jg-approval-detail-shell) .content-panel,
+:where(.jg-approval-detail-shell) .content-panel--plain {
+  min-width: 0;
+  padding: var(--jg-space-lg-plus) var(--jg-space-xl);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-bg-panel);
+}
+
+:where(.jg-approval-detail-shell) .section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  margin-bottom: var(--jg-space-lg);
+  padding-bottom: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
+}
+
+:where(.jg-approval-detail-shell) .section-heading h2,
+:where(.jg-approval-detail-shell) .section-heading p,
+:where(.jg-approval-detail-shell) .business-boundary p,
+:where(.jg-approval-detail-shell) .detail-loading-skeleton p {
+  margin: 0;
+}
+
+:where(.jg-approval-detail-shell) .section-heading h2 {
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  line-height: 1.4;
+  color: var(--jg-text-strong);
+}
+
+:where(.jg-approval-detail-shell) .section-heading p {
+  margin-top: var(--jg-space-xs);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+:where(.jg-approval-detail-shell) .meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-lg) var(--jg-space-xl);
+  margin: 0;
+}
+
+:where(.jg-approval-detail-shell) .meta-grid > div {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  gap: var(--jg-space-xs);
+}
+
+:where(.jg-approval-detail-shell) .meta-grid dt {
+  color: var(--jg-text-muted);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-regular);
+}
+
+:where(.jg-approval-detail-shell) .meta-grid dd {
+  margin: 0;
+  color: var(--jg-text-strong);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+:where(.jg-approval-detail-shell) .flow-list {
+  display: grid;
+  gap: 0;
+}
+
+:where(.jg-approval-detail-shell) .flow-row {
+  display: grid;
+  grid-template-columns: var(--jg-layout-detail-flow-marker-width) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--jg-space-sm-plus);
+  min-height: 40px;
+  padding: 6px 0;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
+  font-size: 13px;
+  color: var(--jg-text-strong);
+}
+
+:where(.jg-approval-detail-shell) .flow-row:last-child {
+  border-bottom: 0;
+}
+
+:where(.jg-approval-detail-shell) .flow-dot {
+  width: var(--jg-layout-dot-sm);
+  height: var(--jg-layout-dot-sm);
+  border-radius: 50%;
+  background: var(--jg-color-text-muted);
+}
+
+:where(.jg-approval-detail-shell) .flow-dot--primary {
+  background: var(--jg-color-brand);
+}
+
+:where(.jg-approval-detail-shell) .flow-dot--warning {
+  background: var(--jg-color-warning);
+}
+
+:where(.jg-approval-detail-shell) .flow-dot--danger {
+  background: var(--jg-color-danger);
+}
+
+:where(.jg-approval-detail-shell) .flow-dot--success {
+  background: var(--jg-color-success);
+}
+
+:where(.jg-approval-detail-shell) .business-boundary {
+  display: grid;
+  grid-template-columns: var(--jg-border-width-accent) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-md) var(--jg-space-lg);
+  border: var(--jg-border-width-base) solid var(--jg-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-bg-brand-soft);
+}
+
+:where(.jg-approval-detail-shell) .business-boundary > span {
+  width: var(--jg-border-width-accent);
+  height: 100%;
+  min-height: var(--jg-layout-dot-md);
+  background: var(--jg-color-brand);
+}
+
+:where(.jg-approval-detail-shell) .business-boundary strong,
+:where(.jg-approval-detail-shell) .business-boundary p {
+  font-size: var(--jg-font-size-body);
+}
+
+:where(.jg-approval-detail-shell) .business-boundary p {
+  color: var(--jg-color-text-secondary);
+}
+
+:where(.jg-approval-detail-shell) .tone-primary {
+  color: var(--jg-color-brand);
+}
+
+:where(.jg-approval-detail-shell) .tone-warning {
+  color: var(--jg-color-warning);
+}
+
+:where(.jg-approval-detail-shell) .tone-danger {
+  color: var(--jg-color-danger);
+}
+
+:where(.jg-approval-detail-shell) .tone-success {
+  color: var(--jg-color-success);
+}
+
+:where(.jg-approval-detail-shell) .action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--jg-layout-detail-action-min-width), 1fr));
+  gap: var(--jg-space-lg);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin-top: var(--jg-space-lg);
+}
+
+:where(.jg-approval-detail-shell) .action-group,
+:where(.jg-approval-detail-shell) .action-fields,
+:where(.jg-approval-detail-shell) .action-field {
+  display: grid;
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+
+:where(.jg-approval-detail-shell) .action-group {
+  box-sizing: border-box;
+  align-content: start;
+  max-width: 100%;
+  padding: var(--jg-space-lg);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+}
+
+:where(.jg-approval-detail-shell) .action-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+}
+
+:where(.jg-approval-detail-shell) .action-title strong {
+  font-size: var(--jg-font-size-body);
+}
+
+:where(.jg-approval-detail-shell) .action-title span,
+:where(.jg-approval-detail-shell) .action-field > small,
+:where(.jg-approval-detail-shell) .action-field small {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+:where(.jg-approval-detail-shell) .action-fields {
+  grid-template-columns: repeat(auto-fit, minmax(var(--jg-layout-detail-action-field-min-width), 1fr));
+}
+
+:where(.jg-approval-detail-shell) .action-field--wide {
+  grid-column: 1 / -1;
+}
+
+:where(.jg-approval-detail-shell) .action-field > span {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+:where(.jg-approval-detail-shell) .action-field b {
+  color: var(--jg-color-danger);
+}
+
+:where(.jg-approval-detail-shell) .action-buttons,
+:where(.jg-approval-detail-shell) .chain-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+:where(.jg-approval-detail-shell) .action-buttons--end {
+  justify-content: flex-end;
+}
+
+:where(.jg-approval-detail-shell) .table-panel {
+  padding-right: 0;
+  padding-left: 0;
+  overflow: hidden;
+}
+
+:where(.jg-approval-detail-shell) .table-panel .section-heading {
+  padding: 0 var(--jg-space-lg);
+}
+
+:where(.jg-approval-detail-shell) .table-panel .t-table__content {
+  overflow-x: auto;
+}
+
+:where(.jg-approval-detail-shell) .table-panel .t-table th {
+  height: var(--jg-layout-table-row-height);
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+:where(.jg-approval-detail-shell) .table-panel .t-table td {
+  height: var(--jg-layout-table-row-height);
+  font-size: var(--jg-font-size-table-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+:where(.jg-approval-detail-shell) .detail-panel,
+:where(.jg-approval-detail-shell) .detail-panel > section,
+:where(.jg-approval-detail-shell) .edit-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-lg);
+  min-width: 0;
+  color: var(--jg-color-text-primary);
+}
+
+:where(.jg-approval-detail-shell) .detail-panel > header h2,
+:where(.jg-approval-detail-shell) .detail-panel > header p,
+:where(.jg-approval-detail-shell) .detail-panel h3 {
+  margin: 0;
+}
+
+:where(.jg-approval-detail-shell) .detail-panel > header h2,
+:where(.jg-approval-detail-shell) .detail-panel h3 {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-section-title);
+}
+
+:where(.jg-approval-detail-shell) .detail-panel > header p {
+  margin-top: var(--jg-space-xs);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+:where(.jg-approval-detail-shell) .detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: var(--jg-space-md);
+  margin: 0;
+}
+
+:where(.jg-approval-detail-shell) .detail-grid > div {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+}
+
+:where(.jg-approval-detail-shell) .detail-grid dt,
+:where(.jg-approval-detail-shell) .edit-form label > span,
+:where(.jg-approval-detail-shell) .edit-form label > small {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+:where(.jg-approval-detail-shell) .detail-grid dd {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+:where(.jg-approval-detail-shell) .edit-form label {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+:where(.jg-approval-detail-shell) .detail-loading-skeleton {
+  display: grid;
+  gap: var(--jg-space-lg);
+  padding: var(--jg-space-lg) 0;
+}
+
+:where(.jg-approval-detail-shell) .detail-loading-skeleton__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xl);
+  padding-bottom: var(--jg-space-md);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+}
+
+:where(.jg-approval-detail-shell) .detail-loading-skeleton__tabs span,
+:where(.jg-approval-detail-shell) .detail-loading-skeleton__title,
+:where(.jg-approval-detail-shell) .detail-loading-skeleton__text,
+:where(.jg-approval-detail-shell) .detail-loading-skeleton__grid span {
+  display: block;
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+:where(.jg-approval-detail-shell) .detail-loading-skeleton__tabs span {
+  width: 72px;
+  height: 20px;
+}
+
+:where(.jg-approval-detail-shell) .detail-loading-skeleton__panel {
+  display: grid;
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-lg);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+}
+
+:where(.jg-approval-detail-shell) .detail-loading-skeleton__title {
+  width: 160px;
+  height: 22px;
+}
+
+:where(.jg-approval-detail-shell) .detail-loading-skeleton__text {
+  width: min(100%, 440px);
+  height: 16px;
+}
+
+:where(.jg-approval-detail-shell) .detail-loading-skeleton__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-lg);
+}
+
+:where(.jg-approval-detail-shell) .detail-loading-skeleton__grid span {
+  height: 68px;
+}
+
+:where(.jg-approval-detail-shell) .detail-loading-skeleton p {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-body);
+}
+
+:where(.jg-approval-detail-shell) .t-button:focus-visible,
+:where(.jg-approval-detail-shell) .t-link:focus-visible,
+:where(.jg-approval-detail-shell) .t-input:focus-within,
+:where(.jg-approval-detail-shell) .t-select:focus-within,
+:where(.jg-approval-detail-shell) .t-select-input:focus-within,
+:where(.jg-approval-detail-shell) .t-textarea:focus-within,
+:where(.jg-approval-detail-shell) .t-date-picker:focus-within,
+:where(.jg-approval-detail-shell) .t-upload__trigger:focus-visible {
+  outline: var(--jg-border-width-accent) solid var(--jg-color-focus-outline);
+  outline-offset: 2px;
+}
+
+@container jg-page (max-width: 960px) {
+  :where(.jg-approval-detail-shell) .meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :where(.jg-approval-detail-shell) .detail-loading-skeleton__grid {
+    grid-template-columns: 1fr;
+  }
+
+  :where(.jg-approval-detail-shell) .business-boundary {
+    grid-template-columns: var(--jg-border-width-accent) 1fr;
+  }
+
+  :where(.jg-approval-detail-shell) .business-boundary p {
+    grid-column: 2;
+  }
+}
+
+@container jg-page (max-width: 640px) {
+  :where(.jg-approval-detail-shell) .meta-grid {
+    grid-template-columns: 1fr;
+  }
+
+  :where(.jg-approval-detail-shell) .content-panel,
+  :where(.jg-approval-detail-shell) .content-panel--plain,
+  :where(.jg-approval-detail-shell) .action-group {
+    padding: var(--jg-space-lg);
+  }
+
+  :where(.jg-approval-detail-shell) .action-title {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 980px) {
+  :where(.jg-approval-detail-shell) .detail-loading-skeleton__grid {
+    grid-template-columns: 1fr;
+  }
+
+  :where(.jg-approval-detail-shell) .business-boundary {
+    grid-template-columns: var(--jg-border-width-accent) 1fr;
+  }
+
+  :where(.jg-approval-detail-shell) .business-boundary p {
+    grid-column: 2;
+  }
+}
+
+@media (max-width: 760px) {
+  :where(.jg-approval-detail-shell) .action-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :where(.jg-approval-detail-shell) .action-fields {
+    grid-template-columns: 1fr;
+  }
+
+  :where(.jg-approval-detail-shell) .action-field--wide {
+    grid-column: auto;
+  }
+}
