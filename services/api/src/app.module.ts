@@ -52,6 +52,7 @@ import { SpotProcurementModule } from "./spot-procurement/spot-procurement.modul
 import { WageStatementModule } from "./wage-statement/wage-statement.module";
 import { NecessaryExpenseReserveModule } from "./necessary-expense-reserve/necessary-expense-reserve.module";
 import { ProjectFundDisputeModule } from "./project-fund-dispute/project-fund-dispute.module";
+import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/temporary-contract-advance.module";
 
 @Module({
   imports: [
@@ -78,6 +79,7 @@ import { ProjectFundDisputeModule } from "./project-fund-dispute/project-fund-di
     PayableRegistryModule,
     SettlementModule,
     PaymentModule,
+    TemporaryContractAdvanceModule,
     ProjectExpenseModule,
     ProjectCloseProfitModule,
     ExpenseClaimModule,

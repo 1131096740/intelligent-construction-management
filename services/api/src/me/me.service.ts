@@ -273,7 +273,9 @@ const LEGACY_APPROVAL_TYPES = [
   "payment_request",
   "project_expense_request",
   "general_procurement",
-  "expense_claim"
+  "expense_claim",
+  "temporary_contract_advance",
+  "temporary_contract_advance_expense_conversion"
 ] as const;
 const SPOT_APPROVAL_TYPES = ["spot_procurement_version", "spot_procurement_payment"] as const;
 const RELEVANT_APPROVAL_TYPES = [...LEGACY_APPROVAL_TYPES, ...SPOT_APPROVAL_TYPES] as const;
@@ -907,6 +909,7 @@ export class MeService {
         projectNameById
       ),
       this.expenseFundingWorkItems(scopes, projectNameById),
+      this.temporaryContractAdvanceExecutionWorkItems(scopes, projectNameById),
       this.spotPaymentExecutionWorkItems(
         userId,
         this.projectIdsFor(scopes, ["spot_procurement.payment.execute"]),
@@ -2224,6 +2227,57 @@ export class MeService {
     });
   }
 
+  private async temporaryContractAdvanceExecutionWorkItems(
+    scopes: ProjectRoleScope[],
+    names: ReadonlyMap<string, string>
+  ): Promise<WorkItem[]> {
+    const projectIds = this.projectIdsFor(scopes, ["temporary_contract_advance.execute"]);
+    if (!projectIds.length || !this.prisma.temporaryContractAdvance?.findMany) {
+      return [];
+    }
+    const rows = await this.prisma.temporaryContractAdvance.findMany({
+      where: {
+        projectId: { in: projectIds },
+        status: { in: ["approved_pending_payment", "partially_paid"] }
+      },
+      orderBy: [{ updatedAt: "desc" }],
+      take: 30,
+      select: {
+        id: true,
+        code: true,
+        projectId: true,
+        payeeNameSnapshot: true,
+        approvedAmountCents: true,
+        requestedAmountCents: true,
+        paidAmountCents: true,
+        updatedAt: true
+      }
+    });
+    return rows.flatMap((row) => {
+      const approved = row.approvedAmountCents ?? row.requestedAmountCents;
+      const remaining = approved > row.paidAmountCents ? approved - row.paidAmountCents : 0n;
+      if (remaining <= 0n) return [];
+      const started = row.updatedAt;
+      return [{
+        id: `temp-advance-execution:${row.id}`,
+        type: "payment_execution" as const,
+        businessType: "temporary_contract_advance",
+        businessId: row.id,
+        businessCode: row.code,
+        projectId: row.projectId,
+        title: `待登记暂付实付（${row.payeeNameSnapshot}）`,
+        projectName: names.get(row.projectId) ?? "所属项目",
+        amountText: this.amountText(remaining),
+        currentNode: "财务登记实际付款",
+        stayedText: this.stayedText(started),
+        nextAction: "实际付款后登记并上传银行回单",
+        [workItemNoticeAt]: started,
+        targetPath: `/待补合同暂付款/${encodeURIComponent(row.id)}`,
+        tone: "warning" as const
+      }];
+    });
+  }
+
   private async spotPaymentExecutionWorkItems(
     userId:string,
     projectIds: string[],
@@ -2996,6 +3050,46 @@ export class MeService {
     for (const row of generalRows) result.set(`general_procurement:${row.id}`, { requestProtocolVersion: row.requestProtocolVersion, projectId: row.projectId, projectName: row.projectId ? procurementProjectNames.get(row.projectId) ?? "所属项目" : "公司日常",
       businessCode: row.code, title: `综合采购申请：${row.reason || "详见采购清单"}`, amountCents: row.requestedAmountCents, targetPath: `/综合采购申请/${row.id}` });
     for (const [key, detail] of await this.expenseApprovalDetails(instances)) result.set(key, detail);
+    const tempAdvanceIds = instances
+      .filter((instance) => instance.businessType === "temporary_contract_advance")
+      .map((instance) => instance.businessId);
+    const tempExpenseIds = instances
+      .filter((instance) => instance.businessType === "temporary_contract_advance_expense_conversion")
+      .map((instance) => instance.businessId);
+    if (tempAdvanceIds.length && typeof this.prisma.temporaryContractAdvance?.findMany === "function") {
+      const advances = await this.prisma.temporaryContractAdvance.findMany({
+        where: { id: { in: tempAdvanceIds } },
+        select: { id: true, code: true, projectId: true, payeeNameSnapshot: true, expectedContractSummary: true, requestedAmountCents: true }
+      });
+      const tempProjects = await this.projectNames(advances.map((row) => row.projectId));
+      for (const row of advances) {
+        result.set(`temporary_contract_advance:${row.id}`, {
+          projectId: row.projectId,
+          projectName: tempProjects.get(row.projectId) ?? "所属项目",
+          businessCode: row.code,
+          title: `待补合同暂付款：${row.payeeNameSnapshot}（${row.expectedContractSummary}）`,
+          amountCents: row.requestedAmountCents,
+          targetPath: `/待补合同暂付款/${row.id}`
+        });
+      }
+    }
+    if (tempExpenseIds.length && typeof this.prisma.temporaryContractAdvanceExpenseConversion?.findMany === "function") {
+      const conversions = await this.prisma.temporaryContractAdvanceExpenseConversion.findMany({
+        where: { id: { in: tempExpenseIds } },
+        include: { advance: { select: { id: true, projectId: true, code: true, payeeNameSnapshot: true } } }
+      });
+      const convProjects = await this.projectNames(conversions.map((row) => row.advance.projectId));
+      for (const row of conversions) {
+        result.set(`temporary_contract_advance_expense_conversion:${row.id}`, {
+          projectId: row.advance.projectId,
+          projectName: convProjects.get(row.advance.projectId) ?? "所属项目",
+          businessCode: row.code,
+          title: `暂付款转无合同费用：${row.advance.payeeNameSnapshot}（原单 ${row.advance.code}）`,
+          amountCents: row.amountCents,
+          targetPath: `/待补合同暂付款/${row.advance.id}`
+        });
+      }
+    }
     const completionIds = instances.filter((instance) => instance.businessType === "contract_work_completion").map((instance) => instance.businessId);
     const completions = completionIds.length ? await this.prisma.contractWorkCompletion.findMany({
       where: { id: { in: completionIds } }, select: { id: true, contractVersionId: true, work: true, amountYuan: true }
@@ -3382,6 +3476,12 @@ export class MeService {
       if (instance.businessType === "contract_version" || instance.businessType === "contract_work_completion") counts.contract += 1;
       if (instance.businessType === "settlement") counts.settlement += 1;
       if (instance.businessType === "payment_request") counts.payment += 1;
+      if (
+        instance.businessType === "temporary_contract_advance" ||
+        instance.businessType === "temporary_contract_advance_expense_conversion"
+      ) {
+        counts.payment += 1;
+      }
       if (instance.businessType === "project_expense_request") counts.expense += 1;
       if (instance.businessType === "spot_procurement_version") counts.spotProcurement += 1;
       if (instance.businessType === "spot_procurement_payment") counts.spotPayment += 1;
@@ -3425,6 +3525,12 @@ export class MeService {
       .map((instance) => instance.businessId);
 
     const procurementIds = instances.filter((instance) => instance.businessType === "general_procurement").map((instance) => instance.businessId);
+    const temporaryAdvanceIds = instances
+      .filter((instance) => instance.businessType === "temporary_contract_advance")
+      .map((instance) => instance.businessId);
+    const temporaryAdvanceExpenseIds = instances
+      .filter((instance) => instance.businessType === "temporary_contract_advance_expense_conversion")
+      .map((instance) => instance.businessId);
     const completions = completionIds.length ? await this.prisma.contractWorkCompletion.findMany({
       where: { id: { in: completionIds } }, select: { id: true, contractVersionId: true }
     }) : [];
@@ -3520,6 +3626,27 @@ export class MeService {
     }
 
     for (const row of procurements) if (row.projectId && row.requestProtocolVersion !== 2) ids.set(`general_procurement:${row.id}`, row.projectId);
+    if (temporaryAdvanceIds.length && this.prisma.temporaryContractAdvance?.findMany) {
+      const advances = await this.prisma.temporaryContractAdvance.findMany({
+        where: { id: { in: temporaryAdvanceIds } },
+        select: { id: true, projectId: true }
+      });
+      for (const row of advances) {
+        ids.set(`temporary_contract_advance:${row.id}`, row.projectId);
+      }
+    }
+    if (
+      temporaryAdvanceExpenseIds.length &&
+      this.prisma.temporaryContractAdvanceExpenseConversion?.findMany
+    ) {
+      const conversions = await this.prisma.temporaryContractAdvanceExpenseConversion.findMany({
+        where: { id: { in: temporaryAdvanceExpenseIds } },
+        select: { id: true, advance: { select: { projectId: true } } }
+      });
+      for (const row of conversions) {
+        ids.set(`temporary_contract_advance_expense_conversion:${row.id}`, row.advance.projectId);
+      }
+    }
 
     return ids;
   }

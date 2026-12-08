@@ -89,6 +89,8 @@ import {
 import {
   ProjectFundDisputeOperatingSourceAdapter
 } from "../project-fund-dispute/project-fund-dispute-operating-source.adapter";
+import { TEMPORARY_CONTRACT_ADVANCE_OPERATING_SOURCE_TYPE } from "../temporary-contract-advance/temporary-contract-advance.domain";
+import { TemporaryContractAdvanceOperatingSourceAdapter } from "../temporary-contract-advance/temporary-contract-advance-operating-source.adapter";
 
 export const OPERATING_SOURCE_TYPES = Object.freeze([
   "contract_version",
@@ -122,7 +124,8 @@ export const OPERATING_SOURCE_TYPES = Object.freeze([
   OPERATING_TAKEOVER_SOURCE_TYPE,
   WAGE_STATEMENT_OPERATING_SOURCE_TYPE,
   NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE,
-  PROJECT_FUND_DISPUTE_SOURCE_TYPE
+  PROJECT_FUND_DISPUTE_SOURCE_TYPE,
+  TEMPORARY_CONTRACT_ADVANCE_OPERATING_SOURCE_TYPE
 ] as const satisfies readonly OperatingSourceType[]);
 
 export function createOperatingSourceRegistry(): OperatingSourceAdapterRegistry {
@@ -158,7 +161,8 @@ export function createOperatingSourceRegistry(): OperatingSourceAdapterRegistry 
       new OperatingTakeoverSourceAdapter(),
       new WageStatementOperatingSourceAdapter(),
       new NecessaryExpenseReserveOperatingSourceAdapter(),
-      new ProjectFundDisputeOperatingSourceAdapter()
+      new ProjectFundDisputeOperatingSourceAdapter(),
+      new TemporaryContractAdvanceOperatingSourceAdapter()
     ],
     OPERATING_SOURCE_TYPES
   );

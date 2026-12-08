@@ -882,7 +882,8 @@ const SOURCE_TYPE_LABELS: Readonly<Record<string, string>> = {
   clearing_event_version: "施工企业清分",
   [NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE]: "必要费用准备",
   [PROJECT_FUND_DISPUTE_SOURCE_TYPE]: "一般争议资金",
-  operating_takeover: "历史经营接管"
+  operating_takeover: "历史经营接管",
+  temporary_contract_advance_event: "待补合同暂付款"
 };
 
 function directionLabel(direction: string): string {

@@ -77,7 +77,9 @@ export class PaymentController {
     @Query("contractVersionId") contractVersionId: string,
     @Query("sourceType") sourceType?: string
   ) {
-    return this.paymentRead.getContractApplication(contractVersionId, undefined, sourceType);
+    return sourceType === undefined
+      ? this.paymentRead.getContractApplication(contractVersionId)
+      : this.paymentRead.getContractApplication(contractVersionId, undefined, sourceType);
   }
 
   @Get()

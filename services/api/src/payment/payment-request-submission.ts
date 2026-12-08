@@ -322,10 +322,10 @@ export async function withdrawRemainder(deps: SubmissionDependencies, paymentId:
   }
   const result = await deps.prisma.$transaction(async tx => {
     const payment = await lockPaymentRequestForUpdate(tx, paymentId);
-    if (!payment || payment.sourceType !== "signed_settlement" || payment.paymentSubjectType !== "our_company" ||
+    if (!payment || (payment.sourceType !== "signed_settlement" && payment.sourceType !== "contract_advance") || payment.paymentSubjectType !== "our_company" ||
         payment.remainingWithdrawnCents != null || payment.updatedAt.getTime() !== expectedUpdatedAt.getTime() ||
         !["approved_pending_payment", "partially_paid"].includes(payment.status) || payment.approvedAmountCents === null) {
-      throw new ConflictException("当前已签结算付款的状态或版本已变化，请刷新后重试");
+      throw new ConflictException("当前付款申请的状态或版本已变化，请刷新后重试");
     }
     const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
     if (!actor?.isActive || !(await loadActorRoleKeys(tx, actorUserId, payment.projectId)).includes("comprehensive_director")) {
@@ -372,6 +372,18 @@ async function createReducedRemainderRequest(
   code?: string
 ) {
   if (requestedAmountCents === 0n) return null;
+  if (origin.sourceType === "contract_advance") {
+    return submitPaymentRequest(deps, tx, {
+      sourceType: "contract_advance",
+      contractVersionId: origin.contractVersionId,
+      ...(origin.paymentTermsStageId ? { paymentTermsStageId: origin.paymentTermsStageId } : {}),
+      code: code!,
+      requestedAmountCents,
+      paymentSubjectType: origin.paymentSubjectType as CreatePaymentRequestDto["paymentSubjectType"],
+      paymentMatter: origin.paymentMatter ?? undefined,
+      amountCalculationExplanation: origin.amountCalculationExplanation ?? undefined
+    }, actorUserId);
+  }
   await lockContractPaymentCapacityRows(tx, origin.contractId);
   const basis = await loadSignedSettlementPaymentBasis(tx, origin.contractId, { lock: true });
   return submitPaymentRequest(deps, tx, {

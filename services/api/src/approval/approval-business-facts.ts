@@ -24,7 +24,9 @@ export const ADDITIONAL_APPROVAL_TITLES: Record<string, string> = {
   contract_takeover_batch: "历史合同导入批次验收单",
   no_invoice_confirmation: "无票确认审批单",
   invoice_exception_confirmation: "发票例外审批单",
-  spot_procurement_receipt: "零星材料到货审批单"
+  spot_procurement_receipt: "零星材料到货审批单",
+  temporary_contract_advance: "待补合同暂付款审批单",
+  temporary_contract_advance_expense_conversion: "暂付款转无合同费用审批单"
 };
 
 export interface ApprovalBusinessFacts {
@@ -110,6 +112,37 @@ export async function additionalApprovalFacts(
     summary.push({ label: "执行事由", value: row.reason }, { label: "金额", value: money(execution.amountCents) },
       { label: "资金方向", value: execution.direction === "inflow" ? "收入" : "支出" },
       { label: "发生时间", value: execution.occurredAt.toISOString().slice(0, 10) });
+  } else if (businessType === "temporary_contract_advance") {
+    const row = await tx.temporaryContractAdvance.findUniqueOrThrow({ where: { id: businessId } });
+    const applicant = await tx.user.findUnique({ where: { id: row.applicantUserId }, select: { name: true } });
+    projectId = row.projectId;
+    code = row.code;
+    companyName = row.payerCompanyNameSnapshot;
+    applicantName = applicant?.name;
+    summary.push(
+      { label: "收款方", value: row.payeeNameSnapshot },
+      { label: "拟签合同事项", value: row.expectedContractSummary },
+      { label: "急付原因", value: row.urgencyReason },
+      { label: "预计补签日期", value: row.expectedSignDate.toISOString().slice(0, 10) },
+      { label: "申请金额", value: money(row.requestedAmountCents) },
+      { label: "批准金额", value: money(row.approvedAmountCents ?? row.requestedAmountCents) }
+    );
+  } else if (businessType === "temporary_contract_advance_expense_conversion") {
+    const conv = await tx.temporaryContractAdvanceExpenseConversion.findUniqueOrThrow({
+      where: { id: businessId },
+      include: { advance: true }
+    });
+    const requester = await tx.user.findUnique({ where: { id: conv.requestedByUserId }, select: { name: true } });
+    projectId = conv.advance.projectId;
+    code = conv.code;
+    companyName = conv.advance.payerCompanyNameSnapshot;
+    applicantName = requester?.name;
+    summary.push(
+      { label: "原暂付单号", value: conv.advance.code },
+      { label: "收款方", value: conv.advance.payeeNameSnapshot },
+      { label: "转费用原因", value: conv.reason },
+      { label: "转费用金额", value: money(conv.amountCents) }
+    );
   } else {
     throw new BadRequestException("该历史审批缺少业务与签名快照，不能补造正式审批单");
   }
