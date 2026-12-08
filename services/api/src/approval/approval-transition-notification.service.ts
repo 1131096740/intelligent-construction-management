@@ -1,4 +1,4 @@
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
 import {
@@ -6,28 +6,23 @@ import {
 } from "./audit-duty-notification-delivery";
 import { ApprovalProgressService } from "./approval-progress.service";
 import { ApprovalSmsService } from "./approval-sms.service";
+import { DutyNotificationPollingBase } from "./duty-notification-polling.base";
 
 const kind = "approval_transition_duty_notification";
 
 @Injectable()
-export class ApprovalTransitionNotificationService implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
-  private readonly logger = new Logger(ApprovalTransitionNotificationService.name);
-
+export class ApprovalTransitionNotificationService extends DutyNotificationPollingBase {
   constructor(
-    private readonly prisma: PrismaService,
-    private readonly sms: ApprovalSmsService,
+    prisma: PrismaService,
+    sms: ApprovalSmsService,
     private readonly progress: ApprovalProgressService
-  ) {}
-
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available()) return;
-    this.timer = setInterval(() => { void this.afterCommit(); }, 60_000);
-    this.timer.unref();
-    void this.afterCommit();
+  ) {
+    super(prisma, sms);
   }
 
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  protected runPollingTick(): Promise<void> {
+    return this.afterCommit();
+  }
 
   async queue(tx: Prisma.TransactionClient, roundId: string, actorUserId: string, correction = false) {
     const duties = await this.progress.transitionSmsDuties(tx, roundId, correction);
@@ -39,13 +34,10 @@ export class ApprovalTransitionNotificationService implements OnModuleInit, OnMo
     return data.length > 0 && (await tx.auditLog.createMany({ skipDuplicates: true, data })).count > 0;
   }
 
-  async afterCommit() {
-    try {
-      await dispatchAuditDutyNotices(this.prisma, this.sms, kind,
-        (tx, id) => this.lockRound(tx, id), (tx, intent) => this.currentMessage(tx, intent));
-    } catch {
-      this.logger.warn("审批待办短信暂未完成，保留记录以供核对");
-    }
+  afterCommit() {
+    return this.runAfterCommit("审批待办短信暂未完成，保留记录以供核对", () =>
+      dispatchAuditDutyNotices(this.prisma, this.sms, kind,
+        (tx, id) => this.lockRound(tx, id), (tx, intent) => this.currentMessage(tx, intent)));
   }
 
   status(roundId: string, actorId: string) {
