@@ -7,7 +7,7 @@
 - **新增数据库迁移**：第 366 号 `services/api/prisma/migrations/20261208180000_public_cash_payment_subject_and_project_cost/migration.sql`
   - 终点迁移 SHA-256：`07fce101c5fe8c465c43488b11e2d95f22fcd5131dee3b04df4beaeb985fdde2`
   - 366 迁移台账摘要（`CANDIDATE366`）：`17e98e565199d6b251153e227102c5d3d0ab418ded835c257d0b337c688542d3`
-- **需求规格文档**：`docs/specs/2026-12-08-public-cash-payment-subject-project-cost-and-cash-return.md`
+- **需求规格文档**：`docs/specs/2026-12-08-public-cash-operational-payment-and-cash-return.md`
 
 ## 改动摘要
 
