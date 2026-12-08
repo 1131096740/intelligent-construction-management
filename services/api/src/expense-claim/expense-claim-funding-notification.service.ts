@@ -312,8 +312,9 @@ export class ExpenseClaimFundingNotificationService implements OnModuleInit, OnM
       where: { expenseClaimId: claim.id }, select: { expenseCategory: true, amountCents: true },
       orderBy: { sortOrder: "asc" }, take: 3
     }) : [];
-    const payerLabel = claim.companyEntityNameSnapshot
-      ?? (claim.loanFundingChannel === "public_cash" ? "公共现金" : "公司账户");
+    const payerLabel = claim.paymentSubjectNameSnapshot
+      ?? claim.companyEntityNameSnapshot
+      ?? (claim.loanFundingChannel === "public_cash" ? "公共现金" : claim.claimType === "loan" ? "公司账户" : "待付款时确定");
     return { phone: user.phone ?? "", intent: {
       businessLabel: claim.claimType === "loan" ? "暂支待办" : "费用待办", dutyName: duty.label, businessCode: claim.code,
       scopeName: project?.name ?? "公司日常（无项目）", initiatorName: claim.applicantNameSnapshot,

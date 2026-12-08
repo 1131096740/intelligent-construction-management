@@ -273,6 +273,7 @@ export class SpotProcurementAccessService {
         invalidatedByUserId: true,
         status: true,
         procurementVersionId: true,
+        payerAccountKind: true,
         payerCompanyEntityId: true,
         payerCompanyNameSnapshot: true,
         createdAt: true
@@ -512,9 +513,10 @@ export class SpotProcurementAccessService {
       }
       if (
         PAYMENT_EXECUTOR_VISIBLE_STATUSES.has(payment.status) &&
-        (projectRolesByProjectId.get(payment.projectId) ?? []).includes(
+        ((projectRolesByProjectId.get(payment.projectId) ?? []).includes(
           "finance_staff"
-        )
+        ) ||
+          globalRoleKeys.includes("comprehensive_director"))
       ) {
         allowedIds.add(payment.id);
       }

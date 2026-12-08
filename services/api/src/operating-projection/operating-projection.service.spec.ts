@@ -2600,4 +2600,93 @@ describe("退款经营投影按实际账户收付", () => {
     expect(csv).toContain("PAY-A");
     expect(csv).toContain("20.00");
   });
+
+  it("将费用报销事后调整为归属本项目后，项目合并账保留成本且原公司分账不再挂该笔成本", async () => {
+    const readAt = new Date("2026-12-08T10:00:00Z");
+    const occurredAt = new Date("2026-12-08T08:00:00Z");
+    const fact = {
+      id: "fact-bx-004",
+      projectId: project.id,
+      sourceType: "expense_claim_approval",
+      sourceBusinessId: "bx-004",
+      sourceBusinessCode: "BX-20261208-004",
+      sourceVersion: 1,
+      occurredAt,
+      confirmedAt: occurredAt,
+      affiliateBusinessPartyVersionId: null,
+      affiliateNameSnapshot: null,
+      factKind: "expense",
+      operatingLevel: "project",
+      evidenceLevel: "A",
+      amountCents: 548100n,
+      numericProtocolVersion: 1,
+      direction: "outflow",
+      sourceSnapshot: { formalStatus: "confirmed", claimType: "reimbursement", requestedAmountCents: "548100" },
+      subjectSnapshot: { costBearingCompany: { kind: "participating_company", id: "co-xiongcheng", name: "云南雄程商贸有限公司" } },
+      entryKind: "original",
+      costBearingCompanySubjectKind: "participating_company",
+      costBearingCompanySubjectId: "co-xiongcheng",
+      actualPayerSubjectKind: null,
+      actualPayerSubjectId: null,
+      debtorSubjectKind: null,
+      debtorSubjectId: null,
+      creditorSubjectKind: null,
+      creditorSubjectId: null,
+      payeeSubjectKind: "employee",
+      payeeSubjectId: "user-ys"
+    };
+    const costImpact = {
+      id: "impact-bx-004-cost",
+      factId: fact.id,
+      fact,
+      sourceType: fact.sourceType,
+      sourceBusinessId: fact.sourceBusinessId,
+      sourceImpactKey: "confirmed_cost",
+      impactKind: "confirmed_cost",
+      amountCents: 548100n,
+      numericProtocolVersion: 1,
+      direction: "increase",
+      subjectRole: "costBearingCompany",
+      subjectKind: "participating_company",
+      subjectId: "co-xiongcheng",
+      costCategoryCode: "project_daily_expense",
+      fundPurpose: null,
+      impactSnapshot: {}
+    };
+    const tx = {
+      ...emptyProjectionTx(readAt, [project]),
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([{ id: "bx-004" }])
+      }
+    };
+    tx.operatingFact.findMany.mockImplementation(async (query: { where?: { sourceType?: unknown } }) =>
+      query?.where?.sourceType ? [] : [fact]
+    );
+    tx.operatingImpactEntry.findMany.mockResolvedValue([costImpact]);
+    tx.projectParticipatingCompany.findMany.mockResolvedValue([
+      {
+        projectId: project.id,
+        companyEntityId: "co-xiongcheng",
+        companyNameSnapshot: "云南雄程商贸有限公司",
+        effectiveFrom: new Date("2026-01-01T00:00:00Z"),
+        endedAt: null
+      }
+    ]);
+    const service = new OperatingProjectionService(
+      { $transaction: jest.fn((work) => work(tx)) } as never,
+      overviewVisibility([project.id]) as never,
+      zeroRiskReader() as never,
+      { record: jest.fn() } as never,
+      { confirmPassword: jest.fn() } as never
+    );
+
+    const projectView = await service.getProjectView("finance", { projectId: project.id });
+    expect(projectView.operating.confirmedCostCents).toBe("548100");
+
+    const companyView = await service.getProjectView("finance", {
+      projectId: project.id,
+      companyEntityId: "co-xiongcheng"
+    });
+    expect(companyView.operating.confirmedCostCents).toBe("0");
+  });
 });

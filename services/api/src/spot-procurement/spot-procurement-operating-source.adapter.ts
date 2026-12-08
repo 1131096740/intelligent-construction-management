@@ -301,6 +301,7 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
         procurementVersionId: true,
         code: true,
         paymentType: true,
+        payerAccountKind: true,
         payerCompanyEntityId: true,
         payeePartyId: true,
         payeeUserId: true,
@@ -367,6 +368,7 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
         procurementVersionId: true,
         code: true,
         paymentType: true,
+        payerAccountKind: true,
         payerCompanyEntityId: true,
         payeePartyId: true,
         payeeUserId: true,
@@ -392,20 +394,26 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
     if (amountCents <= 0n) {
       throw new BadRequestException("零采实际付款金额必须大于 0");
     }
-    const isCompanyPayer = Boolean(source.paymentType);
-    const actualPayer = isCompanyPayer
+    const isPublicCash = source.actualPayerKind === "public_cash";
+    const isCompanyPayer = !isPublicCash && Boolean(source.paymentType);
+    const actualPayer = isPublicCash
       ? {
-          kind: "participating_company" as const,
-          id: requiredJsonText(
-            source,
-            "payerCompanyEntityId",
-            "零采实际付款"
-          )
+          kind: "public_cash" as const,
+          id: "public_cash"
         }
-      : {
-          kind: "construction_enterprise" as const,
-          id: affiliate.businessPartyVersionId
-        };
+      : isCompanyPayer
+        ? {
+            kind: "participating_company" as const,
+            id: requiredJsonText(
+              source,
+              "payerCompanyEntityId",
+              "零采实际付款"
+            )
+          }
+        : {
+            kind: "construction_enterprise" as const,
+            id: affiliate.businessPartyVersionId
+          };
     const payee = source.payeeUserId
       ? {
           kind: "employee" as const,
@@ -461,19 +469,25 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
         impacts: [
           {
             idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:funds`,
-            sourceImpactKey: isCompanyPayer
-              ? "company_project_funds_decrease"
-              : "construction_enterprise_funds_decrease",
-            impactKind: isCompanyPayer
-              ? "company_project_funds_decrease"
-              : "construction_enterprise_funds_decrease",
+            sourceImpactKey: isPublicCash
+              ? "public_cash_funds_decrease"
+              : isCompanyPayer
+                ? "company_project_funds_decrease"
+                : "construction_enterprise_funds_decrease",
+            impactKind: isPublicCash
+              ? "public_cash_funds_decrease"
+              : isCompanyPayer
+                ? "company_project_funds_decrease"
+                : "construction_enterprise_funds_decrease",
             amountCents,
             direction: "decrease",
             subjectRole: "actual_payer",
             subject: actualPayer,
-            description: isCompanyPayer
-              ? "零星采购实际付款减少我方公司项目资金"
-              : "零星采购实际付款减少施工企业项目资金"
+            description: isPublicCash
+              ? "零星采购实际付款减少公共现金"
+              : isCompanyPayer
+                ? "零星采购实际付款减少我方公司项目资金"
+                : "零星采购实际付款减少施工企业项目资金"
           }
         ]
       }
@@ -490,7 +504,7 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
       executedByUserId: string;
       voucherFileId: string | null;
       createdAt: Date;
-      registeredOperationalPayment?: { id: string; actualPayerCompanyId: string | null; originalDebtorCompanyId: string } | null;
+      registeredOperationalPayment?: { id: string; actualPayerCompanyId: string | null; originalDebtorCompanyId: string | null } | null;
     },
     payment: {
       id: string;
@@ -499,16 +513,22 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
       procurementVersionId: string;
       code: string;
       paymentType: string | null;
+      payerAccountKind?: string | null;
       payerCompanyEntityId: string | null;
       payeePartyId: string | null;
       payeeUserId: string | null;
       payeeNameSnapshot: string | null;
     }
   ): Promise<OperatingSourceSnapshot> {
+    const isRegisteredPublicCash = Boolean(
+      execution.registeredOperationalPayment && execution.registeredOperationalPayment.actualPayerCompanyId === null
+    );
+    const resolvedPayerCompanyId = execution.registeredOperationalPayment
+      ? execution.registeredOperationalPayment.actualPayerCompanyId
+      : payment.payerCompanyEntityId;
     if (
       !payment.payeeNameSnapshot ||
-      (payment.paymentType && !payment.payerCompanyEntityId) ||
-      (execution.registeredOperationalPayment && !execution.registeredOperationalPayment.actualPayerCompanyId)
+      (!isRegisteredPublicCash && payment.paymentType && !resolvedPayerCompanyId)
     ) {
       throw new BadRequestException("零采实际付款缺少已冻结的主体或收款对象");
     }
@@ -560,7 +580,8 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
         procurementId: procurement.id,
         procurementCode: procurement.code,
         paymentType: payment.paymentType,
-        payerCompanyEntityId: execution.registeredOperationalPayment?.actualPayerCompanyId ?? payment.payerCompanyEntityId,
+        ...(isRegisteredPublicCash ? { actualPayerKind: "public_cash" } : {}),
+        payerCompanyEntityId: resolvedPayerCompanyId,
         ...(execution.registeredOperationalPayment ? {
           registeredOperationalPaymentId: execution.registeredOperationalPayment.id,
           originalDebtorCompanyId: execution.registeredOperationalPayment.originalDebtorCompanyId,
@@ -787,7 +808,8 @@ export class SpotProcurementRefundOperatingSourceAdapter
         select: {
           id: true,
           paymentType: true,
-          payerCompanyEntityId: true,
+          payerAccountKind: true,
+        payerCompanyEntityId: true,
           payeePartyId: true,
           payeeUserId: true,
           payeeNameSnapshot: true

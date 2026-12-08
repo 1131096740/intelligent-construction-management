@@ -1597,6 +1597,7 @@
             "normalizedPath": "/company-entities",
             "normalizedKey": "GET /company-entities",
             "productionConsumers": [
+              "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
               "apps/web-admin/src/pages/organization/components/PersonnelDetailsDrawer.vue",
               "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
               "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"

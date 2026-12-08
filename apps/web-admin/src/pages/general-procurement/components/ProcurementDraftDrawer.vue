@@ -46,6 +46,11 @@ onBeforeRouteLeave(() => {
   error.value = "当前填写尚未保存，请先保存草稿或取消本次填写后再离开";
   return false;
 });
+watch(scope, (nextScope) => {
+  if (nextScope === "project" && !props.detail?.companyEntityId) {
+    companyEntityId.value = "";
+  }
+});
 const blankLine = (): GeneralProcurementRequestLine => ({ id: crypto.randomUUID(), name: "", specification: null, unit: null, quantity: null, unitPrice: null, estimatedAmount: null, requiredOn: null, note: null });
 let generation = 0;
 watch(() => props.visible, async visible => {
@@ -72,7 +77,7 @@ async function save() {
     if (!lines.value.length || lines.value.some(line => !line.name.trim())) throw new Error("请为每一行填写采购名称，其他未定内容可留空");
     if (scope.value === "project" && !projectId.value) throw new Error("请选择所属项目");
     const payload: ProcurementRequestDraft = { requestProtocolVersion: 2, scope: scope.value, projectId: scope.value === "project" ? projectId.value : null,
-      companyEntityId: companyEntityId.value || null, category: category.value, reason: reason.value.trim(), requestedAmountCents: null, estimatedAmount: estimate.value.trim() || null,
+      companyEntityId: scope.value === "project" ? null : (companyEntityId.value || null), category: category.value, reason: reason.value.trim(), requestedAmountCents: null, estimatedAmount: estimate.value.trim() || null,
       lines: lines.value.map(line => ({ ...line })) };
     let saved: { id: string };
     if (props.detail) saved = await updateProcurementWithCapability(props.detail.id, { ...payload, revision: props.detail.revision });
@@ -161,7 +166,13 @@ async function updateProcurementWithCapability(id: string, body: Parameters<type
         aria-label="所属项目"
         filterable
       />
+      <t-alert
+        v-if="scope === 'project'"
+        theme="info"
+        message="成本归属：归属本项目（无需指定单一承担公司；后续实际采购和付款时再选择主体公司或公共现金）。"
+      />
       <t-select
+        v-else
         v-model="companyEntityId"
         :options="options?.companies.map(item => ({ value: item.id, label: item.name })) ?? []"
         :disabled="busy || !!pendingPayload"

@@ -23,7 +23,7 @@ export interface EmployeeAdvanceBatchRequest {
   generalProcurementRequestKey?: string;
   actualPurchaseBatchId?: string;
   projectId?: string;
-  companyEntityId: string;
+  companyEntityId?: string | null;
   applicantUserId?: string;
   actorUserId: string;
 }

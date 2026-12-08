@@ -189,9 +189,14 @@ export class ActualPurchaseBatchService {
         if (procurement.requestProtocolVersion !== 2) throw new ConflictException("历史综合采购请沿用原付款入口");
         if (!["approved_pending_procurement", "archived"].includes(procurement.status)) throw new ConflictException("综合采购申请未完成审批，不能记录实际采购批次");
         projectId = procurement.projectId;
-        companyEntityId = this.text(input.companyEntityId ?? procurement.companyEntityId, "费用承担公司");
-        const company = await tx.companyEntity.findFirst({ where: { id: companyEntityId, isActive: true }, select: { id: true } });
-        if (!company) throw new BadRequestException("费用承担公司不存在或已停用");
+        const requestedCompanyId = input.companyEntityId?.trim() || procurement.companyEntityId?.trim() || null;
+        if (requestedCompanyId) {
+          const company = await tx.companyEntity.findFirst({ where: { id: requestedCompanyId, isActive: true }, select: { id: true } });
+          if (!company) throw new BadRequestException("费用承担公司不存在或已停用");
+          companyEntityId = company.id;
+        } else {
+          companyEntityId = null;
+        }
       }
       const row = await tx.actualPurchaseBatch.create({
         data: {
@@ -576,7 +581,7 @@ export class ActualPurchaseBatchService {
     const affiliate = await readAffiliateSnapshot(tx, { projectId: batch.projectId, occurredAt });
     const effectiveDate = await readOperatingLedgerEffectiveDate(tx, batch.projectId);
     const company = batch.kind === "general"
-      ? { kind: "participating_company" as const, id: this.text(batch.companyEntityId, "费用承担公司") }
+      ? (batch.companyEntityId ? { kind: "participating_company" as const, id: batch.companyEntityId } : null)
       : { kind: "construction_enterprise" as const, id: affiliate.businessPartyVersionId };
     const costCategoryCode: BatchCostCategoryCode = batch.kind === "spot_material" ? "material" : await this.generalCostCategory(tx, batch);
     const input = {
@@ -590,7 +595,7 @@ export class ActualPurchaseBatchService {
       confirmedAt: occurredAt,
       confirmedByUserId: actorUserId,
       factKind: "expense" as const,
-      operatingLevel: batch.kind === "general" ? "participating_company" as const : "project" as const,
+      operatingLevel: batch.kind === "general" && company ? "participating_company" as const : "project" as const,
       evidenceLevel: "A" as const,
       amountCents,
       currencyCode: "CNY",
@@ -611,7 +616,7 @@ export class ActualPurchaseBatchService {
         affiliate: { assignmentId: affiliate.assignmentId, businessPartyVersionId: affiliate.businessPartyVersionId, name: affiliate.name, ...(affiliate.creditCode ? { creditCode: affiliate.creditCode } : {}) }
       }),
       basisSnapshot: sourceJson({ authority: "actual_purchase_batch", batchId: batch.id }),
-      subjects: { costBearingCompany: company },
+      subjects: company ? { costBearingCompany: company } : {},
       impacts: [
         {
           idempotencyKey: `${ACTUAL_PURCHASE_BATCH_SOURCE_TYPE}:${batch.id}:cost:confirmed_cost`,
@@ -619,8 +624,7 @@ export class ActualPurchaseBatchService {
           impactKind: "confirmed_cost" as const,
           amountCents,
           direction: "increase" as const,
-          subjectRole: "cost_bearing_company" as const,
-          subject: company,
+          ...(company ? { subjectRole: "cost_bearing_company" as const, subject: company } : {}),
           costCategoryCode,
           description: "实际采购批次确认采购成本"
         }
@@ -754,7 +758,7 @@ export class ActualPurchaseBatchService {
     const affiliate = await readAffiliateSnapshot(tx, { projectId: batch.projectId, occurredAt: confirmedAt });
     const effectiveDate = await readOperatingLedgerEffectiveDate(tx, batch.projectId);
     const company = batch.kind === "general"
-      ? { kind: "participating_company" as const, id: this.text(batch.companyEntityId, "费用承担公司") }
+      ? (batch.companyEntityId ? { kind: "participating_company" as const, id: batch.companyEntityId } : null)
       : { kind: "construction_enterprise" as const, id: affiliate.businessPartyVersionId };
     const costCategoryCode: BatchCostCategoryCode = batch.kind === "spot_material" ? "material" : await this.generalCostCategory(tx, batch);
     const amountCents = deltaCents < 0n ? -deltaCents : deltaCents;
@@ -772,7 +776,7 @@ export class ActualPurchaseBatchService {
       confirmedAt,
       confirmedByUserId: actorUserId,
       factKind: "expense" as const,
-      operatingLevel: batch.kind === "general" ? "participating_company" as const : "project" as const,
+      operatingLevel: batch.kind === "general" && company ? "participating_company" as const : "project" as const,
       evidenceLevel: "A" as const,
       amountCents,
       currencyCode: "CNY",
@@ -790,7 +794,7 @@ export class ActualPurchaseBatchService {
         deltaCents: deltaCents.toString()
       }),
       basisSnapshot: sourceJson({ authority: "actual_purchase_batch_correction", batchId: batch.id, correctionId }),
-      subjects: { costBearingCompany: company },
+      subjects: company ? { costBearingCompany: company } : {},
       impacts: [
         {
           idempotencyKey: `${ACTUAL_PURCHASE_BATCH_SOURCE_TYPE}:${correctionId}:correction:confirmed_cost`,
@@ -798,8 +802,7 @@ export class ActualPurchaseBatchService {
           impactKind: "confirmed_cost" as const,
           amountCents,
           direction: impactDirection,
-          subjectRole: "cost_bearing_company" as const,
-          subject: company,
+          ...(company ? { subjectRole: "cost_bearing_company" as const, subject: company } : {}),
           costCategoryCode,
           description: deltaCents < 0n ? "实际采购批次更正调减采购成本" : "实际采购批次更正调增采购成本"
         }

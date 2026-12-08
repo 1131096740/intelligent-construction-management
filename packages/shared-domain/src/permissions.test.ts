@@ -201,7 +201,7 @@ describe("permission policy table", () => {
         "spot_procurement.payment.facts.manage",
         ["finance_staff", "comprehensive_director", "finance_director"]
       ],
-      ["spot_procurement.payment.execute", ["finance_staff"]],
+      ["spot_procurement.payment.execute", ["finance_staff", "comprehensive_director"]],
       [
         "spot_procurement.receipt.confirm",
         ["employee", "material_staff", "material_director", "project_manager"]

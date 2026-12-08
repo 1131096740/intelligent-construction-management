@@ -1,4 +1,8 @@
-import { appendRegisteredOperationalPayment, readRegisteredOperationalPayment } from "../fund-account/registered-operational-payment";
+import {
+  appendRegisteredOperationalPayment,
+  readRegisteredOperationalPayment,
+  type OperationalPaymentResult
+} from "../fund-account/registered-operational-payment";
 import { assertRegisteredPaymentActor } from "../payment/registered-payment-funding";
 import { SpotPaymentExecutionNotificationService } from "./spot-payment-execution-notification.service";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
@@ -172,6 +176,7 @@ type PaymentLockRow = {
   merchantNameSnapshot: string | null;
   merchantPayeeMismatchNote: string | null;
   originalDebtorCompanyId: string | null;
+  payerAccountKind: string | null;
   payerCompanyEntityId: string | null;
   payerCompanyNameSnapshot: string | null;
   payerUnifiedSocialCreditCodeSnapshot: string | null;
@@ -355,7 +360,7 @@ export class SpotProcurementPaymentService {
       paymentChannelId: string | null;
       idempotencyKey: string;
       voucherFileIds: string[];
-      registeredFunding?: { actualPayerCompanyId: string; relationshipEntryId: string | null };
+      registeredFunding?: OperationalPaymentResult;
     };
     payment: {
       id: string;
@@ -452,10 +457,17 @@ export class SpotProcurementPaymentService {
           actorUserId,
           version.projectId
         );
-        if (
-          !actorRoles.effectiveRoleKeys.includes("finance_staff") ||
-          !actorRoles.projectRoleKeys.includes("finance_staff")
-        ) {
+        const isPublicCashFunding = input.registeredFunding?.scopeKey === "public_cash";
+        const isProjectFinance =
+          actorRoles.effectiveRoleKeys.includes("finance_staff") &&
+          actorRoles.projectRoleKeys.includes("finance_staff");
+        if (isPublicCashFunding) {
+          if (!actorRoles.effectiveRoleKeys.includes("comprehensive_director")) {
+            throw new ForbiddenException(
+              "只有当前具名公共现金保管人可以登记公共现金实际付款"
+            );
+          }
+        } else if (!isProjectFinance) {
           throw new ForbiddenException(
             "只有当前项目财务人员可以登记零星采购实际付款"
           );
@@ -465,7 +477,12 @@ export class SpotProcurementPaymentService {
           sourceType: "spot_procurement_payment_execution" as const, actorUserId, projectId: version.projectId,
           originalDebtorCompanyId: payment.originalDebtorCompanyId ?? null, amountCents, paidAt,
         };
-        if (input.registeredFunding && (!isRealFormPayment || !registeredOperation.originalDebtorCompanyId)) {
+        const projectWithoutDebtorCompany =
+          registeredOperation.originalDebtorCompanyId === null &&
+          (payment.payerAccountKind === "public_cash" ||
+            payment.payerAccountKind === "pending" ||
+            payment.payerCompanyEntityId === null);
+        if (input.registeredFunding && (!isRealFormPayment || (!registeredOperation.originalDebtorCompanyId && !projectWithoutDebtorCompany))) {
           throw new ConflictException("原付款首次批准的债务公司未明确，请先核对原单");
         }
         const existingByIdempotencyKey =
@@ -550,8 +567,7 @@ export class SpotProcurementPaymentService {
         let approvedChannel: { id: string; channelType: string } | null = null;
         if (isRealFormPayment) {
           if (
-            !payment.payerCompanyEntityId ||
-            !payment.payerCompanyNameSnapshot ||
+            !isSpotPaymentPayerTaskComplete(payment, 1) ||
             !payment.payeeNameSnapshot ||
             !paymentChannelId
           ) {
@@ -1260,52 +1276,79 @@ export class SpotProcurementPaymentService {
       if (isFinanceDirectorReapproval && !optionalText(input.changeReason)) {
         throw new BadRequestException("财务主管调整付款主体时必须填写变更原因");
       }
-      const requestedCompanyEntityId = requiredText(
-        input.companyEntityId,
-        "请选择付款主体"
-      );
+      const requestedPayerKind: "company" | "public_cash" | "pending" =
+        input.payerAccountKind ?? "company";
+      const requestedCompanyEntityId =
+        requestedPayerKind === "company"
+          ? requiredText(input.companyEntityId, "请选择付款主体")
+          : null;
+      const existingPayerKind =
+        payment.payerAccountKind ?? (payment.payerCompanyEntityId ? "company" : null);
       const preservesExistingPayer = Boolean(
-        payment.payerCompanyEntityId && !isFinanceDirectorReapproval
+        (existingPayerKind === "public_cash" ||
+          existingPayerKind === "pending" ||
+          payment.payerCompanyEntityId) &&
+          !isFinanceDirectorReapproval
       );
       if (
         preservesExistingPayer &&
-        requestedCompanyEntityId !== payment.payerCompanyEntityId
+        (requestedPayerKind !== existingPayerKind ||
+          (requestedPayerKind === "company" &&
+            requestedCompanyEntityId !== payment.payerCompanyEntityId))
       ) {
         throw new ConflictException(EXISTING_PAYER_IMMUTABLE_ERROR);
       }
       const completesLegacyMethods = Boolean(
-        preservesExistingPayer && payment.payerCompanyNameSnapshot?.trim()
+        preservesExistingPayer &&
+          (existingPayerKind === "public_cash" ||
+            existingPayerKind === "pending" ||
+            payment.payerCompanyNameSnapshot?.trim())
       ) &&
         existingMethodCount === 0 &&
         !isFinanceDirectorReapproval;
       const repairsExistingPayerSnapshot =
         preservesExistingPayer &&
+        existingPayerKind === "company" &&
         !payment.payerCompanyNameSnapshot?.trim();
-      if (!completesLegacyMethods && !repairsExistingPayerSnapshot) {
+      if (
+        requestedPayerKind === "company" &&
+        requestedCompanyEntityId &&
+        !completesLegacyMethods &&
+        !repairsExistingPayerSnapshot
+      ) {
         await lockMasterDataRow(tx, "CompanyEntity", requestedCompanyEntityId);
       }
-      const company = completesLegacyMethods
-        ? {
-            id: payment.payerCompanyEntityId as string,
-            name: payment.payerCompanyNameSnapshot,
-            unifiedSocialCreditCode:
-              payment.payerUnifiedSocialCreditCodeSnapshot
-          }
-        : repairsExistingPayerSnapshot
-          ? await tx.companyEntity.findFirst({
-              where: { id: payment.payerCompanyEntityId as string },
-              select: { id: true, name: true, unifiedSocialCreditCode: true }
-            })
-        : await tx.companyEntity.findFirst({
-            where: { id: requestedCompanyEntityId, isActive: true },
-            select: { id: true, name: true, unifiedSocialCreditCode: true }
-          });
-      if (!company) {
+      const company =
+        requestedPayerKind !== "company"
+          ? null
+          : completesLegacyMethods
+            ? {
+                id: payment.payerCompanyEntityId as string,
+                name: payment.payerCompanyNameSnapshot,
+                unifiedSocialCreditCode:
+                  payment.payerUnifiedSocialCreditCodeSnapshot
+              }
+            : repairsExistingPayerSnapshot
+              ? await tx.companyEntity.findFirst({
+                  where: { id: payment.payerCompanyEntityId as string },
+                  select: { id: true, name: true, unifiedSocialCreditCode: true }
+                })
+            : await tx.companyEntity.findFirst({
+                where: { id: requestedCompanyEntityId!, isActive: true },
+                select: { id: true, name: true, unifiedSocialCreditCode: true }
+              });
+      if (requestedPayerKind === "company" && !company) {
         if (repairsExistingPayerSnapshot) {
           throw new ConflictException("原付款主体档案不存在，无法补齐冻结名称");
         }
         throw new BadRequestException("付款主体不存在或已停用");
       }
+      const resolvedPayerName =
+        requestedPayerKind === "public_cash"
+          ? "公共现金"
+          : requestedPayerKind === "pending"
+            ? "待付款时确定"
+            : company!.name;
       if (
         payment.paymentMethod &&
         !input.paymentMethods.includes(
@@ -1335,8 +1378,10 @@ export class SpotProcurementPaymentService {
             actorUserId,
             comment: optionalText(input.changeReason),
             metadata: {
+              previousPayerAccountKind: existingPayerKind,
               previousPayerCompanyEntityId: payment.payerCompanyEntityId,
-              nextPayerCompanyEntityId: company.id,
+              nextPayerAccountKind: requestedPayerKind,
+              nextPayerCompanyEntityId: company?.id ?? null,
               reason: optionalText(input.changeReason)
             }
           }
@@ -1355,9 +1400,10 @@ export class SpotProcurementPaymentService {
         : await tx.spotProcurementPayment.update({
             where: { id: payment.id },
             data: {
-              payerCompanyEntityId: company.id,
-              payerCompanyNameSnapshot: company.name,
-              payerUnifiedSocialCreditCodeSnapshot: company.unifiedSocialCreditCode,
+              payerAccountKind: requestedPayerKind,
+              payerCompanyEntityId: company?.id ?? null,
+              payerCompanyNameSnapshot: resolvedPayerName,
+              payerUnifiedSocialCreditCodeSnapshot: company?.unifiedSocialCreditCode ?? null,
               factsFrozenAt: isFinanceDirectorReapproval
                 ? new Date()
                 : payment.factsFrozenAt
@@ -1369,8 +1415,9 @@ export class SpotProcurementPaymentService {
         businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
         businessId: payment.id,
         metadata: {
-          companyEntityId: company.id,
-          companyName: company.name,
+          payerAccountKind: requestedPayerKind,
+          companyEntityId: company?.id ?? null,
+          companyName: resolvedPayerName,
           changeReason: optionalText(input.changeReason),
           reapprovalFromComprehensive: isFinanceDirectorReapproval,
           completedLegacyPaymentMethods: completesLegacyMethods
@@ -1424,6 +1471,7 @@ export class SpotProcurementPaymentService {
         "merchantNameSnapshot",
         "merchantPayeeMismatchNote",
         "originalDebtorCompanyId",
+        "payerAccountKind",
         "payerCompanyEntityId",
         "payerCompanyNameSnapshot",
         "payerUnifiedSocialCreditCodeSnapshot",
@@ -1703,6 +1751,7 @@ export class SpotProcurementPaymentService {
               where: { id: payment.id },
               select: {
                 paymentType: true,
+                payerAccountKind: true,
                 payerCompanyEntityId: true,
                 payerCompanyNameSnapshot: true
               }
@@ -1713,9 +1762,7 @@ export class SpotProcurementPaymentService {
           ]);
           if (
             realPayment?.paymentType &&
-            (!realPayment.payerCompanyEntityId ||
-              !realPayment.payerCompanyNameSnapshot ||
-              methodCount < 1)
+            !isSpotPaymentPayerTaskComplete(realPayment, methodCount)
           ) {
             throw new BadRequestException(
               "首个审批节点通过前必须确定付款主体和至少一种拟付款方式"
@@ -2749,6 +2796,7 @@ export class SpotProcurementPaymentService {
         "merchantNameSnapshot",
         "merchantPayeeMismatchNote",
         "originalDebtorCompanyId",
+        "payerAccountKind",
         "payerCompanyEntityId",
         "payerCompanyNameSnapshot",
         "payerUnifiedSocialCreditCodeSnapshot",
@@ -2899,7 +2947,7 @@ export class SpotProcurementPaymentService {
       | "canceledCompanyPaymentAmountCents"
     >,
     voucherFileIds?: readonly string[],
-    funding?: { actualPayerCompanyId: string; relationshipEntryId: string | null } | null
+    funding?: OperationalPaymentResult | null
   ) {
     const remaining =
       this.effectiveCompanyPaymentAmount(payment) -
