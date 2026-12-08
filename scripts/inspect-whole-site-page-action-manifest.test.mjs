@@ -10875,14 +10875,16 @@ test("review regression rejects an accessor added through a plain factory result
 async function actualNativeBlobFixture(change = source => source) {
   const root = await actualPaperActionFixture("file");
   const source = await readFile(new URL("../apps/web-admin/src/api/core-flow-read.api.ts", import.meta.url), "utf8");
-  const part = (start, end) => {
-    const first = source.indexOf(start), last = source.indexOf(end, first + start.length);
+  const helpersSource = await readFile(new URL("../apps/web-admin/src/api/core-flow-http.helpers.ts", import.meta.url), "utf8");
+  const part = (text, start, end) => {
+    const first = text.indexOf(start), last = text.indexOf(end, first + start.length);
     assert.ok(first >= 0 && last > first, start);
-    return source.slice(first, last);
+    return text.slice(first, last);
   };
   const api = 'import { apiFetch } from "./transport";\nimport { formatApiErrorMessage } from "./error-message";\n' +
-    part("export class CoreFlowApiError", "\nasync function patchJson<") +
-    part("export function getPrivateFileDownloadTicketCapability(", "\nexport function listContractTakeovers(");
+    helpersSource +
+    part(source, "async function ensureOk(", "\nasync function patchJson<") +
+    part(source, "export function getPrivateFileDownloadTicketCapability(", "\nexport function createPaymentRequest(");
   await write(root, "apps/web-admin/src/api/core-flow-read.api.ts", change(api));
   await write(root, "apps/web-admin/src/api/transport.ts", "export async function apiFetch() { return new Response(); }\n");
   const path = "docs/product/manifests/web-api-wrappers.json", manifest = JSON.parse(await readFile(join(root, path), "utf8"));

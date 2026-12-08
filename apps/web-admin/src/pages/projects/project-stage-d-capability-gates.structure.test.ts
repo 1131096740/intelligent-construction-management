@@ -8,18 +8,22 @@ const operatingPage = read("./ProjectOperatingOverviewPage.vue");
 const expenseDetailPage = read("./ProjectExpenseApprovalDetailPage.vue");
 const affiliatePanel = read("./components/AffiliateBusinessLedgerPanel.vue");
 const coreApi = read("../../api/core-flow-read.api.ts");
+const projectOperatingApi = read("../../api/project-operating.api.ts");
+const projectExpenseApi = read("../../api/project-expense.api.ts");
 
 describe("project stage D capability gates", () => {
   it("exposes project, expense, upstream-fund and affiliate-scoped capability APIs", () => {
-    expect(coreApi).toContain("fetchProjectCreateCapability");
-    expect(coreApi).toContain("fetchProjectUpdateCapability");
-    expect(coreApi).toContain("fetchProjectExpenseCreateCapability");
-    expect(coreApi).toContain("fetchProjectExpenseActionCapability");
-    expect(coreApi).toContain("fetchProjectUpstreamFundRecordCapability");
-    expect(coreApi).toContain("fetchProjectUpstreamFundConfirmationCapability");
-    expect(coreApi).toContain("uploadProjectExpensePrivateFile");
-    expect(coreApi).toContain("uploadProjectUpstreamFundPrivateFile");
-    expect(coreApi).toContain("uploadProjectAffiliateBusinessPrivateFile");
+    expect(coreApi).toContain('export * from "./project-operating.api"');
+    expect(coreApi).toContain('export * from "./project-expense.api"');
+    expect(projectOperatingApi).toContain("fetchProjectCreateCapability");
+    expect(projectOperatingApi).toContain("fetchProjectUpdateCapability");
+    expect(projectExpenseApi).toContain("fetchProjectExpenseCreateCapability");
+    expect(projectExpenseApi).toContain("fetchProjectExpenseActionCapability");
+    expect(projectOperatingApi).toContain("fetchProjectUpstreamFundRecordCapability");
+    expect(projectOperatingApi).toContain("fetchProjectUpstreamFundConfirmationCapability");
+    expect(projectExpenseApi).toContain("uploadProjectExpensePrivateFile");
+    expect(projectOperatingApi).toContain("uploadProjectUpstreamFundPrivateFile");
+    expect(projectOperatingApi).toContain("uploadProjectAffiliateBusinessPrivateFile");
   });
 
   it.each([

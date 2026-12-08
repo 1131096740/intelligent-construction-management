@@ -773,7 +773,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "recordProjectAffiliateCompanyContractWithUpload"
         }
       ]
@@ -798,7 +798,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "confirmProjectAffiliateCompanyContract"
         }
       ]
@@ -2352,7 +2352,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
           "name": "createProjectExpenseRequest"
         }
       ]
@@ -2377,7 +2377,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
           "name": "recordProjectExpenseExecutionWithUpload"
         }
       ]
@@ -2402,7 +2402,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
           "name": "recordProjectExpenseFinanceWithPreflight"
         }
       ]
@@ -2427,7 +2427,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
           "name": "executeProjectExpenseApprovalReviewAction"
         }
       ]
@@ -2452,7 +2452,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
           "name": "executeProjectExpenseApprovalReviewAction"
         }
       ]
@@ -2477,7 +2477,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
           "name": "executeProjectExpenseWithdrawalAction"
         }
       ]
@@ -3826,7 +3826,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "validateProjectCreation"
         }
       ]
@@ -3851,7 +3851,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "createProject"
         }
       ]
@@ -3876,7 +3876,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "updateProject"
         }
       ]
@@ -3901,7 +3901,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
           "name": "recordProjectExpensePurchaseExecution"
         }
       ]
@@ -3926,7 +3926,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
           "name": "downloadProjectExpenseAttachment"
         }
       ]
@@ -3951,7 +3951,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
           "name": "downloadProjectExpenseApprovalPdf"
         }
       ]
@@ -3976,7 +3976,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
           "name": "voidProjectExpenseRequest"
         }
       ]
@@ -4001,7 +4001,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "recordProjectOwnerSettlement"
         }
       ]
@@ -4026,7 +4026,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "uploadProjectOwnerSettlementFile"
         }
       ]
@@ -4051,7 +4051,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "recordProjectUpstreamFundFact"
         }
       ]
@@ -4114,7 +4114,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "confirmProjectUpstreamFundFact"
         }
       ]
@@ -4139,7 +4139,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "recordProjectAffiliateContractFact"
         }
       ]
@@ -4164,7 +4164,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "recordProjectAffiliateSettlementFact"
         }
       ]
@@ -4189,7 +4189,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "recordProjectAffiliatePaymentFact"
         }
       ]
@@ -4214,7 +4214,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "confirmProjectAffiliateContractFact"
         }
       ]
@@ -4239,11 +4239,11 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "uploadProjectAffiliateBusinessPrivateFile"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "supplementProjectAffiliateBusinessEvidence"
         }
       ]
@@ -4268,7 +4268,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-expense.api.ts",
           "name": "uploadProjectExpensePrivateFile"
         }
       ]
@@ -4293,7 +4293,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "uploadProjectUpstreamFundPrivateFile"
         }
       ]
@@ -4318,7 +4318,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "uploadProjectAffiliateContractPrivateFile"
         }
       ]
@@ -4343,7 +4343,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "uploadProjectAffiliateSettlementPrivateFile"
         }
       ]
@@ -4368,7 +4368,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "uploadProjectAffiliatePaymentPrivateFile"
         }
       ]
@@ -4393,7 +4393,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "confirmProjectAffiliateSettlementFact"
         }
       ]
@@ -4418,7 +4418,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "confirmProjectAffiliatePaymentFact"
         }
       ]
@@ -4481,7 +4481,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "validateProjectCreation"
         }
       ]
@@ -4641,7 +4641,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "downloadOperatingProjectionExport"
         }
       ]
@@ -7527,7 +7527,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/approval-delegation.api.ts",
           "name": "createApprovalDelegation"
         }
       ]
@@ -7551,7 +7551,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/approval-delegation.api.ts",
           "name": "revokeApprovalDelegation"
         }
       ]
@@ -8959,7 +8959,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "recordProjectAffiliatePaymentFact"
         }
       ]
@@ -8984,7 +8984,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "recordProjectUpstreamFundFact"
         }
       ]
@@ -9009,7 +9009,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "requestConstructionPaymentCorrection"
         }
       ]
@@ -9034,7 +9034,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "confirmConstructionPaymentCorrection"
         }
       ]
@@ -9059,7 +9059,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "uploadProjectAffiliatePaymentPrivateFile"
         }
       ]
@@ -9084,7 +9084,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "uploadProjectUpstreamFundPrivateFile"
         }
       ]
@@ -9109,7 +9109,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "recordProjectConstructionEnterpriseDeduction"
         }
       ]
@@ -9134,7 +9134,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "requestConstructionPaymentCorrection"
         }
       ]
@@ -9159,7 +9159,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
           "name": "confirmConstructionPaymentCorrection"
         }
       ]

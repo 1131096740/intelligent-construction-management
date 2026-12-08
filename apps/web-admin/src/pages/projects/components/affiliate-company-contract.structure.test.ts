@@ -277,7 +277,7 @@ describe("affiliate-company offline contract panel", () => {
     });
     expect(recordRegistration?.wrappers).toEqual([
       {
-        apiFile: "apps/web-admin/src/api/core-flow-read.api.ts",
+        apiFile: "apps/web-admin/src/api/project-operating.api.ts",
         name: "recordProjectAffiliateCompanyContractWithUpload"
       }
     ]);
