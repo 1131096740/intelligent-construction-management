@@ -40,7 +40,7 @@ export async function renderExpenseClaimFinalPaymentPdf(input: ExpenseClaimFinal
   const width = doc.page.width - margin * 2;
   doc.fontSize(17).text(input.title ?? "费用报销付讫归档单", margin, 16, { width, align: "center" });
   let y = 44;
-  y = row(doc, margin, y, [76, width - 76], 24, ["使用单位", input.companyName]);
+  y = row(doc, margin, y, [76, width - 76], 24, ["使用单位", input.companyName || "按实际放款账户确定"]);
   const hasRegisteredPayers = input.payments.some((payment) => payment.actualPayerName !== undefined);
   y = row(doc, margin, y, [76, width - 76], 24, [
     "实际付款主体",

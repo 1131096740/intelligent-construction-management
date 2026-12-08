@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 60,
-    "exportedFunctionCount": 724,
-    "transportWrapperCount": 705,
+    "exportedFunctionCount": 732,
+    "transportWrapperCount": 713,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 787,
+    "mainRequestBindingCount": 795,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 730,
-    "productionConsumerCount": 592,
+    "requestEdgeCount": 738,
+    "productionConsumerCount": 600,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 389,
-    "reachableProductionModuleCount": 384
+    "productionModuleCount": 390,
+    "reachableProductionModuleCount": 385
   },
   "wrappers": [
     {
@@ -12461,6 +12461,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "adjustExpenseClaimLoanFundingChannel",
+      "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 716,
+          "method": "POST",
+          "path": "/expense-claims/:param/loan-funding-channel",
+          "normalizedPath": "/expense-claims/:param/loan-funding-channel",
+          "normalizedKey": "POST /expense-claims/:param/loan-funding-channel",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "adjustExpenseClaimLoanFundingChannel"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "adjustExpenseClaimPaymentSubject",
       "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
       "kind": "transport",
@@ -12468,7 +12495,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 629,
+          "sourceLine": 648,
           "method": "POST",
           "path": "/expense-claims/:param/payment-subject",
           "normalizedPath": "/expense-claims/:param/payment-subject",
@@ -12497,7 +12524,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 529,
+          "sourceLine": 548,
           "method": "POST",
           "path": "/expense-claims/:param/attachments/append",
           "normalizedPath": "/expense-claims/:param/attachments/append",
@@ -12526,7 +12553,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 516,
+          "sourceLine": 535,
           "method": "POST",
           "path": "/expense-claims/:param/attachments",
           "normalizedPath": "/expense-claims/:param/attachments",
@@ -12555,7 +12582,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 450,
+          "sourceLine": 462,
           "method": "POST",
           "path": "/expense-claims",
           "normalizedPath": "/expense-claims",
@@ -12585,7 +12612,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 556,
+          "sourceLine": 575,
           "method": "GET",
           "path": "/expense-claims/:param/capability",
           "normalizedPath": "/expense-claims/:param/capability",
@@ -12600,7 +12627,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 686,
+          "sourceLine": 705,
           "method": "POST",
           "path": "/expense-claims/:param/draft-deletion",
           "normalizedPath": "/expense-claims/:param/draft-deletion",
@@ -12627,7 +12654,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 394,
+          "sourceLine": 406,
           "method": "GET",
           "path": "/expense-claims/ledger-export",
           "normalizedPath": "/expense-claims/ledger-export",
@@ -12654,7 +12681,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 486,
+          "sourceLine": 505,
           "method": "PATCH",
           "path": "/expense-claims/:param/draft",
           "normalizedPath": "/expense-claims/:param/draft",
@@ -12683,7 +12710,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 556,
+          "sourceLine": 575,
           "method": "GET",
           "path": "/expense-claims/:param/capability",
           "normalizedPath": "/expense-claims/:param/capability",
@@ -12700,7 +12727,8 @@
         "apps/web-admin/src/api/expense-claim.api.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+        "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
       ],
       "unreachableConsumers": []
     },
@@ -12712,7 +12740,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 444,
+          "sourceLine": 456,
           "method": "GET",
           "path": "/expense-claims/create-options",
           "normalizedPath": "/expense-claims/create-options",
@@ -12741,7 +12769,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 549,
+          "sourceLine": 568,
           "method": "GET",
           "path": "/expense-claims/:param",
           "normalizedPath": "/expense-claims/:param",
@@ -12770,7 +12798,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 423,
+          "sourceLine": 435,
           "method": "GET",
           "path": "/expense-claims/expense-categories",
           "normalizedPath": "/expense-claims/expense-categories",
@@ -12799,7 +12827,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 375,
+          "sourceLine": 387,
           "method": "GET",
           "path": "/expense-claims/ledger",
           "normalizedPath": "/expense-claims/ledger",
@@ -12819,6 +12847,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "fetchExpenseClaimRepaymentActionCapability",
+      "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 836,
+          "method": "GET",
+          "path": "/expense-claims/:param/repayments/:param/capability",
+          "normalizedPath": "/expense-claims/:param/repayments/:param/capability",
+          "normalizedKey": "GET /expense-claims/:param/repayments/:param/capability",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchExpenseClaimRepaymentActionCapability"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "fetchExpenseClaimSelectablePurchaseBatches",
       "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
       "kind": "transport",
@@ -12826,7 +12881,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 436,
+          "sourceLine": 448,
           "method": "GET",
           "path": "/expense-claims/selectable-purchase-batches",
           "normalizedPath": "/expense-claims/selectable-purchase-batches",
@@ -12855,7 +12910,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 678,
+          "sourceLine": 697,
           "method": "POST",
           "path": "/expense-claims/:param/final-payment-pdf",
           "normalizedPath": "/expense-claims/:param/final-payment-pdf",
@@ -12877,6 +12932,87 @@
       "unreachableConsumers": []
     },
     {
+      "name": "generateExpenseClaimLoanFinalDisbursementPdf",
+      "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 782,
+          "method": "POST",
+          "path": "/expense-claims/:param/final-disbursement-pdf",
+          "normalizedPath": "/expense-claims/:param/final-disbursement-pdf",
+          "normalizedKey": "POST /expense-claims/:param/final-disbursement-pdf",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "generateExpenseClaimLoanFinalDisbursementPdf"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "recordExpenseClaimLoanDisbursement",
+      "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 763,
+          "method": "POST",
+          "path": "/expense-claims/:param/disbursements",
+          "normalizedPath": "/expense-claims/:param/disbursements",
+          "normalizedKey": "POST /expense-claims/:param/disbursements",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordExpenseClaimLoanDisbursement"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "recordExpenseClaimLoanRepayment",
+      "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 817,
+          "method": "POST",
+          "path": "/expense-claims/:param/repayments",
+          "normalizedPath": "/expense-claims/:param/repayments",
+          "normalizedKey": "POST /expense-claims/:param/repayments",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordExpenseClaimLoanRepayment"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "recordExpenseClaimPayment",
       "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
       "kind": "transport",
@@ -12884,7 +13020,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 666,
+          "sourceLine": 685,
           "method": "POST",
           "path": "/expense-claims/:param/payments",
           "normalizedPath": "/expense-claims/:param/payments",
@@ -12913,7 +13049,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 539,
+          "sourceLine": 558,
           "method": "POST",
           "path": "/expense-claims/:param/attachments/:param/removal",
           "normalizedPath": "/expense-claims/:param/attachments/:param/removal",
@@ -12935,6 +13071,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "reverseExpenseClaimLoanRepayment",
+      "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 848,
+          "method": "POST",
+          "path": "/expense-claims/:param/repayments/:param/reversal",
+          "normalizedPath": "/expense-claims/:param/repayments/:param/reversal",
+          "normalizedKey": "POST /expense-claims/:param/repayments/:param/reversal",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reverseExpenseClaimLoanRepayment"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "reviewExpenseClaim",
       "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
       "kind": "transport",
@@ -12942,7 +13105,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 503,
+          "sourceLine": 522,
           "method": "POST",
           "path": "/expense-claims/:param/approval",
           "normalizedPath": "/expense-claims/:param/approval",
@@ -12971,7 +13134,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 460,
+          "sourceLine": 472,
           "method": "POST",
           "path": "/expense-claims/:param/submission",
           "normalizedPath": "/expense-claims/:param/submission",
@@ -13000,7 +13163,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 574,
+          "sourceLine": 593,
           "method": "POST",
           "path": "/expense-claims/:param/append-attachment-file-uploads",
           "normalizedPath": "/expense-claims/:param/append-attachment-file-uploads",
@@ -13021,6 +13184,34 @@
       "unreachableConsumers": []
     },
     {
+      "name": "uploadExpenseClaimDisbursementVoucherFile",
+      "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 593,
+          "method": "POST",
+          "path": "/expense-claims/:param/disbursement-voucher-file-uploads",
+          "normalizedPath": "/expense-claims/:param/disbursement-voucher-file-uploads",
+          "normalizedKey": "POST /expense-claims/:param/disbursement-voucher-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadExpenseClaimDisbursementVoucherFile",
+              "uploadExpenseClaimPrivateFile"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "uploadExpenseClaimDraftAttachmentFile",
       "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
       "kind": "transport",
@@ -13028,7 +13219,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 574,
+          "sourceLine": 593,
           "method": "POST",
           "path": "/expense-claims/:param/draft-attachment-file-uploads",
           "normalizedPath": "/expense-claims/:param/draft-attachment-file-uploads",
@@ -13056,7 +13247,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 574,
+          "sourceLine": 593,
           "method": "POST",
           "path": "/expense-claims/:param/payment-voucher-file-uploads",
           "normalizedPath": "/expense-claims/:param/payment-voucher-file-uploads",
@@ -13077,6 +13268,34 @@
       "unreachableConsumers": []
     },
     {
+      "name": "uploadExpenseClaimRepaymentVoucherFile",
+      "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 593,
+          "method": "POST",
+          "path": "/expense-claims/:param/repayment-voucher-file-uploads",
+          "normalizedPath": "/expense-claims/:param/repayment-voucher-file-uploads",
+          "normalizedKey": "POST /expense-claims/:param/repayment-voucher-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadExpenseClaimRepaymentVoucherFile",
+              "uploadExpenseClaimPrivateFile"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "withdrawExpenseClaim",
       "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
       "kind": "transport",
@@ -13084,7 +13303,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 476,
+          "sourceLine": 495,
           "method": "POST",
           "path": "/expense-claims/:param/withdrawal",
           "normalizedPath": "/expense-claims/:param/withdrawal",
@@ -13306,7 +13525,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 94,
+          "sourceLine": 105,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/confirm",
           "normalizedPath": "/fund-accounts/registrations/:param/confirm",
@@ -13333,7 +13552,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 95,
+          "sourceLine": 106,
           "method": "GET",
           "path": "/fund-accounts/:param",
           "normalizedPath": "/fund-accounts/:param",
@@ -13360,7 +13579,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 90,
+          "sourceLine": 101,
           "method": "GET",
           "path": "/fund-accounts",
           "normalizedPath": "/fund-accounts",
@@ -13375,6 +13594,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
         "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
         "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue",
         "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -13391,7 +13611,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 96,
+          "sourceLine": 107,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param",
           "normalizedPath": "/fund-accounts/registrations/:param",
@@ -13418,7 +13638,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 99,
+          "sourceLine": 110,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param/review",
           "normalizedPath": "/fund-accounts/registrations/:param/review",
@@ -13445,7 +13665,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 92,
+          "sourceLine": 103,
           "method": "POST",
           "path": "/fund-accounts/openings",
           "normalizedPath": "/fund-accounts/openings",
@@ -13472,7 +13692,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 104,
           "method": "POST",
           "path": "/fund-accounts/corrections",
           "normalizedPath": "/fund-accounts/corrections",
@@ -13499,7 +13719,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 97,
+          "sourceLine": 108,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/return",
           "normalizedPath": "/fund-accounts/registrations/:param/return",
@@ -13526,7 +13746,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 98,
+          "sourceLine": 109,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/withdraw",
           "normalizedPath": "/fund-accounts/registrations/:param/withdraw",

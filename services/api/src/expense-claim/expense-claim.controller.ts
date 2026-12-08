@@ -13,7 +13,10 @@ import { ReviewExpenseClaimDto } from "./dto/review-expense-claim.dto";
 import { EditReturnedExpenseClaimDto, WithdrawExpenseClaimDto } from "./dto/returned-expense-claim.dto";
 import { AttachExpenseClaimAttachmentDto, RemoveExpenseClaimAttachmentDto } from "./dto/manage-expense-claim-attachment.dto";
 import { AdjustExpenseClaimPaymentSubjectDto } from "./dto/adjust-expense-claim-payment-subject.dto";
-import { RecordExpenseClaimPaymentDto } from "./dto/record-expense-claim-payment.dto";
+import { AdjustLoanFundingChannelDto } from "./dto/adjust-loan-funding-channel.dto";
+import { RecordExpenseClaimPaymentDto, ReverseEmployeeLoanRepaymentDto } from "./dto/record-expense-claim-payment.dto";
+import { RecordLoanDisbursementDto } from "./dto/record-loan-disbursement.dto";
+import { RecordEmployeeLoanRepaymentDto } from "./dto/record-employee-loan-repayment.dto";
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
 import { ExpenseClaimService } from "./expense-claim.service";
 
@@ -184,8 +187,69 @@ export class ExpenseClaimController {
       scopeKey === "public_cash" ? "record_expense_claim_public_cash_payment" : "record_expense_claim_payment",
       file,
       body.idempotencyKey,
-      "费用付款凭证"
+      "费用付款凭证",
+      scopeKey === "public_cash" ? "public_cash" : undefined
     );
+  }
+
+  @Post(":claimId/disbursement-voucher-file-uploads")
+  @RequireProjectRole("expense_claim.disburse")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
+    })
+  )
+  uploadDisbursementVoucherFile(
+    @Param("claimId") claimId: string,
+    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: { idempotencyKey?: string } = {},
+    @Query("scopeKey") scopeKey?: string
+  ) {
+    return this.uploadPrivateFile(
+      claimId,
+      user.id,
+      scopeKey === "public_cash" ? "record_expense_claim_loan_public_cash_disbursement" : "record_expense_claim_loan_disbursement",
+      file,
+      body.idempotencyKey,
+      "暂支放款凭证",
+      scopeKey === "public_cash" ? "public_cash" : undefined
+    );
+  }
+
+  @Post(":claimId/repayment-voucher-file-uploads")
+  @RequireProjectRole("expense_claim.repayment.record")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
+    })
+  )
+  uploadRepaymentVoucherFile(
+    @Param("claimId") claimId: string,
+    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: { idempotencyKey?: string } = {},
+    @Query("scopeKey") scopeKey?: string
+  ) {
+    return this.uploadPrivateFile(
+      claimId,
+      user.id,
+      scopeKey === "public_cash" ? "record_expense_claim_loan_public_cash_repayment" : "record_expense_claim_loan_repayment",
+      file,
+      body.idempotencyKey,
+      "余款退回收款凭据",
+      scopeKey === "public_cash" ? "public_cash" : undefined
+    );
+  }
+
+  @Post(":claimId/loan-funding-channel")
+  @RequirePositions("finance_director", "comprehensive_director")
+  adjustLoanFundingChannel(
+    @Param("claimId") claimId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: AdjustLoanFundingChannelDto
+  ) {
+    return this.claims.adjustLoanFundingChannel(claimId, user.id, body);
   }
 
   @Post(":claimId/payment-subject")
@@ -306,6 +370,43 @@ export class ExpenseClaimController {
     }
   }
 
+  @Post(":claimId/disbursements")
+  @RequireProjectRole("expense_claim.disburse")
+  recordLoanDisbursement(
+    @Param("claimId") claimId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: RecordLoanDisbursementDto
+  ) {
+    return this.claims.recordLoanDisbursement(claimId, user.id, body);
+  }
+
+  @Post(":claimId/final-disbursement-pdf")
+  @RequirePositions("finance_staff", "finance_director", "comprehensive_director")
+  generateLoanFinalDisbursementPdf(@Param("claimId") claimId: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.claims.generateLoanFinalDisbursementPdf(claimId, user.id);
+  }
+
+  @Post(":claimId/repayments")
+  @RequireProjectRole("expense_claim.repayment.record")
+  recordRepayment(
+    @Param("claimId") claimId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: RecordEmployeeLoanRepaymentDto
+  ) {
+    return this.claims.recordEmployeeLoanRepayment(claimId, user.id, body);
+  }
+
+  @Post(":claimId/repayments/:repaymentId/reversal")
+  @RequireProjectRole("expense_claim.repayment.reverse")
+  reverseRepayment(
+    @Param("claimId") claimId: string,
+    @Param("repaymentId") repaymentId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ReverseEmployeeLoanRepaymentDto
+  ) {
+    return this.claims.reverseEmployeeLoanRepayment(claimId, repaymentId, user.id, body);
+  }
+
   @Post(":claimId/payments")
   @RequireProjectRole("expense_claim.payment.execute")
   recordReimbursementPayment(
@@ -328,9 +429,14 @@ export class ExpenseClaimController {
     action: string,
     file: MemoryUploadedFile | undefined,
     idempotencyKey: string | undefined,
-    label: string
+    label: string,
+    paymentScope?: "public_cash"
   ) {
-    await this.claims.assertActionAvailable(claimId, actorUserId, action);
+    if (paymentScope) {
+      await this.claims.assertActionAvailable(claimId, actorUserId, action, paymentScope);
+    } else {
+      await this.claims.assertActionAvailable(claimId, actorUserId, action);
+    }
     if (!file) throw new BadRequestException(`请选择要上传的${label}`);
     if (!this.files) {
       throw new BadRequestException("费用申请文件服务暂不可用，请稍后重试");

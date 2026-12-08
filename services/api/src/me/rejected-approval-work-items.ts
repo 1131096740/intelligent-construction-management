@@ -294,7 +294,6 @@ async function resolveUnresolvedBusinesses(
           where: {
             id: { in: expenseIds },
             voidedAt: null,
-            claimType: { not: "loan" },
             status: { in: ["draft", "rejected"] }
           },
           select: {
@@ -447,7 +446,12 @@ async function resolveUnresolvedBusinesses(
 
   for (const claim of claims) {
     if (claim.handledByUserId !== userId && claim.applicantUserId !== userId) continue;
-    const prefix = claim.claimType === "incidental_expense" ? "零星费用" : "费用报销";
+    const prefix =
+      claim.claimType === "loan"
+        ? "暂支备用金"
+        : claim.claimType === "incidental_expense"
+          ? "零星费用"
+          : "费用报销";
     result.set(`expense_claim:${claim.id}`, {
       businessId: claim.id,
       businessCode: claim.code,

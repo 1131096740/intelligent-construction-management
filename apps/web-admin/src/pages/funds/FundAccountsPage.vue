@@ -400,7 +400,7 @@ onMounted(load);
             <header class="fund-account-row__head">
               <div class="fund-account-row__title">
                 <h3>{{ entry.account.name }}</h3>
-                <span>{{ ({ opening: '期初余额登记', correction: '余额核对更正', transfer: '资金转款到账', advance_receipt: '垫资到账登记' })[entry.row.kind] }} · {{ ({ confirmed: '已核对登记', pending_review: '待财务主管复核', returned: '已退回待重新登记', withdrawn: '已撤回' })[entry.row.status] }}</span>
+                <span>{{ ({ opening: '期初余额登记', correction: '余额核对更正', transfer: '资金转款到账', advance_receipt: '垫资到账登记', principal_return: '本金归还扣减', operational_payment: '业务实付扣减', payment_refund: '退款回补入账', payment_correction: '付款更正变动', employee_loan_disbursement: '暂支放款扣减', employee_loan_repayment: '暂支退回入账', employee_loan_repayment_reversal: '暂支退回冲销' } as Record<string, string>)[entry.row.kind] ?? entry.row.kind }} · {{ ({ confirmed: '已核对登记', pending_review: '待财务主管复核', returned: '已退回待重新登记', withdrawn: '已撤回' })[entry.row.status] }}</span>
               </div>
               <strong class="fund-account-history__amount">{{ amount(entry.row.balanceYuan) }}</strong>
             </header>
@@ -564,7 +564,7 @@ onMounted(load);
         :key="entry.row.id"
         :title="entry.account.name"
       >
-        <p>{{ ({ opening: '期初余额登记', correction: '余额核对更正', transfer: '资金转款到账', advance_receipt: '垫资到账登记' })[entry.row.kind] }} · {{ ({ confirmed: '已核对登记', pending_review: '待财务主管复核', returned: '已退回待重新登记', withdrawn: '已撤回' })[entry.row.status] }}</p>
+        <p>{{ ({ opening: '期初余额登记', correction: '余额核对更正', transfer: '资金转款到账', advance_receipt: '垫资到账登记', principal_return: '本金归还扣减', operational_payment: '业务实付扣减', payment_refund: '退款回补入账', payment_correction: '付款更正变动', employee_loan_disbursement: '暂支放款扣减', employee_loan_repayment: '暂支退回入账', employee_loan_repayment_reversal: '暂支退回冲销' } as Record<string, string>)[entry.row.kind] ?? entry.row.kind }} · {{ ({ confirmed: '已核对登记', pending_review: '待财务主管复核', returned: '已退回待重新登记', withdrawn: '已撤回' })[entry.row.status] }}</p>
         <p>{{ amount(entry.row.balanceYuan) }} · 核对日期 {{ entry.row.asOfDate }}</p>
         <p>依据：{{ entry.row.evidenceReference }}</p>
       </t-card>
