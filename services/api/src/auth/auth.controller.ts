@@ -7,7 +7,6 @@ import { LoginDto } from "./dto/login.dto";
 import { LogoutDto } from "./dto/logout.dto";
 import { RefreshTokenDto } from "./dto/refresh-token.dto";
 import { UpdateMyProfileDto } from "./dto/update-my-profile.dto";
-import { WxLoginDto } from "./dto/wx-login.dto";
 
 @Controller("auth")
 export class AuthController {
@@ -47,11 +46,5 @@ export class AuthController {
     }
 
     return this.auth.updateMyProfile(request.user, body);
-  }
-
-  @Public()
-  @Post("wx-login")
-  wxLogin(@Body() body: WxLoginDto) {
-    return this.auth.wxLogin(body);
   }
 }

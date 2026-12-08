@@ -11,7 +11,7 @@
     "activeBusinessActionCount": 384,
     "technicalActionCount": 6,
     "activeBindingCount": 482,
-    "retiredWriteEntryCount": 135,
+    "retiredWriteEntryCount": 134,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
     "staleRetiredWriteCount": 0,
@@ -6543,13 +6543,6 @@
       "path": "/vat-rate-options/:optionId",
       "controller": "VatRateOptionController",
       "handler": "update",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/auth/wx-login",
-      "controller": "AuthController",
-      "handler": "wxLogin",
       "status": "gone"
     },
     {

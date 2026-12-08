@@ -16,7 +16,6 @@
     "POST /contract-bills/:param/rows",
     "PATCH /contract-bills/:param/rows/:param",
     "DELETE /contract-bills/:param/rows/:param",
-    "POST /contract-bills/:param/rows/reorder",
-    "POST /auth/wx-login"
+    "POST /contract-bills/:param/rows/reorder"
   ]
 }
