@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 388,
-    "reachableProductionModuleCount": 383
+    "productionModuleCount": 390,
+    "reachableProductionModuleCount": 384
   },
   "wrappers": [
     {
@@ -396,7 +396,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 60,
           "method": "GET",
           "path": "/approval-progress/:param",
           "normalizedPath": "/approval-progress/:param",
@@ -423,7 +423,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 37,
+          "sourceLine": 55,
           "method": "GET",
           "path": "/approval-progress?:param",
           "normalizedPath": "/approval-progress",
@@ -441,6 +441,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/components/ApprovalProgressPanel.vue",
+        "apps/web-admin/src/components/ApprovalRejectionBanner.vue",
         "apps/web-admin/src/components/RelatedApprovalList.vue"
       ],
       "unreachableConsumers": []
@@ -453,7 +454,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 46,
+          "sourceLine": 64,
           "method": "POST",
           "path": "/approval-progress/:param/remind",
           "normalizedPath": "/approval-progress/:param/remind",
@@ -12466,7 +12467,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 593,
+          "sourceLine": 608,
           "method": "POST",
           "path": "/expense-claims/:param/payment-subject",
           "normalizedPath": "/expense-claims/:param/payment-subject",
@@ -12495,7 +12496,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 498,
+          "sourceLine": 513,
           "method": "POST",
           "path": "/expense-claims/:param/attachments/append",
           "normalizedPath": "/expense-claims/:param/attachments/append",
@@ -12524,7 +12525,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 485,
+          "sourceLine": 500,
           "method": "POST",
           "path": "/expense-claims/:param/attachments",
           "normalizedPath": "/expense-claims/:param/attachments",
@@ -12553,7 +12554,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 421,
+          "sourceLine": 436,
           "method": "POST",
           "path": "/expense-claims",
           "normalizedPath": "/expense-claims",
@@ -12583,7 +12584,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 525,
+          "sourceLine": 540,
           "method": "GET",
           "path": "/expense-claims/:param/capability",
           "normalizedPath": "/expense-claims/:param/capability",
@@ -12598,7 +12599,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 647,
+          "sourceLine": 662,
           "method": "POST",
           "path": "/expense-claims/:param/draft-deletion",
           "normalizedPath": "/expense-claims/:param/draft-deletion",
@@ -12625,7 +12626,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 368,
+          "sourceLine": 383,
           "method": "GET",
           "path": "/expense-claims/ledger-export",
           "normalizedPath": "/expense-claims/ledger-export",
@@ -12652,7 +12653,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 455,
+          "sourceLine": 470,
           "method": "PATCH",
           "path": "/expense-claims/:param/draft",
           "normalizedPath": "/expense-claims/:param/draft",
@@ -12681,7 +12682,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 525,
+          "sourceLine": 540,
           "method": "GET",
           "path": "/expense-claims/:param/capability",
           "normalizedPath": "/expense-claims/:param/capability",
@@ -12710,7 +12711,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 415,
+          "sourceLine": 430,
           "method": "GET",
           "path": "/expense-claims/create-options",
           "normalizedPath": "/expense-claims/create-options",
@@ -12739,7 +12740,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 518,
+          "sourceLine": 533,
           "method": "GET",
           "path": "/expense-claims/:param",
           "normalizedPath": "/expense-claims/:param",
@@ -12768,7 +12769,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 394,
+          "sourceLine": 409,
           "method": "GET",
           "path": "/expense-claims/expense-categories?:param",
           "normalizedPath": "/expense-claims/expense-categories",
@@ -12797,7 +12798,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 349,
+          "sourceLine": 364,
           "method": "GET",
           "path": "/expense-claims/ledger",
           "normalizedPath": "/expense-claims/ledger",
@@ -12824,7 +12825,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 407,
+          "sourceLine": 422,
           "method": "GET",
           "path": "/expense-claims/selectable-purchase-batches?:param",
           "normalizedPath": "/expense-claims/selectable-purchase-batches",
@@ -12853,7 +12854,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 639,
+          "sourceLine": 654,
           "method": "POST",
           "path": "/expense-claims/:param/final-payment-pdf",
           "normalizedPath": "/expense-claims/:param/final-payment-pdf",
@@ -12882,7 +12883,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 627,
+          "sourceLine": 642,
           "method": "POST",
           "path": "/expense-claims/:param/payments",
           "normalizedPath": "/expense-claims/:param/payments",
@@ -12911,7 +12912,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 508,
+          "sourceLine": 523,
           "method": "POST",
           "path": "/expense-claims/:param/attachments/:param/removal",
           "normalizedPath": "/expense-claims/:param/attachments/:param/removal",
@@ -12940,7 +12941,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 472,
+          "sourceLine": 487,
           "method": "POST",
           "path": "/expense-claims/:param/approval",
           "normalizedPath": "/expense-claims/:param/approval",
@@ -12969,7 +12970,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 431,
+          "sourceLine": 446,
           "method": "POST",
           "path": "/expense-claims/:param/submission",
           "normalizedPath": "/expense-claims/:param/submission",
@@ -12998,7 +12999,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 543,
+          "sourceLine": 558,
           "method": "POST",
           "path": "/expense-claims/:param/append-attachment-file-uploads",
           "normalizedPath": "/expense-claims/:param/append-attachment-file-uploads",
@@ -13026,7 +13027,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 543,
+          "sourceLine": 558,
           "method": "POST",
           "path": "/expense-claims/:param/draft-attachment-file-uploads",
           "normalizedPath": "/expense-claims/:param/draft-attachment-file-uploads",
@@ -13054,7 +13055,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 543,
+          "sourceLine": 558,
           "method": "POST",
           "path": "/expense-claims/:param/payment-voucher-file-uploads",
           "normalizedPath": "/expense-claims/:param/payment-voucher-file-uploads",
@@ -13082,7 +13083,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 445,
+          "sourceLine": 460,
           "method": "POST",
           "path": "/expense-claims/:param/withdrawal",
           "normalizedPath": "/expense-claims/:param/withdrawal",

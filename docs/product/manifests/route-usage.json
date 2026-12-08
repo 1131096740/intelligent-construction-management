@@ -835,6 +835,7 @@
             "normalizedKey": "GET /approval-progress",
             "productionConsumers": [
               "apps/web-admin/src/components/ApprovalProgressPanel.vue",
+              "apps/web-admin/src/components/ApprovalRejectionBanner.vue",
               "apps/web-admin/src/components/RelatedApprovalList.vue"
             ]
           }
