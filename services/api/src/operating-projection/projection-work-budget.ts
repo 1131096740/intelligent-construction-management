@@ -64,9 +64,18 @@ export async function preflightProjectionWork(
     SELECT counts.*,
       CASE WHEN "workFactCount" > ${facts} OR "workImpactCount" > ${impacts} OR "targetCount" > 40000
       THEN 0::bigint ELSE
-        COALESCE((SELECT SUM(GREATEST(pg_column_size(fact), octet_length(to_jsonb(fact)::text)))
+        COALESCE((SELECT SUM(
+          pg_column_size(fact)
+            + GREATEST(0, COALESCE(octet_length(fact."sourceSnapshot"::text), 0) - COALESCE(pg_column_size(fact."sourceSnapshot"), 0))
+            + GREATEST(0, COALESCE(octet_length(fact."subjectSnapshot"::text), 0) - COALESCE(pg_column_size(fact."subjectSnapshot"), 0))
+            + GREATEST(0, COALESCE(octet_length(fact."basisSnapshot"::text), 0) - COALESCE(pg_column_size(fact."basisSnapshot"), 0))
+        )
           FROM fact_ids JOIN "OperatingFact" fact ON fact.id = fact_ids.id), 0) +
-        COALESCE((SELECT SUM(GREATEST(pg_column_size(impact), octet_length(to_jsonb(impact)::text)))
+        COALESCE((SELECT SUM(
+          pg_column_size(impact)
+            + GREATEST(0, COALESCE(octet_length(impact."impactSnapshot"::text), 0) - COALESCE(pg_column_size(impact."impactSnapshot"), 0))
+            + GREATEST(0, COALESCE(octet_length(impact."description"), 0) - COALESCE(pg_column_size(impact."description"), 0))
+        )
           FROM impact_ids JOIN "OperatingImpactEntry" impact ON impact.id = impact_ids.id), 0)
       END::bigint AS "workBytes"
     FROM counts

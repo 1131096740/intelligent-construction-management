@@ -648,6 +648,21 @@ export class PaymentReadService {
         latestApprovalByPaymentId.set(instance.businessId, instance);
       }
     }
+    const initiatorIds = [
+      ...new Set(
+        [...latestApprovalByPaymentId.values()]
+          .map((instance) => instance.applicantUserId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const initiators =
+      initiatorIds.length && typeof this.prisma.user?.findMany === "function"
+        ? await this.prisma.user.findMany({
+            where: { id: { in: initiatorIds } },
+            select: { id: true, name: true }
+          })
+        : [];
+    const initiatorNameById = new Map(initiators.map((user) => [user.id, user.name]));
     const revisions = new Map([...latestApprovalByPaymentId.values()].flatMap(round => {
       const action = paymentRevisionAction(round);
       return action ? [[round.id, { action, applicantUserId: round.applicantUserId }] as const] : [];
@@ -776,6 +791,11 @@ export class PaymentReadService {
         contractNo: contract
           ? [contract.code, contract.name].filter(Boolean).join(" · ")
           : "合同信息未读取",
+        contractName: contract?.name ?? "—",
+        paymentMatter: payment.paymentMatter?.trim() || "—",
+        initiatorName: latestApproval?.applicantUserId
+          ? initiatorNameById.get(latestApproval.applicantUserId) ?? "—"
+          : "—",
         settlementNo: payment.settlementId
           ? (settlementById.get(payment.settlementId)?.code ?? payment.settlementId)
           : payment.paymentTermsStageId && payment.sourceType === "contract_due"
@@ -854,6 +874,9 @@ export class PaymentReadService {
         contractNo: contract
           ? [contract.code, contract.name].filter(Boolean).join(" · ")
           : "合同信息未读取",
+        contractName: contract?.name ?? "—",
+        paymentMatter: "历史接管期初实付",
+        initiatorName: "历史接管",
         settlementNo: takeover.historicalInitialSettlementId
           ? (settlementById.get(takeover.historicalInitialSettlementId)
               ?.code ?? takeover.historicalInitialSettlementId)
@@ -1043,6 +1066,9 @@ export class PaymentReadService {
           keywordParts: [
             row.paymentNo,
             row.contractNo,
+            row.contractName,
+            row.paymentMatter,
+            row.initiatorName,
             row.settlementNo,
             row.project,
             row.approvalStatus,
@@ -3485,7 +3511,10 @@ const PAYMENT_LEDGER_COLUMNS: LedgerExcelColumn<Record<string, unknown>>[] = [
   { header: "付款编号", key: "paymentNo", width: 18, required: true },
   { header: "项目", key: "project", width: 24, required: true },
   { header: "关联合同", key: "contractNo", width: 30 },
+  { header: "合同名称", key: "contractName", width: 26 },
   { header: "付款来源", key: "settlementNo", width: 20 },
+  { header: "付款事由", key: "paymentMatter", width: 28 },
+  { header: "发起人 / 经办人", key: "initiatorName", width: 16 },
   { header: "签约方（甲方）", key: "signingParty", width: 26, required: true },
   { header: "相对方（乙方）", key: "counterparty", width: 26, required: true },
   {

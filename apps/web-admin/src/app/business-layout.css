@@ -26,8 +26,8 @@ body { background: var(--jg-color-bg-page); color: var(--jg-color-text-primary);
 @media (max-width: 720px) {
   .jg-desktop-record-list { display: none !important; }
   .jg-mobile-record-list { display: block; }
-  .t-button { min-height: 44px; white-space: normal; }
-  .t-table .t-button.t-size-s { min-height: 32px; }
+  .t-button { height: auto; min-height: 44px; padding-block: var(--jg-space-xs); white-space: normal; }
+  .t-table .t-button.t-size-s { height: auto; min-height: 32px; }
   .t-button__text { line-height: var(--jg-line-height-body); }
   .t-input:not(.t-input--auto-width), .t-select__wrap, .t-date-picker { width: 100%; min-width: 0; }
   .t-input, .t-input.t-size-s, .t-select .t-input, .t-date-picker .t-input, .t-input-number { height: 44px; }

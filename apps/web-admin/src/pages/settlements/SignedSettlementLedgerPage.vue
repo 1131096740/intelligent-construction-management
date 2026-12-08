@@ -10,6 +10,7 @@ import {
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  mergeAddedDefaultColumns,
   normalizeColumnOrder,
   normalizeColumnWidths,
   normalizeVisibleColumnKeys,
@@ -97,12 +98,22 @@ const exportColumnKeys = computed(() =>
   columnOrder.value.filter((key) => columns.value.some((column) => column.colKey === key))
 );
 
+const NEWLY_ADDED_SIGNED_SETTLEMENT_COLUMNS = ["ownerName"] as const;
+
 function readPreferences() {
   const keys = normalizeColumnOrder(mainColumnKeys, columnOptions.value.map((column) => column.key));
   const saved = preferenceKey.value
     ? readPersonalTablePreferences(window.localStorage, preferenceKey.value, keys)
     : null;
-  visibleKeys.value = saved?.visibleColumnKeys ?? keys;
+  visibleKeys.value = saved && preferenceKey.value
+    ? mergeAddedDefaultColumns(
+        window.localStorage,
+        preferenceKey.value,
+        saved.visibleColumnKeys,
+        keys,
+        NEWLY_ADDED_SIGNED_SETTLEMENT_COLUMNS
+      )
+    : keys;
   columnOrder.value = saved?.columnOrder ?? keys;
   widths.value = saved?.columnWidths ?? {};
 }
@@ -118,7 +129,11 @@ function updatePreferences(
   widths.value = normalizeColumnWidths(columnWidths, allKeys);
   if (preferenceKey.value) {
     writePersonalTablePreferences(window.localStorage, preferenceKey.value, {
-      query: "", visibleColumnKeys: visibleKeys.value, columnOrder: columnOrder.value, columnWidths: widths.value
+      query: "",
+      visibleColumnKeys: visibleKeys.value,
+      columnOrder: columnOrder.value,
+      columnWidths: widths.value,
+      knownColumnKeys: allKeys
     });
   }
 }
@@ -252,8 +267,8 @@ onMounted(async () => {
 
       <BusinessFeedback v-if="error" state="error" title="结算台账读取失败" :description="error" action-label="重试" @action="search" />
       <template v-else>
-        <div class="jg-table-region jg-desktop-record-list">
-          <t-table row-key="id" size="small" hover table-layout="fixed" :columns="columns" :data="result?.rows ?? []" :loading="loading">
+        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+          <t-table row-key="id" size="small" hover table-layout="fixed" :columns="columns" :data="result?.rows ?? []" :loading="loading" horizontal-scroll-affixed-bottom>
             <template #settlementNo="{ row }"><span class="jg-mono-code">{{ row.settlementNo }}</span></template>
             <template #amountYuan="{ row }"><span class="ledger-amount">{{ row.amount }}</span></template>
             <template #operation="{ row }">

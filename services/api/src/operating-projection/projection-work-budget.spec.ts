@@ -21,4 +21,20 @@ describe("projection request work budget", () => {
     await expect(preflightProjectionWork({ $queryRaw: jest.fn().mockResolvedValue([{}]) } as never,
       ["p"], new Date(), new Date(), Prisma.sql`TRUE`)).rejects.toBeInstanceOf(ProjectionResourceBudgetExceededError);
   });
+
+  it("measures TOAST-expandable JSON/text columns without serializing every row via to_jsonb", async () => {
+    const queryRaw = jest.fn().mockResolvedValue([
+      { workFactCount: 1n, workImpactCount: 1n, workBytes: 512n, targetCount: 0n }
+    ]);
+    await preflightProjectionWork({ $queryRaw: queryRaw } as never, ["p"], new Date(), new Date(), Prisma.sql`TRUE`);
+    const sql = (queryRaw.mock.calls[0]?.[0] as { strings: readonly string[] }).strings.join(" ");
+    expect(sql).not.toContain("to_jsonb(");
+    expect(sql).toContain("pg_column_size(fact)");
+    expect(sql).toContain('octet_length(fact."sourceSnapshot"::text)');
+    expect(sql).toContain('octet_length(fact."subjectSnapshot"::text)');
+    expect(sql).toContain('octet_length(fact."basisSnapshot"::text)');
+    expect(sql).toContain("pg_column_size(impact)");
+    expect(sql).toContain('octet_length(impact."impactSnapshot"::text)');
+    expect(sql).toContain('octet_length(impact."description")');
+  });
 });

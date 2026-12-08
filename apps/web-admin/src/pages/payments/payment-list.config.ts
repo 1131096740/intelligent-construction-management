@@ -48,6 +48,9 @@ export interface PaymentLedgerRow {
   projectId?: string;
   signingParty?: string;
   counterparty?: string;
+  contractName?: string;
+  paymentMatter?: string;
+  initiatorName?: string;
   id: string;
   paymentNo: string;
   contractNo: string;
@@ -124,7 +127,7 @@ export const paymentFilterFields: PaymentFilterField[] = [
   {
     key: "keyword",
     label: "关键词",
-    placeholder: "编号/合同/相对方",
+    placeholder: "编号/合同/收款方/事由/经办人",
     type: "keyword"
   }
 ];
@@ -145,21 +148,25 @@ export const paymentCreateSourceOptions: PaymentCreateSourceOption[] = [
 ];
 
 export const paymentLedgerColumns: PrimaryTableCol<PaymentLedgerRow>[] = [
-  { colKey: "counterparty", title: "相对方（乙方）", minWidth: 140, ellipsis: true },
+  { colKey: "counterparty", title: "相对方（乙方）", minWidth: 160, ellipsis: true },
+  { colKey: "signingParty", title: "我方付款主体（甲方）", minWidth: 176, ellipsis: true },
   { colKey: "paymentNo", title: "付款编号", width: 168, minWidth: 168 },
-  { colKey: "project", title: "项目", minWidth: 200, ellipsis: true },
+  { colKey: "project", title: "项目", minWidth: 180, ellipsis: true },
+  { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
+  { colKey: "paymentMatter", title: "付款事由", minWidth: 180, ellipsis: true },
+  { colKey: "initiatorName", title: "发起人 / 经办人", width: 124 },
   { colKey: "requestedAmount", title: "申请金额", width: 164, minWidth: 164, align: "right" },
   { colKey: "paidAmountCents", title: "已实付金额", width: 164, minWidth: 164, align: "right" },
   { colKey: "approvalStatus", title: "审批状态", width: 104 },
   { colKey: "paymentStatus", title: "实付状态", width: 104 },
   { colKey: "contractRelationshipLabel", title: "合同分类", minWidth: 144 },
-  { colKey: "contractNo", title: "关联合同", minWidth: 168 },
-  { colKey: "settlementNo", title: "付款来源", width: 120 },
-  { colKey: "currentNode", title: "当前节点", width: 112 },
-  { colKey: "pendingOwner", title: "当前处理人", width: 104 },
+  { colKey: "contractNo", title: "关联合同", minWidth: 168, ellipsis: true },
+  { colKey: "settlementNo", title: "付款来源", width: 140, ellipsis: true },
+  { colKey: "currentNode", title: "当前节点", width: 120 },
+  { colKey: "pendingOwner", title: "当前处理人", width: 108 },
   { colKey: "stalledFor", title: "停留时长", width: 88 },
-  { colKey: "returnReason", title: "退回原因", minWidth: 136 },
-  { colKey: "nextAction", title: "下一步动作", width: 112 },
+  { colKey: "returnReason", title: "退回原因", minWidth: 144 },
+  { colKey: "nextAction", title: "下一步动作", width: 120 },
   { colKey: "updatedAt", title: "更新时间", width: 148 },
   { colKey: "operation", title: "操作", width: 108, fixed: "right" }
 ];
@@ -222,6 +229,11 @@ export function filterPaymentLedgerRows(
     const keywordText = [
       row.paymentNo,
       row.contractNo,
+      row.contractName ?? "",
+      row.signingParty ?? "",
+      row.counterparty ?? "",
+      row.paymentMatter ?? "",
+      row.initiatorName ?? "",
       row.settlementNo,
       row.project,
       row.approvalStatus,

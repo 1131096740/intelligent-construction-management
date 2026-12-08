@@ -8,12 +8,14 @@ import {
   loadContractAdvanceCapacitySnapshot
 } from "../payment/contract-advance-capacity";
 import type { ApprovalBusinessFacts } from "./approval-business-facts";
+import { approvalDutyTarget, approvalIndependentDutyTarget, companyTransferDutyTarget } from "./approval-duty-sms-intent";
 import { approvalEvidenceMetadata as record } from "./approval-evidence";
 
 export interface RetainedApprovalSummary {
   subject?: string;
   projectName?: string;
   contractTypeKey?: string;
+  handlerName?: string;
   amount?: { label: string; value: string };
   details?: Array<{ label: string; value: string }>;
 }
@@ -23,6 +25,107 @@ const text = (value: unknown) => typeof value === "string" ? value.trim() || und
 const money = (cents: bigint, label: string) => ({ label, value: `${formatMoneyCentsAsYuan(cents)} 元` });
 const details = (...fields: Array<[string, string | undefined]>) =>
   fields.flatMap<Detail>(([label, value]) => value ? [{ label, value }] : []);
+const EXPENSE_CLAIM_TYPE_LABELS: Record<string, string> = {
+  reimbursement: "费用报销",
+  incidental_expense: "零星费用",
+  loan: "项目借款"
+};
+const INDEPENDENT_REVIEW_KINDS = new Set([
+  "contract_economic_review",
+  "contract_bank_verification",
+  "contract_proxy_execution",
+  "upward_contract_amount_revision",
+  "upward_receipt_match"
+] as const);
+
+export async function resolveRetainedApprovalTargetPath(
+  prisma: Prisma.TransactionClient,
+  businessType: string,
+  businessId: string,
+  facts: ApprovalBusinessFacts | null
+): Promise<string | null> {
+  if (!businessId) return null;
+  const db = prisma as unknown as Record<string, { findUnique?: (args: unknown) => Promise<Record<string, unknown> | null> } | undefined>;
+
+  if (businessType === "contract_version") {
+    const version = await db.contractVersion?.findUnique?.({ where: { id: businessId }, select: { contractId: true } });
+    const contractId = text(version?.contractId);
+    return contractId ? approvalDutyTarget("contract", contractId) : null;
+  }
+  if (businessType === "settlement") {
+    return approvalDutyTarget("settlement", businessId);
+  }
+  if (businessType === "payment_request") {
+    return approvalDutyTarget("payment", businessId);
+  }
+  if (businessType === "spot_procurement_version") {
+    const version = await db.spotProcurementVersion?.findUnique?.({ where: { id: businessId }, select: { procurementId: true } });
+    const procurementId = text(version?.procurementId);
+    return procurementId ? approvalDutyTarget("spotProcurement", procurementId) : null;
+  }
+  if (businessType === "spot_procurement_payment") {
+    return approvalDutyTarget("spotPayment", businessId);
+  }
+  if (businessType === "expense_claim") {
+    return approvalDutyTarget("expense", businessId);
+  }
+  if (businessType === "general_procurement") {
+    return approvalDutyTarget("generalProcurement", businessId);
+  }
+  if (businessType === "company_transfer") {
+    return companyTransferDutyTarget(businessId);
+  }
+  if (businessType === "project_expense_request") {
+    const projectId = text(facts?.projectId)
+      ?? text((await db.projectExpenseRequest?.findUnique?.({ where: { id: businessId }, select: { projectId: true } }))?.projectId);
+    return projectId ? `/项目支出/${encodeURIComponent(projectId)}/${encodeURIComponent(businessId)}` : null;
+  }
+  if (businessType === "contract_seal") {
+    const seal = await db.contractSealTask?.findUnique?.({ where: { id: businessId }, select: { contractVersionId: true } });
+    const versionId = text(seal?.contractVersionId);
+    if (!versionId) return null;
+    const version = await db.contractVersion?.findUnique?.({ where: { id: versionId }, select: { contractId: true } });
+    const contractId = text(version?.contractId);
+    return contractId ? approvalDutyTarget("contract", contractId) : null;
+  }
+  if (businessType === "spot_procurement_receipt") {
+    const review = await db.spotProcurementReceiptReview?.findUnique?.({ where: { id: businessId }, select: { procurementId: true } });
+    const procurementId = text(review?.procurementId);
+    return procurementId ? approvalDutyTarget("spotReceipt", procurementId) : null;
+  }
+  if (businessType === "no_invoice_confirmation" || businessType === "invoice_exception_confirmation") {
+    const row = businessType === "no_invoice_confirmation"
+      ? await db.noInvoiceConfirmation?.findUnique?.({ where: { id: businessId }, select: { procurementId: true } })
+      : await db.invoiceExceptionConfirmation?.findUnique?.({ where: { id: businessId }, select: { procurementId: true } });
+    const procurementId = text(row?.procurementId);
+    return procurementId ? approvalDutyTarget("spotProcurement", procurementId) : null;
+  }
+  if (businessType === "fund_execution_case") {
+    return "/资金执行案件";
+  }
+  if (businessType === "project_financing_quota" || businessType === "project_settlement_exception_quota") {
+    const projectId = text(facts?.projectId);
+    return projectId ? `/项目经营?projectId=${encodeURIComponent(projectId)}` : "/项目经营";
+  }
+  if (businessType === "employee_registration") {
+    return "/员工管理";
+  }
+  if (
+    businessType === "contract_takeover_correction" ||
+    businessType === "contract_company_correction" ||
+    businessType === "contract_tax_fact_revision" ||
+    businessType === "contract_takeover_batch"
+  ) {
+    return "/历史合同接管";
+  }
+  if (INDEPENDENT_REVIEW_KINDS.has(businessType as never)) {
+    return approvalIndependentDutyTarget(
+      businessType as "contract_economic_review" | "contract_bank_verification" | "contract_proxy_execution" | "upward_contract_amount_revision" | "upward_receipt_match",
+      businessId
+    );
+  }
+  return null;
+}
 
 function contractParties(snapshots: Array<Record<string, unknown>>) {
   const names = (role: string) => {
@@ -197,55 +300,123 @@ export async function retainedApprovalSummary(
   if (businessType === "spot_procurement_payment" || businessType === "spot_procurement_version") {
     const payment = businessType === "spot_procurement_payment" ? await prisma.spotProcurementPayment.findUnique({
       where: { id: businessId },
-      select: { procurementVersionId: true, projectId: true, approvalAmountCents: true, paymentNote: true, payerCompanyNameSnapshot: true, payeeNameSnapshot: true }
+      select: { procurementVersionId: true, projectId: true, approvalAmountCents: true, paymentNote: true, payerCompanyNameSnapshot: true, merchantNameSnapshot: true, payeeNameSnapshot: true }
     }) : null;
     if (businessType === "spot_procurement_payment" && !payment) return {};
     const version = await prisma.spotProcurementVersion.findUnique({
-      where: { id: payment?.procurementVersionId ?? businessId }, select: { procurementId: true, reason: true, totalAmountCents: true }
+      where: { id: payment?.procurementVersionId ?? businessId },
+      select: { procurementId: true, reason: true, totalAmountCents: true, purchaserNameSnapshot: true, supplierNameSnapshot: true }
     });
-    if (payment) return {
-      subject: text(version?.reason) ?? "零星材料采购付款",
-      projectName: await projectName(payment.projectId),
-      amount: money(payment.approvalAmountCents, "批准金额"),
-      details: details(["付款用途", text(payment.paymentNote)], ["付款方", text(payment.payerCompanyNameSnapshot)], ["收款方", text(payment.payeeNameSnapshot)])
-    };
+    if (payment) {
+      const merchant = text(payment.merchantNameSnapshot);
+      const payee = text(payment.payeeNameSnapshot);
+      return {
+        subject: text(version?.reason) ?? "零星材料采购付款",
+        projectName: await projectName(payment.projectId),
+        amount: money(payment.approvalAmountCents, "批准金额"),
+        details: details(
+          ["付款用途", text(payment.paymentNote)],
+          ["付款方", text(payment.payerCompanyNameSnapshot)],
+          ["收款方", payee],
+          ["商户", merchant && merchant !== payee ? merchant : undefined]
+        )
+      };
+    }
     if (!version) return {};
     const procurement = await prisma.spotProcurement.findUnique({ where: { id: version.procurementId }, select: { projectId: true } });
+    const purchaserName = text(version.purchaserNameSnapshot);
+    const spotDetails = details(
+      ["采购人", purchaserName],
+      ["供应商", text(version.supplierNameSnapshot)]
+    );
     return {
       subject: text(version.reason),
       projectName: await projectName(procurement?.projectId),
-      amount: version.totalAmountCents == null ? undefined : money(version.totalAmountCents, "采购金额")
+      ...(purchaserName ? { handlerName: purchaserName } : {}),
+      amount: version.totalAmountCents == null ? undefined : money(version.totalAmountCents, "采购金额"),
+      ...(spotDetails.length ? { details: spotDetails } : {})
     };
   }
 
   if (businessType === "settlement") {
     const settlement = await prisma.settlement.findUnique({
-      where: { id: businessId }, select: { projectId: true, periodLabel: true, amountCents: true, contractVersionId: true }
+      where: { id: businessId }, select: { projectId: true, contractId: true, periodLabel: true, amountCents: true, contractVersionId: true }
     });
     if (!settlement) return {};
-    const [project, version] = await Promise.all([
+    const [project, version, contract] = await Promise.all([
       projectName(settlement.projectId),
-      prisma.contractVersion.findUnique({ where: { id: settlement.contractVersionId }, select: { draftData: true } })
+      prisma.contractVersion.findUnique({ where: { id: settlement.contractVersionId }, select: { draftData: true } }),
+      settlement.contractId && typeof prisma.contract?.findUnique === "function"
+        ? prisma.contract.findUnique({ where: { id: settlement.contractId }, select: { name: true, companyEntityName: true, counterparty: true } })
+        : Promise.resolve(null)
     ]);
-    const subject = [text(record(version?.draftData).contractName), text(settlement.periodLabel)].filter(Boolean).join(" · ");
-    return { subject: text(subject), projectName: project, amount: money(settlement.amountCents, "结算金额") };
+    const subject = [text(record(version?.draftData).contractName) ?? text(contract?.name), text(settlement.periodLabel)].filter(Boolean).join(" · ");
+    const settlementDetails = details(
+      ["甲方", text(contract?.companyEntityName)],
+      ["乙方", text(contract?.counterparty)]
+    );
+    return {
+      subject: text(subject),
+      projectName: project,
+      amount: money(settlement.amountCents, "结算金额"),
+      ...(settlementDetails.length ? { details: settlementDetails } : {})
+    };
   }
 
   if (businessType === "expense_claim") {
     const claim = await prisma.expenseClaim.findUnique({
-      where: { id: businessId }, select: { projectId: true, reason: true, requestedAmountCents: true }
+      where: { id: businessId },
+      select: {
+        projectId: true,
+        claimType: true,
+        reason: true,
+        requestedAmountCents: true,
+        companyEntityNameSnapshot: true,
+        payeeNameSnapshot: true,
+        handledByNameSnapshot: true
+      }
     });
-    return claim ? {
+    if (!claim) return {};
+    const claimTypeLabel = text(claim.claimType) ? EXPENSE_CLAIM_TYPE_LABELS[claim.claimType] : undefined;
+    const handlerName = text(claim.handledByNameSnapshot);
+    const expenseDetails = details(
+      ["类型", claimTypeLabel],
+      ["承担公司", text(claim.companyEntityNameSnapshot)],
+      ["收款对象", text(claim.payeeNameSnapshot)]
+    );
+    return {
       subject: text(claim.reason),
       projectName: await projectName(claim.projectId),
-      amount: money(claim.requestedAmountCents, "申请金额")
-    } : {};
+      ...(handlerName ? { handlerName } : {}),
+      amount: money(claim.requestedAmountCents, "申请金额"),
+      ...(expenseDetails.length ? { details: expenseDetails } : {})
+    };
   }
 
   if (!facts) return {};
-  const project = facts.summary.find(row => ["项目名称", "所属项目", "项目"].includes(row.label));
-  const subject = facts.summary.find(row => ["采购内容及原因", "申请事由", "执行事由", "确认事由", "用章事项", "合同名称"].includes(row.label));
+  const projectLabels = new Set(["项目名称", "所属项目", "项目"]);
+  const subjectLabels = new Set(["采购内容及原因", "申请事由", "执行事由", "确认事由", "用章事项", "合同名称"]);
+  const amountLabels = new Set(["批准金额", "批准额度", "金额", "申请预计金额", "申请金额"]);
+  const project = facts.summary.find(row => projectLabels.has(row.label));
+  const subject = facts.summary.find(row => subjectLabels.has(row.label));
   const amount = ["批准金额", "批准额度", "金额", "申请预计金额", "申请金额"]
     .flatMap(label => facts.summary.filter(row => row.label === label))[0];
-  return { subject: text(subject?.value), projectName: text(project?.value) ?? await projectName(facts.projectId), amount };
+  const extraDetails: Detail[] = [];
+  const companyName = text(facts.companyName);
+  if (companyName && companyName !== "待明确承担公司") {
+    extraDetails.push({ label: "主体公司", value: companyName });
+  }
+  for (const row of facts.summary) {
+    if (extraDetails.length >= 3) break;
+    if (projectLabels.has(row.label) || subjectLabels.has(row.label) || amountLabels.has(row.label)) continue;
+    const val = text(row.value);
+    if (!val || extraDetails.some((existing) => existing.value === val)) continue;
+    extraDetails.push({ label: row.label, value: val });
+  }
+  return {
+    subject: text(subject?.value),
+    projectName: text(project?.value) ?? await projectName(facts.projectId),
+    amount,
+    ...(extraDetails.length ? { details: extraDetails } : {})
+  };
 }

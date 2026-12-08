@@ -197,7 +197,15 @@ export class ArchiveService {
     const takeoverById = new Map(takeovers.map((row) => [row.id, row]));
     const projectById = new Map(projects.map((row) => [row.id, row]));
     const fileById = new Map(files.map((row) => [row.id, row]));
-    const userById = new Map(users.map((row) => [row.id, row]));
+    const extraUploaderIds = [
+      ...new Set(
+        files
+          .map((file) => file.uploadedByUserId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0 && !users.some((u) => u.id === id))
+      )
+    ];
+    const extraUploaders = extraUploaderIds.length ? await this.findUsers(extraUploaderIds) : [];
+    const userById = new Map([...users, ...extraUploaders].map((row) => [row.id, row]));
     const spotVersionById = new Map(spotArchives.versions.map((row) => [row.id, row]));
     const spotProcurementById = new Map(
       spotArchives.procurements.map((row) => [row.id, row])
@@ -233,6 +241,7 @@ export class ArchiveService {
           archiveStatus: this.statusLabel(row.status),
           statusTone: this.statusTone(row.status),
           uploadDepartment: "合同部",
+          uploadedByName: userById.get(row.uploadedByUserId)?.name ?? "—",
           confirmedBy: row.confirmedByUserId ? userById.get(row.confirmedByUserId)?.name ?? "确认人未读取" : "-",
           lastAction: this.date(row.confirmedAt ?? row.createdAt),
           canDownload,
@@ -265,6 +274,7 @@ export class ArchiveService {
           archiveStatus: storageAvailable ? "已复核归档" : "文件暂不可用",
           statusTone: (storageAvailable ? "success" : "warning") as ArchiveTone,
           uploadDepartment: "合同部",
+          uploadedByName: userById.get(row.uploadedByUserId)?.name ?? "—",
           confirmedBy: row.confirmedByUserId
             ? userById.get(row.confirmedByUserId)?.name ?? "确认人未读取"
             : "-",
@@ -299,6 +309,7 @@ export class ArchiveService {
           archiveStatus: this.statusLabel(row.status),
           statusTone: this.statusTone(row.status),
           uploadDepartment: "合同部",
+          uploadedByName: userById.get(row.uploadedByUserId)?.name ?? "—",
           confirmedBy: row.confirmedByUserId ? userById.get(row.confirmedByUserId)?.name ?? "确认人未读取" : "-",
           lastAction: this.date(row.confirmedAt ?? row.createdAt),
           canDownload,
@@ -330,6 +341,7 @@ export class ArchiveService {
           archiveStatus: row.voucherFileId ? "已上传" : "待补充",
           statusTone: (row.voucherFileId ? "success" : "warning") as ArchiveTone,
           uploadDepartment: "财务部",
+          uploadedByName: userById.get(row.executedByUserId)?.name ?? "—",
           confirmedBy: userById.get(row.executedByUserId)?.name ?? "经办人未读取",
           lastAction: this.date(row.createdAt),
           canDownload: Boolean(row.voucherFileId),
@@ -636,6 +648,16 @@ export class ArchiveService {
       "counterpartyName" in row && typeof row.counterpartyName === "string"
         ? row.counterpartyName
         : spotProcurementByCode.get(row.businessRef)?.supplierNameSnapshot ?? "";
+    const rowUploadedByName = (row: AssembledArchiveRow) => {
+      if ("uploadedByName" in row && typeof row.uploadedByName === "string" && row.uploadedByName.trim()) {
+        return row.uploadedByName;
+      }
+      const fileUploaderId = row.fileId ? fileById.get(row.fileId)?.uploadedByUserId : undefined;
+      if (fileUploaderId) {
+        return userById.get(fileUploaderId)?.name ?? "—";
+      }
+      return "—";
+    };
     const filterText = {
       project: normalizedFilter(filters.project),
       contract: normalizedFilter(filters.contract),
@@ -649,6 +671,7 @@ export class ArchiveService {
     const matchesFilters = (row: AssembledArchiveRow) => {
       const contractText = `${rowContractNo(row)} ${rowContractName(row)}`.toLowerCase();
       const counterparty = rowCounterpartyName(row).toLowerCase();
+      const uploader = rowUploadedByName(row).toLowerCase();
       const keywordMatches =
         !filterText.keyword ||
         [
@@ -658,7 +681,8 @@ export class ArchiveService {
           row.fileSource,
           row.documentType,
           contractText,
-          counterparty
+          counterparty,
+          uploader
         ].some((value) => value.toLowerCase().includes(filterText.keyword));
       const created = row.createdAt.getTime();
       return (
@@ -700,6 +724,7 @@ export class ArchiveService {
         archiveStatus: row.archiveStatus,
         statusTone: row.statusTone,
         uploadDepartment: row.uploadDepartment,
+        uploadedByName: rowUploadedByName(row),
         confirmedBy: row.confirmedBy,
         lastAction: row.lastAction
       }));
@@ -927,7 +952,7 @@ export class ArchiveService {
     const userIds = [
       ...new Set(
         documents
-          .map((document) => document.confirmedByUserId)
+          .flatMap((document) => [document.confirmedByUserId, document.uploadedByUserId, document.generatedByUserId])
           .filter((id): id is string => Boolean(id))
       )
     ];
@@ -985,6 +1010,9 @@ export class ArchiveService {
             : "文件暂不可用",
         statusTone: canDownload ? "success" as ArchiveTone : "primary" as ArchiveTone,
         uploadDepartment: original ? "合同部" : "系统生成",
+        uploadedByName: original
+          ? (document.uploadedByUserId ? userById.get(document.uploadedByUserId)?.name ?? "—" : "—")
+          : (document.generatedByUserId ? userById.get(document.generatedByUserId)?.name ?? "系统生成" : "系统生成"),
         confirmedBy: document.confirmedByUserId
           ? userById.get(document.confirmedByUserId)?.name ?? "确认人未读取"
           : "-",
