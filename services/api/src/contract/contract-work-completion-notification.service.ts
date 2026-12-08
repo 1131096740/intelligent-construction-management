@@ -6,7 +6,8 @@ import {
 import { isApprovalDutyComplete, isParallelApprovalRound, activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
+import { Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
 
@@ -27,20 +28,14 @@ const object = (value: unknown): Prisma.JsonObject | null =>
 
 /** 合同履约确认轮的短信 outbox：三职责各自待办、驳回回制单人；复用通用模板与 claimed/terminal 重试面。 */
 @Injectable()
-export class ContractWorkCompletionNotificationService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(ContractWorkCompletionNotificationService.name);
-  private timer?: ReturnType<typeof setInterval>;
-
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService) {}
-
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available()) return;
-    this.timer = setInterval(() => { void this.afterCommit(); }, 60_000);
-    this.timer.unref();
-    void this.afterCommit();
+export class ContractWorkCompletionNotificationService extends DutyNotificationPollingBase {
+  constructor(prisma: PrismaService, sms: ApprovalSmsService) {
+    super(prisma, sms);
   }
 
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  protected runPollingTick(): Promise<void> {
+    return this.afterCommit();
+  }
 
   /** 业务事务内入队：每个未办结职责通知一次，任一轮次重复入队保持同一标识。 */
   async queueDuty(tx: Prisma.TransactionClient, completionId: string, roundId: string) {

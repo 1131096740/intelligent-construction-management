@@ -1,8 +1,9 @@
-import { ConflictException, ForbiddenException, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
 import type { Prisma, AuditLog } from "@prisma/client";
 import { auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
 import { FundBalanceNoticeWorker } from "./fund-balance-notice-worker";
 import { fundBalanceNoticeLocks, prepareFundBalanceNoticeAudit, type FundNoticeLock, type NoticeLockOperation } from "./fund-balance-notice-locks";
@@ -12,24 +13,22 @@ const metadata = (intent: AuditLog) => (intent.metadata ?? {}) as Prisma.JsonObj
 const kind = "fund_balance_review_duty_notification";
 
 @Injectable()
-export class FundBalanceReviewNotificationService implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
-  private readonly logger = new Logger(FundBalanceReviewNotificationService.name);
-
+export class FundBalanceReviewNotificationService extends DutyNotificationPollingBase {
   constructor(
-    private readonly prisma: PrismaService,
-    private readonly sms: ApprovalSmsService,
+    prisma: PrismaService,
+    sms: ApprovalSmsService,
     private readonly worker: FundBalanceNoticeWorker
-  ) {}
-
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available() || !this.worker.client) return;
-    this.timer = setInterval(() => { void this.afterCommit(); }, 60_000);
-    this.timer.unref();
-    void this.afterCommit();
+  ) {
+    super(prisma, sms);
   }
 
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  protected override canStartPolling(): boolean {
+    return this.sms.available() && Boolean(this.worker.client);
+  }
+
+  protected runPollingTick(): Promise<void> {
+    return this.afterCommit();
+  }
 
   async queue(tx: Prisma.TransactionClient, registrationId: string, roundId: string, actorUserId: string, freshControlledRound = false) {
     const positions = await tx.position.findMany({where: {key: "finance_director"}, select: {id: true}});
