@@ -41,6 +41,9 @@ export interface ExpenseClaimListItemReadModel {
   fundedAmountCents: string;
   updatedAt: string;
   latestRejection?: ExpenseClaimLatestRejection | null;
+  currentNodeName?: string;
+  pendingApproverNames?: string;
+  returnReason?: string;
 }
 
 export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemReadModel, "handledByNameSnapshot"> {
@@ -323,6 +326,9 @@ export interface ExpenseClaimLedgerRow {
   fundedAmountCents: string;
   updatedAt: string;
   latestRejection?: ExpenseClaimLatestRejection | null;
+  currentNodeName?: string;
+  pendingApproverNames?: string;
+  returnReason?: string;
 }
 
 export interface ExpenseClaimLedgerQuery {

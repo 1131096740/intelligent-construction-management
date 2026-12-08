@@ -32,6 +32,9 @@ export interface SettlementLedgerRow {
   id: string;
   settlementNo: string;
   contractNo: string;
+  contractName?: string;
+  counterparty?: string;
+  initiatorName?: string;
   project: string;
   period: string;
   amount: string;
@@ -74,7 +77,7 @@ export const settlementFilterFields: SettlementFilterField[] = [
   {
     key: "keyword",
     label: "关键词",
-    placeholder: "编号/合同/相对方",
+    placeholder: "编号/合同/乙方/经办人",
     type: "keyword"
   }
 ];
@@ -87,19 +90,22 @@ export const settlementSummaryItems: SettlementSummaryItem[] = [
 ];
 
 export const settlementLedgerColumns: PrimaryTableCol<SettlementLedgerRow>[] = [
-  { colKey: "contractRelationshipLabel", title: "合同分类", minWidth: 180 },
-  { colKey: "settlementNo", title: "结算编号", width: 112 },
-  { colKey: "contractNo", title: "关联合同", width: 112 },
-  { colKey: "project", title: "项目", minWidth: 140 },
-  { colKey: "period", title: "结算期间", width: 112 },
-  { colKey: "amount", title: "结算金额", width: 112, align: "right" },
-  { colKey: "currentNode", title: "当前节点", width: 116 },
-  { colKey: "pendingOwner", title: "当前处理人", width: 104 },
+  { colKey: "contractRelationshipLabel", title: "合同分类", minWidth: 164 },
+  { colKey: "settlementNo", title: "结算编号", width: 140 },
+  { colKey: "contractNo", title: "关联合同", width: 140 },
+  { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
+  { colKey: "counterparty", title: "乙方单位", minWidth: 160, ellipsis: true },
+  { colKey: "project", title: "项目", minWidth: 160, ellipsis: true },
+  { colKey: "period", title: "结算期间", width: 120 },
+  { colKey: "amount", title: "结算金额", width: 128, align: "right" },
+  { colKey: "initiatorName", title: "经办人 / 提交人", width: 120 },
+  { colKey: "currentNode", title: "当前节点", width: 120 },
+  { colKey: "pendingOwner", title: "当前处理人", width: 108 },
   { colKey: "stalledFor", title: "停留时长", width: 88 },
-  { colKey: "returnReason", title: "退回原因", minWidth: 136 },
-  { colKey: "nextAction", title: "下一步动作", width: 112 },
-  { colKey: "updatedAt", title: "更新时间", width: 112 },
-  { colKey: "operation", title: "操作", width: 128, fixed: "right" }
+  { colKey: "returnReason", title: "退回原因", minWidth: 140 },
+  { colKey: "nextAction", title: "下一步动作", width: 120 },
+  { colKey: "updatedAt", title: "更新时间", width: 152 },
+  { colKey: "operation", title: "操作", width: 120, fixed: "right" }
 ];
 
 export const settlementLedgerRows: SettlementLedgerRow[] = [];
@@ -180,6 +186,9 @@ export function filterSettlementLedgerRows<Row extends SettlementLedgerRow>(
     const keywordText = [
       row.settlementNo,
       row.contractNo,
+      row.contractName ?? "",
+      row.counterparty ?? "",
+      row.initiatorName ?? "",
       row.project,
       row.period,
       row.currentNode,

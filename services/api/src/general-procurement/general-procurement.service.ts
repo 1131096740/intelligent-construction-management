@@ -5,6 +5,8 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma, type GeneralProcurement } from "@prisma/client";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { AuthService } from "../auth/auth.service";
+import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
+import { loadLatestApprovalRejections } from "../approval/latest-approval-rejection";
 import { resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { FileService } from "../file/file.service";
@@ -206,7 +208,13 @@ export class GeneralProcurementService {
   private async toLedgerItems(rows: GeneralProcurement[]) {
     if (!rows.length) return [];
     const projectIds = rows.flatMap((row) => row.projectId ? [row.projectId] : []);
-    const [projects, batches] = await Promise.all([
+    const pendingApprovalIds = rows
+      .filter((row) => row.status === "approval_pending")
+      .map((row) => row.id);
+    const rejectionCandidateIds = rows
+      .filter((row) => row.status === "returned" || row.status === "draft")
+      .map((row) => row.id);
+    const [projects, batches, activeApprovals, latestRejections] = await Promise.all([
       this.prisma.project.findMany({
         where: { id: { in: projectIds } },
         select: { id: true, name: true }
@@ -219,7 +227,9 @@ export class GeneralProcurementService {
           supplierName: true,
           effectiveTotalAmountCents: true
         }
-      })
+      }),
+      loadActiveApprovalSummaries(this.prisma, "general_procurement", pendingApprovalIds),
+      loadLatestApprovalRejections(this.prisma, "general_procurement", rejectionCandidateIds)
     ]);
     const projectNameById = new Map(projects.map((project) => [project.id, project.name]));
     const batchByProcurementId = new Map<string, (typeof batches)[number]>();
@@ -230,6 +240,21 @@ export class GeneralProcurementService {
     }
     return rows.map((row) => {
       const batch = batchByProcurementId.get(row.id);
+      const activeApproval = activeApprovals.get(row.id) ?? null;
+      const latestRejection = latestRejections.get(row.id) ?? null;
+      const currentNodeName = generalProcurementCurrentNodeLabel(
+        row.status,
+        Boolean(latestRejection),
+        activeApproval?.currentNodeName
+      );
+      const pendingApproverNames = generalProcurementPendingOwnerLabel(
+        row.status,
+        row.applicantNameSnapshot,
+        activeApproval?.pendingApproverNames
+      );
+      const returnReason = latestRejection
+        ? `${latestRejection.actorName}：${latestRejection.comment || "已退回，请修改后重新提交"}`
+        : "—";
       return {
         id: row.id,
         code: row.code,
@@ -250,6 +275,10 @@ export class GeneralProcurementService {
         actualAmountCents: batch ? batch.effectiveTotalAmountCents.toString() : null,
         status: row.status,
         statusLabel: GENERAL_PROCUREMENT_STATUS_LABELS[row.status],
+        currentNodeName,
+        pendingApproverNames,
+        returnReason,
+        latestRejection,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString()
       };
@@ -548,8 +577,36 @@ const GENERAL_PROCUREMENT_LEDGER_COLUMNS: LedgerExcelColumn<Record<string, unkno
     total: "sum"
   },
   { header: "状态", key: "statusLabel", width: 16 },
+  { header: "当前节点", key: "currentNodeName", width: 18 },
+  { header: "当前处理人", key: "pendingApproverNames", width: 16 },
+  { header: "退回原因", key: "returnReason", width: 28 },
   { header: "更新时间", key: "updatedAtIso", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT }
 ];
+
+function generalProcurementCurrentNodeLabel(
+  status: string,
+  hasRejection: boolean,
+  activeNodeName?: string
+): string {
+  if (status === "approval_pending") return activeNodeName ?? "审批中";
+  if (status === "returned" || (status === "draft" && hasRejection)) return "已退回修改";
+  if (status === "draft") return "草稿填写";
+  if (status === "approved_pending_procurement") return "综合部采购";
+  if (status === "approved_pending_archive") return "待归档";
+  if (status === "archived") return "已归档";
+  return "—";
+}
+
+function generalProcurementPendingOwnerLabel(
+  status: string,
+  applicantName: string,
+  pendingApproverNames?: string
+): string {
+  if (status === "approval_pending") return pendingApproverNames ?? "审批人";
+  if (status === "draft" || status === "returned") return applicantName || "申请人";
+  if (status === "approved_pending_procurement" || status === "approved_pending_archive") return "综合部";
+  return "—";
+}
 
 /** 预计金额采用业务协议原值，历史申请按原整数分转换。 */
 function generalLedgerAmountYuan(item: {

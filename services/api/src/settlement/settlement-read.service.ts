@@ -535,7 +535,14 @@ export class SettlementReadService {
     const contractIds = [...new Set(settlements.map((settlement) => settlement.contractId))];
     const termsIds = [...new Set(settlements.map((settlement) => settlement.paymentTermsVersionId))];
     const projectIds = [...new Set(settlements.map((settlement) => settlement.projectId))];
-    const [contracts, terms, projects] = await Promise.all([
+    const preparerIds = [
+      ...new Set(
+        settlements
+          .map((settlement) => settlement.preparedByUserId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const [contracts, terms, projects, preparers] = await Promise.all([
       contractIds.length
         ? this.prisma.contract.findMany({ where: { id: { in: contractIds } } })
         : Promise.resolve([]),
@@ -544,12 +551,16 @@ export class SettlementReadService {
         : Promise.resolve([]),
       projectIds.length
         ? this.prisma.project.findMany({ where: { id: { in: projectIds } } })
+        : Promise.resolve([]),
+      preparerIds.length && typeof this.prisma.user?.findMany === "function"
+        ? this.prisma.user.findMany({ where: { id: { in: preparerIds } }, select: { id: true, name: true } })
         : Promise.resolve([])
     ]);
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
     const classificationByVersion = await contractClassifications(this.prisma, settlements.map((s) => s.contractVersionId));
     const termsById = new Map(terms.map((term) => [term.id, term]));
     const projectById = new Map(projects.map((project) => [project.id, project]));
+    const userNameById = new Map(preparers.map((user) => [user.id, user.name]));
 
     const rows = settlements.map((settlement) => {
       const contract = contractById.get(settlement.contractId);
@@ -559,7 +570,8 @@ export class SettlementReadService {
         contract,
         termsVersion,
         projectById.get(settlement.projectId),
-        { contractRelationshipLabel: classificationByVersion.get(settlement.contractVersionId) ?? "待确认分类" }
+        { contractRelationshipLabel: classificationByVersion.get(settlement.contractVersionId) ?? "待确认分类" },
+        settlement.preparedByUserId ? userNameById.get(settlement.preparedByUserId) ?? null : null
       );
     });
 
@@ -607,16 +619,26 @@ export class SettlementReadService {
       ...drafts.map((item) => item.contractId)
     ])];
     const termsIds = [...new Set(settlements.map((item) => item.paymentTermsVersionId))];
-    const [contracts, terms, projects, draftLifecycles] = await Promise.all([
+    const preparerIds = [
+      ...new Set([
+        ...settlements.map((item) => item.preparedByUserId),
+        ...drafts.map((item) => item.ownerUserId)
+      ].filter((id): id is string => typeof id === "string" && id.length > 0))
+    ];
+    const [contracts, terms, projects, draftLifecycles, preparers] = await Promise.all([
       contractIds.length ? this.prisma.contract.findMany({ where: { id: { in: contractIds } } }) : [],
       termsIds.length ? this.prisma.paymentTermsVersion.findMany({ where: { id: { in: termsIds } } }) : [],
       visibleProjectIds.length ? this.prisma.project.findMany({ where: { id: { in: visibleProjectIds } } }) : [],
-      loadSettlementDraftLifecycles(this.prisma, drafts)
+      loadSettlementDraftLifecycles(this.prisma, drafts),
+      preparerIds.length && typeof this.prisma.user?.findMany === "function"
+        ? this.prisma.user.findMany({ where: { id: { in: preparerIds } }, select: { id: true, name: true } })
+        : Promise.resolve([])
     ]);
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
     const classificationByVersion = await contractClassifications(this.prisma, settlements.map((s) => s.contractVersionId));
     const termsById = new Map(terms.map((term) => [term.id, term]));
     const projectById = new Map(projects.map((project) => [project.id, project]));
+    const userNameById = new Map(preparers.map((user) => [user.id, user.name]));
     const formal = settlements.filter((item) => !["approval_rejected", "withdrawn", "voided"].includes(item.status));
     const returned = settlements.filter((item) => item.status === "approval_rejected" && item.preparedByUserId === actorUserId);
     const endedFormal = settlements.filter((item) => ["withdrawn", "voided"].includes(item.status));
@@ -643,14 +665,20 @@ export class SettlementReadService {
         projectId: settlement.projectId,
         lifecycleKind: "formal_record",
         lifecycleUpdatedAt: settlement.updatedAt.toISOString()
-      }
+      },
+      settlement.preparedByUserId ? userNameById.get(settlement.preparedByUserId) ?? null : null
     ));
     const selectedDrafts = view === "my_drafts" ? activeDrafts : view === "ended" ? endedDrafts : [];
-    const draftRows = selectedDrafts.map((draft) => ({
+    const draftRows = selectedDrafts.map((draft) => {
+      const contract = contractById.get(draft.contractId);
+      return {
       id: draft.id,
       projectId: draft.projectId,
       settlementNo: draft.code,
-      contractNo: contractById.get(draft.contractId)?.code ?? contractById.get(draft.contractId)?.temporaryCode ?? draft.contractId,
+      contractNo: contract?.code ?? contract?.temporaryCode ?? draft.contractId,
+      contractName: contract?.name ?? "-",
+      counterparty: contract?.counterparty ?? "-",
+      initiatorName: userNameById.get(draft.ownerUserId) ?? "本人",
       project: projectById.get(draft.projectId)?.name ?? draft.projectId,
       period: draft.periodLabel,
       amount: "-",
@@ -670,7 +698,8 @@ export class SettlementReadService {
       abandonedAt: draft.abandonedAt?.toISOString() ?? null,
       abandonReason: draft.abandonReason ?? null,
       copyAvailable: false
-    }));
+    };
+    });
     const rows = [...formalRows, ...draftRows].sort((a, b) => {
       const aTime = "lifecycleUpdatedAt" in a ? a.lifecycleUpdatedAt : "";
       const bTime = "lifecycleUpdatedAt" in b ? b.lifecycleUpdatedAt : "";
@@ -718,15 +747,25 @@ export class SettlementReadService {
       ...drafts.map((item) => item.contractId)
     ])];
     const termsIds = [...new Set(settlements.map((item) => item.paymentTermsVersionId))];
-    const [contracts, terms, draftLifecycles] = await Promise.all([
+    const preparerIds = [
+      ...new Set([
+        ...settlements.map((item) => item.preparedByUserId),
+        ...drafts.map((item) => item.ownerUserId)
+      ].filter((id): id is string => typeof id === "string" && id.length > 0))
+    ];
+    const [contracts, terms, draftLifecycles, preparers] = await Promise.all([
       contractIds.length ? this.prisma.contract.findMany({ where: { id: { in: contractIds } } }) : [],
       termsIds.length ? this.prisma.paymentTermsVersion.findMany({ where: { id: { in: termsIds } } }) : [],
-      loadSettlementDraftLifecycles(this.prisma, drafts)
+      loadSettlementDraftLifecycles(this.prisma, drafts),
+      preparerIds.length && typeof this.prisma.user?.findMany === "function"
+        ? this.prisma.user.findMany({ where: { id: { in: preparerIds } }, select: { id: true, name: true } })
+        : Promise.resolve([])
     ]);
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
     const classificationByVersion = await contractClassifications(this.prisma, settlements.map((s) => s.contractVersionId));
     const termsById = new Map(terms.map((term) => [term.id, term]));
     const projectById = new Map(projects.map((project) => [project.id, project]));
+    const userNameById = new Map(preparers.map((user) => [user.id, user.name]));
     const pendingSettlementIds = new Set(
       pendingWorkItems
         .map((item) => item.businessId)
@@ -753,14 +792,20 @@ export class SettlementReadService {
         status: settlement.status,
         lifecycleKind: "formal_record",
         lifecycleUpdatedAt: settlement.updatedAt.toISOString()
-      }
+      },
+      settlement.preparedByUserId ? userNameById.get(settlement.preparedByUserId) ?? null : null
     ));
-    const draftRows = selectedDrafts.map((draft) => ({
+    const draftRows = selectedDrafts.map((draft) => {
+      const contract = contractById.get(draft.contractId);
+      return {
       id: draft.id,
       projectId: draft.projectId,
       settlementNo: draft.code,
-      contractNo: contractById.get(draft.contractId)?.code ??
-        contractById.get(draft.contractId)?.temporaryCode ?? draft.contractId,
+      contractNo: contract?.code ??
+        contract?.temporaryCode ?? draft.contractId,
+      contractName: contract?.name ?? "-",
+      counterparty: contract?.counterparty ?? "-",
+      initiatorName: userNameById.get(draft.ownerUserId) ?? "本人",
       project: projectById.get(draft.projectId)?.name ?? draft.projectId,
       period: draft.periodLabel,
       amount: "-",
@@ -780,7 +825,8 @@ export class SettlementReadService {
       abandonedAt: draft.abandonedAt?.toISOString() ?? null,
       abandonReason: draft.abandonReason ?? null,
       copyAvailable: false
-    }));
+    };
+    });
     const rows = [...formalRows, ...draftRows].sort((a, b) =>
       String("lifecycleUpdatedAt" in b ? b.lifecycleUpdatedAt : "")
         .localeCompare(String("lifecycleUpdatedAt" in a ? a.lifecycleUpdatedAt : ""))
@@ -1714,10 +1760,11 @@ export class SettlementReadService {
       id: string; code: string; contractId: string; projectId: string; periodLabel: string;
       status: string; amountCents: bigint; paymentTermsVersionId: string; updatedAt: Date;
     },
-    contract?: { code: string | null; temporaryCode: string | null } | null,
+    contract?: { code: string | null; temporaryCode: string | null; name?: string | null; counterparty?: string | null } | null,
     termsVersion?: { versionNo: number } | null,
     project?: { name: string } | null,
-    lifecycle: Record<string, unknown> = {}
+    lifecycle: Record<string, unknown> = {},
+    initiatorName?: string | null
   ) {
     const status = this.statusView(settlement.status);
     const nextAction = this.nextActionLabel(settlement.status);
@@ -1726,6 +1773,9 @@ export class SettlementReadService {
       id: settlement.code,
       settlementNo: settlement.code,
       contractNo: contract?.code ?? contract?.temporaryCode ?? settlement.contractId,
+      contractName: contract?.name ?? "-",
+      counterparty: contract?.counterparty ?? "-",
+      initiatorName: initiatorName ?? "-",
       project: project?.name ?? settlement.projectId,
       period: settlement.periodLabel,
       amount: this.formatMoney(settlement.amountCents),

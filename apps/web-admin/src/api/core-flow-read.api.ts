@@ -4237,6 +4237,7 @@ export type SignedSettlementLedgerRow = {
   confirmedAt: string | null;
   confirmedDate: string | null;
   confirmedAtText: string;
+  ownerName?: string;
   reviewerName: string;
   status: string;
   statusLabel: string;

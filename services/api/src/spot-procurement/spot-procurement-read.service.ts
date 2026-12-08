@@ -1244,6 +1244,12 @@ export class SpotProcurementReadService {
                 }
               },
               {
+                payerCompanyNameSnapshot: {
+                  contains: keyword,
+                  mode: "insensitive"
+                }
+              },
+              {
                 procurementId: {
                   in: matchingProcurementIds
                 }
