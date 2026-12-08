@@ -29,6 +29,7 @@ import {
   voidSpotProcurementPayment,
   withdrawSpotProcurementPayment,
   SpotProcurementApiError,
+  type SpotPaymentPayerAccountKind,
   type SpotProcurementPaymentDetailReadModel,
   type SpotRegisteredFundingInput,
   type SpotProcurementPaymentMethod,
@@ -139,8 +140,20 @@ const fundingLoading = ref(false);
 const fundingError = ref("");
 const fundingScopeKey = ref("");
 let latestFundingRequest = 0;
-const canChooseRegisteredFunding = computed(() => Boolean(detail.value?.originalDebtorCompanyId &&
-  auth.user?.globalRoleKeys.some(role => ["finance_staff", "finance_director", "comprehensive_director"].includes(role))));
+const canRecordCompanyPayment = computed(() =>
+  detail.value?.canRecordCompanyPayment ?? Boolean(auth.user?.globalRoleKeys.includes("finance_staff"))
+);
+const canRecordPublicCashPayment = computed(() =>
+  Boolean(detail.value?.canRecordPublicCashPayment)
+);
+const cashOnlyExecution = computed(() =>
+  canRecordPublicCashPayment.value && !canRecordCompanyPayment.value
+);
+const canChooseRegisteredFunding = computed(() => Boolean(
+  detail.value &&
+  (canRecordPublicCashPayment.value || canRecordCompanyPayment.value ||
+    auth.user?.globalRoleKeys.some(role => ["finance_staff", "finance_director", "comprehensive_director"].includes(role)))
+));
 const fundingAmounts = ref<Record<string, string>>({});
 const fundingAccount = computed(() => fundingAccounts.value.find(account => account.scopeKey === fundingScopeKey.value));
 watch(fundingScopeKey, () => { fundingAmounts.value = {}; });
@@ -171,10 +184,15 @@ const editForm = reactive<PaymentApplicationDraft>({
   attachmentCategory: "merchant_quote" as "merchant_receipt" | "merchant_quote" | "merchant_invoice" | "other"
 });
 const payerForm = reactive({
-  companyEntityId: "",
+  payerChoice: "",
   paymentMethods: [] as SpotProcurementPaymentMethod[],
   changeReason: "",
   confirmed: false
+});
+watch(() => payerForm.payerChoice, (choice) => {
+  if (choice === "public_cash" && !payerForm.paymentMethods.length) {
+    payerForm.paymentMethods = ["cash"];
+  }
 });
 const confirmation = reactive({
   visible: false,
@@ -245,7 +263,9 @@ const approvalApproveDestination = computed(() => {
 const approvalReturnDestination = "退回申请人修改，并生成新的付款草稿";
 const nextStepLabel = computed(() => {
   if (!payment.value || !detail.value) return "—";
-  if (payment.value.status === "approved_pending_payment") return "财务登记实际付款";
+  if (payment.value.status === "approved_pending_payment") {
+    return payment.value.payerAccountKind === "public_cash" ? "综合部主管（现金保管人）登记实际付款" : "财务 / 综合部登记实际付款";
+  }
   if (payment.value.status === "partially_paid") return "继续登记实际付款或办理收货";
   if (payment.value.status === "paid") return "办理收货确认";
   return detail.value.approval.currentNodeName;
@@ -275,10 +295,20 @@ const executionLockedAttempt = computed<PaymentExecutionLockedAttempt | null>(()
   paymentChannelId: executionAttempt.value.paymentChannelId,
   voucherCount: executionAttempt.value.voucherFileIds.length
 }) : null);
-const payerOptions = computed(() => companies.value.map((company) => ({ label: company.name, value: company.id })));
-const selectedPayerCompanyName = computed(() =>
-  companies.value.find((company) => company.id === payerForm.companyEntityId)?.name ?? "待选择"
-);
+const payerOptions = computed(() => [
+  { label: "公共现金（现金账户）", value: "public_cash" },
+  { label: "待付款时确定", value: "pending" },
+  ...companies.value.map((company) => ({ label: company.name, value: `company:${company.id}` }))
+]);
+const selectedPayerCompanyName = computed(() => {
+  if (payerForm.payerChoice === "public_cash") return "公共现金";
+  if (payerForm.payerChoice === "pending") return "待付款时确定";
+  if (payerForm.payerChoice.startsWith("company:")) {
+    const id = payerForm.payerChoice.slice("company:".length);
+    return companies.value.find((company) => company.id === id)?.name ?? "待选择";
+  }
+  return "待选择";
+});
 const currentTaskSummary = computed(() => ({
   currentNodeName: detail.value?.approval.currentNodeName ?? "—",
   status: payment.value?.status ?? "draft",
@@ -607,7 +637,14 @@ function openPayer(trigger: HTMLElement | null = null) {
   if (!current || !current.payment.payerManagement?.visible) return;
   payerOpenedPaymentId = current.payment.id;
   payerTriggerElement = trigger;
-  payerForm.companyEntityId = companies.value.find((company) => company.name === current.payment.payerCompanyName)?.id ?? "";
+  if (current.payment.payerAccountKind === "public_cash") {
+    payerForm.payerChoice = "public_cash";
+  } else if (current.payment.payerAccountKind === "pending") {
+    payerForm.payerChoice = "pending";
+  } else {
+    const matchedCompanyId = companies.value.find((company) => company.name === current.payment.payerCompanyName)?.id ?? "";
+    payerForm.payerChoice = matchedCompanyId ? `company:${matchedCompanyId}` : "";
+  }
   payerForm.paymentMethods = (current.paymentMethods ?? []).map((method) => method.value);
   payerForm.changeReason = ""; payerForm.confirmed = false; payerError.value = ""; payerVisible.value = true;
   if (!companies.value.length) void loadCompanies();
@@ -615,14 +652,25 @@ function openPayer(trigger: HTMLElement | null = null) {
 async function loadCompanies() {
   try {
     companies.value = await fetchActiveCompanyEntities();
-    if (!payerForm.companyEntityId && payment.value?.payerCompanyName) {
-      payerForm.companyEntityId = companies.value.find(
+    if (!payerForm.payerChoice && payment.value?.payerCompanyName &&
+      payment.value.payerAccountKind !== "public_cash" && payment.value.payerAccountKind !== "pending") {
+      const matchedId = companies.value.find(
         (company) => company.name === payment.value?.payerCompanyName
       )?.id ?? "";
+      if (matchedId) payerForm.payerChoice = `company:${matchedId}`;
     }
   } catch (error) {
     payerError.value = formatUnknownApiError(error, "付款主体选项读取失败");
   }
+}
+function parseSpotPayerChoice(choice: string): { payerAccountKind: SpotPaymentPayerAccountKind; companyEntityId?: string } {
+  if (choice === "public_cash") return { payerAccountKind: "public_cash" };
+  if (choice === "pending") return { payerAccountKind: "pending" };
+  if (choice.startsWith("company:")) {
+    const id = choice.slice("company:".length).trim();
+    if (id) return { payerAccountKind: "company", companyEntityId: id };
+  }
+  throw new Error("请选择我方付款主体");
 }
 async function savePayer() {
   const current = detail.value;
@@ -642,7 +690,13 @@ async function savePayer() {
     if (!payerForm.confirmed) throw new Error("请确认已知悉付款主体变更影响");
     if (!payerForm.paymentMethods.length) throw new Error("请至少选择一种拟付款方式");
     if (current.payment.payerManagement?.requiresReapproval && !payerForm.changeReason.trim()) throw new Error("财务主管调整付款主体时必须填写变更原因");
-    await updateSpotProcurementPaymentPayerWithCapability(current.payment.id, { companyEntityId: requiredText(payerForm.companyEntityId, "付款主体"), paymentMethods: payerForm.paymentMethods, ...(payerForm.changeReason.trim() ? { changeReason: payerForm.changeReason.trim() } : {}) });
+    const parsedPayer = parseSpotPayerChoice(payerForm.payerChoice);
+    await updateSpotProcurementPaymentPayerWithCapability(current.payment.id, {
+      payerAccountKind: parsedPayer.payerAccountKind,
+      ...(parsedPayer.companyEntityId ? { companyEntityId: parsedPayer.companyEntityId } : {}),
+      paymentMethods: payerForm.paymentMethods,
+      ...(payerForm.changeReason.trim() ? { changeReason: payerForm.changeReason.trim() } : {})
+    });
     if (paymentId.value !== operationPaymentId) return;
     payerVisible.value = false;
     showSuccess(current.payment.payerManagement?.requiresReapproval ? "付款主体已调整，将按本轮冻结岗位重新审批；原审批记录保留。" : "付款主体和拟付款方式已保存。");
@@ -677,7 +731,7 @@ async function restorePayerTriggerFocus() {
   if (payerTriggerElement?.isConnected) payerTriggerElement.focus();
   payerTriggerElement = null;
   payerOpenedPaymentId = null;
-  payerForm.companyEntityId = "";
+  payerForm.payerChoice = "";
   payerForm.paymentMethods = [];
   payerForm.changeReason = "";
   payerForm.confirmed = false;
@@ -686,7 +740,7 @@ async function restorePayerTriggerFocus() {
 function resetPayerEditorState() {
   payerVisible.value = false;
   payerError.value = "";
-  payerForm.companyEntityId = "";
+  payerForm.payerChoice = "";
   payerForm.paymentMethods = [];
   payerForm.changeReason = "";
   payerForm.confirmed = false;
@@ -1259,7 +1313,7 @@ function forgetRegisteredAttempt(paymentIdCoordinate: string) {
 }
 
 function recordedRegisteredAttempt(view: SpotProcurementPaymentDetailReadModel, attempt: ExecutionAttempt) {
-  return view.executions.some(execution => execution.actualPayerCompanyId &&
+  return view.executions.some(execution => (execution.actualPayerCompanyId || execution.actualPayerKind === "public_cash") &&
     execution.amountCents === attempt.amountCents && execution.paymentMethod === attempt.paymentMethod &&
     attempt.voucherFileIds.length > 0 && execution.vouchers?.length === attempt.voucherFileIds.length &&
     attempt.voucherFileIds.every(id => execution.vouchers?.some(voucher => voucher.fileId === id)));
@@ -1276,9 +1330,14 @@ function fundingSourceLabel(source: FundAccount["sources"][number]) {
 }
 
 function payerAccountOptions(paidAt: string) {
-  return fundingAccounts.value.filter(account => account.active && account.kind === "company" &&
-    account.currentRegistrationId && account.balanceYuan !== null && account.asOfDate &&
-    account.asOfDate.slice(0, 10) < paidAt.slice(0, 10) && eligibleFundingSources(account).length);
+  return fundingAccounts.value.filter(account => {
+    const allowedKind = account.kind === "public_cash"
+      ? canRecordPublicCashPayment.value
+      : account.kind === "company" && Boolean(account.companyEntityId) && canRecordCompanyPayment.value;
+    return allowedKind && account.active &&
+      account.currentRegistrationId && account.balanceYuan !== null && account.asOfDate &&
+      account.asOfDate.slice(0, 10) < paidAt.slice(0, 10) && eligibleFundingSources(account).length;
+  });
 }
 
 async function loadFundingAccounts() {
@@ -1300,9 +1359,9 @@ async function loadFundingAccounts() {
 
 function selectedRegisteredFunding(payload: PaymentExecutionSubmitPayload): SpotRegisteredFundingInput | undefined {
   if (!registeredFundingMode.value) return;
-  if (!canChooseRegisteredFunding.value) throw new Error("当前岗位不可使用登记公司账户");
+  if (!canChooseRegisteredFunding.value) throw new Error("当前岗位不可使用登记资金账户");
   const account = payerAccountOptions(payload.paidAt).find(row => row.scopeKey === fundingScopeKey.value);
-  if (!account?.currentRegistrationId) throw new Error("请选择有权使用且付款日期晚于余额登记日的公司账户");
+  if (!account?.currentRegistrationId) throw new Error("请选择有权使用且付款日期晚于余额登记日的资金账户");
   const sourceAllocations = eligibleFundingSources(account).flatMap(source => {
     const entered = fundingAmounts.value[source.id!]?.trim();
     if (!entered) return [];
@@ -1353,10 +1412,14 @@ function openExecution(trigger: HTMLElement | null = null) {
   if (!current || !actionEnabled("record_execution")) return;
   executionOpenedPaymentId = current.payment.id;
   latestFundingRequest += 1;
+  const preferPublicCash = Boolean(
+    cashOnlyExecution.value ||
+    (current.payment.payerAccountKind === "public_cash" && canRecordPublicCashPayment.value)
+  );
   executionAttempt.value ??= readRegisteredAttempt(current.payment.id);
-  registeredFundingMode.value = Boolean(executionAttempt.value?.registeredFunding);
+  registeredFundingMode.value = Boolean(executionAttempt.value?.registeredFunding) || preferPublicCash;
   fundingAccounts.value = [];
-  fundingScopeKey.value = "";
+  fundingScopeKey.value = preferPublicCash ? "public_cash" : "";
   fundingAmounts.value = {};
   fundingLoading.value = false;
   fundingError.value = "";
@@ -1365,6 +1428,9 @@ function openExecution(trigger: HTMLElement | null = null) {
   executionTriggerElement = trigger;
   executionError.value = "";
   executionVisible.value = true;
+  if (!executionAttempt.value?.registeredFunding && registeredFundingMode.value) {
+    void loadFundingAccounts();
+  }
 }
 
 async function submitExecution(payload: PaymentExecutionSubmitPayload) {
@@ -1406,7 +1472,12 @@ async function submitExecution(payload: PaymentExecutionSubmitPayload) {
       ) return;
       if (recovery.payment.id !== operationPaymentId) throw new Error("付款坐标已变化，请刷新详情后重试");
       alreadyRecorded = Boolean(retryAttempt && recordedRegisteredAttempt(recovery, retryAttempt));
-      if (!alreadyRecorded && !recovery.originalDebtorCompanyId) {
+      if (
+        !alreadyRecorded &&
+        attempt.registeredFunding.scopeKey !== "public_cash" &&
+        recovery.payment.payerAccountKind === "company" &&
+        !recovery.originalDebtorCompanyId
+      ) {
         throw new Error("原债公司尚待核对，请核对原单");
       }
     }
@@ -1900,7 +1971,6 @@ async function restoreApplicationTriggerFocus() {
     if (trigger?.isConnected) trigger.focus();
   }, 0);
 }
-function requiredText(value: string, label: string) { const normalized = value.trim(); if (!normalized) throw new Error(`请填写${label}`); return normalized; }
 function normalizeAttachmentCategory(value: string) { return ["merchant_receipt", "merchant_quote", "merchant_invoice", "other"].includes(value) ? value as "merchant_receipt" | "merchant_quote" | "merchant_invoice" | "other" : "other" as const; }
 function resetApplicationEditorState() {
   applicationOperationToken += 1;
@@ -2050,11 +2120,15 @@ watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => paymen
       >
         <template #funding="{paidAt}">
           <template v-if="canChooseRegisteredFunding">
-            <t-checkbox v-model="registeredFundingMode" @change="registeredFundingMode && loadFundingAccounts()">
-              使用已登记公司账户
+            <t-checkbox
+              v-if="!cashOnlyExecution"
+              v-model="registeredFundingMode"
+              @change="registeredFundingMode && loadFundingAccounts()"
+            >
+              {{ canRecordPublicCashPayment ? "使用已登记资金账户（公司户 / 公共现金）" : "使用已登记公司账户" }}
             </t-checkbox>
             <template v-if="registeredFundingMode">
-              <p v-if="!workbenchAction">原债公司：{{ detail.originalDebtorCompanyName }}</p>
+              <p v-if="!workbenchAction">原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待付款时确定" }}</p>
               <label><span>实际付款账户</span><t-select v-model="fundingScopeKey"
                 :loading="fundingLoading"
                 :options="payerAccountOptions(paidAt).map(account => ({label: account.name, value: account.scopeKey}))"
@@ -2070,8 +2144,8 @@ watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => paymen
         </template>
         <template #funding-confirmation>
           <p v-if="registeredFundingMode">
-            原债公司：{{ detail.originalDebtorCompanyName }}<br>
-            实际付款公司：{{ executionAttempt?.actualPayerName ?? fundingAccount?.name ?? "待选择" }}
+            原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待付款时确定" }}<br>
+            实际付款账户：{{ executionAttempt?.actualPayerName ?? fundingAccount?.name ?? "待选择" }}
           </p>
         </template>
       </PaymentExecutionDrawer>
@@ -2378,14 +2452,14 @@ watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => paymen
         />
         <section>
           <h3>逐笔实际付款</h3>
-          <p>原债公司：{{ detail.originalDebtorCompanyName ?? "待核对" }}</p>
+          <p>原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待核对" }}</p>
           <t-table
             class="jg-table-region jg-table-region--standard"
             v-if="detail.executions.length"
             row-key="id"
             size="small"
             :data="detail.executions"
-            :columns="[{colKey:'paidAt',title:'付款时间',width:180},{colKey:'amountCents',title:'实付金额',width:130},{colKey:'paymentMethodLabel',title:'方式',width:110},{colKey:'executedBy',title:'登记人',width:110},{colKey:'actualPayer',title:'实际付款公司',minWidth:160},{colKey:'vouchers',title:'凭证',width:150},{colKey:'active',title:'状态',width:100}]"
+            :columns="[{colKey:'paidAt',title:'付款时间',width:180},{colKey:'amountCents',title:'实付金额',width:130},{colKey:'paymentMethodLabel',title:'方式',width:110},{colKey:'executedBy',title:'登记人',width:110},{colKey:'actualPayer',title:'实际付款账户',minWidth:160},{colKey:'vouchers',title:'凭证',width:150},{colKey:'active',title:'状态',width:100}]"
           >
             <template #paidAt="{row}">
               {{ dateTime(row.paidAt) }}
@@ -2580,9 +2654,9 @@ watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => paymen
             <div><dt>新付款主体</dt><dd>{{ selectedPayerCompanyName }}</dd></div>
             <div><dt>审批影响</dt><dd>重置本轮已通过的审批状态，按本轮冻结岗位重新审批；原审批记录保留</dd></div>
           </dl><label><span>我方付款主体</span><t-select
-            v-model="payerForm.companyEntityId"
+            v-model="payerForm.payerChoice"
             :options="payerOptions"
-            placeholder="选择公司主体"
+            placeholder="选择我方主体公司、公共现金或待付款时确定"
           /></label><label><span>拟付款方式</span><t-checkbox-group
             v-model="payerForm.paymentMethods"
             :options="paymentMethodOptions"

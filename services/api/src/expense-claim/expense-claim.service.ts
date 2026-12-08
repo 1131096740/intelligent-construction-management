@@ -103,6 +103,31 @@ const INCIDENTAL_EXPENSE_CATEGORY_SET = new Set<string>(
   INCIDENTAL_EXPENSE_CATEGORIES
 );
 
+const EXPENSE_PUBLIC_CASH_LABEL = "公共现金";
+const EXPENSE_PENDING_PAYER_LABEL = "待付款时确定";
+
+function expensePaymentSubjectDisplayName(claim: {
+  paymentSubject?: string | null;
+  paymentSubjectNameSnapshot?: string | null;
+  companyEntityNameSnapshot?: string | null;
+}): string {
+  if (claim.paymentSubjectNameSnapshot?.trim()) return claim.paymentSubjectNameSnapshot.trim();
+  if (claim.paymentSubject === "public_cash") return EXPENSE_PUBLIC_CASH_LABEL;
+  if (claim.paymentSubject === "pending") return EXPENSE_PENDING_PAYER_LABEL;
+  return claim.companyEntityNameSnapshot?.trim() || EXPENSE_PENDING_PAYER_LABEL;
+}
+
+function normalizedExpensePaymentSubjectKind(claim: {
+  paymentSubject?: string | null;
+  paymentSubjectCompanyEntityId?: string | null;
+  companyEntityId?: string | null;
+}): "company" | "public_cash" | "pending" {
+  if (claim.paymentSubject === "public_cash" || claim.paymentSubject === "pending" || claim.paymentSubject === "company") {
+    return claim.paymentSubject;
+  }
+  return claim.paymentSubjectCompanyEntityId ?? claim.companyEntityId ? "company" : "pending";
+}
+
 function expenseBearingCompanyPeriod(occurredAt: Date) {
   const day = dateOnly(chinaDateOnly(occurredAt), "项目成本归属日期");
   return { effectiveFrom: { lte: day }, OR: [{ endedAt: null }, { endedAt: { gt: day } }] };
@@ -122,7 +147,10 @@ async function expenseCostBearingCompanySelection(
   input: { companyId: string | null | undefined; projectId?: string | null; linkedPurchase: boolean; occurredAt?: Date }
 ) {
   if (input.companyId === undefined) return;
-  if (!input.projectId || input.linkedPurchase) {
+  if (!input.projectId) {
+    throw new BadRequestException("只有项目费用可以单独设置项目成本归属");
+  }
+  if (input.linkedPurchase && input.companyId !== null) {
     throw new BadRequestException("只有独立项目费用可以单独选择成本承担公司");
   }
   const companyId = input.companyId === null ? null : requiredText(input.companyId, "请选择成本承担公司或待归属");
@@ -232,7 +260,7 @@ export class ExpenseClaimService {
         ...(status ? { status: { in: status } } : {})
       },
       orderBy: [{ updatedAt: "desc" }, { code: "asc" }],
-      select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, loanFundingChannel: true, status: true, projectId: true, companyEntityNameSnapshot: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true }
+      select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, loanFundingChannel: true, status: true, projectId: true, companyEntityNameSnapshot: true, paymentSubject: true, paymentSubjectNameSnapshot: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true }
     });
     const projectIds = [...new Set(rows.flatMap((row) => row.projectId ? [row.projectId] : []))];
     const rejectionCandidateIds = rows
@@ -380,7 +408,9 @@ export class ExpenseClaimService {
         returnReason: row.returnReason,
         projectId: row.projectId,
         projectName: row.project ? `${row.project.code} · ${row.project.name}` : "公司日常",
-        companyName: expenseClaimCompanyDisplay(row.companyEntityNameSnapshot, row.claimType, row.loanFundingChannel),
+        companyName: row.claimType === "loan"
+          ? expenseClaimCompanyDisplay(row.companyEntityNameSnapshot, row.claimType, row.loanFundingChannel)
+          : expensePaymentSubjectDisplayName(row),
         applicantName: row.applicantNameSnapshot,
         handledByName: row.handledByNameSnapshot,
         reason: row.reason,
@@ -425,6 +455,8 @@ export class ExpenseClaimService {
         status: true,
         projectId: true,
         companyEntityNameSnapshot: true,
+        paymentSubject: true,
+        paymentSubjectNameSnapshot: true,
         applicantNameSnapshot: true,
         handledByNameSnapshot: true,
         reason: true,
@@ -493,7 +525,9 @@ export class ExpenseClaimService {
         returnReason: formatRejectionReason(latestRejection),
         projectId: row.projectId,
         projectName: project ? `${project.code} · ${project.name}` : "公司日常",
-        companyName: expenseClaimCompanyDisplay(row.companyEntityNameSnapshot, row.claimType, row.loanFundingChannel),
+        companyName: row.claimType === "loan"
+          ? expenseClaimCompanyDisplay(row.companyEntityNameSnapshot, row.claimType, row.loanFundingChannel)
+          : expensePaymentSubjectDisplayName(row),
         applicantName: row.applicantNameSnapshot,
         handledByName: row.handledByNameSnapshot,
         reason: row.reason,
@@ -608,26 +642,39 @@ export class ExpenseClaimService {
     if (claimType !== "incidental_expense" && incidentalExpenseCategory) {
       throw new BadRequestException("只有零星费用可以填写零星费用分类");
     }
-    const requestedCompanyEntityId =
-      claimType === "loan"
-        ? input.companyEntityId?.trim() || null
-        : requiredText(input.companyEntityId, "使用单位不能为空");
-
     return this.prisma.$transaction(async (tx) => {
-      if (input.projectId?.trim()) await lockMasterDataRow(tx, "Project", input.projectId.trim());
-      if (requestedCompanyEntityId) await lockMasterDataRow(tx, "CompanyEntity", requestedCompanyEntityId);
+      const requestedProjectId = input.projectId?.trim() || null;
+      const requestedCompanyId = input.companyEntityId?.trim() || null;
+      const paymentSubjectKind: "company" | "public_cash" | "pending" | null =
+        claimType === "loan"
+          ? null
+          : input.paymentSubjectKind ?? (requestedCompanyId ? "company" : requestedProjectId ? "pending" : "company");
+      if (paymentSubjectKind === "pending" && !requestedProjectId) {
+        throw new BadRequestException("非项目（公司日常）费用请明确承担主体公司或公共现金");
+      }
+      if (paymentSubjectKind === "company" && !requestedCompanyId) {
+        throw new BadRequestException(requestedProjectId ? "请选择拟付款公司" : "使用单位不能为空");
+      }
+      const companyLookupId =
+        claimType === "loan"
+          ? requestedCompanyId
+          : paymentSubjectKind === "company"
+            ? requestedCompanyId
+            : null;
+      if (requestedProjectId) await lockMasterDataRow(tx, "Project", requestedProjectId);
+      if (companyLookupId) await lockMasterDataRow(tx, "CompanyEntity", companyLookupId);
       const [actor, company, project] = await Promise.all([
         tx.user.findUnique({ where: { id: actorUserId }, select: { id: true, name: true, phone: true, isActive: true } }),
-        requestedCompanyEntityId
-          ? tx.companyEntity.findFirst({ where: { id: requestedCompanyEntityId, isActive: true }, select: { id: true, name: true } })
+        companyLookupId
+          ? tx.companyEntity.findFirst({ where: { id: companyLookupId, isActive: true }, select: { id: true, name: true } })
           : Promise.resolve(null),
-        input.projectId?.trim()
-          ? tx.project.findFirst({ where: { id: input.projectId.trim(), isActive: true }, select: { id: true } })
+        requestedProjectId
+          ? tx.project.findFirst({ where: { id: requestedProjectId, isActive: true }, select: { id: true } })
           : Promise.resolve(null)
       ]);
       if (!actor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
-      if (requestedCompanyEntityId && !company) throw new NotFoundException("使用单位不存在或已停用");
-      if (input.projectId?.trim() && !project) throw new NotFoundException("项目不存在或已停用");
+      if (companyLookupId && !company) throw new NotFoundException("使用单位不存在或已停用");
+      if (requestedProjectId && !project) throw new NotFoundException("项目不存在或已停用");
       const employeeAdvance = claimType === "reimbursement" && Boolean(input.actualPurchaseBatchId);
       const procurementPayment = employeeAdvance
         ? null
@@ -659,10 +706,16 @@ export class ExpenseClaimService {
           : await this.selfApplicationProjectIds(tx, actorUserId);
         if (!projectIds.includes(project.id)) throw new ForbiddenException("当前账号无权选择该项目");
       }
+      const effectiveCostBearingInput =
+        input.costBearingCompanyEntityId !== undefined
+          ? input.costBearingCompanyEntityId
+          : project && (company === null || input.paymentSubjectKind !== undefined)
+            ? null
+            : undefined;
       const costBearingCompany = claimType === "loan"
         ? undefined
         : await expenseCostBearingCompanySelection(tx, {
-            companyId: input.costBearingCompanyEntityId, projectId: project?.id,
+            companyId: effectiveCostBearingInput, projectId: project?.id,
             linkedPurchase: Boolean(input.actualPurchaseBatchId || input.generalProcurementId)
           });
       const factWitness = await this.factWitnessSnapshot(tx, input, project?.id);
@@ -670,6 +723,14 @@ export class ExpenseClaimService {
         tx,
         claimType === "reimbursement" ? "BX" : claimType === "loan" ? "JK" : "LXFY"
       );
+      const paymentSubjectName =
+        claimType === "loan"
+          ? company?.name ?? null
+          : paymentSubjectKind === "public_cash"
+            ? EXPENSE_PUBLIC_CASH_LABEL
+            : paymentSubjectKind === "pending"
+              ? EXPENSE_PENDING_PAYER_LABEL
+              : company!.name;
       const claim = await tx.expenseClaim.create({
         data: {
           actualPurchaseBatchId: advance?.batch.id ?? input.actualPurchaseBatchId ?? null,
@@ -684,8 +745,9 @@ export class ExpenseClaimService {
           companyEntityId: company?.id ?? null,
           companyEntityNameSnapshot: company?.name ?? null,
           ...costBearingCompany,
+          paymentSubject: paymentSubjectKind,
           paymentSubjectCompanyEntityId: company?.id ?? null,
-          paymentSubjectNameSnapshot: company?.name ?? null,
+          paymentSubjectNameSnapshot: paymentSubjectName,
           projectId: project?.id,
           factWitnessUserId: factWitness?.id ?? null,
           factWitnessNameSnapshot: factWitness?.name ?? null,
@@ -708,7 +770,7 @@ export class ExpenseClaimService {
       });
       if (lines.length) {
         await tx.expenseClaimLine.createMany({
-          data: await this.prepareExpenseLines(tx, claim.id, company!.id, lines, advance?.sourceCategory, exactAmounts?.lineAmounts)
+          data: await this.prepareExpenseLines(tx, claim.id, company?.id ?? null, lines, advance?.sourceCategory, exactAmounts?.lineAmounts)
         });
       }
       await this.audit.record(tx, {
@@ -743,7 +805,7 @@ export class ExpenseClaimService {
       select: {
         generalProcurementId: true, actualPurchaseBatchId: true, id: true, code: true, claimType: true, incidentalExpenseCategory: true, status: true, projectId: true, applicantUserId: true, handledByUserId: true, companyEntityId: true, companyEntityNameSnapshot: true,
         costBearingCompanySpecified: true, costBearingCompanyEntityId: true, approvalInstanceId: true,
-        paymentSubjectCompanyEntityId: true, paymentSubjectNameSnapshot: true, paymentSubjectAdjustmentReason: true, paymentSubjectAdjustedAt: true, paymentSubjectAdjustedByUserId: true, paymentSubjectAdjustedByRoleKey: true,
+        paymentSubject: true, paymentSubjectCompanyEntityId: true, paymentSubjectNameSnapshot: true, paymentSubjectAdjustmentReason: true, paymentSubjectAdjustedAt: true, paymentSubjectAdjustedByUserId: true, paymentSubjectAdjustedByRoleKey: true,
         loanFundingChannel: true, loanFundingChannelAdjustmentReason: true, loanFundingChannelAdjustedAt: true, loanFundingChannelAdjustedByUserId: true, loanFundingChannelAdjustedByRoleKey: true,
         applicantNameSnapshot: true, applicantPhoneSnapshot: true, handledByNameSnapshot: true, proxyReason: true,
         factWitnessNameSnapshot: true, reason: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true,
@@ -793,8 +855,9 @@ export class ExpenseClaimService {
       (claim.handledByUserId === actorUserId ||
         roles.some((role) => ["comprehensive_director", "finance_staff", "finance_director"].includes(role)));
     const canAdjustPaymentSubject =
-      claim.claimType === "reimbursement" &&
+      ["reimbursement", "incidental_expense"].includes(claim.claimType) &&
       claim.status === "approved_pending_payment" &&
+      claim.fundedAmountCents === 0n &&
       roles.some((role) => PAYMENT_SUBJECT_ADJUSTMENT_ROLES.includes(role));
     const procurementActor = claim.generalProcurementId && claim.projectId ? await generalProcurementActor(this.prisma, this.visibility ?? new ProjectVisibilityService(this.prisma), actorUserId, claim.projectId) : null;
     const canReadProcurementPayment = procurementActor && (procurementActor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "finance_staff", "finance_director"].includes(role)) || procurementActor.projectRoleKeys.some((role) => ["project_manager", "finance_staff", "finance_director"].includes(role)));
@@ -807,19 +870,16 @@ export class ExpenseClaimService {
       claim.requestedAmountCents > claim.fundedAmountCents;
     const effectiveLoanChannel: LoanFundingChannel =
       claim.loanFundingChannel === "public_cash" ? "public_cash" : "company";
-    const cashAccount = (
-      (canPayClaim && claim.projectId && claim.companyEntityNameSnapshot?.trim()) ||
-      claim.claimType === "loan"
-    ) && roles.includes("comprehensive_director") && this.prisma.registeredFundAccount?.findUnique
+    const cashAccount = (canPayClaim || claim.claimType === "loan") &&
+      roles.includes("comprehensive_director") &&
+      this.prisma.registeredFundAccount?.findUnique
       ? await this.prisma.registeredFundAccount.findUnique({
           where: { scopeKey: "public_cash" },
           select: { publicCashCustody: { select: { currentCustodianId: true } } }
         })
       : null;
     const isPublicCashCustodian = cashAccount?.publicCashCustody?.currentCustodianId === actorUserId;
-    const canRecordPublicCashPayment = Boolean(
-      canPayClaim && claim.projectId && claim.companyEntityNameSnapshot?.trim() && isPublicCashCustodian
-    );
+    const canRecordPublicCashPayment = Boolean(canPayClaim && isPublicCashCustodian);
     const cashCostImpacts = canRecordPublicCashPayment && claim.projectId
       ? await this.prisma.operatingImpactEntry.findMany({
           where: {
@@ -1017,9 +1077,13 @@ export class ExpenseClaimService {
     const costBearingCompanyName = claim.costBearingCompanyEntityId
       ? (await this.prisma.companyEntity.findUnique({ where: { id: claim.costBearingCompanyEntityId }, select: { name: true } }))?.name ?? null
       : null;
+    const paymentSubjectKind = normalizedExpensePaymentSubjectKind(claim);
+    const resolvedPaymentSubjectName = expensePaymentSubjectDisplayName(claim);
     const { companyEntityId, voidedAt, ...displayClaim } = claim;
     return {
       ...displayClaim,
+      paymentSubject: claim.claimType === "loan" ? claim.paymentSubject : paymentSubjectKind,
+      paymentSubjectNameSnapshot: claim.claimType === "loan" ? claim.paymentSubjectNameSnapshot : resolvedPaymentSubjectName,
       loanFundingChannelAdjustedByName: claim.loanFundingChannelAdjustedByUserId
         ? loanActorNameById.get(claim.loanFundingChannelAdjustedByUserId) ?? null
         : null,
@@ -1104,6 +1168,7 @@ export class ExpenseClaimService {
             actualPayerName: registeredOperationalPayment.actualPayerName,
             originalDebtorCompanyId: registeredOperationalPayment.originalDebtorCompanyId,
             relationshipEntryId: registeredOperationalPayment.actualPayerCompanyId !== null &&
+              registeredOperationalPayment.originalDebtorCompanyId !== null &&
               registeredOperationalPayment.actualPayerCompanyId !== registeredOperationalPayment.originalDebtorCompanyId
               ? registeredOperationalPayment.id
               : null
@@ -1250,44 +1315,74 @@ export class ExpenseClaimService {
   }
 
   async adjustPaymentSubject(claimId: string, actorUserId: string, input: AdjustExpenseClaimPaymentSubjectDto) {
-    const companyEntityId = requiredText(input.companyEntityId, "实际付款主体不能为空");
+    const paymentSubjectKind: "company" | "public_cash" | "pending" = input.paymentSubjectKind ?? "company";
+    const companyEntityId = paymentSubjectKind === "company" ? requiredText(input.companyEntityId, "实际付款主体不能为空") : null;
+    const costBearingScope = input.costBearingScope ?? "keep";
     const reason = requiredText(input.reason, "调整原因不能为空");
     return translateProjectOperatingSerializationConflict(
       this.prisma.$transaction(async (tx) => {
       const claims = await tx.$queryRaw<Array<{
-        id: string; claimType: string; status: string; projectId: string | null;
-        paymentSubjectCompanyEntityId: string | null; paymentSubjectNameSnapshot: string | null;
-      }>>(Prisma.sql`SELECT "id", "claimType", "status", "projectId", "paymentSubjectCompanyEntityId", "paymentSubjectNameSnapshot" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+        id: string; claimType: string; status: string; projectId: string | null; fundedAmountCents: bigint;
+        companyEntityId: string | null; costBearingCompanySpecified: boolean; costBearingCompanyEntityId: string | null;
+        paymentSubject: string | null; paymentSubjectCompanyEntityId: string | null; paymentSubjectNameSnapshot: string | null;
+      }>>(Prisma.sql`SELECT "id", "claimType", "status", "projectId", "fundedAmountCents", "companyEntityId", "costBearingCompanySpecified", "costBearingCompanyEntityId", "paymentSubject", "paymentSubjectCompanyEntityId", "paymentSubjectNameSnapshot" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = claims[0];
       if (!claim) throw new NotFoundException("费用申请不存在");
-      if (claim.claimType !== "reimbursement" || claim.status !== "approved_pending_payment") {
-        throw new BadRequestException("仅已批待公司付款的费用报销可以调整实际付款主体");
+      if (!["reimbursement", "incidental_expense"].includes(claim.claimType) || claim.status !== "approved_pending_payment" || claim.fundedAmountCents > 0n) {
+        throw new BadRequestException("仅已批待付款且尚未实付的费用申请可以调整实际付款主体");
+      }
+      if (paymentSubjectKind === "pending" && !claim.projectId) {
+        throw new BadRequestException("非项目（公司日常）费用请明确付款公司或公共现金");
+      }
+      if (costBearingScope === "project" && !claim.projectId) {
+        throw new BadRequestException("只有关联项目的费用申请可将成本归属调整为归属本项目");
       }
       const roles = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
       const adjustedByRoleKey = PAYMENT_SUBJECT_ADJUSTMENT_ROLES.find((role) => roles.includes(role));
       if (!adjustedByRoleKey) throw new ForbiddenException("当前岗位无权调整实际付款主体");
-      await lockMasterDataRow(tx, "CompanyEntity", companyEntityId);
-      const company = await tx.companyEntity.findFirst({
-        where: { id: companyEntityId, isActive: true, dataStatus: "complete" },
-        select: { id: true, name: true }
-      });
-      if (!company) throw new NotFoundException("实际付款主体不存在、未完成资料或已停用");
-      if (company.id === claim.paymentSubjectCompanyEntityId) {
-        throw new BadRequestException("实际付款主体未发生变化，无需调整");
+      let company: { id: string; name: string } | null = null;
+      if (paymentSubjectKind === "company" && companyEntityId) {
+        await lockMasterDataRow(tx, "CompanyEntity", companyEntityId);
+        company = await tx.companyEntity.findFirst({
+          where: { id: companyEntityId, isActive: true, dataStatus: "complete" },
+          select: { id: true, name: true }
+        });
+        if (!company) throw new NotFoundException("实际付款主体不存在、未完成资料或已停用");
+      }
+      const previousKind = normalizedExpensePaymentSubjectKind(claim);
+      const nextName =
+        paymentSubjectKind === "public_cash"
+          ? EXPENSE_PUBLIC_CASH_LABEL
+          : paymentSubjectKind === "pending"
+            ? EXPENSE_PENDING_PAYER_LABEL
+            : company!.name;
+      const nextCompanyId = company?.id ?? null;
+      const paymentSubjectChanged =
+        paymentSubjectKind !== previousKind || nextCompanyId !== claim.paymentSubjectCompanyEntityId;
+      const costBearingChanged =
+        costBearingScope === "project" &&
+        (!claim.costBearingCompanySpecified || claim.costBearingCompanyEntityId !== null);
+      if (!paymentSubjectChanged && !costBearingChanged) {
+        throw new BadRequestException("实际付款主体和成本归属均未发生变化，无需调整");
       }
       const adjustedAt = new Date();
       const updated = await tx.expenseClaim.update({
         where: { id: claim.id },
         data: {
-          paymentSubjectCompanyEntityId: company.id,
-          paymentSubjectNameSnapshot: company.name,
+          paymentSubject: paymentSubjectKind,
+          paymentSubjectCompanyEntityId: nextCompanyId,
+          paymentSubjectNameSnapshot: nextName,
+          ...(costBearingScope === "project"
+            ? { costBearingCompanySpecified: true, costBearingCompanyEntityId: null }
+            : {}),
           paymentSubjectAdjustmentReason: reason,
           paymentSubjectAdjustedAt: adjustedAt,
           paymentSubjectAdjustedByUserId: actorUserId,
           paymentSubjectAdjustedByRoleKey: adjustedByRoleKey
         },
         select: {
-          id: true, paymentSubjectCompanyEntityId: true, paymentSubjectNameSnapshot: true,
+          id: true, paymentSubject: true, paymentSubjectCompanyEntityId: true, paymentSubjectNameSnapshot: true,
+          costBearingCompanySpecified: true, costBearingCompanyEntityId: true,
           paymentSubjectAdjustmentReason: true, paymentSubjectAdjustedAt: true,
           paymentSubjectAdjustedByUserId: true, paymentSubjectAdjustedByRoleKey: true
         }
@@ -1298,10 +1393,15 @@ export class ExpenseClaimService {
         businessType: "expense_claim",
         businessId: claim.id,
         metadata: {
+          previousPaymentSubject: previousKind,
           previousCompanyEntityId: claim.paymentSubjectCompanyEntityId,
           previousCompanyEntityName: claim.paymentSubjectNameSnapshot,
-          companyEntityId: company.id,
-          companyEntityName: company.name,
+          paymentSubject: paymentSubjectKind,
+          companyEntityId: nextCompanyId,
+          companyEntityName: nextName,
+          costBearingScope,
+          previousCostBearingCompanySpecified: claim.costBearingCompanySpecified,
+          previousCostBearingCompanyEntityId: claim.costBearingCompanyEntityId,
           reason,
           adjustedByRoleKey
         }
@@ -1594,6 +1694,37 @@ export class ExpenseClaimService {
         throw new ConflictException("费用草稿状态或版本已变化，请刷新后重试");
       }
 
+      let paymentSubjectUpdate: Record<string, unknown> = {};
+      let effectiveCompanyId = claim.companyEntityId;
+      if (claim.claimType !== "loan" && input.paymentSubjectKind !== undefined) {
+        if (input.paymentSubjectKind === "pending" && !claim.projectId) {
+          throw new BadRequestException("非项目（公司日常）费用请明确承担主体公司或公共现金");
+        }
+        if (input.paymentSubjectKind === "company") {
+          const nextCompanyId = requiredText(input.companyEntityId, "请选择拟付款公司");
+          await lockMasterDataRow(tx, "CompanyEntity", nextCompanyId);
+          const company = await tx.companyEntity.findFirst({ where: { id: nextCompanyId, isActive: true }, select: { id: true, name: true } });
+          if (!company) throw new NotFoundException("拟付款公司不存在或已停用");
+          effectiveCompanyId = company.id;
+          paymentSubjectUpdate = {
+            companyEntityId: company.id,
+            companyEntityNameSnapshot: company.name,
+            paymentSubject: "company",
+            paymentSubjectCompanyEntityId: company.id,
+            paymentSubjectNameSnapshot: company.name
+          };
+        } else {
+          effectiveCompanyId = null;
+          paymentSubjectUpdate = {
+            companyEntityId: null,
+            companyEntityNameSnapshot: null,
+            paymentSubject: input.paymentSubjectKind,
+            paymentSubjectCompanyEntityId: null,
+            paymentSubjectNameSnapshot: input.paymentSubjectKind === "public_cash" ? EXPENSE_PUBLIC_CASH_LABEL : EXPENSE_PENDING_PAYER_LABEL
+          };
+        }
+      }
+
       let requestedAmountCents = claim.requestedAmountCents;
       let requestedAmountYuan: string | undefined;
       if (claim.claimType === "reimbursement") {
@@ -1605,7 +1736,7 @@ export class ExpenseClaimService {
             throw new BadRequestException("请使用元金额修改费用明细，避免丢失原金额精度");
           }
           const exactAmounts = exact ? exactReimbursementAmounts(inputLines) : null;
-          const lines = await this.prepareExpenseLines(tx, claimId, claim.companyEntityId!, inputLines, undefined, exactAmounts?.lineAmounts);
+          const lines = await this.prepareExpenseLines(tx, claimId, effectiveCompanyId, inputLines, undefined, exactAmounts?.lineAmounts);
           requestedAmountCents = exactAmounts?.requestedAmountCents
             ?? positiveCents(lines.reduce((amount, line) => amount + line.amountCents, 0n).toString(), "费用明细合计超出申请金额范围");
           requestedAmountYuan = exactAmounts?.requestedAmountYuan;
@@ -1643,10 +1774,16 @@ export class ExpenseClaimService {
           }
         }
       }
+      const effectiveCostBearingUpdate =
+        input.costBearingCompanyEntityId !== undefined
+          ? input.costBearingCompanyEntityId
+          : claim.projectId && effectiveCompanyId === null && !claim.costBearingCompanySpecified
+            ? null
+            : undefined;
       const costBearingCompany = claim.claimType === "loan"
         ? undefined
         : await expenseCostBearingCompanySelection(tx, {
-            companyId: input.costBearingCompanyEntityId, projectId: claim.projectId,
+            companyId: effectiveCostBearingUpdate, projectId: claim.projectId,
             linkedPurchase: Boolean(claim.actualPurchaseBatchId || claim.generalProcurementId)
           });
       const loanDraftPatch = claim.claimType === "loan"
@@ -1664,7 +1801,7 @@ export class ExpenseClaimService {
         : {};
       const updated = await tx.expenseClaim.update({
         where: { id: claimId },
-        data: { reason, requestedAmountCents, ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan }), ...costBearingCompany, ...loanDraftPatch, updatedAt: new Date(Math.max(Date.now(), claim.updatedAt.getTime() + 1)) },
+        data: { reason, requestedAmountCents, ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan }), ...paymentSubjectUpdate, ...costBearingCompany, ...loanDraftPatch, updatedAt: new Date(Math.max(Date.now(), claim.updatedAt.getTime() + 1)) },
         select: { id: true, status: true, updatedAt: true, requestedAmountCents: true, requestedAmountYuan: true }
       });
       await this.audit.record(tx, {
@@ -2040,7 +2177,7 @@ export class ExpenseClaimService {
           fundingScope.projectId
         );
       }
-      const claims = await tx.$queryRaw<Array<{ id: string; claimType: string; status: string; projectId: string | null; generalProcurementId: string | null; companyEntityId: string; companyEntityNameSnapshot: string; companyPayableAmountCents: bigint; fundedAmountCents: bigint }>>(Prisma.sql`SELECT "id", "claimType", "status", "projectId", "generalProcurementId", "companyEntityId", "companyEntityNameSnapshot", "companyPayableAmountCents", "fundedAmountCents" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+      const claims = await tx.$queryRaw<Array<{ id: string; claimType: string; status: string; projectId: string | null; generalProcurementId: string | null; companyEntityId: string | null; companyEntityNameSnapshot: string | null; companyPayableAmountCents: bigint; fundedAmountCents: bigint }>>(Prisma.sql`SELECT "id", "claimType", "status", "projectId", "generalProcurementId", "companyEntityId", "companyEntityNameSnapshot", "companyPayableAmountCents", "fundedAmountCents" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = claims[0];
       if (!claim) throw new NotFoundException("费用申请不存在");
       if (
@@ -2118,6 +2255,9 @@ export class ExpenseClaimService {
         };
       }
       if (!["approved_pending_payment", "partially_paid"].includes(claim.status)) throw new BadRequestException("当前费用申请不可登记实际支付");
+      if (input.registeredFunding && claim.companyEntityId && !claim.companyEntityNameSnapshot?.trim()) {
+        throw new ConflictException("当前费用归属待核对，不能使用登记公司资金付款");
+      }
       const refundedBefore = await tx.paymentExecutionRefund.aggregate({
         where: {
           executionType: "expense_claim_payment_execution",
@@ -2144,9 +2284,6 @@ export class ExpenseClaimService {
         } else {
           await this.files.assertFileHasNoBusinessBinding(tx, voucherFileId);
         }
-      }
-      if (funding && (!claim.projectId || !claim.companyEntityId || !claim.companyEntityNameSnapshot?.trim())) {
-        throw new ConflictException("原报销债务公司或项目归属待核对，不能登记资金实付");
       }
       const execution = isPublicCash
         ? await recordExpensePublicCashVoucher(tx, { claimId: claim.id, actorUserId, amountCents, paidAt,
@@ -2241,8 +2378,8 @@ export class ExpenseClaimService {
       : null;
     const buffer = await renderExpenseClaimFinalPaymentPdf({
       code: claim.code,
-      companyName: claim.companyEntityNameSnapshot ?? "",
-      paymentSubjectName: claim.paymentSubjectNameSnapshot ?? claim.companyEntityNameSnapshot ?? "",
+      companyName: claim.companyEntityNameSnapshot ?? (claim.projectId ? "归属本项目" : expensePaymentSubjectDisplayName(claim)),
+      paymentSubjectName: expensePaymentSubjectDisplayName(claim),
       projectName: project ? `${project.code} · ${project.name}` : "",
       applicantName: claim.applicantNameSnapshot,
       reason: claim.reason,
@@ -3053,7 +3190,7 @@ export class ExpenseClaimService {
   }
 
   private async prepareExpenseLines(
-    tx: Prisma.TransactionClient, expenseClaimId: string, companyId: string, lines: ExpenseClaimLineDto[], advanceCategory?: string,
+    tx: Prisma.TransactionClient, expenseClaimId: string, companyId: string | null, lines: ExpenseClaimLineDto[], advanceCategory?: string,
     exactAmounts?: ReturnType<typeof exactReimbursementAmounts>["lineAmounts"]
   ) {
     const knownCategories = await this.companyExpenseCategories(tx, companyId);
@@ -3173,21 +3310,27 @@ export class ExpenseClaimService {
   ) {
     const actor = await this.prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
     if (!actor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
-    const companyId = filter.companyEntityId?.trim();
-    if (!companyId) return { batches: [] };
-    const company = await this.prisma.companyEntity.findFirst({ where: { id: companyId, isActive: true }, select: { id: true } });
-    if (!company) throw new NotFoundException("使用单位不存在或已停用");
+    const companyId = filter.companyEntityId?.trim() || null;
+    if (companyId) {
+      const company = await this.prisma.companyEntity.findFirst({ where: { id: companyId, isActive: true }, select: { id: true } });
+      if (!company) throw new NotFoundException("使用单位不存在或已停用");
+    }
     const projectId = filter.projectId?.trim() || null;
+    if (!companyId && !projectId) return { batches: [] };
     if (projectId) {
       const projectIds = await this.selfApplicationProjectIds(this.prisma, actorUserId);
       if (!projectIds.includes(projectId)) throw new ForbiddenException("当前账号无权选择该项目");
     }
     const rows = await this.prisma.actualPurchaseBatch.findMany({
       where: {
-        OR: [
-          { companyEntityId: companyId },
-          { kind: "spot_material", companyEntityId: null }
-        ],
+        ...(companyId
+          ? {
+              OR: [
+                { companyEntityId: companyId },
+                { companyEntityId: null }
+              ]
+            }
+          : {}),
         projectId,
         status: { in: ["recorded", "cost_confirmed"] }
       },
@@ -3233,14 +3376,20 @@ export class ExpenseClaimService {
     return { batches };
   }
 
-  private async companyExpenseCategories(tx: Prisma.TransactionClient, companyEntityId: string): Promise<string[]> {
-    const usage = await tx.$queryRaw<Array<{ name: string; count: number }>>(Prisma.sql`
-      SELECT line."expenseCategory" AS name, COUNT(*)::int AS count
-      FROM "ExpenseClaimLine" line
-      JOIN "ExpenseClaim" claim ON claim."id" = line."expenseClaimId"
-      WHERE claim."companyEntityId" = ${companyEntityId}
-      GROUP BY line."expenseCategory"
-    `);
+  private async companyExpenseCategories(tx: Prisma.TransactionClient, companyEntityId: string | null): Promise<string[]> {
+    const usage = await tx.$queryRaw<Array<{ name: string; count: number }>>(companyEntityId
+      ? Prisma.sql`
+          SELECT line."expenseCategory" AS name, COUNT(*)::int AS count
+          FROM "ExpenseClaimLine" line
+          JOIN "ExpenseClaim" claim ON claim."id" = line."expenseClaimId"
+          WHERE claim."companyEntityId" = ${companyEntityId}
+          GROUP BY line."expenseCategory"
+        `
+      : Prisma.sql`
+          SELECT line."expenseCategory" AS name, COUNT(*)::int AS count
+          FROM "ExpenseClaimLine" line
+          GROUP BY line."expenseCategory"
+        `);
     return [
       ...DEFAULT_EXPENSE_CATEGORIES,
       ...usage

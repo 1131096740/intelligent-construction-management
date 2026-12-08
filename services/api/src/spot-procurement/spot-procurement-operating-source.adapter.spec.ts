@@ -91,6 +91,44 @@ describe("POL-07 spot procurement operating sources", () => {
     );
   });
 
+  it("maps a public_cash spot payment execution to public_cash_funds_decrease", () => {
+    const mapped =
+      new SpotProcurementPaymentExecutionOperatingSourceAdapter().toOperatingFactInput(
+        snapshot("spot_procurement_payment_execution", "execution-cash-1", {
+          paymentId: "payment-cash-1",
+          procurementId: "procurement-1",
+          procurementCode: "LXCG-2026-0001",
+          amountCents: "548100",
+          paidAt: "2026-12-08T03:00:00.000Z",
+          confirmedAt: "2026-12-08T03:00:00.000Z",
+          executedByUserId: "comprehensive-1",
+          paymentType: "company_direct",
+          payerCompanyEntityId: null,
+          actualPayerKind: "public_cash",
+          payeeId: "downstream:供应商甲",
+          voucherFileIds: ["voucher-cash-1"]
+        })
+      );
+
+    expect(mapped.input).toEqual(
+      expect.objectContaining({
+        factKind: "downstream_payment",
+        amountCents: 548100n,
+        subjects: expect.objectContaining({
+          actualPayer: { kind: "public_cash", id: "public_cash" },
+          payee: { kind: "downstream_counterparty", id: "downstream:供应商甲" }
+        })
+      })
+    );
+    expect(mapped.input.impacts).toEqual([
+      expect.objectContaining({
+        impactKind: "public_cash_funds_decrease",
+        amountCents: 548100n,
+        subject: { kind: "public_cash", id: "public_cash" }
+      })
+    ]);
+  });
+
   it("links a refund to its receipt and payment while reversing the cash result without new cost", () => {
     const mapped = new SpotProcurementRefundOperatingSourceAdapter().toOperatingFactInput(
       snapshot("spot_procurement_refund", "refund-1", {

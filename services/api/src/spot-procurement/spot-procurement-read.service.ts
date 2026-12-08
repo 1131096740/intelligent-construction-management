@@ -1560,6 +1560,17 @@ export class SpotProcurementReadService {
         payment.projectId,
         "finance_staff"
       ));
+    const cashAccount =
+      PAYMENT_EXECUTABLE_STATUSES.has(payment.status) &&
+      roleKeys.includes("comprehensive_director") &&
+      typeof this.prisma.registeredFundAccount?.findUnique === "function"
+        ? await this.prisma.registeredFundAccount.findUnique({
+            where: { scopeKey: "public_cash" },
+            select: { publicCashCustody: { select: { currentCustodianId: true } } }
+          })
+        : null;
+    const canRecordPublicCashPayment =
+      cashAccount?.publicCashCustody?.currentCustodianId === actorUserId;
     const availableActions = this.paymentActions({
       payment,
       approval,
@@ -1575,6 +1586,7 @@ export class SpotProcurementReadService {
         }).enabled,
       remainingCompanyPaymentAmountCents,
       isProjectFinanceStaff,
+      canRecordPublicCashPayment,
       paymentFactConsistent:
         payment.paidAmountCents === actualPaidAmountCents,
       voucherFactConsistent: voucher.status !== "anomaly"
@@ -1682,7 +1694,18 @@ export class SpotProcurementReadService {
               paymentTypeLabel: paymentTypeLabel(payment.paymentType),
               merchantName: payment.merchantNameSnapshot,
               merchantPayeeMismatchNote: payment.merchantPayeeMismatchNote,
-              payerCompanyName: payment.payerCompanyNameSnapshot,
+              payerAccountKind:
+                payment.payerAccountKind ??
+                (payment.payerCompanyEntityId ? "company" : null),
+              payerCompanyName:
+                payment.payerCompanyNameSnapshot ??
+                (payment.payerAccountKind === "public_cash"
+                  ? "公共现金"
+                  : payment.payerAccountKind === "pending"
+                    ? "待付款时确定"
+                    : null),
+              canRecordCompanyPayment: isProjectFinanceStaff,
+              canRecordPublicCashPayment,
               payee: {
                 name: payment.payeeNameSnapshot,
                 accountName: payment.payeeAccountNameSnapshot,
@@ -1847,8 +1870,13 @@ export class SpotProcurementReadService {
         ...(execution.registeredOperationalPayment ? {
           actualPayerCompanyId: execution.registeredOperationalPayment.actualPayerCompanyId,
           actualPayerCompanyName: execution.registeredOperationalPayment.actualPayerName,
-          relationshipEntryId: execution.registeredOperationalPayment.actualPayerCompanyId !== execution.registeredOperationalPayment.originalDebtorCompanyId
-            ? execution.registeredOperationalPayment.id : null,
+          relationshipEntryId:
+            execution.registeredOperationalPayment.actualPayerCompanyId !== null &&
+            execution.registeredOperationalPayment.originalDebtorCompanyId !== null &&
+            execution.registeredOperationalPayment.actualPayerCompanyId !==
+              execution.registeredOperationalPayment.originalDebtorCompanyId
+              ? execution.registeredOperationalPayment.id
+              : null,
         } : {}),
         id: execution.id,
         amountCents: moneyText(execution.amountCents),
@@ -3109,6 +3137,7 @@ export class SpotProcurementReadService {
     canManagePayer: boolean;
     remainingCompanyPaymentAmountCents: bigint;
     isProjectFinanceStaff: boolean;
+    canRecordPublicCashPayment?: boolean;
     paymentFactConsistent: boolean;
     voucherFactConsistent: boolean;
   }): DetailActionReadModel[] {
@@ -3130,7 +3159,7 @@ export class SpotProcurementReadService {
     const canExecute =
       PAYMENT_EXECUTABLE_STATUSES.has(input.payment.status) &&
       input.remainingCompanyPaymentAmountCents > 0n &&
-      input.isProjectFinanceStaff &&
+      (input.isProjectFinanceStaff || Boolean(input.canRecordPublicCashPayment)) &&
       input.paymentFactConsistent &&
       input.voucherFactConsistent;
 

@@ -2109,3 +2109,192 @@ describe("登记资金报销补付", () => {
     expect(appendRegisteredOperationalPayment).not.toHaveBeenCalled();
   });
 });
+
+describe("第一批：公共现金作为拟付款主体与项目成本归属", () => {
+  const sampleLine = {
+    expenseCategory: "现场材料",
+    occurredOn: "2026-12-08",
+    purpose: "一标零星材料",
+    receiptCount: 1,
+    amountYuan: "5481.0000",
+    evidenceType: "receipt_or_other" as const
+  };
+
+  it("allows creating project reimbursement with paymentSubjectKind=public_cash and defaults cost bearing to project", async () => {
+    const { service, tx } = createHarness();
+    tx.expenseClaim.create.mockResolvedValue({
+      id: "claim-cash-1",
+      code: "BX-20261208-009",
+      status: "draft",
+      requestedAmountCents: 548100n,
+      requestedAmountYuan: new Prisma.Decimal("5481.0000")
+    });
+
+    await service.create("user-a", {
+      claimType: "reimbursement",
+      projectId: "project-1",
+      applicantUserId: "user-a",
+      paymentSubjectKind: "public_cash",
+      reason: "一标零星材料",
+      requestedAmountYuan: "5481.0000",
+      lines: [sampleLine]
+    });
+
+    expect(tx.expenseClaim.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          companyEntityId: null,
+          companyEntityNameSnapshot: null,
+          paymentSubject: "public_cash",
+          paymentSubjectCompanyEntityId: null,
+          paymentSubjectNameSnapshot: "公共现金",
+          costBearingCompanySpecified: true,
+          costBearingCompanyEntityId: null
+        })
+      })
+    );
+  });
+
+  it("allows creating project reimbursement with paymentSubjectKind=pending and rejects pending for company daily", async () => {
+    const { service, tx } = createHarness();
+    tx.expenseClaim.create.mockResolvedValue({
+      id: "claim-pending-1",
+      code: "BX-20261208-010",
+      status: "draft",
+      requestedAmountCents: 548100n,
+      requestedAmountYuan: new Prisma.Decimal("5481.0000")
+    });
+
+    await service.create("user-a", {
+      claimType: "reimbursement",
+      projectId: "project-1",
+      applicantUserId: "user-a",
+      paymentSubjectKind: "pending",
+      reason: "待定付款方式",
+      requestedAmountYuan: "5481.0000",
+      lines: [sampleLine]
+    });
+
+    expect(tx.expenseClaim.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          companyEntityId: null,
+          paymentSubject: "pending",
+          paymentSubjectNameSnapshot: "待付款时确定",
+          costBearingCompanySpecified: true,
+          costBearingCompanyEntityId: null
+        })
+      })
+    );
+
+    await expect(
+      service.create("user-a", {
+        claimType: "reimbursement",
+        paymentSubjectKind: "pending",
+        reason: "公司日常不能待定",
+        requestedAmountYuan: "5481.0000",
+        lines: [sampleLine]
+      })
+    ).rejects.toThrow("非项目（公司日常）费用请明确承担主体公司或公共现金");
+  });
+
+  it("allows non-project daily reimbursement with paymentSubjectKind=public_cash", async () => {
+    const { service, tx } = createHarness();
+    tx.expenseClaim.create.mockResolvedValue({
+      id: "claim-daily-cash",
+      code: "BX-20261208-011",
+      status: "draft",
+      requestedAmountCents: 548100n,
+      requestedAmountYuan: new Prisma.Decimal("5481.0000")
+    });
+
+    await service.create("user-a", {
+      claimType: "reimbursement",
+      applicantUserId: "user-a",
+      paymentSubjectKind: "public_cash",
+      reason: "公司日常现金采购",
+      requestedAmountYuan: "5481.0000",
+      lines: [sampleLine]
+    });
+
+    expect(tx.expenseClaim.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          projectId: undefined,
+          companyEntityId: null,
+          paymentSubject: "public_cash",
+          paymentSubjectNameSnapshot: "公共现金"
+        })
+      })
+    );
+  });
+
+  it("retroactively adjusts an approved unpaid reimbursement to public_cash and project-borne cost (BX-20261208-004)", async () => {
+    const { service, tx, audit } = createHarness({
+      roles: ["finance_director"],
+      claim: {
+        id: "bx-004",
+        code: "BX-20261208-004",
+        claimType: "reimbursement",
+        status: "approved_pending_payment",
+        projectId: "project-1",
+        companyEntityId: "co-xiongcheng",
+        companyEntityNameSnapshot: "云南雄程商贸有限公司",
+        paymentSubject: "company",
+        paymentSubjectCompanyEntityId: "co-xiongcheng",
+        paymentSubjectNameSnapshot: "云南雄程商贸有限公司",
+        costBearingCompanySpecified: false,
+        costBearingCompanyEntityId: null,
+        fundedAmountCents: 0n
+      }
+    });
+    tx.expenseClaim.update.mockResolvedValue({
+      id: "bx-004",
+      paymentSubject: "public_cash",
+      paymentSubjectCompanyEntityId: null,
+      paymentSubjectNameSnapshot: "公共现金",
+      paymentSubjectAdjustmentReason: "实际由项目公共现金支付，成本归属本项目",
+      paymentSubjectAdjustedAt: new Date("2026-12-08T10:00:00Z"),
+      paymentSubjectAdjustedByUserId: "finance-director-1",
+      paymentSubjectAdjustedByRoleKey: "finance_director",
+      costBearingCompanySpecified: true,
+      costBearingCompanyEntityId: null
+    });
+
+    const result = await service.adjustPaymentSubject("bx-004", "finance-director-1", {
+      paymentSubjectKind: "public_cash",
+      costBearingScope: "project",
+      reason: "实际由项目公共现金支付，成本归属本项目"
+    });
+
+    expect(result).toMatchObject({
+      paymentSubject: "public_cash",
+      paymentSubjectCompanyEntityId: null,
+      paymentSubjectNameSnapshot: "公共现金",
+      costBearingCompanySpecified: true,
+      costBearingCompanyEntityId: null
+    });
+    expect(tx.expenseClaim.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "bx-004" },
+        data: expect.objectContaining({
+          paymentSubject: "public_cash",
+          paymentSubjectCompanyEntityId: null,
+          paymentSubjectNameSnapshot: "公共现金",
+          costBearingCompanySpecified: true,
+          costBearingCompanyEntityId: null
+        })
+      })
+    );
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        action: "expense_claim.payment_subject.adjust",
+        metadata: expect.objectContaining({
+          paymentSubject: "public_cash",
+          costBearingScope: "project"
+        })
+      })
+    );
+  });
+});

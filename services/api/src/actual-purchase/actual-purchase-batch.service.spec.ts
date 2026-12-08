@@ -122,3 +122,63 @@ it("allows comprehensive_staff to record an actual purchase batch for an approve
   expect(res).toMatchObject({ id: "batch-gp-1", kind: "general", status: "recorded" });
   expect(audit.record).toHaveBeenCalledTimes(1);
 });
+
+it("allows creating a project-borne general procurement batch without a companyEntityId", async () => {
+  const audit = { record: jest.fn() };
+  const createdRow = {
+    id: "batch-gp-proj-only",
+    kind: "general",
+    procurementId: "gp-2",
+    procurementVersionId: null,
+    projectId: "project-1",
+    companyEntityId: null,
+    supplierName: "项目五金供应商",
+    totalAmountCents: 25000n,
+    effectiveTotalAmountCents: 25000n,
+    costVersion: 0,
+    status: "recorded",
+    note: null,
+    createdByUserId: "comp-staff-1",
+    createdAt: new Date("2026-12-08T08:00:00Z"),
+    updatedAt: new Date("2026-12-08T08:00:00Z")
+  };
+  const tx = {
+    $queryRaw: jest.fn(),
+    actualPurchaseBatch: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue(createdRow)
+    },
+    actualPurchaseBatchLine: { findMany: jest.fn().mockResolvedValue([]) },
+    actualPurchaseBatchCorrection: { findMany: jest.fn().mockResolvedValue([]) },
+    generalProcurement: {
+      findUnique: jest.fn().mockResolvedValue({
+        id: "gp-2",
+        requestProtocolVersion: 2,
+        status: "approved_pending_procurement",
+        projectId: "project-1",
+        companyEntityId: null
+      })
+    },
+    companyEntity: { findFirst: jest.fn() },
+    user: { findUnique: jest.fn().mockResolvedValue({ id: "comp-staff-1", isActive: true }) },
+    userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-comp-staff" }]) },
+    position: { findMany: jest.fn().mockResolvedValue([{ key: "comprehensive_staff" }]) },
+    spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+    expenseClaim: { findMany: jest.fn().mockResolvedValue([]) }
+  };
+  const prisma = { $transaction: <T>(run: (client: typeof tx) => Promise<T>) => run(tx) };
+  const service = new ActualPurchaseBatchService(prisma as never, audit as never, {} as never, {} as never);
+
+  const res = await service.create("comp-staff-1", {
+    kind: "general",
+    procurementId: "gp-2",
+    companyEntityId: null,
+    supplierName: "项目五金供应商",
+    totalAmountCents: "25000",
+    idempotencyKey: "gp-batch-proj-only",
+    lines: [{ materialName: "防汛沙袋", amountCents: "25000" }]
+  });
+
+  expect(res).toMatchObject({ id: "batch-gp-proj-only", companyEntityId: null, status: "recorded" });
+  expect(tx.companyEntity.findFirst).not.toHaveBeenCalled();
+});
