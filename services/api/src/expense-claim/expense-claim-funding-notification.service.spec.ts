@@ -1,5 +1,7 @@
+import { Logger } from "@nestjs/common";
 import type { ExpenseClaim, Prisma } from "@prisma/client";
 import type { ApprovalSmsService } from "../approval/approval-sms.service";
+import { DUTY_NOTIFICATION_POLL_INTERVAL_MS } from "../approval/duty-notification-polling.base";
 import type { PrismaService } from "../database/prisma.service";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-notification.service";
@@ -120,4 +122,275 @@ it("uses newly configured current-scope recipients and omits completed historica
     expect.objectContaining({ metadata: { recipientId: "new-finance", approvalInstanceId: "round", approvalDutyIndex: 1 } }),
     expect.objectContaining({ metadata: { recipientId: "frozen-manager", approvalInstanceId: "round", approvalDutyIndex: 2 } })
   ] });
+});
+
+describe("ExpenseClaimFundingNotificationService 轮询生命周期与异常兜底", () => {
+  const originalNodeEnv = process.env.NODE_ENV;
+  const originalSkipDb = process.env.SKIP_DATABASE_CONNECT;
+
+  const restoreEnv = () => {
+    if (originalNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = originalNodeEnv;
+    }
+    if (originalSkipDb === undefined) {
+      delete process.env.SKIP_DATABASE_CONNECT;
+    } else {
+      process.env.SKIP_DATABASE_CONNECT = originalSkipDb;
+    }
+  };
+
+  const flushMicrotasks = async () => {
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve();
+    }
+  };
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    restoreEnv();
+  });
+
+  it("does not schedule polling when NODE_ENV=test, SKIP_DATABASE_CONNECT=true, or sms is unavailable", () => {
+    jest.useFakeTimers();
+    const setIntervalSpy = jest.spyOn(global, "setInterval");
+    const sms = { available: jest.fn().mockReturnValue(true) } as unknown as ApprovalSmsService;
+    const findMany = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      expenseClaim: { findMany },
+      $queryRaw: jest.fn().mockResolvedValue([])
+    } as unknown as PrismaService;
+
+    process.env.NODE_ENV = "test";
+    delete process.env.SKIP_DATABASE_CONNECT;
+    const inTest = new ExpenseClaimFundingNotificationService(prisma, sms);
+    const inTestTick = jest.spyOn(inTest, "reconcilePendingApprovalDuties");
+    inTest.onModuleInit();
+    expect(setIntervalSpy).not.toHaveBeenCalled();
+    expect(inTestTick).not.toHaveBeenCalled();
+    expect(findMany).not.toHaveBeenCalled();
+
+    process.env.NODE_ENV = "production";
+    process.env.SKIP_DATABASE_CONNECT = "true";
+    const skipDb = new ExpenseClaimFundingNotificationService(prisma, sms);
+    const skipDbTick = jest.spyOn(skipDb, "reconcilePendingApprovalDuties");
+    skipDb.onModuleInit();
+    expect(setIntervalSpy).not.toHaveBeenCalled();
+    expect(skipDbTick).not.toHaveBeenCalled();
+    expect(findMany).not.toHaveBeenCalled();
+
+    delete process.env.SKIP_DATABASE_CONNECT;
+    (sms.available as jest.Mock).mockReturnValue(false);
+    const unavailable = new ExpenseClaimFundingNotificationService(prisma, sms);
+    const unavailableTick = jest.spyOn(unavailable, "reconcilePendingApprovalDuties");
+    unavailable.onModuleInit();
+    expect(setIntervalSpy).not.toHaveBeenCalled();
+    expect(unavailableTick).not.toHaveBeenCalled();
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it("runs immediately in production, polls every 60s with unref(), and clears interval on destroy", async () => {
+    jest.useFakeTimers();
+    process.env.NODE_ENV = "production";
+    delete process.env.SKIP_DATABASE_CONNECT;
+
+    const unref = jest.fn();
+    const realSetInterval = global.setInterval;
+    const setIntervalSpy = jest.spyOn(global, "setInterval").mockImplementation(((
+      callback: (...args: unknown[]) => void,
+      ms?: number
+    ) => {
+      const handle = realSetInterval(callback, ms);
+      return Object.assign(handle, { unref });
+    }) as unknown as typeof setInterval);
+
+    const findMany = jest.fn().mockResolvedValue([]);
+    const queryRaw = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      expenseClaim: { findMany },
+      $queryRaw: queryRaw
+    } as unknown as PrismaService;
+    const sms = { available: jest.fn().mockReturnValue(true) } as unknown as ApprovalSmsService;
+    const service = new ExpenseClaimFundingNotificationService(prisma, sms);
+    const reconcileSpy = jest.spyOn(service, "reconcilePendingApprovalDuties");
+
+    try {
+      service.onModuleInit();
+      expect(reconcileSpy).toHaveBeenCalledTimes(1);
+      expect(findMany).toHaveBeenCalledTimes(1);
+      expect(setIntervalSpy).toHaveBeenCalledWith(
+        expect.any(Function),
+        DUTY_NOTIFICATION_POLL_INTERVAL_MS
+      );
+      expect(unref).toHaveBeenCalledTimes(1);
+
+      await flushMicrotasks();
+      expect(queryRaw).toHaveBeenCalledTimes(2);
+
+      jest.advanceTimersByTime(DUTY_NOTIFICATION_POLL_INTERVAL_MS);
+      await flushMicrotasks();
+      expect(reconcileSpy).toHaveBeenCalledTimes(2);
+      expect(findMany).toHaveBeenCalledTimes(2);
+      expect(queryRaw).toHaveBeenCalledTimes(4);
+
+      service.onModuleDestroy();
+      service.onModuleDestroy();
+      jest.advanceTimersByTime(DUTY_NOTIFICATION_POLL_INTERVAL_MS * 2);
+      await flushMicrotasks();
+      expect(reconcileSpy).toHaveBeenCalledTimes(2);
+      expect(findMany).toHaveBeenCalledTimes(2);
+      expect(queryRaw).toHaveBeenCalledTimes(4);
+    } finally {
+      service.onModuleDestroy();
+      setIntervalSpy.mockRestore();
+    }
+  });
+
+  it("logs warning, still runs afterCommit, and resets busy flag when findMany rejects", async () => {
+    const warnSpy = jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
+    const findMany = jest.fn()
+      .mockRejectedValueOnce(new Error("db offline"))
+      .mockResolvedValueOnce([]);
+    const queryRaw = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      expenseClaim: { findMany },
+      $queryRaw: queryRaw
+    } as unknown as PrismaService;
+    const sms = { available: jest.fn().mockReturnValue(true) } as unknown as ApprovalSmsService;
+    const service = new ExpenseClaimFundingNotificationService(prisma, sms);
+    const afterCommitSpy = jest.spyOn(service, "afterCommit");
+
+    await expect(service.reconcilePendingApprovalDuties()).resolves.toBeUndefined();
+    expect(warnSpy).toHaveBeenCalledWith("费用审批待办通知同步暂未完成，保留记录以供核对");
+    expect(afterCommitSpy).toHaveBeenCalledTimes(1);
+    expect(queryRaw).toHaveBeenCalledTimes(2);
+
+    await expect(service.reconcilePendingApprovalDuties()).resolves.toBeUndefined();
+    expect(findMany).toHaveBeenCalledTimes(2);
+    expect(afterCommitSpy).toHaveBeenCalledTimes(2);
+    expect(queryRaw).toHaveBeenCalledTimes(4);
+  });
+
+  it("isolates funding and approval dispatch failures in afterCommit and resolves undefined", async () => {
+    const warnSpy = jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
+    const queryRaw = jest.fn(async (query: Prisma.Sql) => {
+      const noticeKind = query.values[0];
+      if (noticeKind === "expense_claim_funding_duty_notification") {
+        throw new Error("funding query failed");
+      }
+      throw new Error("approval query failed");
+    });
+    const prisma = { $queryRaw: queryRaw } as unknown as PrismaService;
+    const sms = { available: jest.fn().mockReturnValue(true) } as unknown as ApprovalSmsService;
+    const service = new ExpenseClaimFundingNotificationService(prisma, sms);
+
+    await expect(service.afterCommit()).resolves.toBeUndefined();
+    expect(queryRaw).toHaveBeenCalledTimes(2);
+    expect(queryRaw.mock.calls.map(call => call[0].values[0])).toEqual([
+      "expense_claim_funding_duty_notification",
+      "expense_claim_approval_duty_notification"
+    ]);
+    expect(warnSpy.mock.calls).toEqual([
+      ["费用资金办理通知暂未完成，保留记录以供核对"],
+      ["费用审批通知暂未完成，保留记录以供核对"]
+    ]);
+  });
+
+  it("continues to dispatch approval notices in afterCommit when funding dispatch fails", async () => {
+    const warnSpy = jest.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
+    const sendForRoute = jest.fn().mockResolvedValue({ status: "accepted", message: "ok", receipt: "r-1" });
+    const createMany = jest.fn().mockResolvedValue({ count: 1 });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      expenseClaim: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "claim-1",
+          projectId: null,
+          claimType: "loan",
+          generalProcurementId: null,
+          actualPurchaseBatchId: null,
+          approvalInstanceId: "round-1",
+          status: "rejected",
+          voidedAt: null
+        })
+      },
+      approvalInstance: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "round-1",
+          status: "rejected",
+          applicantUserId: "user-1"
+        })
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ phone: "13800000088", isActive: true })
+      },
+      auditLog: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        createMany
+      }
+    };
+    const queryRaw = jest.fn(async (query: Prisma.Sql) => {
+      if (query.values[0] === "expense_claim_funding_duty_notification") {
+        throw new Error("funding query failed");
+      }
+      return [{
+        id: "approval-intent-1",
+        action: "queued",
+        businessType: "expense_claim_approval_duty_notification",
+        businessId: "claim-1",
+        actorUserId: "approver-1",
+        metadata: { recipientId: "user-1", approvalInstanceId: "round-1", duty: "correction" }
+      }];
+    });
+    const prisma = {
+      ...tx,
+      $queryRaw: queryRaw,
+      $transaction: async (run: (client: typeof tx) => Promise<unknown>) => run(tx)
+    } as unknown as PrismaService;
+    const sms = {
+      available: jest.fn().mockReturnValue(true),
+      sendForRoute
+    } as unknown as ApprovalSmsService;
+    const service = new ExpenseClaimFundingNotificationService(prisma, sms);
+
+    await expect(service.afterCommit()).resolves.toBeUndefined();
+    expect(warnSpy.mock.calls).toEqual([["费用资金办理通知暂未完成，保留记录以供核对"]]);
+    expect(sendForRoute).toHaveBeenCalledWith("13800000088", { domain: "expense", kind: "rejected" });
+    expect(createMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("guards reconcilePendingApprovalDuties against concurrent re-entrancy until in-flight run settles", async () => {
+    let resolveFirstFindMany!: (rows: Array<{ id: string }>) => void;
+    const firstPending = new Promise<Array<{ id: string }>>(resolve => {
+      resolveFirstFindMany = resolve;
+    });
+    const findMany = jest.fn()
+      .mockReturnValueOnce(firstPending)
+      .mockResolvedValueOnce([]);
+    const queryRaw = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      expenseClaim: { findMany },
+      $queryRaw: queryRaw
+    } as unknown as PrismaService;
+    const sms = { available: jest.fn().mockReturnValue(true) } as unknown as ApprovalSmsService;
+    const service = new ExpenseClaimFundingNotificationService(prisma, sms);
+
+    const firstCall = service.reconcilePendingApprovalDuties();
+    expect(findMany).toHaveBeenCalledTimes(1);
+
+    const concurrentCall = service.reconcilePendingApprovalDuties();
+    await expect(concurrentCall).resolves.toBeUndefined();
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(queryRaw).not.toHaveBeenCalled();
+
+    resolveFirstFindMany([]);
+    await expect(firstCall).resolves.toBeUndefined();
+    expect(queryRaw).toHaveBeenCalledTimes(2);
+
+    await expect(service.reconcilePendingApprovalDuties()).resolves.toBeUndefined();
+    expect(findMany).toHaveBeenCalledTimes(2);
+    expect(queryRaw).toHaveBeenCalledTimes(4);
+  });
 });

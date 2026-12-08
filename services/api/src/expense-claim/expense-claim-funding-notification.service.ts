@@ -4,7 +4,8 @@ import { EXPENSE_CURRENT_ROLE_SCOPE, supportsExpenseParallelApproval, loadExpens
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 import { expenseClaimFundingDuty } from "./expense-claim-funding-duty";
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { Prisma, type AuditLog, type ExpenseClaim } from "@prisma/client";
 import { auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage, type DutyDispatchMessage } from "../approval/audit-duty-notification-delivery";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
@@ -18,21 +19,16 @@ type Claim = Pick<ExpenseClaim, "id" | "code" | "projectId" | "claimType" | "sta
   "companyPayableAmountCents" | "fundedAmountCents" | "voidedAt"> & { loanFundingChannel?: string | null };
 
 @Injectable()
-export class ExpenseClaimFundingNotificationService implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
+export class ExpenseClaimFundingNotificationService extends DutyNotificationPollingBase {
   private approvalReconcileBusy = false;
   private approvalCursor?: string;
-  private readonly logger = new Logger(ExpenseClaimFundingNotificationService.name);
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService) {}
-
-  onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.sms.available()) return;
-    this.timer = setInterval(() => { void this.reconcilePendingApprovalDuties(); }, 60_000);
-    this.timer.unref();
-    void this.reconcilePendingApprovalDuties();
+  constructor(prisma: PrismaService, sms: ApprovalSmsService) {
+    super(prisma, sms);
   }
 
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  protected runPollingTick(): Promise<void> {
+    return this.reconcilePendingApprovalDuties();
+  }
 
   async queue(tx: Prisma.TransactionClient, claim: Claim, actorUserId: string) {
     const duty = expenseClaimFundingDuty(claim, false)?.duty;
@@ -162,18 +158,12 @@ export class ExpenseClaimFundingNotificationService implements OnModuleInit, OnM
   }
 
   async afterCommit() {
-    try {
-      await dispatchAuditDutyNotices(this.prisma, this.sms, kind,
-        (tx, businessId) => this.lockDuty(tx, businessId), (tx, intent) => this.currentMessage(tx, intent));
-    } catch {
-      this.logger.warn("费用资金办理通知暂未完成，保留记录以供核对");
-    }
-    try {
-      await dispatchAuditDutyNotices(this.prisma, this.sms, approvalKind,
-        (tx, businessId) => this.lockDuty(tx, businessId), (tx, intent) => this.currentApprovalMessage(tx, intent));
-    } catch {
-      this.logger.warn("费用审批通知暂未完成，保留记录以供核对");
-    }
+    await this.runAfterCommit("费用资金办理通知暂未完成，保留记录以供核对", () =>
+      dispatchAuditDutyNotices(this.prisma, this.sms, kind,
+        (tx, businessId) => this.lockDuty(tx, businessId), (tx, intent) => this.currentMessage(tx, intent)));
+    await this.runAfterCommit("费用审批通知暂未完成，保留记录以供核对", () =>
+      dispatchAuditDutyNotices(this.prisma, this.sms, approvalKind,
+        (tx, businessId) => this.lockDuty(tx, businessId), (tx, intent) => this.currentApprovalMessage(tx, intent)));
   }
 
   private noticeAccess() {
