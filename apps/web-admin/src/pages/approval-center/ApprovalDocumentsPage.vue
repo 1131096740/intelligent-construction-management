@@ -176,7 +176,18 @@
               <dt>合同类型</dt><dd>{{ contractTypeLabel(row.summary.contractTypeKey) }}</dd>
             </div>
             <div v-for="field in row.summary.details" :key="field.label">
-              <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+              <dt>{{ field.label }}</dt>
+              <dd>
+                <t-tag
+                  v-if="field.label === '预付预警'"
+                  size="small"
+                  theme="danger"
+                  variant="light"
+                >
+                  {{ field.value }}
+                </t-tag>
+                <template v-else>{{ field.value }}</template>
+              </dd>
             </div>
           </dl>
           <span v-else>—</span>
@@ -261,7 +272,18 @@
               <dt>合同类型</dt><dd>{{ contractTypeLabel(item.summary.contractTypeKey) }}</dd>
             </div>
             <div v-for="field in item.summary?.details" :key="field.label">
-              <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd>
+              <dt>{{ field.label }}</dt>
+              <dd>
+                <t-tag
+                  v-if="field.label === '预付预警'"
+                  size="small"
+                  theme="danger"
+                  variant="light"
+                >
+                  {{ field.value }}
+                </t-tag>
+                <template v-else>{{ field.value }}</template>
+              </dd>
             </div>
           </dl>
           <div class="card-operation">

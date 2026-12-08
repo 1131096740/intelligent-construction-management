@@ -598,10 +598,17 @@ export type PaymentLifecycleDetailReadModel = PaymentDetailReadModel & {
   blockedReasons: string[];
 };
 
-export function fetchContractPaymentApplication(contractVersionId: string) {
+export function fetchContractPaymentApplication(
+  contractVersionId: string,
+  sourceType?: "contract_due" | "contract_advance"
+) {
   const encodedContractVersionId = encodeURIComponent(contractVersionId);
+  const query =
+    sourceType === "contract_advance"
+      ? `contractVersionId=${encodedContractVersionId}&sourceType=contract_advance`
+      : `contractVersionId=${encodedContractVersionId}`;
   return readJson<ContractPaymentApplicationPreviewReadModel>(
-    `/payments/contract-application?contractVersionId=${encodedContractVersionId}`
+    `/payments/contract-application?${query}`
   );
 }
 
