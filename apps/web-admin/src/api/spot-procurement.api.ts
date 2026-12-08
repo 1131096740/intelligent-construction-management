@@ -47,6 +47,8 @@ export type SpotProcurementPaymentMethod =
   | "bank_transfer"
   | "other";
 
+export type SpotPaymentPayerAccountKind = "company" | "public_cash" | "pending";
+
 export type SpotProcurementReviewDecision =
   | "approve"
   | "reject"
@@ -418,6 +420,7 @@ export interface SpotProcurementPaymentListItemReadModel {
   paymentType?: "company_direct" | "handler_reimbursement" | null;
   paymentTypeLabel?: string;
   merchantName?: string | null;
+  payerAccountKind?: SpotPaymentPayerAccountKind | null;
   payerCompanyName?: string | null;
   payee?: {
     name: string;
@@ -628,7 +631,8 @@ export interface SpotProcurementDetailReadModel {
 
 export interface SpotProcurementPaymentExecutionReadModel {
   id: string;
-  actualPayerCompanyId?: string;
+  actualPayerCompanyId?: string | null;
+  actualPayerKind?: "company" | "public_cash";
   actualPayerCompanyName?: string | null;
   relationshipEntryId?: string | null;
   amountCents: string;
@@ -666,6 +670,7 @@ export interface SpotProcurementPaymentDetailReadModel {
     paymentTypeLabel?: string;
     merchantName?: string | null;
     merchantPayeeMismatchNote?: string | null;
+    payerAccountKind?: SpotPaymentPayerAccountKind | null;
     payerCompanyName?: string | null;
     payee?: {
       name: string;
@@ -737,6 +742,8 @@ export interface SpotProcurementPaymentDetailReadModel {
   };
   originalDebtorCompanyId?: string | null;
   originalDebtorCompanyName?: string | null;
+  canRecordCompanyPayment?: boolean;
+  canRecordPublicCashPayment?: boolean;
   executions: SpotProcurementPaymentExecutionReadModel[];
   evidenceFiles: EvidenceFileReadModel[];
   invoiceCoverage?: SpotProcurementInvoiceCoverageReadModel;
@@ -1231,7 +1238,8 @@ export interface RecordSpotProcurementPaymentExecutionPayload {
 }
 
 export interface UpdateSpotProcurementPaymentPayerPayload {
-  companyEntityId: string;
+  payerAccountKind?: SpotPaymentPayerAccountKind;
+  companyEntityId?: string | null;
   changeReason?: string;
   paymentMethods?: SpotProcurementPaymentMethod[];
 }

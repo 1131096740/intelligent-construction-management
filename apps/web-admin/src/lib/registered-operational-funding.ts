@@ -25,18 +25,27 @@ export function eligibleOperationalFundingSources(
       source.projectId === context.projectId
     );
     if (account.kind === "public_cash") {
+      if (!context.projectId) {
+        return source.projectStatus === "pending";
+      }
       return sameProject || source.projectStatus === "pending";
     }
-    const sameCompany = Boolean(
+    const ownBasicPoolEligible = Boolean(
       account.companyEntityId &&
-      context.originalDebtorCompanyId &&
-      account.companyEntityId === context.originalDebtorCompanyId
+      (!context.originalDebtorCompanyId || account.companyEntityId === context.originalDebtorCompanyId)
     );
-    if (sameCompany && (sameProject || source.projectStatus === "pending" || source.projectStatus === "company_daily")) {
+    if (!context.projectId) {
+      if (source.projectStatus === "project") return false;
+      if (ownBasicPoolEligible && (source.projectStatus === "pending" || source.projectStatus === "company_daily")) {
+        return true;
+      }
+      return source.sourceStatus === "known" && !ownBasicPoolEligible && source.isCompanyOwnedUnadvanced === true;
+    }
+    if (ownBasicPoolEligible && (sameProject || source.projectStatus === "pending" || source.projectStatus === "company_daily")) {
       return true;
     }
     return source.sourceStatus === "known" && (sameProject ||
-      (!sameCompany && source.isCompanyOwnedUnadvanced === true));
+      (!ownBasicPoolEligible && source.isCompanyOwnedUnadvanced === true));
   });
 }
 

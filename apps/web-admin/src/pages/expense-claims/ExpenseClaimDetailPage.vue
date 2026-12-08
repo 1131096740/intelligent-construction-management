@@ -35,6 +35,7 @@ import {
   type EditReturnedExpenseClaimDraftInput,
   type ExpenseClaimDetailReadModel,
   type ExpenseClaimPaymentInput,
+  type ExpensePaymentSubjectKind,
   type ExpenseRegisteredFundingInput
 } from "../../api/expense-claim.api";
 import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
@@ -96,8 +97,8 @@ const draftEditorVisible = ref(false);
 const draftWriteError = ref("");
 const withdrawalTarget = ref<{ claimId: string; actorId: string; approvalInstanceId: string } | null>(null);
 const draftEditTarget = ref<{ claimId: string; actorId: string; expectedUpdatedAt: string; originalLines: string } | null>(null);
-const draftForm = ref<{ reason: string; costBearingCompany: string; amountYuan: string; lines: ExpenseClaimLineDraft[] }>({
-  reason: "", costBearingCompany: "organization", amountYuan: "", lines: []
+const draftForm = ref<{ reason: string; paymentSubjectChoice: string; costBearingCompany: string; amountYuan: string; lines: ExpenseClaimLineDraft[] }>({
+  reason: "", paymentSubjectChoice: "", costBearingCompany: "organization", amountYuan: "", lines: []
 });
 const returnedBearingOptions = computed(() => {
   const row = detail.value;
@@ -106,10 +107,61 @@ const returnedBearingOptions = computed(() => {
     choices.push({ label: row.costBearingCompanyName ?? "原承担公司（待核对）", value: row.costBearingCompanyEntityId });
   }
   return [
-    ...(!row?.costBearingCompanySpecified ? [{ label: "沿用使用单位", value: "organization" }] : []),
-    { label: "待归属", value: "pending" }, ...choices
+    { label: "归属本项目", value: "pending" },
+    ...(!row?.costBearingCompanySpecified && row?.companyEntityNameSnapshot ? [{ label: `沿用原使用单位（${row.companyEntityNameSnapshot}）`, value: "organization" }] : []),
+    ...choices
   ];
 });
+const paymentSubjectAdjustOptions = computed(() => {
+  const companies = (detail.value?.paymentSubjectCompanyEntities ?? []).map((company) => ({
+    label: company.name,
+    value: `company:${company.id}`
+  }));
+  if (detail.value?.projectId) {
+    return [
+      { label: "公共现金（现金账户）", value: "public_cash" },
+      { label: "待付款时确定", value: "pending" },
+      ...companies
+    ];
+  }
+  return [
+    ...companies,
+    { label: "公共现金（现金账户）", value: "public_cash" }
+  ];
+});
+const displayPaymentSubjectName = computed(() =>
+  detail.value?.paymentSubjectNameSnapshot ?? detail.value?.companyEntityNameSnapshot ?? "待付款时确定"
+);
+const isProjectBorneClaim = computed(() => Boolean(
+  detail.value?.projectId && detail.value.costBearingCompanySpecified && !detail.value.costBearingCompanyEntityId
+));
+const displayCostBearingLabel = computed(() => {
+  const row = detail.value;
+  if (!row) return "—";
+  if (row.projectId) {
+    if (row.costBearingCompanySpecified) {
+      return row.costBearingCompanyEntityId ? (row.costBearingCompanyName ?? "待归属") : "归属本项目";
+    }
+    return row.companyEntityNameSnapshot ?? "归属本项目";
+  }
+  return row.companyEntityNameSnapshot ?? displayPaymentSubjectName.value;
+});
+function paymentSubjectChoiceFromDetail(row: ExpenseClaimDetailReadModel) {
+  if (row.paymentSubject === "public_cash") return "public_cash";
+  if (row.paymentSubject === "pending") return "pending";
+  const companyId = row.paymentSubjectCompanyEntityId;
+  if (companyId) return `company:${companyId}`;
+  return row.projectId ? "pending" : "public_cash";
+}
+function parsePaymentSubjectChoice(choice: string): { paymentSubjectKind: ExpensePaymentSubjectKind; companyEntityId: string | null } | null {
+  if (choice === "public_cash") return { paymentSubjectKind: "public_cash", companyEntityId: null };
+  if (choice === "pending") return { paymentSubjectKind: "pending", companyEntityId: null };
+  if (choice.startsWith("company:")) {
+    const id = choice.slice("company:".length);
+    return id ? { paymentSubjectKind: "company", companyEntityId: id } : null;
+  }
+  return null;
+}
 const reviewVisible = ref(false);
 const reviewConfirmVisible = ref(false);
 const reviewing = ref(false);
@@ -122,7 +174,15 @@ const paymentConfirmVisible = ref(false);
 const finalPdfGenerating = ref(false);
 const paymentVoucherFiles = ref<UploadFile[]>([]);
 const paymentForm = ref({ amountCents: "", paidAt: chinaDateOnly(new Date()), paymentMethod: "银行转账", confirmationPassword: "", note: "" });
-const paymentSubjectForm = ref({ companyEntityId: "", reason: "" });
+const paymentSubjectForm = ref({ choice: "", costBearingToProject: false, reason: "" });
+watch(
+  () => paymentSubjectForm.value.choice,
+  (choice) => {
+    if ((choice === "public_cash" || choice === "pending") && detail.value?.projectId && !isProjectBorneClaim.value) {
+      paymentSubjectForm.value.costBearingToProject = true;
+    }
+  }
+);
 const leaveActionConfirmVisible = ref(false);
 const pendingActionLeaveTarget = ref<RouteLocationRaw | null>(null);
 let bypassActionLeaveGuard = false;
@@ -141,7 +201,7 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
   draftEditorVisible.value = false;
   withdrawalTarget.value = null;
   draftEditTarget.value = null;
-  draftForm.value = { reason: "", costBearingCompany: "organization", amountYuan: "", lines: [] };
+  draftForm.value = { reason: "", paymentSubjectChoice: "", costBearingCompany: "organization", amountYuan: "", lines: [] };
   draftWriteError.value = "";
   failedAttachmentFiles.value = [];
   attachmentUploadProgress.value = "";
@@ -168,7 +228,7 @@ type FrozenPayment = Omit<ExpenseClaimPaymentInput, "confirmationPassword"> & { 
 const frozenPayment = ref<FrozenPayment | null>(null);
 const paymentScope = computed(() => auth.user?.id && route.params.claimId
   ? `jiangkong-expense-registered-payment:${auth.user.id}:${String(route.params.claimId)}` : "");
-const canReadFunding = computed(() => Boolean(detail.value?.projectId && detail.value.originalDebtorCompanyId && auth.user?.globalRoleKeys.some(role =>
+const canReadFunding = computed(() => Boolean(detail.value && auth.user?.globalRoleKeys.some(role =>
   role === "finance_staff" || role === "finance_director" || role === "comprehensive_director"
 )));
 const cashOnly = computed(() =>
@@ -583,6 +643,7 @@ function initReturnedDraftEditor() {
   draftEditTarget.value = { claimId: row.id, actorId, expectedUpdatedAt: row.updatedAt, originalLines: JSON.stringify(lines) };
   draftForm.value = {
     reason: row.reason,
+    paymentSubjectChoice: paymentSubjectChoiceFromDetail(row),
     costBearingCompany: row.costBearingCompanySpecified ? (row.costBearingCompanyEntityId ?? "pending") : "organization",
     amountYuan: row.requestedAmountYuan ?? centsTextToYuanText(row.requestedAmountCents).replaceAll(",", ""),
     lines
@@ -602,9 +663,14 @@ async function saveReturnedDraft() {
   submitting.value = true;
   draftWriteError.value = "";
   try {
-    const { reason, costBearingCompany, amountYuan, lines } = draftForm.value;
+    const { reason, paymentSubjectChoice, costBearingCompany, amountYuan, lines } = draftForm.value;
     if (!reason.trim()) throw new Error("请填写费用事由");
     const payload: EditReturnedExpenseClaimDraftInput = { expectedUpdatedAt: target.expectedUpdatedAt, reason: reason.trim() };
+    const parsedSubject = parsePaymentSubjectChoice(paymentSubjectChoice);
+    if (parsedSubject) {
+      payload.paymentSubjectKind = parsedSubject.paymentSubjectKind;
+      payload.companyEntityId = parsedSubject.companyEntityId;
+    }
     if (row.projectId && !row.actualPurchaseBatchId && !row.generalProcurement && costBearingCompany !== "organization") {
       payload.costBearingCompanyEntityId = costBearingCompany === "pending" ? null : costBearingCompany;
     }
@@ -671,7 +737,8 @@ function openReview() {
 function initPaymentSubjectAdjustment() {
   if (!detail.value || !detail.value.paymentSubjectPermissions.canAdjust) return false;
   paymentSubjectForm.value = {
-    companyEntityId: detail.value.paymentSubjectCompanyEntityId ?? "",
+    choice: paymentSubjectChoiceFromDetail(detail.value),
+    costBearingToProject: false,
     reason: ""
   };
   actionError.value = "";
@@ -685,20 +752,24 @@ function openPaymentSubjectAdjustment() {
 function initPayment() {
   if (!detail.value) return false;
   const pending = frozenPayment.value;
+  const preferPublicCash = Boolean(
+    cashOnly.value ||
+    (detail.value.paymentSubject === "public_cash" && detail.value.fundsPermissions?.canRecordPublicCashPayment)
+  );
   paymentForm.value = {
     amountCents: pending?.amountCents ?? (props.workbenchAction ? workbenchRemaining.value === "0" ? "" : workbenchRemaining.value
       : detail.value.companyPayableAmountCents === detail.value.fundedAmountCents ? "" :
         String(BigInt(detail.value.companyPayableAmountCents) - BigInt(detail.value.fundedAmountCents))),
     paidAt: pending?.paidAt ?? chinaDateOnly(new Date()),
-    paymentMethod: pending?.paymentMethod ?? (cashOnly.value ? "现金" : "银行转账"),
+    paymentMethod: pending?.paymentMethod ?? (preferPublicCash ? "现金" : "银行转账"),
     confirmationPassword: "",
     note: pending?.note ?? "",
   };
   paymentVoucherFiles.value = [];
-  fundingScopeKey.value = cashOnly.value ? "public_cash" : "";
+  fundingScopeKey.value = preferPublicCash ? "public_cash" : "";
   fundingAllocations.value = {};
   cashCostAllocations.value = {};
-  registeredFundingMode.value = Boolean(pending) || cashOnly.value;
+  registeredFundingMode.value = Boolean(pending) || preferPublicCash || !detail.value.projectId;
   actionError.value = "";
   paymentVisible.value = true;
   if (!pending && registeredFundingMode.value) void loadFundingAccounts();
@@ -854,13 +925,18 @@ async function generateFinalPdf() {
 }
 async function adjustPaymentSubject() {
   if (!detail.value || paymentSubjectAdjusting.value) return;
-  if (!paymentSubjectForm.value.companyEntityId) { actionError.value = "请选择实际付款主体"; return; }
+  const parsed = parsePaymentSubjectChoice(paymentSubjectForm.value.choice);
+  if (!parsed) { actionError.value = "请选择拟付款主体"; return; }
   if (!paymentSubjectForm.value.reason.trim()) { actionError.value = "请填写调整原因"; return; }
   paymentSubjectAdjusting.value = true;
   actionError.value = "";
   try {
     await adjustExpenseClaimPaymentSubjectWithCapability(detail.value.id, {
-      companyEntityId: paymentSubjectForm.value.companyEntityId,
+      paymentSubjectKind: parsed.paymentSubjectKind,
+      ...(parsed.paymentSubjectKind === "company" ? { companyEntityId: parsed.companyEntityId } : {}),
+      ...(detail.value.projectId && !isProjectBorneClaim.value && paymentSubjectForm.value.costBearingToProject
+        ? { costBearingScope: "project" as const }
+        : {}),
       reason: paymentSubjectForm.value.reason.trim()
     });
     paymentSubjectConfirmVisible.value = false;
@@ -872,11 +948,11 @@ async function adjustPaymentSubject() {
     } else {
       await loadDetail();
     }
-  } catch (error) { actionError.value = formatUnknownApiError(error, "调整实际付款主体失败"); }
+  } catch (error) { actionError.value = formatUnknownApiError(error, "调整拟付款主体失败"); }
   finally { paymentSubjectAdjusting.value = false; }
 }
 function requestPaymentSubjectAdjustment() {
-  if (!paymentSubjectForm.value.companyEntityId) { actionError.value = "请选择实际付款主体"; return; }
+  if (!parsePaymentSubjectChoice(paymentSubjectForm.value.choice)) { actionError.value = "请选择拟付款主体"; return; }
   if (!paymentSubjectForm.value.reason.trim()) { actionError.value = "请填写调整原因"; return; }
   paymentSubjectConfirmVisible.value = true;
 }
@@ -1199,7 +1275,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                   <div><dt>项目</dt><dd>{{ detail.project?.name ?? '—' }}</dd></div>
                   <div><dt>收款对象</dt><dd>{{ detail.payeeNameSnapshot ?? '待核对' }}</dd></div>
                   <div v-if="workbenchAction === 'register'">
-                    <dt>付款主体</dt><dd>{{ detail.paymentSubjectNameSnapshot ?? detail.companyEntityNameSnapshot }}</dd>
+                    <dt>拟付款主体</dt><dd>{{ displayPaymentSubjectName }}</dd>
                   </div>
                   <div v-if="workbenchAction === 'register' && canOpenPayment && (detail.payeeAccountNameSnapshot || detail.payeeBankNameSnapshot || detail.payeeBankAccountSnapshot)">
                     <dt>收款账户</dt>
@@ -1409,12 +1485,12 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               </h2>
               <dl class="expense-claim-detail__business-fields">
                 <div>
-                  <dt>使用单位</dt>
-                  <dd>{{ detail.companyEntityNameSnapshot }}</dd>
+                  <dt>成本归属</dt>
+                  <dd>{{ displayCostBearingLabel }}</dd>
                 </div>
                 <div>
-                  <dt>实际付款主体</dt>
-                  <dd>{{ detail.paymentSubjectNameSnapshot ?? detail.companyEntityNameSnapshot }}</dd>
+                  <dt>拟付款主体</dt>
+                  <dd>{{ displayPaymentSubjectName }}</dd>
                 </div>
                 <div v-if="detail.claimType === 'incidental_expense'">
                   <dt>零星费用分类</dt>
@@ -1526,8 +1602,17 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                 </t-form-item>
                 <div class="jg-form-grid--2">
                   <t-form-item
+                    :label="detail.projectId ? '拟付款主体' : '承担与付款主体'"
+                  >
+                    <t-select
+                      v-model="draftForm.paymentSubjectChoice"
+                      :options="paymentSubjectAdjustOptions"
+                      :disabled="submitting"
+                    />
+                  </t-form-item>
+                  <t-form-item
                     v-if="detail.projectId && !detail.actualPurchaseBatchId && !detail.generalProcurement"
-                    label="成本承担公司"
+                    label="成本归属"
                   >
                     <t-select
                       v-model="draftForm.costBearingCompany"
@@ -1648,18 +1733,26 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               />
               <t-alert
                 theme="warning"
-                message="仅在已批待公司付款阶段调整；系统会冻结调整前后主体、原因、岗位与时间，不会执行实际付款。"
+                message="仅在已批待付款且尚未实际出款前调整；支持改为主体公司、公共现金或待付款时确定，系统会冻结调整前后主体、原因、岗位与时间。"
               />
               <t-form label-align="top">
                 <t-form-item
-                  label="实际付款主体"
+                  label="拟付款主体"
                   required-mark
                 >
                   <t-select
-                    v-model="paymentSubjectForm.companyEntityId"
-                    placeholder="请选择已启用且资料完整的公司主体"
-                    :options="detail.paymentSubjectCompanyEntities.map((company) => ({ label: company.name, value: company.id }))"
+                    v-model="paymentSubjectForm.choice"
+                    placeholder="请选择主体公司、公共现金或待付款时确定"
+                    :options="paymentSubjectAdjustOptions"
                   />
+                </t-form-item>
+                <t-form-item
+                  v-if="detail.projectId && !isProjectBorneClaim"
+                  label="项目成本归属修正"
+                >
+                  <t-checkbox v-model="paymentSubjectForm.costBearingToProject">
+                    同步将成本归属调整为「归属本项目」（不再挂在原单一公司账下）
+                  </t-checkbox>
                 </t-form-item>
                 <t-form-item
                   label="调整原因"
@@ -1667,7 +1760,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                 >
                   <t-textarea
                     v-model="paymentSubjectForm.reason"
-                    placeholder="请说明实际付款主体与使用单位不一致的原因"
+                    placeholder="请说明调整付款主体或成本归属的原因"
                   />
                 </t-form-item>
               </t-form>
@@ -2099,18 +2192,18 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
           >
             <dl class="expense-claim-detail__business-fields">
               <div>
-                <dt>使用单位</dt>
-                <dd>{{ detail.companyEntityNameSnapshot }}</dd>
-              </div>
-              <div v-if="detail.projectId && detail.claimType !== 'loan' && !detail.actualPurchaseBatchId && !detail.generalProcurement">
-                <dt>成本承担公司</dt>
-                <dd>{{ detail.costBearingCompanySpecified ? (detail.costBearingCompanyName ?? "待归属") : detail.companyEntityNameSnapshot }}</dd>
+                <dt>项目</dt>
+                <dd>{{ detail.project ? `${detail.project.code} · ${detail.project.name}` : '非项目费用（公司日常）' }}</dd>
               </div>
               <div>
-                <dt>实际付款主体</dt>
+                <dt>成本归属</dt>
+                <dd>{{ displayCostBearingLabel }}</dd>
+              </div>
+              <div>
+                <dt>拟付款主体</dt>
                 <dd>
                   <div class="expense-claim-detail__payment-subject">
-                    <span>{{ detail.paymentSubjectNameSnapshot ?? detail.companyEntityNameSnapshot }}</span>
+                    <span>{{ displayPaymentSubjectName }}</span>
                     <t-button
                       v-if="detail.paymentSubjectPermissions.canAdjust"
                       variant="text"
@@ -2123,9 +2216,9 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                   <small v-if="detail.paymentSubjectAdjustmentReason">已调整：{{ detail.paymentSubjectAdjustmentReason }}（{{ date(detail.paymentSubjectAdjustedAt) }}）</small>
                 </dd>
               </div>
-              <div>
-                <dt>项目</dt>
-                <dd>{{ detail.project ? `${detail.project.code} · ${detail.project.name}` : '非项目费用' }}</dd>
+              <div v-if="!detail.projectId && detail.companyEntityNameSnapshot">
+                <dt>使用单位</dt>
+                <dd>{{ detail.companyEntityNameSnapshot }}</dd>
               </div>
               <div v-if="detail.claimType === 'incidental_expense'">
                 <dt>零星费用分类</dt>
@@ -2425,7 +2518,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                 >
                   {{ date(payment.paidAt) }} · {{ payment.paymentMethod }} · {{ amount(payment.amountCents) }}
                   <template v-if="payment.registeredFunding">
-                    · 实际付款公司 {{ payment.registeredFunding.actualPayerName }}
+                    · 实际付款账户 {{ payment.registeredFunding.actualPayerName }}
                     <router-link
                       v-if="payment.registeredFunding.relationshipEntryId"
                       :to="{ path: '/公司互转台账', query: { projectId: detail.projectId ?? undefined, originalOperationalPaymentId: payment.registeredFunding.relationshipEntryId, view: 'history' } }"

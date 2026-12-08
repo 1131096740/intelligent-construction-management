@@ -3,6 +3,7 @@ import type { BusinessEntrySceneDefinition, GeneralProcurementPaymentCategory } 
 import { formatApiErrorMessage } from "./error-message";
 
 export type ExpenseClaimWorkbenchView = "all" | "drafts" | "in_progress" | "pending_funds";
+export type ExpensePaymentSubjectKind = "company" | "public_cash" | "pending";
 
 export interface ExpenseClaimLatestRejection {
   approvalInstanceId: string;
@@ -30,7 +31,9 @@ export interface ExpenseClaimListItemReadModel {
   status: string;
   projectId: string | null;
   project: { id: string; code: string; name: string } | null;
-  companyEntityNameSnapshot: string;
+  companyEntityNameSnapshot: string | null;
+  paymentSubject?: ExpensePaymentSubjectKind | null;
+  paymentSubjectNameSnapshot?: string | null;
   applicantNameSnapshot: string;
   handledByNameSnapshot: string;
   reason: string;
@@ -67,6 +70,7 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
   payeeBankNameSnapshot: string | null;
   payeeBankAccountSnapshot: string | null;
   originalDebtorCompanyId?: string | null;
+  paymentSubject?: ExpensePaymentSubjectKind | null;
   paymentSubjectCompanyEntityId: string | null;
   paymentSubjectNameSnapshot: string | null;
   paymentSubjectAdjustmentReason: string | null;
@@ -121,7 +125,7 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
       actualPayerCompanyId: string | null;
       actualPayerKind?: "public_cash";
       actualPayerName: string;
-      originalDebtorCompanyId: string;
+      originalDebtorCompanyId: string | null;
       relationshipEntryId: string | null;
     };
   }>;
@@ -238,7 +242,8 @@ export type CreateExpenseClaimPayload = {
     | "sporadic_labor"
     | "other_incidental"
     | GeneralProcurementPaymentCategory;
-  companyEntityId: string;
+  paymentSubjectKind?: ExpensePaymentSubjectKind;
+  companyEntityId?: string | null;
   costBearingCompanyEntityId?: string | null;
   projectId?: string;
   factWitnessUserId?: string;
@@ -405,22 +410,25 @@ export async function downloadExpenseClaimLedger(query: ExpenseClaimLedgerQuery 
   URL.revokeObjectURL(url);
 }
 
-export async function fetchExpenseClaimExpenseCategories(companyEntityId: string) {
-  const response = await apiFetch(
-    `/expense-claims/expense-categories?${new URLSearchParams({ companyEntityId }).toString()}`
-  );
+export async function fetchExpenseClaimExpenseCategories(companyEntityId?: string | null) {
+  const query = new URLSearchParams();
+  if (companyEntityId) query.set("companyEntityId", companyEntityId);
+  const suffix = query.size ? `?${query.toString()}` : "";
+  const response = await apiFetch(`/expense-claims/expense-categories${suffix}`);
   await ensureOk(response);
   return response.json() as Promise<{ categories: ExpenseCategoryOption[] }>;
 }
 
 export async function fetchExpenseClaimSelectablePurchaseBatches(input: {
-  companyEntityId: string;
+  companyEntityId?: string | null;
   projectId?: string;
 }) {
-  const query = new URLSearchParams({ companyEntityId: input.companyEntityId });
+  const query = new URLSearchParams();
+  if (input.companyEntityId) query.set("companyEntityId", input.companyEntityId);
   if (input.projectId) query.set("projectId", input.projectId);
+  const suffix = query.size ? `?${query.toString()}` : "";
   const response = await apiFetch(
-    `/expense-claims/selectable-purchase-batches?${query.toString()}`
+    `/expense-claims/selectable-purchase-batches${suffix}`
   );
   await ensureOk(response);
   return response.json() as Promise<{ batches: SelectablePurchaseBatch[] }>;
@@ -451,6 +459,8 @@ export async function submitExpenseClaim(claimId: string) {
 export interface EditReturnedExpenseClaimDraftInput {
   expectedUpdatedAt: string;
   reason: string;
+  paymentSubjectKind?: ExpensePaymentSubjectKind;
+  companyEntityId?: string | null;
   costBearingCompanyEntityId?: string | null;
   lines?: CreateExpenseClaimPayload["lines"];
   requestedAmountCents?: string;
@@ -604,7 +614,12 @@ export function uploadExpenseClaimPaymentVoucherFile(
   );
 }
 
-export async function adjustExpenseClaimPaymentSubject(claimId: string, body: { companyEntityId: string; reason: string }) {
+export async function adjustExpenseClaimPaymentSubject(claimId: string, body: {
+  paymentSubjectKind?: ExpensePaymentSubjectKind;
+  companyEntityId?: string | null;
+  costBearingScope?: "keep" | "project";
+  reason: string;
+}) {
   const response = await apiFetch(`/expense-claims/${encodeURIComponent(claimId)}/payment-subject`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -613,8 +628,11 @@ export async function adjustExpenseClaimPaymentSubject(claimId: string, body: { 
   await ensureOk(response);
   return response.json() as Promise<{
     id: string;
-    paymentSubjectCompanyEntityId: string;
+    paymentSubject?: ExpensePaymentSubjectKind;
+    paymentSubjectCompanyEntityId: string | null;
     paymentSubjectNameSnapshot: string;
+    costBearingCompanySpecified?: boolean;
+    costBearingCompanyEntityId?: string | null;
     paymentSubjectAdjustmentReason: string;
     paymentSubjectAdjustedAt: string;
     paymentSubjectAdjustedByUserId: string;
