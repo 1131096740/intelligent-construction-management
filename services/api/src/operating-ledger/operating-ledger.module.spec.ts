@@ -39,7 +39,8 @@ describe("OperatingLedgerModule formal source registry", () => {
       "operating_takeover",
       "wage_statement_version",
       "project_necessary_expense_reserve_entry",
-      "project_fund_dispute_entry"
+      "project_fund_dispute_entry",
+      "temporary_contract_advance_event"
     ]);
     expect(registry.require("contract_signed_change").sourceType).toBe(
       "contract_signed_change"

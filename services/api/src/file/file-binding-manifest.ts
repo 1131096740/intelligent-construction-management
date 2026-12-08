@@ -1,7 +1,11 @@
 import { CONTRACT_RICH_BODY_OBJECT_ROOT } from "./contract-rich-body-file";
 import { Prisma } from "@prisma/client";
 import { readFileBindingCatalog } from "../database/registered-payment-catalog";
-import { NON_RECEIPT_FILE_BINDINGS, SIGNED_CONTRACT_FILE_BINDING_SOURCES } from "./file-business-binding";
+import {
+  NON_RECEIPT_FILE_BINDINGS,
+  SIGNED_CONTRACT_FILE_BINDING_SOURCES,
+  TEMPORARY_CONTRACT_ADVANCE_FILE_BINDING_TABLES
+} from "./file-business-binding";
 import { contractReviewRetainedObjectKeys } from "./contract-review-file-retention";
 import { isValidObjectKey, type VersionedObjectStorage } from "./versioned-object-storage";
 
@@ -134,7 +138,8 @@ export async function fileBusinessBindingRefs(
   const registryQueries = NON_RECEIPT_FILE_BINDINGS
     .filter(({ table }) => table === "RegisteredPaymentVoucher" ? catalog.registeredPayment :
       table === "ProjectOwnerSettlementEntry" ? catalog.ownerSettlementVoucher :
-        catalog.signedContractFileBindings || !SIGNED_CONTRACT_FILE_BINDING_SOURCES.has(table))
+        (catalog.signedContractFileBindings || !SIGNED_CONTRACT_FILE_BINDING_SOURCES.has(table)) &&
+        (catalog.temporaryContractAdvanceFileBindings || !TEMPORARY_CONTRACT_ADVANCE_FILE_BINDING_TABLES.has(table)))
     .flatMap((binding) =>
       binding.columns.map((column) => {
         if (binding.table === "ProjectOwnerSettlementEntry") {

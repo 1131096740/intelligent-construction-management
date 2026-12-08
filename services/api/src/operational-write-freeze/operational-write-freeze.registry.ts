@@ -86,6 +86,7 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   SpotProcurementInvoiceController: "procurement",
   SpotProcurementPaymentController: "procurement",
   SpotProcurementReceiptController: "procurement",
+  TemporaryContractAdvanceController: "payment",
   WageStatementController: "finance"
 });
 

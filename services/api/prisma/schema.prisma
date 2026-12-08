@@ -8235,3 +8235,135 @@ model OperatingCostAttributionConfirmation {
   @@index([expenseCashCostLinkId])
   @@index([sourceDedupKey], map: "OperatingCostAttributionConfirmation_source_dedup_idx")
 }
+
+// Issue #560: 第二阶段「未签合同急付（待补合同暂付款）」独立受控聚合。
+// 实付仅扣项目资金并记暂付往来，绝不提前确认成本；支持补签合同转挂、对方退款、审批转无合同费用三出口闭环。
+model TemporaryContractAdvance {
+  id                             String    @id @default(uuid())
+  code                           String    @unique
+  projectId                      String
+  status                         String    @default("approval_pending")
+  payerCompanyEntityId           String
+  payerCompanyEntityVersionId    String
+  payerCompanyNameSnapshot       String
+  payerCompanyCreditCodeSnapshot String
+  payeeBusinessPartyId           String?
+  payeeBusinessPartyVersionId    String?
+  payeeNameSnapshot              String
+  payeeNormalizedName            String
+  payeeCreditCodeSnapshot        String?
+  payeeBankName                  String?
+  payeeBankAccount               String?
+  expectedContractSummary        String
+  urgencyReason                  String
+  expectedSignDate               DateTime  @db.Date
+  requestedAmountCents           BigInt
+  approvedAmountCents            BigInt?
+  paidAmountCents                BigInt    @default(0)
+  convertedAmountCents           BigInt    @default(0)
+  refundedAmountCents            BigInt    @default(0)
+  expenseConvertedAmountCents    BigInt    @default(0)
+  applicantUserId                String
+  closedAt                       DateTime?
+  createdAt                      DateTime  @default(now())
+  updatedAt                      DateTime  @updatedAt
+
+  attachments         TemporaryContractAdvanceAttachment[]
+  executions          TemporaryContractAdvanceExecution[]
+  contractConversions TemporaryContractAdvanceContractConversion[]
+  refunds             TemporaryContractAdvanceRefund[]
+  expenseConversions  TemporaryContractAdvanceExpenseConversion[]
+
+  @@index([projectId, status, expectedSignDate])
+  @@index([projectId, payeeNormalizedName])
+  @@index([projectId, payeeBusinessPartyId])
+  @@index([projectId, createdAt])
+}
+
+model TemporaryContractAdvanceAttachment {
+  id                 String                   @id @default(uuid())
+  temporaryAdvanceId String
+  fileId             String
+  uploadedByUserId   String
+  createdAt          DateTime                 @default(now())
+  advance            TemporaryContractAdvance @relation(fields: [temporaryAdvanceId], references: [id], onDelete: Restrict)
+
+  @@unique([temporaryAdvanceId, fileId])
+  @@index([fileId])
+}
+
+model TemporaryContractAdvanceExecution {
+  id                              String                           @id @default(uuid())
+  temporaryAdvanceId              String
+  idempotencyKey                  String                           @unique
+  amountCents                     BigInt
+  paidAt                          DateTime
+  voucherFileId                   String                           @unique
+  executedByUserId                String
+  companyEntityIdSnapshot         String
+  companyEntityNameSnapshot       String
+  companyEntityCreditCodeSnapshot String
+  note                            String?
+  createdAt                       DateTime                         @default(now())
+  advance                         TemporaryContractAdvance         @relation(fields: [temporaryAdvanceId], references: [id], onDelete: Restrict)
+  refunds                         TemporaryContractAdvanceRefund[]
+
+  @@index([temporaryAdvanceId, paidAt])
+}
+
+model TemporaryContractAdvanceContractConversion {
+  id                        String                   @id @default(uuid())
+  temporaryAdvanceId        String
+  idempotencyKey            String                   @unique
+  contractId                String
+  contractVersionId         String
+  amountCents               BigInt
+  note                      String
+  advanceWarningExceeded    Boolean                  @default(false)
+  advanceCumulativeRatioBps Int?
+  convertedByUserId         String
+  convertedAt               DateTime                 @default(now())
+  createdAt                 DateTime                 @default(now())
+  advance                   TemporaryContractAdvance @relation(fields: [temporaryAdvanceId], references: [id], onDelete: Restrict)
+
+  @@index([temporaryAdvanceId, convertedAt])
+  @@index([contractId, convertedAt])
+  @@index([contractVersionId])
+}
+
+model TemporaryContractAdvanceRefund {
+  id                 String                            @id @default(uuid())
+  temporaryAdvanceId String
+  executionId        String
+  idempotencyKey     String                            @unique
+  amountCents        BigInt
+  receivedAt         DateTime                          @db.Date
+  voucherFileId      String                            @unique
+  reason             String
+  recordedByUserId   String
+  createdAt          DateTime                          @default(now())
+  advance            TemporaryContractAdvance          @relation(fields: [temporaryAdvanceId], references: [id], onDelete: Restrict)
+  execution          TemporaryContractAdvanceExecution @relation(fields: [executionId], references: [id], onDelete: Restrict)
+
+  @@index([temporaryAdvanceId, receivedAt])
+  @@index([executionId])
+}
+
+model TemporaryContractAdvanceExpenseConversion {
+  id                 String                   @id @default(uuid())
+  code               String                   @unique
+  temporaryAdvanceId String
+  idempotencyKey     String                   @unique
+  amountCents        BigInt
+  costCategoryCode   String
+  reason             String
+  status             String                   @default("approval_pending")
+  requestedByUserId  String
+  approvedByUserId   String?
+  approvedAt         DateTime?
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
+  advance            TemporaryContractAdvance @relation(fields: [temporaryAdvanceId], references: [id], onDelete: Restrict)
+
+  @@index([temporaryAdvanceId, status])
+}

@@ -655,6 +655,7 @@ describe("web admin routes", () => {
       { label: "资金账户", path: "/资金账户" },
       { label: "资金流水", path: "/资金流水" },
       { label: "付款工作台", path: "/付款工作台" },
+      { label: "待补合同暂付款", path: "/待补合同暂付款" },
       { label: "资金办理工作台", path: "/统一资金办理工作台" },
       { label: "资金执行案件", path: "/资金执行案件" },
       { label: "公司互转台账", path: "/公司互转台账" },
@@ -744,7 +745,7 @@ describe("web admin routes", () => {
       visibleAdminNavigationGroups(["contract_staff"])
         .find((group) => group.label === "财务岗")
         ?.items.map((item) => item.label)
-    ).toEqual(["付款工作台", "公司互转台账", "统一更正"]);
+    ).toEqual(["付款工作台", "待补合同暂付款", "公司互转台账", "统一更正"]);
     expect(
       visibleAdminNavigationGroups(["finance_staff"])
         .find((group) => group.label === "财务岗")
@@ -753,6 +754,7 @@ describe("web admin routes", () => {
       "资金账户",
       "资金流水",
       "付款工作台",
+      "待补合同暂付款",
       "资金办理工作台",
       "资金执行案件",
       "公司互转台账",

@@ -36,7 +36,8 @@ export const OPERATING_SOURCE_TYPES = Object.freeze([
   "contract_takeover_historical_payment", "project_expense_execution",
   "expense_claim", "expense_claim_execution", "wage_statement_version", "fund_movement", "fund_execution",
   "clearing_event_version", "project_necessary_expense_reserve_entry",
-  "project_fund_dispute_entry", "operating_takeover"
+  "project_fund_dispute_entry", "operating_takeover",
+  "temporary_contract_advance_event"
 ] as const);
 export type OperatingSourceType = (typeof OPERATING_SOURCE_TYPES)[number];
 export const OPERATING_PROJECTION_RISK_IMPACTS = Object.freeze([
@@ -75,7 +76,8 @@ export const OPERATING_EXPORT_SOURCE_KINDS = Object.freeze({
   contract_takeover_historical_payment: history, project_expense_execution: none,
   expense_claim: none, expense_claim_execution: none, wage_statement_version: none,
   fund_movement: none, fund_execution: none, clearing_event_version: none, project_necessary_expense_reserve_entry: none,
-  project_fund_dispute_entry: none, operating_takeover: history
+  project_fund_dispute_entry: none, operating_takeover: history,
+  temporary_contract_advance_event: none
 } satisfies Readonly<Record<OperatingSourceType, readonly OperatingProjectionExportKind[]>>);
 export const OPERATING_EXPORT_FACT_KINDS = Object.freeze({
   owner_settlement: none, owner_payment: none, downstream_contract: none,

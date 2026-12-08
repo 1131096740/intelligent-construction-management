@@ -300,7 +300,7 @@ async function main() {
       const gateIdx = allMigrations.indexOf(INSTALLER_GATE);
       if (gateIdx < 0) throw new Error(`Missing gate ${INSTALLER_GATE}`);
       const tail = allMigrations.slice(gateIdx);
-      await phase("apply-tail-migrations-through-369", () => {
+      await phase("apply-tail-migrations-through-370", () => {
         for (const name of tail) {
           if (ARCHIVE_INSTALLER_ONLY.has(name)) {
             tailSkipped.push(name);
@@ -455,7 +455,7 @@ COMMIT;
       containerImage: image,
       imageId,
       database,
-      schemaMode: fullStaged ? "FULL_PRISMA_MIGRATE_DEPLOY" : "STAGED_PREFIX_275_PLUS_VERBATIM_TAIL_THROUGH_369",
+      schemaMode: fullStaged ? "FULL_PRISMA_MIGRATE_DEPLOY" : "STAGED_PREFIX_275_PLUS_VERBATIM_TAIL_THROUGH_370",
       appliedPrefixCount,
       tailAppliedCount: tailApplied.length,
       tailSkippedArchiveInstallerOnly: tailSkipped,

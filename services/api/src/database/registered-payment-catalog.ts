@@ -55,7 +55,12 @@ const signedContractFileBindingState = Prisma.sql`
       ) THEN 'installed'
       ELSE 'unavailable'
     END FROM relations
-  ) AS "signedContractFileBindings"
+  ) AS "signedContractFileBindings",
+  (
+    pg_catalog.to_regclass('public."TemporaryContractAdvanceAttachment"') IS NOT NULL
+    AND pg_catalog.to_regclass('public."TemporaryContractAdvanceExecution"') IS NOT NULL
+    AND pg_catalog.to_regclass('public."TemporaryContractAdvanceRefund"') IS NOT NULL
+  ) AS "temporaryContractAdvanceFileBindings"
 `;
 
 /** Recognize the atomic registered-payment installation on the caller’s transaction. */
@@ -67,6 +72,7 @@ export async function readFileBindingCatalog(
     state: string;
     ownerSettlementVoucher?: boolean;
     signedContractFileBindings?: "absent" | "installed" | "unavailable";
+    temporaryContractAdvanceFileBindings?: boolean;
   }>>(Prisma.sql`
     /* registered_payment_voucher_catalog */
     WITH scope AS (
@@ -203,7 +209,12 @@ export async function readFileBindingCatalog(
     return {
       registeredPayment: row.state === "installed",
       ownerSettlementVoucher: row.ownerSettlementVoucher === true,
-      ...(includeSignedContractFileBindings ? { signedContractFileBindings: row.signedContractFileBindings === "installed" } : {})
+      ...(includeSignedContractFileBindings
+        ? {
+            signedContractFileBindings: row.signedContractFileBindings === "installed",
+            temporaryContractAdvanceFileBindings: row.temporaryContractAdvanceFileBindings === true
+          }
+        : {})
     };
   }
   throw new ServiceUnavailableException("付款凭证文件绑定暂不可核验，请稍后重试");

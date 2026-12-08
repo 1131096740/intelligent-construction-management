@@ -1,6 +1,7 @@
 import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { contractProxyPaidForContract } from "../contract-ledger/contract-proxy-capacity";
+import { loadConvertedTemporaryAdvanceForContract } from "../temporary-contract-advance/temporary-contract-advance-capacity";
 import { resolveContractPaymentAgreementText } from "../contract/contract-payment-agreement";
 import { historicalAdvancePaymentBasis } from "../payment/contract-takeover-balance";
 import { loadSettlementPaymentConfirmationFacts } from "../payment/settlement-confirmation-facts";
@@ -39,6 +40,7 @@ export function signedSettlementPaymentBalance(input: {
   proxyPaidCents: bigint;
   historicalOutstandingCents: bigint;
   requests: readonly SettlementCapacityPaymentRequest[];
+  convertedTempAdvanceCents?: bigint;
   opening?: {
     takeoverLevel?: string | null;
     historicalAdvancePaidCents?: bigint | null;
@@ -59,7 +61,9 @@ export function signedSettlementPaymentBalance(input: {
           ? total + request.paidAmountCents
           : total,
       0n
-    ) + historicalAdvance.netAdvanceCents;
+    ) +
+    (input.convertedTempAdvanceCents ?? 0n) +
+    historicalAdvance.netAdvanceCents;
   const capacity = calculateSignedSettlementPaymentCapacity({
     confirmedCents: settlementAmountYuanToCents(new decimal(input.confirmedYuan)),
     paidCents: input.recordedPaidCents + historicalAdvance.advanceOutsidePaidTotalCents,
@@ -116,14 +120,15 @@ export async function loadDownstreamPaymentBasis(tx: Prisma.TransactionClient, p
   if (history.length > 1) throw new ConflictException("存在多个已确认的历史付款起点，请先核对");
   const ordinary = legacy.filter(row => row.sourceType !== "historical_takeover" && row.sourceTakeoverId === null);
   const ids = ordinary.map(row => row.id);
-  const [facts, legacyArchives, signedDocuments, contractEvidence, priorProxy, proxyBySource] = await Promise.all([
+  const [facts, legacyArchives, signedDocuments, contractEvidence, priorProxy, proxyBySource, convertedTempAdvanceCents] = await Promise.all([
     loadSettlementPaymentConfirmationFacts(tx, ids),
     includeAttachments ? tx.settlementArchiveFile.findMany({ where: { settlementId: { in: ids }, status: "confirmed" }, select: { settlementId: true, fileId: true } }) : [],
     includeAttachments ? tx.settlementSignedDocument.findMany({ where: { settlementId: { in: ids }, purpose: "final_internal_signed_copy", status: "active", generationStatus: "completed", confirmedAt: { not: null } },
       select: { settlementId: true, fileId: true } }) : [],
     archive ? tx.contractArchiveEvidenceFile.findMany({ where: { archiveFileId: archive.id, contractVersionId }, orderBy: { displayOrder: "asc" }, select: { fileId: true } }) : [],
     tx.projectProxyPayment.aggregate({ where: { projectId, voidedAt: null, OR: [{ contractId }, { settlementId: { in: legacy.map(row => row.id) } }] }, _sum: { amountCents: true } }),
-    contractProxyPaidForContract(tx, contractId)
+    contractProxyPaidForContract(tx, contractId),
+    loadConvertedTemporaryAdvanceForContract(tx, contractId)
   ]);
   const filesBySettlement = new Map<string, string[]>();
   for (const file of [...legacyArchives, ...signedDocuments]) {
@@ -139,6 +144,7 @@ export async function loadDownstreamPaymentBasis(tx: Prisma.TransactionClient, p
   });
   const opening = history[0];
   const recordedPaidCents = requests.reduce((sum, row) => sum + row.paidAmountCents, 0n) +
+    convertedTempAdvanceCents +
     (opening?.historicalPaidCents ?? 0n);
   const proxyPaidCents = (priorProxy._sum.amountCents ?? 0n) + proxyBySource + (opening?.historicalProxyPaidCents ?? 0n);
   const withheld = (opening?.historicalRetentionWithheldCents ?? 0n) - (opening?.historicalRetentionReleasedCents ?? 0n);
@@ -149,6 +155,6 @@ export async function loadDownstreamPaymentBasis(tx: Prisma.TransactionClient, p
     legacyConfirmed,
     contractAttachmentIds: contractEvidence.length ? contractEvidence.map(row => row.fileId) : archive?.fileId ? [archive.fileId] : [],
     paymentAgreementText: resolveContractPaymentAgreementText(version, terms) ?? terms?.originalText ?? null,
-    capacity: signedSettlementPaymentBalance({ confirmedYuan, recordedPaidCents, proxyPaidCents, historicalOutstandingCents, requests, opening })
+    capacity: signedSettlementPaymentBalance({ confirmedYuan, recordedPaidCents, proxyPaidCents, historicalOutstandingCents, requests, opening, convertedTempAdvanceCents })
   };
 }

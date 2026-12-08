@@ -1,6 +1,7 @@
 import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { contractProxyPaidForContract } from "../contract-ledger/contract-proxy-capacity";
+import { loadConvertedTemporaryAdvanceForContract } from "../temporary-contract-advance/temporary-contract-advance-capacity";
 import {
   CONTRACT_TAKEOVER_BALANCE_SELECT,
   historicalAdvancePaymentBasis,
@@ -198,7 +199,7 @@ export async function loadSignedSettlementPaymentBasis(
     throw new ConflictException("已确认结算的编号、金额或确认顺序待核对");
   }
 
-  const [legacyRows, takeover, requests, proxyRows, proxyBySource] = await Promise.all([
+  const [legacyRows, takeover, requests, proxyRows, proxyBySource, convertedTempAdvanceCents] = await Promise.all([
     tx.settlement.findMany({
       where: {
         contractId,
@@ -233,7 +234,8 @@ export async function loadSignedSettlementPaymentBasis(
       where: { voidedAt: null, contractId },
       select: { amountCents: true }
     }),
-    contractProxyPaidForContract(tx, contractId)
+    contractProxyPaidForContract(tx, contractId),
+    loadConvertedTemporaryAdvanceForContract(tx, contractId)
   ]);
 
   const historicalBalance = toHistoricalContractPaymentBalance(
@@ -274,13 +276,15 @@ export async function loadSignedSettlementPaymentBasis(
     historicalProxyPaidCents;
   const recordedPaidCents =
     requests.reduce((total, request) => total + request.paidAmountCents, 0n) +
+    convertedTempAdvanceCents +
     historicalPaidCents +
     historicalAdvance.advanceOutsidePaidTotalCents;
-  const systemAdvancePaidCents = requests.reduce(
-    (total, request) =>
-      request.sourceType === "contract_advance" ? total + request.paidAmountCents : total,
-    0n
-  );
+  const systemAdvancePaidCents =
+    requests.reduce(
+      (total, request) =>
+        request.sourceType === "contract_advance" ? total + request.paidAmountCents : total,
+      0n
+    ) + convertedTempAdvanceCents;
   const capacity = calculateSignedSettlementPaymentCapacity({
     confirmedCents: settlementAmountYuanToCents(confirmedContractYuan),
     paidCents: recordedPaidCents,

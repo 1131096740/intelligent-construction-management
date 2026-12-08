@@ -14,25 +14,25 @@
   "inputManifests": {
     "nestRoutes": {
       "path": "docs/product/manifests/nest-business-routes.json",
-      "sha256": "4c983595e77a1d4f65d9eb26248e8a3b7f16f6584ead68035d64029b334f2520",
+      "sha256": "95eaf3227b936238e3e6d92bb2081fec356e8f6ea1b903d7ef930ea1480ccf05",
       "status": "ready",
       "summary": {
-        "routeCount": 823
+        "routeCount": 838
       }
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "7e4952198160d6ca489b2b63326244d4f7644ce547bb367df3a9f81ca30001eb",
+      "sha256": "42f7cdab0026090ed610baf5bd85c8e129812b53931e89bd14618a72b4c81d48",
       "status": "ready",
       "summary": {
-        "apiModuleCount": 61,
-        "exportedFunctionCount": 740,
-        "transportWrapperCount": 721,
+        "apiModuleCount": 62,
+        "exportedFunctionCount": 755,
+        "transportWrapperCount": 736,
         "pureExportCount": 19,
-        "mainRequestBindingCount": 805,
+        "mainRequestBindingCount": 820,
         "ticketFollowupCount": 4,
-        "requestEdgeCount": 747,
-        "productionConsumerCount": 608,
+        "requestEdgeCount": 762,
+        "productionConsumerCount": 623,
         "orphanWrapperCount": 0,
         "testOnlyWrapperCount": 0,
         "unreferencedWrapperCount": 0,
@@ -42,46 +42,46 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "156f5301a6b92cf676d67405312da0662f7a7f6ad8510ddffad09b176ac30689",
+      "sha256": "538cfba0a7b6d10a4a4a6022db2b2d9c6554f289e170cc5afd6a1a51aaea3592",
       "status": "ready",
       "summary": {
-        "registeredActionCount": 409,
+        "registeredActionCount": 424,
         "pageActionCount": 103,
-        "backgroundActionCount": 306,
-        "reachableVueFileCount": 226,
-        "routeRootCount": 87,
-        "totalVueFileCount": 226,
-        "parsedVueFileCount": 226,
-        "reachableProductionModuleCount": 387,
-        "templateEventDirectiveCount": 1413,
+        "backgroundActionCount": 321,
+        "reachableVueFileCount": 228,
+        "routeRootCount": 89,
+        "totalVueFileCount": 228,
+        "parsedVueFileCount": 228,
+        "reachableProductionModuleCount": 390,
+        "templateEventDirectiveCount": 1445,
         "propCallbackDirectiveCount": 4,
-        "coveredProductionMutationConsumerCount": 402,
-        "candidateProductionMutationConsumerCount": 402,
-        "acceptedProductionMutationConsumerCount": 402,
-        "productionMutationConsumerPairCount": 402,
+        "coveredProductionMutationConsumerCount": 416,
+        "candidateProductionMutationConsumerCount": 416,
+        "acceptedProductionMutationConsumerCount": 416,
+        "productionMutationConsumerPairCount": 416,
         "blockerCount": 0
       }
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "554c88d36f95606990db1c1f5c8c4c3cdda2a5b23939e212413af762269cded1",
+      "sha256": "a852d7ccbbbd118531fb726dcb887fa37f51dac3fde25f8ca0727f020872834d",
       "status": "ready",
       "summary": {
-        "routeCount": 823,
-        "exactRouteCount": 823,
-        "normalizedRouteCount": 823,
+        "routeCount": 838,
+        "exactRouteCount": 838,
+        "normalizedRouteCount": 838,
         "classificationOverrideCount": 210,
         "consumerSurfaceOverrideCount": 107,
         "classificationOverrideSha256": "154fc0df0dc9f96983bba070dfda8b15032f1fbebbefe0fad0ce1e19c0c49d4a",
         "consumerSurfaceOverrideSha256": "187b6f834c00fa455fcf83c16a2d63e9bc1c402eb6c7f64b709edfa18bf02f3e",
-        "derivedProductionPageCount": 613,
-        "pageRouteCount": 632,
+        "derivedProductionPageCount": 628,
+        "pageRouteCount": 647,
         "externalTakeoverCount": 73,
         "exitCandidateCount": 13,
         "internalTaskCount": 105,
         "unclassifiedCount": 0,
         "consumerSurfaceCounts": {
-          "web_api_wrapper": 643,
+          "web_api_wrapper": 658,
           "auth_store": 5,
           "signed_ticket_delivery": 2,
           "machine_probe": 2,
@@ -93,23 +93,23 @@
     }
   },
   "summary": {
-    "routeCount": 823,
-    "pageRouteCount": 632,
+    "routeCount": 838,
+    "pageRouteCount": 647,
     "externalTakeoverRouteCount": 73,
     "exitCandidateRouteCount": 13,
     "internalTaskRouteCount": 105,
     "unclassifiedRouteCount": 0,
-    "mainRequestBindingCount": 805,
+    "mainRequestBindingCount": 820,
     "webRequestWithoutNestCount": 0,
     "authRequestWithoutNestCount": 0,
     "orphanWrapperCount": 0,
     "duplicateMutationRouteCount": 0,
-    "registeredActionCount": 409,
-    "actionBindingCount": 512,
-    "acceptedActionBindingCount": 469,
+    "registeredActionCount": 424,
+    "actionBindingCount": 528,
+    "acceptedActionBindingCount": 484,
     "unresolvedActionBindingCount": 0,
-    "productionMutationConsumerPairCount": 402,
-    "coveredProductionMutationConsumerPairCount": 402,
+    "productionMutationConsumerPairCount": 416,
+    "coveredProductionMutationConsumerPairCount": 416,
     "uncoveredProductionMutationConsumerPairCount": 0,
     "blockerCount": 0
   },
@@ -1579,7 +1579,8 @@
           "normalizedKey": "GET /business-parties",
           "bodyKind": "none",
           "productionConsumers": [
-            "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue"
+            "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue",
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
           ],
           "testConsumers": [
             "apps/web-admin/src/api/contract-workbench.api.test.ts"
@@ -6087,7 +6088,8 @@
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
             "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
             "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
-            "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
+            "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
           ],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
@@ -6109,7 +6111,8 @@
             "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
             "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
             "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
-            "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+            "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
           ],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
@@ -6347,6 +6350,32 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
+          ],
+          "causalVerified": true,
+          "accepted": false,
+          "blockerCodes": []
+        },
+        {
+          "actionId": "temporary-contract-advance.file.download",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.file.download\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000downloadPrivateFileByTicket\u0000GET\u0000GET /files/:param/download-ticket-capability\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "available_action_string",
+            "source": "capability.availableActions",
+            "key": "create_private_file_download_ticket",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
           ],
           "causalVerified": true,
           "accepted": false,
@@ -15797,6 +15826,132 @@
           ],
           "testConsumers": [
             "apps/web-admin/src/api/contract-workbench.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "GET",
+        "path": "/temporary-contract-advances/:advanceId",
+        "normalizedKey": "GET /temporary-contract-advances/:param",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "detail",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "fetchTemporaryContractAdvanceDetail",
+          "method": "GET",
+          "path": "/temporary-contract-advances/:param",
+          "normalizedKey": "GET /temporary-contract-advances/:param",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "GET",
+        "path": "/temporary-contract-advances/create-options",
+        "normalizedKey": "GET /temporary-contract-advances/create-options",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "createOptions",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "fetchTemporaryContractAdvanceCreateOptions",
+          "method": "GET",
+          "path": "/temporary-contract-advances/create-options",
+          "normalizedKey": "GET /temporary-contract-advances/create-options",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [],
+      "mutationCoverage": "not_applicable",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "GET",
+        "path": "/temporary-contract-advances",
+        "normalizedKey": "GET /temporary-contract-advances",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "list",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "fetchTemporaryContractAdvances",
+          "method": "GET",
+          "path": "/temporary-contract-advances",
+          "normalizedKey": "GET /temporary-contract-advances",
+          "bodyKind": "none",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
           ]
         }
       ],
@@ -29434,7 +29589,8 @@
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
             "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
             "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
-            "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
+            "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
           ],
           "testConsumers": [
             "apps/web-admin/src/api/core-flow-read.api.test.ts"
@@ -29802,6 +29958,32 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        },
+        {
+          "actionId": "temporary-contract-advance.file.download",
+          "bindingIndex": 1,
+          "identity": "temporary-contract-advance.file.download\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000downloadPrivateFileByTicket\u0000POST\u0000POST /files/:param/download-ticket\u00001",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "available_action_string",
+            "source": "capability.availableActions",
+            "key": "create_private_file_download_ticket",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
           ],
           "causalVerified": true,
           "accepted": true,
@@ -47690,6 +47872,873 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/temporary-contract-advances/:advanceId/abandonment",
+        "normalizedKey": "POST /temporary-contract-advances/:param/abandonment",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "abandon",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "abandonTemporaryContractAdvance",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/abandonment",
+          "normalizedKey": "POST /temporary-contract-advances/:param/abandonment",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "temporary-contract-advance.abandon",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.abandon\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000abandonTemporaryContractAdvance\u0000POST\u0000POST /temporary-contract-advances/:param/abandonment\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "capabilities.canAbandon",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "abandonTemporaryContractAdvance",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/temporary-contract-advances/:advanceId/approval-withdrawal",
+        "normalizedKey": "POST /temporary-contract-advances/:param/approval-withdrawal",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "withdrawApproval",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "withdrawTemporaryContractAdvanceApproval",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/approval-withdrawal",
+          "normalizedKey": "POST /temporary-contract-advances/:param/approval-withdrawal",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "temporary-contract-advance.withdraw",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.withdraw\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000withdrawTemporaryContractAdvanceApproval\u0000POST\u0000POST /temporary-contract-advances/:param/approval-withdrawal\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "approval.canWithdraw",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "withdrawTemporaryContractAdvanceApproval",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/temporary-contract-advances/:advanceId/approval",
+        "normalizedKey": "POST /temporary-contract-advances/:param/approval",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "reviewApproval",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "reviewTemporaryContractAdvanceApproval",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/approval",
+          "normalizedKey": "POST /temporary-contract-advances/:param/approval",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "temporary-contract-advance.approve",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.approve\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000reviewTemporaryContractAdvanceApproval\u0000POST\u0000POST /temporary-contract-advances/:param/approval\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "approval.canApprove",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "reviewTemporaryContractAdvanceApproval",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/temporary-contract-advances/:advanceId/contract-bindings",
+        "normalizedKey": "POST /temporary-contract-advances/:param/contract-bindings",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "bindToContract",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "bindTemporaryContractAdvanceToContract",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/contract-bindings",
+          "normalizedKey": "POST /temporary-contract-advances/:param/contract-bindings",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "temporary-contract-advance.bind-contract",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.bind-contract\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000bindTemporaryContractAdvanceToContract\u0000POST\u0000POST /temporary-contract-advances/:param/contract-bindings\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "capabilities.canBindContract",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "bindTemporaryContractAdvanceToContract",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/temporary-contract-advances/:advanceId/executions",
+        "normalizedKey": "POST /temporary-contract-advances/:param/executions",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "recordExecution",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "recordTemporaryContractAdvanceExecution",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/executions",
+          "normalizedKey": "POST /temporary-contract-advances/:param/executions",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "temporary-contract-advance.execute",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.execute\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000recordTemporaryContractAdvanceExecution\u0000POST\u0000POST /temporary-contract-advances/:param/executions\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "capabilities.canExecute",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "recordTemporaryContractAdvanceExecution",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/temporary-contract-advances/:advanceId/expense-conversions/:conversionId/approval",
+        "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions/:param/approval",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "reviewExpenseConversion",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "reviewTemporaryContractAdvanceExpenseConversion",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/expense-conversions/:param/approval",
+          "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions/:param/approval",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "temporary-contract-advance.expense-conversion.approve",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.expense-conversion.approve\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000reviewTemporaryContractAdvanceExpenseConversion\u0000POST\u0000POST /temporary-contract-advances/:param/expense-conversions/:param/approval\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "conv.approval.canApprove",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "reviewTemporaryContractAdvanceExpenseConversion",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/temporary-contract-advances/:advanceId/expense-conversions",
+        "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "requestExpenseConversion",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "requestTemporaryContractAdvanceExpenseConversion",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/expense-conversions",
+          "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "temporary-contract-advance.expense-conversion.request",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.expense-conversion.request\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000requestTemporaryContractAdvanceExpenseConversion\u0000POST\u0000POST /temporary-contract-advances/:param/expense-conversions\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "capabilities.canRequestExpenseConversion",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "requestTemporaryContractAdvanceExpenseConversion",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/temporary-contract-advances/:advanceId/refunds",
+        "normalizedKey": "POST /temporary-contract-advances/:param/refunds",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "recordRefund",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "recordTemporaryContractAdvanceRefund",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/refunds",
+          "normalizedKey": "POST /temporary-contract-advances/:param/refunds",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "temporary-contract-advance.refund",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.refund\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000recordTemporaryContractAdvanceRefund\u0000POST\u0000POST /temporary-contract-advances/:param/refunds\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "capabilities.canRefund",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "recordTemporaryContractAdvanceRefund",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/temporary-contract-advances/:advanceId/revision-submission",
+        "normalizedKey": "POST /temporary-contract-advances/:param/revision-submission",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "reviseAndSubmit",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "reviseTemporaryContractAdvance",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/revision-submission",
+          "normalizedKey": "POST /temporary-contract-advances/:param/revision-submission",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "temporary-contract-advance.revise",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.revise\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000reviseTemporaryContractAdvance\u0000POST\u0000POST /temporary-contract-advances/:param/revision-submission\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "capabilities.canRevise",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "reviseTemporaryContractAdvance",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/temporary-contract-advances/:advanceId/voucher-uploads",
+        "normalizedKey": "POST /temporary-contract-advances/:param/voucher-uploads",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "uploadVoucher",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "uploadTemporaryContractAdvanceVoucher",
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/voucher-uploads",
+          "normalizedKey": "POST /temporary-contract-advances/:param/voucher-uploads",
+          "bodyKind": "form_data",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "temporary-contract-advance.refund-voucher.upload",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.refund-voucher.upload\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000uploadTemporaryContractAdvanceVoucher\u0000POST\u0000POST /temporary-contract-advances/:param/voucher-uploads\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "capabilities.canRefund",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "uploadTemporaryContractAdvanceVoucher",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        },
+        {
+          "actionId": "temporary-contract-advance.voucher.upload",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.voucher.upload\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000uploadTemporaryContractAdvanceVoucher\u0000POST\u0000POST /temporary-contract-advances/:param/voucher-uploads\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "capabilities.canExecute",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "uploadTemporaryContractAdvanceVoucher",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/temporary-contract-advances/attachment-uploads",
+        "normalizedKey": "POST /temporary-contract-advances/attachment-uploads",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "uploadAttachment",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "uploadTemporaryContractAdvanceAttachment",
+          "method": "POST",
+          "path": "/temporary-contract-advances/attachment-uploads",
+          "normalizedKey": "POST /temporary-contract-advances/attachment-uploads",
+          "bodyKind": "form_data",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "temporary-contract-advance.attachment.upload",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.attachment.upload\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000uploadTemporaryContractAdvanceAttachment\u0000POST\u0000POST /temporary-contract-advances/attachment-uploads\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "canCreateAny",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "uploadTemporaryContractAdvanceAttachment",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        },
+        {
+          "actionId": "temporary-contract-advance.revision-attachment.upload",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.revision-attachment.upload\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000uploadTemporaryContractAdvanceAttachment\u0000POST\u0000POST /temporary-contract-advances/attachment-uploads\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "capabilities.canRevise",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "uploadTemporaryContractAdvanceAttachment",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/temporary-contract-advances",
+        "normalizedKey": "POST /temporary-contract-advances",
+        "controller": "TemporaryContractAdvanceController",
+        "handler": "create",
+        "sourceFile": "services/api/src/temporary-contract-advance/temporary-contract-advance.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "authenticated_only",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": null,
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "createTemporaryContractAdvance",
+          "method": "POST",
+          "path": "/temporary-contract-advances",
+          "normalizedKey": "POST /temporary-contract-advances",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "temporary-contract-advance.create",
+          "bindingIndex": 0,
+          "identity": "temporary-contract-advance.create\u0000apps/web-admin/src/api/temporary-contract-advance.api.ts\u0000createTemporaryContractAdvance\u0000POST\u0000POST /temporary-contract-advances\u00000",
+          "usage": "background",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "canCreateAny",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "wrapper": "createTemporaryContractAdvance",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
           ],
           "causalVerified": true,
           "accepted": true,

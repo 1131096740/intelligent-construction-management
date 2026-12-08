@@ -8,9 +8,9 @@
   },
   "status": "ready",
   "summary": {
-    "activeBusinessActionCount": 400,
+    "activeBusinessActionCount": 415,
     "technicalActionCount": 6,
-    "activeBindingCount": 502,
+    "activeBindingCount": 518,
     "retiredWriteEntryCount": 0,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
@@ -6481,6 +6481,247 @@
       "capabilityKind": "available_action_string",
       "bindingKeys": [
         "POST /settlement-template-workbench/versions/:param/submission"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.abandon",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/:param/abandonment"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.approve",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/:param/approval"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.attachment.upload",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/attachment-uploads"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.bind-contract",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/:param/contract-bindings"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.create",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.execute",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/:param/executions"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.expense-conversion.approve",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/:param/expense-conversions/:param/approval"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.expense-conversion.request",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/:param/expense-conversions"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.file.download",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "available_action_string",
+      "bindingKeys": [
+        "GET /files/:param/download-ticket-capability",
+        "POST /files/:param/download-ticket"
+      ],
+      "bindingCount": 2,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.refund",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/:param/refunds"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.refund-voucher.upload",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/:param/voucher-uploads"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.revise",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/:param/revision-submission"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.revision-attachment.upload",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/attachment-uploads"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.voucher.upload",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/:param/voucher-uploads"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "temporary-contract-advance.withdraw",
+      "status": "unified_candidate",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /temporary-contract-advances/:param/approval-withdrawal"
       ],
       "bindingCount": 1,
       "productionConsumerCount": 1,

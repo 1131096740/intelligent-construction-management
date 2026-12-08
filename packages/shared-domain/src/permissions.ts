@@ -151,7 +151,14 @@ export const BUSINESS_ACTIONS = [
   "spot_procurement.void",
   "operating_cost_attribution.request",
   "operating_cost_attribution.review",
-  "fund_flow.read"
+  "fund_flow.read",
+  "temporary_contract_advance.read",
+  "temporary_contract_advance.create",
+  "temporary_contract_advance.approve",
+  "temporary_contract_advance.execute",
+  "temporary_contract_advance.bind_contract",
+  "temporary_contract_advance.refund",
+  "temporary_contract_advance.convert_expense"
 ] as const;
 
 export type BusinessAction = (typeof BUSINESS_ACTIONS)[number];
@@ -552,6 +559,60 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "deputy_general_manager",
     "general_manager",
     "chairman",
+    "project_manager"
+  ],
+  "temporary_contract_advance.read": [
+    "chairman",
+    "general_manager",
+    "deputy_general_manager",
+    "project_manager",
+    "contract_director",
+    "contract_staff",
+    "finance_director",
+    "finance_staff",
+    "material_director",
+    "material_staff",
+    "engineering_director",
+    "comprehensive_director",
+    "comprehensive_staff"
+  ],
+  "temporary_contract_advance.create": [
+    "contract_staff",
+    "contract_director",
+    "project_manager",
+    "material_staff",
+    "material_director",
+    "engineering_director",
+    "comprehensive_director",
+    "comprehensive_staff"
+  ],
+  "temporary_contract_advance.approve": [
+    "project_manager",
+    "contract_director",
+    "finance_director",
+    "chairman",
+    "general_manager"
+  ],
+  "temporary_contract_advance.execute": [
+    "finance_staff",
+    "finance_director",
+    "comprehensive_director"
+  ],
+  "temporary_contract_advance.bind_contract": [
+    "contract_director",
+    "finance_director",
+    "comprehensive_director"
+  ],
+  "temporary_contract_advance.refund": [
+    "finance_staff",
+    "finance_director",
+    "comprehensive_director"
+  ],
+  "temporary_contract_advance.convert_expense": [
+    "contract_director",
+    "finance_staff",
+    "finance_director",
+    "comprehensive_director",
     "project_manager"
   ]
 };

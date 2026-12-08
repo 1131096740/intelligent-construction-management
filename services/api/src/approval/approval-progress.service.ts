@@ -32,7 +32,9 @@ const LABELS: Record<string, string> = {
   spot_procurement_version: "零采申请审批", spot_procurement_payment: "零采付款审批",
   project_financing_quota: "垫资额度审批", project_settlement_exception_quota: "结算例外额度审批",
   general_procurement: "综合采购审批", company_transfer: "公司互转审批", fund_execution_case: "资金执行审批",
-  contract_work_completion: "履约确认审批"
+  contract_work_completion: "履约确认审批",
+  temporary_contract_advance: "待补合同暂付款审批",
+  temporary_contract_advance_expense_conversion: "暂付款转无合同费用审批"
 };
 type Db = Prisma.TransactionClient;
 type ApprovalDirectoryUser = { id: string; name: string; phone: string | null; isActive: boolean };
@@ -291,6 +293,14 @@ export class ApprovalProgressService {
       }
       case "settlement": return db.settlement.findUnique({ where: { id }, select: { projectId: true, code: true } });
       case "payment_request": return db.paymentRequest.findUnique({ where: { id }, select: { projectId: true, code: true } });
+      case "temporary_contract_advance": return db.temporaryContractAdvance.findUnique({ where: { id }, select: { projectId: true, code: true, status: true } });
+      case "temporary_contract_advance_expense_conversion": {
+        const conv = await db.temporaryContractAdvanceExpenseConversion.findUnique({
+          where: { id },
+          select: { code: true, status: true, advance: { select: { projectId: true } } }
+        });
+        return conv ? { projectId: conv.advance.projectId, code: conv.code, status: conv.status } : null;
+      }
       case "contract_work_completion": {
         const completion = await db.contractWorkCompletion.findUnique({ where: { id }, select: { contractVersionId: true } });
         const version = completion ? await db.contractVersion.findUnique({ where: { id: completion.contractVersionId }, select: { contractId: true } }) : null;

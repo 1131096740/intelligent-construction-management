@@ -10240,6 +10240,367 @@
       ]
     },
     {
+      "id": "temporary-contract-advance.attachment.upload",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleAttachmentUpload"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "canCreateAny"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "uploadTemporaryContractAdvanceAttachment"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.create",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitCreate"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "canCreateAny"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "createTemporaryContractAdvance"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadTemporaryAdvanceFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.revision-attachment.upload",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleReviseAttachmentUpload"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canRevise"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "uploadTemporaryContractAdvanceAttachment"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.revise",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitRevision"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canRevise"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "reviseTemporaryContractAdvance"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmAbandon"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canAbandon"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "abandonTemporaryContractAdvance"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleWithdrawApproval"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "approval.canWithdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "withdrawTemporaryContractAdvanceApproval"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.approve",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitMainApproval"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "approval.canApprove"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "reviewTemporaryContractAdvanceApproval"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleExecVoucherUpload"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canExecute"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "uploadTemporaryContractAdvanceVoucher"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.refund-voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleRefundVoucherUpload"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canRefund"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "uploadTemporaryContractAdvanceVoucher"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.execute",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmRecordExecution"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canExecute"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "recordTemporaryContractAdvanceExecution"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.bind-contract",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitBindContract"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canBindContract"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "bindTemporaryContractAdvanceToContract"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.refund",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmRecordRefund"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canRefund"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "recordTemporaryContractAdvanceRefund"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.expense-conversion.request",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitExpenseConversionRequest"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capabilities.canRequestExpenseConversion"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "requestTemporaryContractAdvanceExpenseConversion"
+        }
+      ]
+    },
+    {
+      "id": "temporary-contract-advance.expense-conversion.approve",
+      "usage": "background",
+      "routePaths": [
+        "/待补合同暂付款/:advanceId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitExpenseConversionApproval"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "conv.approval.canApprove"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+          "name": "reviewTemporaryContractAdvanceExpenseConversion"
+        }
+      ]
+    },
+    {
       "id": "fund-cash-return.evidence.upload",
       "usage": "background",
       "routePaths": [

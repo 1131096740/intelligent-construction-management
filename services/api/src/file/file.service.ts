@@ -1950,7 +1950,29 @@ export class FileService {
         UNION ALL SELECT 1 FROM "FileObject" WHERE "supersedesFileObjectId" = ${fileId}
       ) AS "referenced"
     `);
-    return rows[0]?.referenced === true;
+    if (rows[0]?.referenced === true) return true;
+    const tempClient = tx as unknown as {
+      temporaryContractAdvanceAttachment?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceAttachment"]["findFirst"] };
+      temporaryContractAdvanceExecution?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceExecution"]["findFirst"] };
+      temporaryContractAdvanceRefund?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceRefund"]["findFirst"] };
+    };
+    try {
+      if (typeof tempClient.temporaryContractAdvanceAttachment?.findFirst === "function") {
+        const hit = await tempClient.temporaryContractAdvanceAttachment.findFirst({ where: { fileId }, select: { id: true } });
+        if (hit) return true;
+      }
+      if (typeof tempClient.temporaryContractAdvanceExecution?.findFirst === "function") {
+        const hit = await tempClient.temporaryContractAdvanceExecution.findFirst({ where: { voucherFileId: fileId }, select: { id: true } });
+        if (hit) return true;
+      }
+      if (typeof tempClient.temporaryContractAdvanceRefund?.findFirst === "function") {
+        const hit = await tempClient.temporaryContractAdvanceRefund.findFirst({ where: { voucherFileId: fileId }, select: { id: true } });
+        if (hit) return true;
+      }
+    } catch {
+      // Older database schemas without #560 tables safely ignore these optional lookups.
+    }
+    return false;
   }
 
   async discardSettlementClaimObject(claimToken: string): Promise<void> {
@@ -3229,6 +3251,53 @@ export class FileService {
         }
       }
       throw new ForbiddenException("当前账号无权下载待审核的双方签章原件");
+    }
+
+    const tempFileProjectId = await (async (): Promise<string | null> => {
+      const tempClient = tx as unknown as {
+        temporaryContractAdvanceAttachment?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceAttachment"]["findFirst"] };
+        temporaryContractAdvanceExecution?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceExecution"]["findFirst"] };
+        temporaryContractAdvanceRefund?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceRefund"]["findFirst"] };
+      };
+      try {
+        if (typeof tempClient.temporaryContractAdvanceAttachment?.findFirst === "function") {
+          const hit = await tempClient.temporaryContractAdvanceAttachment.findFirst({
+            where: { fileId: file.id },
+            select: { advance: { select: { projectId: true } } }
+          });
+          if (hit) return hit.advance.projectId;
+        }
+        if (typeof tempClient.temporaryContractAdvanceExecution?.findFirst === "function") {
+          const hit = await tempClient.temporaryContractAdvanceExecution.findFirst({
+            where: { voucherFileId: file.id },
+            select: { advance: { select: { projectId: true } } }
+          });
+          if (hit) return hit.advance.projectId;
+        }
+        if (typeof tempClient.temporaryContractAdvanceRefund?.findFirst === "function") {
+          const hit = await tempClient.temporaryContractAdvanceRefund.findFirst({
+            where: { voucherFileId: file.id },
+            select: { advance: { select: { projectId: true } } }
+          });
+          if (hit) return hit.advance.projectId;
+        }
+      } catch {
+        return null;
+      }
+      return null;
+    })();
+    if (tempFileProjectId) {
+      if (
+        await this.hasProjectRole(
+          tx,
+          actorUserId,
+          tempFileProjectId,
+          ACTION_REQUIRED_ROLES["temporary_contract_advance.read"]
+        )
+      ) {
+        return;
+      }
+      throw new ForbiddenException("当前账号无权下载该项目的待补合同暂付款凭证或附件");
     }
 
     const contractArchiveFile = await (

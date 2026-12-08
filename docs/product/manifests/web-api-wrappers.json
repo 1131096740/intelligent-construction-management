@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 61,
-    "exportedFunctionCount": 740,
-    "transportWrapperCount": 721,
+    "apiModuleCount": 62,
+    "exportedFunctionCount": 755,
+    "transportWrapperCount": 736,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 805,
+    "mainRequestBindingCount": 820,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 747,
-    "productionConsumerCount": 608,
+    "requestEdgeCount": 762,
+    "productionConsumerCount": 623,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 392,
-    "reachableProductionModuleCount": 387
+    "productionModuleCount": 395,
+    "reachableProductionModuleCount": 390
   },
   "wrappers": [
     {
@@ -3857,7 +3857,8 @@
         "apps/web-admin/src/api/contract-workbench.api.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue"
+        "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue",
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
       ],
       "unreachableConsumers": []
     },
@@ -6041,7 +6042,8 @@
         "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
         "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
-        "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue"
+        "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
       ],
       "unreachableConsumers": []
     },
@@ -8661,7 +8663,8 @@
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
       ],
       "unreachableConsumers": []
     },
@@ -22287,6 +22290,452 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "abandonTemporaryContractAdvance",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 37,
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/abandonment",
+          "normalizedPath": "/temporary-contract-advances/:param/abandonment",
+          "normalizedKey": "POST /temporary-contract-advances/:param/abandonment",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "abandonTemporaryContractAdvance",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "bindTemporaryContractAdvanceToContract",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 37,
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/contract-bindings",
+          "normalizedPath": "/temporary-contract-advances/:param/contract-bindings",
+          "normalizedKey": "POST /temporary-contract-advances/:param/contract-bindings",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "bindTemporaryContractAdvanceToContract",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createTemporaryContractAdvance",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 37,
+          "method": "POST",
+          "path": "/temporary-contract-advances",
+          "normalizedPath": "/temporary-contract-advances",
+          "normalizedKey": "POST /temporary-contract-advances",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createTemporaryContractAdvance",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchTemporaryContractAdvanceCreateOptions",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 47,
+          "method": "GET",
+          "path": "/temporary-contract-advances/create-options",
+          "normalizedPath": "/temporary-contract-advances/create-options",
+          "normalizedKey": "GET /temporary-contract-advances/create-options",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchTemporaryContractAdvanceCreateOptions"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchTemporaryContractAdvanceDetail",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 70,
+          "method": "GET",
+          "path": "/temporary-contract-advances/:param",
+          "normalizedPath": "/temporary-contract-advances/:param",
+          "normalizedKey": "GET /temporary-contract-advances/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchTemporaryContractAdvanceDetail"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchTemporaryContractAdvances",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 62,
+          "method": "GET",
+          "path": "/temporary-contract-advances",
+          "normalizedPath": "/temporary-contract-advances",
+          "normalizedKey": "GET /temporary-contract-advances",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchTemporaryContractAdvances"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "recordTemporaryContractAdvanceExecution",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 37,
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/executions",
+          "normalizedPath": "/temporary-contract-advances/:param/executions",
+          "normalizedKey": "POST /temporary-contract-advances/:param/executions",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordTemporaryContractAdvanceExecution",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "recordTemporaryContractAdvanceRefund",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 37,
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/refunds",
+          "normalizedPath": "/temporary-contract-advances/:param/refunds",
+          "normalizedKey": "POST /temporary-contract-advances/:param/refunds",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordTemporaryContractAdvanceRefund",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "requestTemporaryContractAdvanceExpenseConversion",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 37,
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/expense-conversions",
+          "normalizedPath": "/temporary-contract-advances/:param/expense-conversions",
+          "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "requestTemporaryContractAdvanceExpenseConversion",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reviewTemporaryContractAdvanceApproval",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 37,
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/approval",
+          "normalizedPath": "/temporary-contract-advances/:param/approval",
+          "normalizedKey": "POST /temporary-contract-advances/:param/approval",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reviewTemporaryContractAdvanceApproval",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reviewTemporaryContractAdvanceExpenseConversion",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 37,
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/expense-conversions/:param/approval",
+          "normalizedPath": "/temporary-contract-advances/:param/expense-conversions/:param/approval",
+          "normalizedKey": "POST /temporary-contract-advances/:param/expense-conversions/:param/approval",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reviewTemporaryContractAdvanceExpenseConversion",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reviseTemporaryContractAdvance",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 37,
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/revision-submission",
+          "normalizedPath": "/temporary-contract-advances/:param/revision-submission",
+          "normalizedKey": "POST /temporary-contract-advances/:param/revision-submission",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reviseTemporaryContractAdvance",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadTemporaryContractAdvanceAttachment",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 87,
+          "method": "POST",
+          "path": "/temporary-contract-advances/attachment-uploads",
+          "normalizedPath": "/temporary-contract-advances/attachment-uploads",
+          "normalizedKey": "POST /temporary-contract-advances/attachment-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadTemporaryContractAdvanceAttachment"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadTemporaryContractAdvanceVoucher",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 192,
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/voucher-uploads",
+          "normalizedPath": "/temporary-contract-advances/:param/voucher-uploads",
+          "normalizedKey": "POST /temporary-contract-advances/:param/voucher-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadTemporaryContractAdvanceVoucher"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "withdrawTemporaryContractAdvanceApproval",
+      "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 37,
+          "method": "POST",
+          "path": "/temporary-contract-advances/:param/approval-withdrawal",
+          "normalizedPath": "/temporary-contract-advances/:param/approval-withdrawal",
+          "normalizedKey": "POST /temporary-contract-advances/:param/approval-withdrawal",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "withdrawTemporaryContractAdvanceApproval",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/temporary-contract-advance.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
       ],
       "unreachableConsumers": []
     },

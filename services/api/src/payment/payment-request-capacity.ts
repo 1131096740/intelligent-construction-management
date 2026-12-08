@@ -3,6 +3,7 @@ import {
   contractProxyPaid,
   contractProxyPaidForContract
 } from "../contract-ledger/contract-proxy-capacity";
+import { loadConvertedTemporaryAdvanceForContract } from "../temporary-contract-advance/temporary-contract-advance-capacity";
 import { BadRequestException, ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { directPaymentAmountNature } from "@jiangkong/shared-domain";
@@ -342,8 +343,9 @@ export async function assertDirectPaymentApplicationCapacity(
     (total, request) => total + requestOccupiedCents(request),
     0n
   );
-  const [proxyPaidCents, historicalBalance] = await Promise.all([
+  const [proxyPaidCents, convertedTempAdvanceCents, historicalBalance] = await Promise.all([
     sumProjectProxyPaymentCentsForContract(tx, contractVersion.contractId, []),
+    loadConvertedTemporaryAdvanceForContract(tx, contractVersion.contractId),
     confirmedHistoricalBalanceForContract(tx, contractVersion.contractId)
   ]);
   const historicalAdvanceOutsidePaidCents = historicalBalance
@@ -367,7 +369,11 @@ export async function assertDirectPaymentApplicationCapacity(
       (historicalBalance.otherConfirmedOccupancyCents ?? 0n)
     : 0n;
   const contractRemainingCents =
-    contractAmountCents - allStageOccupiedCents - proxyPaidCents - historicalOccupiedCents;
+    contractAmountCents -
+    allStageOccupiedCents -
+    convertedTempAdvanceCents -
+    proxyPaidCents -
+    historicalOccupiedCents;
   if (!stage) {
     if (requestedAmountCents > contractRemainingCents) {
       throw new BadRequestException(`合同当前可申请金额不足，当前最多可申请 ${formatMoneyCentsAsYuan(
