@@ -157,6 +157,18 @@ export const NAVIGATION_ENTRY_ACCESS = {
       "payment.pdf_archive"
     ]
   },
+  temporary_contract_advance: {
+    kind: "actions",
+    actions: [
+      "temporary_contract_advance.read",
+      "temporary_contract_advance.create",
+      "temporary_contract_advance.approve",
+      "temporary_contract_advance.execute",
+      "temporary_contract_advance.bind_contract",
+      "temporary_contract_advance.refund",
+      "temporary_contract_advance.convert_expense"
+    ]
+  },
 
   spot_procurement_workbench: { kind: "authenticated" },
   spot_material_payment_workbench: { kind: "authenticated" },
