@@ -152,8 +152,8 @@ export class FundsWorkbenchService {
                   status
                 },
                 select: {
-                  id: true, code: true, claimType: true, status: true, projectId: true, reason: true,
-                  companyEntityNameSnapshot: true, paymentSubjectNameSnapshot: true, payeeNameSnapshot: true, requestedAmountCents: true,
+                  id: true, code: true, claimType: true, loanFundingChannel: true, status: true, projectId: true, reason: true,
+                  companyEntityNameSnapshot: true, paymentSubjectNameSnapshot: true, payeeNameSnapshot: true, applicantNameSnapshot: true, requestedAmountCents: true,
                   companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true
                 },
                 take: remaining + 1
@@ -298,7 +298,8 @@ export class FundsWorkbenchService {
       )),
       ...expenses.flatMap((expense) => this.expenseRows(
         expense,
-        expense.projectId === null && ["reimbursement", "loan"].includes(expense.claimType)
+        (expense.projectId === null && (expense.claimType === "reimbursement" || expense.claimType === "loan")) ||
+        (expense.claimType === "loan" && expense.loanFundingChannel === "public_cash")
           ? expense.fundedAmountCents
           : projectedPaid(expense.id, expense.projectId),
         projectById
@@ -373,8 +374,8 @@ export class FundsWorkbenchService {
   }
 
   private expenseRows(expense: {
-    id: string; code: string; claimType: string; status: string; projectId: string | null; reason: string;
-    companyEntityNameSnapshot: string; paymentSubjectNameSnapshot: string | null; payeeNameSnapshot: string | null; requestedAmountCents: bigint;
+    id: string; code: string; claimType: string; loanFundingChannel?: string | null; status: string; projectId: string | null; reason: string;
+    companyEntityNameSnapshot: string | null; paymentSubjectNameSnapshot: string | null; payeeNameSnapshot: string | null; applicantNameSnapshot?: string; requestedAmountCents: bigint;
     companyPayableAmountCents: bigint; updatedAt: Date;
   }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>): FundRow[] {
     const project = expense.projectId ? projectById.get(expense.projectId) ?? null : null;
@@ -414,15 +415,16 @@ export class FundsWorkbenchService {
       })];
     }
     if (expense.claimType === "loan") {
+      const isPublicCash = expense.loanFundingChannel === "public_cash";
       return [this.row({
         id: expense.id,
         code: expense.code,
         source: "loan_disbursement",
         project,
-        sourceDocument: "员工借款放款",
+        sourceDocument: isPublicCash ? "暂支备用金（现金放款）" : "暂支备用金（公司放款）",
         reason: expense.reason,
-        payeeName: expense.payeeNameSnapshot,
-        payerName: expense.companyEntityNameSnapshot,
+        payeeName: expense.payeeNameSnapshot ?? expense.applicantNameSnapshot ?? null,
+        payerName: isPublicCash ? "公共现金（综合部主管）" : expense.companyEntityNameSnapshot ?? "公司账户（财务放款）",
         requested: expense.requestedAmountCents,
         paid: paidAmountCents,
         status: expense.status,
@@ -686,17 +688,11 @@ async function countFundsViewsInTransaction(
         END AS source,
         claim.status,
         CASE WHEN claim."projectId" IS NULL AND claim."claimType" IN ('reimbursement', 'loan')
-          THEN GREATEST(
-            CASE WHEN claim."claimType" = 'loan'
-              THEN claim."requestedAmountCents" ELSE claim."companyPayableAmountCents" END
-              - claim."fundedAmountCents", 0)
+          THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" ELSE claim."companyPayableAmountCents" END - claim."fundedAmountCents", 0)
+          WHEN claim."claimType" = 'loan' AND claim."loanFundingChannel" = 'public_cash'
+          THEN GREATEST(claim."requestedAmountCents" - claim."fundedAmountCents", 0)
           WHEN ${moneyComplete} AND claim."projectId" IS NOT NULL
-          THEN GREATEST(
-            CASE WHEN claim."claimType" = 'loan'
-              THEN claim."requestedAmountCents" ELSE claim."companyPayableAmountCents" END
-              - COALESCE(projected."paidCents", 0),
-            0
-          )
+          THEN GREATEST(CASE WHEN claim."claimType" = 'loan' THEN claim."requestedAmountCents" ELSE claim."companyPayableAmountCents" END - COALESCE(projected."paidCents", 0), 0)
           ELSE NULL END AS remaining,
         FALSE,
         FALSE,

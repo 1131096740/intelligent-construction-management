@@ -152,7 +152,7 @@ async function expectParticipantSerializationBoundary(
 const actor = { id: "user-a", name: "经办人", phone: "13800000000", isActive: true };
 
 describe("employee loan application through HTTP", () => {
-  it("retires valid loan requests while allowing incidental expense drafts", async () => {
+  it("supports creating loan drafts without companyEntityId and requires loanFundingChannel", async () => {
     const files = { assertFileHasNoBusinessBinding: jest.fn().mockResolvedValue({ uploadedByUserId: actor.id }) };
     const { service, tx } = createHarness({ files });
     tx.expenseClaimAttachment.create.mockResolvedValue({ id: "attachment-1" });
@@ -185,9 +185,26 @@ describe("employee loan application through HTTP", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body)
       });
-      const retired = await create({ ...application, claimType: "loan", loanExpectedClearanceOn: "2026-12-01" });
-      expect(retired.status).toBe(410);
+      // Loan without loanFundingChannel is rejected with 400
+      const missingChannel = await create({ ...application, claimType: "loan", loanExpectedClearanceOn: "2026-12-01" });
+      expect(missingChannel.status).toBe(400);
       expect(tx.expenseClaim.create).not.toHaveBeenCalled();
+
+      // Loan without companyEntityId and without projectId succeeds with public_cash channel
+      const createdLoan = await create({
+        claimType: "loan",
+        loanFundingChannel: "public_cash",
+        applicantUserId: actor.id,
+        reason: "出差暂支备用金",
+        requestedAmountCents: "50000",
+        loanExpectedClearanceOn: "2026-12-31"
+      });
+      expect(createdLoan.status).toBe(201);
+      expect(await createdLoan.json()).toMatchObject({
+        status: "draft",
+        loanFundingChannel: "public_cash",
+        requestedAmountCents: "50000"
+      });
 
       const incidental = await create({
         ...application,
@@ -207,65 +224,30 @@ describe("employee loan application through HTTP", () => {
       });
       expect(exact.status).toBe(201);
       expect(await exact.json()).toMatchObject({ requestedAmountYuan: "0.0100", requestedAmountCents: "1" });
-
-      const updatedAt = new Date("2026-07-23T00:00:00Z");
-      const historicalLoan = {
-        ...application,
-        id: "old-loan",
-        handledByUserId: actor.id,
-        claimType: "loan",
-        status: "draft",
-        requestedAmountCents: 1200n,
-        updatedAt
-      };
-      tx.$queryRaw.mockResolvedValueOnce([historicalLoan]);
-      const submit = await fetch(`${url}/old-loan/submission`, { method: "POST" });
-      expect(submit.status).toBe(410);
-      expect(tx.approvalInstance.create).not.toHaveBeenCalled();
-
-      tx.expenseClaim.findUnique.mockResolvedValue({ ...historicalLoan, submittedAt: updatedAt });
-      const edit = await fetch(`${url}/old-loan/draft`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ expectedUpdatedAt: updatedAt.toISOString(), reason: "调整旧借款" })
-      });
-      expect(edit.status).toBe(410);
-      expect(tx.expenseClaim.update).not.toHaveBeenCalled();
-
-      const write = (suffix: string, body: object) => fetch(url + "/old-loan/" + suffix, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
-      });
-      tx.$queryRaw.mockResolvedValueOnce([historicalLoan]);
-      expect((await write("attachments", { fileId: "existing-file", category: "receipt_or_other" })).status).toBe(410);
-      expect(files.assertFileHasNoBusinessBinding).not.toHaveBeenCalled();
-      tx.$queryRaw.mockResolvedValueOnce([historicalLoan]);
-      expect((await write("attachments/old-attachment/removal", { reason: "尝试修改历史资料" })).status).toBe(410);
-      expect(tx.expenseClaimAttachment.update).not.toHaveBeenCalled();
-      tx.expenseClaim.findUnique.mockResolvedValue(historicalLoan);
-      expect((await write("draft-deletion", { expectedUpdatedAt: updatedAt.toISOString() })).status).toBe(410);
     } finally {
       await app.close();
     }
   });
 });
 
-it("retires dedicated loan cash HTTP writes while preserving history and ordinary voucher upload", async () => {
+it("keeps two-step loan repayment confirmation removed while restoring one-step repayment and disbursement capabilities", async () => {
   const attachmentBinding = jest.fn();
   const { service, tx, prisma } = createHarness({ roles: ["finance_staff"], files: { assertFileHasNoBusinessBinding: attachmentBinding } });
-  const historical = {
-    id: "historical-loan", code: "JK-001", claimType: "loan", projectId: "project-1",
-    status: "disbursed", companyEntityId: "company-1", applicantUserId: actor.id, handledByUserId: actor.id,
+  const loanClaim = {
+    id: "loan-claim-1", code: "JK-001", claimType: "loan", loanFundingChannel: "company", projectId: "project-1",
+    status: "disbursed", companyEntityId: null, companyEntityNameSnapshot: null, applicantUserId: actor.id, handledByUserId: actor.id,
     requestedAmountCents: 1200n, companyPayableAmountCents: 0n, loanOffsetAmountCents: 0n, fundedAmountCents: 1200n
   };
-  tx.expenseClaim.findFirst.mockImplementation(async ({ where }) => where.id === "historical-loan" ? historical : {
-    ...historical, id: "ordinary-expense", claimType: "incidental_expense", status: "approved_pending_payment",
+  tx.expenseClaim.findFirst.mockImplementation(async ({ where }) => where.id === "loan-claim-1" ? loanClaim : {
+    ...loanClaim, id: "ordinary-expense", claimType: "incidental_expense", status: "approved_pending_payment",
+    companyEntityId: "company-1", companyEntityNameSnapshot: "建工公司",
     companyPayableAmountCents: 1200n, fundedAmountCents: 0n
   });
   tx.employeeProjectLoanAccount.findUnique.mockResolvedValue({ id: "account-1", fundedAmountCents: 1200n,
     offsetAmountCents: 0n, repaidAmountCents: 300n, reservedOffsetAmountCents: 0n, balanceAmountCents: 900n });
   tx.employeeProjectLoanEntry.findMany.mockResolvedValue([{ id: "disbursement-1", amountCents: 1200n, voucherFileId: "loan-voucher" }]);
   prisma.employeeLoanRepayment.findMany.mockResolvedValue([{ id: "repayment-1", amountCents: 300n,
-    status: "confirmed", voucherFileId: "repayment-voucher" }]);
+    status: "confirmed", voucherFileId: "repayment-voucher", recordedByUserId: actor.id, confirmedByUserId: actor.id }]);
   prisma.pdfDocument.findFirst.mockResolvedValue({ id: "historic-pdf", fileId: "loan-pdf" });
   const files = { uploadPrivateFile: jest.fn().mockResolvedValue({ id: "ordinary-voucher" }) };
   const moduleRef = await Test.createTestingModule({
@@ -281,49 +263,36 @@ it("retires dedicated loan cash HTTP writes while preserving history and ordinar
   await app.listen(0, "127.0.0.1");
   try {
     const base = `${await app.getUrl()}/expense-claims`;
-    const historicalUrl = base + "/historical-loan";
+    const loanUrl = base + "/loan-claim-1";
     const upload = (url: string) => {
       const body = new FormData();
       body.append("file", new Blob(["synthetic voucher"], { type: "application/pdf" }), "凭证.pdf");
       return fetch(url, { method: "POST", body });
     };
-    for (const route of ["disbursement-voucher-file-uploads", "repayment-voucher-file-uploads"]) {
-      expect((await upload(historicalUrl + "/" + route)).status).toBe(404);
-    }
     const confirmationPassword = "test-only-password";
-    const common = { amountCents: "100", paymentMethod: "现金", voucherFileId: "unbound-file", confirmationPassword };
-    for (const [route, body] of [
-      ["disbursements", { ...common, paidAt: "2026-10-01" }],
-      ["repayments", { ...common, repaidAt: "2026-10-01" }],
-      ["repayments/repayment-1/confirmation", { confirmationPassword }],
-      ["repayments/repayment-1/reversal", { confirmationPassword, reason: "合成更正" }],
-      ["final-disbursement-pdf", {}]
-    ] as const) {
-      const result = await fetch(historicalUrl + "/" + route, { method: "POST",
-        headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      expect(result.status).toBe(404);
-    }
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(files.uploadPrivateFile).not.toHaveBeenCalled();
+    // Two-step confirmation endpoint remains permanently removed (404)
+    const confirmResp = await fetch(loanUrl + "/repayments/repayment-1/confirmation", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ confirmationPassword })
+    });
+    expect(confirmResp.status).toBe(404);
 
-    const detail = await fetch(historicalUrl);
+    const detail = await fetch(loanUrl);
     expect(detail.status).toBe(200);
     expect(await detail.json()).toMatchObject({
       finalPaymentPdf: { fileId: "loan-pdf" },
-      loanAccount: { balanceAmountCents: "900" },
+      loanAccount: { balanceAmountCents: "900", availableToRepayCents: "900" },
       loanDisbursements: [{ amountCents: "1200", voucherFileId: "loan-voucher" }],
       loanRepayments: [{ amountCents: "300", status: "confirmed", voucherFileId: "repayment-voucher" }]
     });
-    expect(await (await fetch(historicalUrl + "/capability")).json()).toMatchObject({ availableActions: [] });
-    expect(await (await fetch(historicalUrl + "/repayments/repayment-1/capability")).json())
-      .toMatchObject({ repaymentId: "repayment-1", availableActions: [] });
-    expect((await upload(historicalUrl + "/append-attachment-file-uploads")).status).toBe(403);
-    tx.$queryRaw.mockResolvedValueOnce([historical]);
-    const append = await fetch(historicalUrl + "/attachments/append", { method: "POST",
-      headers: { "content-type": "application/json" }, body: JSON.stringify({ fileId: "unbound-file", category: "receipt_or_other" }) });
-    expect(append.status).toBe(410);
-    expect(attachmentBinding).not.toHaveBeenCalled();
-    expect(tx.expenseClaimAttachment.create).not.toHaveBeenCalled();
+    expect(await (await fetch(loanUrl + "/capability")).json()).toMatchObject({
+      availableActions: expect.arrayContaining([
+        "record_expense_claim_loan_repayment",
+        "generate_expense_claim_loan_final_disbursement_pdf"
+      ])
+    });
+    expect((await upload(loanUrl + "/repayment-voucher-file-uploads")).status).toBe(201);
     const allowed = await upload(base + "/ordinary-expense/payment-voucher-file-uploads");
     expect(allowed.status).toBe(201);
     expect(await allowed.json()).toEqual({ id: "ordinary-voucher" });
@@ -402,12 +371,12 @@ describe("ExpenseClaimService", () => {
     expect(publicCash.availableActions.includes("record_expense_claim_payment")).toBe(cashAvailable);
   });
 
-  it("retains read access to exact repayments without advertising retired money actions", async () => {
+  it("advertises reversal only for confirmed repayments and never two-step confirmation", async () => {
     const { service, tx } = createHarness();
     jest.spyOn(service, "getMine").mockResolvedValue({
       id: "claim-1",
       fundsPermissions: {
-        canConfirmLoanRepayment: true,
+        canConfirmLoanRepayment: false,
         canReverseLoanRepayment: true
       },
       loanAccount: { id: "account-1", balanceAmountCents: "500" },
@@ -444,7 +413,7 @@ describe("ExpenseClaimService", () => {
     ).resolves.toEqual({
       claimId: "claim-1",
       repaymentId: "repayment-confirmed",
-      availableActions: []
+      availableActions: ["reverse_expense_claim_loan_repayment"]
     });
   });
   it("reads a new-domain claim detail only for its applicant or handler", async () => {
@@ -1563,9 +1532,9 @@ describe("ExpenseClaimService", () => {
     expect(fundingNotifications.queue).toHaveBeenCalledWith(tx, approved, "reviewer");
   });
 
-  it("keeps the historic loan approval readable but rejects an authorized signature or rejection", async () => {
-    const { service, tx, audit } = createHarness({ roles: ["comprehensive_director"] });
-    const claim = { id: "loan-1", claimType: "loan", status: "approval_pending", applicantUserId: "owner",
+  it("allows an authorized candidate to review a loan approval while still rejecting strangers", async () => {
+    const { service, tx } = createHarness({ roles: ["comprehensive_director"] });
+    const claim = { id: "loan-1", claimType: "loan", loanFundingChannel: "company", status: "approval_pending", applicantUserId: "owner",
       handledByUserId: "owner", projectId: "project-1", requestedAmountCents: 100n, fundedAmountCents: 0n,
       companyPayableAmountCents: 0n, loanOffsetAmountCents: 0n };
     const round = { id: "round-1", currentNodeIndex: 0, applicantUserId: "owner", frozenNodes: [{
@@ -1575,18 +1544,11 @@ describe("ExpenseClaimService", () => {
     tx.employeeProjectLoanEntry.findMany.mockResolvedValue([]);
     tx.approvalInstance.findFirst.mockResolvedValue(round);
     const detail = await service.getMine(claim.id, "reviewer");
-    expect(detail.approval).toMatchObject({ currentNodeName: "综合部主管", canReview: false });
-    expect((await service.getActionCapability(claim.id, "reviewer")).availableActions).not.toContain("review_expense_claim");
+    expect(detail.approval).toMatchObject({ currentNodeName: "综合部主管", canReview: true });
+    expect((await service.getActionCapability(claim.id, "reviewer")).availableActions).toContain("review_expense_claim");
 
-    for (const decision of ["approve", "reject"] as const) {
-      tx.$queryRaw.mockResolvedValueOnce([claim]).mockResolvedValueOnce([round]);
-      await expect(service.review(claim.id, "reviewer", { decision, comment: "保留原审批" })).rejects.toMatchObject({ status: 410 });
-    }
     tx.$queryRaw.mockResolvedValueOnce([claim]).mockResolvedValueOnce([round]);
     await expect(service.review(claim.id, "stranger", { decision: "approve" })).rejects.toMatchObject({ status: 403 });
-    expect(tx.expenseClaim.update).not.toHaveBeenCalled();
-    expect(tx.approvalActionLog.create).not.toHaveBeenCalled();
-    expect(audit.record).not.toHaveBeenCalled();
   });
 
   it("approves an incidental expense into payment instead of loan disbursement", async () => {

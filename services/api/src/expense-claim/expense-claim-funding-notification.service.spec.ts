@@ -6,24 +6,44 @@ import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-
 
 jest.mock("../approval/project-approval-assignments");
 
-it("仅普通费用终审后为财务逐人入队，员工借款不再发资金通知", async () => {
+it("普通费用及暂支备用金终审后按放款渠道分别入队对应放款岗位", async () => {
   jest.mocked(loadEffectiveProjectApprovalAssignments).mockResolvedValue(["one", "one", "two"].map(userId => ({
     projectId: "project", userId, roleKey: "finance_staff", userIsActive: true
   })));
   const createMany = jest.fn().mockResolvedValue({ count: 2 });
-  const tx = { project: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) }, auditLog: { createMany } };
+  const tx = {
+    project: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+    registeredFundAccount: { findUnique: jest.fn().mockResolvedValue({ publicCashCustody: { currentCustodianId: "comp-dir" } }) },
+    user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+    auditLog: { createMany }
+  };
   const sms = { available: () => true, sendDutyIntent: jest.fn() } as unknown as ApprovalSmsService;
   const service = new ExpenseClaimFundingNotificationService({} as PrismaService, sms);
-  const loan = { id: "loan", status: "approved_pending_disbursement", claimType: "loan", projectId: "project", requestedAmountCents: 100n, companyPayableAmountCents: 100n, fundedAmountCents: 0n } as ExpenseClaim;
-  const reimbursement = { ...loan, id: "expense", status: "approved_pending_payment", claimType: "reimbursement" };
+  const companyLoan = {
+    id: "loan-company", status: "approved_pending_disbursement", claimType: "loan", loanFundingChannel: "company",
+    projectId: "project", requestedAmountCents: 100n, companyPayableAmountCents: 0n, fundedAmountCents: 0n
+  } as unknown as ExpenseClaim;
+  const cashLoan = {
+    id: "loan-cash", status: "approved_pending_disbursement", claimType: "loan", loanFundingChannel: "public_cash",
+    projectId: null, requestedAmountCents: 100n, companyPayableAmountCents: 0n, fundedAmountCents: 0n
+  } as unknown as ExpenseClaim;
+  const reimbursement = { ...companyLoan, id: "expense", status: "approved_pending_payment", claimType: "reimbursement", companyPayableAmountCents: 100n };
   const queue = (claim: ExpenseClaim) => service.queue(tx as unknown as Prisma.TransactionClient, claim, "approver");
-  await expect(queue(loan)).resolves.toBe(false);
+  await expect(queue(companyLoan)).resolves.toBe(true);
+  await expect(queue(cashLoan)).resolves.toBe(true);
   await queue(reimbursement);
   await queue({ ...reimbursement, status: "offset_completed" });
   await queue({ ...reimbursement, projectId: null });
   await queue({ ...reimbursement, status: "partially_paid" });
-  expect(createMany).toHaveBeenCalledTimes(1);
+  expect(createMany).toHaveBeenCalledTimes(3);
   expect(createMany.mock.calls[0][0]).toMatchObject({ skipDuplicates: true, data: [
+    { businessId: "loan-company", metadata: { recipientId: "one", duty: "loan_disbursement" } },
+    { businessId: "loan-company", metadata: { recipientId: "two", duty: "loan_disbursement" } }
+  ] });
+  expect(createMany.mock.calls[1][0]).toMatchObject({ skipDuplicates: true, data: [
+    { businessId: "loan-cash", metadata: { recipientId: "comp-dir", duty: "loan_public_cash_disbursement" } }
+  ] });
+  expect(createMany.mock.calls[2][0]).toMatchObject({ skipDuplicates: true, data: [
     { businessId: "expense", metadata: { recipientId: "one", duty: "payment" } },
     { businessId: "expense", metadata: { recipientId: "two", duty: "payment" } }
   ] });

@@ -10,10 +10,12 @@ const field = (key: string, label: string, type: BusinessEntryFieldDefinition["t
 
 // Only field metadata; authorization and all formal effects remain in the expense domain.
 export const EXPENSE_CLAIM_ENTRY_DEFINITION: BusinessEntrySceneDefinition = {
-  key: "expense_claim.application", entityType: "expense_claim", name: "费用申请", description: "报销与零星费用申请", version: 1,
+  key: "expense_claim.application", entityType: "expense_claim", name: "费用申请", description: "报销、暂支备用金与零星费用申请", version: 1,
   fields: [
-    field("claimType", "费用类型", "single_select", { required: true, options: [{ value: "reimbursement", label: "费用报销" }, { value: "incidental_expense", label: "零星费用" }] }),
-    field("companyEntityId", "使用单位", "company", { required: true }),
+    field("claimType", "费用类型", "single_select", { required: true, options: [{ value: "reimbursement", label: "费用报销" }, { value: "loan", label: "暂支备用金 / 借款" }, { value: "incidental_expense", label: "零星费用" }] }),
+    field("companyEntityId", "使用单位", "company", { required: false }),
+    field("loanFundingChannel", "放款渠道", "single_select", { options: [{ value: "public_cash", label: "现金（综合部主管放款）" }, { value: "company", label: "公司（财务/出纳放款）" }] }),
+    field("loanExpectedClearanceOn", "预计清账日期", "date"),
     field("projectId", "所属项目"), field("factWitnessUserId", "事实证明人"), field("applicantUserId", "申请人"),
     field("applicantName", "申请人姓名"), field("applicantPhone", "申请人电话"),
     field("reason", "事由", "long_text", { required: true }),

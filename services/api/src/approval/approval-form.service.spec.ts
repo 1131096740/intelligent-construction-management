@@ -846,7 +846,7 @@ getFileBuffer: jest.fn(async (id: string) => ({ file: { id }, buffer: id.include
     );
   });
 
-  it.each(["expense_claim", "project_expense_request"])(
+  it.each(["project_expense_request"])(
     "only downloads a stored signed archive for authorized historical %s employee loans",
     async (businessType) => {
     const instance = { id: "inst-1", businessType, businessId: "claim-1", status: "approved",

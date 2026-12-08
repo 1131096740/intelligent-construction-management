@@ -895,9 +895,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       });
       return isRetiredProjectEmployeeLoan(expense);
     }
-    if (instance.businessType !== "expense_claim") return false;
-    const claim = await client.expenseClaim.findUnique({ where: { id: instance.businessId }, select: { claimType: true } });
-    return claim?.claimType === "loan";
+    return false;
   }
 
   private async retiredArchiveReason(client: ApprovalFormClient, instance: ApprovalInstance) {
@@ -2437,6 +2435,7 @@ export class ApprovalFormService implements OnModuleDestroy {
         companyPayableAmountCents: true,
         paymentMethod: true,
         payeeNameSnapshot: true,
+        loanFundingChannel: true,
         loanExpectedClearanceAt: true
       }
     });
@@ -2489,6 +2488,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       companyPayableAmountCents: dbMoneyToBigInt(claim.companyPayableAmountCents, "费用公司支付金额"),
       paymentMethod: claim.paymentMethod,
       payeeName: claim.payeeNameSnapshot,
+      loanFundingChannel: claim.loanFundingChannel ?? null,
       loanExpectedClearanceAt: claim.loanExpectedClearanceAt,
       lines: lines.map((line) => ({
         ...line,
