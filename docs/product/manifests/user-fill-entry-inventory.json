@@ -8,9 +8,9 @@
   },
   "status": "ready",
   "summary": {
-    "activeBusinessActionCount": 381,
+    "activeBusinessActionCount": 384,
     "technicalActionCount": 6,
-    "activeBindingCount": 478,
+    "activeBindingCount": 482,
     "retiredWriteEntryCount": 135,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
@@ -1266,6 +1266,38 @@
       "causalVerified": true
     },
     {
+      "id": "contract-generated-archive.director-confirm",
+      "status": "unified_candidate",
+      "usage": "page_action",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contracts/:param/signed-archive-submissions/:param/confirm"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-generated-archive.director-return",
+      "status": "unified_candidate",
+      "usage": "page_action",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contracts/:param/signed-archive-submissions/:param/return"
+      ],
+      "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
       "id": "contract-generated-archive.resume-original",
       "status": "unified_candidate",
       "usage": "page_action",
@@ -1278,6 +1310,23 @@
         "POST /contracts/:param/signed-archive"
       ],
       "bindingCount": 1,
+      "productionConsumerCount": 1,
+      "causalVerified": true
+    },
+    {
+      "id": "contract-generated-archive.submit-for-director",
+      "status": "unified_candidate",
+      "usage": "page_action",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+      "capabilityKind": "server_boolean",
+      "bindingKeys": [
+        "POST /contracts/:param/signed-archive-submissions",
+        "POST /files"
+      ],
+      "bindingCount": 2,
       "productionConsumerCount": 1,
       "causalVerified": true
     },

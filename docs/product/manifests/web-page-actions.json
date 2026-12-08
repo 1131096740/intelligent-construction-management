@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 390,
-    "pageActionCount": 100,
+    "registeredActionCount": 393,
+    "pageActionCount": 103,
     "backgroundActionCount": 290,
-    "reachableVueFileCount": 220,
+    "reachableVueFileCount": 221,
     "routeRootCount": 87,
-    "totalVueFileCount": 221,
-    "parsedVueFileCount": 221,
-    "reachableProductionModuleCount": 379,
-    "templateEventDirectiveCount": 1325,
+    "totalVueFileCount": 222,
+    "parsedVueFileCount": 222,
+    "reachableProductionModuleCount": 380,
+    "templateEventDirectiveCount": 1338,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 383,
-    "candidateProductionMutationConsumerCount": 383,
-    "acceptedProductionMutationConsumerCount": 383,
-    "productionMutationConsumerPairCount": 383,
+    "coveredProductionMutationConsumerCount": 387,
+    "candidateProductionMutationConsumerCount": 387,
+    "acceptedProductionMutationConsumerCount": 387,
+    "productionMutationConsumerPairCount": 387,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 385,
-    "reachableProductionModuleCount": 379,
-    "totalVueFileCount": 221,
-    "parsedVueFileCount": 221
+    "totalProductionModuleCount": 386,
+    "reachableProductionModuleCount": 380,
+    "totalVueFileCount": 222,
+    "parsedVueFileCount": 222
   },
   "actions": [
     {
@@ -2612,7 +2612,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -2658,7 +2658,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -2881,7 +2881,7 @@
         "event": "call",
         "handler": "delegateContractApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 1414,
+        "sourceLine": 1424,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2946,7 +2946,7 @@
         "event": "call",
         "handler": "downloadContractApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 1383,
+        "sourceLine": 1393,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3013,7 +3013,7 @@
         "event": "confirm",
         "handler": "confirmContractReviewApprove",
         "kind": "event",
-        "sourceLine": 1117,
+        "sourceLine": 1126,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -3081,7 +3081,7 @@
         "event": "confirm",
         "handler": "confirmContractReviewReject",
         "kind": "event",
-        "sourceLine": 1130,
+        "sourceLine": 1139,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -3149,7 +3149,7 @@
         "event": "call",
         "handler": "transferContractApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 1399,
+        "sourceLine": 1409,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3214,7 +3214,7 @@
         "event": "confirm",
         "handler": "confirmContractWithdrawal",
         "kind": "event",
-        "sourceLine": 1142,
+        "sourceLine": 1151,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -3281,7 +3281,7 @@
         "event": "call",
         "handler": "associateContractArchiveFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1445,
+        "sourceLine": 1455,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3346,7 +3346,7 @@
         "event": "call",
         "handler": "confirmContractArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1460,
+        "sourceLine": 1470,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3411,7 +3411,7 @@
         "event": "call",
         "handler": "generateContractPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1475,
+        "sourceLine": 1485,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3476,7 +3476,7 @@
         "event": "call",
         "handler": "uploadContractArchivePrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1429,
+        "sourceLine": 1439,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3676,7 +3676,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -3720,7 +3720,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -3895,7 +3895,7 @@
         "event": "call",
         "handler": "downloadArchiveBundleWithCapability",
         "kind": "background_call",
-        "sourceLine": 2419,
+        "sourceLine": 2452,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5120,7 +5120,7 @@
         "event": "call",
         "handler": "downloadContractPrivateFileByTicket",
         "kind": "background_call",
-        "sourceLine": 1594,
+        "sourceLine": 1604,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5171,7 +5171,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -5217,7 +5217,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -5241,7 +5241,7 @@
         "event": "call",
         "handler": "createContractFileDownloadTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 1582,
+        "sourceLine": 1592,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5306,7 +5306,7 @@
         "event": "call",
         "handler": "associateContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1517,
+        "sourceLine": 1527,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5371,7 +5371,7 @@
         "event": "call",
         "handler": "confirmContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1566,
+        "sourceLine": 1576,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5436,7 +5436,7 @@
         "event": "call",
         "handler": "returnContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1551,
+        "sourceLine": 1561,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5501,7 +5501,7 @@
         "event": "call",
         "handler": "uploadContractFinalPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1489,
+        "sourceLine": 1499,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5662,6 +5662,134 @@
       ]
     },
     {
+      "id": "contract-generated-archive.director-confirm",
+      "usage": "page_action",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+      "trigger": {
+        "element": "form",
+        "event": "submit",
+        "handler": "submitDirectorConfirm",
+        "kind": "event",
+        "sourceLine": 171,
+        "sourceColumn": 8
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "canDirectorConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "confirmSignedContractArchiveV2Review",
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive-submissions/:param/confirm",
+          "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contracts/:contractVersionId/signed-archive-submissions/:reviewId/confirm",
+            "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/confirm",
+            "controller": "ContractController",
+            "handler": "confirmSignedArchiveSubmission",
+            "sourceFile": "services/api/src/contract/contract.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "contract.archive.confirm"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitDirectorConfirm",
+              "confirmSignedContractArchiveV2Review"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-generated-archive.director-return",
+      "usage": "page_action",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+      "trigger": {
+        "element": "form",
+        "event": "submit",
+        "handler": "submitDirectorReturn",
+        "kind": "event",
+        "sourceLine": 195,
+        "sourceColumn": 8
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "canDirectorReturn",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "returnSignedContractArchiveV2Review",
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive-submissions/:param/return",
+          "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contracts/:contractVersionId/signed-archive-submissions/:reviewId/return",
+            "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/return",
+            "controller": "ContractController",
+            "handler": "returnSignedArchiveSubmission",
+            "sourceFile": "services/api/src/contract/contract.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "contract.archive.confirm"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitDirectorReturn",
+              "returnSignedContractArchiveV2Review"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "contract-generated-archive.resume-original",
       "usage": "page_action",
       "routePaths": [
@@ -5719,6 +5847,111 @@
             "localCallChain": [
               "submitContinue",
               "archiveSignedContractV2"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "contract-generated-archive.submit-for-director",
+      "usage": "page_action",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "ownerRoutePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+      "trigger": {
+        "element": "form",
+        "event": "submit",
+        "handler": "confirmSubmitForDirector",
+        "kind": "event",
+        "sourceLine": 147,
+        "sourceColumn": 8
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "canSubmitArchive",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "submitSignedContractArchiveV2",
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive-submissions",
+          "normalizedKey": "POST /contracts/:param/signed-archive-submissions",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/contracts/:contractVersionId/signed-archive-submissions",
+            "normalizedKey": "POST /contracts/:param/signed-archive-submissions",
+            "controller": "ContractController",
+            "handler": "submitSignedArchiveForDirectorConfirm",
+            "sourceFile": "services/api/src/contract/contract.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "contract.submit"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmSubmitForDirector",
+              "submitSignedContractArchiveV2"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "uploadPrivateFile",
+          "method": "POST",
+          "path": "/files",
+          "normalizedKey": "POST /files",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files",
+            "normalizedKey": "POST /files",
+            "controller": "FileController",
+            "handler": "upload",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director",
+              "contract_staff",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmSubmitForDirector",
+              "uploadPrivateFile"
             ]
           },
           "ticketFollowups": []
@@ -6400,7 +6633,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -6444,7 +6677,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -7799,7 +8032,7 @@
         "event": "confirm",
         "handler": "confirmSigningMaterialChange",
         "kind": "event",
-        "sourceLine": 1261,
+        "sourceLine": 1270,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -12967,7 +13200,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -13011,7 +13244,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -14407,7 +14640,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -14451,7 +14684,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -17320,7 +17553,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -17364,7 +17597,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 5717,
+              "sourceLine": 5779,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"

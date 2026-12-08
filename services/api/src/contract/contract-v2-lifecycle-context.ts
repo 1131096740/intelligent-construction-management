@@ -3,7 +3,13 @@ import { ConflictException, ServiceUnavailableException } from "@nestjs/common";
 import { assertContractV2ArchivePersistentProof } from "./contract-v2-archive-persistent-proof";
 import { isDeepStrictEqual } from "node:util";
 import type { ApprovalInstance, Contract, ContractSealTask, ContractVersion, Prisma } from "@prisma/client";
-import { chinaDateOnly, type ContractV2LifecycleReadModel, type ContractV2LifecycleActionReadModel } from "@jiangkong/shared-domain";
+import {
+  chinaDateOnly,
+  type ContractV2LifecycleActionReadModel,
+  type ContractV2LifecycleReadModel,
+  type ContractV2PendingArchiveReviewReadModel,
+  type ContractV2ReturnedArchiveReviewReadModel
+} from "@jiangkong/shared-domain";
 import { activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
 import { contractRoundSubmissionSnapshot, hasActiveContractGlobalRole } from "./contract-parallel-duty-access";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
@@ -18,6 +24,182 @@ function object(value: unknown): Record<string, unknown> | null {
 function action(key: ContractV2LifecycleActionReadModel["key"], eligible: boolean, reason: string, released = false): ContractV2LifecycleActionReadModel {
   const enabled = eligible && released;
   return { key, eligible, enabled, reason: enabled ? null : eligible ? WEB_WRITE_CLOSED : reason };
+}
+
+async function readArchiveReviewContext(
+  tx: Prisma.TransactionClient,
+  contract: Contract,
+  version: ContractVersion,
+  actorUserId: string,
+  handlerUserId: string
+): Promise<{
+  pendingArchiveReview: ContractV2PendingArchiveReviewReadModel | null;
+  lastReturnedArchiveReview: ContractV2ReturnedArchiveReviewReadModel | null;
+  access: Awaited<ReturnType<typeof resolveGovernedFinalArchiveAccess>>;
+}> {
+  const reviewClient = (tx as unknown as {
+    contractV2ArchiveReview?: {
+      findFirst?: Prisma.TransactionClient["contractV2ArchiveReview"]["findFirst"];
+    };
+  }).contractV2ArchiveReview;
+  const [pendingRow, returnedRow] = reviewClient?.findFirst
+    ? await Promise.all([
+        reviewClient.findFirst({
+          where: { contractVersionId: version.id, status: "pending_confirm" },
+          orderBy: { createdAt: "desc" }
+        }),
+        reviewClient.findFirst({
+          where: { contractVersionId: version.id, status: "returned" },
+          orderBy: { reviewedAt: "desc" }
+        })
+      ])
+    : [null, null];
+
+  const access = await resolveGovernedFinalArchiveAccess(tx, {
+    actorUserId,
+    projectId: contract.projectId,
+    handlerUserId,
+    uploadedByUserId: pendingRow?.submittedByUserId ?? actorUserId
+  });
+
+  const userIds = [
+    ...(pendingRow ? [pendingRow.submittedByUserId] : []),
+    ...(returnedRow?.reviewedByUserId ? [returnedRow.reviewedByUserId] : [])
+  ];
+  const pendingFileIds = pendingRow && Array.isArray(pendingRow.fileIds)
+    ? pendingRow.fileIds.filter((item): item is string => typeof item === "string")
+    : [];
+  const [users, files] = await Promise.all([
+    userIds.length && typeof tx.user?.findMany === "function"
+      ? tx.user.findMany({ where: { id: { in: [...new Set(userIds)] } }, select: { id: true, name: true } })
+      : Promise.resolve([]),
+    pendingFileIds.length && typeof tx.fileObject?.findMany === "function"
+      ? tx.fileObject.findMany({
+          where: { id: { in: pendingFileIds } },
+          select: { id: true, originalName: true, sizeBytes: true }
+        })
+      : Promise.resolve([])
+  ]);
+  const userNameById = new Map(users.map(u => [u.id, u.name]));
+  const fileById = new Map(files.map(f => [f.id, f]));
+  const canDownloadPending = Boolean(
+    pendingRow && (access.canConfirm || (pendingRow.submittedByUserId === actorUserId && access.canUpload))
+  );
+
+  const pendingArchiveReview: ContractV2PendingArchiveReviewReadModel | null = pendingRow
+    ? {
+        reviewId: pendingRow.id,
+        submittedByUserId: pendingRow.submittedByUserId,
+        submittedByName: userNameById.get(pendingRow.submittedByUserId) ?? "合同员",
+        submittedAt: pendingRow.createdAt.toISOString(),
+        files: pendingFileIds.map((fileId, displayOrder) => {
+          const file = fileById.get(fileId);
+          return {
+            fileId,
+            fileName: file?.originalName ?? `双方签章件_${displayOrder + 1}.pdf`,
+            sizeBytes: file?.sizeBytes ?? 0,
+            displayOrder,
+            canDownload: canDownloadPending
+          };
+        })
+      }
+    : null;
+
+  const lastReturnedArchiveReview: ContractV2ReturnedArchiveReviewReadModel | null = !pendingRow && returnedRow
+    ? {
+        reviewId: returnedRow.id,
+        returnReason: returnedRow.returnReason ?? "",
+        reviewedByName: (returnedRow.reviewedByUserId ? userNameById.get(returnedRow.reviewedByUserId) : null) ?? "合同部主管",
+        reviewedAt: (returnedRow.reviewedAt ?? returnedRow.updatedAt).toISOString()
+      }
+    : null;
+
+  return { pendingArchiveReview, lastReturnedArchiveReview, access };
+}
+
+function resolveV2ArchiveControls(
+  baseState: "pending_seal" | "pending_archive" | "archived",
+  reviewCtx: {
+    pendingArchiveReview: ContractV2PendingArchiveReviewReadModel | null;
+    lastReturnedArchiveReview: ContractV2ReturnedArchiveReviewReadModel | null;
+    access: Awaited<ReturnType<typeof resolveGovernedFinalArchiveAccess>>;
+  },
+  actorUserId: string,
+  isOwnerOrHandler: boolean,
+  archiveBlockedReason: string | null
+) {
+  if (baseState !== "pending_archive") {
+    return {
+      state: baseState as "pending_seal" | "pending_archive" | "pending_archive_confirm" | "archived",
+      archiveMode: "none" as const,
+      archiveAction: action("archive_signed_v2", false, "当前不处于待归档阶段", true),
+      submitArchiveAction: action("submit_archive_v2", false, "当前不处于待归档阶段", true),
+      confirmArchiveAction: action("confirm_archive_v2", false, "当前不处于待主管确认归档阶段", true),
+      returnArchiveAction: action("return_archive_v2", false, "当前不处于待主管确认归档阶段", true),
+      pendingArchiveReview: null,
+      lastReturnedArchiveReview: null
+    };
+  }
+  const { pendingArchiveReview, lastReturnedArchiveReview, access } = reviewCtx;
+  if (pendingArchiveReview) {
+    const isEligibleDirector = !archiveBlockedReason && access.canConfirm &&
+      (pendingArchiveReview.submittedByUserId !== actorUserId || access.canSelfConfirm);
+    const confirmReason = archiveBlockedReason ??
+      (access.canConfirm ? "上传人与归档确认人不能是同一人" : "仅当前全局合同部主管可二次确认合同归档");
+    return {
+      state: "pending_archive_confirm" as const,
+      archiveMode: isEligibleDirector ? "director_review" as const : "none" as const,
+      archiveAction: action("archive_signed_v2", false, "已提交合同部主管二次确认，等待主管审核", true),
+      submitArchiveAction: action("submit_archive_v2", false, "已提交合同部主管二次确认，等待主管审核", true),
+      confirmArchiveAction: action("confirm_archive_v2", isEligibleDirector, confirmReason, true),
+      returnArchiveAction: action("return_archive_v2", isEligibleDirector, confirmReason, true),
+      pendingArchiveReview,
+      lastReturnedArchiveReview: null
+    };
+  }
+  if (archiveBlockedReason) {
+    return {
+      state: "pending_archive" as const,
+      archiveMode: "none" as const,
+      archiveAction: action("archive_signed_v2", false, archiveBlockedReason, true),
+      submitArchiveAction: action("submit_archive_v2", false, archiveBlockedReason, true),
+      confirmArchiveAction: action("confirm_archive_v2", false, "当前不处于待主管确认归档阶段", true),
+      returnArchiveAction: action("return_archive_v2", false, "当前不处于待主管确认归档阶段", true),
+      pendingArchiveReview: null,
+      lastReturnedArchiveReview
+    };
+  }
+  const canDirectSelfConfirm = isOwnerOrHandler && access.canUpload && access.canSelfConfirm;
+  const canSubmitForReview = isOwnerOrHandler && access.canUpload && !access.canSelfConfirm;
+  const archiveMode = canDirectSelfConfirm
+    ? "direct_self_confirm" as const
+    : canSubmitForReview
+      ? "submit_for_director_confirm" as const
+      : "none" as const;
+  return {
+    state: "pending_archive" as const,
+    archiveMode,
+    archiveAction: action(
+      "archive_signed_v2",
+      canDirectSelfConfirm,
+      canSubmitForReview
+        ? "普通合同员上传双方签章原件后，须由合同部主管二次确认方可归档生效"
+        : "仅当前原经办人且具备当前合同部主管权限可直接归档生效",
+      true
+    ),
+    submitArchiveAction: action(
+      "submit_archive_v2",
+      canSubmitForReview,
+      canDirectSelfConfirm
+        ? "当前合同部主管本人经办可直接归档生效"
+        : "仅当前原经办人且具备项目合同上传权限可上传双方签章原件",
+      true
+    ),
+    confirmArchiveAction: action("confirm_archive_v2", false, "请先由合同经办人上传双方签章原件", true),
+    returnArchiveAction: action("return_archive_v2", false, "请先由合同经办人上传双方签章原件", true),
+    pendingArchiveReview: null,
+    lastReturnedArchiveReview
+  };
 }
 
 async function readExternalLifecycle(tx: Prisma.TransactionClient, contract: Contract, version: ContractVersion,
@@ -57,13 +239,19 @@ async function readExternalLifecycle(tx: Prisma.TransactionClient, contract: Con
     return unavailable(state === "archived" ? "当前归档持久证据尚未完整确认，请查询原归档标识" : "当前盖章或归档办理资格尚未就绪，请保留当前资料");
   }
 
-  const canArchive = state === "pending_archive" && actorUserId === task.handlerUserId
-    && (await resolveGovernedFinalArchiveAccess(tx, { actorUserId, projectId: contract.projectId, handlerUserId: task.handlerUserId })).canUpload;
+  const reviewCtx = state === "pending_archive"
+    ? await readArchiveReviewContext(tx, contract, version, actorUserId, task.handlerUserId)
+    : { pendingArchiveReview: null, lastReturnedArchiveReview: null, access: { actingRoleKey: null, canUpload: false, canConfirm: false, canSelfConfirm: false } };
+  const controls = resolveV2ArchiveControls(state, reviewCtx, actorUserId, actorUserId === task.handlerUserId, null);
   return { protocolVersion: 2, contractVersionId: version.id, status: "ready", source: "generated_approval",
-    scope: relationship === "outside" ? "outside_original" : "upward_original", webWriteReleased: state !== "archived", actorUserId,
+    scope: relationship === "outside" ? "outside_original" : "upward_original", webWriteReleased: controls.state !== "archived", actorUserId,
     approvalInstanceId: round.id, sealTaskId: task.id, documentContentRevision: version.documentContentRevision, documentContentFingerprint: fingerprint,
-    state, sealAction: action("confirm_seal_v2", state === "pending_seal", "当前不处于待盖章确认阶段", true),
-    archiveAction: action("archive_signed_v2", canArchive, state === "pending_archive" ? "仅当前原经办人且具备项目合同上传权限可归档" : "当前不处于待归档阶段", true),
+    state: controls.state, archiveMode: controls.archiveMode, pendingArchiveReview: controls.pendingArchiveReview, lastReturnedArchiveReview: controls.lastReturnedArchiveReview,
+    sealAction: action("confirm_seal_v2", state === "pending_seal", "当前不处于待盖章确认阶段", true),
+    archiveAction: controls.archiveAction,
+    submitArchiveAction: controls.submitArchiveAction,
+    confirmArchiveAction: controls.confirmArchiveAction,
+    returnArchiveAction: controls.returnArchiveAction,
     sealOutcome: { status: completedSeal ? "completed" : "pending", completedAt: task.completedAt?.toISOString() ?? null, completedByUserId: task.completedByUserId },
     approvalSource: { status: "references_ready" }, signedFilePolicy: { mimeType: "application/pdf", minCount: 1, maxCount: 20, ordered: true } };
 }
@@ -145,21 +333,28 @@ export async function readContractV2LifecycleContext(
     state = "archived";
   } else return unavailable("当前合同或盖章任务状态不可办理");
   const canSeal = state === "pending_seal" && await hasActiveContractGlobalRole(tx, actorUserId, "comprehensive_director");
-  let archiveReason = state === "pending_archive" ? "仅当前原经办人且具备项目合同上传权限可归档" : "当前不处于待归档阶段";
-  let canArchive = state === "pending_archive" && actorUserId === contract.ownerUserId && (await resolveGovernedFinalArchiveAccess(tx, { actorUserId, projectId: contract.projectId, handlerUserId: task.handlerUserId })).canUpload;
+  let archiveBlockedReason: string | null = null;
   if (state === "pending_archive") {
     const project = await tx.project.findUnique({ where: { id: contract.projectId }, select: { isActive: true } });
     const participant = typeof company.projectParticipatingCompanyId === "string" ? await tx.projectParticipatingCompany.findUnique({ where: { id: company.projectParticipatingCompanyId } }) : null;
     const day = new Date(`${chinaDateOnly(new Date())}T00:00:00.000Z`);
-    if (!project?.isActive) { canArchive = false; archiveReason = "项目当前不可办理归档"; }
+    if (!project?.isActive) { archiveBlockedReason = "项目当前不可办理归档"; }
     else if (!participant || participant.projectId !== contract.projectId || participant.companyEntityId !== version.companyEntityIdSnapshot || participant.effectiveFrom > day || participant.endedAt && participant.endedAt <= day) {
-      canArchive = false; archiveReason = "签约公司在当前归档日期的项目参与资格已变化";
+      archiveBlockedReason = "签约公司在当前归档日期的项目参与资格已变化";
     }
   }
-  return { protocolVersion: 2, contractVersionId: version.id, status: "ready", source: "generated_approval", scope: "inside_original", webWriteReleased: state !== "archived", actorUserId,
+  const reviewCtx = state === "pending_archive"
+    ? await readArchiveReviewContext(tx, contract, version, actorUserId, task.handlerUserId)
+    : { pendingArchiveReview: null, lastReturnedArchiveReview: null, access: { actingRoleKey: null, canUpload: false, canConfirm: false, canSelfConfirm: false } };
+  const controls = resolveV2ArchiveControls(state, reviewCtx, actorUserId, actorUserId === contract.ownerUserId, archiveBlockedReason);
+  return { protocolVersion: 2, contractVersionId: version.id, status: "ready", source: "generated_approval", scope: "inside_original", webWriteReleased: controls.state !== "archived", actorUserId,
     approvalInstanceId: round.id, sealTaskId: task.id, documentContentRevision: version.documentContentRevision, documentContentFingerprint: version.documentContentFingerprint,
-    state, sealAction: action("confirm_seal_v2", canSeal, state === "pending_seal" ? "仅当前有效综合主管可确认已盖章" : "当前不处于待盖章确认阶段", true),
-    archiveAction: action("archive_signed_v2", canArchive, archiveReason, true),
+    state: controls.state, archiveMode: controls.archiveMode, pendingArchiveReview: controls.pendingArchiveReview, lastReturnedArchiveReview: controls.lastReturnedArchiveReview,
+    sealAction: action("confirm_seal_v2", canSeal, state === "pending_seal" ? "仅当前有效综合主管可确认已盖章" : "当前不处于待盖章确认阶段", true),
+    archiveAction: controls.archiveAction,
+    submitArchiveAction: controls.submitArchiveAction,
+    confirmArchiveAction: controls.confirmArchiveAction,
+    returnArchiveAction: controls.returnArchiveAction,
     sealOutcome: { status: task.status === "completed" ? "completed" : "pending", completedAt: task.completedAt?.toISOString() ?? null, completedByUserId: task.completedByUserId },
     approvalSource: { status: "references_ready" }, signedFilePolicy: { mimeType: "application/pdf", minCount: 1, maxCount: 20, ordered: true } };
 }

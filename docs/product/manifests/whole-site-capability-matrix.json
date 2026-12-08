@@ -14,25 +14,25 @@
   "inputManifests": {
     "nestRoutes": {
       "path": "docs/product/manifests/nest-business-routes.json",
-      "sha256": "811ddc421e99665f9ebc7993fd55114e62a4a675ac964107dbb8f83156c2b69c",
+      "sha256": "4ebfd457d3aaf40fb066f5bf103f89de45a10e62c5698b4e493745a46bb98174",
       "status": "ready",
       "summary": {
-        "routeCount": 940
+        "routeCount": 943
       }
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "28f65d2af62ba1e7828ffc359989bef4e3f784a52e62ae74f3ad96bd351ab83a",
+      "sha256": "9b3607ebe075bc1d0202abf3b3cdc68cdb3a5bc9dad2fedb1ba7bd4873069094",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
-        "exportedFunctionCount": 788,
-        "transportWrapperCount": 769,
+        "exportedFunctionCount": 791,
+        "transportWrapperCount": 772,
         "pureExportCount": 19,
-        "mainRequestBindingCount": 853,
+        "mainRequestBindingCount": 856,
         "ticketFollowupCount": 6,
-        "requestEdgeCount": 796,
-        "productionConsumerCount": 589,
+        "requestEdgeCount": 799,
+        "productionConsumerCount": 592,
         "orphanWrapperCount": 0,
         "testOnlyWrapperCount": 0,
         "unreferencedWrapperCount": 0,
@@ -42,46 +42,46 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "37fe917410478586c861c07015a665a61b67d21114c300050a4f6be1ffc9b077",
+      "sha256": "7a890322b65fab0aaf40fc3d4b9f2f6832ab290819687a59e835ff836c9b4292",
       "status": "ready",
       "summary": {
-        "registeredActionCount": 390,
-        "pageActionCount": 100,
+        "registeredActionCount": 393,
+        "pageActionCount": 103,
         "backgroundActionCount": 290,
-        "reachableVueFileCount": 220,
+        "reachableVueFileCount": 221,
         "routeRootCount": 87,
-        "totalVueFileCount": 221,
-        "parsedVueFileCount": 221,
-        "reachableProductionModuleCount": 379,
-        "templateEventDirectiveCount": 1325,
+        "totalVueFileCount": 222,
+        "parsedVueFileCount": 222,
+        "reachableProductionModuleCount": 380,
+        "templateEventDirectiveCount": 1338,
         "propCallbackDirectiveCount": 4,
-        "coveredProductionMutationConsumerCount": 383,
-        "candidateProductionMutationConsumerCount": 383,
-        "acceptedProductionMutationConsumerCount": 383,
-        "productionMutationConsumerPairCount": 383,
+        "coveredProductionMutationConsumerCount": 387,
+        "candidateProductionMutationConsumerCount": 387,
+        "acceptedProductionMutationConsumerCount": 387,
+        "productionMutationConsumerPairCount": 387,
         "blockerCount": 0
       }
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "d42ccc8abaffaa2d9fc7b2637e0257aac6a34738c9d0561908249ba8ae4b1e28",
+      "sha256": "4f1341d29cffd88ed94a9370cdbd33773ac7383db4a14865bebaad43af282d03",
       "status": "ready",
       "summary": {
-        "routeCount": 940,
-        "exactRouteCount": 940,
-        "normalizedRouteCount": 940,
+        "routeCount": 943,
+        "exactRouteCount": 943,
+        "normalizedRouteCount": 943,
         "classificationOverrideCount": 346,
         "consumerSurfaceOverrideCount": 108,
         "classificationOverrideSha256": "5c4f32c75bff41ba0255cde468a27d8a22d6425cd1daaee60f9bfdc1675f90f9",
         "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
-        "derivedProductionPageCount": 594,
-        "pageRouteCount": 613,
+        "derivedProductionPageCount": 597,
+        "pageRouteCount": 616,
         "externalTakeoverCount": 73,
         "exitCandidateCount": 148,
         "internalTaskCount": 106,
         "unclassifiedCount": 0,
         "consumerSurfaceCounts": {
-          "web_api_wrapper": 624,
+          "web_api_wrapper": 627,
           "auth_store": 5,
           "signed_ticket_delivery": 2,
           "machine_probe": 2,
@@ -93,23 +93,23 @@
     }
   },
   "summary": {
-    "routeCount": 940,
-    "pageRouteCount": 613,
+    "routeCount": 943,
+    "pageRouteCount": 616,
     "externalTakeoverRouteCount": 73,
     "exitCandidateRouteCount": 148,
     "internalTaskRouteCount": 106,
     "unclassifiedRouteCount": 0,
-    "mainRequestBindingCount": 853,
+    "mainRequestBindingCount": 856,
     "webRequestWithoutNestCount": 0,
     "authRequestWithoutNestCount": 0,
     "orphanWrapperCount": 0,
     "duplicateMutationRouteCount": 0,
-    "registeredActionCount": 390,
-    "actionBindingCount": 488,
-    "acceptedActionBindingCount": 449,
+    "registeredActionCount": 393,
+    "actionBindingCount": 492,
+    "acceptedActionBindingCount": 453,
     "unresolvedActionBindingCount": 0,
-    "productionMutationConsumerPairCount": 383,
-    "coveredProductionMutationConsumerPairCount": 383,
+    "productionMutationConsumerPairCount": 387,
+    "coveredProductionMutationConsumerPairCount": 387,
     "uncoveredProductionMutationConsumerPairCount": 0,
     "blockerCount": 0
   },
@@ -4870,6 +4870,7 @@
           "bodyKind": "none",
           "productionConsumers": [
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
             "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
             "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
           ],
@@ -28077,6 +28078,210 @@
     {
       "route": {
         "method": "POST",
+        "path": "/contracts/:contractVersionId/signed-archive-submissions/:reviewId/confirm",
+        "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/confirm",
+        "controller": "ContractController",
+        "handler": "confirmSignedArchiveSubmission",
+        "sourceFile": "services/api/src/contract/contract.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.archive.confirm",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "confirmSignedContractArchiveV2Review",
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive-submissions/:param/confirm",
+          "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/confirm",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/core-flow-read.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-generated-archive.director-confirm",
+          "bindingIndex": 0,
+          "identity": "contract-generated-archive.director-confirm\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000confirmSignedContractArchiveV2Review\u0000POST\u0000POST /contracts/:param/signed-archive-submissions/:param/confirm\u00000",
+          "usage": "page_action",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "canDirectorConfirm",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "confirmSignedContractArchiveV2Review",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contracts/:contractVersionId/signed-archive-submissions/:reviewId/return",
+        "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/return",
+        "controller": "ContractController",
+        "handler": "returnSignedArchiveSubmission",
+        "sourceFile": "services/api/src/contract/contract.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.archive.confirm",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "returnSignedContractArchiveV2Review",
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive-submissions/:param/return",
+          "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/return",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/core-flow-read.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-generated-archive.director-return",
+          "bindingIndex": 0,
+          "identity": "contract-generated-archive.director-return\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000returnSignedContractArchiveV2Review\u0000POST\u0000POST /contracts/:param/signed-archive-submissions/:param/return\u00000",
+          "usage": "page_action",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "canDirectorReturn",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "returnSignedContractArchiveV2Review",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
+        "path": "/contracts/:contractVersionId/signed-archive-submissions",
+        "normalizedKey": "POST /contracts/:param/signed-archive-submissions",
+        "controller": "ContractController",
+        "handler": "submitSignedArchiveForDirectorConfirm",
+        "sourceFile": "services/api/src/contract/contract.controller.ts",
+        "authorizationScope": "guard_metadata_only",
+        "authentication": "authenticated",
+        "guardAuthorization": "project_action",
+        "isPublic": false,
+        "requiredPositions": [],
+        "requiredProjectAction": "contract.submit",
+        "authorizationCombination": null,
+        "contractCutoverSurface": false,
+        "contractCutoverLegacyWrite": false,
+        "contractCutoverTombstoneWrite": false
+      },
+      "usage": "page",
+      "consumerSurface": "web_api_wrapper",
+      "wrapperRequests": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "submitSignedContractArchiveV2",
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive-submissions",
+          "normalizedKey": "POST /contracts/:param/signed-archive-submissions",
+          "bodyKind": "json",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "testConsumers": [
+            "apps/web-admin/src/api/core-flow-read.api.test.ts"
+          ]
+        }
+      ],
+      "authTransports": [],
+      "actions": [
+        {
+          "actionId": "contract-generated-archive.submit-for-director",
+          "bindingIndex": 0,
+          "identity": "contract-generated-archive.submit-for-director\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000submitSignedContractArchiveV2\u0000POST\u0000POST /contracts/:param/signed-archive-submissions\u00000",
+          "usage": "page_action",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "canSubmitArchive",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "submitSignedContractArchiveV2",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        }
+      ],
+      "mutationCoverage": "covered",
+      "blockerCodes": []
+    },
+    {
+      "route": {
+        "method": "POST",
         "path": "/contracts/:contractVersionId/signed-archive",
         "normalizedKey": "POST /contracts/:param/signed-archive",
         "controller": "ContractController",
@@ -30915,6 +31120,7 @@
             "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
             "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
             "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
             "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
             "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
@@ -31053,6 +31259,31 @@
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts"
+          ],
+          "causalVerified": true,
+          "accepted": true,
+          "blockerCodes": []
+        },
+        {
+          "actionId": "contract-generated-archive.submit-for-director",
+          "bindingIndex": 1,
+          "identity": "contract-generated-archive.submit-for-director\u0000apps/web-admin/src/api/core-flow-read.api.ts\u0000uploadPrivateFile\u0000POST\u0000POST /files\u00001",
+          "usage": "page_action",
+          "semantic": "business_write",
+          "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+          "capability": {
+            "kind": "server_boolean",
+            "source": "canSubmitArchive",
+            "serverDerived": true,
+            "dominatesTrigger": true
+          },
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "wrapper": "uploadPrivateFile",
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
           ],
           "causalVerified": true,
           "accepted": true,

@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 60,
-    "exportedFunctionCount": 788,
-    "transportWrapperCount": 769,
+    "exportedFunctionCount": 791,
+    "transportWrapperCount": 772,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 853,
+    "mainRequestBindingCount": 856,
     "ticketFollowupCount": 6,
-    "requestEdgeCount": 796,
-    "productionConsumerCount": 589,
+    "requestEdgeCount": 799,
+    "productionConsumerCount": 592,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 385,
-    "reachableProductionModuleCount": 379
+    "productionModuleCount": 386,
+    "reachableProductionModuleCount": 380
   },
   "wrappers": [
     {
@@ -6381,6 +6381,36 @@
       "unreachableConsumers": []
     },
     {
+      "name": "confirmSignedContractArchiveV2Review",
+      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive-submissions/:param/confirm",
+          "normalizedPath": "/contracts/:param/signed-archive-submissions/:param/confirm",
+          "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/confirm",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmSignedContractArchiveV2Review",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "copyAbandonedContractDraft",
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "kind": "transport",
@@ -6475,7 +6505,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 5746,
+          "sourceLine": 5808,
           "method": "POST",
           "path": "/files/download-package",
           "normalizedPath": "/files/download-package",
@@ -6858,7 +6888,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7188,
+          "sourceLine": 7250,
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
           "normalizedPath": "/approval-forms/:param/:param/download",
@@ -6891,7 +6921,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7168,
+          "sourceLine": 7230,
           "method": "GET",
           "path": "/contracts/ledger-export?:param",
           "normalizedPath": "/contracts/ledger-export",
@@ -6921,7 +6951,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7168,
+          "sourceLine": 7230,
           "method": "GET",
           "path": "/projects/:param/contract-takeovers/:param/detail-export",
           "normalizedPath": "/projects/:param/contract-takeovers/:param/detail-export",
@@ -6949,7 +6979,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 5858,
+          "sourceLine": 5920,
           "method": "GET",
           "path": "/projects/:param/contract-takeovers/import-template",
           "normalizedPath": "/projects/:param/contract-takeovers/import-template",
@@ -6976,7 +7006,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7168,
+          "sourceLine": 7230,
           "method": "GET",
           "path": "/projects/:param/contract-takeovers/ledger-export",
           "normalizedPath": "/projects/:param/contract-takeovers/ledger-export",
@@ -7004,7 +7034,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2917,
+          "sourceLine": 2979,
           "method": "POST",
           "path": "/operating-projections/export",
           "normalizedPath": "/operating-projections/export",
@@ -7034,7 +7064,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7168,
+          "sourceLine": 7230,
           "method": "GET",
           "path": "/payments/ledger-export?:param",
           "normalizedPath": "/payments/ledger-export",
@@ -7094,7 +7124,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 5717,
+          "sourceLine": 5779,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -7127,7 +7157,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 3992,
+          "sourceLine": 4054,
           "method": "POST",
           "path": "/projects/:param/expense-requests/:param/approval-pdf-download-ticket",
           "normalizedPath": "/projects/:param/expense-requests/:param/approval-pdf-download-ticket",
@@ -7186,7 +7216,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7220,
+          "sourceLine": 7282,
           "method": "GET",
           "path": "/settlements/:param/attachment-templates/:param/download",
           "normalizedPath": "/settlements/:param/attachment-templates/:param/download",
@@ -7215,7 +7245,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7207,
+          "sourceLine": 7269,
           "method": "GET",
           "path": "/settlements/:param/draft-excel",
           "normalizedPath": "/settlements/:param/draft-excel",
@@ -7244,7 +7274,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7235,
+          "sourceLine": 7297,
           "method": "POST",
           "path": "/settlements/:param/approval-pdf/latest",
           "normalizedPath": "/settlements/:param/approval-pdf/latest",
@@ -7273,7 +7303,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7168,
+          "sourceLine": 7230,
           "method": "GET",
           "path": "/settlements/ledger-export",
           "normalizedPath": "/settlements/ledger-export",
@@ -7303,7 +7333,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 7168,
+          "sourceLine": 7230,
           "method": "GET",
           "path": "/settlements/signed-ledger-export?:param",
           "normalizedPath": "/settlements/signed-ledger-export",
@@ -7902,6 +7932,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
         "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
       ],
@@ -11101,6 +11132,36 @@
       "unreachableConsumers": []
     },
     {
+      "name": "returnSignedContractArchiveV2Review",
+      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive-submissions/:param/return",
+          "normalizedPath": "/contracts/:param/signed-archive-submissions/:param/return",
+          "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/return",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "returnSignedContractArchiveV2Review",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "reviewContractTakeoverCompanyEntityCorrection",
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "kind": "transport",
@@ -11639,6 +11700,36 @@
       "unreachableConsumers": []
     },
     {
+      "name": "submitSignedContractArchiveV2",
+      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive-submissions",
+          "normalizedPath": "/contracts/:param/signed-archive-submissions",
+          "normalizedKey": "POST /contracts/:param/signed-archive-submissions",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "submitSignedContractArchiveV2",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
       "name": "submitSignedContractChange",
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "kind": "transport",
@@ -12047,6 +12138,7 @@
         "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
         "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
         "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
         "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
         "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",

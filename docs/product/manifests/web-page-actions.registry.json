@@ -8442,6 +8442,82 @@
       ]
     },
     {
+      "id": "contract-generated-archive.submit-for-director",
+      "usage": "page_action",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+      "trigger": {
+        "element": "form",
+        "event": "submit",
+        "handler": "confirmSubmitForDirector"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "canSubmitArchive"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "name": "submitSignedContractArchiveV2"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "name": "uploadPrivateFile"
+        }
+      ]
+    },
+    {
+      "id": "contract-generated-archive.director-confirm",
+      "usage": "page_action",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+      "trigger": {
+        "element": "form",
+        "event": "submit",
+        "handler": "submitDirectorConfirm"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "canDirectorConfirm"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "name": "confirmSignedContractArchiveV2Review"
+        }
+      ]
+    },
+    {
+      "id": "contract-generated-archive.director-return",
+      "usage": "page_action",
+      "routePaths": [
+        "/合同管理/:contractId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+      "trigger": {
+        "element": "form",
+        "event": "submit",
+        "handler": "submitDirectorReturn"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "canDirectorReturn"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "name": "returnSignedContractArchiveV2Review"
+        }
+      ]
+    },
+    {
       "id": "contract-work-completion.save-draft",
       "usage": "page_action",
       "routePaths": [

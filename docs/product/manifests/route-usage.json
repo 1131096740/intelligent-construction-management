@@ -10,21 +10,21 @@
     "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
   },
   "summary": {
-    "routeCount": 940,
-    "exactRouteCount": 940,
-    "normalizedRouteCount": 940,
+    "routeCount": 943,
+    "exactRouteCount": 943,
+    "normalizedRouteCount": 943,
     "classificationOverrideCount": 346,
     "consumerSurfaceOverrideCount": 108,
     "classificationOverrideSha256": "5c4f32c75bff41ba0255cde468a27d8a22d6425cd1daaee60f9bfdc1675f90f9",
     "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
-    "derivedProductionPageCount": 594,
-    "pageRouteCount": 613,
+    "derivedProductionPageCount": 597,
+    "pageRouteCount": 616,
     "externalTakeoverCount": 73,
     "exitCandidateCount": 148,
     "internalTaskCount": 106,
     "unclassifiedCount": 0,
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 624,
+      "web_api_wrapper": 627,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
@@ -35,7 +35,7 @@
   },
   "evidence": {
     "upstreamWebManifestStatus": "ready",
-    "productionWrapperRouteCount": 624,
+    "productionWrapperRouteCount": 627,
     "authStoreRouteCount": 5,
     "productionTicketFollowupCount": 4
   },
@@ -4393,6 +4393,7 @@
             "normalizedKey": "GET /contracts/:param",
             "productionConsumers": [
               "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+              "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
               "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
               "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
             ]
@@ -5593,7 +5594,7 @@
             "wrapper": "downloadPrivateFileByTicket",
             "method": "GET",
             "ticketField": "downloadUrl",
-            "sourceLine": 5717,
+            "sourceLine": 5779,
             "productionConsumers": [
               "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
               "apps/web-admin/src/components/files/PrivatePdfActions.vue",
@@ -22133,6 +22134,129 @@
     },
     {
       "method": "POST",
+      "path": "/contracts/:contractVersionId/signed-archive-submissions",
+      "normalizedKey": "POST /contracts/:param/signed-archive-submissions",
+      "controller": "ContractController",
+      "handler": "submitSignedArchiveForDirectorConfirm",
+      "sourceFile": "services/api/src/contract/contract.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.submit",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+            "wrapper": "submitSignedContractArchiveV2",
+            "method": "POST",
+            "normalizedPath": "/contracts/:param/signed-archive-submissions",
+            "normalizedKey": "POST /contracts/:param/signed-archive-submissions",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contracts/:contractVersionId/signed-archive-submissions/:reviewId/confirm",
+      "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/confirm",
+      "controller": "ContractController",
+      "handler": "confirmSignedArchiveSubmission",
+      "sourceFile": "services/api/src/contract/contract.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.archive.confirm",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+            "wrapper": "confirmSignedContractArchiveV2Review",
+            "method": "POST",
+            "normalizedPath": "/contracts/:param/signed-archive-submissions/:param/confirm",
+            "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/confirm",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/contracts/:contractVersionId/signed-archive-submissions/:reviewId/return",
+      "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/return",
+      "controller": "ContractController",
+      "handler": "returnSignedArchiveSubmission",
+      "sourceFile": "services/api/src/contract/contract.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "contract.archive.confirm",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+            "wrapper": "returnSignedContractArchiveV2Review",
+            "method": "POST",
+            "normalizedPath": "/contracts/:param/signed-archive-submissions/:param/return",
+            "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/return",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
       "path": "/contracts/:contractVersionId/signed-changes",
       "normalizedKey": "POST /contracts/:param/signed-changes",
       "controller": "ContractController",
@@ -23610,6 +23734,7 @@
               "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
               "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
               "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+              "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
               "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
               "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
               "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",

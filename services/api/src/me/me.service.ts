@@ -2301,14 +2301,30 @@ export class MeService {
       if (!round || round.status !== "approved" || round.businessType !== "contract_version" || round.flowType !== "contract.approve" || round.businessId !== version.id || !snapshot || snapshot.contractVersionId !== version.id || snapshot.documentContentRevision !== version.documentContentRevision || snapshot.documentContentFingerprint !== version.documentContentFingerprint || round.applicantUserId !== contract.ownerUserId || task.handlerUserId !== contract.ownerUserId) continue;
       const seal = version.status === "approved_pending_seal" && task.status === "in_seal";
       const archive = version.status === "seal_approved_pending_archive" && task.status === "completed" && task.completedAt && task.completedByUserId;
-      if (!seal && (!archive || task.handlerUserId !== userId)) continue;
+      const pendingV2Review = archive && typeof (this.prisma as unknown as { contractV2ArchiveReview?: { findFirst?: Prisma.TransactionClient["contractV2ArchiveReview"]["findFirst"] } }).contractV2ArchiveReview?.findFirst === "function"
+        ? await this.prisma.contractV2ArchiveReview.findFirst({
+            where: { contractVersionId: version.id, status: "pending_confirm" },
+            orderBy: { createdAt: "desc" }
+          })
+        : null;
+      const directorConfirm = Boolean(archive && pendingV2Review);
+      const handlerArchive = Boolean(archive && !pendingV2Review && task.handlerUserId === userId);
+      if (!seal && !directorConfirm && !handlerArchive) continue;
       const code = contract.code ?? contract.temporaryCode;
       if (!code) continue;
-      const hasCurrentRole = async (tx: Prisma.TransactionClient) => seal
-        ? hasActiveContractGlobalRole(tx, userId, "comprehensive_director")
-        : (await resolveGovernedFinalArchiveAccess(tx, {
-          actorUserId: userId, projectId: contract.projectId, handlerUserId: task.handlerUserId
-        })).canUpload;
+      let canSelfConfirmHandlerArchive = false;
+      const hasCurrentRole = async (tx: Prisma.TransactionClient) => {
+        if (seal) return hasActiveContractGlobalRole(tx, userId, "comprehensive_director");
+        const access = await resolveGovernedFinalArchiveAccess(tx, {
+          actorUserId: userId,
+          projectId: contract.projectId,
+          handlerUserId: task.handlerUserId,
+          uploadedByUserId: directorConfirm ? pendingV2Review?.submittedByUserId : userId
+        });
+        if (directorConfirm) return access.canConfirm;
+        canSelfConfirmHandlerArchive = access.canSelfConfirm;
+        return access.canUpload;
+      };
       const identity = snapshot.signingIdentity;
       const relationship = identity && typeof identity === "object" && "relationship" in identity ? identity.relationship : null;
       const external = isNonInsideContractSubject(version.signingSubjectType) || relationship === "outside" || relationship === "upward";
@@ -2330,20 +2346,30 @@ export class MeService {
         const project = await tx.project.findUnique({ where: { id: contract.projectId }, select: { isActive: true } });
         if (!project?.isActive || !await readCurrentContract() || !await hasCurrentRole(tx)) return null;
         if (lifecycle?.status !== "ready") return true;
-        const expectedState = seal ? "pending_seal" : "pending_archive";
+        const expectedState = seal ? "pending_seal" : directorConfirm ? "pending_archive_confirm" : "pending_archive";
         if (lifecycle.approvalInstanceId !== round.id || lifecycle.sealTaskId !== task.id ||
           lifecycle.state !== expectedState) return null;
-        return !lifecycle.webWriteReleased || !(seal ? lifecycle.sealAction.enabled : lifecycle.archiveAction.enabled);
+        const actionEnabled = seal
+          ? lifecycle.sealAction.enabled
+          : directorConfirm
+            ? Boolean(lifecycle.confirmArchiveAction?.enabled)
+            : Boolean(lifecycle.archiveAction.enabled || lifecycle.submitArchiveAction?.enabled);
+        return !lifecycle.webWriteReleased || !actionEnabled;
       }) : await hasCurrentRole(this.prisma) ? false : null;
       if (blocked === null) continue;
       const queue = blocked ? result.blocked : result.pending;
-      queue.push({ id: `contract-v2-${seal ? "seal" : "archive"}:${version.id}`, type: blocked ? "blocker" : "archive", businessType: "contract_version", businessId: version.id,
+      const itemTime = directorConfirm && pendingV2Review ? pendingV2Review.createdAt : version.updatedAt;
+      queue.push({ id: `contract-v2-${seal ? "seal" : directorConfirm ? "archive-confirm" : "archive"}:${version.id}`, type: blocked ? "blocker" : "archive", businessType: "contract_version", businessId: version.id,
         title: contract.name, projectName: names.get(contract.projectId) ?? "所属项目", businessCode: code,
         amountText: version.amountYuan === null ? "金额待确定" : `${version.amountYuan.toFixed(4)} 元`,
-        currentNode: blocked ? (seal ? "盖章办理暂不可用" : "归档办理暂不可用") : (seal ? "确认已盖章" : "归档双方签章原件"),
-        nextAction: blocked ? "查看合同详情并保留当前资料" : (seal ? "核对线下盖章完成后确认" : "上传双方签章PDF后直接归档生效"),
-        [workItemNoticeAt]: version.updatedAt,
-        stayedText: this.stayedText(version.updatedAt), targetPath: `/合同管理/${code}`, tone: blocked || seal ? "warning" : "primary" });
+        currentNode: blocked
+          ? (seal ? "盖章办理暂不可用" : "归档办理暂不可用")
+          : (seal ? "确认已盖章" : directorConfirm ? "待合同主管确认归档" : canSelfConfirmHandlerArchive ? "归档双方签章原件" : "上传双方签章原件"),
+        nextAction: blocked
+          ? "查看合同详情并保留当前资料"
+          : (seal ? "核对线下盖章完成后确认" : directorConfirm ? "核对双方签章原件并确认合同归档生效" : canSelfConfirmHandlerArchive ? "上传双方签章PDF后直接归档生效" : "上传双方签章PDF后提交合同部主管确认"),
+        [workItemNoticeAt]: itemTime,
+        stayedText: this.stayedText(itemTime), targetPath: `/合同管理/${code}`, tone: blocked || seal || directorConfirm ? "warning" : "primary" });
     }
     return result;
   }

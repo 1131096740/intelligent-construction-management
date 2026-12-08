@@ -186,6 +186,68 @@ export function archiveSignedContractV2(
   const options = { retryUnauthorized: false, responseIsCurrent };
   return postJson<ContractSignedArchiveV2Result>(`/contracts/${encodeURIComponent(versionId)}/signed-archive`, body, options);
 }
+
+export interface ContractSignedArchiveV2SubmissionPayload extends Omit<ContractSealConfirmationV2Payload, "confirmed"> {
+  fileIds: string[];
+  confirmedMatchingSignedDocument: true;
+}
+export interface ContractSignedArchiveV2SubmissionResult {
+  reviewId: string;
+  contractVersionId: string;
+  status: "pending_confirm";
+  fileIds: string[];
+}
+export interface ContractSignedArchiveV2ConfirmPayload {
+  idempotencyKey: string;
+  confirmedMatchingSignedDocument: true;
+}
+export interface ContractSignedArchiveV2ReturnPayload {
+  reason: string;
+}
+export interface ContractSignedArchiveV2ReturnResult {
+  reviewId: string;
+  contractVersionId: string;
+  status: "returned";
+  returnReason: string;
+}
+
+export function submitSignedContractArchiveV2(
+  versionId: string,
+  body: ContractSignedArchiveV2SubmissionPayload,
+  responseIsCurrent: () => boolean
+) {
+  return postJson<ContractSignedArchiveV2SubmissionResult>(
+    `/contracts/${encodeURIComponent(versionId)}/signed-archive-submissions`,
+    body,
+    { retryUnauthorized: false, responseIsCurrent }
+  );
+}
+
+export function confirmSignedContractArchiveV2Review(
+  versionId: string,
+  reviewId: string,
+  body: ContractSignedArchiveV2ConfirmPayload,
+  responseIsCurrent: () => boolean
+) {
+  return postJson<ContractSignedArchiveV2Result>(
+    `/contracts/${encodeURIComponent(versionId)}/signed-archive-submissions/${encodeURIComponent(reviewId)}/confirm`,
+    body,
+    { retryUnauthorized: false, responseIsCurrent }
+  );
+}
+
+export function returnSignedContractArchiveV2Review(
+  versionId: string,
+  reviewId: string,
+  body: ContractSignedArchiveV2ReturnPayload,
+  responseIsCurrent: () => boolean
+) {
+  return postJson<ContractSignedArchiveV2ReturnResult>(
+    `/contracts/${encodeURIComponent(versionId)}/signed-archive-submissions/${encodeURIComponent(reviewId)}/return`,
+    body,
+    { retryUnauthorized: false, responseIsCurrent }
+  );
+}
 export interface ContractSigningMaterialChangeActionContext {
   routeContractId: string;
   contractId: string;
