@@ -1,7 +1,6 @@
 import { SettlementArchiveNotificationService } from "./settlement-archive-notification.service";
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
-import { ApprovalProgressService } from "../approval/approval-progress.service";
 import {
   BadRequestException,
   Body,
@@ -27,22 +26,15 @@ import {
 } from "@jiangkong/shared-domain";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
-import {
-  RequirePositions,
-  UseAnyProjectPositionScope
-} from "../auth/decorators/require-positions.decorator";
+import { RequirePositions } from "../auth/decorators/require-positions.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { XLSX_MIME } from "../core-flow/ledger-excel";
-import { AssignSettlementApprovalDto } from "./dto/assign-settlement-approval.dto";
 import { ConfirmSettlementArchiveDto } from "./dto/confirm-settlement-archive.dto";
-import { CreateSettlementDto } from "./dto/create-settlement.dto";
 import { DownloadSettlementApprovalPdfDto } from "./dto/download-settlement-approval-pdf.dto";
 import { GenerateSettlementPdfArchiveDto } from "./dto/generate-settlement-pdf-archive.dto";
-import { ReviewSettlementApprovalDto } from "./dto/review-settlement-approval.dto";
 import { UploadSettlementArchiveFileDto } from "./dto/upload-settlement-archive-file.dto";
-import { WithdrawSettlementApprovalDto } from "./dto/withdraw-settlement-approval.dto";
 import { SettlementReadService } from "./settlement-read.service";
 import { SignedSettlementLedgerService } from "./signed-settlement-ledger.service";
 import {
@@ -50,7 +42,6 @@ import {
   SettlementAttachmentTemplateService
 } from "./settlement-attachment-template.service";
 import { SettlementService } from "./settlement.service";
-import { SettlementSubmissionService } from "./settlement-submission.service";
 import { SettlementSignedDocumentService } from "./settlement-signed-document.service";
 import { RegenerateSettlementSignedDocumentDto } from "./dto/settlement-signed-document-action.dto";
 import { RecordSettlementRecoveryDto, ReverseSettlementRecoveryDto } from "./dto/record-settlement-recovery.dto";
@@ -69,20 +60,12 @@ export class SettlementController {
     private readonly attachmentTemplates: SettlementAttachmentTemplateService,
     private readonly settlements: SettlementService,
     private readonly projectVisibility: ProjectVisibilityService,
-    private readonly submissions: SettlementSubmissionService,
     @Optional() private readonly signedDocuments?: SettlementSignedDocumentService,
     @Optional() private readonly recoveries?: SettlementRecoveryService,
     @Optional() private readonly files?: FileService,
-    @Optional() private readonly approvalProgress?: ApprovalProgressService,
     @Optional() private readonly dutyNotifications?: SettlementArchiveNotificationService,
     @Optional() private readonly signedSettlementLedger?: SignedSettlementLedgerService
   ) {}
-
-  @Post()
-  @RequireProjectRole("settlement.create")
-  create(@Body() body: CreateSettlementDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.submissions.submit(body, user.id);
-  }
 
   @Get()
   @RequirePositions(...LEDGER_READ_POSITION_KEYS)
@@ -303,54 +286,6 @@ export class SettlementController {
       settlementId: detail.settlementId,
       availableActions: detail.availableActionKeys
     };
-  }
-
-  @Post(":settlementId/approval")
-  @RequireProjectRole("settlement.approve")
-  reviewApproval(
-    @Param("settlementId") settlementId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ReviewSettlementApprovalDto
-  ) {
-    return this.settlements.reviewApproval(settlementId, user.id, body);
-  }
-
-  @Post(":settlementId/approval-withdrawal")
-  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
-  @UseAnyProjectPositionScope()
-  withdrawApproval(
-    @Param("settlementId") settlementId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: WithdrawSettlementApprovalDto
-  ) {
-    return this.settlements.withdrawApproval(settlementId, user.id, body);
-  }
-
-  // 旧 HTTP 入口由 RetiredWriteEntryGuard 返回 410；内部委托不构成公共办理入口。
-  @Post(":settlementId/approval-reminder")
-  remindApproval(@Param("settlementId") settlementId: string, @CurrentUser() user: AuthenticatedUser) {
-    if (!this.approvalProgress) throw new BadRequestException("审批催办服务暂不可用");
-    return this.approvalProgress.remindBusiness("settlement", settlementId, user.id);
-  }
-
-  @Post(":settlementId/approval-transfer")
-  @RequireProjectRole("settlement.approve")
-  transferApproval(
-    @Param("settlementId") settlementId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: AssignSettlementApprovalDto
-  ) {
-    return this.settlements.transferApproval(settlementId, user.id, body);
-  }
-
-  @Post(":settlementId/approval-delegation")
-  @RequireProjectRole("settlement.approve")
-  delegateApproval(
-    @Param("settlementId") settlementId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: AssignSettlementApprovalDto
-  ) {
-    return this.settlements.delegateApproval(settlementId, user.id, body);
   }
 
   @Post(":settlementId/archive-files")

@@ -77,23 +77,22 @@ describe("历史结算草稿 HTTP 入口", () => {
     ["POST", "/draft-1/lines/line-1/attachments", attachments.attachToDraftLine],
     ["POST", "/draft-1/line-attachments/file-1/invalidation", attachments.invalidateDraftAttachment],
     ["POST", "/files", undefined]
-  ])("拒绝旧草稿写入 %s %s", async (method, path, mutate) => {
+  ])("旧草稿写入 %s %s 已永久下线并返回 404", async (method, path, mutate) => {
     const response = await request(path, method);
-    expect(response.status).toBe(410);
-    expect(await response.json()).toMatchObject({ code: "OLD_WRITE_ENTRY_RETIRED" });
+    expect(response.status).toBe(404);
     if (mutate) expect(mutate).not.toHaveBeenCalled();
   });
 
   it.each([
     ["/contract-versions/contract-version-1/imports/preview", imports.previewImport],
     ["/projects/project-1/imports/import-1/apply", imports.applyImport]
-  ])("禁止旧结算导入落库 %s", async (path, mutate) => {
+  ])("旧结算导入写入 %s 已永久下线并返回 404", async (path, mutate) => {
     const response = await fetch(`${await app.getUrl()}/settlement-workbench${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}"
     });
-    expect(response.status).toBe(410);
+    expect(response.status).toBe(404);
     expect(mutate).not.toHaveBeenCalled();
   });
 

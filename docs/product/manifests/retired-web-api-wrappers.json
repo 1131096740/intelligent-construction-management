@@ -99,7 +99,6 @@
         "confirmProjectOwnerContract",
         "confirmProjectUpstreamSettlement",
         "copyAbandonedContractDraft",
-        "createSettlementDraft",
         "fetchActiveContractNumberRules",
         "fetchContractWorkbenchLedger",
         "fetchProjectAffiliateMappingReport",
@@ -137,38 +136,6 @@
       ]
     },
     {
-      "apiFile": "apps/web-admin/src/api/settlement-drafts.api.ts",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests.",
-      "wrappers": [
-        "abandonSettlementDraftRecord"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/settlement-template.api.ts",
-      "classification": "unreferenced",
-      "reason": "Retired write wrappers have no UI consumer after the independent template workbench migration; the original routes remain rejected by the retirement guard.",
-      "wrappers": [
-        "cloneSettlementTemplateVersion",
-        "createSettlementTemplate",
-        "generateSettlementTemplatePreview",
-        "inspectSettlementTemplateVersion",
-        "stopSettlementTemplateVersion",
-        "submitSettlementTemplateVersion"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/settlement-template.api.ts",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests.",
-      "wrappers": [
-        "discardSettlementTemplateVersion",
-        "downloadSettlementTemplatePreview",
-        "publishSettlementTemplateVersion",
-        "updateSettlementTemplateVersion"
-      ]
-    },
-    {
       "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
       "classification": "test_only",
       "reason": "Task09 CON09 requires manual template selection without recommendations; these two wrappers have no production consumer after removing the former scenario recommendation flow. Retained API unit tests and backend APIs pending task43 retirement.",
@@ -199,40 +166,16 @@
       "classification": "test_only",
       "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer.",
       "wrappers": [
-        "copyAbandonedSettlementDraft",
         "fetchSettlementContractOptions"
       ]
     },
     {
       "apiFile": "apps/web-admin/src/api/settlement-drafts.api.ts",
       "classification": "test_only",
-      "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer.",
+      "reason": "Retained read-only historical draft endpoints covered by API unit tests after #523 Batch 3 permanently retired legacy settlement draft writes.",
       "wrappers": [
-        "attachSettlementDraftLineFile",
-        "createSettlementDraftRecord",
-        "executeSettlementDraftLifecycleAction",
-        "generateSettlementFrozenDocument",
-        "invalidateSettlementDraftLineAttachment",
-        "linkSettlementCounterpartySignedDocument",
-        "submitSettlementDraftRecord",
-        "updateSettlementDraftRecord"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/settlement-drafts.api.ts",
-      "classification": "unreachable_only",
-      "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer.",
-      "wrappers": [
-        "fetchSettlementProjectCapability",
-        "uploadSettlementDraftPrivateFile"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/settlement-drafts.api.ts",
-      "classification": "unreferenced",
-      "reason": "Issue #522 removes the unreachable SettlementWorkbenchPage.vue; fetchSettlementFinalPreparation now has no frontend consumer.",
-      "wrappers": [
-        "fetchSettlementFinalPreparation"
+        "fetchSettlementFinalPreparation",
+        "fetchSettlementProjectCapability"
       ]
     },
     {
@@ -248,13 +191,11 @@
       "classification": "test_only",
       "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer.",
       "wrappers": [
-        "applySettlementImport",
         "downloadSettlementImportErrors",
         "downloadSettlementImportResult",
         "downloadSettlementImportTemplate",
         "fetchSettlementParticipantOptions",
         "fetchSettlementSourceLines",
-        "previewSettlementImport",
         "previewSettlementLines"
       ]
     },

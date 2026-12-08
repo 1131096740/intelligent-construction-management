@@ -6,17 +6,15 @@ const read = (relativePath: string) =>
 
 const detailPage = read("./SettlementDetailPage.vue");
 const listPage = read("./SettlementListPage.vue");
-const lineAttachmentPanel = read("./components/SettlementLineAttachmentPanel.vue");
 const recoveryPanel = read("./components/SettlementRecoveryLedgerPanel.vue");
 const coreApi = read("../../api/core-flow-read.api.ts");
 const draftApi = read("../../api/settlement-drafts.api.ts");
 
 describe("settlement capability gates", () => {
-  it("uses protected project-scoped capability and upload APIs", () => {
+  it("uses protected project-scoped capability and retained upload APIs", () => {
     expect(draftApi).toContain("fetchSettlementProjectCapability");
     expect(draftApi).toContain("`${draftCollectionPath(projectId)}/capability`");
-    expect(draftApi).toContain("uploadSettlementDraftPrivateFile");
-    expect(draftApi).toContain("`${draftCollectionPath(projectId)}/files`");
+    expect(draftApi).not.toContain("uploadSettlementDraftPrivateFile");
     expect(coreApi).toContain("uploadSettlementArchivePrivateFile");
     expect(coreApi).toContain("uploadSettlementRecoveryPrivateFile");
     expect(coreApi).toContain("fetchSettlementActionCapability");
@@ -46,13 +44,11 @@ describe("settlement capability gates", () => {
     expect(detailPage).toContain("getPrivateFileDownloadTicketCapability");
   });
 
-  it("removes ledger copying while preserving historical editor capability checks", () => {
+  it("removes legacy draft ledger copying and retired draft attachment writes", () => {
     expect(listPage).not.toContain("copySettlementDraftWithCapability");
     expect(listPage).not.toContain('"copy_abandoned_draft"');
-    expect(lineAttachmentPanel).toContain("attachSettlementLineFileWithCapability");
-    expect(lineAttachmentPanel).toContain('"attach_line_file"');
-    expect(lineAttachmentPanel).toContain("invalidateSettlementLineAttachmentWithCapability");
-    expect(lineAttachmentPanel).toContain('"invalidate_line_attachment"');
+    expect(draftApi).not.toContain("attachSettlementDraftLineFile");
+    expect(draftApi).not.toContain("invalidateSettlementDraftLineAttachment");
   });
 
   it.each([

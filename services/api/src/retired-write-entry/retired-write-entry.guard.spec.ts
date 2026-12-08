@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { InvoiceLedgerController } from "../invoice-ledger/invoice-ledger.controller";
 import { OrganizationController } from "../organization/organization.controller";
+import { SettlementController } from "../settlement/settlement.controller";
 
 import {
   RETIRED_WRITE_ENTRIES,
@@ -151,7 +152,7 @@ describe("POL-19E retired write entry guard", () => {
 
 
 describe("unified approval reminder retirement", () => {
-  it.each(["ContractController", "PaymentController", "SettlementController"])("returns 410 for %s.remindApproval", controller => {
+  it.each(["ContractController", "PaymentController"])("returns 410 for %s.remindApproval", controller => {
     const guard = new RetiredWriteEntryGuard();
     try {
       guard.canActivate(contextFor({ controller, handler: "remindApproval" }));
@@ -160,6 +161,9 @@ describe("unified approval reminder retirement", () => {
       expect(error).toBeInstanceOf(HttpException);
       expect((error as HttpException).getStatus()).toBe(410);
     }
+  });
+  it("permanently removed SettlementController.remindApproval", () => {
+    expect(SettlementController.prototype).not.toHaveProperty("remindApproval");
   });
   it("keeps the current unified SMS reminder entry executable", () => {
     expect(new RetiredWriteEntryGuard().canActivate(contextFor({ controller: "ApprovalProgressController", handler: "remind" }))).toBe(true);

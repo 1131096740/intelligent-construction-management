@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 const routes = readFileSync(new URL("../../routes/route-records.ts", import.meta.url), "utf8");
 const listPage = readFileSync(new URL("./SettlementTemplateListPage.vue", import.meta.url), "utf8");
 const editorPage = readFileSync(new URL("./SettlementTemplateEditorPage.vue", import.meta.url), "utf8");
-const api = readFileSync(new URL("../../api/settlement-template.api.ts", import.meta.url), "utf8");
+const api = readFileSync(new URL("../../api/settlement-template-workbench.api.ts", import.meta.url), "utf8");
 const coreApi = readFileSync(new URL("../../api/core-flow-read.api.ts", import.meta.url), "utf8");
 const businessOptions = readFileSync(
   new URL("../contracts/contract-business-options.config.ts", import.meta.url),
