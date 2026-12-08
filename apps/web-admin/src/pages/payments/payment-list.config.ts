@@ -1,9 +1,10 @@
 import type {
+  ContractAdvanceSummaryReadModel,
   ContractPaymentApplicationPreviewReadModel,
   ContractPaymentStageOptionReadModel
 } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
-import { centsTextToYuanText } from "../../lib/money";
+import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 
 export type PaymentTone = "default" | "primary" | "warning" | "danger" | "success";
 
@@ -141,6 +142,7 @@ export const paymentSummaryItems: PaymentSummaryItem[] = [
 
 export const paymentCreateSourceOptions: PaymentCreateSourceOption[] = [
   { value: "contract_due", label: "按合同付款约定直接付款" },
+  { value: "contract_advance", label: "合同预付款（先款后货）" },
   { value: "signed_settlement", label: "已签结算最近确认一期" },
   { value: "settlement", label: "单张结算付款" }
 ];
@@ -362,16 +364,150 @@ function formatCapacityExplanationAmount(
   return `+${amount}`;
 }
 
+export interface LiveContractAdvanceEvaluation {
+  unlimitedTotal: boolean;
+  exceedsContractLimit: boolean;
+  exceedsThreshold: boolean;
+  singleRequestExceedsThreshold: boolean;
+  cumulativeExceedsThreshold: boolean;
+  singlePercentText: string | null;
+  cumulativePercentText: string | null;
+  projectedCumulativeAdvanceCents: string;
+  limitErrorMessage: string | null;
+  warningLabel: string | null;
+  warningMessage: string | null;
+}
+
+const CLIENT_ADVANCE_WARNING_RATIO_BPS = 3000n;
+
+function formatClientRatioBps(amountCents: bigint, contractAmountCents: bigint, exceedsThreshold: boolean): string {
+  const safeAmount = amountCents > 0n ? amountCents : 0n;
+  const rounded = (safeAmount * 10000n + contractAmountCents / 2n) / contractAmountCents;
+  const clamped =
+    exceedsThreshold && rounded <= CLIENT_ADVANCE_WARNING_RATIO_BPS
+      ? CLIENT_ADVANCE_WARNING_RATIO_BPS + 1n
+      : rounded;
+  const value = Number(clamped);
+  return `${Math.floor(value / 100)}.${String(value % 100).padStart(2, "0")}%`;
+}
+
+export function evaluateClientAdvanceWarning(
+  advanceSummary: ContractAdvanceSummaryReadModel | null | undefined,
+  requestedAmountYuan: string
+): LiveContractAdvanceEvaluation | null {
+  if (!advanceSummary) return null;
+  let currentCents = 0n;
+  if (requestedAmountYuan.trim()) {
+    try {
+      currentCents = BigInt(yuanTextToCentsText(requestedAmountYuan));
+    } catch {
+      currentCents = 0n;
+    }
+  }
+  const existing = BigInt(advanceSummary.existingAdvanceOccupiedCents || "0");
+  const projected = existing + currentCents;
+
+  if (advanceSummary.unlimitedTotal || !advanceSummary.contractAmountCents) {
+    return {
+      unlimitedTotal: true,
+      exceedsContractLimit: false,
+      exceedsThreshold: false,
+      singleRequestExceedsThreshold: false,
+      cumulativeExceedsThreshold: false,
+      singlePercentText: null,
+      cumulativePercentText: null,
+      projectedCumulativeAdvanceCents: projected.toString(),
+      limitErrorMessage: null,
+      warningLabel: advanceSummary.currentWarning.label ?? "无固定总价合同",
+      warningMessage:
+        advanceSummary.currentWarning.message ??
+        "当前合同无固定总价，不按比例计算预付红线，请结合合同付款约定与金额说明提交审批。"
+    };
+  }
+
+  const contractAmountCents = BigInt(advanceSummary.contractAmountCents);
+  const remainingCents = BigInt(advanceSummary.contractRemainingCents ?? "0");
+  const exceedsContractLimit = currentCents > 0n && currentCents > remainingCents;
+  const limitErrorMessage = exceedsContractLimit
+    ? `本次申请超过有效合同当前剩余额度，最多可申请 ${formatPaymentCents(advanceSummary.contractRemainingCents)}。`
+    : null;
+
+  if (contractAmountCents <= 0n) {
+    return {
+      unlimitedTotal: true,
+      exceedsContractLimit,
+      exceedsThreshold: false,
+      singleRequestExceedsThreshold: false,
+      cumulativeExceedsThreshold: false,
+      singlePercentText: null,
+      cumulativePercentText: null,
+      projectedCumulativeAdvanceCents: projected.toString(),
+      limitErrorMessage,
+      warningLabel: "无固定总价合同",
+      warningMessage: "当前合同无固定总价，请结合合同付款约定与金额说明提交审批。"
+    };
+  }
+
+  const singleRequestExceedsThreshold =
+    currentCents * 10000n > contractAmountCents * CLIENT_ADVANCE_WARNING_RATIO_BPS;
+  const cumulativeExceedsThreshold =
+    projected * 10000n > contractAmountCents * CLIENT_ADVANCE_WARNING_RATIO_BPS;
+  const exceedsThreshold = singleRequestExceedsThreshold || cumulativeExceedsThreshold;
+  const singlePercentText = formatClientRatioBps(
+    currentCents,
+    contractAmountCents,
+    singleRequestExceedsThreshold
+  );
+  const cumulativePercentText = formatClientRatioBps(
+    projected,
+    contractAmountCents,
+    cumulativeExceedsThreshold
+  );
+
+  let warningMessage: string | null = null;
+  if (exceedsThreshold) {
+    if (singleRequestExceedsThreshold && existing > 0n) {
+      warningMessage = `本次预付占合同有效总额 ${singlePercentText}，累计预付占合同有效总额 ${cumulativePercentText}（已超过 30% 重点关注线），提交后将标红提醒审批人重点把关。`;
+    } else if (singleRequestExceedsThreshold) {
+      warningMessage = `本次预付占合同有效总额 ${singlePercentText}（已超过 30% 重点关注线），提交后将标红提醒审批人重点把关。`;
+    } else {
+      warningMessage = `计入本次申请后，累计预付占合同有效总额 ${cumulativePercentText}（已超过 30% 重点关注线），提交后将标红提醒审批人重点把关。`;
+    }
+  }
+
+  return {
+    unlimitedTotal: false,
+    exceedsContractLimit,
+    exceedsThreshold,
+    singleRequestExceedsThreshold,
+    cumulativeExceedsThreshold,
+    singlePercentText,
+    cumulativePercentText,
+    projectedCumulativeAdvanceCents: projected.toString(),
+    limitErrorMessage,
+    warningLabel: exceedsThreshold ? "预付超 30% 重点关注" : null,
+    warningMessage
+  };
+}
+
 export function canShowContractPaymentApplicationPreview(
   sourceType: PaymentCreateSourceType,
   preview: ContractPaymentApplicationPreviewReadModel | null,
   previewContractVersionId: string,
   currentContractVersionId: string
 ) {
-  return (
-    sourceType === "contract_due" &&
-    Boolean(preview) &&
-    previewContractVersionId.trim() !== "" &&
-    previewContractVersionId.trim() === currentContractVersionId.trim()
-  );
+  if (
+    !preview ||
+    previewContractVersionId.trim() === "" ||
+    previewContractVersionId.trim() !== currentContractVersionId.trim()
+  ) {
+    return false;
+  }
+  if (sourceType === "contract_advance") {
+    return preview.paymentMode === "contract_advance";
+  }
+  if (sourceType === "contract_due") {
+    return preview.paymentMode !== "contract_advance";
+  }
+  return false;
 }

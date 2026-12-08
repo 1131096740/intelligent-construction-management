@@ -147,6 +147,34 @@ describe("contract business options configuration", () => {
     ).toMatchObject({ paymentSubjectType: "affiliate" });
   });
 
+  it("requires paymentMatter and amountCalculationExplanation for contract_advance (#559)", () => {
+    expect(
+      buildPaymentCreatePayload(contract(), null, {
+        sourceType: "contract_advance",
+        code: "FK-YF-001",
+        requestedAmountYuan: "200000",
+        paymentMatter: "首批材料备料预付款",
+        amountCalculationExplanation: "合同总额 100 万 × 20%"
+      })
+    ).toEqual({
+      sourceType: "contract_advance",
+      contractVersionId: "version-1",
+      code: "FK-YF-001",
+      requestedAmountCents: "20000000",
+      paymentMatter: "首批材料备料预付款",
+      amountCalculationExplanation: "合同总额 100 万 × 20%"
+    });
+
+    expect(() =>
+      buildPaymentCreatePayload(contract(), null, {
+        sourceType: "contract_advance",
+        code: "FK-YF-002",
+        requestedAmountYuan: "1000",
+        paymentMatter: "首批预付款"
+      })
+    ).toThrow("金额计算说明不能为空");
+  });
+
   it("requires a frozen payment stage for a new contract-due request", () => {
     expect(() =>
       buildPaymentCreatePayload(contract(), null, {

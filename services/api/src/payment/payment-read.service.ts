@@ -1,3 +1,10 @@
+import {
+  CONTRACT_ADVANCE_WARNING_THRESHOLD_BPS,
+  CONTRACT_ADVANCE_WARNING_THRESHOLD_TEXT,
+  evaluateContractAdvanceWarning,
+  loadContractAdvanceCapacitySnapshot
+} from "./contract-advance-capacity";
+import { SETTLEMENT_PAYMENT_CONTRACT_TYPES } from "./payment-request-common";
 import { isConfirmedTextAgreementContract, PAYMENT_TEXT_AGREEMENT_BASIS, readDirectPaymentContractLimit, readTextPaymentAgreement } from "./payment-text-agreement";
 import { sensitiveBusinessReadAllowed, hasSensitiveLedgerReadRole } from "../auth/sensitive-business-read";
 import type { Prisma } from "@prisma/client";
@@ -33,6 +40,8 @@ import { paymentExecutionVoucherFileId } from "./payment-execution-voucher";
 import type {
   BusinessEntryFrozenSnapshot,
   BusinessEntrySceneDefinition,
+  ContractAdvanceSummaryReadModel,
+  ContractAdvanceWarningReadModel,
   ContractPaymentApplicationPreviewReadModel,
   CoreFlowTone,
   DetailActionReadModel,
@@ -1312,6 +1321,53 @@ export class PaymentReadService {
               payment.amountCalculationExplanation ?? null
           }
         : undefined;
+    let paymentAdvanceSummary: ContractAdvanceSummaryReadModel | undefined;
+    let paymentAdvanceWarning: ContractAdvanceWarningReadModel | undefined;
+    if (isContractAdvance && typeof this.prisma.paymentRequest?.findMany === "function") {
+      const advanceSnapshot = await loadContractAdvanceCapacitySnapshot(
+        this.prisma as unknown as Prisma.TransactionClient,
+        {
+          contractId: payment.contractId,
+          projectId: payment.projectId,
+          contractVersion,
+          excludePaymentRequestId: payment.id
+        }
+      );
+      const effectiveAdvanceRequestCents =
+        payment.approvedAmountCents ?? payment.requestedAmountCents;
+      paymentAdvanceWarning = evaluateContractAdvanceWarning({
+        contractAmountCents: advanceSnapshot.contractAmountCents,
+        existingAdvanceOccupiedCents: advanceSnapshot.existingAdvanceOccupiedCents,
+        currentRequestAmountCents: effectiveAdvanceRequestCents
+      });
+      paymentAdvanceSummary = {
+        unlimitedTotal: advanceSnapshot.unlimitedTotal,
+        contractAmountCents:
+          advanceSnapshot.contractAmountCents === null
+            ? null
+            : moneyCentsToApi(advanceSnapshot.contractAmountCents),
+        contractOccupiedCents: moneyCentsToApi(advanceSnapshot.contractOccupiedCents),
+        contractRemainingCents:
+          advanceSnapshot.contractRemainingCents === null
+            ? null
+            : moneyCentsToApi(advanceSnapshot.contractRemainingCents),
+        advancePaidCents: moneyCentsToApi(advanceSnapshot.advancePaidCents),
+        advanceInFlightCents: moneyCentsToApi(advanceSnapshot.advanceInFlightCents),
+        historicalUnsettledAdvanceCents: moneyCentsToApi(
+          advanceSnapshot.historicalUnsettledAdvanceCents
+        ),
+        existingAdvanceOccupiedCents: moneyCentsToApi(
+          advanceSnapshot.existingAdvanceOccupiedCents
+        ),
+        warningThresholdRatioBps: CONTRACT_ADVANCE_WARNING_THRESHOLD_BPS,
+        warningThresholdPercentText: CONTRACT_ADVANCE_WARNING_THRESHOLD_TEXT,
+        warningThresholdAmountCents:
+          advanceSnapshot.warningThresholdAmountCents === null
+            ? null
+            : moneyCentsToApi(advanceSnapshot.warningThresholdAmountCents),
+        currentWarning: paymentAdvanceWarning
+      };
+    }
     const executionAmountCents = sumDbMoneyToBigInt(
       executions.map((execution) => execution.amountCents),
       "付款实付金额"
@@ -1582,6 +1638,9 @@ export class PaymentReadService {
       meta: [
         { label: "审批状态", value: approval.label, tone: approval.tone },
         { label: "实付状态", value: execution.label, tone: execution.tone },
+        ...(paymentAdvanceWarning?.exceedsThreshold && paymentAdvanceWarning.label
+          ? [{ label: "预付预警", value: paymentAdvanceWarning.label, tone: "danger" as const }]
+          : []),
         { label: "付款条款版本", value: `v${terms.versionNo} 随合同生效` },
         ...(agreementChanged
           ? [{ label: "付款约定", value: "约定已更新，请核对提交时和最新约定" }]
@@ -1695,14 +1754,37 @@ export class PaymentReadService {
               { label: "最新付款约定", value: currentAgreement || "未填写" }
             ]
           : currentAgreement ? [{ label: "付款约定原文", value: currentAgreement }] : []),
-        { label: "付款阶段", value: stage?.name ?? "按付款条款执行" },
-        { label: "付款比例", value: this.ratioLabel(stage?.ratioBps ?? null) },
-        { label: "付款账期", value: stage ? `${stage.dueDays}天` : "-" },
-        { label: "发票要求", value: stage?.requiresInvoice ? "需提供发票" : "不要求发票" },
+        ...(isContractAdvance && !stage
+          ? [
+              {
+                label: "预付款规则",
+                value: "按合同预付款规则办理（实付不计入成本，后续结算自动抵扣）"
+              }
+            ]
+          : [
+              { label: "付款阶段", value: stage?.name ?? "按付款条款执行" },
+              { label: "付款比例", value: this.ratioLabel(stage?.ratioBps ?? null) },
+              { label: "付款账期", value: stage ? `${stage.dueDays}天` : "-" },
+              { label: "发票要求", value: stage?.requiresInvoice ? "需提供发票" : "不要求发票" }
+            ]),
         { label: "申请金额", value: this.formatMoney(payment.requestedAmountCents) },
         ...(payment.approvedAmountCents === null
           ? []
           : [{ label: "批准金额", value: this.formatMoney(payment.approvedAmountCents) }]),
+        ...(isContractAdvance && payment.paymentMatter
+          ? [{ label: "本次付款事项", value: payment.paymentMatter }]
+          : []),
+        ...(isContractAdvance && payment.amountCalculationExplanation
+          ? [{ label: "金额计算说明", value: payment.amountCalculationExplanation }]
+          : []),
+        ...(isContractAdvance && paymentAdvanceWarning?.message
+          ? [
+              {
+                label: paymentAdvanceWarning.exceedsThreshold ? "预付超30%预警" : "预付款说明",
+                value: paymentAdvanceWarning.message
+              }
+            ]
+          : []),
         ...(paymentDirectSummary?.unlimitedTotal
           ? [
               {
@@ -1822,6 +1904,8 @@ export class PaymentReadService {
       ...(paymentDirectSummary
         ? { directPaymentSummary: paymentDirectSummary }
         : {}),
+      ...(paymentAdvanceWarning ? { advanceWarning: paymentAdvanceWarning } : {}),
+      ...(paymentAdvanceSummary ? { advanceSummary: paymentAdvanceSummary } : {}),
       chainLinks: [
         isSignedSettlementPayment
           ? {
@@ -1839,7 +1923,8 @@ export class PaymentReadService {
 
   async getContractApplication(
     contractVersionId: string,
-    rawAsOf?: string
+    rawAsOf?: string,
+    sourceType?: string
   ): Promise<ContractPaymentApplicationPreviewReadModel> {
     if (!contractVersionId) {
       throw new BadRequestException("请选择要申请付款的合同版本");
@@ -1848,6 +1933,10 @@ export class PaymentReadService {
     const asOf = rawAsOf ? new Date(rawAsOf) : new Date();
     if (Number.isNaN(asOf.getTime())) {
       throw new BadRequestException("付款申请基准日期格式不正确，请重新选择日期");
+    }
+
+    if (sourceType === "contract_advance") {
+      return this.getContractAdvanceApplication(contractVersionId, asOf);
     }
 
     const contractVersion = await this.prisma.contractVersion.findUnique({
@@ -2314,6 +2403,221 @@ export class PaymentReadService {
         ? "无固定总价合同不设置合同金额上限；每次申请必须填写付款事项和金额计算说明，并继续执行完整审批、实付凭证和项目资金检查"
         : textAgreement ? "当前生效合同金额 - 合同已占用金额 = 合同当前剩余额度"
           : "当前生效合同金额 - 合同已占用金额 = 合同当前剩余额度；本次申请同时受所选冻结付款阶段约束"
+    };
+  }
+
+  private async getContractAdvanceApplication(
+    contractVersionId: string,
+    asOf: Date
+  ): Promise<ContractPaymentApplicationPreviewReadModel> {
+    const contractVersion = await this.prisma.contractVersion.findUnique({
+      where: { id: contractVersionId }
+    });
+    if (!contractVersion) {
+      throw new NotFoundException("未找到合同版本，请刷新合同台账后重试");
+    }
+    if (contractVersion.status !== "effective") {
+      throw new BadRequestException("当前合同版本尚未归档生效，不能发起预付款申请");
+    }
+    if (!contractVersion.effectiveAt) {
+      throw new BadRequestException("合同生效日期缺失，不能发起预付款申请");
+    }
+    if (contractVersion.signingSubjectType === "affiliate") {
+      throw new BadRequestException("施工企业合同预付款已停止新增申请");
+    }
+
+    const contract = await this.prisma.contract.findUnique({
+      where: { id: contractVersion.contractId }
+    });
+    if (!contract) {
+      throw new NotFoundException("未找到关联合同，请先核对合同台账");
+    }
+    if (contract.voidedAt) {
+      throw new BadRequestException("关联合同已作废，不能发起预付款申请");
+    }
+    if (
+      contractVersion.settlementMode === "direct_payment" ||
+      contract.contractTypeKey === "generic_contract"
+    ) {
+      throw new BadRequestException("按合同直接付款的合同请从「按合同付款约定直接付款」发起");
+    }
+    if (!SETTLEMENT_PAYMENT_CONTRACT_TYPES.has(contract.contractTypeKey ?? "")) {
+      throw new BadRequestException("请先明确合同类型，再发起预付款申请");
+    }
+
+    const [project, selectedTerms] = await Promise.all([
+      this.prisma.project.findUnique({ where: { id: contract.projectId } }),
+      this.prisma.paymentTermsVersion.findFirst({
+        where: { contractVersionId: contractVersion.id, status: "effective" },
+        select: { id: true, originalText: true },
+        orderBy: { versionNo: "desc" }
+      })
+    ]);
+    if (!selectedTerms) {
+      throw new BadRequestException("未找到已生效的付款条款，请先补齐合同付款条款");
+    }
+
+    let paymentAgreementText: string | null =
+      resolveContractPaymentAgreementText(contractVersion, selectedTerms) ??
+      selectedTerms.originalText ??
+      null;
+    if (typeof this.prisma.$queryRaw === "function") {
+      try {
+        const textAgreement = await readTextPaymentAgreement(this.prisma, {
+          contractVersionId: contractVersion.id,
+          paymentTermsVersionId: selectedTerms.id,
+          projectId: contract.projectId,
+          contractId: contract.id
+        });
+        if (textAgreement?.agreementText?.trim()) {
+          paymentAgreementText = textAgreement.agreementText;
+        }
+      } catch {
+        // 回退到合同版本与条款原文，不因历史只读环境缺失函数而阻塞预览
+      }
+    }
+
+    const snapshot = await loadContractAdvanceCapacitySnapshot(
+      this.prisma as unknown as Prisma.TransactionClient,
+      {
+        contractId: contract.id,
+        projectId: contract.projectId,
+        contractVersion
+      }
+    );
+    const currentWarning = evaluateContractAdvanceWarning({
+      contractAmountCents: snapshot.contractAmountCents,
+      existingAdvanceOccupiedCents: snapshot.existingAdvanceOccupiedCents,
+      currentRequestAmountCents: 0n
+    });
+    const advanceSummary: ContractAdvanceSummaryReadModel = {
+      unlimitedTotal: snapshot.unlimitedTotal,
+      contractAmountCents:
+        snapshot.contractAmountCents === null
+          ? null
+          : moneyCentsToApi(snapshot.contractAmountCents),
+      contractOccupiedCents: moneyCentsToApi(snapshot.contractOccupiedCents),
+      contractRemainingCents:
+        snapshot.contractRemainingCents === null
+          ? null
+          : moneyCentsToApi(snapshot.contractRemainingCents),
+      advancePaidCents: moneyCentsToApi(snapshot.advancePaidCents),
+      advanceInFlightCents: moneyCentsToApi(snapshot.advanceInFlightCents),
+      historicalUnsettledAdvanceCents: moneyCentsToApi(
+        snapshot.historicalUnsettledAdvanceCents
+      ),
+      existingAdvanceOccupiedCents: moneyCentsToApi(
+        snapshot.existingAdvanceOccupiedCents
+      ),
+      warningThresholdRatioBps: CONTRACT_ADVANCE_WARNING_THRESHOLD_BPS,
+      warningThresholdPercentText: CONTRACT_ADVANCE_WARNING_THRESHOLD_TEXT,
+      warningThresholdAmountCents:
+        snapshot.warningThresholdAmountCents === null
+          ? null
+          : moneyCentsToApi(snapshot.warningThresholdAmountCents),
+      currentWarning
+    };
+
+    const capacityExplanation = snapshot.unlimitedTotal
+      ? [
+          {
+            label: "已付合同预付款",
+            amountCents: moneyCentsToApi(snapshot.advancePaidCents),
+            operator: "add" as const,
+            note: "已实付预付款将在后续结算时自动抵扣",
+            tone: "primary" as const
+          },
+          {
+            label: "在途预付款申请",
+            amountCents: moneyCentsToApi(snapshot.advanceInFlightCents),
+            operator: "add" as const,
+            note: "审批中及已批待付的预付款申请",
+            tone: "default" as const
+          },
+          {
+            label: "累计已占用预付款",
+            amountCents: moneyCentsToApi(snapshot.existingAdvanceOccupiedCents),
+            operator: "result" as const,
+            note: "无固定总价合同不设合同总额硬上限，请审批把关",
+            tone: "warning" as const
+          }
+        ]
+      : [
+          {
+            label: "有效合同总额",
+            amountCents: moneyCentsToApi(snapshot.contractAmountCents ?? 0n),
+            operator: "add" as const,
+            note: "含已审批通过的已签补充协议金额",
+            tone: "primary" as const
+          },
+          {
+            label: "扣合同全部已占用",
+            amountCents: moneyCentsToApi(snapshot.contractOccupiedCents),
+            operator: "subtract" as const,
+            note: "含已实付、在途付款、预付款、代付与历史确认占用",
+            tone: "default" as const
+          },
+          {
+            label: "当前最多可申请预付款",
+            amountCents: moneyCentsToApi(snapshot.contractRemainingCents ?? 0n),
+            operator: "result" as const,
+            note: `累计预付超过合同总额 ${CONTRACT_ADVANCE_WARNING_THRESHOLD_TEXT}（${formatMoneyCentsAsYuan(
+              snapshot.warningThresholdAmountCents ?? 0n
+            )} 元）时将标红提醒审批人`,
+            tone: "success" as const
+          }
+        ];
+
+    return {
+      contract: {
+        contractId: contract.id,
+        contractVersionId: contractVersion.id,
+        contractNo: contract.code ?? contract.temporaryCode ?? contract.id,
+        contractName: contract.name,
+        contractVersion: `合同 v${contractVersion.versionNo}`,
+        contractTypeKey: contract.contractTypeKey,
+        projectId: contract.projectId,
+        projectName: project?.name ?? contract.projectId
+      },
+      paymentMode: "contract_advance",
+      paymentAgreementText,
+      advanceSummary,
+      availableStages: [],
+      genericContractCapacity: {
+        contractAmountCents: advanceSummary.contractAmountCents,
+        contractOccupiedCents: advanceSummary.contractOccupiedCents,
+        contractRemainingCents: advanceSummary.contractRemainingCents
+      },
+      directPaymentSummary: {
+        amountNature: snapshot.unlimitedTotal ? "unlimited_total" : "fixed_limit",
+        unlimitedTotal: snapshot.unlimitedTotal,
+        cumulativeRequestedCents: advanceSummary.existingAdvanceOccupiedCents,
+        cumulativeApprovedCents: advanceSummary.existingAdvanceOccupiedCents,
+        cumulativePaidCents: advanceSummary.advancePaidCents
+      },
+      asOf: asOf.toISOString(),
+      includedSettlements: [],
+      capacity: {
+        cumulativeEffectiveSettlementCents: "0",
+        duePayableCents: null,
+        occupiedCents: advanceSummary.contractOccupiedCents,
+        actualPaidCents: advanceSummary.advancePaidCents,
+        approvalPendingCents: advanceSummary.advanceInFlightCents,
+        approvedPendingCents: "0",
+        proxyPaidCents: "0",
+        advanceDeductionCents: "0",
+        maxRequestableCents: advanceSummary.contractRemainingCents
+      },
+      advanceDeduction: {
+        paidAdvanceCents: advanceSummary.advancePaidCents,
+        currentDeductionCents: "0",
+        remainingAdvanceToDeductCents: advanceSummary.existingAdvanceOccupiedCents
+      },
+      capacityExplanation,
+      sections: [],
+      formula: snapshot.unlimitedTotal
+        ? "无固定总价合同预付款不设总额硬上限；必填付款事项与金额计算说明，实付不计入成本，后续结算自动抵扣"
+        : "有效合同总额（含已签补充协议）- 合同全部已占用 = 当前最多可申请预付款；单笔或累计预付超 30% 时标红提醒审批人"
     };
   }
 
