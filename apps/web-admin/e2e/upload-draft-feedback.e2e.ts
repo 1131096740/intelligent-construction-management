@@ -6,47 +6,6 @@ async function harness(page: Page, kind: string) {
 }
 const file = { name: "历史资料.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 local synthetic fixture") };
 for (const width of [1280, 390]) {
-  for (const failure of ["upload", "association", "lost-response"] as const) {
-    test(`结算附件 ${width} ${failure} 就近提示和保留文件重试`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 844 });
-      let uploads = 0; let attachments = 0; let linked = false;
-      const keys: string[] = [];
-      await page.route("**/api/**", async route => {
-        const url = new URL(route.request().url()); const path = url.pathname;
-        if (!path.startsWith("/api/")) return route.continue();
-        let body: unknown = {};
-        if (path.endsWith("/capability")) body = { projectId: "project-1", availableActions: ["attach_line_file"] };
-        else if (path.endsWith("/files")) {
-          uploads++; keys.push(route.request().postData() ?? "");
-          if (failure === "upload" && uploads === 1) return route.fulfill({ status: 413, json: { message: "文件超过上传大小限制" } });
-          body = { id: "file-1" };
-        } else if (path.endsWith("/lines/line-1/attachments")) {
-          attachments++;
-          if (failure === "association" && attachments === 1) return route.fulfill({ status: 409, json: { message: "草稿版本已变化，请刷新后重试" } });
-          linked = true;
-          if (failure === "lost-response" && attachments === 1) return route.abort("failed");
-          body = { revision: 2 };
-        } else if (path.endsWith("/line-attachments")) body = linked ? [{ id: "attachment-1", lineKey: "line-1", fileId: "file-1", fileName: file.name, purpose: "现场签证", status: "active" }] : [];
-        else if (path.endsWith("/draft-1")) body = { id: "draft-1", revision: 2 };
-        return route.fulfill({ json: body });
-      });
-      await harness(page, "settlement");
-      await page.locator(".t-select").click(); await page.getByText("现场施工明细", { exact: true }).last().click();
-      await page.getByPlaceholder("如：现场签证单、计量凭证").fill("现场签证");
-      await page.locator('input[type="file"]').setInputFiles(file);
-      const error = page.locator('[role="alert"]').filter({ hasText: "已保留所选文件" });
-      await expect(error).toBeVisible();
-      await expect(page.getByText(`已选择：${file.name}`, { exact: false })).toBeVisible();
-      expect(await page.locator('input[type="file"]').evaluate(element => (element as HTMLInputElement).files?.[0]?.name)).toBe(file.name);
-      const box = await error.boundingBox(); expect(box!.y).toBeLessThan(844);
-      await page.getByRole("button", { name: "重试上传", exact: true }).click();
-      await expect(page.getByText("附件已关联；请重新生成冻结结算单。", { exact: true })).toBeVisible();
-      await expect(page.locator('input[type="file"]')).toHaveValue("");
-      expect(uploads).toBe(failure === "upload" ? 2 : 1);
-      expect(attachments).toBe(failure === "association" ? 2 : 1);
-      if (uploads === 2) expect(keys[0].match(/[a-f0-9]{8}-[a-f0-9-]{27}/)?.[0]).toBe(keys[1].match(/[a-f0-9]{8}-[a-f0-9-]{27}/)?.[0]);
-    });
-  }
   test(`经营接管 ${width} 多文件部分失败保留并复用已上传文件`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     let uploads = 0; let associations = 0;

@@ -6,11 +6,11 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 318 条 |
+| Controller 源码路由 | 已扫描 317 条 |
 | Web API 请求 | 已扫描 184 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 910 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 881 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
-| route-usage 候选退出 | 已读取 61 条合同专项候选；物理删除授权固定为否 |
+| route-usage 候选退出 | 已读取 60 条合同专项候选；物理删除授权固定为否 |
 
 ## 分类汇总
 
@@ -21,7 +21,7 @@
 | backend_without_frontend | 176 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
-| exit_candidate | 61 |
+| exit_candidate | 60 |
 
 ## 不存在的页面 API wrapper
 
@@ -341,7 +341,6 @@
 | GET | `/projects/:param/signed-contract-settlements/payment-basis` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/projects/contract-create-options` | listSimpleContractProjects | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue<br>apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
 | GET | `/settlement-workbench/contract-versions/:param/import-template` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/settlement-workbench/contract-versions/:param/imports/preview` | — |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
 | GET | `/settlement-workbench/contract-versions/:param/participant-options` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/settlement-workbench/contract-versions/:param/preview` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/settlement-workbench/contract-versions/:param/source-lines` | — |  | backend_without_frontend | 补入口 | 否 | — |

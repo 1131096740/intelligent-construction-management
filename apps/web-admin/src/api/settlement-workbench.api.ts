@@ -151,38 +151,6 @@ export async function previewSettlementLines(
   return response.json() as Promise<SettlementCanonicalPreviewReadModel>;
 }
 
-export async function previewSettlementImport(
-  contractVersionId: string,
-  body: { fileId: string; settlementTemplateVersionId: string }
-): Promise<SettlementImportPreviewReadModel> {
-  const response = await apiFetch(
-    `/settlement-workbench/contract-versions/${encodeURIComponent(contractVersionId)}/imports/preview`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    }
-  );
-  await ensureOk(response, "结算 Excel 预检失败");
-  return response.json() as Promise<SettlementImportPreviewReadModel>;
-}
-
-export async function applySettlementImport(
-  projectId: string,
-  importId: string
-): Promise<SettlementImportApplyReadModel> {
-  const response = await apiFetch(
-    `/settlement-workbench/projects/${encodeURIComponent(projectId)}/imports/${encodeURIComponent(importId)}/apply`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}"
-    }
-  );
-  await ensureOk(response, "应用结算 Excel 导入失败");
-  return response.json() as Promise<SettlementImportApplyReadModel>;
-}
-
 export function downloadSettlementImportTemplate(contractVersionId: string): Promise<void> {
   return downloadWorkbook(
     `/settlement-workbench/contract-versions/${encodeURIComponent(contractVersionId)}/import-template`,

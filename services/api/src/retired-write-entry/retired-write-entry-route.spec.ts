@@ -115,10 +115,17 @@ describe("retired contract changes and approval reminders", () => {
     expect(contract.createChangeDraft).not.toHaveBeenCalled();
   });
 
-  it.each(["contracts", "payments", "settlements"])("rejects the old %s reminder before any reminder service executes", async domain => {
+  it.each(["contracts", "payments"])("rejects the old %s reminder before any reminder service executes", async domain => {
     const response = await fetch(`${await app!.getUrl()}/${domain}/local-item/approval-reminder`, { method: "POST" });
     expect(response.status).toBe(410);
     expect(await response.json()).toMatchObject({ code: "OLD_WRITE_ENTRY_RETIRED", statusCode: 410 });
+    expect(progress.remindBusiness).not.toHaveBeenCalled();
+    expect(progress.remind).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 now that the old settlement reminder entry is permanently removed", async () => {
+    const response = await fetch(`${await app!.getUrl()}/settlements/local-item/approval-reminder`, { method: "POST" });
+    expect(response.status).toBe(404);
     expect(progress.remindBusiness).not.toHaveBeenCalled();
     expect(progress.remind).not.toHaveBeenCalled();
   });
@@ -128,12 +135,11 @@ describe("retired contract changes and approval reminders", () => {
     ["approval-withdrawal", "withdrawApproval", {}],
     ["approval-transfer", "transferApproval", { toUserId: "recipient" }],
     ["approval-delegation", "delegateApproval", { toUserId: "recipient" }]
-  ] as const)("returns 410 for the old settlement %s entry before invoking its service", async (suffix, handler, body) => {
+  ] as const)("returns 404 now that the old settlement %s entry is permanently removed", async (suffix, handler, body) => {
     const response = await fetch(`${await app!.getUrl()}/settlements/local-item/${suffix}`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
     });
-    expect(response.status).toBe(410);
-    expect(await response.json()).toMatchObject({ code: "OLD_WRITE_ENTRY_RETIRED", statusCode: 410 });
+    expect(response.status).toBe(404);
     expect(legacySettlement[handler]).not.toHaveBeenCalled();
   });
 
