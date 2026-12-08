@@ -1,5 +1,5 @@
 import { CompanyRoleResolverService, COMPANY_ROLE_RESOLUTION_ERROR } from "../auth/company-role-resolver.service";
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   validateContractTemplateSchema,
   type ContractTemplateSchema,
@@ -8,32 +8,8 @@ import {
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
-import type {
-  CreateBusinessTemplateDto,
-  CreateStandardClauseDto,
-  PublishTemplateVersionDto,
-  UpdateBusinessTemplateVersionDto
-} from "./dto/contract-template.dto";
-import { isContractRichTemplateState, RICH_TEMPLATE_CODE_PREFIX, RICH_TEMPLATE_STORAGE_TYPE } from "../contract-html-document/contract-rich-template.store";
+import { RICH_TEMPLATE_STORAGE_TYPE } from "../contract-html-document/contract-rich-template.store";
 import { lockBusinessTemplateVersion } from "./contract-template-locks";
-
-type Delegate = {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  create(args: unknown): Promise<any>;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  findUnique(args: unknown): Promise<any>;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  findMany(args: unknown): Promise<any[]>;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  update(args: unknown): Promise<any>;
-};
-
-type ContractTemplateTx = Pick<Prisma.TransactionClient, "user" | "userPosition" | "position"> & {
-  contractBusinessTemplate: Pick<Delegate, "create">;
-  contractBusinessTemplateVersion: Pick<Delegate, "create" | "findUnique" | "findMany" | "update">;
-  standardClause: Pick<Delegate, "create" | "findMany">;
-  standardClauseVersion: Pick<Delegate, "create" | "findUnique" | "update">;
-};
 
 const USAGE_FIELD_TYPES = new Set([
   "text",
@@ -222,86 +198,6 @@ export class ContractTemplateService {
       attachments: v.attachmentSchema as ContractTemplateSchema["attachments"],
       validations: v.validationSchema as ContractTemplateSchema["validations"],
       supplementChangePolicy: (v as { supplementChangePolicy?: ContractTemplateSchema["supplementChangePolicy"] }).supplementChangePolicy
-    };
-  }
-
-  private schemaToFields(schema: ContractTemplateSchema) {
-    return {
-      fieldSchema: schema.fields as never,
-      billSchema: schema.bills as never,
-      clauseSchema: schema.clauses as never,
-      attachmentSchema: schema.attachments as never,
-      validationSchema: schema.validations as never,
-      supplementChangePolicy: schema.supplementChangePolicy as never
-    };
-  }
-
-  private validateNewTemplateSchema(schema: ContractTemplateSchema): void {
-    validateContractTemplateSchema(schema);
-
-    for (const bill of schema.bills) {
-      if (bill.quantityScale !== 2) {
-        throw new BadRequestException("新模板清单数量精度必须为 2 位小数");
-      }
-      if (bill.unitPriceScale !== 2) {
-        throw new BadRequestException("新模板清单含税单价精度必须为 2 位小数");
-      }
-    }
-
-    for (const field of schema.fields) {
-      if (field.key !== "taxRatePercent") continue;
-      if (
-        this.isZeroTaxRateConfig(field.defaultValue) ||
-        field.options?.some(
-          (option) =>
-            this.isZeroTaxRateConfig(option.value) ||
-            this.isZeroTaxRateConfig(option.label)
-        )
-      ) {
-        throw new BadRequestException("新模板税率配置不能包含 0%");
-      }
-    }
-  }
-
-  private isZeroTaxRateConfig(value: unknown): boolean {
-    if (typeof value === "number") return value === 0;
-    if (typeof value !== "string") return false;
-    const normalized = value.trim().replace(/\s+/gu, "").replace(/%$/u, "");
-    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/u.test(normalized)) {
-      return false;
-    }
-    return Number(normalized) === 0;
-  }
-
-  private normalizeClonedTemplateSchema(
-    schema: ContractTemplateSchema
-  ): ContractTemplateSchema {
-    return {
-      ...schema,
-      fields: schema.fields.map((field) => {
-        if (field.key !== "taxRatePercent") return field;
-        const { defaultValue, options, ...rest } = field;
-        return {
-          ...rest,
-          ...(defaultValue !== undefined && !this.isZeroTaxRateConfig(defaultValue)
-            ? { defaultValue }
-            : {}),
-          ...(options
-            ? {
-                options: options.filter(
-                  (option) =>
-                    !this.isZeroTaxRateConfig(option.value) &&
-                    !this.isZeroTaxRateConfig(option.label)
-                )
-              }
-            : {})
-        };
-      }),
-      bills: schema.bills.map((bill) => ({
-        ...bill,
-        quantityScale: 2,
-        unitPriceScale: 2
-      }))
     };
   }
 
@@ -567,379 +463,6 @@ export class ContractTemplateService {
   // Business template mutations
   // ---------------------------------------------------------------------------
 
-  async createTemplate(actorUserId: string, input: CreateBusinessTemplateDto) {
-    return this.prisma.$transaction(async (tx: ContractTemplateTx) => {
-      await this.assertTemplateMaintenanceRole(tx as never, actorUserId);
-
-      if (input.code.startsWith(RICH_TEMPLATE_CODE_PREFIX) || input.contractTypeKey === RICH_TEMPLATE_STORAGE_TYPE) {
-        throw new BadRequestException("请使用合同正文模板入口维护在线正文");
-      }
-      this.validateNewTemplateSchema(input.schema);
-
-      const template = await tx.contractBusinessTemplate.create({
-        data: {
-          code: input.code,
-          businessCode: input.businessCode,
-          name: input.name,
-          contractTypeKey: input.contractTypeKey,
-          status: "draft",
-          createdByUserId: actorUserId
-        }
-      });
-
-      const version = await tx.contractBusinessTemplateVersion.create({
-        data: {
-          templateId: template.id,
-          versionNo: 1,
-          status: "draft",
-          ...this.schemaToFields(input.schema)
-        }
-      });
-
-      await this.audit.record(tx as never, {
-        actorUserId,
-        action: "contract_template.create",
-        businessType: "contract_business_template",
-        businessId: template.id,
-        metadata: { code: input.code, businessCode: input.businessCode, name: input.name }
-      });
-
-      return { template, version };
-    });
-  }
-
-  async updateDraftVersion(
-    versionId: string,
-    actorUserId: string,
-    input: UpdateBusinessTemplateVersionDto
-  ) {
-    return this.prisma.$transaction(async (tx: ContractTemplateTx) => {
-      await this.assertTemplateMaintenanceRole(tx as never, actorUserId);
-
-      const version = await tx.contractBusinessTemplateVersion.findUnique({
-        where: { id: versionId }
-      });
-      if (!version) throw new NotFoundException("未找到业务模板版本，请刷新后重试");
-      if (version.status !== "draft") {
-        throw new BadRequestException("只有草稿状态的业务模板版本可以编辑");
-      }
-
-      this.validateNewTemplateSchema(input.schema);
-
-      const updated = await tx.contractBusinessTemplateVersion.update({
-        where: { id: versionId },
-        data: {
-          ...this.schemaToFields(input.schema),
-          changeSummary: input.changeSummary ?? null
-        }
-      });
-
-      await this.audit.record(tx as never, {
-        actorUserId,
-        action: "contract_template.update_draft",
-        businessType: "contract_business_template_version",
-        businessId: versionId
-      });
-
-      return updated;
-    });
-  }
-
-  async cloneVersion(versionId: string, actorUserId: string) {
-    return this.prisma.$transaction(async (tx: ContractTemplateTx) => {
-      await this.assertTemplateMaintenanceRole(tx as never, actorUserId);
-
-      const source = await tx.contractBusinessTemplateVersion.findUnique({
-        where: { id: versionId }
-      });
-      if (!source) throw new NotFoundException("未找到业务模板版本，请刷新后重试");
-      if (source.status !== "published") {
-        throw new BadRequestException("只有已发布的业务模板版本可以复制为新草稿");
-      }
-
-      if (isContractRichTemplateState(source.clauseSchema)) {
-        throw new BadRequestException("请使用合同正文模板入口维护在线正文");
-      }
-
-      const existing = await tx.contractBusinessTemplateVersion.findMany({
-        where: { templateId: source.templateId },
-        orderBy: { versionNo: "desc" }
-      });
-      const nextVersionNo = (existing[0]?.versionNo ?? 0) + 1;
-      const clonedSchema = this.normalizeClonedTemplateSchema(
-        this.versionToSchema(source)
-      );
-      this.validateNewTemplateSchema(clonedSchema);
-
-      const newVersion = await tx.contractBusinessTemplateVersion.create({
-        data: {
-          templateId: source.templateId,
-          versionNo: nextVersionNo,
-          status: "draft",
-          fieldSchema: clonedSchema.fields as never,
-          billSchema: clonedSchema.bills as never,
-          clauseSchema: clonedSchema.clauses as never,
-          attachmentSchema: clonedSchema.attachments as never,
-          validationSchema: clonedSchema.validations as never
-        }
-      });
-
-      await this.audit.record(tx as never, {
-        actorUserId,
-        action: "contract_template.clone_version",
-        businessType: "contract_business_template_version",
-        businessId: newVersion.id,
-        metadata: { sourceVersionId: versionId }
-      });
-
-      return newVersion;
-    });
-  }
-
-  async discardVersion(
-    versionId: string,
-    actorUserId: string,
-    reason: string,
-    expectedUpdatedAt: string
-  ) {
-    const discardReason = reason.trim();
-    if (!discardReason) throw new BadRequestException("请填写模板草稿废弃原因");
-    return this.prisma.$transaction(async (tx) => {
-      await this.assertTemplateMaintenanceRole(tx, actorUserId);
-      const locked = await lockBusinessTemplateVersion(tx, versionId);
-      if (!locked?.version || !locked.template) {
-        throw new NotFoundException("未找到业务模板版本，请刷新后重试");
-      }
-      if (locked.version.status === "discarded") {
-        return { id: versionId, status: "discarded", discardedAt: locked.version.discardedAt };
-      }
-      const expectedUpdatedAtDate = new Date(expectedUpdatedAt);
-      if (locked.version.updatedAt.getTime() !== expectedUpdatedAtDate.getTime()) {
-        throw new ConflictException("业务模板草稿已被更新，请刷新页面后重试");
-      }
-      if (
-        locked.version.status !== "draft" ||
-        locked.version.submittedByUserId ||
-        locked.version.publishedAt ||
-        locked.version.stoppedAt ||
-        locked.version.revokedAt
-      ) {
-        throw new BadRequestException("该业务模板版本已提交、发布、停用或撤销，不能废弃");
-      }
-      const [mapping, contract] = await Promise.all([
-        tx.contractScenarioTemplateMapping.findFirst({
-          where: { businessTemplateVersionId: versionId },
-          select: { id: true }
-        }),
-        tx.contractVersion.findFirst({
-          where: { businessTemplateVersionId: versionId },
-          select: { id: true }
-        })
-      ]);
-      if (mapping || contract) {
-        throw new BadRequestException("该业务模板版本已被场景映射或合同引用，不能废弃");
-      }
-      const discardedAt = new Date();
-      const changed = await tx.contractBusinessTemplateVersion.updateMany({
-        where: {
-          id: versionId,
-          status: "draft",
-          updatedAt: expectedUpdatedAtDate,
-          discardedAt: null
-        },
-        data: { status: "discarded", discardedAt, discardedByUserId: actorUserId, discardReason }
-      });
-      if (changed.count !== 1) {
-        throw new ConflictException("业务模板草稿已被更新，请刷新页面后重试");
-      }
-      const familyVersions = await tx.contractBusinessTemplateVersion.findMany({
-        where: { templateId: locked.template.id },
-        select: { id: true }
-      });
-      const [remaining, protectedHistory, anyMapping] = await Promise.all([
-        tx.contractBusinessTemplateVersion.count({
-          where: { templateId: locked.template.id, status: { not: "discarded" } }
-        }),
-        tx.contractBusinessTemplateVersion.count({
-          where: { templateId: locked.template.id, status: { in: ["submitted", "published", "stopped", "revoked"] } }
-        }),
-        tx.contractScenarioTemplateMapping.findFirst({
-          where: { businessTemplateVersionId: { in: familyVersions.map((item) => item.id) } },
-          select: { id: true }
-        })
-      ]);
-      if (remaining === 0 && protectedHistory === 0 && !anyMapping) {
-        await tx.contractBusinessTemplate.updateMany({
-          where: { id: locked.template.id, status: "draft" },
-          data: { status: "discarded" }
-        });
-      }
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "contract_template.discard_version",
-        businessType: "contract_business_template_version",
-        businessId: versionId,
-        metadata: { reason: discardReason }
-      });
-      return { id: versionId, status: "discarded", discardedAt };
-    });
-  }
-
-  async submitVersion(versionId: string, actorUserId: string) {
-    return this.prisma.$transaction(async (tx: ContractTemplateTx) => {
-      await this.assertTemplateMaintenanceRole(tx as never, actorUserId);
-
-      const version = await tx.contractBusinessTemplateVersion.findUnique({
-        where: { id: versionId }
-      });
-      if (!version) throw new NotFoundException("未找到业务模板版本，请刷新后重试");
-      if (version.status !== "draft") {
-        throw new BadRequestException("只有草稿状态的业务模板版本可以提交");
-      }
-
-      this.validateNewTemplateSchema(this.versionToSchema(version));
-
-      const updated = await tx.contractBusinessTemplateVersion.update({
-        where: { id: versionId },
-        data: {
-          status: "submitted",
-          submittedByUserId: actorUserId
-        }
-      });
-
-      await this.audit.record(tx as never, {
-        actorUserId,
-        action: "contract_template.submit_version",
-        businessType: "contract_business_template_version",
-        businessId: versionId
-      });
-
-      return updated;
-    });
-  }
-
-  async publishVersion(versionId: string, actorUserId: string, input: PublishTemplateVersionDto) {
-    return this.prisma.$transaction(async (tx: ContractTemplateTx) => {
-      await this.assertGlobalRole(tx as never, actorUserId, "contract_director");
-
-      const version = await tx.contractBusinessTemplateVersion.findUnique({
-        where: { id: versionId }
-      });
-      if (!version) throw new NotFoundException("未找到业务模板版本，请刷新后重试");
-      if (version.status !== "submitted") {
-        throw new BadRequestException("只有已提交的业务模板版本可以发布");
-      }
-
-      this.validateNewTemplateSchema(this.versionToSchema(version));
-
-      const updated = await tx.contractBusinessTemplateVersion.update({
-        where: { id: versionId },
-        data: {
-          status: "published",
-          publishedByUserId: actorUserId,
-          publishedAt: new Date(),
-          changeSummary: input.changeSummary
-        }
-      });
-
-      await this.audit.record(tx as never, {
-        actorUserId,
-        action: "contract_template.publish_version",
-        businessType: "contract_business_template_version",
-        businessId: versionId,
-        metadata: { changeSummary: input.changeSummary }
-      });
-
-      return updated;
-    });
-  }
-
-  async stopVersion(versionId: string, actorUserId: string) {
-    return this.prisma.$transaction(async (tx) => {
-      await this.assertGlobalRole(tx as never, actorUserId, "contract_director");
-
-      const lockedTemplate = await lockBusinessTemplateVersion(tx, versionId);
-      const version = lockedTemplate?.version;
-      if (!version || !lockedTemplate.template) {
-        throw new NotFoundException("未找到业务模板版本，请刷新后重试");
-      }
-      if (version.status !== "published") {
-        throw new BadRequestException("只有已发布的业务模板版本可以停用");
-      }
-      const activeMapping = await tx.contractScenarioTemplateMapping.findFirst({
-        where: { businessTemplateVersionId: version.id, active: true },
-        select: { id: true }
-      });
-      if (activeMapping) {
-        throw new BadRequestException("该模板版本仍有启用的业务场景映射，请先停用映射");
-      }
-
-      const updated = await tx.contractBusinessTemplateVersion.update({
-        where: { id: versionId },
-        data: {
-          status: "stopped",
-          stoppedAt: new Date()
-        }
-      });
-
-      await this.audit.record(tx as never, {
-        actorUserId,
-        action: "contract_template.stop_version",
-        businessType: "contract_business_template_version",
-        businessId: versionId
-      });
-
-      return updated;
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted
-    });
-  }
-
-  async revokeVersion(versionId: string, actorUserId: string) {
-    return this.prisma.$transaction(async (tx) => {
-      await this.assertGlobalRole(tx as never, actorUserId, "contract_director");
-
-      const lockedTemplate = await lockBusinessTemplateVersion(tx, versionId);
-      const version = lockedTemplate?.version;
-      if (!version || !lockedTemplate.template) {
-        throw new NotFoundException("未找到业务模板版本，请刷新后重试");
-      }
-      if (version.status !== "published") {
-        throw new BadRequestException("只有已发布的业务模板版本可以撤回");
-      }
-      const activeMapping = await tx.contractScenarioTemplateMapping.findFirst({
-        where: { businessTemplateVersionId: version.id, active: true },
-        select: { id: true }
-      });
-      if (activeMapping) {
-        throw new BadRequestException("该模板版本仍有启用的业务场景映射，请先停用映射");
-      }
-
-      const updated = await tx.contractBusinessTemplateVersion.update({
-        where: { id: versionId },
-        data: {
-          status: "revoked",
-          revokedAt: new Date()
-        }
-      });
-
-      await this.audit.record(tx as never, {
-        actorUserId,
-        action: "contract_template.revoke_version",
-        businessType: "contract_business_template_version",
-        businessId: versionId
-      });
-
-      return updated;
-    }, {
-      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // Standard clause read
-  // ---------------------------------------------------------------------------
-
   async listPublishedClauses(category?: string) {
     const publishedVersions = await this.prisma.standardClauseVersion.findMany({
       where: { status: "published" },
@@ -1016,169 +539,45 @@ export class ContractTemplateService {
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Standard clause mutations
-  // ---------------------------------------------------------------------------
+  // Retained for PostgreSQL template/scenario lock concurrency dynamic gate.
+  async stopVersion(versionId: string, actorUserId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.assertGlobalRole(tx as never, actorUserId, "contract_director");
 
-  async createClause(actorUserId: string, input: CreateStandardClauseDto) {
-    return this.prisma.$transaction(async (tx: ContractTemplateTx) => {
-      await this.assertTemplateMaintenanceRole(tx as never, actorUserId);
-
-      const clause = await tx.standardClause.create({
-        data: {
-          code: input.code,
-          category: input.category,
-          name: input.name,
-          createdByUserId: actorUserId
-        }
+      const lockedTemplate = await lockBusinessTemplateVersion(tx, versionId);
+      const version = lockedTemplate?.version;
+      if (!version || !lockedTemplate.template) {
+        throw new NotFoundException("未找到业务模板版本，请刷新后重试");
+      }
+      if (version.status !== "published") {
+        throw new BadRequestException("只有已发布的业务模板版本可以停用");
+      }
+      const activeMapping = await tx.contractScenarioTemplateMapping.findFirst({
+        where: { businessTemplateVersionId: version.id, active: true },
+        select: { id: true }
       });
-
-      const version = await tx.standardClauseVersion.create({
-        data: {
-          clauseId: clause.id,
-          versionNo: 1,
-          status: "draft",
-          title: input.title,
-          content: input.content as never
-        }
-      });
-
-      await this.audit.record(tx as never, {
-        actorUserId,
-        action: "standard_clause.create",
-        businessType: "standard_clause",
-        businessId: clause.id,
-        metadata: { code: input.code, name: input.name }
-      });
-
-      return { clause, version };
-    });
-  }
-
-  async submitClauseVersion(versionId: string, actorUserId: string) {
-    return this.prisma.$transaction(async (tx: ContractTemplateTx) => {
-      await this.assertTemplateMaintenanceRole(tx as never, actorUserId);
-
-      const version = await tx.standardClauseVersion.findUnique({
-        where: { id: versionId }
-      });
-      if (!version) throw new NotFoundException("未找到标准条款版本，请刷新后重试");
-      if (version.status !== "draft") {
-        throw new BadRequestException("只有草稿状态的标准条款版本可以提交");
+      if (activeMapping) {
+        throw new BadRequestException("该模板版本仍有启用的业务场景映射，请先停用映射");
       }
 
-      const updated = await tx.standardClauseVersion.update({
+      const updated = await tx.contractBusinessTemplateVersion.update({
         where: { id: versionId },
         data: {
-          status: "submitted",
-          submittedByUserId: actorUserId
+          status: "stopped",
+          stoppedAt: new Date()
         }
       });
 
       await this.audit.record(tx as never, {
         actorUserId,
-        action: "standard_clause.submit_version",
-        businessType: "standard_clause_version",
+        action: "contract_template.stop_version",
+        businessType: "contract_business_template_version",
         businessId: versionId
       });
 
       return updated;
-    });
-  }
-
-  async discardClauseVersion(
-    versionId: string,
-    actorUserId: string,
-    reason: string,
-    expectedUpdatedAt: string
-  ) {
-    const discardReason = reason.trim();
-    if (!discardReason) throw new BadRequestException("请填写模板草稿废弃原因");
-    return this.prisma.$transaction(async (tx) => {
-      await this.assertTemplateMaintenanceRole(tx, actorUserId);
-      const [locked] = await tx.$queryRaw<Array<{
-        id: string;
-        clauseId: string;
-        status: string;
-        submittedByUserId: string | null;
-        publishedAt: Date | null;
-        discardedAt: Date | null;
-        updatedAt: Date;
-      }>>(Prisma.sql`
-        SELECT v.* FROM "StandardClauseVersion" v
-        JOIN "StandardClause" c ON c."id" = v."clauseId"
-        WHERE v."id" = ${versionId}
-        FOR UPDATE OF c, v
-      `);
-      if (!locked) throw new NotFoundException("未找到标准条款版本，请刷新后重试");
-      if (locked.status === "discarded") {
-        return { id: versionId, status: "discarded", discardedAt: locked.discardedAt };
-      }
-      const expectedUpdatedAtDate = new Date(expectedUpdatedAt);
-      if (locked.updatedAt.getTime() !== expectedUpdatedAtDate.getTime()) {
-        throw new ConflictException("标准条款草稿已被更新，请刷新页面后重试");
-      }
-      if (locked.status !== "draft" || locked.submittedByUserId || locked.publishedAt) {
-        throw new BadRequestException("该标准条款版本已提交或发布，不能废弃");
-      }
-      if (await this.standardClauseReference(tx, versionId)) {
-        throw new BadRequestException("该标准条款版本已被模板或合同快照引用，不能废弃");
-      }
-      const discardedAt = new Date();
-      const changed = await tx.standardClauseVersion.updateMany({
-        where: {
-          id: versionId,
-          status: "draft",
-          updatedAt: expectedUpdatedAtDate,
-          discardedAt: null
-        },
-        data: { status: "discarded", discardedAt, discardedByUserId: actorUserId, discardReason }
-      });
-      if (changed.count !== 1) {
-        throw new ConflictException("标准条款草稿已被更新，请刷新页面后重试");
-      }
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "standard_clause.discard_version",
-        businessType: "standard_clause_version",
-        businessId: versionId,
-        metadata: { reason: discardReason }
-      });
-      return { id: versionId, status: "discarded", discardedAt };
-    });
-  }
-
-  async publishClauseVersion(versionId: string, actorUserId: string, changeSummary: string) {
-    return this.prisma.$transaction(async (tx: ContractTemplateTx) => {
-      await this.assertGlobalRole(tx as never, actorUserId, "contract_director");
-
-      const version = await tx.standardClauseVersion.findUnique({
-        where: { id: versionId }
-      });
-      if (!version) throw new NotFoundException("未找到标准条款版本，请刷新后重试");
-      if (version.status !== "submitted") {
-        throw new BadRequestException("只有已提交的标准条款版本可以发布");
-      }
-
-      const updated = await tx.standardClauseVersion.update({
-        where: { id: versionId },
-        data: {
-          status: "published",
-          publishedByUserId: actorUserId,
-          publishedAt: new Date(),
-          changeSummary
-        }
-      });
-
-      await this.audit.record(tx as never, {
-        actorUserId,
-        action: "standard_clause.publish_version",
-        businessType: "standard_clause_version",
-        businessId: versionId,
-        metadata: { changeSummary }
-      });
-
-      return updated;
+    }, {
+      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted
     });
   }
 }
