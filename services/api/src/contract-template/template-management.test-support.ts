@@ -1240,7 +1240,7 @@ export async function createTemplateTestServer(options: { draftWorkbench?: boole
       inject: [FileService]
     }] : []),
     { provide: ContractDocumentService, useFactory: (files: FileService) => new ContractDocumentService(prisma, audit, files, new BusinessNumberingService()), inject: [FileService] },
-    { provide: ContractNegotiationService, useFactory: (files: FileService) => options.realNegotiationReads ? new ContractNegotiationService(prisma, audit, files, auth) : {}, inject: [FileService] }, { provide: AuthService, useValue: auth },
+    { provide: ContractNegotiationService, useFactory: () => options.realNegotiationReads ? new ContractNegotiationService(prisma) : {} }, { provide: AuthService, useValue: auth },
     LayoutTemplateService, ContractTemplateService, { provide: ContractScenarioService, useValue: {} },
     ...(options.draftWorkbench ? [
       { provide: ContractDraftAggregateService, useFactory: (files: FileService, executor?: DirectArchiveExecutor, upward?: UpwardDirectArchiveAuthority) => new ContractDraftAggregateService(prisma, new ContractWorkbenchService(prisma, audit, new ContractReadinessService(prisma)), new ContractBillService(prisma, audit), new BusinessPartyService(prisma, audit), files, audit, executor, upward), inject: [FileService, { token: DIRECT_ARCHIVE_EXECUTOR, optional: true }, { token: UPWARD_DIRECT_ARCHIVE_AUTHORITY, optional: true }] },

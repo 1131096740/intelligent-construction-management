@@ -23,7 +23,7 @@ function fixture() {
   const fileAccess = { assertCanViewApprovalFlow: jest.fn(), canViewApprovalFlow: jest.fn().mockResolvedValue(true) };
   const audit = { record: jest.fn() };
   const approvalForms = { renderForDownload: jest.fn().mockResolvedValue({ fileName: "正式结算审批单.pdf" }) };
-  const service = new SettlementService(prisma as never, audit as never, auth as never, undefined, fileAccess as never, approvalForms as never);
+  const service = new SettlementService(prisma as never, audit as never, auth as never, fileAccess as never, approvalForms as never);
   const documentInput = jest.spyOn(service as unknown as {
     loadSettlementDocumentInput: (tx: unknown, id: string) => Promise<SettlementDocumentInput>;
   }, "loadSettlementDocumentInput").mockResolvedValue(input);

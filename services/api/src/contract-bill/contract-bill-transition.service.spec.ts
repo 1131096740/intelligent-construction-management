@@ -76,7 +76,7 @@ function context(
 }
 
 type TestContext = ReturnType<typeof context>;
-type MutationKind = "save" | "confirm" | "discard";
+type MutationKind = "confirm";
 
 function expectDraftBoundaryLockOrder(
   query: jest.Mock,
@@ -109,20 +109,6 @@ function mockIrreversibleSettlementStatuses(
 }
 
 function prepareSuccessfulMutation(current: TestContext, kind: MutationKind) {
-  if (kind === "save") {
-    current.tx.contractBillRow.findMany.mockResolvedValue([
-      { id: "source-row", contractBillId: "source-bill", unit: "m" },
-      { id: "target-row", contractBillId: "target-bill", unit: "m" }
-    ]);
-    current.tx.contractBill.findMany.mockResolvedValue([
-      { id: "source-bill", contractVersionId: "version-1" },
-      { id: "target-bill", contractVersionId: "version-2" }
-    ]);
-    current.tx.contractBillRowTransition.findMany
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([]);
-    return;
-  }
   if (kind === "confirm") {
     current.tx.userPosition.findMany.mockResolvedValue([
       { positionId: "position-contract-director" }
@@ -162,39 +148,21 @@ function prepareSuccessfulMutation(current: TestContext, kind: MutationKind) {
   current.tx.contractBillRowTransition.findMany.mockResolvedValue([]);
 }
 
-function invokeMutation(current: TestContext, kind: MutationKind) {
-  if (kind === "save") {
-    return current.service.saveDraftMappings("version-2", "handler-1", {
-      fromContractVersionId: "version-1",
-      expectedTargetVersionRevision: 4,
-      mappings: [{
-        sourceContractBillRowId: "source-row",
-        targetContractBillRowId: "target-row",
-        sourceSettledQuantityAllocated: "30",
-        targetOpeningQuantity: "30",
-        settledAmountAllocatedCents: "3000"
-      }]
-    });
-  }
-  if (kind === "confirm") {
-    return current.service.confirmDraftMappings("version-2", "director-1", {
-      expectedTargetVersionRevision: 4
-    });
-  }
-  return current.service.discardDraftMappings("version-2", "handler-1", {
+function invokeMutation(current: TestContext) {
+  return current.service.confirmDraftMappings("version-2", "director-1", {
     fromContractVersionId: "version-1",
     expectedTargetVersionRevision: 4
   });
 }
 
 describe("ContractBillTransitionService", () => {
-  it.each<MutationKind>(["save", "confirm", "discard"])(
+  it.each<MutationKind>(["confirm"])(
     "rejects %s after hard formal evidence without writes or audit",
     async (kind) => {
       const current = context({}, { hasSignedFormalFile: true });
       prepareSuccessfulMutation(current, kind);
 
-      await expect(invokeMutation(current, kind)).rejects.toBeInstanceOf(
+      await expect(invokeMutation(current)).rejects.toBeInstanceOf(
         BadRequestException
       );
       expectDraftBoundaryLockOrder(current.tx.$queryRaw);
@@ -205,7 +173,7 @@ describe("ContractBillTransitionService", () => {
     }
   );
 
-  it.each<MutationKind>(["save", "confirm", "discard"])(
+  it.each<MutationKind>(["confirm"])(
     "freezes %s mapping changes after a target row cancels its unimplemented remainder",
     async (kind) => {
       const current = context();
@@ -214,7 +182,7 @@ describe("ContractBillTransitionService", () => {
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ id: "cancelled-target-row" }]);
 
-      await expect(invokeMutation(current, kind)).rejects.toThrow(
+      await expect(invokeMutation(current)).rejects.toThrow(
         "映射已冻结"
       );
 
@@ -225,13 +193,13 @@ describe("ContractBillTransitionService", () => {
     }
   );
 
-  it.each<MutationKind>(["save", "confirm", "discard"])(
+  it.each<MutationKind>(["confirm"])(
     "rejects %s for a historical takeover without writes or audit",
     async (kind) => {
       const current = context({ changeType: "historical_takeover" });
       prepareSuccessfulMutation(current, kind);
 
-      await expect(invokeMutation(current, kind)).rejects.toBeInstanceOf(
+      await expect(invokeMutation(current)).rejects.toBeInstanceOf(
         BadRequestException
       );
       expectDraftBoundaryLockOrder(current.tx.$queryRaw, false);
@@ -241,144 +209,6 @@ describe("ContractBillTransitionService", () => {
       expect(current.tx.auditLog.create).not.toHaveBeenCalled();
     }
   );
-
-  it("lets the draft owner replace automatic same-row mappings with an explicit split", async () => {
-    const current = context();
-    current.tx.contractBillRow.findMany.mockResolvedValue([
-      { id: "source-row", contractBillId: "source-bill", unit: "m" },
-      { id: "target-row-a", contractBillId: "target-bill", unit: "m" },
-      { id: "target-row-b", contractBillId: "target-bill", unit: "m" }
-    ]);
-    current.tx.contractBill.findMany.mockResolvedValue([
-      { id: "source-bill", contractVersionId: "version-1" },
-      { id: "target-bill", contractVersionId: "version-2" }
-    ]);
-    current.tx.contractBillRowTransition.findMany
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([]);
-
-    await current.service.saveDraftMappings("version-2", "handler-1", {
-      fromContractVersionId: "version-1",
-      expectedTargetVersionRevision: 4,
-      mappings: [
-        {
-          sourceContractBillRowId: "source-row",
-          targetContractBillRowId: "target-row-a",
-          sourceSettledQuantityAllocated: "10",
-          targetOpeningQuantity: "10",
-          settledAmountAllocatedCents: "1000"
-        },
-        {
-          sourceContractBillRowId: "source-row",
-          targetContractBillRowId: "target-row-b",
-          sourceSettledQuantityAllocated: "20",
-          targetOpeningQuantity: "20",
-          settledAmountAllocatedCents: "2000"
-        }
-      ]
-    });
-
-    expect(current.tx.contractBillRowTransition.upsert).toHaveBeenCalledTimes(2);
-    expect(current.tx.contractBillRowTransition.upsert).toHaveBeenCalledWith(expect.objectContaining({
-      create: expect.objectContaining({ relationType: "split", matchBasis: "manual", status: "draft" })
-    }));
-    expect(current.tx.contractVersion.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ id: "version-2", draftRevision: 4 })
-    }));
-  });
-
-  it("classifies two source rows carried into one target row as a merge", async () => {
-    const current = context();
-    current.tx.contractBillRow.findMany.mockResolvedValue([
-      { id: "source-row-a", contractBillId: "source-bill", unit: "m" },
-      { id: "source-row-b", contractBillId: "source-bill", unit: "m" },
-      { id: "target-row", contractBillId: "target-bill", unit: "m" }
-    ]);
-    current.tx.contractBill.findMany.mockResolvedValue([
-      { id: "source-bill", contractVersionId: "version-1" },
-      { id: "target-bill", contractVersionId: "version-2" }
-    ]);
-    current.tx.contractBillRowTransition.findMany
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([]);
-
-    await current.service.saveDraftMappings("version-2", "handler-1", {
-      fromContractVersionId: "version-1",
-      expectedTargetVersionRevision: 4,
-      mappings: [
-        {
-          sourceContractBillRowId: "source-row-a",
-          targetContractBillRowId: "target-row",
-          sourceSettledQuantityAllocated: "10",
-          targetOpeningQuantity: "10",
-          settledAmountAllocatedCents: "1000"
-        },
-        {
-          sourceContractBillRowId: "source-row-b",
-          targetContractBillRowId: "target-row",
-          sourceSettledQuantityAllocated: "20",
-          targetOpeningQuantity: "20",
-          settledAmountAllocatedCents: "2000"
-        }
-      ]
-    });
-
-    expect(current.tx.contractBillRowTransition.upsert).toHaveBeenCalledTimes(2);
-    expect(current.tx.contractBillRowTransition.upsert).toHaveBeenCalledWith(expect.objectContaining({
-      create: expect.objectContaining({ relationType: "merge", matchBasis: "manual", status: "draft" })
-    }));
-  });
-
-  it("rejects a many-to-many mapping mesh before writing any draft mapping", async () => {
-    const current = context();
-    current.tx.contractBillRow.findMany.mockResolvedValue([
-      { id: "source-row-a", contractBillId: "source-bill", unit: "m" },
-      { id: "source-row-b", contractBillId: "source-bill", unit: "m" },
-      { id: "target-row-a", contractBillId: "target-bill", unit: "m" },
-      { id: "target-row-b", contractBillId: "target-bill", unit: "m" }
-    ]);
-    current.tx.contractBill.findMany.mockResolvedValue([
-      { id: "source-bill", contractVersionId: "version-1" },
-      { id: "target-bill", contractVersionId: "version-2" }
-    ]);
-
-    await expect(current.service.saveDraftMappings("version-2", "handler-1", {
-      fromContractVersionId: "version-1",
-      expectedTargetVersionRevision: 4,
-      mappings: [
-        { sourceContractBillRowId: "source-row-a", targetContractBillRowId: "target-row-a", sourceSettledQuantityAllocated: "10", targetOpeningQuantity: "10", settledAmountAllocatedCents: "1000" },
-        { sourceContractBillRowId: "source-row-a", targetContractBillRowId: "target-row-b", sourceSettledQuantityAllocated: "20", targetOpeningQuantity: "20", settledAmountAllocatedCents: "2000" },
-        { sourceContractBillRowId: "source-row-b", targetContractBillRowId: "target-row-a", sourceSettledQuantityAllocated: "30", targetOpeningQuantity: "30", settledAmountAllocatedCents: "3000" }
-      ]
-    })).rejects.toBeInstanceOf(BadRequestException);
-    expect(current.tx.contractBillRowTransition.upsert).not.toHaveBeenCalled();
-  });
-
-  it("rejects a draft mapping that tries to overwrite a director-confirmed mapping", async () => {
-    const current = context();
-    current.tx.contractBillRow.findMany.mockResolvedValue([
-      { id: "source-row", contractBillId: "source-bill", unit: "m" },
-      { id: "target-row", contractBillId: "target-bill", unit: "m" }
-    ]);
-    current.tx.contractBill.findMany.mockResolvedValue([
-      { id: "source-bill", contractVersionId: "version-1" },
-      { id: "target-bill", contractVersionId: "version-2" }
-    ]);
-    current.tx.contractBillRowTransition.findMany.mockResolvedValue([{ id: "confirmed-manual" }]);
-
-    await expect(current.service.saveDraftMappings("version-2", "handler-1", {
-      fromContractVersionId: "version-1",
-      expectedTargetVersionRevision: 4,
-      mappings: [{
-        sourceContractBillRowId: "source-row",
-        targetContractBillRowId: "target-row",
-        sourceSettledQuantityAllocated: "30",
-        targetOpeningQuantity: "30",
-        settledAmountAllocatedCents: "3000"
-      }]
-    })).rejects.toBeInstanceOf(ConflictException);
-    expect(current.tx.contractBillRowTransition.upsert).not.toHaveBeenCalled();
-  });
 
   it("allows only a contract director to confirm a conserved mapping group", async () => {
     const current = context();
@@ -529,27 +359,6 @@ describe("ContractBillTransitionService", () => {
     expect(current.tx.auditLog.create).not.toHaveBeenCalled();
   });
 
-  it("lets the draft owner revoke only unconfirmed manual mappings", async () => {
-    const current = context();
-    current.tx.contractBillRowTransition.updateMany.mockResolvedValueOnce({ count: 2 });
-    current.tx.contractBillRowTransition.findMany.mockResolvedValue([]);
-
-    await current.service.discardDraftMappings("version-2", "handler-1", {
-      fromContractVersionId: "version-1",
-      expectedTargetVersionRevision: 4
-    });
-
-    expect(current.tx.contractBillRowTransition.updateMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        fromContractVersionId: "version-1",
-        toContractVersionId: "version-2",
-        status: "draft",
-        matchBasis: "manual"
-      }),
-      data: { status: "invalidated", revision: { increment: 1 } }
-    });
-  });
-
   it("fails closed when a second director confirmation loses the version revision CAS", async () => {
     const current = context();
     current.tx.userPosition.findMany.mockResolvedValue([{ positionId: "position-contract-director" }]);
@@ -573,5 +382,10 @@ describe("ContractBillTransitionService", () => {
     await expect(current.service.confirmDraftMappings("version-2", "director-1", {
       expectedTargetVersionRevision: 4
     })).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("permanently removes retired draft transition save and discard methods", () => {
+    expect("saveDraftMappings" in ContractBillTransitionService.prototype).toBe(false);
+    expect("discardDraftMappings" in ContractBillTransitionService.prototype).toBe(false);
   });
 });

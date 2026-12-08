@@ -12,9 +12,7 @@ import { PrismaService } from "../database/prisma.service";
 import { ContractTemplateService } from "./contract-template.service";
 import { lockBusinessTemplateVersion } from "./contract-template-locks";
 import type {
-  CreateContractBusinessScenarioDto,
   CreateContractScenarioTemplateMappingDto,
-  UpdateContractBusinessScenarioDto,
   UpdateContractScenarioTemplateMappingDto
 } from "./dto/contract-scenario.dto";
 
@@ -170,74 +168,6 @@ export class ContractScenarioService {
         ...scenario,
         mappings: mappings.filter((mapping) => mapping.businessScenarioId === scenario.id)
       }));
-    });
-  }
-
-  async createScenario(actorUserId: string, input: CreateContractBusinessScenarioDto) {
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        await this.assertGovernanceRole(tx, actorUserId);
-        const scenario = await tx.contractBusinessScenario.create({
-          data: {
-            code: input.code.trim(),
-            name: input.name.trim(),
-            description: input.description?.trim() || null,
-            active: true,
-            revision: 1,
-            createdByUserId: actorUserId,
-            updatedByUserId: actorUserId
-          }
-        });
-        await this.audit.record(tx, {
-          actorUserId,
-          action: "contract.business_scenario.create",
-          businessType: "contract_business_scenario",
-          businessId: scenario.id,
-          metadata: { revision: 1, active: true }
-        });
-        return this.scenarioView(scenario);
-      });
-    } catch (error) {
-      if (this.isUniqueConflict(error)) throw new ConflictException("业务场景编码已存在");
-      throw error;
-    }
-  }
-
-  async updateScenario(
-    scenarioId: string,
-    actorUserId: string,
-    input: UpdateContractBusinessScenarioDto
-  ) {
-    return this.prisma.$transaction(async (tx) => {
-      await this.assertGovernanceRole(tx, actorUserId);
-      const updated = await tx.contractBusinessScenario.updateMany({
-        where: { id: scenarioId, revision: input.expectedRevision },
-        data: {
-          ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-          ...(input.description !== undefined
-            ? { description: input.description.trim() || null }
-            : {}),
-          ...(input.active !== undefined ? { active: input.active } : {}),
-          revision: { increment: 1 },
-          updatedByUserId: actorUserId
-        }
-      });
-      if (updated.count !== 1) {
-        throw new BadRequestException("业务场景已被修改，请刷新后重试");
-      }
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "contract.business_scenario.update",
-        businessType: "contract_business_scenario",
-        businessId: scenarioId,
-        metadata: {
-          previousRevision: input.expectedRevision,
-          revision: input.expectedRevision + 1,
-          active: input.active ?? null
-        }
-      });
-      const scenario = await tx.contractBusinessScenario.findUnique({ where: { id: scenarioId } });
-      return scenario ? this.scenarioView(scenario) : null;
     });
   }
 
@@ -449,28 +379,6 @@ export class ContractScenarioService {
 
   private isUniqueConflict(error: unknown) {
     return Boolean(error && typeof error === "object" && "code" in error && error.code === "P2002");
-  }
-
-  private scenarioView(scenario: {
-    id: string;
-    code: string;
-    name: string;
-    description: string | null;
-    active: boolean;
-    revision: number;
-    createdAt: Date;
-    updatedAt: Date;
-  }) {
-    return {
-      id: scenario.id,
-      code: scenario.code,
-      name: scenario.name,
-      description: scenario.description,
-      active: scenario.active,
-      revision: scenario.revision,
-      createdAt: scenario.createdAt,
-      updatedAt: scenario.updatedAt
-    };
   }
 
   private mappingView(mapping: {

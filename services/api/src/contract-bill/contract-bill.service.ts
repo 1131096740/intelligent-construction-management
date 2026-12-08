@@ -1,4 +1,4 @@
-import { assertLegacyContractDraftWriter, CONTRACT_PRECISE_HISTORICAL_REMAINDER_REASON } from "../contract-workbench/contract-draft-numeric-protocol";
+import { CONTRACT_PRECISE_HISTORICAL_REMAINDER_REASON } from "../contract-workbench/contract-draft-numeric-protocol";
 import { createHash, randomUUID } from "node:crypto";
 import {
   BadRequestException,
@@ -29,7 +29,6 @@ import { loadOwnedEditableBill } from "./contract-bill-guards";
 import { ContractBillLineageService } from "./contract-bill-lineage.service";
 import type {
   CancelBillRowRemainderDto,
-  ReorderBillRowsDto,
   ReplaceBillRowDto,
   SaveContractBillRowDto,
   SaveBillRowDto
@@ -456,165 +455,6 @@ export class ContractBillService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  addRow(billId: string, actorUserId: string, rawInput: unknown) {
-    return this.prisma.$transaction(async (tx) => {
-      const { bill, version } = await loadOwnedEditableBill(tx, billId, actorUserId);
-      const input = this.parseRowInput(rawInput, bill, version);
-      const newRevision = await this.lockMutation(
-        tx,
-        bill,
-        version,
-        actorUserId,
-        input.expectedBillRevision
-      );
-      const sortOrder = await tx.contractBillRow.count({ where: { contractBillId: billId } });
-      const row = await tx.contractBillRow.create({
-        data: {
-          contractBillId: billId,
-          rowKey: randomUUID(),
-          sortOrder,
-          itemCode: input.itemCode?.trim() || null,
-          itemName: input.itemName.trim(),
-          specification: input.specification?.trim() || null,
-          unit: input.unit.trim(),
-          quantity: input.facts.quantity,
-          unitPrice: input.facts.unitPrice,
-          taxRate: input.facts.taxRatePercent,
-          taxRateSource: input.facts.taxRateSource,
-          pricingFactStatus: input.facts.pricingFactStatus,
-          precisionPolicy: input.facts.precisionPolicy,
-          ...contractBillDecimalRowData(input.facts),
-          taxInclusiveAmountCents: input.facts.taxInclusiveAmountCents,
-          taxExclusiveAmountCents: input.facts.taxExclusiveAmountCents,
-          taxAmountCents: input.facts.taxAmountCents,
-          taxExclusiveUnitPrice: input.facts.taxExclusiveUnitPrice,
-          isProvisional: input.isProvisional ?? false,
-          settlementBasis: input.settlementBasis?.trim() || null,
-          customData: this.toJson(input.customData)
-        }
-      });
-      await this.lineage.bindNewRow(tx, {
-        contractId: version.contractId,
-        contractVersionId: version.id,
-        contractBillRowId: row.id,
-        actorUserId
-      });
-      return this.finishMutation(
-        tx,
-        bill,
-        version,
-        actorUserId,
-        "create",
-        row.rowKey,
-        newRevision
-      );
-    });
-  }
-
-  updateRow(
-    billId: string,
-    rowKey: string,
-    actorUserId: string,
-    rawInput: unknown
-  ) {
-    return this.prisma.$transaction(async (tx) => {
-      const { bill, version } = await loadOwnedEditableBill(tx, billId, actorUserId);
-      const row = await this.findRow(tx, billId, rowKey);
-      if (row.remainderDisposition === "cancelled") {
-        throw new BadRequestException("已取消未实施余量的清单行不能通过普通编辑修改");
-      }
-      const input = this.parseRowInput(rawInput, bill, version, row);
-      await this.lineage.assertRowsOrdinarilyMutable(
-        tx,
-        { id: version.id, baseVersionId: version.baseVersionId },
-        [{
-          row,
-          nextUnit: input.unit,
-          nextQuantity: input.facts.quantity
-        }]
-      );
-      const newRevision = await this.lockMutation(
-        tx,
-        bill,
-        version,
-        actorUserId,
-        input.expectedBillRevision
-      );
-      const updated = await tx.contractBillRow.updateMany({
-        where: { id: row.id, contractBillId: billId, rowKey },
-        data: {
-          itemCode: input.itemCode?.trim() || null,
-          itemName: input.itemName.trim(),
-          specification: input.specification?.trim() || null,
-          unit: input.unit.trim(),
-          quantity: input.facts.quantity,
-          unitPrice: input.facts.unitPrice,
-          taxRate: input.facts.taxRatePercent,
-          taxRateSource: input.facts.taxRateSource,
-          pricingFactStatus: input.facts.pricingFactStatus,
-          precisionPolicy: input.facts.precisionPolicy,
-          ...contractBillDecimalRowData(input.facts),
-          taxInclusiveAmountCents: input.facts.taxInclusiveAmountCents,
-          taxExclusiveAmountCents: input.facts.taxExclusiveAmountCents,
-          taxAmountCents: input.facts.taxAmountCents,
-          taxExclusiveUnitPrice: input.facts.taxExclusiveUnitPrice,
-          isProvisional: input.isProvisional ?? false,
-          settlementBasis: input.settlementBasis?.trim() || null,
-          customData: this.toJson(input.customData)
-        }
-      });
-      if (updated.count !== 1) throw new NotFoundException("合同清单行不存在");
-      return this.finishMutation(
-        tx,
-        bill,
-        version,
-        actorUserId,
-        "update",
-        rowKey,
-        newRevision
-      );
-    });
-  }
-
-  deleteRow(
-    billId: string,
-    rowKey: string,
-    actorUserId: string,
-    expectedBillRevision: number
-  ) {
-    return this.prisma.$transaction(async (tx) => {
-      const { bill, version } = await loadOwnedEditableBill(tx, billId, actorUserId);
-      assertLegacyContractDraftWriter(bill); assertLegacyContractDraftWriter(version);
-      this.assertExpectedRevision(expectedBillRevision);
-      const row = await this.findRow(tx, billId, rowKey);
-      await this.lineage.assertRowsDeletable(
-        tx,
-        [row.id],
-        { id: version.id, baseVersionId: version.baseVersionId }
-      );
-      const newRevision = await this.lockMutation(
-        tx,
-        bill,
-        version,
-        actorUserId,
-        expectedBillRevision
-      );
-      const deleted = await tx.contractBillRow.deleteMany({
-        where: { contractBillId: billId, rowKey }
-      });
-      if (deleted.count !== 1) throw new NotFoundException("合同清单行不存在");
-      return this.finishMutation(
-        tx,
-        bill,
-        version,
-        actorUserId,
-        "delete",
-        rowKey,
-        newRevision
-      );
-    });
-  }
-
   async cancelRemainder(
     billId: string,
     rowKey: string,
@@ -778,51 +618,6 @@ export class ContractBillService {
     }
   }
 
-  reorderRows(billId: string, actorUserId: string, rawInput: unknown) {
-    return this.prisma.$transaction(async (tx) => {
-      const { bill, version } = await loadOwnedEditableBill(tx, billId, actorUserId);
-      assertLegacyContractDraftWriter(bill); assertLegacyContractDraftWriter(version);
-      const input = this.parseReorderInput(rawInput);
-      const rows = await tx.contractBillRow.findMany({
-        where: { contractBillId: billId },
-        orderBy: { sortOrder: "asc" }
-      });
-      const currentKeys = new Set(rows.map((row) => row.rowKey));
-      if (
-        input.rowKeys.length !== rows.length ||
-        new Set(input.rowKeys).size !== input.rowKeys.length ||
-        input.rowKeys.some((key) => !currentKeys.has(key))
-      ) {
-        throw new BadRequestException(
-          "排序行必须与当前清单行完全一致"
-        );
-      }
-      const newRevision = await this.lockMutation(
-        tx,
-        bill,
-        version,
-        actorUserId,
-        input.expectedBillRevision
-      );
-      const byKey = new Map(rows.map((row) => [row.rowKey, row]));
-      for (const [sortOrder, rowKey] of input.rowKeys.entries()) {
-        await tx.contractBillRow.update({
-          where: { id: byKey.get(rowKey)!.id },
-          data: { sortOrder }
-        });
-      }
-      return this.finishMutation(
-        tx,
-        bill,
-        version,
-        actorUserId,
-        "reorder",
-        null,
-        newRevision
-      );
-    });
-  }
-
   private async lockMutation(
     tx: Prisma.TransactionClient,
     bill: { id: string; contractVersionId: string },
@@ -859,32 +654,6 @@ export class ContractBillService {
       throw new BadRequestException("合同清单已变化或当前状态不可编辑，请刷新后重试");
     }
     return newRevision;
-  }
-
-  private async finishMutation(
-    tx: Prisma.TransactionClient,
-    bill: { id: string; contractVersionId: string },
-    version: {
-      id: string;
-      amountSource: string;
-      pricingNature: string;
-      amountLimitType: string;
-    },
-    actorUserId: string,
-    action: "create" | "update" | "delete" | "reorder",
-    rowKey: string | null,
-    newRevision?: number
-  ) {
-    const rows = await recalculateBillAndContractAmount(tx, bill, version);
-    await this.audit.record(tx, {
-      actorUserId,
-      action: `contract.bill.row.${action}`,
-      businessType: "contract_bill",
-      businessId: bill.id,
-      metadata: { rowKey, ...(newRevision === undefined ? {} : { newRevision }) }
-    });
-    const updatedBill = await tx.contractBill.findUnique({ where: { id: bill.id } });
-    return this.toReadModel({ bill: updatedBill, rows });
   }
 
   private async findRow(
@@ -1374,21 +1143,6 @@ export class ContractBillService {
       ...(input.settlementBasis === undefined
         ? {}
         : { settlementBasis: input.settlementBasis as string })
-    };
-  }
-
-  private parseReorderInput(rawInput: unknown): ReorderBillRowsDto {
-    const input = this.requireObject(rawInput, "合同清单排序提交内容");
-    this.assertExpectedRevision(input.expectedBillRevision);
-    if (
-      !Array.isArray(input.rowKeys) ||
-      input.rowKeys.some((key) => typeof key !== "string" || !key)
-    ) {
-      throw new BadRequestException("排序行标识必须是非空字符串数组");
-    }
-    return {
-      expectedBillRevision: input.expectedBillRevision as number,
-      rowKeys: input.rowKeys as string[]
     };
   }
 
