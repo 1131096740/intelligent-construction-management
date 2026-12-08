@@ -61,6 +61,14 @@ export function formatApiErrorMessage(message: string, status: number, fallback:
     return "请选择当前单据下可用的业务文件后再提交。";
   }
 
+  const insufficientProjectFundingMatch = /^项目可用资金不足，当前最多可实际支付\s*(\d+)\s*分$/u.exec(text);
+  if (insufficientProjectFundingMatch) {
+    const cents = BigInt(insufficientProjectFundingMatch[1]);
+    const yuan = cents / 100n;
+    const fraction = String(cents % 100n).padStart(2, "0");
+    return `项目可用资金不足（当前最多可实际支付 ¥${yuan}.${fraction}），请先录入项目收款/垫资额度，或在「资金账户」完成期初余额登记后勾选已登记账户付款。`;
+  }
+
   // Internal money units and coordination fields are API details, not
   // business language.  Keep them out of any page-level error surface even
   // when a backend message contains only Chinese text.

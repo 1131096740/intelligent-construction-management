@@ -201,6 +201,21 @@ const payerAccounts = computed(() => fundingAccounts.value.filter(account => {
 }));
 const payer = computed(() => payerAccounts.value.find(account => account.scopeKey === fundingScopeKey.value));
 const fundingSources = computed(() => payer.value ? eligibleFundingSources(payer.value) : []);
+const emptyFundingAccountsHint = computed(() => {
+  const scoped = fundingAccounts.value.filter(account =>
+    account.kind === "public_cash"
+      ? detail.value?.fundsPermissions?.canRecordPublicCashPayment
+      : account.kind === "company" && account.companyEntityId && detail.value?.fundsPermissions?.canRecordPayment
+  );
+  if (!scoped.some(account => account.active && account.currentRegistrationId && account.balanceYuan !== null)) {
+    return "当前尚未在「资金账户」完成公司或公共现金期初余额登记；请先登记期初（核对日期须早于本次付款日期），或取消勾选改用项目收款/垫资额度付款。";
+  }
+  if (!scoped.some(account => account.active && account.currentRegistrationId && account.balanceYuan !== null &&
+    account.asOfDate && account.asOfDate.slice(0, 10) < paymentForm.value.paidAt)) {
+    return "当前付款日期不晚于已登记资金账户的核对日期（期初已含的历史支出不再重复扣减）；请核对付款日期与期初核对日期，或取消勾选改用项目收款/垫资额度付款。";
+  }
+  return "已登记资金账户中暂无适用于当前项目的可用资金来源；请前往「资金账户」核对来源归属，或取消勾选改用项目收款/垫资额度付款。";
+});
 watch(fundingScopeKey, () => { fundingAllocations.value = {}; cashCostAllocations.value = {}; });
 watch(paymentScope, (scope) => {
   frozenPayment.value = null;
@@ -647,7 +662,7 @@ function initPayment() {
   fundingScopeKey.value = cashOnly.value ? "public_cash" : "";
   fundingAllocations.value = {};
   cashCostAllocations.value = {};
-  registeredFundingMode.value = Boolean(pending) || cashOnly.value || detail.value.claimType === "incidental_expense";
+  registeredFundingMode.value = Boolean(pending) || cashOnly.value;
   actionError.value = "";
   paymentVisible.value = true;
   if (!pending && registeredFundingMode.value) void loadFundingAccounts();
@@ -1182,7 +1197,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                   </t-form-item>
                 </div>
                 <t-checkbox
-                  v-if="canReadFunding && detail.claimType === 'reimbursement' && !frozenPayment && !cashOnly"
+                  v-if="canReadFunding && (detail.claimType === 'reimbursement' || detail.claimType === 'incidental_expense') && !frozenPayment && !cashOnly"
                   v-model="registeredFundingMode"
                   @change="registeredFundingMode && loadFundingAccounts()"
                 >
@@ -1210,7 +1225,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                     </label>
                   </div>
                   <p v-if="!fundingLoading && !payerAccounts.length" class="expense-payment-workbench__muted-note">
-                    当前没有可用的已登记账户及资金来源。
+                    {{ emptyFundingAccountsHint }}
                   </p>
                   <template v-if="payer?.kind === 'public_cash' && detail.cashCostAllocationOptions?.length">
                     <p class="expense-payment-workbench__muted-note">可填写本次实际支付对应的原费用，有待核对的金额可以留空。</p>
@@ -1561,7 +1576,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                 </t-form-item>
               </div>
               <t-checkbox
-                v-if="canReadFunding && detail.claimType === 'reimbursement' && !frozenPayment && !cashOnly"
+                v-if="canReadFunding && (detail.claimType === 'reimbursement' || detail.claimType === 'incidental_expense') && !frozenPayment && !cashOnly"
                 v-model="registeredFundingMode"
                 @change="registeredFundingMode && loadFundingAccounts()"
               >
@@ -1602,7 +1617,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                   v-if="!fundingLoading && !payerAccounts.length"
                   class="expense-payment-workbench__muted-note"
                 >
-                  当前没有可用的已登记账户及资金来源。
+                  {{ emptyFundingAccountsHint }}
                 </p>
                 <template v-if="payer?.kind === 'public_cash' && detail.cashCostAllocationOptions?.length">
                   <p class="expense-payment-workbench__muted-note">可填写本次实际支付对应的原费用，有待核对的金额可以留空。</p>

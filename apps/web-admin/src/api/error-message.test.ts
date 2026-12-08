@@ -31,6 +31,15 @@ describe("API error messages", () => {
     expect(formatApiErrorMessage("核销金额必须按分填写为正整数", 400, "保存失败")).toBe("保存失败：400");
     expect(formatApiErrorMessage("工资应付案件修订号无效", 409, "保存失败")).toBe("保存失败：409");
   });
+
+  it("formats insufficient project funding cents into yuan with actionable guidance", () => {
+    expect(formatApiErrorMessage("项目可用资金不足，当前最多可实际支付 0 分", 400, "登记公司补付失败")).toBe(
+      "项目可用资金不足（当前最多可实际支付 ¥0.00），请先录入项目收款/垫资额度，或在「资金账户」完成期初余额登记后勾选已登记账户付款。"
+    );
+    expect(formatApiErrorMessage("项目可用资金不足，当前最多可实际支付 12345 分", 400, "登记公司补付失败")).toBe(
+      "项目可用资金不足（当前最多可实际支付 ¥123.45），请先录入项目收款/垫资额度，或在「资金账户」完成期初余额登记后勾选已登记账户付款。"
+    );
+  });
 });
 
 
