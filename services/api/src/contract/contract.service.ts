@@ -30,6 +30,7 @@ import {
   type BusinessEntryFrozenSnapshot
 } from "@jiangkong/shared-domain";
 import { ApprovalDelegationService } from "../approval/approval-delegation.service";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { resolveContractOriginators } from "./contract-originators";
 import {
@@ -1212,13 +1213,19 @@ export class ContractService {
         }
         let proxyCleanup = false;
         if (locked.ownerUserId !== actorUserId) {
-          if (input.action !== "delete_pristine_draft") {
+          if (input.action === "delete_pristine_draft") {
+            if (!(await this.hasGlobalContractDraftCleanupRole(tx, actorUserId))) {
+              throw new ForbiddenException("只有当前合同经办人、合同部主管或系统管理员可以删除纯净草稿");
+            }
+            proxyCleanup = true;
+          } else if (input.action === "abandon_application") {
+            if (!(await isActiveSuperAdmin(tx, actorUserId))) {
+              throw new ForbiddenException("只有当前合同经办人可以删除草稿或放弃申请");
+            }
+            proxyCleanup = true;
+          } else {
             throw new ForbiddenException("只有当前合同经办人可以删除草稿或放弃申请");
           }
-          if (!(await this.hasGlobalContractDraftCleanupRole(tx, actorUserId))) {
-            throw new ForbiddenException("只有当前合同经办人、合同部主管或系统管理员可以删除纯净草稿");
-          }
-          proxyCleanup = true;
         }
         assertUpwardDirectPendingWriteClosed(locked.draftData);
         if (hasDirectSigningInput(locked.draftData)) {

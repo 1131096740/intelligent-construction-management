@@ -7,6 +7,7 @@ import {
 import { SETTLEMENT_PAYMENT_CONTRACT_TYPES } from "./payment-request-common";
 import { isConfirmedTextAgreementContract, PAYMENT_TEXT_AGREEMENT_BASIS, readDirectPaymentContractLimit, readTextPaymentAgreement } from "./payment-text-agreement";
 import { sensitiveBusinessReadAllowed, hasSensitiveLedgerReadRole } from "../auth/sensitive-business-read";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import type { Prisma } from "@prisma/client";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { AuditService } from "../audit/audit.service";
@@ -743,6 +744,9 @@ export class PaymentReadService {
         if (!(error instanceof ConflictException)) throw error;
       }
     }
+    const isSuperAdminActor = options?.actorUserId
+      ? await isActiveSuperAdmin(this.prisma, options.actorUserId)
+      : false;
     const requestRows = payments.map((payment) => {
       const latestApproval = latestApprovalByPaymentId.get(payment.id);
       const returnedForRevision = payment.status === "draft" &&
@@ -846,13 +850,14 @@ export class PaymentReadService {
         availableActions:
           returnedForRevision &&
           options?.actorUserId &&
-          latestApproval?.applicantUserId === options.actorUserId
+          (latestApproval?.applicantUserId === options.actorUserId || isSuperAdminActor)
             ? ["abandon_application"]
             : [],
         blockedReasons:
           returnedForRevision &&
           options?.actorUserId &&
-          latestApproval?.applicantUserId !== options.actorUserId
+          latestApproval?.applicantUserId !== options.actorUserId &&
+          !isSuperAdminActor
             ? ["只有原申请人可以结束退回待修改的付款申请"]
             : [],
         updatedAt: this.date(payment.updatedAt)
@@ -1521,7 +1526,7 @@ export class PaymentReadService {
     if (
       returnedForRevision &&
       actorUserId &&
-      latestApproval?.applicantUserId === actorUserId &&
+      (latestApproval?.applicantUserId === actorUserId || roleKeys.includes("super_admin")) &&
       payment.updatedAt instanceof Date
     ) {
       availableActions.push(detailAction({

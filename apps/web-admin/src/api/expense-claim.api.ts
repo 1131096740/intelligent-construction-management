@@ -2,7 +2,7 @@ import { apiFetch } from "./api-fetch";
 import type { BusinessEntrySceneDefinition, GeneralProcurementPaymentCategory } from "@jiangkong/shared-domain";
 import { formatApiErrorMessage } from "./error-message";
 
-export type ExpenseClaimWorkbenchView = "all" | "drafts" | "in_progress" | "pending_funds";
+export type ExpenseClaimWorkbenchView = "all" | "drafts" | "in_progress" | "pending_funds" | "ended";
 
 export interface ExpenseClaimLatestRejection {
   approvalInstanceId: string;
@@ -55,6 +55,8 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
   actualPurchaseBatchId?: string | null;
   cashCostAllocationOptions?: Array<{ costImpactId: string; lineNumber?: string; description: string | null; availableAmountCents: string }>;
   canDeleteDraft?: boolean;
+  canAbandonReturnedDraft?: boolean;
+  abandonedAt?: string | null;
   approvalInstanceId?: string | null;
   canWithdrawApproval?: boolean;
   canEditReturnedDraft?: boolean;
@@ -364,6 +366,7 @@ export interface ExpenseClaimLedgerPage {
     drafts: number;
     inProgress: number;
     pendingFunds: number;
+    ended?: number;
     knownAmountRows: number;
   };
   filters: Record<string, string | null>;
@@ -689,6 +692,23 @@ export async function deleteExpenseClaimDraft(claimId: string, expectedUpdatedAt
   });
   await ensureOk(response);
   return response.json() as Promise<{ id: string; deleted: boolean }>;
+}
+
+export async function abandonExpenseClaim(
+  claimId: string,
+  body: { expectedUpdatedAt: string; reason: string }
+) {
+  const capability = await fetchExpenseClaimActionCapability(claimId);
+  if (capability.claimId !== claimId || !capability.availableActions.includes("abandon_expense_claim")) {
+    throw new Error("当前费用申请不可放弃，请刷新后核对");
+  }
+  const response = await apiFetch(`/expense-claims/${encodeURIComponent(claimId)}/abandonment`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  await ensureOk(response);
+  return response.json() as Promise<{ id: string; status: string; voidedAt: string; alreadyEnded?: boolean }>;
 }
 
 export async function adjustExpenseClaimLoanFundingChannel(

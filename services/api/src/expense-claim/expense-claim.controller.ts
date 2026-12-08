@@ -1,6 +1,7 @@
 import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-notification.service";
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { DeleteExpenseClaimDraftDto } from "./dto/delete-expense-claim-draft.dto";
+import { AbandonExpenseClaimDto } from "./dto/abandon-expense-claim.dto";
 import { BadRequestException, Body, Controller, Get, Optional, Param, ParseIntPipe, Patch, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
@@ -96,6 +97,15 @@ export class ExpenseClaimController {
   @Post(":claimId/draft-deletion")
   deleteDraft(@Param("claimId") claimId: string, @CurrentUser() user: AuthenticatedUser, @Body() body: DeleteExpenseClaimDraftDto) {
     return this.claims.deleteUnsubmittedDraft(claimId, user.id, body.expectedUpdatedAt);
+  }
+
+  @Post(":claimId/abandonment")
+  abandonReturnedClaim(
+    @Param("claimId") claimId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: AbandonExpenseClaimDto
+  ) {
+    return this.claims.abandonReturnedClaim(claimId, user.id, body);
   }
 
   @Get(":claimId/capability")

@@ -13,7 +13,7 @@ import {
   UploadedFile,
   UseInterceptors
 } from "@nestjs/common";
-import { IsNotEmpty, IsString } from "class-validator";
+import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from "class-validator";
 import { HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
@@ -37,12 +37,23 @@ class RejectSimpleTakeoverDto {
   reason!: string;
 }
 
+class AbandonSimpleTakeoverDto {
+  @IsOptional()
+  @IsIn(["delete_pristine_draft", "abandon_application"], { message: "不支持的历史合同接管清理方式" })
+  action?: "delete_pristine_draft" | "abandon_application";
+
+  @IsOptional()
+  @IsString({ message: "放弃原因必须为文本" })
+  @MaxLength(500, { message: "放弃原因不能超过 500 字" })
+  reason?: string;
+}
+
 @Controller("contract-takeovers/simple")
 export class ContractSimpleTakeoverController {
   constructor(private readonly simpleTakeovers: ContractSimpleTakeoverService) {}
 
   @Get()
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query("projectId") projectId?: string,
@@ -59,7 +70,7 @@ export class ContractSimpleTakeoverController {
 
   @Get(":takeoverId")
   @Header("Cache-Control", "no-store")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
   get(@Param("takeoverId", ParseUUIDPipe) takeoverId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.simpleTakeovers.get(takeoverId, user.id);
   }
@@ -98,7 +109,7 @@ export class ContractSimpleTakeoverController {
   @Get(":takeoverId/files/:fileId")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
   async readFile(
     @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
     @Param("fileId", ParseUUIDPipe) fileId: string,
@@ -127,7 +138,7 @@ export class ContractSimpleTakeoverController {
   @Post(":takeoverId/bill/export-xlsx")
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
-  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS)
+  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
   async exportBill(
     @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -188,5 +199,15 @@ export class ContractSimpleTakeoverController {
   @RequireProjectRole("contract.archive.confirm")
   approveReview(@Param("takeoverId", ParseUUIDPipe) takeoverId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.simpleTakeovers.approveReview(takeoverId, user.id);
+  }
+
+  @Post(":takeoverId/abandonment")
+  @RequirePositions("contract_staff", "contract_director", "super_admin")
+  abandon(
+    @Param("takeoverId", ParseUUIDPipe) takeoverId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: AbandonSimpleTakeoverDto
+  ) {
+    return this.simpleTakeovers.abandon(takeoverId, user.id, body);
   }
 }

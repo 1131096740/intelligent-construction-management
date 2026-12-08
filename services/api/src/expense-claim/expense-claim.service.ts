@@ -19,6 +19,7 @@ import { ApprovalFormService } from "../approval/approval-form.service";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { BusinessNumberingService } from "../business-number/business-numbering.service";
 import { exportBusinessLedger } from "../core-flow/business-ledger-export";
@@ -209,14 +210,16 @@ export class ExpenseClaimService {
   }
 
   async listMine(actorUserId: string, view?: string) {
-    const normalizedView = view === "drafts" || view === "in_progress" || view === "pending_funds" ? view : "all";
+    const normalizedView = view === "drafts" || view === "in_progress" || view === "pending_funds" || view === "ended" ? view : "all";
     const status = normalizedView === "drafts"
       ? ["draft"]
       : normalizedView === "in_progress"
         ? ["approval_pending"]
         : normalizedView === "pending_funds"
           ? ["approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"]
-          : undefined;
+          : normalizedView === "ended"
+            ? ["voided", "withdrawn"]
+            : undefined;
     const relatedIds: string[] = [];
     if (this.approvalProgress && normalizedView !== "drafts") {
       let cursor: string | undefined;
@@ -279,6 +282,7 @@ export class ExpenseClaimService {
     const view = expenseLedgerView(rawQuery?.view);
     const allRows = await this.expenseLedgerRows(actorUserId);
     const filtered = this.filterExpenseLedgerRows(allRows, normalized, view);
+    const endedCount = allRows.filter((row) => ENDED_EXPENSE_CLAIM_STATUSES.has(row.status)).length;
     const page = positiveInteger(rawQuery?.page, 1);
     const pageSize = Math.min(positiveInteger(rawQuery?.pageSize, 20), 100);
     const offset = (page - 1) * pageSize;
@@ -297,6 +301,7 @@ export class ExpenseClaimService {
         pendingFunds: filtered.filter((row) =>
           ["approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(row.status)
         ).length,
+        ended: endedCount,
         knownAmountRows: filtered.filter((row) => row.requestedAmountCents !== null).length
       },
       filters: {
@@ -359,8 +364,11 @@ export class ExpenseClaimService {
   }
 
   private async expenseLedgerRows(actorUserId: string): Promise<ExpenseLedgerRow[]> {
-    const roles = await this.loadRoleKeys(this.prisma, actorUserId);
-    const canReadAcrossProjects = roles.some((role) => EXPENSE_LEDGER_GLOBAL_ROLES.has(role));
+    const [roles, isSuperAdmin] = await Promise.all([
+      this.loadRoleKeys(this.prisma, actorUserId),
+      isActiveSuperAdmin(this.prisma, actorUserId)
+    ]);
+    const canReadAcrossProjects = isSuperAdmin || roles.some((role) => EXPENSE_LEDGER_GLOBAL_ROLES.has(role));
     if (!canReadAcrossProjects) {
       const mine = await this.listMine(actorUserId, "all");
       return mine.map((row) => ({
@@ -406,13 +414,18 @@ export class ExpenseClaimService {
               { projectId: null }
             ]
           },
-          // 草稿留在办理工作台；跨项目查账只读已提交记录与本人草稿。
-          {
-            OR: [
-              { status: { not: "draft" } },
-              { applicantUserId: actorUserId }
-            ]
-          }
+          // 草稿留在办理工作台；跨项目查账只读已提交记录与本人草稿（系统管理员可见退回/停滞草稿用于清理）。
+          ...(isSuperAdmin
+            ? []
+            : [
+                {
+                  OR: [
+                    { status: { not: "draft" } },
+                    { applicantUserId: actorUserId },
+                    { handledByUserId: actorUserId }
+                  ]
+                }
+              ])
         ]
       },
       orderBy: [{ updatedAt: "desc" }, { code: "asc" }],
@@ -514,6 +527,8 @@ export class ExpenseClaimService {
     view: ExpenseLedgerView
   ) {
     const viewRows = rows.filter((row) => {
+      if (view === "ended") return ENDED_EXPENSE_CLAIM_STATUSES.has(row.status);
+      if (ENDED_EXPENSE_CLAIM_STATUSES.has(row.status)) return false;
       if (view === "drafts") return row.status === "draft";
       if (view === "in_progress") return row.status === "approval_pending";
       if (view === "pending_funds") {
@@ -798,7 +813,8 @@ export class ExpenseClaimService {
       roles.some((role) => PAYMENT_SUBJECT_ADJUSTMENT_ROLES.includes(role));
     const procurementActor = claim.generalProcurementId && claim.projectId ? await generalProcurementActor(this.prisma, this.visibility ?? new ProjectVisibilityService(this.prisma), actorUserId, claim.projectId) : null;
     const canReadProcurementPayment = procurementActor && (procurementActor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "finance_staff", "finance_director"].includes(role)) || procurementActor.projectRoleKeys.some((role) => ["project_manager", "finance_staff", "finance_director"].includes(role)));
-    const existingDetailAccess = isOwner || duties.length > 0 || canReadExistingExpenseEvidence || Boolean(canReadProcurementPayment);
+    const isSuperAdmin = await isActiveSuperAdmin(this.prisma, actorUserId);
+    const existingDetailAccess = isOwner || isSuperAdmin || duties.length > 0 || canReadExistingExpenseEvidence || Boolean(canReadProcurementPayment);
     if (!existingDetailAccess && !(claim.status !== "draft" && await this.approvalProgress?.canViewBusiness("expense_claim", claim.id, actorUserId))) throw new NotFoundException("费用申请不存在或当前账号无权读取");
     const canPayClaim = ["reimbursement", "incidental_expense"].includes(claim.claimType) &&
       ["approved_pending_payment", "partially_paid"].includes(claim.status);
@@ -1010,8 +1026,20 @@ export class ExpenseClaimService {
       ? await this.readSourcePurchase(claim.actualPurchaseBatchId)
       : null;
     const canEditReturnedDraft = claim.handledByUserId === actorUserId && isReturnedExpenseDraft(claim);
+    const isReturnedOrRejectedForAbandon =
+      isReturnedExpenseDraft(claim) ||
+      claim.status === "rejected" ||
+      (claim.status === "draft" && Boolean(claim.submittedAt) && !claim.approvalInstanceId);
+    const canAbandonReturnedDraft =
+      !claim.approvedAt &&
+      !claim.voidedAt &&
+      claim.fundedAmountCents === 0n &&
+      claim.loanOffsetAmountCents === 0n &&
+      ((isReturnedOrRejectedForAbandon &&
+        (claim.handledByUserId === actorUserId || claim.applicantUserId === actorUserId || isSuperAdmin)) ||
+        (isSuperAdmin && claim.status === "draft" && claim.handledByUserId !== actorUserId));
     const latestRejection =
-      claim.status === "draft" || claim.status === "rejected"
+      claim.status === "draft" || claim.status === "rejected" || claim.status === "voided"
         ? (await loadLatestApprovalRejections(this.prisma, "expense_claim", [claim.id])).get(claim.id) ?? null
         : null;
     const costBearingCompanyName = claim.costBearingCompanyEntityId
@@ -1023,12 +1051,14 @@ export class ExpenseClaimService {
       loanFundingChannelAdjustedByName: claim.loanFundingChannelAdjustedByUserId
         ? loanActorNameById.get(claim.loanFundingChannelAdjustedByUserId) ?? null
         : null,
+      abandonedAt: voidedAt?.toISOString() ?? null,
       latestRejection,
       costBearingCompanyName,
       cashCostAllocationOptions,
       bearingCompanyOptions: canEditReturnedDraft && claim.projectId && !claim.actualPurchaseBatchId && !claim.generalProcurementId && claim.claimType !== "loan"
         ? await expenseBearingCompanyOptions(this.prisma, [claim.projectId]) : [],
       canEditReturnedDraft,
+      canAbandonReturnedDraft,
       canWithdrawApproval: parallel && canConsiderIdentity && !voidedAt && !claim.approvedAt &&
         claim.fundedAmountCents === 0n && claim.handledByUserId === actorUserId && instance?.applicantUserId === actorUserId,
       returnedDraftEntryDefinition: canEditReturnedDraft && claim.claimType === "reimbursement" ? REIMBURSEMENT_ENTRY_DEFINITION : null,
@@ -1154,6 +1184,7 @@ export class ExpenseClaimService {
     const availableActions: string[] = [];
     const isHandler = detail.handledByUserId === actorUserId;
     if (detail.canDeleteDraft) availableActions.push("delete_expense_claim_draft");
+    if (detail.canAbandonReturnedDraft) availableActions.push("abandon_expense_claim");
     if (detail.canEditReturnedDraft) availableActions.push("edit_returned_expense_claim");
     if (detail.canWithdrawApproval) availableActions.push("withdraw_expense_claim");
 
@@ -1545,6 +1576,91 @@ export class ExpenseClaimService {
       `);
       if (!result?.deleted) throw new ConflictException("只能删除从未提交审批的草稿；内容或状态已变化，请刷新后重试");
       return { id: claimId, deleted: true };
+    });
+  }
+
+  async abandonReturnedClaim(
+    claimId: string,
+    actorUserId: string,
+    input: { expectedUpdatedAt: string; reason: string }
+  ) {
+    const reason = requiredText(input.reason, "请填写放弃申请的原因");
+    return this.prisma.$transaction(async (tx) => {
+      const source = await tx.expenseClaim.findUnique({
+        where: { id: claimId },
+        select: { generalProcurementId: true }
+      });
+      if (source?.generalProcurementId) {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${source.generalProcurementId} FOR UPDATE`);
+      }
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+      const claim = await tx.expenseClaim.findUnique({ where: { id: claimId } });
+      if (!claim) throw new NotFoundException("费用申请不存在");
+      const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
+      if (!actor?.isActive) throw new ForbiddenException("当前账号不存在或已停用");
+      const isSuperAdmin = await isActiveSuperAdmin(tx, actorUserId);
+      const isOwner = claim.handledByUserId === actorUserId || claim.applicantUserId === actorUserId;
+      if (!isOwner && !isSuperAdmin) {
+        throw new ForbiddenException("只有发起人、经办人或系统管理员可以放弃已退回的费用申请");
+      }
+      if (claim.status === "voided" && claim.voidedAt) {
+        return { id: claim.id, status: "voided", voidedAt: claim.voidedAt.toISOString(), alreadyEnded: true };
+      }
+      const expectedDate = new Date(input.expectedUpdatedAt);
+      if (Number.isNaN(expectedDate.getTime()) || claim.updatedAt.getTime() !== expectedDate.getTime()) {
+        throw new ConflictException("费用申请已更新，请刷新后重试");
+      }
+      if (claim.approvedAt || claim.fundedAmountCents !== 0n || claim.loanOffsetAmountCents !== 0n) {
+        throw new ConflictException("费用申请已审批通过或已发生资金记录，不可放弃");
+      }
+      const isReturnedOrRejected =
+        isReturnedExpenseDraft(claim) ||
+        claim.status === "rejected" ||
+        (claim.status === "draft" && Boolean(claim.submittedAt) && !claim.approvalInstanceId);
+      if (!isReturnedOrRejected) {
+        if (claim.status === "draft" && !claim.submittedAt) {
+          if (!isSuperAdmin) {
+            throw new ConflictException("未提交审批的草稿请直接使用「删除草稿」");
+          }
+        } else {
+          throw new ConflictException("当前费用申请状态不允许放弃，仅退回修改或已驳回单据可放弃");
+        }
+      }
+      const [executionCount, loanEntryCount] = await Promise.all([
+        typeof tx.expenseClaimPaymentExecution?.count === "function"
+          ? tx.expenseClaimPaymentExecution.count({ where: { expenseClaimId: claim.id } })
+          : Promise.resolve(0),
+        typeof tx.employeeProjectLoanEntry?.count === "function"
+          ? tx.employeeProjectLoanEntry.count({ where: { sourceExpenseClaimId: claim.id } })
+          : Promise.resolve(0)
+      ]);
+      if (executionCount > 0 || loanEntryCount > 0) {
+        throw new ConflictException("费用申请已关联资金执行记录，不可放弃");
+      }
+      await this.releaseLoanOffsetReservations(tx, claim.id, actorUserId, `放弃申请：${reason}`);
+      const now = new Date();
+      const updated = await tx.expenseClaim.update({
+        where: { id: claim.id },
+        data: {
+          status: "voided",
+          voidedAt: now,
+          approvalInstanceId: null
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "expense_claim.application.abandon",
+        businessType: claim.claimType === "incidental_expense" ? "incidental_expense" : "expense_claim",
+        businessId: claim.id,
+        metadata: {
+          code: claim.code,
+          claimType: claim.claimType,
+          fromStatus: claim.status,
+          reason,
+          bySuperAdmin: isSuperAdmin && !isOwner
+        }
+      });
+      return { id: updated.id, status: updated.status, voidedAt: now.toISOString(), alreadyEnded: false };
     });
   }
 
@@ -3749,7 +3865,8 @@ function dateOnly(value: string, field: string) {
   return date;
 }
 
-type ExpenseLedgerView = "all" | "drafts" | "in_progress" | "pending_funds";
+type ExpenseLedgerView = "all" | "drafts" | "in_progress" | "pending_funds" | "ended";
+const ENDED_EXPENSE_CLAIM_STATUSES = new Set<string>(["voided", "withdrawn"]);
 
 type ExpenseLedgerRow = {
   id: string;
@@ -3836,7 +3953,7 @@ const EXPENSE_LEDGER_COLUMNS: LedgerExcelColumn<Record<string, unknown>>[] = [
 ];
 
 function expenseLedgerView(value: unknown): ExpenseLedgerView {
-  return value === "drafts" || value === "in_progress" || value === "pending_funds"
+  return value === "drafts" || value === "in_progress" || value === "pending_funds" || value === "ended"
     ? value
     : "all";
 }
@@ -3872,11 +3989,14 @@ function expenseClaimStatusLabel(value: string, noPayment = false): string {
     approval_pending: "审批中",
     approved_pending_payment: "待公司付款",
     partially_paid: "部分公司付款",
+    paid: "公司补付完成",
     approved_pending_disbursement: "待放款",
     partially_disbursed: "部分放款",
     disbursed: "已放款",
     offset_completed: noPayment ? "审批通过，无需付款" : "借款冲销完成",
-    rejected: "已驳回"
+    rejected: "已驳回",
+    voided: "已放弃",
+    withdrawn: "已放弃"
   } as Record<string, string>)[value] ?? "待确认状态";
 }
 
@@ -3920,8 +4040,9 @@ function expenseCurrentNodeLabel(
   if (status === "approved_pending_disbursement" || status === "partially_disbursed") {
     return loanFundingChannel === "public_cash" ? "待现金放款" : "待公司放款";
   }
-  if (status === "disbursed" || status === "offset_completed") return "已办结";
+  if (status === "disbursed" || status === "offset_completed" || status === "paid") return "已办结";
   if (status === "rejected") return "已驳回";
+  if (status === "voided" || status === "withdrawn") return "已结束";
   return "—";
 }
 

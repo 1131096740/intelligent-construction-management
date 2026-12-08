@@ -49,6 +49,10 @@ export class WithdrawGeneralProcurementDto extends GeneralProcurementRevisionDto
   @IsRequiredText({ requiredMessage: "请填写撤回原因", typeMessage: "撤回原因必须是文字", blankMessage: "请填写撤回原因" }) @MaxLength(500, { message: "填写内容最多五百字" }) reason!: string;
 }
 
+export class AbandonGeneralProcurementDto extends GeneralProcurementRevisionDto {
+  @IsRequiredText({ requiredMessage: "请填写放弃原因", typeMessage: "放弃原因必须是文字", blankMessage: "请填写放弃原因" }) @MaxLength(500, { message: "填写内容最多五百字" }) reason!: string;
+}
+
 export class ArchiveGeneralProcurementDto extends GeneralProcurementRevisionDto {
   @IsUUID("4", { message: "请上传归档依据" }) fileId!: string;
   @IsRequiredText({ requiredMessage: "请填写归档说明", typeMessage: "归档说明必须是文字", blankMessage: "请填写归档说明" }) @MaxLength(1000, { message: "归档说明最多一千字" }) note!: string;
@@ -63,7 +67,7 @@ export class ListGeneralProcurementDto {
   @IsOptional() @Type(() => Number) @IsInt({ message: "页码格式不正确" }) @Min(1, { message: "页码须大于零" }) @Max(1000000, { message: "页码超出范围" }) page = 1;
   @IsOptional() @Type(() => Number) @IsInt({ message: "每页条数格式不正确" }) @Min(1, { message: "每页至少一条" }) @Max(100, { message: "每页最多一百条" }) pageSize = 20;
   @IsOptional() @IsString({ message: "搜索内容必须是文字" }) @MaxLength(200, { message: "搜索内容最多二百字" }) search?: string;
-  @IsOptional() @IsIn(["all", "drafts", "approval_pending", "approved_pending_archive", "approved_pending_procurement", "archived"], { message: "申请状态格式不正确" }) status?: string;
+  @IsOptional() @IsIn(["all", "drafts", "approval_pending", "approved_pending_archive", "approved_pending_procurement", "archived", "abandoned", "ended"], { message: "申请状态格式不正确" }) status?: string;
   @IsOptional() @IsString({ message: "项目筛选格式不正确" }) @MaxLength(128, { message: "项目标识超出长度限制" }) projectId?: string;
   @IsOptional() @IsString({ message: "关键词必须是文字" }) @MaxLength(200, { message: "关键词最多二百字" }) keyword?: string;
   @IsOptional() @IsString({ message: "开始日期必须是日期文字" }) @MaxLength(10, { message: "开始日期格式不正确" }) dateFrom?: string;

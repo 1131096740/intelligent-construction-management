@@ -5,6 +5,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma, type GeneralProcurement } from "@prisma/client";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { AuthService } from "../auth/auth.service";
+import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
 import { loadLatestApprovalRejections } from "../approval/latest-approval-rejection";
 import { resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
@@ -28,7 +29,7 @@ import { PrismaService } from "../database/prisma.service";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { formatMoneyCentsAsPlainYuan, parseMoneyCentsInput } from "../money/decimal-money";
 import { canReadGeneralProcurement, generalProcurementActor } from "./general-procurement-access";
-import type { ListGeneralProcurementDto, CreateGeneralProcurementDto, ReviewGeneralProcurementDto, UpdateGeneralProcurementDto, WithdrawGeneralProcurementDto, ArchiveGeneralProcurementDto } from "./general-procurement.dto";
+import type { AbandonGeneralProcurementDto, ListGeneralProcurementDto, CreateGeneralProcurementDto, ReviewGeneralProcurementDto, UpdateGeneralProcurementDto, WithdrawGeneralProcurementDto, ArchiveGeneralProcurementDto } from "./general-procurement.dto";
 
 @Injectable()
 export class GeneralProcurementService {
@@ -145,7 +146,7 @@ export class GeneralProcurementService {
     normalized: NormalizedLedgerExportQuery
   ): Promise<Prisma.GeneralProcurementWhereInput> {
     const roles = await this.listRoles(actorUserId);
-    const all = roles.some((role) => !role.projectId && ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "comprehensive_staff"].includes(role.key));
+    const all = roles.some((role) => !role.projectId && ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "comprehensive_staff", "super_admin"].includes(role.key));
     const financeGlobal = roles.some((role) => !role.projectId && ["general_manager", "deputy_general_manager", "finance_director", "finance_staff"].includes(role.key));
     const managedProjects = roles.filter((role) => role.key === "project_manager" && role.projectId).map((role) => role.projectId!);
     const comprehensiveProjects = roles.filter(role => ["comprehensive_director", "comprehensive_staff"].includes(role.key) && role.projectId).map(role => role.projectId!);
@@ -157,11 +158,18 @@ export class GeneralProcurementService {
     const search = normalized.keyword?.trim() ?? query.search?.trim();
     const matchedProjects = search ? await this.prisma.project.findMany({ where: { name: { contains: search, mode: "insensitive" } }, select: { id: true } }) : [];
     const status = query.status && query.status !== "all" ? query.status : undefined;
+    const statusClause: Prisma.GeneralProcurementWhereInput[] = !status
+      ? [{ status: { not: "abandoned" } }]
+      : status === "drafts"
+        ? [{ status: { in: ["draft", "returned"] } }]
+        : status === "ended" || status === "abandoned"
+          ? [{ status: "abandoned" }]
+          : [{ status }];
     return {
       AND: [
         access,
         ...(normalized.projectId ? [{ projectId: normalized.projectId }] : []),
-        ...(status ? [{ status: status === "drafts" ? { in: ["draft", "returned"] } : status }] : []),
+        ...statusClause,
         ...(normalized.dateFrom || normalized.dateTo
           ? [{
               updatedAt: {
@@ -306,6 +314,79 @@ export class GeneralProcurementService {
       `);
       if (!result?.deleted) throw new ConflictException("只能删除从未提交审批的采购草稿，请刷新后核对状态");
       return { id, deleted: true };
+    });
+  }
+
+  async abandonReturnedRequest(id: string, actorUserId: string, input: AbandonGeneralProcurementDto) {
+    const reason = input.reason.trim();
+    if (!reason) throw new BadRequestException("请填写放弃原因");
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${id} FOR UPDATE`);
+      const row = await tx.generalProcurement.findUnique({ where: { id } });
+      if (!row) throw new NotFoundException("采购申请不存在或当前账号无权查看");
+      const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
+      if (!actor?.isActive) throw new ForbiddenException("当前账号不存在或已停用");
+      const isSuperAdmin = await isActiveSuperAdmin(tx, actorUserId);
+      const isOwner = row.applicantUserId === actorUserId;
+      if (!isOwner && !isSuperAdmin) {
+        throw new ForbiddenException("只有申请人或系统管理员可以放弃已退回的采购申请");
+      }
+      if (row.status === "abandoned") {
+        return { id: row.id, status: "abandoned", revision: row.revision, alreadyEnded: true };
+      }
+      if (row.revision !== input.revision) {
+        throw new ConflictException("申请已被更新，请刷新页面后重试");
+      }
+      const hasSubmittedHistory =
+        Boolean(row.approvalInstanceId) ||
+        (Array.isArray(row.submissions) && row.submissions.length > 0);
+      const isReturnedOrSubmittedDraft =
+        row.status === "returned" || (row.status === "draft" && hasSubmittedHistory);
+      if (!isReturnedOrSubmittedDraft) {
+        if (row.status === "draft" && !hasSubmittedHistory) {
+          if (!isSuperAdmin) {
+            throw new ConflictException("从未提交审批的采购草稿请直接使用「删除草稿」");
+          }
+        } else {
+          throw new ConflictException("当前采购申请状态不允许放弃，仅退回修改的单据可放弃");
+        }
+      }
+      const [activeBatchCount, activePaymentCount] = await Promise.all([
+        typeof tx.actualPurchaseBatch?.count === "function"
+          ? tx.actualPurchaseBatch.count({
+              where: { procurementId: row.id, status: { not: "voided" } }
+            })
+          : Promise.resolve(0),
+        typeof tx.expenseClaim?.count === "function"
+          ? tx.expenseClaim.count({
+              where: {
+                generalProcurementId: row.id,
+                status: { notIn: ["voided", "rejected", "withdrawn"] }
+              }
+            })
+          : Promise.resolve(0)
+      ]);
+      if (activeBatchCount > 0 || activePaymentCount > 0) {
+        throw new ConflictException("该采购申请已关联实际采购或付款单据，不可放弃");
+      }
+      const updated = await tx.generalProcurement.update({
+        where: { id: row.id },
+        data: { status: "abandoned", revision: { increment: 1 } }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "general_procurement.application.abandon",
+        businessType: "general_procurement",
+        businessId: row.id,
+        metadata: {
+          code: row.code,
+          fromStatus: row.status,
+          reason,
+          revision: updated.revision,
+          bySuperAdmin: isSuperAdmin && !isOwner
+        }
+      });
+      return { id: updated.id, status: updated.status, revision: updated.revision, alreadyEnded: false };
     });
   }
 
@@ -507,6 +588,14 @@ export class GeneralProcurementService {
       const payments = await tx.expenseClaim.findMany({ where: { generalProcurementId: id }, orderBy: { createdAt: "asc" }, select: { id: true, code: true, status: true, requestedAmountCents: true, fundedAmountCents: true } });
       const reserved = payments.filter((payment) => payment.status !== "rejected").reduce((sum, payment) => sum + payment.requestedAmountCents, 0n);
       const canEdit = row.applicantUserId === actorUserId && ["draft", "returned"].includes(row.status);
+      const isSuperAdmin = actor.globalRoleKeys.includes("super_admin");
+      const hasSubmittedHistory = Boolean(row.approvalInstanceId) || instances.length > 0 || (Array.isArray(row.submissions) && row.submissions.length > 0);
+      const hasActivePayments = payments.some((payment) => !["voided", "rejected", "withdrawn"].includes(payment.status));
+      const canAbandon = !hasActivePayments && (
+        ((row.status === "returned" || (row.status === "draft" && hasSubmittedHistory)) &&
+          (row.applicantUserId === actorUserId || isSuperAdmin)) ||
+        (isSuperAdmin && row.status === "draft" && row.applicantUserId !== actorUserId)
+      );
       return { id: row.id, code: row.code, projectId: row.projectId, projectName: project?.name ?? "所属项目",
         companyEntityId: row.companyEntityId, companyName: row.companyNameSnapshot, applicantName: row.applicantNameSnapshot,
         category: row.category, categoryLabel: GENERAL_PROCUREMENT_CATEGORIES.find((item) => item.key === row.category)?.label ?? "其他物资或服务",
@@ -514,6 +603,7 @@ export class GeneralProcurementService {
         statusLabel: GENERAL_PROCUREMENT_STATUS_LABELS[row.status], revision: row.revision,
         archive: archiveFile ? { fileId: archiveFile.id, fileName: archiveFile.originalName, note: row.archiveNote, archivedAt: row.archivedAt } : null,
         canDeleteDraft: canEdit && row.status === "draft" && !row.approvalInstanceId && instances.length === 0 && Array.isArray(row.submissions) && row.submissions.length === 0,
+        canAbandon,
         canCancelPayment: actor.globalRoleKeys.includes("comprehensive_director") && payments.some((payment) => payment.status === "draft"), canEdit, canSubmit: canEdit, canReview: Boolean(identity && !identity.viaAssignment), canWithdraw: row.applicantUserId === actorUserId && row.status === "approval_pending",
         canArchive: row.status === "approved_pending_archive" && actor.globalRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role)),
         payments: payments.map((payment) => ({ ...payment,
@@ -594,6 +684,7 @@ function generalProcurementCurrentNodeLabel(
   if (status === "approved_pending_procurement") return "综合部采购";
   if (status === "approved_pending_archive") return "待归档";
   if (status === "archived") return "已归档";
+  if (status === "abandoned") return "已结束";
   return "—";
 }
 
