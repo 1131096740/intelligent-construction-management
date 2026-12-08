@@ -22,7 +22,7 @@
     },
     "webApiWrappers": {
       "path": "docs/product/manifests/web-api-wrappers.json",
-      "sha256": "33f2edda0260012517bced7ac79baa62e9093b2081930ef4d0e658d90dcb030c",
+      "sha256": "fb47c7ce1168532afe0adad0def42925f08b91b6e87816d1e8f26dea928c2a4e",
       "status": "ready",
       "summary": {
         "apiModuleCount": 60,
@@ -42,18 +42,18 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "a798953bace29f3166e8d184c6a3d25f94f4af61da7e4571247081fa55aba39f",
+      "sha256": "a14fae9342b450044949626e8a781f68f77c98b60658cdb9505bbb49ba618924",
       "status": "ready",
       "summary": {
         "registeredActionCount": 394,
         "pageActionCount": 103,
         "backgroundActionCount": 291,
-        "reachableVueFileCount": 223,
+        "reachableVueFileCount": 224,
         "routeRootCount": 87,
-        "totalVueFileCount": 223,
-        "parsedVueFileCount": 223,
-        "reachableProductionModuleCount": 383,
-        "templateEventDirectiveCount": 1365,
+        "totalVueFileCount": 224,
+        "parsedVueFileCount": 224,
+        "reachableProductionModuleCount": 384,
+        "templateEventDirectiveCount": 1366,
         "propCallbackDirectiveCount": 4,
         "coveredProductionMutationConsumerCount": 388,
         "candidateProductionMutationConsumerCount": 388,
@@ -64,7 +64,7 @@
     },
     "routeUsage": {
       "path": "docs/product/manifests/route-usage.json",
-      "sha256": "fc3f16f83d2f20c83f9877b515cdf287600e2fe6a92099de0c255579a501bf4b",
+      "sha256": "a76ed3995c2e2f278ff67d44614cd79d735d3a14bc0397ac874d24726dde3c71",
       "status": "ready",
       "summary": {
         "routeCount": 808,
@@ -1168,6 +1168,7 @@
           "bodyKind": "none",
           "productionConsumers": [
             "apps/web-admin/src/components/ApprovalProgressPanel.vue",
+            "apps/web-admin/src/components/ApprovalRejectionBanner.vue",
             "apps/web-admin/src/components/RelatedApprovalList.vue"
           ],
           "testConsumers": [
