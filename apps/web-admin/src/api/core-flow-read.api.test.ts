@@ -16,7 +16,6 @@ import {
   fetchContractLedger,
   fetchContractLifecycleLedger,
   fetchContractWorkbenchLedger,
-  copyAbandonedContractDraft,
   fetchDraftRetentionPreview,
   fetchPaymentDetail,
   fetchPaymentLedger,
@@ -136,7 +135,6 @@ import {
   uploadMutuallySignedContract,
   returnMutuallySignedContractForCorrection,
   confirmMutuallySignedContract,
-  remindContractApproval,
   remindPaymentApproval,
   uploadContractArchiveFile,
   uploadCanvasSignature,
@@ -194,23 +192,17 @@ describe("core flow read API client", () => {
     vi.restoreAllMocks();
   });
 
-  it("copies ended contract records into new draft resources", async () => {
+  it("reads draft retention preview", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
-      json: async () => ({ id: "new-draft", contract: { id: "new-contract" }, version: { id: "new-version" } })
+      json: async () => ({ items: [] })
     } as Response);
 
-    await copyAbandonedContractDraft("version/1", "2026-07-20T01:00:00.000Z");
     await fetchDraftRetentionPreview();
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "/api/contracts/version%2F1/copies",
       "/api/draft-retention/preview"
     ]);
-    expect(fetchMock.mock.calls[0]?.[1]).toEqual(expect.objectContaining({
-      method: "POST",
-      body: JSON.stringify({ expectedUpdatedAt: "2026-07-20T01:00:00.000Z" })
-    }));
   });
 
   it("calls the encoded single-takeover abandonment resource with exact CAS facts", async () => {
@@ -2974,7 +2966,6 @@ describe("core flow read API client", () => {
     } as Response);
 
     await fetchActiveContractNumberRules();
-    await remindContractApproval("contract-version-1");
     await transferContractApproval("contract-version-1", {
       toUserId: "contract-transfer-user"
     });
@@ -2983,7 +2974,6 @@ describe("core flow read API client", () => {
     });
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       "/api/contract-number-rules",
-      "/api/contracts/contract-version-1/approval-reminder",
       "/api/contracts/contract-version-1/approval-transfer",
       "/api/contracts/contract-version-1/approval-delegation"
     ]);

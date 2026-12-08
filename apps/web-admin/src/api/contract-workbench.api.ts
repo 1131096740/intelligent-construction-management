@@ -1186,13 +1186,6 @@ export function setContractAuthorization(
   return postJson<unknown>(`/contracts/${contractVersionId}/authorizations`, body);
 }
 
-export function uploadContractFormalApprovalFile(
-  contractVersionId: string,
-  body: UploadContractFormalApprovalFilePayload
-) {
-  return postJson<unknown>(`/contracts/${contractVersionId}/formal-files/approval`, body);
-}
-
 export interface UploadCounterpartySignedFilesPayload {
   fileIds: string[];
   sourceRevision: number;
@@ -1313,13 +1306,6 @@ export interface SaveContractDraftResult {
   draftRevision: number;
 }
 
-export function saveContractDraft(contractVersionId: string, body: SaveContractDraftPayload) {
-  return patchJson<SaveContractDraftResult>(
-    `/contract-workbench/${contractVersionId}`,
-    body
-  );
-}
-
 export interface ConfirmContractSettlementModePayload {
   expectedRevision: number;
   settlementMode: ContractSettlementMode;
@@ -1351,19 +1337,6 @@ export function fetchContractBillTransitions(contractVersionId: string) {
 
 export interface CreateDraftCheckpointPayload {
   name: string;
-}
-
-export function createDraftCheckpoint(
-  contractVersionId: string,
-  body: CreateDraftCheckpointPayload
-) {
-  return postJson<unknown>(`/contract-workbench/${contractVersionId}/checkpoints`, body);
-}
-
-export function restoreDraftCheckpoint(contractVersionId: string, checkpointId: string) {
-  return postJson<unknown>(
-    `/contract-workbench/${contractVersionId}/checkpoints/${checkpointId}/restore`
-  );
 }
 
 export interface PreviewContractTypeChangePayload {
@@ -1409,10 +1382,6 @@ export function transferContractDraft(contractId: string, body: TransferContract
 
 export interface VoidContractDraftPayload {
   reason: string;
-}
-
-export function voidContractDraft(contractId: string, body: VoidContractDraftPayload) {
-  return postJson<unknown>(`/contract-workbench/${contractId}/void`, body);
 }
 
 // ---------------------------------------------------------------------------
@@ -1473,18 +1442,6 @@ export interface CreateContractNumberRulePayload {
   contractTypeKey?: string;
   sequenceWidth?: number;
   [key: string]: unknown;
-}
-
-export function createContractNumberRule(body: CreateContractNumberRulePayload) {
-  return postJson<unknown>("/contract-number-rules", body);
-}
-
-export function updateContractNumberRule(ruleId: string, body: CreateContractNumberRulePayload) {
-  return patchJson<unknown>(`/contract-number-rules/${ruleId}`, body);
-}
-
-export function stopContractNumberRule(ruleId: string) {
-  return postJson<unknown>(`/contract-number-rules/${ruleId}/stop`);
 }
 
 // ---------------------------------------------------------------------------
@@ -1596,52 +1553,9 @@ export interface CreateContractTemplatePayload {
   schema: ContractTemplateSchemaPayload;
 }
 
-export function createContractTemplate(body: CreateContractTemplatePayload) {
-  return postJson<unknown>("/contract-templates", body);
-}
-
 export interface UpdateContractTemplateVersionPayload {
   schema: ContractTemplateSchemaPayload;
   changeSummary?: string;
-}
-
-export function updateContractTemplateVersion(
-  versionId: string,
-  body: UpdateContractTemplateVersionPayload
-) {
-  return patchJson<unknown>(`/contract-template-versions/${versionId}`, body);
-}
-
-export function cloneContractTemplateVersion(versionId: string) {
-  return postJson<ContractTemplateVersionReadModel>(
-    `/contract-template-versions/${versionId}/clone`
-  );
-}
-
-export function submitContractTemplateVersion(versionId: string) {
-  return postJson<unknown>(`/contract-template-versions/${versionId}/submission`);
-}
-
-export function publishContractTemplateVersion(
-  versionId: string,
-  body: { changeSummary: string }
-) {
-  return postJson<unknown>(`/contract-template-versions/${versionId}/publication`, body);
-}
-
-export function stopContractTemplateVersion(versionId: string) {
-  return postJson<unknown>(`/contract-template-versions/${versionId}/stop`);
-}
-
-export function revokeContractTemplateVersion(versionId: string) {
-  return postJson<unknown>(`/contract-template-versions/${versionId}/revoke`);
-}
-
-export function discardContractTemplateVersion(
-  versionId: string,
-  body: { reason: string; expectedUpdatedAt: string }
-) {
-  return postJson<unknown>(`/contract-template-versions/${versionId}/discard`, body);
 }
 
 export function listPublishedLayoutTemplates(contractTypeKey?: string) {
@@ -1765,17 +1679,6 @@ export function stopLayoutTemplateVersion(versionId: string) {
   return postJson<unknown>(`/contract-layout-template-versions/${versionId}/stop`);
 }
 
-export function revokeLayoutTemplateVersion(versionId: string) {
-  return postJson<unknown>(`/contract-layout-template-versions/${versionId}/revoke`);
-}
-
-export function discardLayoutTemplateVersion(
-  versionId: string,
-  body: { reason: string; expectedRevision: number }
-) {
-  return postJson<unknown>(`/contract-layout-template-versions/${versionId}/discard`, body);
-}
-
 export interface PublishedStandardClause {
   standardClauseVersionId: string;
   versionId: string;
@@ -1830,30 +1733,8 @@ export interface CreateStandardClausePayload {
   content: unknown;
 }
 
-export function createStandardClause(body: CreateStandardClausePayload) {
-  return postJson<unknown>("/standard-clauses", body);
-}
-
-export function submitStandardClauseVersion(versionId: string) {
-  return postJson<unknown>(`/standard-clause-versions/${versionId}/submission`);
-}
-
-export function publishStandardClauseVersion(
-  versionId: string,
-  body: { changeSummary: string }
-) {
-  return postJson<unknown>(`/standard-clause-versions/${versionId}/publication`, body);
-}
-
-export function discardStandardClauseVersion(
-  versionId: string,
-  body: { reason: string; expectedUpdatedAt: string }
-) {
-  return postJson<unknown>(`/standard-clause-versions/${versionId}/discard`, body);
-}
-
 // ---------------------------------------------------------------------------
-// Contract bill rows (POST/PATCH /contract-bills/:billId/rows/:rowKey)
+// Contract bill rows
 // ---------------------------------------------------------------------------
 
 export interface SaveBillRowPayload {
@@ -1872,24 +1753,8 @@ export interface SaveBillRowPayload {
   [key: string]: unknown;
 }
 
-export function addBillRow(billId: string, body: SaveBillRowPayload) {
-  return postJson<unknown>(`/contract-bills/${billId}/rows`, body);
-}
-
-export function updateBillRow(billId: string, rowKey: string, body: SaveBillRowPayload) {
-  return patchJson<unknown>(`/contract-bills/${billId}/rows/${rowKey}`, body);
-}
-
 export interface DeleteBillRowPayload {
   expectedBillRevision: number;
-}
-
-export function deleteBillRow(
-  billId: string,
-  rowKey: string,
-  body: DeleteBillRowPayload
-) {
-  return deleteJson<unknown>(`/contract-bills/${billId}/rows/${rowKey}`, body);
 }
 
 export interface CancelContractBillRemainderPayload {
@@ -2226,10 +2091,6 @@ function contractBillRemainderErrorCode(error: unknown): string {
 export interface ReorderBillRowsPayload {
   expectedBillRevision: number;
   rowKeys: string[];
-}
-
-export function reorderBillRows(billId: string, body: ReorderBillRowsPayload) {
-  return postJson<unknown>(`/contract-bills/${billId}/rows/reorder`, body);
 }
 
 /** Core row field name or the exact key of a template-defined custom column. */

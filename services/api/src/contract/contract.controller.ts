@@ -13,7 +13,6 @@ import {
   SubmitSignedContractArchiveV2Dto,
   type SignedContractArchiveV2Request
 } from "./dto/contract-lifecycle-v2.dto";
-import { ApprovalProgressService } from "../approval/approval-progress.service";
 import { ContractV2SubmissionService } from "./contract-v2-submission.service";
 import { ConfirmContractSealV2Dto } from "./dto/contract-lifecycle-v2.dto";
 import {
@@ -49,33 +48,22 @@ import { XLSX_MIME } from "../core-flow/ledger-excel";
 import { ContractNumberingService } from "../contract-workbench/contract-numbering.service";
 import { ContractWorkbenchService } from "../contract-workbench/contract-workbench.service";
 import { PristineDraftDeletionService } from "../contract-workbench/pristine-draft-deletion.service";
-import {
-  ContractCutoverLegacyWrite,
-  ContractCutoverSurface
-} from "../contract-cutover/contract-cutover.decorators";
+import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
 import { ContractReadService } from "./contract-read.service";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
 import { ContractSignedChangeService } from "./contract-signed-change.service";
 import { ContractService } from "./contract.service";
 import { AssignContractApprovalDto } from "./dto/assign-contract-approval.dto";
 import { ConfirmContractArchiveDto } from "./dto/confirm-contract-archive.dto";
-import {
-  CreateContractNumberRuleDto,
-  UpdateContractNumberRuleDto
-} from "./dto/contract-number-rule.dto";
 import { CreateContractDraftDto } from "./dto/create-contract.dto";
 import { GenerateContractPdfArchiveDto } from "./dto/generate-contract-pdf-archive.dto";
 import { ReviewContractApprovalDto } from "./dto/review-contract-approval.dto";
 import { WithdrawContractApprovalDto } from "./dto/withdraw-contract-approval.dto";
-import { SubmitContractApprovalDto } from "./dto/submit-contract-approval.dto";
 import { UploadContractArchiveFileDto } from "./dto/upload-contract-archive-file.dto";
-import { CreateContractChangeDraftDto } from "./dto/create-contract-change-draft.dto";
 import { ReviewSignedContractChangeDto, SubmitSignedContractChangeDto, SubmitContractTaxRevisionDto } from "./dto/signed-contract-change.dto";
 import { AbandonContractDraftDto } from "./dto/abandon-contract-draft.dto";
-import { CopyContractDraftDto } from "./dto/copy-contract-draft.dto";
 import {
   ConfirmCounterpartySignedFileDto,
-  UploadContractFormalFileDto,
   UploadCounterpartySignedFileDto
 } from "./dto/contract-formal-file.dto";
 import { SetContractAuthorizationDto } from "./dto/contract-authorization.dto";
@@ -83,8 +71,6 @@ import { ContractFormalFileService } from "./contract-formal-file.service";
 import { ContractAuthorizationService } from "./contract-authorization.service";
 import { ContractSealService } from "./contract-seal.service";
 import {
-  ApproveContractSealDto,
-  CompleteContractSealDto,
   ConfirmMutuallySignedContractDto,
   InvalidateContractSigningDto,
   ReturnContractFormalFileDto,
@@ -102,7 +88,6 @@ export class ContractController {
     @Optional() private readonly authorizations?: ContractAuthorizationService,
     @Optional() private readonly seals?: ContractSealService,
     @Optional() private readonly pristineDeletion?: PristineDraftDeletionService,
-    @Optional() private readonly approvalProgress?: ApprovalProgressService,
     @Optional() private readonly preciseLifecycle?: ContractV2SubmissionService,
     @Optional() private readonly signedArchives?: ContractV2ArchiveService,
     @Optional() private readonly dutyNotifications?: ContractDutyNotificationService,
@@ -206,18 +191,6 @@ export class ContractController {
     return this.workCompletionApproval.review(versionId, completionId, user.id, body);
   }
 
-  @Post(":contractVersionId/change-drafts")
-  @ContractCutoverSurface()
-  // 合同变更草稿：合同员或合同部主管作为合同经办人发起。
-  @RequireProjectRole("contract.create")
-  createChangeDraft(
-    @Param("contractVersionId") contractVersionId: string,
-    @Body() body: CreateContractChangeDraftDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.contracts.createChangeDraft(contractVersionId, body, user.id);
-  }
-
   @Get(":contractVersionId/tax-revisions")
   listTaxRevisions(@Param("contractVersionId") versionId: string, @CurrentUser() user: AuthenticatedUser) {
     if (!this.effectiveTax) throw new InternalServerErrorException("合同税务服务尚未就绪");
@@ -269,17 +242,6 @@ export class ContractController {
   ) {
     if (!this.signedChanges) throw new InternalServerErrorException("补充协议服务尚未就绪");
     return this.signedChanges.review(versionId, changeId, user.id, body);
-  }
-
-  @Post(":contractVersionId/copies")
-  @ContractCutoverSurface()
-  @RequireProjectRole("contract.create")
-  copyAbandonedDraft(
-    @Param("contractVersionId") contractVersionId: string,
-    @Body() body: CopyContractDraftDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.contracts.copyAbandonedDraft(contractVersionId, user.id, body);
   }
 
   @Post(":contractVersionId/abandonment")
@@ -404,17 +366,6 @@ export class ContractController {
     return protocol === undefined ? this.contractRead.getDetail(...args) : this.contractRead.getDetail(...args, protocol);
   }
 
-  @Post(":contractVersionId/approval-submission")
-  @ContractCutoverSurface()
-  @RequireProjectRole("contract.submit")
-  submitApproval(
-    @Param("contractVersionId") contractVersionId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: SubmitContractApprovalDto
-  ) {
-    return this.contracts.submitApproval(contractVersionId, user.id, body);
-  }
-
   @Post(":contractVersionId/readiness")
   @RequireProjectRole("contract.submit")
   checkReadiness(
@@ -422,18 +373,6 @@ export class ContractController {
     @CurrentUser() user: AuthenticatedUser
   ) {
     return this.workbench.checkReadiness(contractVersionId, user.id);
-  }
-
-  @Post(":contractVersionId/formal-files/approval")
-  @ContractCutoverLegacyWrite()
-  @RequireProjectRole("contract.submit")
-  uploadFormalApprovalFile(
-    @Param("contractVersionId") contractVersionId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: UploadContractFormalFileDto
-  ) {
-    if (!this.formalFiles) throw new InternalServerErrorException("合同正式文件服务暂不可用，请稍后重试");
-    return this.formalFiles.uploadApprovalVersion(contractVersionId, user.id, body);
   }
 
   @Post(":contractVersionId/authorizations")
@@ -496,46 +435,6 @@ export class ContractController {
     @Body() body: WithdrawContractApprovalDto
   ) {
     return this.contracts.withdrawApproval(contractVersionId, user.id, body);
-  }
-
-  // 旧 HTTP 入口由 RetiredWriteEntryGuard 返回 410；内部委托不构成公共办理入口。
-  @Post(":contractVersionId/approval-reminder")
-  remindApproval(
-    @Param("contractVersionId") contractVersionId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    if (!this.approvalProgress) throw new BadRequestException("审批催办服务暂不可用");
-    return this.approvalProgress.remindBusiness("contract_version", contractVersionId, user.id);
-  }
-
-  @Post(":contractVersionId/seal-approval")
-  @RequireProjectRole("contract.seal")
-  approveSeal(
-    @Param("contractVersionId") contractVersionId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.contracts.approveSeal(contractVersionId, user.id);
-  }
-
-  @Post(":contractVersionId/seal/approve")
-  @RequireProjectRole("contract.seal")
-  approveGovernedSeal(
-    @Param("contractVersionId") contractVersionId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ApproveContractSealDto
-  ) {
-    if (!this.seals) throw new InternalServerErrorException("合同用章任务服务暂不可用，请稍后重试");
-    return this.seals.approve(contractVersionId, user.id, body);
-  }
-
-  @Post(":contractVersionId/seal/complete")
-  completeGovernedSeal(
-    @Param("contractVersionId") contractVersionId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: CompleteContractSealDto
-  ) {
-    if (!this.seals) throw new InternalServerErrorException("合同用章任务服务暂不可用，请稍后重试");
-    return this.seals.complete(contractVersionId, user.id, body);
   }
 
   @Get(":contractVersionId/archive-requests/:idempotencyKey")
@@ -712,24 +611,5 @@ export class ContractNumberRuleController {
   @Get()
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.numbering.listActive(user.id);
-  }
-
-  @Post()
-  create(@CurrentUser() user: AuthenticatedUser, @Body() body: CreateContractNumberRuleDto) {
-    return this.numbering.create(user.id, body);
-  }
-
-  @Patch(":ruleId")
-  update(
-    @Param("ruleId") ruleId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: UpdateContractNumberRuleDto
-  ) {
-    return this.numbering.update(ruleId, user.id, body);
-  }
-
-  @Post(":ruleId/stop")
-  stop(@Param("ruleId") ruleId: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.numbering.stop(ruleId, user.id);
   }
 }

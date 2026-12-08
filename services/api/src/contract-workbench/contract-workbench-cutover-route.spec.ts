@@ -81,7 +81,7 @@ describe("合同工作台切换：旧写入永久 tombstone", () => {
       "/contract-workbench/version-1/checkpoints/checkpoint-1/restore"
     ]
   ])(
-    "在 %s 下旧工作台写入永久返回 410 且不调用业务写入（%s %s）",
+    "在 %s 下旧工作台写入永久删除后返回 404 且不调用业务写入（%s %s）",
     async (mode, method, path) => {
       process.env.CONTRACT_CUTOVER_MODE = mode;
 
@@ -91,11 +91,7 @@ describe("合同工作台切换：旧写入永久 tombstone", () => {
         body: JSON.stringify({ name: "旧 checkpoint" })
       });
 
-      expect(response.status).toBe(410);
-      expect(await response.json()).toMatchObject({
-        statusCode: 410,
-        code: "CONTRACT_WORKBENCH_CLIENT_UPGRADE_REQUIRED"
-      });
+      expect(response.status).toBe(404);
       expect(workbenchWrites.saveDraft).not.toHaveBeenCalled();
       expect(workbenchWrites.createCheckpoint).not.toHaveBeenCalled();
       expect(workbenchWrites.restoreCheckpoint).not.toHaveBeenCalled();

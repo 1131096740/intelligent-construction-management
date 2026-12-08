@@ -90,7 +90,7 @@ describePg("结算模板工作台公开HTTP / PG16", () => {
       expect.objectContaining({ key: "name", label: "模板名称", required: true }),
       expect.objectContaining({ key: "compatibleAmountRoles", type: "multi_select" })
     ]));
-    expect((await request("/settlement-templates", "POST", {})).status).toBe(410);
+    expect((await request("/settlement-templates", "POST", {})).status).toBe(404);
   });
 
   it("新建沿用私有文件和字段规则，检查与真实双格式预览后冻结提交发布并回读", async () => {
@@ -124,7 +124,7 @@ describePg("结算模板工作台公开HTTP / PG16", () => {
         domainValues: { columnSchema: { sheetName: "本期结算明细" }, printRules: {}, anomalyRules: {} } },
       publicationEntrySnapshot: { stage: "publication", changeSummary: "本机模板发布验收", draftRevision: 1 }
     });
-    expect((await request(`/settlement-template-versions/${versionId}/publication`, "POST", { changeSummary: "旧入口" })).status).toBe(410);
+    expect((await request(`/settlement-template-versions/${versionId}/publication`, "POST", { changeSummary: "旧入口" })).status).toBe(404);
   });
 
   it("创建响应丢失后同一身份原输入重试回读原版本，冲突输入不新建", async () => {

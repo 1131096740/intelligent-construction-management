@@ -55,7 +55,7 @@ describe("历史合同接管切换：旧确认写入永久 tombstone", () => {
   });
 
   it.each(["release-a", "maintenance", "release-b-maintenance", "release-b"])(
-    "在 %s 下旧接管确认永久返回 410 且不调用业务写入",
+    "在 %s 下旧接管确认永久删除后返回 404 且不调用业务写入",
     async (mode) => {
       process.env.CONTRACT_CUTOVER_MODE = mode;
 
@@ -68,11 +68,7 @@ describe("历史合同接管切换：旧确认写入永久 tombstone", () => {
         }
       );
 
-      expect(response.status).toBe(410);
-      expect(await response.json()).toMatchObject({
-        statusCode: 410,
-        code: "CONTRACT_WORKBENCH_CLIENT_UPGRADE_REQUIRED"
-      });
+      expect(response.status).toBe(404);
       expect(takeoverWrites.confirm).not.toHaveBeenCalled();
     }
   );

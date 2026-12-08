@@ -47,61 +47,9 @@ export function listContractScenarioGovernance() {
   return readJson<unknown>("/contract-business-scenarios");
 }
 
-export function createContractBusinessScenario(body: CreateContractBusinessScenarioPayload) {
-  return postJson<unknown>("/contract-business-scenarios", body);
-}
-
-export function updateContractBusinessScenario(
-  scenarioId: string,
-  body: UpdateContractBusinessScenarioPayload
-) {
-  return patchJson<unknown>(
-    `/contract-business-scenarios/${encodeURIComponent(scenarioId)}`,
-    body
-  );
-}
-
-export function createContractScenarioMapping(
-  scenarioId: string,
-  body: CreateContractScenarioMappingPayload
-) {
-  return postJson<unknown>(
-    `/contract-business-scenarios/${encodeURIComponent(scenarioId)}/template-mappings`,
-    body
-  );
-}
-
-export function updateContractScenarioMapping(
-  mappingId: string,
-  body: UpdateContractScenarioMappingPayload
-) {
-  return patchJson<unknown>(
-    `/contract-scenario-template-mappings/${encodeURIComponent(mappingId)}`,
-    body
-  );
-}
-
 async function readJson<T>(path: string): Promise<T> {
   const response = await apiFetch(path);
   await ensureOk(response, "读取合同业务场景失败");
-  return response.json() as Promise<T>;
-}
-
-async function postJson<T>(path: string, body: unknown): Promise<T> {
-  return writeJson<T>(path, "POST", body);
-}
-
-async function patchJson<T>(path: string, body: unknown): Promise<T> {
-  return writeJson<T>(path, "PATCH", body);
-}
-
-async function writeJson<T>(path: string, method: "POST" | "PATCH", body: unknown): Promise<T> {
-  const response = await apiFetch(path, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
-  await ensureOk(response, "保存合同业务场景失败");
   return response.json() as Promise<T>;
 }
 

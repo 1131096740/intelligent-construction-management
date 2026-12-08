@@ -14,22 +14,6 @@ import type { AuthenticatedUser } from "../auth/auth.types";
 import { ContractTemplateService } from "./contract-template.service";
 import { ContractScenarioService } from "./contract-scenario.service";
 import {
-  CreateContractBusinessScenarioDto,
-  CreateContractScenarioTemplateMappingDto,
-  UpdateContractBusinessScenarioDto,
-  UpdateContractScenarioTemplateMappingDto
-} from "./dto/contract-scenario.dto";
-import {
-  CreateBusinessTemplateDto,
-  CreateStandardClauseDto,
-  PublishTemplateVersionDto,
-  UpdateBusinessTemplateVersionDto
-} from "./dto/contract-template.dto";
-import {
-  DiscardRevisionedTemplateVersionDto,
-  DiscardTemplateVersionDto
-} from "./dto/discard-template-version.dto";
-import {
   CreateLayoutTemplateDto,
   LayoutTemplatePreviewSampleDataDto,
   PublishTemplateChangeDto,
@@ -74,45 +58,6 @@ export class ContractTemplateController {
   @RequirePositions(...TEMPLATE_SCENARIO_GOVERNANCE_POSITIONS)
   listScenarioGovernance(@CurrentUser() user: AuthenticatedUser) {
     return this.scenarios.listGovernance(user.id);
-  }
-
-  @Post("contract-business-scenarios")
-  @RequirePositions(...TEMPLATE_SCENARIO_GOVERNANCE_POSITIONS)
-  createBusinessScenario(
-    @Body() body: CreateContractBusinessScenarioDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.scenarios.createScenario(user.id, body);
-  }
-
-  @Patch("contract-business-scenarios/:scenarioId")
-  @RequirePositions(...TEMPLATE_SCENARIO_GOVERNANCE_POSITIONS)
-  updateBusinessScenario(
-    @Param("scenarioId") scenarioId: string,
-    @Body() body: UpdateContractBusinessScenarioDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.scenarios.updateScenario(scenarioId, user.id, body);
-  }
-
-  @Post("contract-business-scenarios/:scenarioId/template-mappings")
-  @RequirePositions(...TEMPLATE_SCENARIO_GOVERNANCE_POSITIONS)
-  createScenarioTemplateMapping(
-    @Param("scenarioId") scenarioId: string,
-    @Body() body: CreateContractScenarioTemplateMappingDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.scenarios.createMapping(scenarioId, user.id, body);
-  }
-
-  @Patch("contract-scenario-template-mappings/:mappingId")
-  @RequirePositions(...TEMPLATE_SCENARIO_GOVERNANCE_POSITIONS)
-  updateScenarioTemplateMapping(
-    @Param("mappingId") mappingId: string,
-    @Body() body: UpdateContractScenarioTemplateMappingDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.scenarios.updateMapping(mappingId, user.id, body);
   }
 
   @Get("contract-layout-templates")
@@ -253,16 +198,6 @@ export class ContractTemplateController {
     return this.layouts.cloneVersion(versionId, user.id);
   }
 
-  @Post("contract-layout-template-versions/:versionId/discard")
-  @RequirePositions(...TEMPLATE_MAINTENANCE_POSITIONS)
-  discardLayout(
-    @Param("versionId") versionId: string,
-    @Body() body: DiscardRevisionedTemplateVersionDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.layouts.discardVersion(versionId, user.id, body.reason, body.expectedRevision);
-  }
-
   @Post("contract-layout-template-versions/:versionId/stop")
   @RequirePositions(...TEMPLATE_PUBLICATION_POSITIONS)
   stopLayout(
@@ -270,15 +205,6 @@ export class ContractTemplateController {
     @CurrentUser() user: AuthenticatedUser
   ) {
     return this.layouts.stopVersion(versionId, user.id);
-  }
-
-  @Post("contract-layout-template-versions/:versionId/revoke")
-  @RequirePositions(...TEMPLATE_PUBLICATION_POSITIONS)
-  revokeLayout(
-    @Param("versionId") versionId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.layouts.revokeVersion(versionId, user.id);
   }
 
   // ---------------------------------------------------------------------------
@@ -300,81 +226,6 @@ export class ContractTemplateController {
     return this.templates.getTemplate(templateId, user.id, includeHistory === "true");
   }
 
-  @Post("contract-templates")
-  @RequirePositions(...TEMPLATE_MAINTENANCE_POSITIONS)
-  createTemplate(
-    @Body() body: CreateBusinessTemplateDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.templates.createTemplate(user.id, body);
-  }
-
-  @Patch("contract-template-versions/:versionId")
-  @RequirePositions(...TEMPLATE_MAINTENANCE_POSITIONS)
-  updateDraftVersion(
-    @Param("versionId") versionId: string,
-    @Body() body: UpdateBusinessTemplateVersionDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.templates.updateDraftVersion(versionId, user.id, body);
-  }
-
-  @Post("contract-template-versions/:versionId/clone")
-  @RequirePositions(...TEMPLATE_MAINTENANCE_POSITIONS)
-  cloneVersion(
-    @Param("versionId") versionId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.templates.cloneVersion(versionId, user.id);
-  }
-
-  @Post("contract-template-versions/:versionId/discard")
-  @RequirePositions(...TEMPLATE_MAINTENANCE_POSITIONS)
-  discardVersion(
-    @Param("versionId") versionId: string,
-    @Body() body: DiscardTemplateVersionDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.templates.discardVersion(versionId, user.id, body.reason, body.expectedUpdatedAt);
-  }
-
-  @Post("contract-template-versions/:versionId/submission")
-  @RequirePositions(...TEMPLATE_MAINTENANCE_POSITIONS)
-  submitVersion(
-    @Param("versionId") versionId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.templates.submitVersion(versionId, user.id);
-  }
-
-  @Post("contract-template-versions/:versionId/publication")
-  @RequirePositions(...TEMPLATE_PUBLICATION_POSITIONS)
-  publishVersion(
-    @Param("versionId") versionId: string,
-    @Body() body: PublishTemplateVersionDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.templates.publishVersion(versionId, user.id, body);
-  }
-
-  @Post("contract-template-versions/:versionId/stop")
-  @RequirePositions(...TEMPLATE_PUBLICATION_POSITIONS)
-  stopVersion(
-    @Param("versionId") versionId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.templates.stopVersion(versionId, user.id);
-  }
-
-  @Post("contract-template-versions/:versionId/revoke")
-  @RequirePositions(...TEMPLATE_PUBLICATION_POSITIONS)
-  revokeVersion(
-    @Param("versionId") versionId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.templates.revokeVersion(versionId, user.id);
-  }
-
   // ---------------------------------------------------------------------------
   // Standard clauses
   // ---------------------------------------------------------------------------
@@ -391,48 +242,5 @@ export class ContractTemplateController {
     @Query("category") category?: string
   ) {
     return this.templates.listClauseHistory(user.id, category);
-  }
-
-  @Post("standard-clauses")
-  @RequirePositions(...TEMPLATE_MAINTENANCE_POSITIONS)
-  createClause(
-    @Body() body: CreateStandardClauseDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.templates.createClause(user.id, body);
-  }
-
-  @Post("standard-clause-versions/:versionId/submission")
-  @RequirePositions(...TEMPLATE_MAINTENANCE_POSITIONS)
-  submitClauseVersion(
-    @Param("versionId") versionId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.templates.submitClauseVersion(versionId, user.id);
-  }
-
-  @Post("standard-clause-versions/:versionId/discard")
-  @RequirePositions(...TEMPLATE_MAINTENANCE_POSITIONS)
-  discardClauseVersion(
-    @Param("versionId") versionId: string,
-    @Body() body: DiscardTemplateVersionDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.templates.discardClauseVersion(
-      versionId,
-      user.id,
-      body.reason,
-      body.expectedUpdatedAt
-    );
-  }
-
-  @Post("standard-clause-versions/:versionId/publication")
-  @RequirePositions(...TEMPLATE_PUBLICATION_POSITIONS)
-  publishClauseVersion(
-    @Param("versionId") versionId: string,
-    @Body() body: PublishTemplateChangeDto,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.templates.publishClauseVersion(versionId, user.id, body.changeSummary);
   }
 }

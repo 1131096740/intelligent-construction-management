@@ -11,66 +11,8 @@ const templateBodyRoutes = [
   ["createLayout", 0],
   ["updateLayoutDraftVersion", 1],
   ["queueLayoutPreview", 1],
-  ["publishLayout", 1],
-  ["createTemplate", 0],
-  ["updateDraftVersion", 1],
-  ["publishVersion", 1],
-  ["createClause", 0],
-  ["publishClauseVersion", 1],
-  ["discardLayout", 1],
-  ["discardVersion", 1],
-  ["discardClauseVersion", 1],
-  ["createBusinessScenario", 0],
-  ["updateBusinessScenario", 1],
-  ["createScenarioTemplateMapping", 1],
-  ["updateScenarioTemplateMapping", 1]
+  ["publishLayout", 1]
 ] as const;
-
-const validSchema = {
-  fields: [
-    {
-      key: "contract_name",
-      label: "合同名称",
-      type: "text",
-      required: true,
-      defaultValue: { source: "project", fallback: null },
-      options: [{ label: "选项A", value: "A" }],
-      visibleWhen: { fieldKey: "enabled", operator: "eq", value: [true, "yes"] }
-    }
-  ],
-  bills: [
-    {
-      key: "main_bill",
-      name: "主清单",
-      amountRole: "included",
-      pricingMode: "tax_inclusive",
-      quantityScale: 2,
-      unitPriceScale: 2,
-      columns: [{ key: "itemName", label: "项目名称", type: "text", required: true }]
-    }
-  ],
-  clauses: [
-    {
-      key: "payment_terms",
-      title: "付款条款",
-      numberingMode: "automatic",
-      required: true,
-      content: { text: "归档后付款", blocks: [{ type: "paragraph" }] }
-    }
-  ],
-  attachments: [
-    { key: "signed_scan", name: "签章件", required: true, mustBeValid: true }
-  ],
-  validations: [
-    {
-      key: "payment_phrase",
-      level: "block",
-      targetClauseKey: "payment_terms",
-      requiredPhrases: ["付款"],
-      message: "付款条款缺少必要表述"
-    }
-  ]
-};
 
 const validPreviewSample = {
   contract: { code: "HT-001", dynamicContractField: "保留" },
@@ -94,52 +36,7 @@ const validTemplateBodies = [
   ],
   ["updateLayoutDraftVersion", 1, { expectedRevision: 2, docxFileId: "file-2" }],
   ["queueLayoutPreview", 1, validPreviewSample],
-  ["publishLayout", 1, { changeSummary: "发布材料合同版式" }],
-  [
-    "createTemplate",
-    0,
-    {
-      code: "TPL-MATERIAL",
-      businessCode: "合同模板-材料采购-V1",
-      name: "材料采购合同模板",
-      contractTypeKey: "material_purchase",
-      schema: validSchema
-    }
-  ],
-  ["updateDraftVersion", 1, { schema: validSchema, changeSummary: "补充付款条款" }],
-  ["publishVersion", 1, { changeSummary: "发布业务模板" }],
-  [
-    "createClause",
-    0,
-    {
-      code: "CLAUSE-PAYMENT",
-      category: "payment",
-      name: "标准付款条款",
-      title: "付款约定",
-      content: { text: "归档后付款", variables: { days: 30 } }
-    }
-  ],
-  ["publishClauseVersion", 1, { changeSummary: "发布标准条款" }],
-  ["discardLayout", 1, { reason: "误建版式草稿", expectedRevision: 1 }],
-  ["discardVersion", 1, { reason: "误建业务模板草稿", expectedUpdatedAt: "2026-07-20T00:00:00.000Z" }],
-  ["discardClauseVersion", 1, { reason: "误建标准条款草稿", expectedUpdatedAt: "2026-07-20T00:00:00.000Z" }],
-  [
-    "createBusinessScenario",
-    0,
-    { code: "materials", name: "材料采购", description: "材料采购合同场景" }
-  ],
-  ["updateBusinessScenario", 1, { expectedRevision: 1, active: false }],
-  [
-    "createScenarioTemplateMapping",
-    1,
-    {
-      expectedScenarioRevision: 1,
-      businessTemplateVersionId: "template-version-1",
-      reason: "用于材料采购合同",
-      priority: 10
-    }
-  ],
-  ["updateScenarioTemplateMapping", 1, { expectedRevision: 1, active: false }]
+  ["publishLayout", 1, { changeSummary: "发布材料合同版式" }]
 ] as const;
 
 function templateBodyMetatype(method: string, bodyIndex: number) {
@@ -190,32 +87,14 @@ describe("ContractTemplateController authorization wiring", () => {
     "getLayoutPreview",
     "submitLayout",
     "cloneLayout",
-    "discardLayout",
-    "getTemplate",
-    "createTemplate",
-    "updateDraftVersion",
-    "cloneVersion",
-    "discardVersion",
-    "submitVersion",
-    "createClause",
-    "submitClauseVersion",
-    "discardClauseVersion",
+    "getTemplate"
   ];
   const publicationMethods = [
     "publishLayout",
-    "stopLayout",
-    "revokeLayout",
-    "publishVersion",
-    "stopVersion",
-    "revokeVersion",
-    "publishClauseVersion"
+    "stopLayout"
   ];
   const scenarioGovernanceMethods = [
-    "listScenarioGovernance",
-    "createBusinessScenario",
-    "updateBusinessScenario",
-    "createScenarioTemplateMapping",
-    "updateScenarioTemplateMapping"
+    "listScenarioGovernance"
   ];
 
   it("delegates layout detail with the authenticated actor", async () => {
@@ -273,83 +152,6 @@ describe("ContractTemplateController authorization wiring", () => {
     }
   );
 
-  it.each([null, [], "schema"])("rejects a non-object business schema: %p", async (schema) => {
-    const response = await getTemplateValidationResponse("createTemplate", 0, {
-      code: "TPL-1",
-      businessCode: "合同模板-材料采购-V1",
-      name: "模板",
-      contractTypeKey: "material_purchase",
-      schema
-    });
-
-    expect(response.errors).toEqual(["业务模板结构必须是对象"]);
-  });
-
-  it("requires a Chinese business code when creating a template", async () => {
-    const response = await getTemplateValidationResponse("createTemplate", 0, {
-      code: "TPL-1",
-      name: "模板",
-      contractTypeKey: "material_purchase",
-      schema: validSchema
-    });
-
-    expect(response.errors).toEqual(["请填写中文业务编号"]);
-  });
-
-  it.each([
-    ["quantityScale", 3, "工程量小数位必须为 2"],
-    ["unitPriceScale", 3, "单价小数位必须为 2"]
-  ] as const)(
-    "rejects new template %s above two decimals",
-    async (field, value, message) => {
-      const response = await getTemplateValidationResponse(
-        "updateDraftVersion",
-        1,
-        {
-          schema: {
-            ...validSchema,
-            bills: [{ ...validSchema.bills[0], [field]: value }]
-          }
-        }
-      );
-
-      expect(response.errors).toEqual([message]);
-    }
-  );
-
-  it.each(["fields", "bills", "clauses", "attachments", "validations"])(
-    "requires schema array %s and rejects non-arrays",
-    async (field) => {
-      const missing = { ...validSchema } as Record<string, unknown>;
-      delete missing[field];
-      const invalid = { ...validSchema, [field]: {} };
-
-      for (const schema of [missing, invalid]) {
-        const response = await getTemplateValidationResponse("updateDraftVersion", 1, {
-          schema
-        });
-        expect(response.errors).toEqual([`模板 ${field} 必须是数组`]);
-      }
-    }
-  );
-
-  it.each([
-    ["fields", [123], "schema.fields[0] 填写不正确"],
-    [
-      "bills",
-      [{ ...validSchema.bills[0], internalSecret: "TOP-SECRET" }],
-      "schema.bills[0].internalSecret 不是允许提交的字段"
-    ],
-    ["bills", [{ ...validSchema.bills[0], columns: [123] }], "schema.bills[0].columns[0] 填写不正确"]
-  ])("rejects invalid nested schema %s items", async (field, value, message) => {
-    const response = await getTemplateValidationResponse("updateDraftVersion", 1, {
-      schema: { ...validSchema, [field]: value }
-    });
-
-    expect(response.errors).toEqual([message]);
-    expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
-  });
-
   it("keeps preview sampleData as the direct six-namespace body", async () => {
     const result = await validateTemplateBody("queueLayoutPreview", 1, validPreviewSample);
 
@@ -369,16 +171,13 @@ describe("ContractTemplateController authorization wiring", () => {
     expect(response.errors).toEqual([message]);
   });
 
-  it.each(["publishLayout", "publishVersion", "publishClauseVersion"])(
-    "requires a non-blank publication summary for %s",
-    async (method) => {
-      const response = await getTemplateValidationResponse(method, 1, {
-        changeSummary: "   "
-      });
+  it("requires a non-blank publication summary for publishLayout", async () => {
+    const response = await getTemplateValidationResponse("publishLayout", 1, {
+      changeSummary: "   "
+    });
 
-      expect(response.errors).toEqual(["请填写模板发布说明"]);
-    }
-  );
+    expect(response.errors).toEqual(["请填写模板发布说明"]);
+  });
 
   it("rejects unsafe dynamic JSON without exposing submitted content", async () => {
     const cyclic: Record<string, unknown> = { secret: "TOP-SECRET" };
@@ -387,17 +186,41 @@ describe("ContractTemplateController authorization wiring", () => {
       secret: "TOP-SECRET"
     });
 
-    for (const content of [cyclic, custom, { secret: "TOP-SECRET", value: 1n }, () => "TOP-SECRET"]) {
-      const response = await getTemplateValidationResponse("createClause", 0, {
-        code: "CLAUSE-1",
-        category: "payment",
-        name: "条款",
-        title: "付款条款",
-        content
+    for (const placeholderSchema of [cyclic, custom, { secret: "TOP-SECRET", value: 1n }, () => "TOP-SECRET"]) {
+      const response = await getTemplateValidationResponse("createLayout", 0, {
+        name: "材料合同版式",
+        contractTypeKey: "material_purchase",
+        docxFileId: "file-1",
+        placeholderSchema
       });
 
       expect(response.errors).toEqual(["提交内容包含不可保存的 JSON 数据"]);
       expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
+    }
+  });
+
+  it("permanently removed all 18 retired template governance write handlers", () => {
+    for (const removed of [
+      "cloneVersion",
+      "createBusinessScenario",
+      "createClause",
+      "createScenarioTemplateMapping",
+      "createTemplate",
+      "discardClauseVersion",
+      "discardLayout",
+      "discardVersion",
+      "publishClauseVersion",
+      "publishVersion",
+      "revokeLayout",
+      "revokeVersion",
+      "stopVersion",
+      "submitClauseVersion",
+      "submitVersion",
+      "updateBusinessScenario",
+      "updateDraftVersion",
+      "updateScenarioTemplateMapping"
+    ]) {
+      expect(ContractTemplateController.prototype).not.toHaveProperty(removed);
     }
   });
 

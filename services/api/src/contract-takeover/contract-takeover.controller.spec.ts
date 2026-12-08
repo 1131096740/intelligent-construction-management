@@ -35,7 +35,6 @@ const takeoverBodyRoutes = [
   ["reviewTaxFactsByFinance", 3],
   ["confirmTaxFactsByContract", 3],
   ["abandonTaxFactRevision", 3],
-  ["confirm", 3],
   ["returnForSupplement", 3],
   ["returnFinanceForSupplement", 3],
   ["confirmChangeBaseline", 3]
@@ -276,7 +275,6 @@ const validTakeoverRouteBodies = [
     expectedUpdatedAt: "2026-07-19T00:00:00.000Z",
     action: "delete_pristine_draft"
   }],
-  ["confirm", 3, { confirmationPassword: "current password" }],
   ["returnForSupplement", 3, { reason: "缺少历史付款凭证，请补齐后重新提交" }],
   ["returnFinanceForSupplement", 3, { reason: "历史实付金额与凭证不一致，请制单人核对" }],
   ["confirmChangeBaseline", 3, {
@@ -699,15 +697,6 @@ describe("ContractTakeoverController", () => {
     expect(response.errors).toEqual([message]);
   });
 
-  it("rejects an invalid confirmation password without exposing it", async () => {
-    const response = await getTakeoverValidationResponse("confirm", 3, {
-      confirmationPassword: { secret: "TOP-SECRET" }
-    });
-
-    expect(response.errors).toEqual(["当前登录密码必须是文字"]);
-    expect(JSON.stringify(response)).not.toContain("TOP-SECRET");
-  });
-
   it("requires a current password before reviewing a company entity correction", async () => {
     const response = await getTakeoverValidationResponse(
       "reviewCompanyEntityCorrection",
@@ -763,7 +752,6 @@ describe("ContractTakeoverController", () => {
       "confirmTaxFactsByContract",
       "submitReview",
       "returnForSupplement",
-      "confirm",
       "confirmChangeBaseline"
     ] as const) {
       expect(
@@ -784,10 +772,7 @@ describe("ContractTakeoverController", () => {
       ContractTakeoverController.prototype.returnForSupplement,
       "contract.archive.confirm"
     );
-    expectProjectAction(
-      ContractTakeoverController.prototype.confirm,
-      "contract.archive.confirm"
-    );
+    expect(ContractTakeoverController.prototype).not.toHaveProperty("confirm");
     expectProjectAction(
       ContractTakeoverController.prototype.reviewCompanyEntityCorrection,
       "contract.archive.confirm"

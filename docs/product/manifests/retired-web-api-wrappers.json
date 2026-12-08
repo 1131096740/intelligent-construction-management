@@ -21,29 +21,12 @@
       ]
     },
     {
-      "apiFile": "apps/web-admin/src/api/contract-scenario.api.ts",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests.",
-      "wrappers": [
-        "createContractBusinessScenario",
-        "createContractScenarioMapping",
-        "updateContractBusinessScenario",
-        "updateContractScenarioMapping"
-      ]
-    },
-    {
       "apiFile": "apps/web-admin/src/api/contract-negotiation.api.ts",
       "classification": "test_only",
-      "reason": "Contract negotiation flow retired in #13; wrappers have no production consumer and are retained for tests and read-only history.",
+      "reason": "Contract negotiation flow retired in #13 and write endpoints permanently deleted in #523 Batch 4; read-only history wrappers are retained for tests.",
       "wrappers": [
-        "closeContractNegotiationRound",
-        "disposeContractDocumentDifference",
         "listContractNegotiationRounds",
-        "listContractOfflineRevisionHistory",
-        "openContractNegotiationRound",
-        "openContractRevisionPreview",
-        "retryContractOfflineRevision",
-        "uploadContractNegotiationRevision"
+        "listContractOfflineRevisionHistory"
       ]
     },
     {
@@ -59,35 +42,9 @@
       "classification": "test_only",
       "reason": "No production consumer; retained only by API unit tests.",
       "wrappers": [
-        "addBillRow",
-        "cloneContractTemplateVersion",
-        "createContractNumberRule",
-        "createContractTemplate",
-        "createDraftCheckpoint",
-        "createStandardClause",
-        "deleteBillRow",
-        "discardContractTemplateVersion",
-        "discardLayoutTemplateVersion",
-        "discardStandardClauseVersion",
         "fetchContractWorkbench",
         "listContractDrafts",
-        "listStandardClauseHistory",
-        "publishContractTemplateVersion",
-        "publishStandardClauseVersion",
-        "reorderBillRows",
-        "restoreDraftCheckpoint",
-        "revokeContractTemplateVersion",
-        "revokeLayoutTemplateVersion",
-        "saveContractDraft",
-        "stopContractNumberRule",
-        "stopContractTemplateVersion",
-        "submitContractTemplateVersion",
-        "submitStandardClauseVersion",
-        "updateBillRow",
-        "updateContractNumberRule",
-        "updateContractTemplateVersion",
-        "uploadContractFormalApprovalFile",
-        "voidContractDraft"
+        "listStandardClauseHistory"
       ]
     },
     {
@@ -98,7 +55,6 @@
         "assignProjectAffiliate",
         "confirmProjectOwnerContract",
         "confirmProjectUpstreamSettlement",
-        "copyAbandonedContractDraft",
         "fetchActiveContractNumberRules",
         "fetchContractWorkbenchLedger",
         "fetchProjectAffiliateMappingReport",
@@ -111,7 +67,6 @@
         "recordProjectOwnerContract",
         "recordProjectProxyPayment",
         "recordProjectUpstreamSettlement",
-        "remindContractApproval",
         "remindPaymentApproval",
         "requestSettlementExceptionQuota",
         "reviewSettlementExceptionQuota"

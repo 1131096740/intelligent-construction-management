@@ -40,27 +40,8 @@ const AGGREGATE_MEMBER_WRITER: ContractMutationTarget = {
 
 const EXIT_CANDIDATE_TARGETS = new Set([
   "DELETE\u0000BusinessPartyController\u0000removeContractParty",
-  "DELETE\u0000ContractBillController\u0000deleteRow",
-  "DELETE\u0000ContractBillTransitionController\u0000discard",
   "PATCH\u0000BusinessPartyController\u0000updateContractPartyRole",
-  "PATCH\u0000ContractBillController\u0000updateRow",
-  "POST\u0000BusinessPartyController\u0000addContractParty",
-  "POST\u0000ContractBillController\u0000addRow",
-  "POST\u0000ContractBillController\u0000reorderRows",
-  "POST\u0000ContractBillExcelController\u0000applyImport",
-  "POST\u0000ContractBillExcelController\u0000previewImport",
-  "POST\u0000ContractBillTransitionController\u0000confirm",
-  "POST\u0000ContractDocumentController\u0000createOfflineRevisionPreviewDownloadTicket",
-  "POST\u0000ContractWorkbenchController\u0000createCheckpoint",
-  "POST\u0000ContractWorkbenchController\u0000restore",
-  "POST\u0000ContractWorkbenchController\u0000restoreCheckpoint",
-  "POST\u0000ContractWorkbenchController\u0000void",
-  "POST\u0000ContractController\u0000copyAbandonedDraft",
-  "POST\u0000ContractController\u0000createChangeDraft",
-  "POST\u0000ContractController\u0000remindApproval",
-  "POST\u0000ContractController\u0000submitApproval",
-  "PUT\u0000ContractBillController\u0000replaceRows",
-  "PUT\u0000ContractBillTransitionController\u0000save"
+  "POST\u0000BusinessPartyController\u0000addContractParty"
 ]);
 
 export const CONTRACT_DRAFT_OPERATION_TARGETS = {
@@ -79,17 +60,6 @@ export const CONTRACT_DRAFT_OPERATION_TARGETS = {
     controller: "ContractController",
     handler: "checkReadiness"
   },
-  close_contract_negotiation_round: {
-    method: "POST",
-    controller: "ContractDocumentController",
-    handler: "closeNegotiationRound",
-    contractCutoverLegacyWrite: true
-  },
-  confirm_contract_bill_transitions: {
-    method: "POST",
-    controller: "ContractBillTransitionController",
-    handler: "confirm"
-  },
   confirm_contract_counterparty_signed_files: {
     method: "POST",
     controller: "ContractController",
@@ -100,32 +70,10 @@ export const CONTRACT_DRAFT_OPERATION_TARGETS = {
     controller: "ContractWorkbenchController",
     handler: "confirmSettlementMode"
   },
-  discard_contract_bill_transitions: {
-    method: "DELETE",
-    controller: "ContractBillTransitionController",
-    handler: "discard"
-  },
-  dispose_contract_document_difference: {
-    method: "POST",
-    controller: "ContractDocumentController",
-    handler: "disposeDifference",
-    contractCutoverLegacyWrite: true
-  },
   heartbeat_contract_draft_edit_lease: {
     method: "POST",
     controller: "ContractDraftController",
     handler: "heartbeatEditLease"
-  },
-  open_contract_negotiation_round: {
-    method: "POST",
-    controller: "ContractDocumentController",
-    handler: "openNegotiationRound",
-    contractCutoverLegacyWrite: true
-  },
-  open_contract_revision_preview: {
-    method: "POST",
-    controller: "ContractDocumentController",
-    handler: "createOfflineRevisionPreviewDownloadTicket"
   },
   preview_contract_draft_bill_excel_import: {
     method: "POST",
@@ -157,17 +105,6 @@ export const CONTRACT_DRAFT_OPERATION_TARGETS = {
     controller: "ContractDocumentController",
     handler: "retry"
   },
-  retry_contract_offline_revision: {
-    method: "POST",
-    controller: "ContractDocumentController",
-    handler: "retryOfflineRevision",
-    contractCutoverLegacyWrite: true
-  },
-  save_contract_bill_transitions: {
-    method: "PUT",
-    controller: "ContractBillTransitionController",
-    handler: "save"
-  },
   save_contract_draft: AGGREGATE_MEMBER_WRITER,
   set_contract_authorization: {
     method: "POST",
@@ -193,18 +130,6 @@ export const CONTRACT_DRAFT_OPERATION_TARGETS = {
     method: "POST",
     controller: "ContractController",
     handler: "uploadCounterpartySignedFiles"
-  },
-  upload_contract_formal_approval_file: {
-    method: "POST",
-    controller: "ContractController",
-    handler: "uploadFormalApprovalFile",
-    contractCutoverLegacyWrite: true
-  },
-  upload_contract_negotiation_revision: {
-    method: "POST",
-    controller: "ContractDocumentController",
-    handler: "uploadOfflineRevision",
-    contractCutoverLegacyWrite: true
   },
   upload_contract_workbench_private_file: {
     method: "POST",

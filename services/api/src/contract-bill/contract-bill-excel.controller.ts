@@ -1,22 +1,14 @@
 import {
-  Body,
   Controller,
   Get,
   Param,
-  Post,
   Res,
   StreamableFile
 } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import {
-  ContractCutoverSurface,
-  ContractCutoverTombstoneWrite
-} from "../contract-cutover/contract-cutover.decorators";
-import {
-  ContractBillExcelService,
-  type ContractBillExcelImportDto
-} from "./contract-bill-excel.service";
+import { ContractCutoverSurface } from "../contract-cutover/contract-cutover.decorators";
+import { ContractBillExcelService } from "./contract-bill-excel.service";
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -43,25 +35,6 @@ export class ContractBillExcelController {
       ].join("; ")
     });
     return new StreamableFile(result.buffer);
-  }
-
-  @Post("contract-bills/:billId/excel-imports")
-  @ContractCutoverTombstoneWrite()
-  previewImport(
-    @Param("billId") billId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: ContractBillExcelImportDto
-  ) {
-    return this.excel.previewImport(billId, user.id, body);
-  }
-
-  @Post("contract-bill-imports/:importId/apply")
-  @ContractCutoverTombstoneWrite()
-  applyImport(
-    @Param("importId") importId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.excel.applyImport(importId, user.id);
   }
 
   private asciiFallback(fileName: string): string {

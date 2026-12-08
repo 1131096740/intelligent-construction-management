@@ -4087,13 +4087,6 @@ export type ContractLifecycleLedgerRow = ContractLedgerListReadModel["rows"][num
   copyAvailable?: boolean;
 };
 
-export function copyAbandonedContractDraft(contractVersionId: string, expectedUpdatedAt: string) {
-  return postJson<{ contract: { id: string }; version: { id: string } }>(
-    `/contracts/${encodeURIComponent(contractVersionId)}/copies`,
-    { expectedUpdatedAt }
-  );
-}
-
 export function fetchContractLifecycleLedger(
   view: DraftLedgerView,
   page: number,
@@ -6884,10 +6877,6 @@ function contractApprovalWithdrawalPayload(
     expectedNodeIndex: context.expectedNodeIndex,
     expectedApprovalUpdatedAt: context.expectedApprovalUpdatedAt
   };
-}
-
-export function remindContractApproval(contractVersionId: string) {
-  return postJson<unknown>(`/contracts/${contractVersionId}/approval-reminder`);
 }
 
 export function transferContractApproval(

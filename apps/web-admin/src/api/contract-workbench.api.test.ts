@@ -1,26 +1,16 @@
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  addBillRow,
   abandonContractDraft,
   acquireContractDraftEditLease,
   applyContractTypeChange,
-  cloneContractTemplateVersion,
   cloneLayoutTemplateVersion,
   createBusinessPartyVersion,
-  createContractTemplate,
-  createContractNumberRule,
-  createDraftCheckpoint,
   checkContractSubmissionReadiness,
   confirmContractSettlementMode,
   createLayoutTemplate,
-  createStandardClause,
   createWorkbenchDraft,
   deletePristineContractDraft,
-  deleteBillRow,
-  discardContractTemplateVersion,
-  discardLayoutTemplateVersion,
-  discardStandardClauseVersion,
   downloadBillExcelTemplate,
   downloadContractDraftBillExcelTemplate,
   executeAbandonContractDraftAction,
@@ -33,7 +23,6 @@ import {
   fetchContractWorkbench,
   heartbeatContractDraftEditLease,
   setContractAuthorization,
-  uploadContractFormalApprovalFile,
   uploadContractWorkbenchPrivateFile,
   getBusinessParty,
   getBusinessPartyCreateCapability,
@@ -52,33 +41,18 @@ import {
   type PublishedStandardClause,
   previewContractDraftBillExcelImport,
   previewContractTypeChange,
-  publishContractTemplateVersion,
   publishLayoutTemplateVersion,
-  publishStandardClauseVersion,
   queueLayoutTemplatePreview,
   queueContractDraftPreview,
   queueContractDocument,
   releaseContractDraftEditLease,
-  reorderBillRows,
-  revokeContractTemplateVersion,
-  revokeLayoutTemplateVersion,
-  restoreDraftCheckpoint,
   retryContractDocument,
   saveContractDraftAggregate,
-  saveContractDraft,
-  stopContractNumberRule,
-  stopContractTemplateVersion,
   stopLayoutTemplateVersion,
-  submitStandardClauseVersion,
-  submitContractTemplateVersion,
   submitLayoutTemplateVersion,
   updateLayoutTemplateVersion,
   transferContractDraft,
   takeOverContractDraftEditLease,
-  updateContractNumberRule,
-  updateContractTemplateVersion,
-  updateBillRow,
-  voidContractDraft,
   type ExecuteContractDraftLifecycleActionInput
 } from "./contract-workbench.api";
 
@@ -1108,24 +1082,12 @@ describe("contract workbench API client", () => {
       expectedRevision: 3,
       required: false
     });
-    await uploadContractFormalApprovalFile("version-1", {
-      fileId: "file-1",
-      sourceRevision: 3,
-      counterpartySigned: true,
-      counterpartyStamped: true,
-      crossPageSealCompleted: true,
-      documentOrderConfirmed: true,
-      authorizationsBeforeSignaturePageConfirmed: true
-    });
     await checkContractSubmissionReadiness("version-1");
 
     expect(mockApiFetch).toHaveBeenNthCalledWith(1, "/contracts/version-1/authorizations", expect.objectContaining({
       method: "POST"
     }));
-    expect(mockApiFetch).toHaveBeenNthCalledWith(2, "/contracts/version-1/formal-files/approval", expect.objectContaining({
-      method: "POST"
-    }));
-    expect(mockApiFetch).toHaveBeenNthCalledWith(3, "/contracts/version-1/readiness", expect.objectContaining({
+    expect(mockApiFetch).toHaveBeenNthCalledWith(2, "/contracts/version-1/readiness", expect.objectContaining({
       method: "POST"
     }));
   });
@@ -1159,46 +1121,6 @@ describe("contract workbench API client", () => {
     await listContractDrafts("voided");
 
     expect(mockApiFetch).toHaveBeenCalledWith("/contract-workbench?scope=voided", { headers: { "x-contract-numeric-protocol": "2" } });
-  });
-
-  it("saveContractDraft – PATCH /contract-workbench/:contractVersionId (autosave must be PATCH)", async () => {
-    mockApiFetch.mockReturnValue(makeOkJson({
-      id: "version-1",
-      draftRevision: 2
-    }));
-
-    const saved = await saveContractDraft("version-1", {
-      expectedRevision: 1,
-      draftData: { name: "钢材采购合同" },
-      clauses: [],
-      pricingNature: "fixed_total",
-      amountSource: "manual",
-      manualAmountCents: "1000000",
-      taxFacts: {
-        invoiceType: "vat_special",
-        taxMode: "single_rate",
-        defaultTaxRatePercent: "13",
-        source: "contract_document"
-      }
-    });
-
-    const [path, options] = mockApiFetch.mock.calls[0];
-    expect(path).toBe("/contract-workbench/version-1");
-    expect((options as RequestInit).method).toBe("PATCH");
-    expect(JSON.parse((options as RequestInit).body as string)).toMatchObject({
-      expectedRevision: 1,
-      draftData: { name: "钢材采购合同" },
-      pricingNature: "fixed_total",
-      amountSource: "manual",
-      manualAmountCents: "1000000",
-      taxFacts: {
-        invoiceType: "vat_special",
-        taxMode: "single_rate",
-        defaultTaxRatePercent: "13",
-        source: "contract_document"
-      }
-    });
-    expect(saved).toEqual({ id: "version-1", draftRevision: 2 });
   });
 
   it("confirmContractSettlementMode – POST /contract-workbench/:contractVersionId/settlement-mode/confirm", async () => {
@@ -1235,45 +1157,6 @@ describe("contract workbench API client", () => {
       2,
       "/contract-versions/version%2F1/bill-transitions", undefined
     );
-  });
-
-  it("createDraftCheckpoint – POST /contract-workbench/:contractVersionId/checkpoints", async () => {
-    mockApiFetch.mockReturnValue(makeOkJson({ id: "checkpoint-1" }));
-
-    await createDraftCheckpoint("version-1", { name: "首次完整稿" });
-
-    expect(mockApiFetch).toHaveBeenCalledWith("/contract-workbench/version-1/checkpoints", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "首次完整稿" })
-    });
-  });
-
-  it("restoreDraftCheckpoint – POST /contract-workbench/:contractVersionId/checkpoints/:checkpointId/restore", async () => {
-    mockApiFetch.mockReturnValue(makeOkJson({ revision: 3 }));
-
-    await restoreDraftCheckpoint("version-1", "checkpoint-1");
-
-    expect(mockApiFetch).toHaveBeenCalledWith(
-      "/contract-workbench/version-1/checkpoints/checkpoint-1/restore",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({})
-      }
-    );
-  });
-
-  it("voidContractDraft – POST /contract-workbench/:contractId/void", async () => {
-    mockApiFetch.mockReturnValue(makeOkJson({}));
-
-    await voidContractDraft("contract-1", { reason: "重复创建" });
-
-    expect(mockApiFetch).toHaveBeenCalledWith("/contract-workbench/contract-1/void", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ reason: "重复创建" })
-    });
   });
 
   it("previewContractTypeChange – POST /contract-workbench/:contractVersionId/type-change-preview", async () => {
@@ -1383,60 +1266,6 @@ describe("contract workbench API client", () => {
     expect(mockApiFetch).toHaveBeenCalledWith("/contract-number-rules", undefined);
   });
 
-  it("createContractNumberRule – POST /contract-number-rules", async () => {
-    mockApiFetch.mockReturnValue(makeOkJson({ id: "rule-1" }));
-
-    await createContractNumberRule({
-      name: "项目材料合同编号",
-      pattern: "HT-{project}-{year}-{type}-{sequence}",
-      contractTypeKey: "material_purchase",
-      sequenceWidth: 3
-    });
-
-    expect(mockApiFetch).toHaveBeenCalledWith("/contract-number-rules", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "项目材料合同编号",
-        pattern: "HT-{project}-{year}-{type}-{sequence}",
-        contractTypeKey: "material_purchase",
-        sequenceWidth: 3
-      })
-    });
-  });
-
-  it("updateContractNumberRule – PATCH /contract-number-rules/:ruleId", async () => {
-    mockApiFetch.mockReturnValue(makeOkJson({ id: "rule-1" }));
-
-    await updateContractNumberRule("rule-1", {
-      name: "项目材料合同编号",
-      pattern: "HT-{project}-{year}-{type}-{sequence}",
-      sequenceWidth: 4
-    });
-
-    expect(mockApiFetch).toHaveBeenCalledWith("/contract-number-rules/rule-1", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "项目材料合同编号",
-        pattern: "HT-{project}-{year}-{type}-{sequence}",
-        sequenceWidth: 4
-      })
-    });
-  });
-
-  it("stopContractNumberRule – POST /contract-number-rules/:ruleId/stop", async () => {
-    mockApiFetch.mockReturnValue(makeOkJson({ id: "rule-1" }));
-
-    await stopContractNumberRule("rule-1");
-
-    expect(mockApiFetch).toHaveBeenCalledWith("/contract-number-rules/rule-1/stop", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({})
-    });
-  });
-
   it("listPublishedContractTemplates – GET /contract-templates?contractTypeKey=material_purchase", async () => {
     const templates = [
       {
@@ -1464,62 +1293,16 @@ describe("contract workbench API client", () => {
     );
   });
 
-  it("contract template version mutations use existing endpoints", async () => {
+  it("reads contract template detail and history", async () => {
     mockApiFetch.mockImplementation(() => makeOkJson({ id: "template-version-1" }));
 
-    const schema = { fields: [], bills: [], clauses: [], attachments: [], validations: [] };
     await getContractTemplate("template-1");
-    await createContractTemplate({
-      code: "TPL-MAT",
-      businessCode: "合同模板-材料采购-V1",
-      name: "材料采购模板",
-      contractTypeKey: "material_purchase",
-      schema
-    });
-    await updateContractTemplateVersion("template-version-1", { schema, changeSummary: "补字段" });
-    await cloneContractTemplateVersion("template-version-1");
-    await submitContractTemplateVersion("template-version-1");
-    await publishContractTemplateVersion("template-version-1", { changeSummary: "发布" });
-    await stopContractTemplateVersion("template-version-1");
-    await revokeContractTemplateVersion("template-version-1");
+    await getContractTemplate("template-1", true);
 
     expect(mockApiFetch.mock.calls.map((call) => call[0])).toEqual([
       "/contract-templates/template-1",
-      "/contract-templates",
-      "/contract-template-versions/template-version-1",
-      "/contract-template-versions/template-version-1/clone",
-      "/contract-template-versions/template-version-1/submission",
-      "/contract-template-versions/template-version-1/publication",
-      "/contract-template-versions/template-version-1/stop",
-      "/contract-template-versions/template-version-1/revoke"
+      "/contract-templates/template-1?includeHistory=true"
     ]);
-    expect((mockApiFetch.mock.calls[2][1] as RequestInit).method).toBe("PATCH");
-  });
-
-  it("reads contract template history and discards a draft with the saved timestamp", async () => {
-    mockApiFetch.mockImplementation(() => makeOkJson({ id: "template-version-1" }));
-
-    await getContractTemplate("template-1", true);
-    await discardContractTemplateVersion("template-version-1", {
-      reason: "重复草稿",
-      expectedUpdatedAt: "2026-07-20T01:02:03.000Z"
-    });
-
-    expect(mockApiFetch).toHaveBeenNthCalledWith(
-      1,
-      "/contract-templates/template-1?includeHistory=true", undefined
-    );
-    expect(mockApiFetch).toHaveBeenNthCalledWith(
-      2,
-      "/contract-template-versions/template-version-1/discard",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          reason: "重复草稿",
-          expectedUpdatedAt: "2026-07-20T01:02:03.000Z"
-        })
-      })
-    );
   });
 
   it("listPublishedLayoutTemplates – GET /contract-layout-templates?contractTypeKey=material_purchase", async () => {
@@ -1553,7 +1336,6 @@ describe("contract workbench API client", () => {
     await publishLayoutTemplateVersion("layout-version-1", { changeSummary: "发布" });
     await cloneLayoutTemplateVersion("layout-version-1");
     await stopLayoutTemplateVersion("layout-version-1");
-    await revokeLayoutTemplateVersion("layout-version-1");
 
     expect(mockApiFetch.mock.calls.map((call) => call[0])).toEqual([
       "/contract-layout-templates",
@@ -1565,33 +1347,20 @@ describe("contract workbench API client", () => {
       "/contract-layout-template-versions/layout-version-1/submission",
       "/contract-layout-template-versions/layout-version-1/publication",
       "/contract-layout-template-versions/layout-version-1/clone",
-      "/contract-layout-template-versions/layout-version-1/stop",
-      "/contract-layout-template-versions/layout-version-1/revoke"
+      "/contract-layout-template-versions/layout-version-1/stop"
     ]);
     expect((mockApiFetch.mock.calls[2][1] as RequestInit).method).toBe("PATCH");
     expect((mockApiFetch.mock.calls[5][1] as RequestInit | undefined)?.method).toBeUndefined();
   });
 
-  it("reads layout history and discards a draft with its revision", async () => {
+  it("reads layout history", async () => {
     mockApiFetch.mockImplementation(() => makeOkJson({ id: "layout-version-1" }));
 
     await getLayoutTemplate("layout-template-1", true);
-    await discardLayoutTemplateVersion("layout-version-1", {
-      reason: "重复版式",
-      expectedRevision: 3
-    });
 
     expect(mockApiFetch).toHaveBeenNthCalledWith(
       1,
       "/contract-layout-templates/layout-template-1?includeHistory=true", undefined
-    );
-    expect(mockApiFetch).toHaveBeenNthCalledWith(
-      2,
-      "/contract-layout-template-versions/layout-version-1/discard",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ reason: "重复版式", expectedRevision: 3 })
-      })
     );
   });
 
@@ -1619,128 +1388,15 @@ describe("contract workbench API client", () => {
     expect(result[0].content).toEqual({ text: "结算确认后付款。" });
   });
 
-  it("standard clause create, submit and publish wrappers use existing endpoints", async () => {
-    mockApiFetch.mockImplementation(() => makeOkJson({ id: "clause-version-1" }));
-
-    await createStandardClause({
-      code: "CLS-PAY",
-      category: "payment",
-      name: "付款标准条款",
-      title: "付款",
-      content: { text: "结算确认后付款。" }
-    });
-    await submitStandardClauseVersion("clause-version-1");
-    await publishStandardClauseVersion("clause-version-1", { changeSummary: "发布" });
-
-    expect(mockApiFetch.mock.calls.map((call) => call[0])).toEqual([
-      "/standard-clauses",
-      "/standard-clause-versions/clause-version-1/submission",
-      "/standard-clause-versions/clause-version-1/publication"
-    ]);
-  });
-
-  it("reads standard clause history and discards a draft with the saved timestamp", async () => {
+  it("reads standard clause history", async () => {
     mockApiFetch.mockImplementation(() => makeOkJson([]));
 
     await listStandardClauseHistory("付款");
-    await discardStandardClauseVersion("clause-version-1", {
-      reason: "条款重复",
-      expectedUpdatedAt: "2026-07-20T02:03:04.000Z"
-    });
 
     expect(mockApiFetch).toHaveBeenNthCalledWith(
       1,
       "/standard-clauses/history?category=%E4%BB%98%E6%AC%BE", undefined
     );
-    expect(mockApiFetch).toHaveBeenNthCalledWith(
-      2,
-      "/standard-clause-versions/clause-version-1/discard",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          reason: "条款重复",
-          expectedUpdatedAt: "2026-07-20T02:03:04.000Z"
-        })
-      })
-    );
-  });
-
-  it("addBillRow – POST /contract-bills/:billId/rows", async () => {
-    mockApiFetch.mockReturnValue(makeOkJson({ rowKey: "row-1" }));
-
-    await addBillRow("bill-1", {
-      expectedBillRevision: 1,
-      itemName: "螺纹钢",
-      unit: "吨",
-      quantity: "10",
-      unitPrice: "3500",
-      taxRatePercent: "13",
-      taxRateSource: "version_default",
-      customData: {}
-    });
-
-    expect(mockApiFetch).toHaveBeenCalledWith("/contract-bills/bill-1/rows", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        expectedBillRevision: 1,
-        itemName: "螺纹钢",
-        unit: "吨",
-        quantity: "10",
-        unitPrice: "3500",
-        taxRatePercent: "13",
-        taxRateSource: "version_default",
-        customData: {}
-      })
-    });
-  });
-
-  it("updateBillRow – PATCH /contract-bills/:billId/rows/:rowKey", async () => {
-    mockApiFetch.mockReturnValue(makeOkJson({ rowKey: "row-1" }));
-
-    await updateBillRow("bill-1", "row-1", {
-      expectedBillRevision: 2,
-      itemName: "螺纹钢",
-      unit: "吨",
-      quantity: "12",
-      unitPrice: "3500",
-      taxRatePercent: "13",
-      customData: {}
-    });
-
-    const [path, options] = mockApiFetch.mock.calls[0];
-    expect(path).toBe("/contract-bills/bill-1/rows/row-1");
-    expect((options as RequestInit).method).toBe("PATCH");
-  });
-
-  it("deleteBillRow – DELETE /contract-bills/:billId/rows/:rowKey", async () => {
-    mockApiFetch.mockReturnValue(makeOkJson({}));
-
-    await deleteBillRow("bill-1", "row-1", { expectedBillRevision: 3 });
-
-    expect(mockApiFetch).toHaveBeenCalledWith("/contract-bills/bill-1/rows/row-1", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expectedBillRevision: 3 })
-    });
-  });
-
-  it("reorderBillRows – POST /contract-bills/:billId/rows/reorder", async () => {
-    mockApiFetch.mockReturnValue(makeOkJson({}));
-
-    await reorderBillRows("bill-1", {
-      expectedBillRevision: 4,
-      rowKeys: ["row-2", "row-1"]
-    });
-
-    expect(mockApiFetch).toHaveBeenCalledWith("/contract-bills/bill-1/rows/reorder", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        expectedBillRevision: 4,
-        rowKeys: ["row-2", "row-1"]
-      })
-    });
   });
 
   it("downloadBillExcelTemplate – GET blob from /contract-bills/:billId/excel-template", async () => {
