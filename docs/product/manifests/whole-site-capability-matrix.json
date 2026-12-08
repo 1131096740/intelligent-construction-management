@@ -42,7 +42,7 @@
     },
     "webPageActions": {
       "path": "docs/product/manifests/web-page-actions.json",
-      "sha256": "384238fa342049d991569cb71159f360bd20035336d19dab4eee4b2e068f32ec",
+      "sha256": "329f3c6565789df66032062454b9ac13255edf559aa369cb2bfd92c10094cf8d",
       "status": "ready",
       "summary": {
         "registeredActionCount": 394,
