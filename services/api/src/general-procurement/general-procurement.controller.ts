@@ -5,7 +5,7 @@ import { FileInterceptor, type MemoryUploadedFile, normalizeUploadedOriginalName
 import { BadRequestException, ForbiddenException, Body, Controller, Get, Query, Param, Post, Res, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { ListGeneralProcurementDto, CancelProcurementPaymentDto, CreateGeneralProcurementDto, GeneralProcurementRevisionDto, ReviewGeneralProcurementDto, UpdateGeneralProcurementDto, WithdrawGeneralProcurementDto, ArchiveGeneralProcurementDto } from "./general-procurement.dto";
+import { AbandonGeneralProcurementDto, ListGeneralProcurementDto, CancelProcurementPaymentDto, CreateGeneralProcurementDto, GeneralProcurementRevisionDto, ReviewGeneralProcurementDto, UpdateGeneralProcurementDto, WithdrawGeneralProcurementDto, ArchiveGeneralProcurementDto } from "./general-procurement.dto";
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
 import { GeneralProcurementService } from "./general-procurement.service";
 
@@ -37,6 +37,7 @@ export class GeneralProcurementController {
   }
 
   @Post(":id/draft-deletion") deleteDraft(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: GeneralProcurementRevisionDto) { return this.procurements.deleteUnsubmittedDraft(id, user.id, body.revision); }
+  @Post(":id/abandonment") abandonReturnedRequest(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: AbandonGeneralProcurementDto) { return this.procurements.abandonReturnedRequest(id, user.id, body); }
   @Post(":id/submission") submit(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: GeneralProcurementRevisionDto) { return this.procurements.submit(id, user.id, body.revision); }
   @Post(":id/review") review(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: ReviewGeneralProcurementDto) { return this.procurements.review(id, user.id, body); }
 

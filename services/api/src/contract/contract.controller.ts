@@ -38,6 +38,7 @@ import {
   type ContractWorkbenchView,
   type DraftLedgerView
 } from "@jiangkong/shared-domain";
+import { AllowSuperAdminCleanup } from "../auth/decorators/allow-super-admin-cleanup.decorator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
@@ -247,6 +248,7 @@ export class ContractController {
   @Post(":contractVersionId/abandonment")
   @ContractCutoverSurface()
   @RequireProjectRole("contract.draft.delete")
+  @AllowSuperAdminCleanup()
   abandonDraft(
     @Param("contractVersionId") contractVersionId: string,
     @Body() body: AbandonContractDraftDto,

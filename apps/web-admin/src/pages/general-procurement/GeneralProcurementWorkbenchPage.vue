@@ -54,13 +54,20 @@ const exporting = ref(false);
 const exportError = ref("");
 
 const statusOptions = [
-  { label: "全部", value: "all" },
+  { label: "进行中与已归档", value: "all" },
   { label: "草稿／待修改", value: "drafts" },
   { label: "审批中", value: "approval_pending" },
   { label: "待综合部采购", value: "approved_pending_procurement" },
   { label: "历史待归档", value: "approved_pending_archive" },
-  { label: "已归档／付款", value: "archived" }
+  { label: "已归档／付款", value: "archived" },
+  { label: "已结束（已放弃）", value: "abandoned" }
 ];
+
+const quickViewTabs = [
+  { label: "全部有效", value: "all" },
+  { label: "草稿／待修改", value: "drafts" },
+  { label: "已结束", value: "abandoned" }
+] as const;
 
 const baseColumns = [
   { key: "code", title: "采购编号", width: 184, minWidth: 184, required: true, sortable: false },
@@ -150,7 +157,13 @@ const mobileRows = computed(() =>
     code: row.code,
     meta: `${row.projectName} · ${row.companyName ?? "待确定"}`,
     status: row.statusLabel,
-    tone: row.status === "archived" ? ("success" as const) : ("warning" as const),
+    tone: row.status === "archived"
+      ? ("success" as const)
+      : row.status === "abandoned"
+        ? ("default" as const)
+        : row.status === "returned"
+          ? ("danger" as const)
+          : ("warning" as const),
     amount: estimatedAmountText(row),
     facts: [
       ...(row.returnReason && row.returnReason !== "—"
@@ -377,7 +390,24 @@ onMounted(() => void load());
 
     <section class="jg-ledger-card gp-ledger-card">
       <div class="jg-ledger-card__tabs gp-ledger-card__head">
-        <h2>采购记录</h2>
+        <div
+          class="gp-ledger-card__views"
+          role="group"
+          aria-label="综合采购台账视图"
+        >
+          <t-button
+            v-for="tab in quickViewTabs"
+            :key="tab.value"
+            variant="text"
+            size="small"
+            :class="['gp-view-tab', { 'gp-view-tab--active': statusFilter === tab.value }]"
+            :aria-pressed="statusFilter === tab.value"
+            :disabled="loading"
+            @click="statusFilter = tab.value"
+          >
+            {{ tab.label }}
+          </t-button>
+        </div>
         <span class="gp-ledger-card__count">共 {{ total }} 条 · 第 {{ currentPage }} 页</span>
       </div>
 
@@ -521,7 +551,7 @@ onMounted(() => void load());
             <template #statusLabel="{ row }">
               <t-tag
                 size="small"
-                :theme="row.status === 'archived' ? 'success' : 'warning'"
+                :theme="row.status === 'archived' ? 'success' : row.status === 'abandoned' ? 'default' : row.status === 'returned' ? 'danger' : 'warning'"
                 variant="light"
               >
                 {{ row.statusLabel }}
@@ -625,14 +655,41 @@ onMounted(() => void load());
 
 .gp-ledger-card__head {
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm) var(--jg-space-md);
   min-height: 44px;
 }
 
-.gp-ledger-card__head h2 {
-  margin: 0;
-  font-size: var(--jg-font-size-section-title);
+.gp-ledger-card__views {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+}
+
+.gp-view-tab {
+  position: relative;
+  height: 44px;
+  padding-inline: var(--jg-space-sm);
+  border-radius: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.gp-view-tab--active {
+  color: var(--jg-color-brand);
   font-weight: var(--jg-font-weight-semibold);
-  color: var(--jg-color-text-primary);
+}
+
+.gp-view-tab--active::after {
+  content: "";
+  position: absolute;
+  left: var(--jg-space-sm);
+  right: var(--jg-space-sm);
+  bottom: 0;
+  height: 2px;
+  background: var(--jg-color-brand);
 }
 
 .gp-ledger-card__count {

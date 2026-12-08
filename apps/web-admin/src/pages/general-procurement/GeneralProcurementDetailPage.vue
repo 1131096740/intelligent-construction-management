@@ -6,7 +6,7 @@ import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vu
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
-import { deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, withdrawProcurement, type ProcurementDetail } from "../../api/general-procurement.api";
+import { abandonProcurement, deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, withdrawProcurement, type ProcurementDetail } from "../../api/general-procurement.api";
 import { createExpenseClaim, type ExpensePaymentSubjectKind } from "../../api/expense-claim.api";
 import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
@@ -21,8 +21,8 @@ import ProcurementDraftDrawer from "./components/ProcurementDraftDrawer.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 const auth = useAuthStore();
 const route = useRoute(); const router = useRouter(); const detail = ref<ProcurementDetail>(); const loading = ref(true); const loadError = ref(""); const error = ref(""); const busy = ref(false);
-const editing = ref(false); const submitVisible = ref(false); const reviewVisible = ref(false); const withdrawVisible = ref(false); const archiveVisible = ref(false); const paymentVisible = ref(false); const downloadVisible = ref(false);
-const review = ref({ comment: "", selfReviewReason: "", confirmationPassword: "" }); const withdrawReason = ref(""); const archiveNote = ref(""); const archiveFiles = ref<UploadFile[]>([]); const uploadKey = ref(""); const uploadedArchive = ref<{ file: File; id: string }>();
+const editing = ref(false); const submitVisible = ref(false); const reviewVisible = ref(false); const withdrawVisible = ref(false); const abandonVisible = ref(false); const archiveVisible = ref(false); const paymentVisible = ref(false); const downloadVisible = ref(false);
+const review = ref({ comment: "", selfReviewReason: "", confirmationPassword: "" }); const withdrawReason = ref(""); const abandonReason = ref(""); const archiveNote = ref(""); const archiveFiles = ref<UploadFile[]>([]); const uploadKey = ref(""); const uploadedArchive = ref<{ file: File; id: string }>();
 const download = ref({ confirmationPassword: "", downloadReason: "核对综合采购归档资料" });
 const payment = ref({ amountCents: "", paymentSubjectChoice: "public_cash", payeeName: "", paymentMethod: "银行转账", payeeAccountName: "", payeeBankName: "", payeeBankAccount: "", reason: "" }); const paymentKey = ref("");
 const activeCompanies = ref<CompanyEntityModel[]>([]);
@@ -52,10 +52,11 @@ const statusTone = computed<"default" | "primary" | "warning" | "danger" | "succ
   if (status === "archived" || status === "closed" || status === "paid") return "success";
   if (status === "approval_pending") return "warning";
   if (status === "approved_pending_procurement" || status === "approved_pending_archive") return "primary";
-  if (status === "returned" || status === "rejected" || status === "voided" || status === "abandoned") return "danger";
+  if (status === "returned" || status === "rejected") return "danger";
+  if (status === "voided" || status === "abandoned") return "default";
   return "default";
 });
-const nextStep = computed(() => !detail.value ? "" : detail.value.status === "approved_pending_procurement" ? "已通过申请审批，等待综合部按实际需要采购；实际金额和付款另行办理" : detail.value.status === "archived" ? "综合部按实际采购情况发起付款审批" : detail.value.status === "approved_pending_archive" ? "综合部上传资料并归档" : detail.value.status === "approval_pending" ? `等待${detail.value.currentNodeName}审批` : "核对内容后提交审批");
+const nextStep = computed(() => !detail.value ? "" : detail.value.status === "abandoned" ? "本采购申请已放弃并移出主台账，历史记录保留在「已结束」视图中仅供查阅" : detail.value.status === "approved_pending_procurement" ? "已通过申请审批，等待综合部按实际需要采购；实际金额和付款另行办理" : detail.value.status === "archived" ? "综合部按实际采购情况发起付款审批" : detail.value.status === "approved_pending_archive" ? "综合部上传资料并归档" : detail.value.status === "approval_pending" ? `等待${detail.value.currentNodeName}审批` : "核对内容后提交审批");
 const money = (value: string | null) => value == null ? "预计金额待明确" : `${centsTextToYuanText(value)} 元`;
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
 const actionLabel = (value: string) => ({ approve: "批准", return_to_applicant: "退回补充", withdraw: "撤回" } as Record<string, string>)[value] ?? "处理记录";
@@ -90,6 +91,34 @@ async function deleteDraft() {
     await router.replace("/综合采购申请");
   } catch (cause) { error.value = formatUnknownApiError(cause, "删除草稿失败，请刷新后重试"); }
   finally { busy.value = false; }
+}
+async function abandonProcurementWithCapability(procurementId: string, revision: number, reason: string) {
+  const capability = await fetchProcurementDetail(procurementId);
+  const matchesRequestedProcurement = capability.id === procurementId;
+  const matchesRequestedRevision = capability.revision === revision;
+  if (!matchesRequestedProcurement || !matchesRequestedRevision) throw new Error("当前申请已变化，请刷新后核对");
+  const operationAllowed = capability.canAbandon;
+  if (!operationAllowed) throw new Error("当前采购申请不可放弃，请刷新后核对");
+  return abandonProcurement(procurementId, revision, reason);
+}
+async function confirmAbandon() {
+  if (!detail.value || busy.value) return;
+  const reason = abandonReason.value.trim();
+  if (!reason) {
+    error.value = "请填写放弃原因";
+    return;
+  }
+  busy.value = true; error.value = "";
+  try {
+    const row = detail.value;
+    await abandonProcurementWithCapability(row.id, row.revision, reason);
+    abandonVisible.value = false;
+    await router.replace("/综合采购申请");
+  } catch (cause) {
+    error.value = formatUnknownApiError(cause, "放弃采购申请失败，请刷新后重试");
+  } finally {
+    busy.value = false;
+  }
 }
 async function submit() { await run(async () => { await submitProcurementWithCapability(detail.value!.id, detail.value!.revision); submitVisible.value = false; }); }
 async function decide(decision: "approve" | "return") {
@@ -238,6 +267,15 @@ onMounted(load);
                 </t-button>
               </t-popconfirm>
               <t-button
+                v-if="detail.canAbandon"
+                theme="danger"
+                variant="outline"
+                :disabled="busy"
+                @click="error = ''; abandonReason = ''; abandonVisible = true"
+              >
+                放弃申请
+              </t-button>
+              <t-button
                 v-if="detail.canEdit"
                 theme="default"
                 :disabled="busy"
@@ -284,6 +322,11 @@ onMounted(load);
           :key="`${auth.user.id}:${detail.id}:${detail.revision}`"
           domain="general-procurements"
           :business-id="detail.id"
+        />
+        <t-alert
+          v-if="detail.status === 'abandoned'"
+          theme="info"
+          message="本综合采购申请已放弃并移出主台账，历史填写与审批记录仅作留痕查看。"
         />
         <t-alert
           v-if="error"
@@ -508,6 +551,29 @@ onMounted(load);
         v-model="withdrawReason"
         placeholder="填写撤回原因"
       />
+    </t-dialog>
+    <t-dialog
+      v-model:visible="abandonVisible"
+      header="放弃综合采购申请（移出主台账）"
+      width="min(92vw, 640px)"
+      :confirm-btn="{ content: '确认放弃', theme: 'danger', loading: busy }"
+      :cancel-btn="{ content: '暂不放弃', disabled: busy }"
+      :close-on-overlay-click="false"
+      @confirm="confirmAbandon"
+    >
+      <div class="procurement-form">
+        <t-alert
+          v-if="error"
+          theme="error"
+          :message="error"
+        />
+        <p>放弃后，本单据将移出主台账和首页待办，原审批留痕仍可在「已结束」视图按权限查看。</p>
+        <t-textarea
+          v-model="abandonReason"
+          placeholder="请填写放弃原因（必填）"
+          :maxlength="500"
+        />
+      </div>
     </t-dialog>
     <t-dialog
       v-model:visible="archiveVisible"

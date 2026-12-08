@@ -212,6 +212,17 @@ function matchesBaseline367(baseline) {
     baseline.terminalMigration==='20261208180000_public_cash_payment_subject_and_project_cost'&&
     baseline.terminalMigrationChecksum==='c573f1cd8d848574d6298ef795d63edbbe63118d3bf0bb63b2e37066df575d24';
 }
+function commandFor368(groupId,sha,shard) {
+  return commandFor367(groupId,sha,shard);
+}
+function unadmittedGroups368(groups) {
+  return unadmittedGroups367(groups);
+}
+function matchesBaseline368(baseline) {
+  return baseline?.expectedDirectoryCount===368&&
+    baseline.terminalMigration==='20261208190000_general_procurement_abandoned_status'&&
+    baseline.terminalMigrationChecksum==='3fe2bb5fed326bf0e48388871e244209bbec10ffe6827b97a3d7a2924c06dc00';
+}
 module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353,
   commandFor354,unadmittedGroups354,matchesBaseline354,
   commandFor355,unadmittedGroups355,matchesBaseline355,
@@ -225,4 +236,5 @@ module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tes
   commandFor364,unadmittedGroups364,matchesBaseline364,
   commandFor365,unadmittedGroups365,matchesBaseline365,
   commandFor366,unadmittedGroups366,matchesBaseline366,
-  commandFor367,unadmittedGroups367,matchesBaseline367};
+  commandFor367,unadmittedGroups367,matchesBaseline367,
+  commandFor368,unadmittedGroups368,matchesBaseline368};

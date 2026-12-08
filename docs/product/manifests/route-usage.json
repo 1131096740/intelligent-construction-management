@@ -10,21 +10,21 @@
     "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
   },
   "summary": {
-    "routeCount": 815,
-    "exactRouteCount": 815,
-    "normalizedRouteCount": 815,
+    "routeCount": 818,
+    "exactRouteCount": 818,
+    "normalizedRouteCount": 818,
     "classificationOverrideCount": 210,
     "consumerSurfaceOverrideCount": 107,
     "classificationOverrideSha256": "154fc0df0dc9f96983bba070dfda8b15032f1fbebbefe0fad0ce1e19c0c49d4a",
     "consumerSurfaceOverrideSha256": "187b6f834c00fa455fcf83c16a2d63e9bc1c402eb6c7f64b709edfa18bf02f3e",
-    "derivedProductionPageCount": 605,
-    "pageRouteCount": 624,
+    "derivedProductionPageCount": 608,
+    "pageRouteCount": 627,
     "externalTakeoverCount": 73,
     "exitCandidateCount": 13,
     "internalTaskCount": 105,
     "unclassifiedCount": 0,
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 635,
+      "web_api_wrapper": 638,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
@@ -35,7 +35,7 @@
   },
   "evidence": {
     "upstreamWebManifestStatus": "ready",
-    "productionWrapperRouteCount": 635,
+    "productionWrapperRouteCount": 638,
     "authStoreRouteCount": 5,
     "productionTicketFollowupCount": 4
   },
@@ -3721,7 +3721,8 @@
         "contract_director",
         "contract_staff",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "super_admin"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3768,7 +3769,8 @@
         "contract_director",
         "contract_staff",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "super_admin"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3815,7 +3817,8 @@
         "contract_director",
         "contract_staff",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "super_admin"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -5142,6 +5145,16 @@
       "consumerSurface": "web_api_wrapper",
       "consumerEvidence": {
         "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+            "wrapper": "abandonExpenseClaim",
+            "method": "GET",
+            "normalizedPath": "/expense-claims/:param/capability",
+            "normalizedKey": "GET /expense-claims/:param/capability",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+            ]
+          },
           {
             "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
             "wrapper": "deleteExpenseClaimDraft",
@@ -6688,6 +6701,16 @@
       "consumerSurface": "web_api_wrapper",
       "consumerEvidence": {
         "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
+            "wrapper": "abandonProcurement",
+            "method": "GET",
+            "normalizedPath": "/general-procurements/:param",
+            "normalizedKey": "GET /general-procurements/:param",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+            ]
+          },
           {
             "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
             "wrapper": "archiveProcurement",
@@ -19317,6 +19340,51 @@
     },
     {
       "method": "POST",
+      "path": "/contract-takeovers/simple/:takeoverId/abandonment",
+      "normalizedKey": "POST /contract-takeovers/simple/:param/abandonment",
+      "controller": "ContractSimpleTakeoverController",
+      "handler": "abandon",
+      "sourceFile": "services/api/src/contract-takeover/contract-simple-takeover.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "contract_director",
+        "contract_staff",
+        "super_admin"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/simple-contract-takeover.api.ts",
+            "wrapper": "abandonSimpleTakeover",
+            "method": "POST",
+            "normalizedPath": "/contract-takeovers/simple/:param/abandonment",
+            "normalizedKey": "POST /contract-takeovers/simple/:param/abandonment",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
       "path": "/contract-takeovers/simple/:takeoverId/approve-review",
       "normalizedKey": "POST /contract-takeovers/simple/:param/approve-review",
       "controller": "ContractSimpleTakeoverController",
@@ -19372,7 +19440,8 @@
         "contract_director",
         "contract_staff",
         "finance_director",
-        "finance_staff"
+        "finance_staff",
+        "super_admin"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -21246,6 +21315,47 @@
             "productionConsumers": [
               "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
               "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/expense-claims/:claimId/abandonment",
+      "normalizedKey": "POST /expense-claims/:param/abandonment",
+      "controller": "ExpenseClaimController",
+      "handler": "abandonReturnedClaim",
+      "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+            "wrapper": "abandonExpenseClaim",
+            "method": "POST",
+            "normalizedPath": "/expense-claims/:param/abandonment",
+            "normalizedKey": "POST /expense-claims/:param/abandonment",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
             ]
           }
         ],
@@ -23408,6 +23518,47 @@
             "normalizedKey": "POST /general-procurements",
             "productionConsumers": [
               "apps/web-admin/src/pages/general-procurement/components/ProcurementDraftDrawer.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/general-procurements/:id/abandonment",
+      "normalizedKey": "POST /general-procurements/:param/abandonment",
+      "controller": "GeneralProcurementController",
+      "handler": "abandonReturnedRequest",
+      "sourceFile": "services/api/src/general-procurement/general-procurement.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "authenticated_only",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
+            "wrapper": "abandonProcurement",
+            "method": "POST",
+            "normalizedPath": "/general-procurements/:param/abandonment",
+            "normalizedKey": "POST /general-procurements/:param/abandonment",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
             ]
           }
         ],

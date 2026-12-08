@@ -61,4 +61,12 @@ describe("historical takeover two-step workbench structure", () => {
     });
     expect(page).toContain('const isGenericContract = computed(() => ["generic", "generic_contract", "other"].includes(form.value.contractTypeKey as string));');
   });
+
+  it("supports deleting pristine drafts, abandoning returned takeovers, and browsing the ended view", () => {
+    expect(api).toContain("/abandonment");
+    expect(api).toContain("export async function abandonSimpleTakeover(");
+    expect(page).toContain("abandonTakeoverWithCapability");
+    expect(page).toContain('{ label: "已结束", value: "ended" }');
+    expect(page).toContain("放弃历史合同接管申请（移出主台账）");
+  });
 });

@@ -14,6 +14,7 @@ import {
   UploadedFile,
   UseInterceptors
 } from "@nestjs/common";
+import { AllowSuperAdminCleanup } from "../auth/decorators/allow-super-admin-cleanup.decorator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
@@ -167,6 +168,7 @@ export class SpotProcurementPaymentController {
 
   @Post(":paymentId/voiding")
   @RequireProjectRole("spot_procurement.void")
+  @AllowSuperAdminCleanup()
   voidPayment(
     @Param("paymentId") paymentId: string,
     @CurrentUser() user: AuthenticatedUser,

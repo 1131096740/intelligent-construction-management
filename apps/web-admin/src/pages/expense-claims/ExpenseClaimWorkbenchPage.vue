@@ -56,12 +56,13 @@ const projects = ref<ProjectOptionReadModel[]>([]);
 const total = ref(0);
 const currentPage = ref(returnQuery?.page ?? 1);
 const pageSize = 20;
-const summary = ref({ total: 0, drafts: 0, inProgress: 0, pendingFunds: 0, knownAmountRows: 0 });
+const summary = ref({ total: 0, drafts: 0, inProgress: 0, pendingFunds: 0, ended: 0, knownAmountRows: 0 });
 const summaryItems = computed(() => [
   { label: "当前记录", value: `${summary.value.total} 条` },
   { label: "草稿", value: `${summary.value.drafts} 条` },
   { label: "审批中", value: `${summary.value.inProgress} 条` },
-  { label: "待付款 / 待冲销", value: `${summary.value.pendingFunds} 条`, tone: "primary" as const }
+  { label: "待付款 / 待冲销", value: `${summary.value.pendingFunds} 条`, tone: "primary" as const },
+  { label: "已结束", value: `${summary.value.ended ?? 0} 条` }
 ]);
 const projectId = ref(returnQuery?.projectId ?? "");
 const dateFrom = ref(returnQuery?.dateFrom ?? "");
@@ -81,7 +82,8 @@ const viewOptions: ReadonlyArray<{ label: string; value: ExpenseClaimWorkbenchVi
   { label: "当前", value: "all" },
   { label: "我的草稿", value: "drafts" },
   { label: "审批中", value: "in_progress" },
-  { label: "待付款 / 待冲销", value: "pending_funds" }
+  { label: "待付款 / 待冲销", value: "pending_funds" },
+  { label: "已结束", value: "ended" }
 ];
 
 const statusOptions = [
@@ -92,7 +94,8 @@ const statusOptions = [
   { label: "待放款", value: "待放款" },
   { label: "已放款", value: "已放款" },
   { label: "借款冲销完成", value: "借款冲销完成" },
-  { label: "已驳回", value: "已驳回" }
+  { label: "已驳回", value: "已驳回" },
+  { label: "已放弃", value: "已放弃" }
 ];
 
 const baseColumns = [
@@ -201,11 +204,13 @@ const mobileRows = computed(() => rows.value.map((row) => ({
     { label: "报销人 / 借款人", value: row.applicantName },
     { label: "收款对象", value: row.payeeName }
   ],
-  nextAction: row.latestRejection
-    ? "查看驳回意见并修改重提"
-    : row.status === "draft"
-      ? "继续填写"
-      : "查看办理进度"
+  nextAction: row.status === "voided" || row.status === "withdrawn"
+    ? "查看已结束留痕"
+    : row.latestRejection
+      ? "查看驳回意见并修改重提"
+      : row.status === "draft"
+        ? "继续填写"
+        : "查看办理进度"
 })));
 
 function claimTypeLabel(value: string) {
@@ -286,7 +291,10 @@ async function loadWorkbench(page = 1) {
     rows.value = result.rows;
     total.value = result.pagination.total;
     currentPage.value = result.pagination.page;
-    summary.value = result.summary;
+    summary.value = {
+      ...result.summary,
+      ended: result.summary.ended ?? 0
+    };
     displayedPosition = { query: { ...query, page: result.pagination.page }, sort };
   } catch (error) {
     if (request !== latestRequest) return;

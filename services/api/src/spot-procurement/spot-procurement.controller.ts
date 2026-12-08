@@ -17,6 +17,7 @@ import {
 } from "@nestjs/common";
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { SpotProcurementApprovalNotificationService } from "./spot-procurement-approval-notification.service";
+import { AllowSuperAdminCleanup } from "../auth/decorators/allow-super-admin-cleanup.decorator";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
@@ -265,6 +266,7 @@ export class SpotProcurementController {
 
   @Post(":procurementId/abandonment")
   @RequireProjectRole("spot_procurement.create")
+  @AllowSuperAdminCleanup()
   abandonDraft(
     @Param("procurementId") procurementId: string,
     @CurrentUser() user: AuthenticatedUser,

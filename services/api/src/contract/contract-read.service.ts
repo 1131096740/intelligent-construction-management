@@ -1837,7 +1837,9 @@ export class ContractReadService {
     if (
       !readOnlyHistory &&
       draftLifecycle.expectedAction &&
-      actorUserId && actorUserId === contract.ownerUserId
+      actorUserId &&
+      (actorUserId === contract.ownerUserId ||
+        (draftLifecycle.expectedAction === "abandon_application" && roleKeys.includes("super_admin")))
     ) {
       availableActions.push(detailAction({
         key: draftLifecycle.expectedAction,

@@ -6,32 +6,32 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `0876e69c75cd54fb30d393b0cf0b1c927b861743bdfe7cf0aabb802253d18913` |
-| webApiWrappers | ready | `8d00898126119a7b7e4ceb0f10fa66aba6b85f5e82fa509fde8d34e58eec7fc6` |
-| webPageActions | ready | `7bd6402edaae9e6b3c02cc3bf962628bf352d1f66839574a498a0b57e40e4ee2` |
-| routeUsage | ready | `29e9b8c00b45554341d73a4fb5abae39384f03b864c222d396f9fef444a0fe19` |
+| nestRoutes | ready | `ceee0970947dbe18f65377e7f75da1872cf0efc20ce877fb89c0d10bdbb135be` |
+| webApiWrappers | ready | `0d626db8348c538e9e359505cebad6a3e8af9acb2cbfd3d9ec48f0e73b28c298` |
+| webPageActions | ready | `0ce463031dbfcd87adf3f15230a5ecacfe7eb63f8118950ac190bb0e174be31f` |
+| routeUsage | ready | `68263f282551b1fb0451702ff2e40dba7ae06f994e58ff6b5c01e6f7e4f57dd2` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 815 |
-| pageRouteCount | 624 |
+| routeCount | 818 |
+| pageRouteCount | 627 |
 | externalTakeoverRouteCount | 73 |
 | exitCandidateRouteCount | 13 |
 | internalTaskRouteCount | 105 |
 | unclassifiedRouteCount | 0 |
-| mainRequestBindingCount | 795 |
+| mainRequestBindingCount | 800 |
 | webRequestWithoutNestCount | 0 |
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
 | duplicateMutationRouteCount | 0 |
-| registeredActionCount | 401 |
-| actionBindingCount | 501 |
-| acceptedActionBindingCount | 461 |
+| registeredActionCount | 405 |
+| actionBindingCount | 507 |
+| acceptedActionBindingCount | 465 |
 | unresolvedActionBindingCount | 0 |
-| productionMutationConsumerPairCount | 395 |
-| coveredProductionMutationConsumerPairCount | 395 |
+| productionMutationConsumerPairCount | 398 |
+| coveredProductionMutationConsumerPairCount | 398 |
 | uncoveredProductionMutationConsumerPairCount | 0 |
 | blockerCount | 0 |
 
@@ -160,7 +160,7 @@
 | GET | /employee-onboarding/applications | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#fetchEmployeeApplications | — | not_applicable | — |
 | GET | /employee-onboarding/mine | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#fetchMyApplication | — | not_applicable | — |
 | GET | /expense-claims/:claimId/approval-duty-sms | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#fetchDutySms | — | not_applicable | — |
-| GET | /expense-claims/:claimId/capability | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#deleteExpenseClaimDraft<br>apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimActionCapability | expense-claim.delete-draft | not_applicable | — |
+| GET | /expense-claims/:claimId/capability | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#abandonExpenseClaim<br>apps/web-admin/src/api/expense-claim.api.ts#deleteExpenseClaimDraft<br>apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimActionCapability | expense-claim.abandon-returned<br>expense-claim.delete-draft | not_applicable | — |
 | GET | /expense-claims/:claimId/duty-sms | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#fetchDutySms | — | not_applicable | — |
 | GET | /expense-claims/:claimId | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimDetail | — | not_applicable | — |
 | GET | /expense-claims/:claimId/repayments/:repaymentId/capability | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#fetchExpenseClaimRepaymentActionCapability | — | not_applicable | — |
@@ -197,7 +197,7 @@
 | GET | /fund-movements | page | web_api_wrapper | apps/web-admin/src/api/fund-movement.api.ts#fetchFundMovements | — | not_applicable | — |
 | GET | /funds-workbench | page | web_api_wrapper | apps/web-admin/src/api/funds-workbench.api.ts#fetchFundsWorkbench | — | not_applicable | — |
 | GET | /general-procurements/:id/duty-sms | page | web_api_wrapper | apps/web-admin/src/api/multi-duty-sms.api.ts#fetchMultiDutySms | — | not_applicable | — |
-| GET | /general-procurements/:id | page | web_api_wrapper | apps/web-admin/src/api/general-procurement.api.ts#archiveProcurement<br>apps/web-admin/src/api/general-procurement.api.ts#cancelProcurementPayment<br>apps/web-admin/src/api/general-procurement.api.ts#deleteProcurementDraft<br>apps/web-admin/src/api/general-procurement.api.ts#fetchProcurementDetail<br>apps/web-admin/src/api/general-procurement.api.ts#reviewProcurement<br>apps/web-admin/src/api/general-procurement.api.ts#submitProcurement<br>apps/web-admin/src/api/general-procurement.api.ts#updateProcurement<br>apps/web-admin/src/api/general-procurement.api.ts#uploadProcurementArchive<br>apps/web-admin/src/api/general-procurement.api.ts#withdrawProcurement | general-procurement.archiveProcurement<br>general-procurement.cancelProcurementPayment<br>general-procurement.delete-draft<br>general-procurement.legacy.updateProcurement<br>general-procurement.reviewProcurement<br>general-procurement.submitProcurement<br>general-procurement.updateProcurement<br>general-procurement.uploadProcurementArchive<br>general-procurement.withdrawProcurement | not_applicable | — |
+| GET | /general-procurements/:id | page | web_api_wrapper | apps/web-admin/src/api/general-procurement.api.ts#abandonProcurement<br>apps/web-admin/src/api/general-procurement.api.ts#archiveProcurement<br>apps/web-admin/src/api/general-procurement.api.ts#cancelProcurementPayment<br>apps/web-admin/src/api/general-procurement.api.ts#deleteProcurementDraft<br>apps/web-admin/src/api/general-procurement.api.ts#fetchProcurementDetail<br>apps/web-admin/src/api/general-procurement.api.ts#reviewProcurement<br>apps/web-admin/src/api/general-procurement.api.ts#submitProcurement<br>apps/web-admin/src/api/general-procurement.api.ts#updateProcurement<br>apps/web-admin/src/api/general-procurement.api.ts#uploadProcurementArchive<br>apps/web-admin/src/api/general-procurement.api.ts#withdrawProcurement | general-procurement.abandon-returned<br>general-procurement.archiveProcurement<br>general-procurement.cancelProcurementPayment<br>general-procurement.delete-draft<br>general-procurement.legacy.updateProcurement<br>general-procurement.reviewProcurement<br>general-procurement.submitProcurement<br>general-procurement.updateProcurement<br>general-procurement.uploadProcurementArchive<br>general-procurement.withdrawProcurement | not_applicable | — |
 | GET | /general-procurements/create-options | page | web_api_wrapper | apps/web-admin/src/api/general-procurement.api.ts#createProcurement<br>apps/web-admin/src/api/general-procurement.api.ts#fetchProcurementOptions | general-procurement.createProcurement | not_applicable | — |
 | GET | /general-procurements | page | web_api_wrapper | apps/web-admin/src/api/general-procurement.api.ts#fetchProcurementList | — | not_applicable | — |
 | GET | /general-procurements/ledger-export | page | web_api_wrapper | apps/web-admin/src/api/general-procurement.api.ts#downloadProcurementLedger | — | not_applicable | — |
@@ -497,6 +497,7 @@
 | POST | /contract-proxy-executions | page | web_api_wrapper | apps/web-admin/src/api/contract-proxy-execution.api.ts#prepareContractProxyExecution | contract-proxy-execution.prepareContractProxyExecution | covered | — |
 | POST | /contract-rich-templates/:templateKey/preview-pdf | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#previewContractRichTemplate | contract-rich-template.preview | covered | — |
 | POST | /contract-rich-templates/:templateKey/reset | page | web_api_wrapper | apps/web-admin/src/api/contract-workbench.api.ts#resetContractRichTemplate | contract-rich-template.reset | covered | — |
+| POST | /contract-takeovers/simple/:takeoverId/abandonment | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#abandonSimpleTakeover | contract-takeover.abandon-returned<br>contract-takeover.delete-draft | covered | — |
 | POST | /contract-takeovers/simple/:takeoverId/approve-review | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#approveSimpleTakeoverReview | contract-takeover.approve-review | covered | — |
 | POST | /contract-takeovers/simple/:takeoverId/bill/export-xlsx | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#exportSimpleTakeoverBill | contract-takeover.export-bill | covered | — |
 | POST | /contract-takeovers/simple/:takeoverId/bill/import-xlsx | page | web_api_wrapper | apps/web-admin/src/api/simple-contract-takeover.api.ts#importSimpleTakeoverBill | contract-takeover.import-bill | covered | — |
@@ -547,6 +548,7 @@
 | POST | /employee-onboarding/mine | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#resubmitApplication | employee.resubmit | covered | — |
 | POST | /employee-onboarding/mine/password | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#changeApplicationPassword | employee.application-password | covered | — |
 | POST | /employee-onboarding/register | page | web_api_wrapper | apps/web-admin/src/api/employee-onboarding.api.ts#registerEmployee | employee.register | covered | — |
+| POST | /expense-claims/:claimId/abandonment | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#abandonExpenseClaim | expense-claim.abandon-returned | covered | — |
 | POST | /expense-claims/:claimId/append-attachment-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#uploadExpenseClaimAppendAttachmentFile | expense-claim.attachment.append-upload | covered | — |
 | POST | /expense-claims/:claimId/approval-duty-sms/retry | page | web_api_wrapper | apps/web-admin/src/api/duty-sms.api.ts#retryDutySms | duty-sms.retry | covered | — |
 | POST | /expense-claims/:claimId/approval | page | web_api_wrapper | apps/web-admin/src/api/expense-claim.api.ts#reviewExpenseClaim | expense-claim.review | covered | — |
@@ -598,6 +600,7 @@
 | POST | /fund-movements/:movementId/confirm | internal_task | operator_endpoint | — | — | not_applicable | — |
 | POST | /fund-movements/:movementId/submit | internal_task | operator_endpoint | — | — | not_applicable | — |
 | POST | /fund-movements | internal_task | operator_endpoint | — | — | not_applicable | — |
+| POST | /general-procurements/:id/abandonment | page | web_api_wrapper | apps/web-admin/src/api/general-procurement.api.ts#abandonProcurement | general-procurement.abandon-returned | covered | — |
 | POST | /general-procurements/:id/archive-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/general-procurement.api.ts#uploadProcurementArchive | general-procurement.uploadProcurementArchive | covered | — |
 | POST | /general-procurements/:id/archive | page | web_api_wrapper | apps/web-admin/src/api/general-procurement.api.ts#archiveProcurement | general-procurement.archiveProcurement | covered | — |
 | POST | /general-procurements/:id/draft-deletion | page | web_api_wrapper | apps/web-admin/src/api/general-procurement.api.ts#deleteProcurementDraft | general-procurement.delete-draft | covered | — |

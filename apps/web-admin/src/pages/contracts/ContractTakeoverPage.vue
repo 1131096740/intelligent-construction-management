@@ -54,6 +54,24 @@
 
       <section class="takeover-panel">
         <div
+          class="takeover-view-tabs"
+          role="group"
+          aria-label="历史合同接管视图"
+        >
+          <t-button
+            v-for="tab in quickViewTabs"
+            :key="tab.value"
+            variant="text"
+            size="small"
+            :class="['takeover-view-tab', { 'takeover-view-tab--active': filterStatus === tab.value }]"
+            :aria-pressed="filterStatus === tab.value"
+            :disabled="listLoading"
+            @click="switchQuickView(tab.value)"
+          >
+            {{ tab.label }}
+          </t-button>
+        </div>
+        <div
           class="jg-table-region jg-table-region--wide"
           data-jg-scroll-owner="child"
         >
@@ -115,6 +133,26 @@
                 >
                   合同台账详情
                 </t-button>
+                <t-button
+                  v-if="row.canDeleteDraft"
+                  size="small"
+                  theme="danger"
+                  variant="text"
+                  :disabled="busy"
+                  @click="openAbandonDialog(row.takeoverId, 'delete_pristine_draft', 'list')"
+                >
+                  删除草稿
+                </t-button>
+                <t-button
+                  v-else-if="row.canAbandon"
+                  size="small"
+                  theme="danger"
+                  variant="text"
+                  :disabled="busy"
+                  @click="openAbandonDialog(row.takeoverId, 'abandon_application', 'list')"
+                >
+                  放弃申请
+                </t-button>
               </div>
             </template>
           </t-table>
@@ -154,6 +192,24 @@
             class="save-time"
             role="status"
           >保存于 {{ dateFormat.format(new Date(savedAt)) }}</span>
+          <t-button
+            v-if="snapshot?.canDeleteDraft"
+            theme="danger"
+            variant="outline"
+            :disabled="busy"
+            @click="openAbandonDialog(snapshot.takeover.id, 'delete_pristine_draft', 'editor')"
+          >
+            删除草稿
+          </t-button>
+          <t-button
+            v-else-if="snapshot?.canAbandon"
+            theme="danger"
+            variant="outline"
+            :disabled="busy"
+            @click="openAbandonDialog(snapshot.takeover.id, 'abandon_application', 'editor')"
+          >
+            放弃申请
+          </t-button>
           <t-button
             v-if="editable"
             variant="outline"
@@ -248,6 +304,11 @@
         theme="error"
         :message="error"
         role="alert"
+      />
+      <t-alert
+        v-if="snapshot?.takeover.takeoverStatus === 'abandoned'"
+        theme="info"
+        :message="`该历史合同接管申请已放弃并移出主台账${snapshot.takeover.abandonReason ? `，原因：${snapshot.takeover.abandonReason}` : ''}。历史资料仅作留痕查看。`"
       />
       <t-alert
         v-if="snapshot?.takeover.takeoverStatus === 'returned' && snapshot.takeover.reviewComment"
@@ -529,6 +590,24 @@
             ← 返回第 1 步查看明细与清单
           </t-button>
           <t-button
+            v-if="snapshot?.canDeleteDraft"
+            theme="danger"
+            variant="outline"
+            :disabled="busy"
+            @click="openAbandonDialog(snapshot.takeover.id, 'delete_pristine_draft', 'editor')"
+          >
+            删除草稿
+          </t-button>
+          <t-button
+            v-else-if="snapshot?.canAbandon"
+            theme="danger"
+            variant="outline"
+            :disabled="busy"
+            @click="openAbandonDialog(snapshot.takeover.id, 'abandon_application', 'editor')"
+          >
+            放弃申请
+          </t-button>
+          <t-button
             v-if="editable"
             theme="primary"
             :disabled="!canSubmitReview || busy"
@@ -631,6 +710,20 @@
       @confirm="handleRejectReview"
     />
 
+    <SensitiveActionDialog
+      v-model="abandonDialogVisible"
+      :title="abandonDialogAction === 'delete_pristine_draft' ? '删除历史合同接管草稿' : '放弃历史合同接管申请（移出主台账）'"
+      :description="abandonDialogAction === 'delete_pristine_draft'
+        ? '确认彻底删除这份从未提交核对的草稿吗？删除后无法恢复。'
+        : '放弃后，本单据将移出主台账与首页待办，原资料与退回留痕仍可在「已结束」视图按权限查看。'"
+      :confirm-text="abandonDialogAction === 'delete_pristine_draft' ? '确认删除草稿' : '确认放弃申请'"
+      confirm-theme="danger"
+      :require-reason="abandonDialogAction === 'abandon_application'"
+      reason-label="放弃原因"
+      :loading="operation === 'abandon'"
+      @confirm="handleAbandonTakeover"
+    />
+
     <t-dialog
       :visible="Boolean(pendingImportFile)"
       header="导入历史合同清单"
@@ -664,6 +757,7 @@ import {
 } from "../../api/simple-contract-workbench.api";
 import { fetchContractCreateCapabilities } from "../../api/contract-workbench.api";
 import {
+  abandonSimpleTakeover,
   approveSimpleTakeoverReview,
   confirmSimpleTakeoverFinance,
   createSimpleTakeover,
@@ -813,6 +907,24 @@ async function approveTakeoverReviewWithCapability(id: string) {
   return approveSimpleTakeoverReview(id);
 }
 
+async function deleteTakeoverDraftWithCapability(id: string) {
+  const latest = await fetchSimpleTakeover(id);
+  const sameTakeover = latest.takeover.id === id;
+  if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
+  const operationAllowed = latest.canDeleteDraft;
+  if (!operationAllowed) throw new Error("当前历史合同草稿不可直接删除，请刷新后核对");
+  return abandonSimpleTakeover(id, { action: "delete_pristine_draft" });
+}
+
+async function abandonTakeoverWithCapability(id: string, reason: string) {
+  const latest = await fetchSimpleTakeover(id);
+  const sameTakeover = latest.takeover.id === id;
+  if (!sameTakeover) throw new Error("读取的历史合同接管记录与当前记录不一致");
+  const operationAllowed = latest.canAbandon;
+  if (!operationAllowed) throw new Error("当前历史合同接管记录不可放弃，请刷新后核对");
+  return abandonSimpleTakeover(id, { action: "abandon_application", reason });
+}
+
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
@@ -823,7 +935,7 @@ const step = ref(1);
 const listLoading = ref(false);
 const detailLoading = ref(false);
 const error = ref("");
-const operation = ref<"" | "save" | "upload" | "submit" | "finance_confirm" | "finance_reject" | "approve" | "reject" | "import" | "export">("");
+const operation = ref<"" | "save" | "upload" | "submit" | "finance_confirm" | "finance_reject" | "approve" | "reject" | "abandon" | "import" | "export">("");
 
 const projects = ref<Array<{ label: string; value: string }>>([]);
 const partyAOptions = ref<Array<{ companyId: string; name: string; creditCode?: string | null }>>([]);
@@ -850,6 +962,10 @@ const financeConfirmVisible = ref(false);
 const financeRejectVisible = ref(false);
 const approveConfirmVisible = ref(false);
 const rejectDialogVisible = ref(false);
+const abandonDialogVisible = ref(false);
+const abandonDialogTargetId = ref("");
+const abandonDialogAction = ref<"delete_pristine_draft" | "abandon_application">("abandon_application");
+const abandonDialogOrigin = ref<"list" | "editor">("editor");
 const pendingImportFile = ref<File>();
 
 const steps = [
@@ -858,13 +974,20 @@ const steps = [
 ];
 
 const statusFilterOptions = [
-  { label: "全部状态", value: "" },
+  { label: "进行中与已归档", value: "" },
   { label: "草稿", value: "draft" },
   { label: "待财务核对期初", value: "pending_finance" },
   { label: "待合同部主管复核", value: "pending_review" },
   { label: "已退回修改", value: "returned" },
-  { label: "已归档生效", value: "confirmed" }
+  { label: "已归档生效", value: "confirmed" },
+  { label: "已结束（已放弃）", value: "ended" }
 ];
+
+const quickViewTabs = [
+  { label: "进行中与已归档", value: "" },
+  { label: "已退回修改", value: "returned" },
+  { label: "已结束", value: "ended" }
+] as const;
 
 const listColumns = [
   { colKey: "contractNo", title: "合同编号", width: 145 },
@@ -879,7 +1002,7 @@ const listColumns = [
   { colKey: "createdByName", title: "录入人", width: 100 },
   { colKey: "takeoverStatus", title: "状态", width: 140 },
   { colKey: "updatedAt", title: "更新时间", width: 160 },
-  { colKey: "operation", title: "操作", width: 170, fixed: "right" as const }
+  { colKey: "operation", title: "操作", width: 220, fixed: "right" as const }
 ];
 
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Shanghai" });
@@ -979,6 +1102,11 @@ async function loadList() {
   } finally {
     listLoading.value = false;
   }
+}
+
+function switchQuickView(nextStatus: string) {
+  filterStatus.value = nextStatus;
+  void loadList();
 }
 
 function applyDefaultPartyAFromProfile(relationship: SimpleContractForm["contractRelationship"]) {
@@ -1390,6 +1518,52 @@ async function handleApproveReview() {
   }
 }
 
+function openAbandonDialog(
+  id: string,
+  action: "delete_pristine_draft" | "abandon_application",
+  origin: "list" | "editor"
+) {
+  abandonDialogTargetId.value = id;
+  abandonDialogAction.value = action;
+  abandonDialogOrigin.value = origin;
+  abandonDialogVisible.value = true;
+}
+
+async function handleAbandonTakeover(payload: { reason: string }) {
+  const id = abandonDialogTargetId.value;
+  if (!id) return;
+  const action = abandonDialogAction.value;
+  const reason = payload.reason.trim();
+  if (action === "abandon_application" && !reason) return;
+  operation.value = "abandon";
+  error.value = "";
+  try {
+    if (action === "delete_pristine_draft") {
+      await deleteTakeoverDraftWithCapability(id);
+    } else {
+      await abandonTakeoverWithCapability(id, reason);
+    }
+    abandonDialogVisible.value = false;
+    MessagePlugin.success(
+      action === "delete_pristine_draft"
+        ? "历史合同接管草稿已删除"
+        : "历史合同接管申请已放弃，原资料已移至「已结束」视图保留留痕"
+    );
+    if (abandonDialogOrigin.value === "editor") {
+      await backToList();
+    } else {
+      await loadList();
+    }
+  } catch (failure) {
+    error.value = formatUnknownApiError(
+      failure,
+      action === "delete_pristine_draft" ? "删除草稿失败" : "放弃历史合同接管失败"
+    );
+  } finally {
+    operation.value = "";
+  }
+}
+
 onMounted(async () => {
   await loadProjects();
   const queryTakeoverId = typeof route.query.takeoverId === "string" ? route.query.takeoverId.trim() : "";
@@ -1418,6 +1592,10 @@ onMounted(async () => {
 .filter-select { width: var(--jg-layout-form-field-min-width-wide); }
 .save-time { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); font-variant-numeric: tabular-nums; }
 .takeover-panel { padding: var(--jg-space-md); background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); min-width: 0; }
+.takeover-view-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); margin-bottom: var(--jg-space-sm); border-bottom: 1px solid var(--jg-color-border-subtle); }
+.takeover-view-tab { position: relative; height: 40px; padding-inline: var(--jg-space-sm); border-radius: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-medium); }
+.takeover-view-tab--active { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); }
+.takeover-view-tab--active::after { content: ""; position: absolute; left: var(--jg-space-sm); right: var(--jg-space-sm); bottom: 0; height: 2px; background: var(--jg-color-brand); }
 .workbench-steps { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs);
   padding: var(--jg-space-xs); background: var(--jg-color-bg-muted); border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-panel); }
 .workbench-steps :deep(.t-button) { border-radius: var(--jg-radius-control); font-weight: var(--jg-font-weight-medium); }
