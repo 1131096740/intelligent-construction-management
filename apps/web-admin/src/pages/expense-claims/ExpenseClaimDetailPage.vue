@@ -13,6 +13,7 @@ import {
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -1325,7 +1326,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
 </script>
 
 <template>
-  <section
+  <JgApprovalDetailShell
     class="expense-claim-detail jg-responsive-detail"
     :class="{
       'jg-responsive-flow': workbenchAction === 'register' || Boolean(actionPage),
@@ -2770,11 +2771,10 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
       @cancel="cancelLeaveActionPage"
       @close="cancelLeaveActionPage"
     />
-  </section>
+  </JgApprovalDetailShell>
 </template>
 
 <style scoped>
-.expense-claim-detail { display: grid; gap: 16px; min-width: 0; max-width: 1320px; }
 .expense-payment-workbench__shell,
 .expense-payment-workbench__main {
   display: grid;

@@ -1,5 +1,5 @@
 <template>
-  <section class="project-expense-approval-detail-page jg-responsive-detail">
+  <JgApprovalDetailShell class="project-expense-approval-detail-page jg-responsive-detail">
     <BusinessPageHeader
       title="项目支出审批详情"
       :description="detail?.title"
@@ -382,7 +382,7 @@
       :business-id="String(route.params.expenseRequestId ?? '')"
       :refresh-key="JSON.stringify(detail)"
     />
-  </section>
+  </JgApprovalDetailShell>
 </template>
 
 <script setup lang="ts">
@@ -390,6 +390,7 @@ import { chinaDateTimeInput, requiredPastChinaDate } from "@jiangkong/shared-dom
 import { formatUnknownApiError } from "../../api/error-message";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
+import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import {
   computed,
@@ -2095,11 +2096,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.project-expense-approval-detail-page {
-  max-width: 1320px;
-}
-
-.project-expense-approval-detail-page,
 .review-form,
 .approval-self-review-fields {
   display: grid;

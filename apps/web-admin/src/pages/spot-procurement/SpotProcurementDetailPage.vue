@@ -6,6 +6,7 @@ import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.
 import {buildApprovalSelfReviewPayload} from "../../components/approval-self-review.config";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
+import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import type { BusinessSummaryTone } from "../../components/business-status-summary.config";
 import type { UploadFile } from "tdesign-vue-next";
 import {
@@ -1885,7 +1886,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="spot-procurement-detail">
+  <JgApprovalDetailShell class="spot-procurement-detail">
     <router-link
       class="procurement-detail-back"
       to="/零星采购工作台"
@@ -2470,23 +2471,10 @@ onBeforeUnmount(() => {
       :business-id="detail?.currentVersion.id"
       :refresh-key="JSON.stringify(detail)"
     />
-  </section>
+  </JgApprovalDetailShell>
 </template>
 
 <style scoped>
-.spot-procurement-detail { max-width: 1320px; }
-
-.spot-procurement-detail,
-.detail-panel,
-.edit-form,
-.detail-panel > section {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--jg-space-lg);
-  min-width: 0;
-  color: var(--jg-color-text-primary);
-}
-
 .procurement-detail-back {
   justify-self: start;
   color: var(--jg-color-brand);
@@ -2497,24 +2485,9 @@ onBeforeUnmount(() => {
 .spot-procurement-detail :deep(.business-detail-header__title-row) { flex-wrap: wrap; }
 .spot-procurement-detail :deep(.business-detail-header h1) { overflow-wrap: anywhere; }
 
-.detail-panel > header h2,
-.detail-panel > header p,
-.detail-panel h3 { margin: 0; }
-
-.detail-panel > header h2,
-.detail-panel h3 { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-section-title); }
-
-.detail-panel > header p,
-.edit-form label > span,
-.edit-form label > small,
-.detail-grid dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
-
-.detail-panel > header p { margin-top: var(--jg-space-xs); }
-
-.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: var(--jg-space-md); margin: 0; }
-.detail-grid > div { display: grid; gap: var(--jg-space-xs); padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-surface); }
+.detail-grid { grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); }
 .detail-grid__wide { grid-column: 1 / -1; }
-.detail-grid dd { margin: 0; color: var(--jg-color-text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.detail-grid dd { margin: 0; white-space: pre-wrap; }
 
 .material-card {
   padding: var(--jg-space-md);
@@ -2532,8 +2505,6 @@ onBeforeUnmount(() => {
 .material-card dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .material-card dd { margin: 0; }
 
-.action-buttons { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
-.edit-form label { display: grid; gap: var(--jg-space-xs); }
 .edit-form__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
 .edit-form__grid label:last-child { grid-column: 1 / -1; }
 .existing-attachment-options { display: grid; gap: var(--jg-space-xs); }

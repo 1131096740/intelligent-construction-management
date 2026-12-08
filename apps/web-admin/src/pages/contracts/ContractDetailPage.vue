@@ -1,6 +1,13 @@
 <template>
-  <section class="contract-detail-page jg-responsive-detail">
-    <JgPageHeader
+  <JgApprovalDetailShell
+    class="contract-detail-page jg-responsive-detail"
+    :loading="detailLoading && !contractDetail"
+    loading-label="正在读取合同详情"
+    loading-description="正在读取合同、审批、归档、结算与付款关联信息，请稍候。"
+    :skeleton-tab-count="contractDetailTabs.length"
+  >
+    <template #header>
+      <JgPageHeader
       :business-code="contractDetailHeaderView.businessCode"
       :title="contractDetailHeaderView.title"
       :status="contractDetailHeaderView.status"
@@ -61,7 +68,8 @@
           审计记录
         </t-button>
       </template>
-    </JgPageHeader>
+      </JgPageHeader>
+    </template>
 
     <div
       v-if="contractDetail"
@@ -100,31 +108,6 @@
         :message="archiveBundleError"
       />
     </t-dialog>
-
-    <section
-      v-if="detailLoading && !contractDetail"
-      class="detail-loading-skeleton"
-      aria-label="正在读取合同详情"
-      aria-busy="true"
-    >
-      <div class="detail-loading-skeleton__tabs">
-        <span
-          v-for="tab in contractDetailTabs.length"
-          :key="tab"
-        />
-      </div>
-      <div class="detail-loading-skeleton__panel">
-        <span class="detail-loading-skeleton__title" />
-        <span class="detail-loading-skeleton__text" />
-        <div class="detail-loading-skeleton__grid">
-          <span
-            v-for="item in 6"
-            :key="item"
-          />
-        </div>
-      </div>
-      <p>正在读取合同、审批、归档、结算与付款关联信息，请稍候。</p>
-    </section>
 
     <BusinessFeedback
       v-if="v2ConfirmedRefreshWarning"
@@ -1281,7 +1264,7 @@
       :business-id="contractDetail?.contractVersionId"
       :refresh-key="JSON.stringify(contractDetail)"
     />
-  </section>
+  </JgApprovalDetailShell>
 </template>
 
 <script setup lang="ts">
@@ -1296,6 +1279,7 @@ import ApprovalDocumentDownload from "../../components/approval/ApprovalDocument
 import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot, ContractDetailReadModel } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
+import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -4015,260 +3999,22 @@ onBeforeUnmount(() => {
   border: 0;
 }
 
-.contract-detail-page {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-  max-width: 1320px;
-  color: var(--jg-text-strong);
-}
-
-.detail-navigation {
-  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
-}
-
-.detail-navigation :deep(.t-tabs__nav-wrap) {
-  padding: 0;
-}
-
-.tab-content {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-}
-
 .contract-overview-split {
   display: grid;
   grid-template-columns: minmax(0, 1.7fr) minmax(280px, 0.85fr);
-  gap: 16px;
+  gap: var(--jg-space-lg);
   align-items: start;
   min-width: 0;
 }
 
 .contract-overview-main {
   display: grid;
-  gap: 16px;
+  gap: var(--jg-space-lg);
   min-width: 0;
 }
 
 .contract-overview-aside {
   min-width: 0;
-}
-
-.content-panel {
-  min-width: 0;
-  padding: 20px 24px;
-  border: var(--jg-border-width-base) solid var(--jg-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-bg-panel);
-}
-
-.content-panel--plain {
-  padding: 20px 24px;
-  border: var(--jg-border-width-base) solid var(--jg-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-bg-panel);
-}
-
-.section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-  margin-bottom: 16px;
-  padding-bottom: 12px;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
-}
-
-.section-heading h2,
-.section-heading p,
-.calculation-note,
-.business-boundary p,
-.detail-loading-skeleton p {
-  margin: 0;
-}
-
-.section-heading h2 {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--jg-text-strong);
-}
-
-.section-heading p {
-  margin-top: 4px;
-  color: var(--jg-color-text-secondary);
-  font-size: 12px;
-}
-
-.meta-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px 24px;
-  margin: 0;
-}
-
-.meta-grid > div {
-  display: grid;
-  align-content: start;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  gap: 4px;
-}
-
-.meta-grid dt,
-.money-summary-item span {
-  color: var(--jg-text-muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.meta-grid dd {
-  margin: 0;
-  color: var(--jg-text-strong);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
-}
-
-.flow-list {
-  display: grid;
-  gap: 0;
-}
-
-.flow-row {
-  display: grid;
-  grid-template-columns: var(--jg-layout-detail-flow-marker-width) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  padding: 6px 0;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-border);
-  font-size: 13px;
-  color: var(--jg-text-strong);
-}
-
-.flow-row:last-child {
-  border-bottom: 0;
-}
-
-.flow-dot,
-.fund-dot {
-  width: var(--jg-layout-dot-sm);
-  height: var(--jg-layout-dot-sm);
-  border-radius: 50%;
-  background: var(--jg-color-text-muted);
-}
-
-.flow-dot--primary {
-  background: var(--jg-color-brand);
-}
-
-.flow-dot--warning {
-  background: var(--jg-color-warning);
-}
-
-.flow-dot--danger {
-  background: var(--jg-color-danger);
-}
-
-.flow-dot--success {
-  background: var(--jg-color-success);
-}
-
-.business-boundary {
-  display: grid;
-  grid-template-columns: var(--jg-border-width-accent) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border: var(--jg-border-width-base) solid var(--jg-border);
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-brand-soft);
-}
-
-.business-boundary > span {
-  width: var(--jg-border-width-accent);
-  height: 100%;
-  min-height: var(--jg-layout-dot-md);
-  background: var(--jg-color-brand);
-}
-
-.business-boundary strong,
-.business-boundary p {
-  font-size: var(--jg-font-size-body);
-}
-
-.business-boundary p {
-  color: var(--jg-color-text-secondary);
-}
-
-.action-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(var(--jg-layout-detail-action-min-width), 1fr));
-  gap: var(--jg-space-lg);
-  margin-top: var(--jg-space-lg);
-}
-
-.action-group,
-.action-fields,
-.action-field {
-  display: grid;
-  gap: var(--jg-space-sm);
-}
-
-.action-group {
-  align-content: start;
-  padding: var(--jg-space-lg);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-}
-
-.action-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-md);
-}
-
-.action-title strong {
-  font-size: var(--jg-font-size-body);
-}
-
-.action-title span,
-.action-field > small {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.action-fields {
-  grid-template-columns: repeat(auto-fit, minmax(var(--jg-layout-detail-action-field-min-width), 1fr));
-}
-
-.action-field--wide {
-  grid-column: 1 / -1;
-}
-
-.action-field > span {
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-medium);
-}
-
-.action-field b {
-  color: var(--jg-color-danger);
-}
-
-.action-buttons,
-.chain-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-
-.action-buttons--end {
-  justify-content: flex-end;
 }
 
 .archive-effect-confirmation {
@@ -4323,29 +4069,19 @@ onBeforeUnmount(() => {
   border-right: 0;
 }
 
+.money-summary-item span {
+  color: var(--jg-text-muted);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-regular);
+}
+
 .money-summary-item strong {
   font-size: var(--jg-font-size-stat);
   font-weight: var(--jg-font-weight-semibold);
 }
 
-.tone-primary {
-  color: var(--jg-color-brand);
-}
-
-.tone-warning {
-  color: var(--jg-color-warning);
-}
-
-.tone-danger {
-  color: var(--jg-color-danger);
-}
-
-.tone-success {
-  color: var(--jg-color-success);
-}
-
 .calculation-note {
-  margin-top: var(--jg-space-md);
+  margin: var(--jg-space-md) 0 0;
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
 }
@@ -4383,105 +4119,11 @@ onBeforeUnmount(() => {
 }
 
 .fund-dot {
+  width: var(--jg-layout-dot-sm);
+  height: var(--jg-layout-dot-sm);
   margin-top: var(--jg-space-xs);
-}
-
-.table-panel {
-  padding-right: 0;
-  padding-left: 0;
-  overflow: hidden;
-}
-
-.table-panel .section-heading {
-  padding: 0 var(--jg-space-lg);
-}
-
-.table-panel :deep(.t-table__content) {
-  overflow-x: auto;
-}
-
-.table-panel :deep(.t-table th) {
-  height: 40px;
-  background: var(--jg-color-bg-muted);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-semibold);
-}
-
-.table-panel :deep(.t-table td) {
-  height: 50px;
-  font-size: var(--jg-font-size-body);
-  font-variant-numeric: tabular-nums;
-}
-
-.detail-loading-skeleton {
-  display: grid;
-  gap: var(--jg-space-lg);
-  padding: var(--jg-space-lg) 0;
-}
-
-.detail-loading-skeleton__tabs {
-  display: flex;
-  gap: var(--jg-space-xl);
-  padding-bottom: var(--jg-space-md);
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-.detail-loading-skeleton__tabs span,
-.detail-loading-skeleton__title,
-.detail-loading-skeleton__text,
-.detail-loading-skeleton__grid span {
-  display: block;
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-muted);
-}
-
-.detail-loading-skeleton__tabs span {
-  width: 72px;
-  height: 20px;
-}
-
-.detail-loading-skeleton__panel {
-  display: grid;
-  gap: var(--jg-space-md);
-  padding: var(--jg-space-lg);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-}
-
-.detail-loading-skeleton__title {
-  width: 160px;
-  height: 22px;
-}
-
-.detail-loading-skeleton__text {
-  width: min(100%, 440px);
-  height: 16px;
-}
-
-.detail-loading-skeleton__grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--jg-space-lg);
-}
-
-.detail-loading-skeleton__grid span {
-  height: 68px;
-}
-
-.detail-loading-skeleton p {
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-body);
-}
-
-:deep(.t-button:focus-visible),
-:deep(.t-link:focus-visible),
-:deep(.t-input:focus-within),
-:deep(.t-select-input:focus-within),
-:deep(.t-textarea:focus-within),
-:deep(.t-upload__trigger:focus-visible) {
-  outline: 2px solid var(--jg-color-focus-outline);
-  outline-offset: 2px;
+  border-radius: 50%;
+  background: var(--jg-color-text-muted);
 }
 
 @container jg-page (max-width: 960px) {
@@ -4489,12 +4131,7 @@ onBeforeUnmount(() => {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .meta-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .money-summary,
-  .detail-loading-skeleton__grid,
   .version-history-row {
     grid-template-columns: 1fr;
   }
@@ -4506,31 +4143,6 @@ onBeforeUnmount(() => {
 
   .money-summary-item:last-child {
     border-bottom: 0;
-  }
-
-  .business-boundary {
-    grid-template-columns: var(--jg-border-width-accent) 1fr;
-  }
-
-  .business-boundary p {
-    grid-column: 2;
-  }
-}
-
-@container jg-page (max-width: 640px) {
-  .meta-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .content-panel,
-  .content-panel--plain,
-  .action-group {
-    padding: 16px;
-  }
-
-  .action-title {
-    align-items: flex-start;
-    flex-direction: column;
   }
 }
 </style>

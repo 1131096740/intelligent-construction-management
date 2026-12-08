@@ -3,6 +3,7 @@ import { chinaDateOnly } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -2041,7 +2042,7 @@ watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => paymen
 </script>
 
 <template>
-  <section
+  <JgApprovalDetailShell
     class="spot-payment-detail"
     :class="{ 'jg-responsive-flow spot-payment-detail--workbench': workbenchAction }"
   >
@@ -2790,7 +2791,7 @@ watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => paymen
       :business-id="payment?.id"
       :refresh-key="JSON.stringify(detail)"
     />
-  </section>
+  </JgApprovalDetailShell>
 </template>
 
 <style scoped>
@@ -2846,53 +2847,27 @@ watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => paymen
 .payment-detail-header__context dd { margin: 0; overflow-wrap: anywhere; }
 .payment-detail-header__context dt { color: var(--jg-color-text-tertiary); }
 
-.spot-payment-detail,
-.detail-panel,
-.detail-panel > section,
-.edit-form,
 .edit-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-lg);
   min-width: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
   color: var(--jg-color-text-primary);
 }
-.detail-panel > header h2,
-.detail-panel > header p,
-.detail-panel h3,
 .edit-section h3,
 .edit-section p { margin: 0; }
-.detail-panel > header h2,
-.detail-panel h3 { font-size: var(--jg-font-size-section-title); }
-.detail-panel > header p,
 .edit-section p {
   margin-top: var(--jg-space-xs);
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
 }
-.detail-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
-  gap: var(--jg-space-md);
-  margin: 0;
-}
-.detail-grid > div,
-.edit-section {
-  min-width: 0;
-  padding: var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-panel);
-  background: var(--jg-color-bg-surface);
-}
-.detail-grid dt,
-.edit-form label > span,
 small {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
-}
-.detail-grid dd {
-  margin: var(--jg-space-xs) 0 0;
-  overflow-wrap: anywhere;
 }
 .payment-facts dd {
   font-weight: var(--jg-font-weight-semibold);
@@ -2934,13 +2909,6 @@ small {
   font-size: var(--jg-font-size-meta);
 }
 .payment-workbench-records dd { margin: 0; }
-.action-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm);
-  align-items: center;
-}
-.edit-form label { display: grid; gap: var(--jg-space-xs); }
 .payment-review-confirmation__field { display: grid; gap: var(--jg-space-sm); }
 .payment-review-confirmation__field > span {
   color: var(--jg-color-text-secondary);
