@@ -193,9 +193,10 @@ function schemaFileBindings(): string[] {
       /^\s+([A-Za-z][A-Za-z0-9]*(?:FileId|FileIdSnapshot)|fileId)\s+String\??(?:\s|$)/gmu;
     for (const fieldMatch of body.matchAll(fields)) {
       const binding = `${modelName}.${fieldMatch[1]}`;
-      // The first is an archive parent FK. The second uses the dedicated
-      // physical retention guard so the original file can keep its binding.
+      // The first two are archive parent FKs (ContractArchiveFile.id, not FileObject.id).
+      // The third uses the dedicated physical retention guard so the original file can keep its binding.
       if (binding === "ContractArchiveEvidenceFile.archiveFileId" ||
+          binding === "ContractV2ArchiveReview.archiveFileId" ||
           binding === "ContractEconomicReviewFileReference.fileId") continue;
       bindings.push(binding);
     }

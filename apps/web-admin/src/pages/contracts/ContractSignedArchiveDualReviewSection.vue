@@ -353,7 +353,7 @@ async function run(action: () => Promise<void>) {
   }
 }
 
-async function digestSha256(bytes: BufferSource): Promise<string> {
+async function digestSha256(bytes: ArrayBuffer): Promise<string> {
   return Array.from(
     new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
     (byte) => byte.toString(16).padStart(2, "0")

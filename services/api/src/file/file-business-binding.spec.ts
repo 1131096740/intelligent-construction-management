@@ -18,8 +18,11 @@ describe("non-receipt file binding registry", () => {
       const fieldPattern =
         /^\s+(fileId|[A-Za-z][A-Za-z0-9]*(?:FileId|FileIdSnapshot))\s+String\??(?:\s|$)/gmu;
       for (const fieldMatch of body.matchAll(fieldPattern)) {
-        // This field references the parent ContractArchiveFile identity, not a FileObject.
-        if (model === "ContractArchiveEvidenceFile" && fieldMatch[1] === "archiveFileId") continue;
+        // These fields reference the parent ContractArchiveFile identity, not a FileObject.
+        if (
+          (model === "ContractArchiveEvidenceFile" || model === "ContractV2ArchiveReview") &&
+          fieldMatch[1] === "archiveFileId"
+        ) continue;
         // The review keeps the original file's binding and uses a dedicated physical retention guard.
         if (model === "ContractEconomicReviewFileReference" && fieldMatch[1] === "fileId") continue;
         schemaBindings.push(`${model}.${fieldMatch[1]}`);
