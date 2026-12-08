@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { contractTypeOptions } from "./workbench/use-simple-contract-workbench";
 
 const page = readFileSync(new URL("./ContractTakeoverPage.vue", import.meta.url), "utf8");
 const api = readFileSync(new URL("../../api/simple-contract-takeover.api.ts", import.meta.url), "utf8");
@@ -51,5 +52,13 @@ describe("historical takeover two-step workbench structure", () => {
     expect(page).toContain("Math.round((form.value.amountYuan ?? 0) * 100) > 0");
     expect(page).toContain("ALLOWED_SCAN_PATTERN");
     expect(page).not.toContain('operationAllowed = latest.readiness.canSaveDraft;\n  if (!operationAllowed) throw new Error("当前历史合同不可从工作台导出清单');
+  });
+
+  it("exposes professional_subcontract in shared step-1 contract type options for takeover without blocking opening settlement", () => {
+    expect(contractTypeOptions.filter(option => option.value !== "change_supplement")).toContainEqual({
+      label: "专业分包",
+      value: "professional_subcontract"
+    });
+    expect(page).toContain('const isGenericContract = computed(() => ["generic", "generic_contract", "other"].includes(form.value.contractTypeKey as string));');
   });
 });

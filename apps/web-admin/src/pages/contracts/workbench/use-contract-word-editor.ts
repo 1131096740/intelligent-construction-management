@@ -62,6 +62,7 @@ export function useContractWordEditor(props: Readonly<ContractWordEditorProps>, 
     { value: "material_purchase", label: "材料采购合同" },
     { value: "equipment_rental", label: "机械设备租赁合同" },
     { value: "labor_subcontract", label: "劳务分包合同" },
+    { value: "professional_subcontract", label: "专业分包合同" },
     { value: "generic", label: "通用商务合同" },
     { value: "change_supplement", label: "合同补充协议" }
   ];

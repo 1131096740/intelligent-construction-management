@@ -89,6 +89,12 @@
     />
 
     <template v-if="paymentDetail">
+      <ApprovalRejectionBanner
+        business-type="payment_request"
+        :business-id="paymentDetail.id"
+        :active="!paymentReviewEnabled"
+        :refresh-key="JSON.stringify(paymentDetail)"
+      />
       <t-alert
         v-if="paymentDetail.advanceWarning?.exceedsThreshold"
         theme="error"
@@ -389,7 +395,7 @@
                   <t-textarea
                     v-model="paymentActionForm.approvalComment"
                     :autosize="{ minRows: 2, maxRows: 4 }"
-                    :placeholder="parallelPaymentReview ? '退回修改时必须填写原因' : '驳回时必须填写原因'"
+                    :placeholder="parallelPaymentReview ? '驳回时必须填写驳回意见' : '驳回时必须填写原因'"
                   />
                 </label>
                 <div
@@ -432,11 +438,12 @@
                 </t-button>
                 <t-button
                   v-if="paymentReviewEnabled && paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision"
+                  theme="danger"
                   variant="outline"
                   :loading="actionBusy === 'approval'"
                   @click="requestApproval('return_to_applicant', $event)"
                 >
-                  退回修改
+                  驳回（退回修改）
                 </t-button>
               </div>
             </div>
@@ -922,6 +929,7 @@ import { chinaDateTimeInput, requiredPastChinaDate } from "@jiangkong/shared-dom
 import CompanyBankEventSelect from "../../components/CompanyBankEventSelect.vue";
 import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot, CoreFlowTone } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import {
   computed,

@@ -927,7 +927,6 @@ function statusTheme(status: SimpleTakeoverStatus | string) {
 
 function contractTypeLabel(key: string | null | undefined) {
   if (key === "generic_contract" || key === "generic" || key === "other") return "通用合同";
-  if (key === "professional_subcontract") return "专业分包";
   return contractTypeOptions.find(item => item.value === key)?.label ?? key ?? "—";
 }
 

@@ -11,6 +11,7 @@ import {
   operationalFundingSourceLabel
 } from "../../lib/registered-operational-funding";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
+import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -274,8 +275,11 @@ function incidentalExpenseCategoryLabel(value: ExpenseClaimDetailReadModel["inci
   return value ? ({ temporary_service: "非材料临时服务", temporary_machinery_shift: "临时机械台班", sporadic_labor: "零星用工", other_incidental: "其他非材料临时费用" } as Record<string, string>)[value] : "未填写";
 }
 function amount(value: string) { return `¥${centsTextToYuanText(value)}`; }
-function statusLabel(value: string) { return ({ draft: "草稿", approval_pending: "审批中", approved_pending_payment: "待公司付款", partially_paid: "部分公司付款", paid: "公司补付完成", approved_pending_disbursement: "待放款", partially_disbursed: "部分放款", disbursed: "已放款", offset_completed: "借款冲销完成", rejected: "已驳回" } as Record<string, string>)[value] ?? value; }
-function tone(value: string) { return ["offset_completed", "disbursed", "paid"].includes(value) ? "success" as const : value === "rejected" ? "danger" as const : value === "draft" ? "default" as const : "warning" as const; }
+function statusLabel(value: string, hasRejection = false) {
+  if (value === "draft" && hasRejection) return "已驳回（待修改）";
+  return ({ draft: "草稿", approval_pending: "审批中", approved_pending_payment: "待公司付款", partially_paid: "部分公司付款", paid: "公司补付完成", approved_pending_disbursement: "待放款", partially_disbursed: "部分放款", disbursed: "已放款", offset_completed: "借款冲销完成", rejected: "已驳回" } as Record<string, string>)[value] ?? value;
+}
+function tone(value: string, hasRejection = false) { return ["offset_completed", "disbursed", "paid"].includes(value) ? "success" as const : value === "rejected" || (value === "draft" && hasRejection) ? "danger" as const : value === "draft" ? "default" as const : "warning" as const; }
 function evidenceType(value: string) { return ({ invoice: "发票", receipt_or_other: "收据或其他凭证", none: "无凭证" } as Record<string, string>)[value] ?? value; }
 function date(value: string | null) { return value ? formatBeijingDateTime(value, { seconds: true, emptyText: "未记录" }) : "未记录"; }
 function matchesRecordedCashPayment(
@@ -882,7 +886,7 @@ async function review() {
   const form = { ...reviewForm.value, comment: reviewForm.value.comment.trim() };
   actionError.value = "";
   try {
-    if (form.decision === "reject" && !form.comment) throw new Error(target.parallel ? "请填写退回原因" : "驳回必须填写审批意见");
+    if (form.decision === "reject" && !form.comment) throw new Error("驳回必须填写驳回意见");
     const dutyIndex = selectedApprovalDutyIndex.value;
     if (target.parallel && (!canSubmitReview.value || dutyIndex === undefined)) {
       throw new Error("请选择当前可办理的审批职责");
@@ -1498,6 +1502,12 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               v-else
               class="expense-claim-detail__review-form"
             >
+              <ApprovalRejectionBanner
+                business-type="expense_claim"
+                :business-id="detail.id"
+                :active="detail.status === 'draft' || detail.status === 'rejected'"
+                :rejection="detail.latestRejection ?? null"
+              />
               <t-alert
                 v-if="draftWriteError"
                 theme="error"
@@ -1599,14 +1609,14 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
                       批准
                     </t-radio>
                     <t-radio value="reject">
-                      {{ reviewTarget?.parallel ? "退回修改" : "驳回" }}
+                      {{ reviewTarget?.parallel ? "驳回（退回修改）" : "驳回" }}
                     </t-radio>
                   </t-radio-group>
                 </t-form-item>
-                <t-form-item :label="reviewForm.decision === 'reject' ? (reviewTarget?.parallel ? '退回原因' : '驳回意见') : '审批意见（选填）'">
+                <t-form-item :label="reviewForm.decision === 'reject' ? '驳回意见' : '审批意见（选填）'">
                   <t-textarea
                     v-model="reviewForm.comment"
-                    :placeholder="reviewForm.decision === 'reject' ? (reviewTarget?.parallel ? '请填写退回原因' : '驳回意见必填') : '审批意见（选填）'"
+                    :placeholder="reviewForm.decision === 'reject' ? '请填写驳回意见' : '审批意见（选填）'"
                   />
                 </t-form-item>
               </t-form>
@@ -1898,11 +1908,11 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
           class="expense-claim-detail__header"
           :business-code="detail.code"
           :title="title"
-          :status="detail.status === 'offset_completed' && detail.requestedAmountYuan && detail.requestedAmountCents === '0' ? '审批通过，无需付款' : statusLabel(detail.status)"
-          :status-tone="tone(detail.status)"
+          :status="detail.status === 'offset_completed' && detail.requestedAmountYuan && detail.requestedAmountCents === '0' ? '审批通过，无需付款' : statusLabel(detail.status, Boolean(detail.latestRejection))"
+          :status-tone="tone(detail.status, Boolean(detail.latestRejection))"
           :owner="detail.handledByNameSnapshot"
-          :current-node="detail.approval?.currentNodeName ?? (isRetiredLoanDraft ? '历史草稿' : detail.status === 'draft' ? '待提交' : '流程已结束')"
-          :next-step="!isRetiredLoanDraft && detail.status === 'draft' ? '经办人提交' : ''"
+          :current-node="detail.approval?.currentNodeName ?? (detail.latestRejection ? `${detail.latestRejection.nodeName}·${detail.latestRejection.actorName}已驳回` : isRetiredLoanDraft ? '历史草稿' : detail.status === 'draft' ? '待提交' : '流程已结束')"
+          :next-step="!isRetiredLoanDraft && detail.status === 'draft' ? (detail.latestRejection ? '修改并重新提交' : '经办人提交') : ''"
           :requested-amount="displayExpenseAmount(detail.requestedAmountYuan, detail.requestedAmountCents)"
         >
           <template #actions>
@@ -2020,7 +2030,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
           v-model:visible="reviewConfirmVisible"
           header="确认费用审批"
           :body="selectedApprovalDuty
-            ? reviewForm.decision === 'reject' ? '确认退回草稿供经办人修改？' : `确认办理“${selectedApprovalDuty.name}”职责？`
+            ? reviewForm.decision === 'reject' ? '确认驳回并退回草稿供经办人修改？' : `确认办理“${selectedApprovalDuty.name}”职责？`
             : '所选审批职责已变化，请重新选择'"
           :confirm-btn="{ content: '确认办理', disabled: !canSubmitReview, loading: reviewing }"
           :close-btn="!reviewing"
@@ -2053,6 +2063,27 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
           />
           登记将写入实际付款金额、日期、方式和凭证审计事实；请确认已核对付款主体与凭证。
         </t-dialog>
+        <ApprovalRejectionBanner
+          v-if="!workbenchAction && !actionPage"
+          business-type="expense_claim"
+          :business-id="detail.id"
+          :active="detail.status === 'draft' || detail.status === 'rejected'"
+          :rejection="detail.latestRejection ?? null"
+        >
+          <template
+            v-if="detail.claimType !== 'loan' && detail.canEditReturnedDraft"
+            #actions
+          >
+            <t-button
+              theme="danger"
+              size="small"
+              :disabled="submitting"
+              @click="openReturnedDraftEditor"
+            >
+              立即修改草稿并重提
+            </t-button>
+          </template>
+        </ApprovalRejectionBanner>
         <JgDetailTabs
           v-if="!workbenchAction && !actionPage"
           v-model="tab"

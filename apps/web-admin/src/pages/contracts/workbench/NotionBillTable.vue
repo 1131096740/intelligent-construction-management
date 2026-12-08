@@ -320,7 +320,8 @@
 
 <script setup lang="ts">
 import { AutoComplete as TAutoComplete } from "tdesign-vue-next";
-import { computed, defineComponent, h, nextTick, reactive, ref, resolveComponent, watch } from "vue";
+import { computed, defineComponent, h, nextTick, reactive, ref, watch } from "vue";
+import { Button, Input, Select, Textarea } from "tdesign-vue-next";
 import type { NotionBillColumn, NotionBillDocument, NotionBillRow } from "../../../api/simple-contract-workbench.api";
 import { formatNotionBillCell, formatNotionBillMoney, notionBillTaxPresets } from "@jiangkong/shared-domain";
 import { billCellValue, newBillRow, parseSpreadsheet, pasteBillCells, priceBill, setBillCell, tagNames } from "./notion-bill.utils";
@@ -571,10 +572,6 @@ function deleteColumn(id: string) {
 
 const SlotEditor = defineComponent({
   setup() {
-    const Input = resolveComponent("t-input");
-    const Textarea = resolveComponent("t-textarea");
-    const Select = resolveComponent("t-select");
-    const Button = resolveComponent("t-button");
     return () => {
       const editor = columnEditor.value;
       if (!editor) return;

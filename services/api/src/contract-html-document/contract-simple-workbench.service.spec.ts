@@ -25,7 +25,7 @@ function fixture() {
   const contract: Record<string, unknown> = { id: randomUUID(), ownerUserId: actor, source: "system", projectId, voidedAt: null };
   const version = { id: versionId, status: "draft", draftRevision: 1, documentContentRevision: 1, contractId: contract.id,
     draftData: {} as Record<string, unknown>, amountCents: 0n, versionNo: 1, changeType: "original", endedAt: null,
-    paymentAgreementText: null as string | null };
+    settlementMode: null as string | null, paymentAgreementText: null as string | null };
   const history = new Map<string, { roleKey: string; snapshot: Record<string, unknown> }>();
   const stored = new Map<string, { objectKey: string; id: string; storageStatus: string; contentSha256: string;
     mimeType: string; originalName: string; sizeBytes: number; buffer: Buffer }>();
@@ -592,6 +592,7 @@ it("Stage 1B (#458): 所有极简新签合同类型均不合成 dummy PaymentTer
     "material_purchase",
     "equipment_rental",
     "labor_subcontract",
+    "professional_subcontract",
     "generic"
   ] as const) {
     const { workbench, documents, submissions, tx, version, paymentTermsVersions, paymentTermsStages } = fixture();
@@ -604,6 +605,7 @@ it("Stage 1B (#458): 所有极简新签合同类型均不合成 dummy PaymentTer
     });
     expect(created.contract.contractTypeKey).toBe(contractTypeKey === "generic" ? "other" : contractTypeKey);
     expect(created.form.contractTypeKey).toBe(contractTypeKey);
+    expect(version.settlementMode).toBe(contractTypeKey === "generic" ? "direct_payment" : "settlement_required");
     expect(version.paymentAgreementText).toBe("按合同约定验后 30 日内付款");
     expect(paymentTermsVersions).toHaveLength(1);
     expect(paymentTermsVersions[0]).toMatchObject({ originalText: "按合同约定验后 30 日内付款" });

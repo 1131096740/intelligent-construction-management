@@ -2,6 +2,7 @@ export const CONTRACT_HTML_TEMPLATE_KEYS = [
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
+  "professional_subcontract",
   "generic",
   "change_supplement"
 ] as const;

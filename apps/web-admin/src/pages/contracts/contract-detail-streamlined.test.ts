@@ -48,6 +48,7 @@ vi.mock("./SignedContractChanges.vue", () => ({ default: { render: () => null } 
 vi.mock("./EffectiveContractTaxFacts.vue", () => ({ default: { render: () => null } }));
 vi.mock("./ContractWorkCompletionSection.vue", () => ({ default: { render: () => null } }));
 vi.mock("../../components/ApprovalProgressPanel.vue", () => ({ default: { render: () => null } }));
+vi.mock("../../components/ApprovalRejectionBanner.vue", () => ({ default: { render: () => null } }));
 
 const contractId = "2a888482-565d-4326-a668-d8072cf480ca";
 const versionId = "version-31";

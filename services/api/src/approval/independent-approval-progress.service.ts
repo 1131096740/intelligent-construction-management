@@ -319,12 +319,36 @@ export class IndependentApprovalProgressService {
     const nextRemindAt = last ? new Date(last.createdAt.getTime() + COOLDOWN_MS).toISOString() : null;
     const active = subject.status === 'in_progress';
     const reminderUnavailableReason = !active ? '流程已结束' : projectBlocked ? '项目已停用，暂不能催办' : pilotBlocked ? '该项目尚未启用零采办理，暂不能催办' : !pendingIds.length ? '当前没有有效待审核人' : !this.sms.available() ? '短信服务尚未启用' : nextRemindAt && Date.parse(nextRemindAt) > Date.now() ? '刚刚已催办，请稍后再试' : null;
+    const rejectionEvent = subject.status === 'rejected'
+      ? [...subject.history].reverse().find(event => /驳回|退回/.test(event.action)) ?? null
+      : null;
+    const rejectedNodeIndex = rejectionEvent
+      ? subject.nodes.findIndex(node => node.status === '已驳回')
+      : -1;
+    const rejection = rejectionEvent
+      ? {
+          nodeName: rejectedNodeIndex >= 0 ? subject.nodes[rejectedNodeIndex].name : '审核节点',
+          actor: person(rejectionEvent.actorUserId),
+          action: /退回/.test(rejectionEvent.action) ? 'return_to_applicant' as const : 'reject' as const,
+          comment: rejectionEvent.comment?.trim() || null,
+          actedAt: rejectionEvent.createdAt.toISOString(),
+          canResubmit: /退回/.test(rejectionEvent.action)
+        }
+      : null;
     return {
       id, businessType: subject.kind, businessId: subject.id, title: subject.title, businessCode: subject.businessCode,
       projectName: project?.name ?? '公司级审核', applicant: !subject.applicantUserId && subject.applicantName ? { id: '', name: subject.applicantName } : person(subject.applicantUserId), status: subject.status,
       createdAt: subject.createdAt.toISOString(), currentNodeIndex: subject.currentNodeIndex,
       currentNodeName: active ? subject.nodes[subject.currentNodeIndex]?.name ?? '待核对审核节点' : '流程已结束',
-      nodes: subject.nodes.map((node, index) => ({ name: node.name, mode: node.mode === 'all' ? '会签' : '或签', status: node.status, participants: nodeIds[index].map(person), legacyRoster: node.selectedUserIds === undefined, pending: pendingByNode[index].map(person), signatures: [] })),
+      rejection,
+      nodes: subject.nodes.map((node, index) => ({
+        name: node.name, mode: node.mode === 'all' ? '会签' : '或签', status: node.status,
+        participants: nodeIds[index].map(person), legacyRoster: node.selectedUserIds === undefined,
+        pending: pendingByNode[index].map(person), signatures: [],
+        rejection: index === rejectedNodeIndex && rejectionEvent && rejection
+          ? { id: `${id}:rejection:${index}`, actor: rejection.actor, role: '', action: rejection.action, comment: rejection.comment, actedAt: rejection.actedAt }
+          : null
+      })),
       pendingRecipients: pendingIds.map(person), parallelCompletion: undefined, viewerOnly: false, canHandle: false, remindableRecipients: reminderUnavailableReason ? [] : pendingIds.map(person), canRemind: reminderUnavailableReason === null, reminderUnavailableReason, nextRemindAt,
       reminderToken: createHash('sha256').update(JSON.stringify([id, subject.status, subject.currentNodeIndex, subject.updatedAt.toISOString(), subject.nodes.map(node => [node.name, node.status]), [...pendingIds].sort()])).digest('hex'),
       history: [

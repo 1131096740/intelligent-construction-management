@@ -13,6 +13,7 @@ import { chinaDateOnly, GLOBAL_BUSINESS_ROLE_KEYS, type RoleKey } from "@jiangko
 import { resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
 import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { ApprovalProgressService } from "../approval/approval-progress.service";
+import { loadLatestApprovalRejections, type LatestApprovalRejection } from "../approval/latest-approval-rejection";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { AuditService } from "../audit/audit.service";
@@ -224,12 +225,19 @@ export class ExpenseClaimService {
       select: { id: true, code: true, claimType: true, incidentalExpenseCategory: true, status: true, projectId: true, companyEntityNameSnapshot: true, applicantNameSnapshot: true, handledByNameSnapshot: true, reason: true, payeeNameSnapshot: true, requestedAmountCents: true, requestedAmountYuan: true, loanOffsetAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true }
     });
     const projectIds = [...new Set(rows.flatMap((row) => row.projectId ? [row.projectId] : []))];
-    const projects = projectIds.length
-      ? await this.prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, code: true, name: true } })
-      : [];
+    const rejectionCandidateIds = rows
+      .filter((row) => row.status === "draft" || row.status === "rejected")
+      .map((row) => row.id);
+    const [projects, latestRejections] = await Promise.all([
+      projectIds.length
+        ? this.prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, code: true, name: true } })
+        : Promise.resolve([]),
+      loadLatestApprovalRejections(this.prisma, "expense_claim", rejectionCandidateIds)
+    ]);
     const projectsById = new Map(projects.map((project) => [project.id, project]));
     return rows.map((row) => ({
       ...row,
+      latestRejection: latestRejections.get(row.id) ?? null,
       project: row.projectId ? projectsById.get(row.projectId) ?? null : null,
       requestedAmountCents: moneyCentsToApi(row.requestedAmountCents),
       requestedAmountYuan: row.requestedAmountYuan?.toFixed(4) ?? formatMoneyCentsAsPlainYuan(row.requestedAmountCents),
@@ -337,7 +345,10 @@ export class ExpenseClaimService {
         claimTypeLabel: expenseClaimTypeLabel(row.claimType),
         categoryLabel: expenseCategoryLabel(row.claimType, row.incidentalExpenseCategory, null),
         status: row.status,
-        statusLabel: expenseClaimStatusLabel(row.status, row.requestedAmountCents === "0"),
+        statusLabel: row.status === "draft" && row.latestRejection
+          ? "已驳回（待修改）"
+          : expenseClaimStatusLabel(row.status, row.requestedAmountCents === "0"),
+        latestRejection: row.latestRejection ?? null,
         projectId: row.projectId,
         projectName: row.project ? `${row.project.code} · ${row.project.name}` : "公司日常",
         companyName: row.companyEntityNameSnapshot,
@@ -398,7 +409,10 @@ export class ExpenseClaimService {
     });
     if (!rows.length) return [];
     const projectIds = [...new Set(rows.flatMap((row) => row.projectId ? [row.projectId] : []))];
-    const [projects, lines] = await Promise.all([
+    const rejectionCandidateIds = rows
+      .filter((row) => row.status === "draft" || row.status === "rejected")
+      .map((row) => row.id);
+    const [projects, lines, latestRejections] = await Promise.all([
       projectIds.length
         ? this.prisma.project.findMany({
             where: { id: { in: projectIds } },
@@ -409,7 +423,8 @@ export class ExpenseClaimService {
         where: { expenseClaimId: { in: rows.map((row) => row.id) } },
         orderBy: [{ sortOrder: "asc" }],
         select: { expenseClaimId: true, expenseCategory: true }
-      })
+      }),
+      loadLatestApprovalRejections(this.prisma, "expense_claim", rejectionCandidateIds)
     ]);
     const projectById = new Map(projects.map((project) => [project.id, project]));
     const categoryByClaimId = new Map<string, string>();
@@ -420,6 +435,7 @@ export class ExpenseClaimService {
     }
     return rows.map((row) => {
       const project = row.projectId ? projectById.get(row.projectId) : undefined;
+      const latestRejection = latestRejections.get(row.id) ?? null;
       return {
         id: row.id,
         code: row.code,
@@ -431,7 +447,10 @@ export class ExpenseClaimService {
           categoryByClaimId.get(row.id) ?? null
         ),
         status: row.status,
-        statusLabel: expenseClaimStatusLabel(row.status, row.requestedAmountCents === 0n),
+        statusLabel: row.status === "draft" && latestRejection
+          ? "已驳回（待修改）"
+          : expenseClaimStatusLabel(row.status, row.requestedAmountCents === 0n),
+        latestRejection,
         projectId: row.projectId,
         projectName: project ? `${project.code} · ${project.name}` : "公司日常",
         companyName: row.companyEntityNameSnapshot,
@@ -863,12 +882,17 @@ export class ExpenseClaimService {
       ? await this.readSourcePurchase(claim.actualPurchaseBatchId)
       : null;
     const canEditReturnedDraft = claim.claimType !== "loan" && claim.handledByUserId === actorUserId && isReturnedExpenseDraft(claim);
+    const latestRejection =
+      claim.status === "draft" || claim.status === "rejected"
+        ? (await loadLatestApprovalRejections(this.prisma, "expense_claim", [claim.id])).get(claim.id) ?? null
+        : null;
     const costBearingCompanyName = claim.costBearingCompanyEntityId
       ? (await this.prisma.companyEntity.findUnique({ where: { id: claim.costBearingCompanyEntityId }, select: { name: true } }))?.name ?? null
       : null;
     const { companyEntityId, voidedAt, ...displayClaim } = claim;
     return {
       ...displayClaim,
+      latestRejection,
       costBearingCompanyName,
       cashCostAllocationOptions,
       bearingCompanyOptions: canEditReturnedDraft && claim.projectId && !claim.actualPurchaseBatchId && !claim.generalProcurementId
@@ -2606,6 +2630,7 @@ type ExpenseLedgerRow = {
   categoryLabel: string;
   status: string;
   statusLabel: string;
+  latestRejection: LatestApprovalRejection | null;
   projectId: string | null;
   projectName: string;
   companyName: string;

@@ -60,7 +60,7 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
       if (mode === "pending" && row.status === "returned" && round.status === "returned" && row.applicantUserId === userId &&
           (!row.projectId || (await visibility.visibleRequestedProjectIdsInTransaction(tx, userId, [row.projectId])).includes(row.projectId))) {
         updatedAtById.set(row.id, row.updatedAt.getTime());
-        result.push({ ...common, id: `general-request-correction:${round.id}`, type: "procurement", currentNode: "修改退回的申请", nextAction: "修改后重新提交", tone: "warning" });
+        result.push({ ...common, id: `general-request-correction:${round.id}`, type: "procurement", currentNode: "修改退回的申请", nextAction: "查看驳回意见并修改重提", tone: "danger" });
       }
       if (round.status !== "in_progress") continue;
       for (const index of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {

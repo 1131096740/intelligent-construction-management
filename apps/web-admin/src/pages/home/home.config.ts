@@ -362,11 +362,16 @@ function workItemBusinessTypeLabel(item: WorkItemReadModel) {
     contract_version: "合同审批",
     general_procurement: "综合采购审批",
     expense_claim: "费用申请审批",
+    settlement: "结算审批",
+    spot_procurement_version: "零星采购审批",
+    spot_procurement_payment: "零星付款审批",
+    project_expense_request: "项目支出审批",
+    company_transfer: "公司互转审批",
+    fund_execution_case: "资金执行审批",
     payment_execution: "付款实付",
     procurement: "综合采购",
     blocker: "阻塞事项",
     contract: "合同",
-    settlement: "结算",
     spot_procurement: "零星采购",
     spot_payment: "零星付款",
     template: "模板"
@@ -376,6 +381,7 @@ function workItemBusinessTypeLabel(item: WorkItemReadModel) {
 
 function workItemStatusLabel(queueId: WorkItemQueueViewModel["id"], item: WorkItemReadModel) {
   const text = `${item.title} ${item.currentNode} ${item.nextAction}`;
+  if (/已驳回|驳回待修改|退回修改|修改退回的申请/.test(text)) return "已驳回";
   if (/超时|逾期/.test(text)) return "超时";
   if (queueId === "blocked" || item.type === "blocker") return "阻塞";
   if (queueId === "drafts" && item.agingStatus === "stale") return "90天以上草稿";
@@ -390,7 +396,7 @@ function workItemStatusTone(
   item: WorkItemReadModel
 ): HomeWorkItemRow["statusTone"] {
   const status = workItemStatusLabel(queueId, item);
-  if (status === "超时" || status === "阻塞") return "danger";
+  if (status === "超时" || status === "阻塞" || status === "已驳回") return "danger";
   if (status === "90天以上草稿" || status === "长期未处理") return "warning";
   if (status === "草稿") return "default";
   if (status === "进行中") return "default";

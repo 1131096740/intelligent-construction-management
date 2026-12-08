@@ -1,9 +1,0 @@
-diff --git a/fixture.ts b/fixture.ts
-index 40b09a72b..c763b57b9 100644
---- a/fixture.ts
-+++ b/fixture.ts
-@@ -177 +177 @@ run("issue 426 actual company refund projection on isolated PostgreSQL", () => {
--    await new PaymentRefundService(application, new AuditService()).recordRefund(request.id, payment.id, reader.id,
-+    await new PaymentRefundService(prisma, new AuditService()).recordRefund(request.id, payment.id, reader.id,
-@@ -178,0 +179 @@ run("issue 426 actual company refund projection on isolated PostgreSQL", () => {
-+    expect(application).not.toBe(prisma); // 退款由隔离 owner 建立，以下投影/导出使用受限客户端。

@@ -2,6 +2,7 @@
 import { useAuthStore } from "../../auth/auth.store";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
+import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
@@ -255,6 +256,12 @@ onMounted(load);
           theme="error"
           :message="error"
         />
+        <ApprovalRejectionBanner
+          business-type="general_procurement"
+          :business-id="detail.id"
+          :active="['draft', 'rejected', 'returned'].includes(detail.status)"
+          :refresh-key="`${detail.id}:${detail.status}`"
+        />
         <t-card class="procurement-panel">
           <template #title>
             <h2>申请内容</h2>
@@ -436,11 +443,12 @@ onMounted(load);
           />
         </template><t-space>
           <t-button
-            theme="default"
+            theme="danger"
+            variant="outline"
             :loading="busy"
             @click="decide('return')"
           >
-            退回修改
+            驳回（退回修改）
           </t-button><t-button
             :loading="busy"
             @click="decide('approve')"

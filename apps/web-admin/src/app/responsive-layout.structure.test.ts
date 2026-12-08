@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { loadTDesignExportMap, resolveTDesignComponentName } from "../../scripts/tdesign-auto-import";
 
 function source(relativePath: string) {
   return readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
@@ -36,7 +37,12 @@ describe("responsive layout foundation", () => {
     expect(tokens).toContain(".t-tag--light.t-tag--success");
     expect(tokens).toContain(".t-tag--light.t-tag--warning");
     expect(businessLayout).not.toContain(".t-dialog--top { padding-top: 0; }");
-    expect(main).toContain("Dropdown,");
+    const dropdownExport = resolveTDesignComponentName("t-dropdown");
+    expect(dropdownExport).toBe("Dropdown");
+    expect(loadTDesignExportMap().get(dropdownExport!)).toEqual({
+      sourceExport: "Dropdown",
+      subpath: "dropdown/index.mjs"
+    });
   });
 
   it("assigns horizontal scrolling to explicit table or workspace regions", () => {
