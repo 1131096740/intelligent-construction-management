@@ -7,6 +7,10 @@ export interface ApprovalDocumentItem {
   businessId: string;
   title: string;
   code: string;
+  applicantName?: string | null;
+  handlerName?: string | null;
+  submittedAt?: string | null;
+  targetPath?: string | null;
   approvedAt: string;
   available: boolean;
   unavailableReason: string | null;
@@ -14,6 +18,7 @@ export interface ApprovalDocumentItem {
     subject?: string;
     projectName?: string;
     contractTypeKey?: string;
+    handlerName?: string;
     amount?: { label: string; value: string };
     details?: Array<{ label: string; value: string }>;
   };

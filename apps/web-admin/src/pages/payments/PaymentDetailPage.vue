@@ -95,6 +95,18 @@
         :active="!paymentReviewEnabled"
         :refresh-key="JSON.stringify(paymentDetail)"
       />
+      <t-alert
+        v-if="paymentDetail.advanceWarning?.exceedsThreshold"
+        theme="error"
+        :title="paymentDetail.advanceWarning.label || '预付超 30% 重点关注'"
+        :message="paymentDetail.advanceWarning.message || ''"
+      />
+      <t-alert
+        v-else-if="paymentDetail.advanceWarning?.unlimitedContractTotal"
+        theme="info"
+        :title="paymentDetail.advanceWarning.label || '无固定总价合同'"
+        :message="paymentDetail.advanceWarning.message || ''"
+      />
       <template v-if="paymentReviewEnabled">
         <dl class="payment-review-facts" aria-label="付款审批摘要">
           <div>

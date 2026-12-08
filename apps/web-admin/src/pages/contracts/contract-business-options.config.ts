@@ -150,6 +150,14 @@ export function buildPaymentCreatePayload(
       amountCalculationExplanation: requiredText(form.amountCalculationExplanation ?? "", "金额计算说明")
     };
   }
+  if (form.sourceType === "contract_advance") {
+    return {
+      ...commonPayload,
+      contractVersionId: contract.contractVersionId,
+      paymentMatter: requiredText(form.paymentMatter ?? "", "付款事项"),
+      amountCalculationExplanation: requiredText(form.amountCalculationExplanation ?? "", "金额计算说明")
+    };
+  }
   if (form.sourceType === "contract_due" && !form.paymentTermsStageId?.trim()) {
     throw new Error("请选择合同已冻结的付款阶段");
   }

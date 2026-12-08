@@ -16,6 +16,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import { displayExpenseAmount } from "./expense-claim-money";
 import {
+  mergeAddedDefaultColumns,
   normalizeColumnOrder,
   normalizeColumnWidths,
   normalizeVisibleColumnKeys,
@@ -107,9 +108,17 @@ const baseColumns = [
   { key: "settledAmount", title: "已付款/冲销", width: 164, minWidth: 164, align: "right" as const },
   { key: "outstandingAmount", title: "待付金额", width: 164, minWidth: 164, align: "right" as const },
   { key: "statusLabel", title: "状态", width: 140 },
+  { key: "currentNodeName", title: "当前节点", width: 156 },
+  { key: "pendingApproverNames", title: "当前处理人", width: 140 },
+  { key: "returnReason", title: "退回原因", minWidth: 180 },
   { key: "handledByName", title: "经办人", width: 110 },
   { key: "updatedAt", title: "更新时间", width: 160 }
 ];
+const NEWLY_ADDED_EXPENSE_COLUMNS = [
+  "currentNodeName",
+  "pendingApproverNames",
+  "returnReason"
+] as const;
 
 const allColumnKeys = baseColumns.map((column) => column.key);
 const preferenceKey = computed(() =>
@@ -181,6 +190,12 @@ const mobileRows = computed(() => rows.value.map((row) => ({
   facts: [
     ...(row.latestRejection
       ? [{ label: "驳回意见", value: `${row.latestRejection.actorName}：${row.latestRejection.comment || "已驳回，请核对修改"}` }]
+      : []),
+    ...(row.currentNodeName && row.currentNodeName !== "—"
+      ? [{ label: "当前节点", value: row.currentNodeName }]
+      : []),
+    ...(row.pendingApproverNames && row.pendingApproverNames !== "—"
+      ? [{ label: "当前处理人", value: row.pendingApproverNames }]
       : []),
     { label: "报销单位", value: row.companyName },
     { label: "报销人 / 借款人", value: row.applicantName },
@@ -328,15 +343,23 @@ function savePreferences() {
     visibleColumnKeys: preferences.value.visibleColumnKeys,
     columnOrder: preferences.value.columnOrder,
     columnWidths: preferences.value.columnWidths,
-    sort: tableSort.value
+    sort: tableSort.value,
+    knownColumnKeys: allColumnKeys
   });
 }
 
 function loadPreferences() {
   if (!preferenceKey.value) return;
-  const saved = readPersonalTablePreferences(getStorage(), preferenceKey.value, allColumnKeys);
+  const storage = getStorage();
+  const saved = readPersonalTablePreferences(storage, preferenceKey.value, allColumnKeys);
   preferences.value = {
-    visibleColumnKeys: saved.visibleColumnKeys,
+    visibleColumnKeys: mergeAddedDefaultColumns(
+      storage,
+      preferenceKey.value,
+      saved.visibleColumnKeys,
+      allColumnKeys,
+      NEWLY_ADDED_EXPENSE_COLUMNS
+    ),
     columnOrder: normalizeColumnOrder(saved.columnOrder, allColumnKeys),
     columnWidths: normalizeColumnWidths(saved.columnWidths, allColumnKeys)
   };

@@ -3,7 +3,9 @@ import {runPreparedSpotRequestV2HttpCases} from "./spot-request-v2.http.pg.prepa
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { SpotProcurementApprovalNotificationService } from "./spot-procurement-approval-notification.service";
 import { SpotProcurementPilotService } from "./spot-procurement-pilot.service";
-import { SpotProcurementReceiptService } from "./spot-procurement-receipt.service";
+import { recordIndependentApproval } from "../approval/independent-approval-evidence";
+import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
+import { SPOT_PROCUREMENT_RECEIPT_REVIEW_SOURCE_TYPE } from "./spot-procurement-operating-source.adapter";
 import { SpotProcurementSettlementService } from "./spot-procurement-settlement.service";
 import { runPreparedParallelPgHttpCases, runPreparedParallelNotificationClaimPgCase, type PreparedParallelPgHttp } from "../database/spot-procurement-parallel.http.pg.prepared";
 import { verifyApprovedPdf } from "../database/approval-pdf-acceptance.test-support";
@@ -396,33 +398,125 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
       procurementId, procurementVersionId: approved.currentVersion.id,
       handlerUserId: handlerId, createdByUserId: handlerId
     };
-    // Reconstruct historical input in the disposable database. The authorized
-    // domain review generates the signature and approval rather than seeding them.
-    await prisma.$transaction(async (tx) => {
-      const receipt = await tx.spotProcurementReceipt.create({ data: { projectId, ...coordinates } });
-      await tx.spotProcurementReceiptRevision.create({ data: { receiptId: receipt.id, revisionNo: 1, ...coordinates } });
-    });
     const image = await sharp({ create: { width: 320, height: 240, channels: 3, background: "#4f8a5b" } }).png().toBuffer();
     const photo = await app.get(FileService).uploadPrivateFile({
       originalName: `${label}历史收货.png`, mimeType: "image/png", sizeBytes: image.length,
       uploadedByUserId: handlerId, buffer: image
     });
-    const receipts = app.get(SpotProcurementReceiptService);
-    await receipts.attachPhoto(procurementId, handlerId, {
-      originalFileId: photo.id, source: "camera", category: "material_scene", note: "合成少货"
+    const watermarked = await app.get(FileService).uploadPrivateFile({
+      originalName: `${label}历史收货-水印.png`, mimeType: "image/png", sizeBytes: image.length,
+      uploadedByUserId: handlerId, buffer: image
     });
-    await receipts.updateDraft(procurementId, handlerId, {
-      note: "少货两袋", lines: [{
-        procurementLineId: approved.lines[0]!.id, qualifiedQuantity: "8", unqualifiedQuantity: "0",
-        freeGiftQuantity: "0", replenishmentPending: false, discrepancyNote: "少货2袋"
-      }]
+    const reviewedAt = new Date();
+    const review = await prisma.$transaction(async (tx) => {
+      const reviewer = await tx.user.findUniqueOrThrow({ where: { id: reviewerId }, select: { name: true } });
+      const receipt = await tx.spotProcurementReceipt.create({
+        data: {
+          projectId,
+          ...coordinates,
+          status: "reviewed",
+          currentRevisionNo: 1,
+          note: "少货两袋",
+          actualCostCents: 80_000n,
+          firstSubmittedAt: reviewedAt,
+          submittedAt: reviewedAt,
+          submittedByUserId: handlerId
+        }
+      });
+      await tx.spotProcurementReceiptRevision.create({
+        data: {
+          receiptId: receipt.id,
+          revisionNo: 1,
+          ...coordinates,
+          note: "少货两袋",
+          actualCostCents: 80_000n,
+          submittedAt: reviewedAt,
+          submittedByUserId: handlerId
+        }
+      });
+      await tx.spotProcurementReceiptLine.create({
+        data: {
+          receiptId: receipt.id,
+          receiptRevisionNo: 1,
+          procurementId,
+          procurementVersionId: approved.currentVersion.id,
+          procurementLineId: approved.lines[0]!.id,
+          approvedQuantitySnapshot: new Prisma.Decimal("10"),
+          qualifiedQuantity: new Prisma.Decimal("8"),
+          unqualifiedQuantity: new Prisma.Decimal("0"),
+          freeGiftQuantity: new Prisma.Decimal("0"),
+          replenishmentPending: false,
+          discrepancyNote: "少货2袋",
+          actualCostCents: 80_000n,
+          createdByUserId: handlerId
+        }
+      });
+      await tx.spotProcurementReceiptPhoto.create({
+        data: {
+          receiptId: receipt.id,
+          receiptRevisionNo: 1,
+          originalFileId: photo.id,
+          watermarkedFileId: watermarked.id,
+          originalSha256: photo.contentSha256 ?? "0".repeat(64),
+          watermarkedSha256: watermarked.contentSha256 ?? "0".repeat(64),
+          source: "camera",
+          category: "material_scene",
+          note: "合成少货",
+          uploadedByUserId: handlerId,
+          lockedAtFirstSubmission: true,
+          lockedAt: reviewedAt
+        }
+      });
+      await tx.spotProcurement.update({ where: { id: procurementId }, data: { actualCostCents: 80_000n } });
+      const createdReview = await tx.spotProcurementReceiptReview.create({
+        data: {
+          receiptId: receipt.id,
+          receiptRevisionNo: 1,
+          procurementId,
+          procurementVersionId: approved.currentVersion.id,
+          sequenceNo: 1,
+          decision: "approved",
+          comment: "确认少货",
+          reviewedByUserId: reviewerId,
+          reviewedByNameSnapshot: reviewer.name,
+          createdAt: reviewedAt
+        }
+      });
+      await app.get(OperatingSourceReplayService).appendConfirmedSourceIfEnabledInTransaction(
+        tx,
+        {
+          projectId,
+          sourceType: SPOT_PROCUREMENT_RECEIPT_REVIEW_SOURCE_TYPE,
+          sourceBusinessId: createdReview.id
+        },
+        reviewerId
+      );
+      await recordIndependentApproval(tx, {
+        businessType: "spot_procurement_receipt",
+        businessId: createdReview.id,
+        applicantUserId: handlerId,
+        actorUserId: reviewerId,
+        roleKey: "material_director",
+        nodeName: "物资部主管",
+        comment: "确认少货",
+        signedAt: createdReview.createdAt,
+        form: {
+          title: "零星材料到货审批单",
+          code: approved.procurement.code,
+          projectId,
+          companyName: "",
+          summary: [
+            { label: "到货说明", value: "少货两袋" },
+            { label: "收货修订", value: "1" }
+          ]
+        }
+      });
+      return createdReview;
     });
-    await receipts.submit(procurementId, handlerId);
-    const review = await receipts.review(procurementId, reviewerId, { decision: "approved", comment: "确认少货" });
     const choice = { resolutionType: "full_refund", note: "商户退还少货差额" } as const;
     await app.get(SpotProcurementSettlementService).createOrConfirmDiscrepancy(procurementId, handlerId, { operation: "initiate", ...choice });
     expectHttpStatus(`${label}历史差异物资确认`, await json(`/spot-procurements/${procurementId}/discrepancy`, director, "POST", { operation: "confirm", ...choice }), 201);
-    return review.reviewId;
+    return review.id;
   }
 
   async function prepareAwaitingRefund(projectId: string, label: string) {

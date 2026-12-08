@@ -6,7 +6,7 @@ import {
 } from "@nestjs/common";
 import { PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import { ApprovalFormService } from "./approval-form.service";
-import { retainedApprovalSummary } from "./retained-approval-summary";
+import { resolveRetainedApprovalTargetPath, retainedApprovalSummary } from "./retained-approval-summary";
 
 async function makeBlankPdfBuffer(): Promise<Buffer> {
   const doc = await PDFDocument.create();
@@ -164,6 +164,108 @@ describe("ApprovalFormService.readRetainedForm & retainedApprovalSummary", () =>
       projectName: "厦门地铁三期工程",
       amount: { label: "申请金额", value: "1,234.50 元" }
     });
+  });
+
+  it("enriches retainedApprovalSummary with company/payee/handler details for expense_claim, settlement, and spot_procurement_version", async () => {
+    const expenseSummary = await retainedApprovalSummary(
+      {
+        expenseClaim: {
+          findUnique: jest.fn().mockResolvedValue({
+            projectId: "proj-1",
+            claimType: "reimbursement",
+            reason: "现场材料零星报销",
+            requestedAmountCents: 50000n,
+            companyEntityNameSnapshot: "中建测试建设公司",
+            payeeNameSnapshot: "张三",
+            handledByNameSnapshot: "李四"
+          })
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ name: "湖里项目" }) }
+      } as never,
+      { businessType: "expense_claim", businessId: "exp-2", applicantUserId: "u1", frozenNodes: [] },
+      null,
+      "actor-1"
+    );
+    expect(expenseSummary).toEqual({
+      subject: "现场材料零星报销",
+      projectName: "湖里项目",
+      handlerName: "李四",
+      amount: { label: "申请金额", value: "500.00 元" },
+      details: [
+        { label: "类型", value: "费用报销" },
+        { label: "承担公司", value: "中建测试建设公司" },
+        { label: "收款对象", value: "张三" }
+      ]
+    });
+
+    const settlementSummary = await retainedApprovalSummary(
+      {
+        settlement: {
+          findUnique: jest.fn().mockResolvedValue({
+            projectId: "proj-1",
+            contractId: "contract-1",
+            periodLabel: "2026年11月进度结算",
+            amountCents: 200000n,
+            contractVersionId: "cv-1"
+          })
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ name: "湖里项目" }) },
+        contractVersion: { findUnique: jest.fn().mockResolvedValue({ draftData: {} }) },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            name: "幕墙专业分包合同",
+            companyEntityName: "我方建设公司",
+            counterparty: "幕墙分包单位"
+          })
+        }
+      } as never,
+      { businessType: "settlement", businessId: "s-1", applicantUserId: "u1", frozenNodes: [] },
+      null,
+      "actor-1"
+    );
+    expect(settlementSummary).toEqual({
+      subject: "幕墙专业分包合同 · 2026年11月进度结算",
+      projectName: "湖里项目",
+      amount: { label: "结算金额", value: "2,000.00 元" },
+      details: [
+        { label: "甲方", value: "我方建设公司" },
+        { label: "乙方", value: "幕墙分包单位" }
+      ]
+    });
+  });
+
+  it("resolves original record targetPath for core and additional retained approval types", async () => {
+    const prisma = {
+      contractVersion: { findUnique: jest.fn().mockResolvedValue({ contractId: "ct-1" }) },
+      spotProcurementVersion: { findUnique: jest.fn().mockResolvedValue({ procurementId: "sp-1" }) },
+      contractSealTask: { findUnique: jest.fn().mockResolvedValue({ contractVersionId: "cv-1" }) },
+      spotProcurementReceiptReview: { findUnique: jest.fn().mockResolvedValue({ procurementId: "sp-2" }) }
+    };
+    await expect(resolveRetainedApprovalTargetPath(prisma as never, "contract_version", "cv-1", null))
+      .resolves.toBe("/合同管理/ct-1");
+    await expect(resolveRetainedApprovalTargetPath(prisma as never, "settlement", "s-1", null))
+      .resolves.toBe("/结算管理/s-1");
+    await expect(resolveRetainedApprovalTargetPath(prisma as never, "payment_request", "p-1", null))
+      .resolves.toBe("/付款管理/p-1");
+    await expect(resolveRetainedApprovalTargetPath(prisma as never, "spot_procurement_version", "spv-1", null))
+      .resolves.toBe("/零星采购/sp-1");
+    await expect(resolveRetainedApprovalTargetPath(prisma as never, "spot_procurement_payment", "spp-1", null))
+      .resolves.toBe("/零星材料付款/spp-1");
+    await expect(resolveRetainedApprovalTargetPath(prisma as never, "expense_claim", "ec-1", null))
+      .resolves.toBe("/费用与报销/ec-1");
+    await expect(resolveRetainedApprovalTargetPath(prisma as never, "general_procurement", "gp-1", null))
+      .resolves.toBe("/综合采购申请/gp-1");
+    await expect(resolveRetainedApprovalTargetPath(prisma as never, "company_transfer", "tr-1", null))
+      .resolves.toBe("/公司互转台账?transferId=tr-1");
+    await expect(resolveRetainedApprovalTargetPath(prisma as never, "project_expense_request", "per-1", {
+      title: "项目费用审批单", code: "PE-1", projectId: "proj-1", companyName: "", summary: []
+    })).resolves.toBe("/项目支出/proj-1/per-1");
+    await expect(resolveRetainedApprovalTargetPath(prisma as never, "contract_seal", "seal-1", null))
+      .resolves.toBe("/合同管理/ct-1");
+    await expect(resolveRetainedApprovalTargetPath(prisma as never, "spot_procurement_receipt", "rev-1", null))
+      .resolves.toBe("/零星采购收货/sp-2");
+    await expect(resolveRetainedApprovalTargetPath(prisma as never, "fund_execution_case", "case-1", null))
+      .resolves.toBe("/资金执行案件");
   });
 
   it("batch-merges retained forms in order, stamps every page once, and preserves audit records", async () => {

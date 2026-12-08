@@ -13,7 +13,7 @@ import {
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
-import type { UploadFile } from "tdesign-vue-next";
+import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   adjustExpenseClaimPaymentSubject,
@@ -70,9 +70,14 @@ const auth = useAuthStore();
 const router = useRouter();
 const expenseWorkbenchPath = "/费用与报销工作台";
 const otherProjectPaymentPath = "/其他项目付款";
+const approvalCenterPath = "/审批中心";
 const previousPage = router.options.history.state.back;
 const previousPath = typeof previousPage === "string" ? router.resolve(previousPage).path : undefined;
 const returnPath = previousPath === otherProjectPaymentPath ? otherProjectPaymentPath : expenseWorkbenchPath;
+const postReturnPath =
+  route.query.from === "approval-center" || previousPath === approvalCenterPath
+    ? approvalCenterPath
+    : returnPath;
 const paymentWorkbenchReturn = computed(() => ({
   path: "/付款工作台",
   query: {
@@ -732,7 +737,11 @@ function initReview() {
 }
 function openReview() {
   if (!detail.value?.approval?.canReview) return;
-  void router.push(`${detailPagePath.value}/办理审批`);
+  void router.push(
+    previousPath === approvalCenterPath
+      ? { path: `${detailPagePath.value}/办理审批`, query: { from: "approval-center" } }
+      : `${detailPagePath.value}/办理审批`
+  );
 }
 function initPaymentSubjectAdjustment() {
   if (!detail.value || !detail.value.paymentSubjectPermissions.canAdjust) return false;
@@ -988,13 +997,23 @@ async function review() {
     }
 
     const selfReview = buildApprovalSelfReviewPayload(approval?.requiresSelfReviewConfirmation === true, form);
-    await reviewExpenseClaimWithCapability(target.claimId, {
+    const reviewResult = await reviewExpenseClaimWithCapability(target.claimId, {
       decision: form.decision,
       comment: form.comment || undefined,
       ...(target.parallel && { approvalInstanceId: target.approvalInstanceId, approvalDutyIndex: dutyIndex }),
       ...selfReview
     }, target);
     reviewVisible.value = false;
+    if (form.decision === "reject" && (target.parallel || reviewResult?.status === "draft")) {
+      void MessagePlugin.success("已退回给报销人修改");
+      if (props.actionPage === "review") {
+        bypassActionLeaveGuard = true;
+        initialActionDigest = "";
+      }
+      await router.replace(postReturnPath);
+      return;
+    }
+    void MessagePlugin.success(form.decision === "approve" ? "审批已通过" : "已驳回该费用申请");
     if (props.actionPage === "review") {
       bypassActionLeaveGuard = true;
       initialActionDigest = "";

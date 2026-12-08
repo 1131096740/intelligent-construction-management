@@ -9,6 +9,10 @@ import { PDFDocument } from "pdf-lib";
 import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { markFormalApprovalPdf } from "./approval-pdf-watermark";
 import {
+  buildV3DocumentFromRenderInput
+} from "./approval-pdf-v3-mapper";
+import { evaluateContractAdvanceWarning } from "../payment/contract-advance-capacity";
+import {
   ApprovalFormService,
   buildProjectPaymentApprovalRows
 } from "./approval-form.service";
@@ -408,6 +412,50 @@ updatedAt: new Date("2026-06-24T08:30:00Z"),
       "验收后付款"
     );
     expect(rows.some((row) => row.label === "累计生效结算金额")).toBe(false);
+  });
+
+  it("在合同预付款审批表及 V3 PDF 映射中突出展示付款事由、付款约定与超 30% 预警 (#559)", () => {
+    const warning = evaluateContractAdvanceWarning({
+      contractAmountCents: 100_000_000n,
+      existingAdvanceOccupiedCents: 15_000_000n,
+      currentRequestAmountCents: 20_000_000n
+    });
+    const rows = buildProjectPaymentApprovalRows({
+      payment: {
+        sourceType: "contract_advance",
+        requestedAmountCents: 20_000_000n,
+        paymentMatter: "第二批钢材备料预付款",
+        amountCalculationExplanation: "合同 100 万，首批已付 15 万，本次补付 20 万"
+      },
+      applicantName: "合同员甲",
+      companyName: "四川建工智管建筑工程有限公司",
+      contract: { name: "钢筋采购合同", code: "HT-MAT-001", counterparty: "宏达钢材" },
+      contractAmountCents: 100_000_000n,
+      submittedTextAgreement: "按进度分次支付备料预付款，结算时抵扣",
+      advanceWarning: warning,
+      cumulativePaidCents: 15_000_000n
+    });
+
+    expect(rows.find((row) => row.label === "付款类型")?.value).toBe("合同预付款");
+    expect(rows.find((row) => row.label === "付款事由")?.value).toBe("第二批钢材备料预付款");
+    expect(rows.find((row) => row.label === "提交时付款约定")?.value).toBe("按进度分次支付备料预付款，结算时抵扣");
+    expect(rows.find((row) => row.label === "金额计算说明")?.value).toBe("合同 100 万，首批已付 15 万，本次补付 20 万");
+    expect(rows.find((row) => row.label === "预付款预警")?.value).toContain("35.00%");
+
+    const v3Doc = buildV3DocumentFromRenderInput({
+      businessType: "payment_request",
+      businessCode: "FK-YF-001",
+      title: "项目付款审批表",
+      summary: rows,
+      logs: []
+    } as never);
+    expect(
+      v3Doc.infoFields.find((field) => field.label === "预付款预警")
+    ).toMatchObject({
+      label: "预付款预警",
+      emphasis: "strong",
+      spanFull: true
+    });
   });
 
   it.each(["terminated", "new_instance", "changed_signature"])("refuses formal activation when %s arrives during upload", async change => {

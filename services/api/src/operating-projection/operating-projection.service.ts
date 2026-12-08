@@ -35,6 +35,12 @@ import {
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { preflightProjectionWork, projectionPaymentDateCutoff } from "./projection-work-budget";
+import {
+  buildProjectionCacheSlotKey,
+  ProjectionSnapshotCache,
+  readProjectionLedgerWatermark,
+  type ProjectionSnapshotCacheStats
+} from "./projection-snapshot-cache";
 import { fingerprint } from "../operating-takeover/operating-takeover.utils";
 import { buildExpenseClaimRefundSnapshot, buildProjectionRefundSnapshot, companyRefundCashFact, mergeProjectionTimeline, projectionCorrectionDetail, projectionRefundDetail, summarizeProjectionRefunds, type OwnedProjectionRefund, type ProjectionCorrectionFact } from "./payment-refund-projection";
 import {
@@ -192,6 +198,10 @@ export type OperatingProjectionTransactionProjectRead = Readonly<{
 export class OperatingProjectionService {
   private readonly detailCursor = new OperatingProjectionCursorCodec();
   private readonly readLimiter = new OperatingProjectionReadLimiter();
+  private readonly snapshotCache = new ProjectionSnapshotCache<
+    OperatingProjectionReadModel | OperatingProjectionV2ReadModel,
+    ProjectionReadContext
+  >();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -200,6 +210,14 @@ export class OperatingProjectionService {
     private readonly audit: AuditService,
     private readonly auth: AuthService
   ) {}
+
+  clearSnapshotCache(): void {
+    this.snapshotCache.clear();
+  }
+
+  getSnapshotCacheStats(): ProjectionSnapshotCacheStats {
+    return this.snapshotCache.stats();
+  }
 
   acquireCompatibilityReadSlot(actorUserId: string): () => void {
     return this.readLimiter.acquire(actorUserId);
@@ -913,6 +931,64 @@ export class OperatingProjectionService {
         )) {
           throw new ForbiddenException("经营投影包含当前岗位无权读取概览的项目");
         }
+      }
+      const cacheEligible =
+        !input.transactionClient &&
+        projectIds.length > 0 &&
+        projectIds.length <= MAX_PROJECT_SCOPE_SIZE;
+      const cacheSlotKey = cacheEligible
+        ? buildProjectionCacheSlotKey({
+            scopeKind: input.scope.kind,
+            projectIds,
+            filters: input.scope.filters,
+            numericProtocolVersion: input.numericProtocolVersion ?? 1,
+            collectSourceReferenceTotals: Boolean(input.collectSourceReferenceTotals),
+            allowExactCentsForClose: Boolean(input.allowExactCentsForClose),
+            requireDetailPermission: Boolean(input.requireDetailPermission),
+            detailRolesByProject,
+            cutoffAt,
+            readAt,
+            hasExplicitCutoff: Boolean(input.fixedCutoffAt || input.asOf?.trim()),
+            hasFixedReadAt: Boolean(input.fixedReadAt)
+          })
+        : null;
+      let precomputedWatermark: string | null = null;
+      if (cacheSlotKey && this.snapshotCache.hasCandidate(cacheSlotKey)) {
+        precomputedWatermark = await readProjectionLedgerWatermark(tx, {
+          projectIds,
+          cutoffAt,
+          readAt,
+          companyEntityId: input.scope.filters?.companyEntityId,
+          includeDetailTables: Boolean(input.requireDetailPermission)
+        });
+        if (precomputedWatermark) {
+          const hit = this.snapshotCache.match(cacheSlotKey, precomputedWatermark);
+          if (hit) {
+            const cachedProjection = hit.projection as ProtocolReadModel<P>;
+            cachedProjection.asOf = {
+              ...cachedProjection.asOf,
+              readAt: readAt.toISOString(),
+              cutoffAt: cutoffAt.toISOString()
+            };
+            cachedProjection.companyTransferBalances = await readCompanyTransferBalances(
+              tx,
+              projectIds,
+              cutoffAt,
+              input.scope.filters?.companyEntityId
+            );
+            const cachedContext: ProjectionReadContext = {
+              ...hit.context,
+              readAt,
+              cutoffAt
+            };
+            const additional = readAdditional
+              ? await readAdditional(tx, projectIds, cachedContext, cachedProjection)
+              : undefined as T;
+            return { projection: cachedProjection, additional };
+          }
+        }
+      } else if (cacheSlotKey) {
+        this.snapshotCache.recordMiss();
       }
       const projects = await collectInBatches(
         projectIds,
@@ -1766,30 +1842,45 @@ export class OperatingProjectionService {
         refunds: [...refundRows].map(([id, row]) => ({ id, owner: row.refund.owner, accountId: row.refund.accountId, subjectLabel: row.subjectLabel })),
         corrections: [...correctionRows].map(([id, row]) => ({ id, subjectLabel: row.subjectLabel,
           originalPaidAt: row.correction.originalPaidAt.toISOString(), correctedPaidAt: row.correction.correctedPaidAt.toISOString(), chainDigest: row.correction.chainDigest ?? null })) });
-      const additional = readAdditional
-        ? await readAdditional(tx, projectIds, {
-            readAt,
+      const readContext: ProjectionReadContext = {
+        readAt,
+        cutoffAt,
+        numericProtocolVersion: input.numericProtocolVersion ?? 1,
+        scope,
+        projectById,
+        costAttributionByFactId,
+        projectBorneExpenseClaimIds,
+        expenseCashByImpactId,
+        suppressedSettlementFactIds: streamed.suppressedSettlementFactIds,
+        uncertainSettlementFactIds: settlementDeduplication.uncertainFactIds,
+        constructionEnterpriseSubjectIds,
+        companyEntityVersionIds: companyEntityVersionIds
+          ? Array.from(companyEntityVersionIds)
+          : undefined,
+        affiliateAssignments: filterAffiliateAssignments,
+        riskDetailsAllowed,
+        moneyComplete: projection.integrity.moneyComplete,
+        sourceReferenceTotals: projection.sourceReferenceTotals,
+        projectionContextFingerprint: detailContextFingerprint,
+        refundRows,
+        correctionRows
+      };
+      if (cacheSlotKey) {
+        const watermark =
+          precomputedWatermark ??
+          (await readProjectionLedgerWatermark(tx, {
+            projectIds,
             cutoffAt,
-            numericProtocolVersion: input.numericProtocolVersion ?? 1,
-            scope,
-            projectById,
-            costAttributionByFactId,
-            projectBorneExpenseClaimIds,
-            expenseCashByImpactId,
-            suppressedSettlementFactIds: streamed.suppressedSettlementFactIds,
-            uncertainSettlementFactIds: settlementDeduplication.uncertainFactIds,
-            constructionEnterpriseSubjectIds,
-            companyEntityVersionIds: companyEntityVersionIds
-              ? Array.from(companyEntityVersionIds)
-              : undefined,
-            affiliateAssignments: filterAffiliateAssignments,
-            riskDetailsAllowed,
-            moneyComplete: projection.integrity.moneyComplete,
-            sourceReferenceTotals: projection.sourceReferenceTotals,
-            projectionContextFingerprint: detailContextFingerprint,
-            refundRows,
-            correctionRows
-          }, projection)
+            readAt,
+            companyEntityId: input.scope.filters?.companyEntityId,
+            includeDetailTables: Boolean(input.requireDetailPermission)
+          }));
+        if (watermark) {
+          this.snapshotCache.set(cacheSlotKey, watermark, projection, readContext);
+        }
+      }
+      const additional = readAdditional
+        ? await readAdditional(tx, projectIds, readContext, projection)
         : undefined as T;
       return { projection, additional };
       };

@@ -567,7 +567,25 @@ async function countFundsViewsInTransaction(
   viewCounts: Record<FundView, number>;
   sourceCounts: Record<FundSource, number>;
 } | null> {
-  const projectedOutflowsJson = JSON.stringify(sourceReferenceTotals);
+  const outflowIds: string[] = [];
+  const outflowPaidCents: bigint[] = [];
+  if (moneyComplete) {
+    for (const entry of sourceReferenceTotals) {
+      const paid = BigInt(entry.confirmedProjectOutflowCents);
+      if (paid === 0n) continue;
+      outflowIds.push(entry.sourceReferenceId);
+      outflowPaidCents.push(paid);
+    }
+  }
+  const projectedOutflowsCte = outflowIds.length
+    ? Prisma.sql`
+      SELECT id, "paidCents"
+      FROM unnest(${outflowIds}::text[], ${outflowPaidCents}::bigint[]) AS value(
+        id,
+        "paidCents"
+      )
+    `
+    : Prisma.sql`SELECT NULL::text AS id, 0::bigint AS "paidCents" WHERE FALSE`;
   const pendingContractSql = pendingContractPaymentIds.size
     ? Prisma.sql`payment.id IN (${Prisma.join([...pendingContractPaymentIds])})`
     : Prisma.sql`FALSE`;
@@ -579,13 +597,7 @@ async function countFundsViewsInTransaction(
     : Prisma.sql`TRUE`;
   const rows = await tx.$queryRaw<Array<Record<FundView | FundSource, bigint>>>(Prisma.sql`
     WITH projected_outflows AS (
-      SELECT
-        value."sourceReferenceId" AS id,
-        value."confirmedProjectOutflowCents"::bigint AS "paidCents"
-      FROM jsonb_to_recordset(${projectedOutflowsJson}::jsonb) AS value(
-        "sourceReferenceId" text,
-        "confirmedProjectOutflowCents" text
-      )
+      ${projectedOutflowsCte}
     ), ranked_refund_payments AS (
       SELECT
         payment.id,

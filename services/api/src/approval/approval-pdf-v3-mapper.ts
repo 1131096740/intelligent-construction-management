@@ -208,6 +208,7 @@ function buildPaymentV3Document(input: ApprovalV3RenderSource): ApprovalPdfV3Doc
   const bankAccount = findSummary(input.summary, "银行账号");
   const requestedText = findSummary(input.summary, "本次付款金额", "本次申请金额");
   const requestedCents = requestedText ? parseYuanTextToCents(requestedText) : null;
+  const advanceWarning = findSummary(input.summary, "预付款预警");
   const reason = findSummary(input.summary, "付款事由");
   const submittedTextAgreement = findSummary(input.summary, "提交时付款约定");
   const calcExplanation = findSummary(input.summary, "金额计算说明");
@@ -266,6 +267,14 @@ function buildPaymentV3Document(input: ApprovalV3RenderSource): ApprovalPdfV3Doc
         emphasis: "strong"
       });
     }
+  }
+  if (advanceWarning && advanceWarning !== "—") {
+    infoFields.push({
+      label: "预付款预警",
+      value: advanceWarning,
+      spanFull: true,
+      emphasis: "strong"
+    });
   }
   if (reason && reason !== "—") {
     infoFields.push({ label: "付款事由", value: reason, spanFull: true });

@@ -53,6 +53,7 @@ describe("archive ledger page configuration", () => {
       "文件来源",
       "归档状态",
       "上传部门",
+      "上传人",
       "确认/入账人",
       "最近操作",
       "操作"

@@ -12,6 +12,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
 import { useAuthStore } from "../../auth/auth.store";
 import {
+  mergeAddedDefaultColumns,
   normalizeColumnOrder,
   normalizeColumnWidths,
   normalizeVisibleColumnKeys,
@@ -72,8 +73,16 @@ const baseColumns = [
   { key: "estimatedAmount", title: "预计金额（元）", width: 164, minWidth: 164, required: false, sortable: true, sortKey: "estimatedAmount" },
   { key: "actualAmount", title: "实际采购金额（元）", width: 164, minWidth: 164, required: false, sortable: false },
   { key: "statusLabel", title: "状态", width: 130, required: false, sortable: false },
+  { key: "currentNodeName", title: "当前节点", width: 156, required: false, sortable: false },
+  { key: "pendingApproverNames", title: "当前处理人", width: 140, required: false, sortable: false },
+  { key: "returnReason", title: "退回原因", minWidth: 180, required: false, sortable: false },
   { key: "updatedAt", title: "更新时间", width: 160, required: false, sortable: true, sortKey: "updatedAt" }
 ];
+const NEWLY_ADDED_GP_COLUMNS = [
+  "currentNodeName",
+  "pendingApproverNames",
+  "returnReason"
+] as const;
 
 const allColumnKeys = baseColumns.map((column) => column.key);
 const preferenceKey = computed(() =>
@@ -144,6 +153,15 @@ const mobileRows = computed(() =>
     tone: row.status === "archived" ? ("success" as const) : ("warning" as const),
     amount: estimatedAmountText(row),
     facts: [
+      ...(row.returnReason && row.returnReason !== "—"
+        ? [{ label: "退回原因", value: row.returnReason }]
+        : []),
+      ...(row.currentNodeName && row.currentNodeName !== "—"
+        ? [{ label: "当前节点", value: row.currentNodeName }]
+        : []),
+      ...(row.pendingApproverNames && row.pendingApproverNames !== "—"
+        ? [{ label: "当前处理人", value: row.pendingApproverNames }]
+        : []),
       { label: "申请人", value: row.applicantName },
       { label: "供应商", value: row.supplierName ?? "待确定" }
     ],
@@ -262,19 +280,27 @@ function savePreferences() {
     visibleColumnKeys: preferences.value.visibleColumnKeys,
     columnOrder: preferences.value.columnOrder,
     columnWidths: preferences.value.columnWidths,
-    sort: tableSort.value
+    sort: tableSort.value,
+    knownColumnKeys: allColumnKeys
   });
 }
 
 function loadPreferences() {
   if (!preferenceKey.value) return;
+  const storage = getStorage();
   const saved = readPersonalTablePreferences(
-    getStorage(),
+    storage,
     preferenceKey.value,
     allColumnKeys
   );
   preferences.value = {
-    visibleColumnKeys: saved.visibleColumnKeys,
+    visibleColumnKeys: mergeAddedDefaultColumns(
+      storage,
+      preferenceKey.value,
+      saved.visibleColumnKeys,
+      allColumnKeys,
+      NEWLY_ADDED_GP_COLUMNS
+    ),
     columnOrder: normalizeColumnOrder(saved.columnOrder, allColumnKeys),
     columnWidths: normalizeColumnWidths(saved.columnWidths, allColumnKeys)
   };

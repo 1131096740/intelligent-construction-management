@@ -529,6 +529,13 @@ describe("PaymentController authorization wiring", () => {
       contract: { contractVersionId: "contract-version-1" }
     });
     expect(paymentRead.getContractApplication).toHaveBeenCalledWith("contract-version-1");
+
+    await controller.contractApplication("contract-version-1", "contract_advance");
+    expect(paymentRead.getContractApplication).toHaveBeenLastCalledWith(
+      "contract-version-1",
+      undefined,
+      "contract_advance"
+    );
   });
 
   it("returns a project-scoped payment create capability", () => {

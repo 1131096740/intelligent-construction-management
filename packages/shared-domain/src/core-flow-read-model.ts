@@ -525,6 +525,43 @@ export interface PaymentDetailReadModel {
   executionBlockMessage: string;
   chainLinks: BusinessChainLink[];
   directPaymentSummary?: DirectPaymentSummaryReadModel;
+  advanceWarning?: ContractAdvanceWarningReadModel;
+  advanceSummary?: ContractAdvanceSummaryReadModel;
+}
+
+export interface ContractAdvanceWarningReadModel {
+  thresholdRatioBps: number;
+  thresholdPercentText: string;
+  unlimitedContractTotal: boolean;
+  contractAmountCents: MoneyCents | null;
+  existingAdvanceOccupiedCents: MoneyCents;
+  currentRequestAmountCents: MoneyCents;
+  projectedCumulativeAdvanceCents: MoneyCents;
+  singleRequestRatioBps: number | null;
+  singleRequestPercentText: string | null;
+  cumulativeRatioBps: number | null;
+  cumulativePercentText: string | null;
+  singleRequestExceedsThreshold: boolean;
+  cumulativeExceedsThreshold: boolean;
+  exceedsThreshold: boolean;
+  severity: "none" | "info" | "warning";
+  label: string | null;
+  message: string | null;
+}
+
+export interface ContractAdvanceSummaryReadModel {
+  unlimitedTotal: boolean;
+  contractAmountCents: MoneyCents | null;
+  contractOccupiedCents: MoneyCents;
+  contractRemainingCents: MoneyCents | null;
+  advancePaidCents: MoneyCents;
+  advanceInFlightCents: MoneyCents;
+  historicalUnsettledAdvanceCents: MoneyCents;
+  existingAdvanceOccupiedCents: MoneyCents;
+  warningThresholdRatioBps: number;
+  warningThresholdPercentText: string;
+  warningThresholdAmountCents: MoneyCents | null;
+  currentWarning: ContractAdvanceWarningReadModel;
 }
 
 export type ContractPaymentApplicationSectionType =
@@ -536,6 +573,7 @@ export type ContractPaymentApplicationSectionType =
 export type ContractPaymentApplicationMode =
   | "generic_contract_stage"
   | "text_agreement"
+  | "contract_advance"
   | "settlement_required";
 
 export interface ContractPaymentStageOptionReadModel {
@@ -569,6 +607,8 @@ export interface ContractPaymentApplicationPreviewReadModel {
   paymentMode: ContractPaymentApplicationMode;
   availableStages: ContractPaymentStageOptionReadModel[];
   textAgreement?: { paymentTermsVersionId: string; agreementText: string; fingerprint: string };
+  paymentAgreementText?: string | null;
+  advanceSummary?: ContractAdvanceSummaryReadModel;
   genericContractCapacity: {
     contractAmountCents: MoneyCents | null;
     contractOccupiedCents: MoneyCents;
@@ -689,6 +729,7 @@ export interface ContractBusinessOptionReadModel {
   settlementUnavailableReason: string | null;
   canCreatePayment: boolean;
   canApplyContractDirectPayment?: true;
+  canApplyContractAdvance?: true;
   paymentUnavailableReason: string | null;
   settlements: Array<{
     settlementId: string;

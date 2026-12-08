@@ -13,6 +13,7 @@ import { chinaDateOnly, GLOBAL_BUSINESS_ROLE_KEYS, type RoleKey } from "@jiangko
 import { resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
 import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { ApprovalProgressService } from "../approval/approval-progress.service";
+import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
 import { loadLatestApprovalRejections, type LatestApprovalRejection } from "../approval/latest-approval-rejection";
 import { ApprovalFormService } from "../approval/approval-form.service";
 import { snapshotApprovalSignature , withApprovalIdentity } from "../approval/approval-signature-snapshot";
@@ -256,24 +257,35 @@ export class ExpenseClaimService {
     const rejectionCandidateIds = rows
       .filter((row) => row.status === "draft" || row.status === "rejected")
       .map((row) => row.id);
-    const [projects, latestRejections] = await Promise.all([
+    const pendingApprovalIds = rows
+      .filter((row) => row.status === "approval_pending")
+      .map((row) => row.id);
+    const [projects, latestRejections, activeApprovals] = await Promise.all([
       projectIds.length
         ? this.prisma.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, code: true, name: true } })
         : Promise.resolve([]),
-      loadLatestApprovalRejections(this.prisma, "expense_claim", rejectionCandidateIds)
+      loadLatestApprovalRejections(this.prisma, "expense_claim", rejectionCandidateIds),
+      loadActiveApprovalSummaries(this.prisma, "expense_claim", pendingApprovalIds)
     ]);
     const projectsById = new Map(projects.map((project) => [project.id, project]));
-    return rows.map((row) => ({
-      ...row,
-      latestRejection: latestRejections.get(row.id) ?? null,
-      project: row.projectId ? projectsById.get(row.projectId) ?? null : null,
-      requestedAmountCents: moneyCentsToApi(row.requestedAmountCents),
-      requestedAmountYuan: row.requestedAmountYuan?.toFixed(4) ?? formatMoneyCentsAsPlainYuan(row.requestedAmountCents),
-      numericProtocolVersion: row.requestedAmountYuan == null ? 1 : 2,
-      loanOffsetAmountCents: moneyCentsToApi(row.loanOffsetAmountCents),
-      companyPayableAmountCents: moneyCentsToApi(row.companyPayableAmountCents),
-      fundedAmountCents: moneyCentsToApi(row.fundedAmountCents)
-    }));
+    return rows.map((row) => {
+      const latestRejection = latestRejections.get(row.id) ?? null;
+      const activeApproval = activeApprovals.get(row.id) ?? null;
+      return {
+        ...row,
+        latestRejection,
+        currentNodeName: expenseCurrentNodeLabel(row.status, Boolean(latestRejection), activeApproval?.currentNodeName),
+        pendingApproverNames: expensePendingOwnerLabel(row.status, row.applicantNameSnapshot, activeApproval?.pendingApproverNames),
+        returnReason: formatRejectionReason(latestRejection),
+        project: row.projectId ? projectsById.get(row.projectId) ?? null : null,
+        requestedAmountCents: moneyCentsToApi(row.requestedAmountCents),
+        requestedAmountYuan: row.requestedAmountYuan?.toFixed(4) ?? formatMoneyCentsAsPlainYuan(row.requestedAmountCents),
+        numericProtocolVersion: row.requestedAmountYuan == null ? 1 : 2,
+        loanOffsetAmountCents: moneyCentsToApi(row.loanOffsetAmountCents),
+        companyPayableAmountCents: moneyCentsToApi(row.companyPayableAmountCents),
+        fundedAmountCents: moneyCentsToApi(row.fundedAmountCents)
+      };
+    });
   }
 
   /**
@@ -377,6 +389,9 @@ export class ExpenseClaimService {
           ? "已驳回（待修改）"
           : expenseClaimStatusLabel(row.status, row.requestedAmountCents === "0"),
         latestRejection: row.latestRejection ?? null,
+        currentNodeName: row.currentNodeName,
+        pendingApproverNames: row.pendingApproverNames,
+        returnReason: row.returnReason,
         projectId: row.projectId,
         projectName: row.project ? `${row.project.code} · ${row.project.name}` : "公司日常",
         companyName: expensePaymentSubjectDisplayName(row),
@@ -442,7 +457,10 @@ export class ExpenseClaimService {
     const rejectionCandidateIds = rows
       .filter((row) => row.status === "draft" || row.status === "rejected")
       .map((row) => row.id);
-    const [projects, lines, latestRejections] = await Promise.all([
+    const pendingApprovalIds = rows
+      .filter((row) => row.status === "approval_pending")
+      .map((row) => row.id);
+    const [projects, lines, latestRejections, activeApprovals] = await Promise.all([
       projectIds.length
         ? this.prisma.project.findMany({
             where: { id: { in: projectIds } },
@@ -454,7 +472,8 @@ export class ExpenseClaimService {
         orderBy: [{ sortOrder: "asc" }],
         select: { expenseClaimId: true, expenseCategory: true }
       }),
-      loadLatestApprovalRejections(this.prisma, "expense_claim", rejectionCandidateIds)
+      loadLatestApprovalRejections(this.prisma, "expense_claim", rejectionCandidateIds),
+      loadActiveApprovalSummaries(this.prisma, "expense_claim", pendingApprovalIds)
     ]);
     const projectById = new Map(projects.map((project) => [project.id, project]));
     const categoryByClaimId = new Map<string, string>();
@@ -466,6 +485,7 @@ export class ExpenseClaimService {
     return rows.map((row) => {
       const project = row.projectId ? projectById.get(row.projectId) : undefined;
       const latestRejection = latestRejections.get(row.id) ?? null;
+      const activeApproval = activeApprovals.get(row.id) ?? null;
       return {
         id: row.id,
         code: row.code,
@@ -481,6 +501,9 @@ export class ExpenseClaimService {
           ? "已驳回（待修改）"
           : expenseClaimStatusLabel(row.status, row.requestedAmountCents === 0n),
         latestRejection,
+        currentNodeName: expenseCurrentNodeLabel(row.status, Boolean(latestRejection), activeApproval?.currentNodeName),
+        pendingApproverNames: expensePendingOwnerLabel(row.status, row.applicantNameSnapshot, activeApproval?.pendingApproverNames),
+        returnReason: formatRejectionReason(latestRejection),
         projectId: row.projectId,
         projectName: project ? `${project.code} · ${project.name}` : "公司日常",
         companyName: expensePaymentSubjectDisplayName(row),
@@ -526,6 +549,9 @@ export class ExpenseClaimService {
             row.reason,
             row.payeeName,
             row.statusLabel,
+            row.currentNodeName,
+            row.pendingApproverNames,
+            row.returnReason,
             row.claimTypeLabel,
             row.categoryLabel
           ]
@@ -2778,6 +2804,9 @@ type ExpenseLedgerRow = {
   status: string;
   statusLabel: string;
   latestRejection: LatestApprovalRejection | null;
+  currentNodeName: string;
+  pendingApproverNames: string;
+  returnReason: string;
   projectId: string | null;
   projectName: string;
   companyName: string;
@@ -2842,6 +2871,9 @@ const EXPENSE_LEDGER_COLUMNS: LedgerExcelColumn<Record<string, unknown>>[] = [
     total: "sum"
   },
   { header: "状态", key: "statusLabel", width: 16 },
+  { header: "当前节点", key: "currentNodeName", width: 18 },
+  { header: "当前处理人", key: "pendingApproverNames", width: 16 },
+  { header: "退回原因", key: "returnReason", width: 28 },
   { header: "经办人", key: "handledByName", width: 14 },
   { header: "更新时间", key: "updatedAtIso", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT }
 ];
@@ -2897,4 +2929,36 @@ function expenseCategoryLabel(
       : "待确认类别";
   }
   return lineCategory ?? "待确定";
+}
+
+function expenseCurrentNodeLabel(
+  status: string,
+  hasRejection: boolean,
+  activeNodeName?: string
+): string {
+  if (status === "approval_pending") return activeNodeName ?? "审批中";
+  if (status === "draft") return hasRejection ? "已退回修改" : "草稿填写";
+  if (status === "approved_pending_payment" || status === "partially_paid") return "待公司付款";
+  if (status === "approved_pending_disbursement" || status === "partially_disbursed") return "待放款";
+  if (status === "disbursed" || status === "offset_completed") return "已办结";
+  if (status === "rejected") return "已驳回";
+  return "—";
+}
+
+function expensePendingOwnerLabel(
+  status: string,
+  applicantName: string,
+  pendingApproverNames?: string
+): string {
+  if (status === "approval_pending") return pendingApproverNames ?? "审批人";
+  if (status === "draft") return applicantName || "申请人";
+  if (["approved_pending_payment", "partially_paid", "approved_pending_disbursement", "partially_disbursed"].includes(status)) {
+    return "财务";
+  }
+  return "—";
+}
+
+function formatRejectionReason(rejection: LatestApprovalRejection | null): string {
+  if (!rejection) return "—";
+  return `${rejection.actorName}：${rejection.comment || "已驳回，请核对修改"}`;
 }
