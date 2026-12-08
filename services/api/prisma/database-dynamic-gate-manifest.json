@@ -5,7 +5,7 @@
   "migrationBaseline": {
     "expectedDirectoryCount": 366,
     "terminalMigration": "20261208180000_public_cash_payment_subject_and_project_cost",
-    "terminalMigrationChecksum": "2129989efe8db9e6b14ebd932849b9562e899654b95429c207cbc282b222222a",
+    "terminalMigrationChecksum": "07fce101c5fe8c465c43488b11e2d95f22fcd5131dee3b04df4beaeb985fdde2",
     "postgresMajorVersion": 16,
     "containerImage": "postgres:16",
     "allowImagePull": false

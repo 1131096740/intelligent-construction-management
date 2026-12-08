@@ -6,7 +6,118 @@ BEGIN;
 
 ALTER TABLE public."ExpenseClaim"
   ALTER COLUMN "companyEntityId" DROP NOT NULL,
-  ALTER COLUMN "companyEntityNameSnapshot" DROP NOT NULL;
+  ALTER COLUMN "companyEntityNameSnapshot" DROP NOT NULL,
+  DROP CONSTRAINT IF EXISTS "ExpenseClaim_cost_bearing_company_check",
+  ADD CONSTRAINT "ExpenseClaim_cost_bearing_company_check" CHECK (
+    ("costBearingCompanySpecified" AND "projectId" IS NOT NULL AND "claimType" IN ('reimbursement', 'incidental_expense')
+      AND ("costBearingCompanyEntityId" IS NULL OR ("actualPurchaseBatchId" IS NULL AND "generalProcurementId" IS NULL)))
+    OR (NOT "costBearingCompanySpecified" AND "costBearingCompanyEntityId" IS NULL)
+  );
+
+CREATE OR REPLACE FUNCTION public.jg_expense_cost_bearing_company_frozen()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF (OLD.status <> 'draft' OR NEW.status <> 'draft') AND (
+    NEW."costBearingCompanySpecified" IS DISTINCT FROM OLD."costBearingCompanySpecified"
+    OR NEW."costBearingCompanyEntityId" IS DISTINCT FROM OLD."costBearingCompanyEntityId"
+  ) THEN
+    -- Allow controlled retroactive release from a legacy company-borne project claim
+    -- to project-borne (costBearingCompanySpecified = true, costBearingCompanyEntityId IS NULL)
+    -- while still unpaid (approved_pending_payment, fundedAmountCents = 0) with full
+    -- payment-subject adjustment audit metadata (e.g. BX-20261208-004).
+    IF NOT (
+      OLD.status = 'approved_pending_payment'
+      AND NEW.status = 'approved_pending_payment'
+      AND OLD."fundedAmountCents" = 0
+      AND NEW."fundedAmountCents" = 0
+      AND OLD."projectId" IS NOT NULL
+      AND NEW."projectId" IS NOT DISTINCT FROM OLD."projectId"
+      AND OLD."claimType" IN ('reimbursement', 'incidental_expense')
+      AND NEW."costBearingCompanySpecified" IS TRUE
+      AND NEW."costBearingCompanyEntityId" IS NULL
+      AND NEW."paymentSubjectAdjustedAt" IS NOT NULL
+      AND NEW."paymentSubjectAdjustedByUserId" IS NOT NULL
+      AND nullif(btrim(NEW."paymentSubjectAdjustmentReason"), '') IS NOT NULL
+    ) THEN
+      RAISE EXCEPTION 'expense cost bearing company is frozen after submission' USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END
+$$;
+
+CREATE OR REPLACE FUNCTION public."guard_general_procurement_payment"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  source public."GeneralProcurement"%ROWTYPE;
+  batch public."ActualPurchaseBatch"%ROWTYPE;
+  reserved BIGINT;
+  batch_used NUMERIC;
+  batch_refunded NUMERIC;
+  next_exposure NUMERIC;
+  previous_exposure NUMERIC := 0;
+  active_claims CONSTANT TEXT[] := ARRAY['approval_pending','approved_pending_payment','partially_paid','paid','offset_completed'];
+BEGIN
+  IF TG_OP = 'UPDATE' AND (NEW."generalProcurementId", NEW."generalProcurementRequestKey", NEW."generalProcurementFingerprint") IS DISTINCT FROM (OLD."generalProcurementId", OLD."generalProcurementRequestKey", OLD."generalProcurementFingerprint") THEN
+    RAISE EXCEPTION 'procurement payment source is immutable' USING ERRCODE = '23514';
+  END IF;
+  IF NEW."generalProcurementId" IS NULL THEN RETURN NEW; END IF;
+  IF TG_OP = 'UPDATE' AND NEW."actualPurchaseBatchId" IS DISTINCT FROM OLD."actualPurchaseBatchId" THEN
+    RAISE EXCEPTION 'procurement payment batch is immutable' USING ERRCODE = '23514';
+  END IF;
+  IF NEW."actualPurchaseBatchId" IS NOT NULL THEN
+    SELECT * INTO batch FROM public."ActualPurchaseBatch" WHERE "id" = NEW."actualPurchaseBatchId" FOR UPDATE;
+    SELECT * INTO source FROM public."GeneralProcurement" WHERE "id" = NEW."generalProcurementId" FOR KEY SHARE;
+    IF batch."kind" IS DISTINCT FROM 'general' OR batch."procurementId" IS DISTINCT FROM source."id"
+      OR batch."status" = 'voided'
+      OR source."requestProtocolVersion" IS DISTINCT FROM 2
+      OR source."status" IS DISTINCT FROM 'approved_pending_procurement'
+      OR NEW."claimType" IS DISTINCT FROM 'incidental_expense'
+      OR NEW."projectId" IS DISTINCT FROM source."projectId"
+      OR NEW."projectId" IS DISTINCT FROM batch."projectId"
+      OR (batch."companyEntityId" IS NOT NULL AND NEW."companyEntityId" IS NOT NULL AND NEW."companyEntityId" IS DISTINCT FROM batch."companyEntityId")
+      OR NEW."incidentalExpenseCategory" IS DISTINCT FROM ('procurement_' || source."category")
+      OR nullif(btrim(NEW."generalProcurementRequestKey"),'') IS NULL
+      OR NOT coalesce(NEW."generalProcurementFingerprint" ~ '^[a-f0-9]{64}$',false)
+    THEN
+      RAISE EXCEPTION 'procurement payment batch source mismatch' USING ERRCODE = '23514';
+    END IF;
+
+    next_exposure := NEW."fundedAmountCents" + CASE WHEN NEW."status" = ANY(active_claims)
+      THEN greatest(NEW."requestedAmountCents" - NEW."fundedAmountCents",0) ELSE 0 END;
+    IF TG_OP = 'UPDATE' THEN
+      previous_exposure := OLD."fundedAmountCents" + CASE WHEN OLD."status" = ANY(active_claims)
+        THEN greatest(OLD."requestedAmountCents" - OLD."fundedAmountCents",0) ELSE 0 END;
+    END IF;
+    IF next_exposure > previous_exposure THEN
+      SELECT coalesce(sum(c."fundedAmountCents" + CASE WHEN c."status" = ANY(active_claims)
+        THEN greatest(c."requestedAmountCents" - c."fundedAmountCents",0) ELSE 0 END),0)
+      INTO batch_used FROM public."ExpenseClaim" c
+      WHERE c."actualPurchaseBatchId" = batch."id" AND c."id" <> NEW."id";
+      SELECT coalesce(sum(r."amountCents"),0) INTO batch_refunded
+      FROM public."PaymentExecutionRefund" r
+      JOIN public."ExpenseClaimPaymentExecution" e ON e."id" = r."expenseClaimPaymentExecutionId"
+      JOIN public."ExpenseClaim" c ON c."id" = e."expenseClaimId"
+      WHERE r."executionType" = 'expense_claim_payment_execution' AND c."actualPurchaseBatchId" = batch."id";
+      IF batch_used + next_exposure - batch_refunded > batch."effectiveTotalAmountCents" THEN
+        RAISE EXCEPTION 'procurement payment exceeds actual purchase batch amount' USING ERRCODE = '23514';
+      END IF;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  SELECT * INTO source FROM "GeneralProcurement" WHERE "id" = NEW."generalProcurementId" FOR UPDATE;
+  IF source."status" IS DISTINCT FROM 'archived' OR NEW."projectId" IS DISTINCT FROM source."projectId"
+    OR (source."companyEntityId" IS NOT NULL AND NEW."companyEntityId" IS NOT NULL AND NEW."companyEntityId" IS DISTINCT FROM source."companyEntityId")
+    OR NEW."incidentalExpenseCategory" IS DISTINCT FROM ('procurement_' || source."category") THEN
+    RAISE EXCEPTION 'procurement payment source mismatch' USING ERRCODE = '23514';
+  END IF;
+  SELECT COALESCE(SUM("requestedAmountCents"),0) INTO reserved FROM "ExpenseClaim" WHERE "generalProcurementId" = source."id" AND "id" <> NEW."id" AND "status" <> 'rejected';
+  IF NEW."status" <> 'rejected' AND reserved + NEW."requestedAmountCents" > source."requestedAmountCents" THEN
+    RAISE EXCEPTION 'procurement payment exceeds approved amount' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
 
 ALTER TABLE public."SpotProcurementPayment"
   ADD COLUMN IF NOT EXISTS "payerAccountKind" TEXT;
@@ -20,7 +131,14 @@ ALTER TABLE public."SpotProcurementPayment"
 
 ALTER TABLE public."RegisteredOperationalPayment"
   ALTER COLUMN "projectId" DROP NOT NULL,
-  ALTER COLUMN "originalDebtorCompanyId" DROP NOT NULL;
+  ALTER COLUMN "originalDebtorCompanyId" DROP NOT NULL,
+  DROP CONSTRAINT IF EXISTS "RegisteredOperationalPayment_public_cash_payer",
+  ADD CONSTRAINT "RegisteredOperationalPayment_public_cash_payer" CHECK (
+    "actualPayerCompanyId" IS NOT NULL OR (
+      ("expenseExecutionId" IS NOT NULL OR "spotExecutionId" IS NOT NULL)
+      AND "actualPayerName" = '公共现金'
+    )
+  );
 
 CREATE OR REPLACE FUNCTION public.jg_registered_operational_payment_conservation()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
@@ -360,6 +478,7 @@ BEGIN
   END IF;
   SELECT execution.id, execution."paidAt", execution."createdAt", execution."executedByUserId",
     execution."amountCents", request.id AS payment_id, request."projectId", request."paymentType",
+    request."payeeUserId",
     operational.id AS operational_payment_id, operational."originalDebtorCompanyId"
   INTO source
   FROM public."SpotProcurementPaymentExecution" execution
@@ -395,7 +514,7 @@ BEGIN
     )
     AND NEW."creditorSubjectKind" IS NULL
     AND NEW."approvedPayerSubjectKind" IS NULL AND NEW."costBearingCompanySubjectKind" IS NULL
-    AND NEW."payeeSubjectKind" = CASE WHEN source."paymentType" = 'reimburse_employee' THEN 'employee' ELSE 'downstream_counterparty' END
+    AND NEW."payeeSubjectKind" = CASE WHEN source."payeeUserId" IS NOT NULL THEN 'employee' ELSE 'downstream_counterparty' END
     AND NEW."projectId" = source."projectId" AND NEW."amountCents" = source."amountCents"
     AND NEW."occurredAt" = source."paidAt" AND NEW."confirmedAt" = source."createdAt"
     AND NEW."confirmedByUserId" = source."executedByUserId"
