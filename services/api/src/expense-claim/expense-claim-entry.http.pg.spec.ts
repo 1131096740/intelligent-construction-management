@@ -201,25 +201,32 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
     } });
   }
 
-  (enabled ? it.each(["loan", "reimbursement", "incidental_expense"] as const) : it.skip.each(["loan", "reimbursement", "incidental_expense"] as const))("草稿删除边界：%s 新费用可删除且保留审计，旧借款保留", async claimType => {
+  (enabled ? it.each(["loan", "reimbursement", "incidental_expense"] as const) : it.skip.each(["loan", "reimbursement", "incidental_expense"] as const))("草稿删除边界：%s 新费用与暂支未提交草稿均可删除且保留审计", async claimType => {
     const prisma = app.get(PrismaService);
-    const historical = claimType === "loan" ? await seedHistoricalLoan("draft", "删除旧借款草稿测试") : null;
-    const created = claimType === "loan" ? null : await request("/expense-claims", selfInput(applicantUserId, claimType));
-    if (created) expect(created.status).toBe(201);
-    const row = await prisma.expenseClaim.findUniqueOrThrow({ where: { id: historical?.id ?? created!.body.id } });
+    const created = await request(
+      "/expense-claims",
+      claimType === "loan"
+        ? { claimType: "loan", loanFundingChannel: "company", projectId, applicantUserId, reason: "删除暂支草稿测试", requestedAmountCents: "1", loanExpectedClearanceOn: "2026-12-01" }
+        : selfInput(applicantUserId, claimType)
+    );
+    expect(created.status).toBe(201);
+    const row = await prisma.expenseClaim.findUniqueOrThrow({ where: { id: created.body.id } });
     const result = await request(`/expense-claims/${row.id}/draft-deletion`, { expectedUpdatedAt: row.updatedAt.toISOString() });
-    if (historical) {
-      expect(result.status).toBe(410);
-      expect(await prisma.expenseClaim.findUnique({ where: { id: row.id } })).toEqual(row);
-      expect(await prisma.auditLog.count({ where: { businessId: row.id, action: "expense_claim.draft.delete" } })).toBe(0);
-      return;
-    }
     expect(result).toMatchObject({ status: 201, body: { id: row.id } });
     expect(await prisma.expenseClaim.findUnique({ where: { id: row.id } })).toBeNull();
     expect(await prisma.expenseClaimLine.count({ where: { expenseClaimId: row.id } })).toBe(0);
     const audit = await prisma.auditLog.findFirstOrThrow({ where: { businessId: row.id, action: "expense_claim.draft.delete" } });
     expect(audit).toMatchObject({ actorUserId: applicantUserId, businessType: "expense_claim" });
-    expect(audit.metadata).toMatchObject({ code: row.code, claimType, projectId, companyEntityId, requestedAmountCents: "1", previousStatus: "draft", applicantUserId, handledByUserId: applicantUserId });
+    expect(audit.metadata).toMatchObject({
+      code: row.code,
+      claimType,
+      projectId,
+      companyEntityId: claimType === "loan" ? null : companyEntityId,
+      requestedAmountCents: "1",
+      previousStatus: "draft",
+      applicantUserId,
+      handledByUserId: applicantUserId
+    });
     expect(await prisma.auditLog.count({ where: { businessId: row.id, action: claimType === "incidental_expense" ? "incidental_expense.draft.create" : "expense_claim.draft.create" } })).toBe(1);
     expect(await prisma.auditLog.count({ where: { businessId: row.id, action: "expense_claim.draft.delete" } })).toBe(1);
     expect((await request(`/expense-claims/${row.id}`)).status).toBe(404);
@@ -787,49 +794,32 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
     expect((await request(`/approval-forms/expense_claim/${claimId}/download`, { confirmationPassword: accountPassword, downloadReason: "无关人员边界" }, strangerToken)).status).toBe(403);
   }, 60_000);
 
-  (enabled ? it : it.skip)("历史借款审批仅可查看，拒绝签批、催办和补生成缺失原件", async () => {
+  (enabled ? it : it.skip)("员工暂支备用金支持并联审批、进度查询与缺失审批表补生成", async () => {
     const db = app.get(PrismaService);
-    const pending = await seedHistoricalLoan("draft", "合成旧借款审批");
-    const frozenNodes = [{ name: "综合部主管", mode: "any", roleKeys: ["comprehensive_director"],
-      candidateUserIds: [approvalActorIds[0]!], candidateUserIdsByRole: { comprehensive_director: [approvalActorIds[0]!] } }];
-    const round = await db.approvalInstance.create({ data: {
-      businessType: "expense_claim", businessId: pending.id, flowType: "expense_claim.approve", status: "in_progress",
-      currentNodeIndex: 0, applicantUserId, frozenNodes
-    } });
-    const loan = await db.expenseClaim.update({ where: { id: pending.id }, data: {
-      status: "approval_pending", approvalInstanceId: round.id, submittedAt: new Date()
-    } });
-    const path = "/expense-claims/" + loan.id;
-    const approver = approvalTokens[0]!;
-    expect(await request(path, undefined, approver)).toMatchObject({
-      status: 200, body: { approval: { currentNodeName: "综合部主管", canReview: false } }
+    const created = await request("/expense-claims", {
+      claimType: "loan",
+      loanFundingChannel: "company",
+      projectId,
+      applicantUserId,
+      reason: "项目现场暂支备用金",
+      requestedAmountCents: "12500",
+      loanExpectedClearanceOn: "2026-12-01"
     });
-    for (const decision of ["approve", "reject"]) {
-      expect((await request(path + "/approval", { decision, comment: "保持历史" }, approver)).status).toBe(410);
+    expect(created.status).toBe(201);
+    const path = "/expense-claims/" + created.body.id;
+    expect((await request(path + "/submission", {})).status).toBe(201);
+    const duties = await Promise.all([0, 1, 2, 3].map(index => parallelReviewCoordinates(path, approvalTokens[index]!)));
+    expect(duties.map(item => item.approvalDutyIndex)).toEqual([0, 1, 2, 3]);
+    for (let index = 0; index < 4; index += 1) {
+      expect((await request(path + "/approval", { decision: "approve", ...duties[index]! }, approvalTokens[index]!)).status).toBe(201);
     }
-    expect((await request(`/other-project-payments/${loan.id}/approval`, { decision: "approve" }, approver)).status).toBe(404);
-    const progressPath = "/approval-progress/" + round.id;
-    const progress = await request(progressPath, undefined, approver);
-    expect(progress).toMatchObject({ status: 200, body: { canHandle: false, canRemind: false, pendingRecipients: [] } });
-    expect((await request(progressPath + "/remind", {
-      requestId: randomUUID(), reminderToken: (progress.body as unknown as { reminderToken: string }).reminderToken
-    })).status).toBe(410);
-    expect(await db.expenseClaim.findUnique({ where: { id: loan.id } })).toEqual(loan);
-    expect(await db.approvalInstance.findUnique({ where: { id: round.id } })).toEqual(round);
-    expect(await db.approvalActionLog.count({ where: { approvalInstanceId: round.id } })).toBe(0);
-
-    const approved = await seedHistoricalLoan("approved_pending_disbursement", "历史缺档借款");
-    const approvedRound = await db.approvalInstance.create({ data: {
-      businessType: "expense_claim", businessId: approved.id, flowType: "expense_claim.approve", status: "approved",
-      currentNodeIndex: 1, applicantUserId, frozenNodes
-    } });
-    const pdfPath = "/approval-forms/expense_claim/" + approved.id;
-    expect(await request(pdfPath + "/capability")).toMatchObject({ status: 200, body: { available: false } });
-    expect((await request(pdfPath + "/download", {
-      confirmationPassword: accountPassword, downloadReason: "核验历史"
-    })).status).toBe(410);
-    expect(await db.approvalFormGenerationClaim.count({ where: { approvalInstanceId: approvedRound.id } })).toBe(0);
-    expect(await db.pdfDocument.count({ where: { approvalInstanceId: approvedRound.id } })).toBe(0);
+    expect(await request(path)).toMatchObject({
+      status: 200,
+      body: { claimType: "loan", status: "approved_pending_disbursement", loanFundingChannel: "company" }
+    });
+    const pdfPath = "/approval-forms/expense_claim/" + created.body.id;
+    expect(await request(pdfPath + "/capability")).toMatchObject({ status: 200, body: { available: true } });
+    expect((await db.approvalActionLog.count({ where: { approvalInstanceId: duties[0]!.approvalInstanceId } }))).toBe(4);
   });
 
   (enabled ? it : it.skip)("历史合同附件即时回包含本人删除动作，连续删除保留上传与删除审计", async () => {
@@ -998,42 +988,34 @@ describe("费用统一录入真实 HTTP 与 PostgreSQL 16", () => {
     }
   }, 180_000);
 
-  (enabled ? it : it.skip)("员工借款拒绝新建和重提，仍按原权限读取历史冻结事实", async () => {
-    const legacyInput = { claimType: "loan", companyEntityId, projectId, applicantUserId, reason: "现场备用金", requestedAmountCents: "12500", loanExpectedClearanceOn: "2026-12-01" };
-    expect((await request("/expense-claims", legacyInput)).status).toBe(410);
-    const historical = await seedHistoricalLoan("draft", legacyInput.reason, projectId, 12500n);
-    const path = "/expense-claims/" + historical.id;
-    const db = app.get(PrismaService);
-    const snapshot = {
-      claimType: "loan", reason: "现场备用金", requestedAmountCents: "12500", requestedAmountYuan: "125.00", loanExpectedClearanceOn: "2026-12-01"
-    };
-    const definition = { key: "expense_claim.application", fields: [{ key: "loanExpectedClearanceOn", label: "预计清账日期", type: "date" }] };
-    await db.expenseClaimEntrySnapshot.create({ data: {
-      expenseClaimId: historical.id, operationObjectId: historical.id, operationObjectType: "expense_claim",
-      sceneKey: "expense_claim.application", businessAction: "expense_claim.submit", submissionRevision: "historical",
-      definitionVersion: 1, definitionSnapshot: definition, valuesSnapshot: snapshot, frozenByUserId: applicantUserId
-    } });
-    await db.expenseClaim.update({ where: { id: historical.id }, data: { submittedAt: new Date() } });
-    expect(await request(path)).toMatchObject({ status: 200, body: {
-      claimType: "loan", canEditReturnedDraft: false, canDeleteDraft: false, entrySnapshots: [expect.objectContaining({ valuesSnapshot: snapshot, definitionSnapshot: definition })]
-    } });
-    expect((await request(path, undefined, strangerToken)).status).toBe(404);
-    const capability = await request(path + "/capability");
-    expect(capability.status).toBe(200);
-    const { availableActions } = capability.body as unknown as { availableActions: string[] };
-    for (const action of ["submit_expense_claim", "attach_expense_claim_attachment", "remove_expense_claim_attachment", "delete_expense_claim_draft"]) {
-      expect(availableActions).not.toContain(action);
-    }
-    const form = new FormData();
-    form.append("file", new Blob(["synthetic PDF"], { type: "application/pdf" }), "合成旧附件.pdf");
-    const upload = await fetch(baseUrl + path + "/draft-attachment-file-uploads", {
-      method: "POST", headers: { authorization: "Bearer " + token }, body: form
+  (enabled ? it : it.skip)("员工暂支免填使用单位且无项目时免项目经理审批，支持驳回后改稿重提", async () => {
+    const missingChannel = { claimType: "loan", applicantUserId, reason: "缺少放款渠道", requestedAmountCents: "12500" };
+    expect((await request("/expense-claims", missingChannel)).status).toBe(400);
+    const created = await request("/expense-claims", {
+      claimType: "loan",
+      loanFundingChannel: "public_cash",
+      applicantUserId,
+      reason: "无项目出差暂支",
+      requestedAmountCents: "12500",
+      loanExpectedClearanceOn: "2026-12-01"
     });
-    expect(upload.status).toBe(403);
-    expect((await request(path + "/submission", {})).status).toBe(410);
-    expect((await request(path + "/draft", { reason: "旧借款修订", expectedUpdatedAt: historical.updatedAt.toISOString() }, token, "PATCH")).status).toBe(410);
-    expect(await db.expenseClaimEntrySnapshot.count({ where: { expenseClaimId: historical.id } })).toBe(1);
-    expect(await db.approvalInstance.count({ where: { businessType: "expense_claim", businessId: historical.id } })).toBe(0);
+    expect(created.status).toBe(201);
+    const path = "/expense-claims/" + created.body.id;
+    expect((await request(path, undefined, strangerToken)).status).toBe(404);
+    expect((await request(path + "/submission", {})).status).toBe(201);
+    // Non-project loan has 3 parallel nodes (no project manager): index 0, 2, 3 in approvalTokens
+    const duties = await Promise.all([0, 2, 3].map(index => parallelReviewCoordinates(path, approvalTokens[index]!)));
+    expect(duties.map(item => item.approvalDutyIndex)).toEqual([0, 1, 2]);
+    // Reject -> returns to draft for edit & resubmit
+    expect((await request(path + "/approval", { decision: "reject", comment: "请补充明细用途", ...duties[0]! }, approvalTokens[0]!)).status).toBe(201);
+    const returned = await request(path);
+    expect(returned).toMatchObject({ status: 200, body: { status: "draft", canEditReturnedDraft: true } });
+    expect((await request(path + "/draft", {
+      expectedUpdatedAt: returned.body.updatedAt,
+      reason: "无项目出差暂支（已补充说明）",
+      loanFundingChannel: "company"
+    }, token, "PATCH")).status).toBe(200);
+    expect((await request(path + "/submission", {})).status).toBe(201);
   });
 
   (enabled ? it : it.skip)("填写选项提供与提交快照相同的统一字段定义，非项目报销不借用个人资料授权", async () => {

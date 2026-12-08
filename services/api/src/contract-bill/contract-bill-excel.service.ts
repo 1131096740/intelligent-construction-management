@@ -15,14 +15,12 @@ import {
 import * as ExcelJS from "exceljs";
 import type { Cell, Row, Worksheet } from "exceljs";
 import { AuditService } from "../audit/audit.service";
-import { bumpContractAggregateRevision } from "../contract-workbench/contract-render-input-revision";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
 import { moneyCentsToApi } from "../money/decimal-money";
 import { ContractBillRowFactsValidationException, resolveContractBillRowFacts } from "./contract-bill-row-rules";
 import {
-  assertContractBillDerivedUnitPrices,
-  recalculateBillAndContractAmount
+  assertContractBillDerivedUnitPrices
 } from "./contract-bill-totals";
 import { loadOwnedEditableBill } from "./contract-bill-guards";
 import { resolveContractBillEntries } from "../contract-workbench/contract-business-entry-definition";
@@ -31,7 +29,6 @@ import {
   type ContractBillImportDiff,
   type ContractBillImportDiffRow
 } from "./contract-bill-import-diff";
-import { ContractBillLineageService } from "./contract-bill-lineage.service";
 
 const DATA_SHEET = "清单数据";
 const INSTRUCTION_SHEET = "填写说明";
@@ -125,11 +122,6 @@ export interface BillImportPreview extends Partial<BillImportSourcePreview> {
   diffs: ContractBillImportDiff[];
 }
 
-interface StoredBillImportPreview {
-  billRevision: number;
-  preview: BillImportPreview;
-}
-
 // 行计算后产生的可落库数据（金额为分，BigInt）。
 interface ResolvedRow {
   rowKey: string;
@@ -158,8 +150,7 @@ export class ContractBillExcelService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
-    private readonly files: FileService,
-    private readonly lineage: ContractBillLineageService = new ContractBillLineageService()
+    private readonly files: FileService
   ) {}
 
   async exportDraftData(contractVersionId: string, billKey: string, actorUserId: string) {
@@ -324,73 +315,6 @@ export class ContractBillExcelService {
     };
   }
 
-  async previewImport(
-    billId: string,
-    actorUserId: string,
-    input: ContractBillExcelImportDto
-  ): Promise<BillImportPreview & { importId: string }> {
-    const { fileId, mode } = this.parseImportInput(input);
-
-    return this.prisma.$transaction(async (tx) => {
-      // loadOwnedEditableBill 同时完成 owner + 可编辑状态校验；preview 不改动任何金额或行。
-      const { bill } = await this.loadBillContext(tx, billId, actorUserId);
-      if (bill.numericProtocolVersion === 2) throw new BadRequestException("清单金额精度已升级，请在刷新后的合同草稿中预检并保存");
-      const sourceFile = await tx.fileObject?.findUnique({
-        where: { id: fileId },
-        select: { contentSha256: true, storageStatus: true }
-      });
-      if (sourceFile && sourceFile.storageStatus !== "active") {
-        throw new BadRequestException("导入文件不存在或不可用，请重新上传后预检");
-      }
-      await this.files.assertCanDownloadFileById(fileId, actorUserId);
-      const buffer = (await this.files.getFileBuffer(fileId)).buffer;
-      const existingRows = await tx.contractBillRow.findMany({
-        where: { contractBillId: bill.id },
-        orderBy: { sortOrder: "asc" }
-      });
-      assertContractBillDerivedUnitPrices(existingRows, bill.pricingMode);
-      const importId = randomUUID();
-      const preview = await this.buildPreview(bill, mode, buffer, existingRows, importId);
-
-      const record = await tx.contractBillImport.create({
-        data: {
-          id: importId,
-          contractBillId: bill.id,
-          fileId,
-          fileSha256: sourceFile?.contentSha256 ?? null,
-          sourceContractVersionId: bill.contractVersionId,
-          targetContractVersionId: bill.contractVersionId,
-          expectedBillRevision: bill.revision,
-          mappingStatus:
-            mode === "version_replace" &&
-            preview.diffs.some((diff) => diff.kind === "manual_review")
-              ? "pending"
-              : "resolved",
-          mode,
-          status: "preview",
-          preview: this.toJson({ billRevision: bill.revision, preview }),
-          createdByUserId: actorUserId
-        }
-      });
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "contract.bill.import.preview",
-        businessType: "contract_bill_import",
-        businessId: record.id,
-        metadata: {
-          contractBillId: bill.id,
-          mode,
-          added: preview.added,
-          updated: preview.updated,
-          removed: preview.removed,
-          errors: preview.errors.length
-        }
-      });
-
-      return { importId: record.id, ...preview };
-    });
-  }
-
   async previewDraftImport(
     contractVersionId: string,
     billKey: string,
@@ -441,175 +365,6 @@ export class ContractBillExcelService {
       };
     });
   }
-
-  async applyImport(importId: string, actorUserId: string) {
-    return this.prisma.$transaction(async (tx) => {
-      const record = await tx.contractBillImport.findUnique({ where: { id: importId } });
-      if (!record) throw new NotFoundException("合同清单导入记录不存在");
-      if (record.status === "applied") {
-        throw new BadRequestException("该合同清单导入已应用，不能重复操作");
-      }
-      if (record.status !== "preview") {
-        throw new BadRequestException("当前合同清单导入状态不可应用");
-      }
-      // 应用仅以“清单 owner + 草稿可编辑状态”为准（见 loadBillContext），不要求 applier 是导入创建者，
-      // 以兼容草稿转交（Task 9 transferDraft）后新 owner 应用旧 owner 创建的待应用导入。
-      const storedPreview = this.parseStoredPreview(record.preview);
-      if (storedPreview.preview.errors.length > 0) {
-        throw new BadRequestException("合同清单导入预检存在错误，请先修正后重新预检");
-      }
-
-      const { bill, version } = await this.loadBillContext(
-        tx,
-        record.contractBillId,
-        actorUserId
-      );
-      if (bill.numericProtocolVersion === 2) throw new BadRequestException("清单金额精度已升级，请在刷新后的合同草稿中预检并保存");
-      if (bill.revision !== storedPreview.billRevision) {
-        throw new BadRequestException("合同清单已变化，请重新预检后再应用");
-      }
-      if (
-        record.expectedBillRevision !== null &&
-        record.expectedBillRevision !== bill.revision
-      ) {
-        throw new BadRequestException("合同清单修订已变化，请重新预检后再应用");
-      }
-      if (
-        record.sourceContractVersionId !== null &&
-        record.sourceContractVersionId !== version.id
-      ) {
-        throw new BadRequestException("合同清单来源版本已变化，请重新预检后再应用");
-      }
-      const sourceFile = await tx.fileObject?.findUnique({
-        where: { id: record.fileId },
-        select: { contentSha256: true, storageStatus: true }
-      });
-      if (sourceFile && (
-        sourceFile.storageStatus !== "active" ||
-        (record.fileSha256 !== null && sourceFile.contentSha256 !== record.fileSha256)
-      )) {
-        throw new BadRequestException("导入文件已变化或不可用，请重新预检后再应用");
-      }
-      await this.files.assertCanDownloadFileById(record.fileId, actorUserId);
-      const buffer = (await this.files.getFileBuffer(record.fileId)).buffer;
-      const existingRows = await tx.contractBillRow.findMany({
-        where: { contractBillId: bill.id },
-        orderBy: { sortOrder: "asc" }
-      });
-      assertContractBillDerivedUnitPrices(existingRows, bill.pricingMode);
-      // 重新解析以拿到可落库的精确金额；同时再次校验，拒绝中途被改动的文件。
-      const plan = await this.buildResolvedPlan(
-        bill,
-        record.mode as ImportMode,
-        buffer,
-        existingRows
-      );
-      if (plan.errors.length > 0) {
-        throw new BadRequestException("合同清单导入预检存在错误，请先修正后重新预检");
-      }
-
-      const removedRows = existingRows.filter((row) => plan.removeKeys.includes(row.rowKey));
-      if (removedRows.length) {
-        await this.lineage.assertRowsDeletable(
-          tx,
-          removedRows.map((row) => row.id),
-          { id: version.id, baseVersionId: version.baseVersionId }
-        );
-      }
-      if (plan.updates.some((updatedRow) =>
-        existingRows.find((row) => row.rowKey === updatedRow.rowKey)?.remainderDisposition === "cancelled"
-      )) {
-        throw new BadRequestException("已取消未实施余量的清单行不能通过普通编辑修改");
-      }
-      if (plan.updates.length) {
-        const existingByKey = new Map(existingRows.map((row) => [row.rowKey, row]));
-        await this.lineage.assertRowsOrdinarilyMutable(
-          tx,
-          { id: version.id, baseVersionId: version.baseVersionId },
-          plan.updates.map((row) => ({
-            row: existingByKey.get(row.rowKey)!,
-            nextUnit: row.unit,
-            nextQuantity: row.quantity
-          }))
-        );
-      }
-
-      const newRevision = await this.lockBillRevision(
-        tx,
-        bill,
-        version,
-        actorUserId
-      );
-
-      for (const rowKey of plan.removeKeys) {
-        await tx.contractBillRow.deleteMany({
-          where: { contractBillId: bill.id, rowKey }
-        });
-      }
-      for (const row of plan.updates) {
-        await tx.contractBillRow.updateMany({
-          where: { contractBillId: bill.id, rowKey: row.rowKey },
-          data: this.toRowData(row)
-        });
-      }
-      let sortOrder = await tx.contractBillRow.count({ where: { contractBillId: bill.id } });
-      for (const row of plan.adds) {
-        const created = await tx.contractBillRow.create({
-          data: {
-            contractBillId: bill.id,
-            rowKey: row.rowKey,
-            sortOrder: sortOrder++,
-            ...this.toRowData(row)
-          }
-        });
-        await this.lineage.bindNewRow(tx, {
-          contractId: version.contractId,
-          contractVersionId: version.id,
-          contractBillRowId: created.id,
-          actorUserId
-        });
-      }
-
-      await recalculateBillAndContractAmount(tx, bill, version);
-
-      const applied = await tx.contractBillImport.updateMany({
-        where: { id: record.id, status: "preview" },
-        data: {
-          status: "applied",
-          appliedByUserId: actorUserId,
-          appliedAt: new Date()
-        }
-      });
-      if (applied.count !== 1) {
-        throw new BadRequestException("该合同清单导入已应用，不能重复操作");
-      }
-
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "contract.bill.import.apply",
-        businessType: "contract_bill_import",
-        businessId: record.id,
-        metadata: {
-          contractBillId: bill.id,
-          mode: record.mode,
-          added: plan.adds.length,
-          updated: plan.updates.length,
-          removed: plan.removeKeys.length,
-          newRevision
-        }
-      });
-
-      const updatedBill = await tx.contractBill.findUnique({ where: { id: bill.id } });
-      const rows = await tx.contractBillRow.findMany({
-        where: { contractBillId: bill.id },
-        orderBy: { sortOrder: "asc" }
-      });
-      assertContractBillDerivedUnitPrices(rows);
-      return this.toReadModel({ importId: record.id, bill: updatedBill, rows });
-    });
-  }
-
-  // ── Parsing & validation ──────────────────────────────────────────────
 
   private async buildPreview(
     bill: BillContext,
@@ -996,28 +751,6 @@ export class ContractBillExcelService {
     };
   }
 
-  private toRowData(row: ResolvedRow) {
-    return {
-      itemCode: row.itemCode,
-      itemName: row.itemName,
-      specification: row.specification,
-      unit: row.unit,
-      quantity: row.quantity,
-      unitPrice: row.unitPrice,
-      taxRate: row.taxRatePercent,
-      taxRateSource: row.taxRateSource,
-      pricingFactStatus: row.pricingFactStatus,
-      precisionPolicy: row.precisionPolicy,
-      taxInclusiveAmountCents: row.taxInclusiveAmountCents,
-      taxExclusiveAmountCents: row.taxExclusiveAmountCents,
-      taxAmountCents: row.taxAmountCents,
-      taxExclusiveUnitPrice: row.taxExclusiveUnitPrice,
-      isProvisional: row.isProvisional,
-      settlementBasis: row.settlementBasis,
-      customData: row.customData
-    };
-  }
-
   private toCandidateRow(
     row: ResolvedRow,
     importId: string,
@@ -1368,38 +1101,6 @@ export class ContractBillExcelService {
     return this.loadBillContext(tx, bill.id, actorUserId);
   }
 
-  private async lockBillRevision(
-    tx: Prisma.TransactionClient,
-    bill: { id: string; contractVersionId: string; revision: number },
-    version: { id: string; contractId: string; draftRevision: number },
-    actorUserId: string
-  ) {
-    const newRevision = await bumpContractAggregateRevision(
-      tx,
-      version.id,
-      version.draftRevision
-    );
-    const ownerGate = await tx.contract.updateMany({
-      where: { id: version.contractId, ownerUserId: actorUserId, voidedAt: null },
-      data: { ownerUserId: actorUserId }
-    });
-    if (ownerGate.count !== 1) {
-      throw new BadRequestException("合同清单已变化或当前状态不可编辑，请刷新后重试");
-    }
-    const billGate = await tx.contractBill.updateMany({
-      where: {
-        id: bill.id,
-        contractVersionId: bill.contractVersionId,
-        revision: bill.revision
-      },
-      data: { revision: { increment: 1 } }
-    });
-    if (billGate.count !== 1) {
-      throw new BadRequestException("合同清单已变化或当前状态不可编辑，请刷新后重试");
-    }
-    return newRevision;
-  }
-
   // ── Column / schema helpers ──────────────────────────────────────────
 
   private templateColumns(bill: BillContext): CoreFieldDef[] {
@@ -1460,20 +1161,6 @@ export class ContractBillExcelService {
     return name.replace(/[\\/:*?"<>|]+/g, "_").trim() || "合同清单";
   }
 
-  private parseImportInput(input: ContractBillExcelImportDto): ContractBillExcelImportDto {
-    if (!this.isPlainObject(input)) {
-      throw new BadRequestException("Excel 导入提交内容必须是对象");
-    }
-    if (typeof input.fileId !== "string" || !input.fileId.trim()) {
-      throw new BadRequestException("文件标识不能为空");
-    }
-    if (input.mode !== "replace" && input.mode !== "update" && input.mode !== "append" &&
-      input.mode !== "version_replace") {
-      throw new BadRequestException("导入模式必须是替换、更新、追加或新版清单导入");
-    }
-    return { fileId: input.fileId.trim(), mode: input.mode };
-  }
-
   private parseDraftImportInput(input: ContractDraftBillExcelImportPreviewDto) {
     if (
       !this.isPlainObject(input) ||
@@ -1483,19 +1170,6 @@ export class ContractBillExcelService {
       throw new BadRequestException("文件标识不能为空");
     }
     return input.fileId.trim();
-  }
-
-  private parseStoredPreview(value: Prisma.JsonValue): StoredBillImportPreview {
-    if (
-      !this.isPlainObject(value) ||
-      typeof value.billRevision !== "number" ||
-      !Number.isInteger(value.billRevision) ||
-      !this.isPlainObject(value.preview) ||
-      !Array.isArray(value.preview.errors)
-    ) {
-      throw new BadRequestException("合同清单导入预检数据无效");
-    }
-    return value as unknown as StoredBillImportPreview;
   }
 
   private isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -1514,22 +1188,6 @@ export class ContractBillExcelService {
     } catch {
       throw new BadRequestException("Excel 导入结果包含无法保存的内容");
     }
-  }
-
-  private toReadModel<T>(value: T): T {
-    return this.convertReadValue(value) as T;
-  }
-
-  private convertReadValue(value: unknown): unknown {
-    if (typeof value === "bigint") return moneyCentsToApi(value);
-    if (value instanceof Prisma.Decimal) return value.toString();
-    if (Array.isArray(value)) return value.map((item) => this.convertReadValue(item));
-    if (value !== null && typeof value === "object" && !(value instanceof Date)) {
-      return Object.fromEntries(
-        Object.entries(value).map(([key, item]) => [key, this.convertReadValue(item)])
-      );
-    }
-    return value;
   }
 }
 

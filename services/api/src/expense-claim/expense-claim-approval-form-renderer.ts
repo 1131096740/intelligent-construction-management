@@ -24,6 +24,7 @@ export type ExpenseClaimApprovalFormInput = {
   generalProcurementCode?: string | null;
   code: string;
   companyName: string;
+  loanFundingChannel?: string | null;
   projectName: string;
   applicantName: string;
   handlerName: string;
@@ -122,10 +123,19 @@ export async function renderExpenseClaimApprovalForm(
     }
   }
   if (input.claimType === "loan") {
-    infoFields.push({
-      label: "预计清账日期",
-      value: input.loanExpectedClearanceAt ? formatDate(input.loanExpectedClearanceAt) : "未指定"
-    });
+    const channelLabel =
+      input.loanFundingChannel === "public_cash"
+        ? "现金（综合部主管放款）"
+        : input.loanFundingChannel === "company"
+          ? "公司（财务/出纳放款）"
+          : "未指定";
+    infoFields.push(
+      { label: "放款渠道", value: channelLabel },
+      {
+        label: "预计清账日期",
+        value: input.loanExpectedClearanceAt ? formatDate(input.loanExpectedClearanceAt) : "未指定"
+      }
+    );
   }
 
   infoFields.push({
@@ -194,7 +204,13 @@ export async function renderExpenseClaimApprovalForm(
     incomplete,
     primaryParties: {
       leftLabel: "付款方",
-      leftValue: input.companyName || "待明确付款主体",
+      leftValue:
+        input.companyName ||
+        (input.claimType === "loan"
+          ? input.loanFundingChannel === "public_cash"
+            ? "公共现金（综合部主管）"
+            : "公司账户（财务放款）"
+          : "待明确付款主体"),
       rightLabel: "收款方",
       rightValue: payeeDisplay || "—"
     },

@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 409,
+    "registeredActionCount": 416,
     "pageActionCount": 103,
-    "backgroundActionCount": 306,
-    "reachableVueFileCount": 226,
+    "backgroundActionCount": 313,
+    "reachableVueFileCount": 227,
     "routeRootCount": 89,
-    "totalVueFileCount": 226,
-    "parsedVueFileCount": 226,
-    "reachableProductionModuleCount": 387,
-    "templateEventDirectiveCount": 1401,
+    "totalVueFileCount": 227,
+    "parsedVueFileCount": 227,
+    "reachableProductionModuleCount": 388,
+    "templateEventDirectiveCount": 1416,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 402,
-    "candidateProductionMutationConsumerCount": 402,
-    "acceptedProductionMutationConsumerCount": 402,
-    "productionMutationConsumerPairCount": 402,
+    "coveredProductionMutationConsumerCount": 409,
+    "candidateProductionMutationConsumerCount": 409,
+    "acceptedProductionMutationConsumerCount": 409,
+    "productionMutationConsumerPairCount": 409,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 392,
-    "reachableProductionModuleCount": 387,
-    "totalVueFileCount": 226,
-    "parsedVueFileCount": 226
+    "totalProductionModuleCount": 393,
+    "reachableProductionModuleCount": 388,
+    "totalVueFileCount": 227,
+    "parsedVueFileCount": 227
   },
   "actions": [
     {
@@ -9795,7 +9795,7 @@
         "event": "call",
         "handler": "appendExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 428,
+        "sourceLine": 450,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9864,7 +9864,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimAppendAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 492,
+        "sourceLine": 514,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9933,7 +9933,7 @@
         "event": "call",
         "handler": "attachExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 417,
+        "sourceLine": 439,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10002,7 +10002,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 484,
+        "sourceLine": 506,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10192,7 +10192,7 @@
         "event": "call",
         "handler": "removeExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 439,
+        "sourceLine": 461,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10257,7 +10257,7 @@
         "event": "call",
         "handler": "createExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 477,
+        "sourceLine": 519,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10326,7 +10326,7 @@
         "event": "call",
         "handler": "deleteExpenseClaimDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 508,
+        "sourceLine": 530,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10431,7 +10431,7 @@
         "event": "call",
         "handler": "generateExpenseClaimFinalPaymentPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 476,
+        "sourceLine": 498,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10482,6 +10482,496 @@
       ]
     },
     {
+      "id": "expense-claim.loan-disbursement-voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadLoanDisbursementVoucherWithCapability",
+        "kind": "background_call",
+        "sourceLine": 261,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "record_expense_claim_loan_disbursement",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "uploadExpenseClaimDisbursementVoucherFile",
+          "method": "POST",
+          "path": "/expense-claims/:param/disbursement-voucher-file-uploads",
+          "normalizedKey": "POST /expense-claims/:param/disbursement-voucher-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/disbursement-voucher-file-uploads",
+            "normalizedKey": "POST /expense-claims/:param/disbursement-voucher-file-uploads",
+            "controller": "ExpenseClaimController",
+            "handler": "uploadDisbursementVoucherFile",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "expense_claim.disburse"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadLoanDisbursementVoucherWithCapability",
+              "uploadExpenseClaimDisbursementVoucherFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.loan-disbursement.record",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "recordLoanDisbursementWithCapability",
+        "kind": "background_call",
+        "sourceLine": 274,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "record_expense_claim_loan_disbursement",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "recordExpenseClaimLoanDisbursement",
+          "method": "POST",
+          "path": "/expense-claims/:param/disbursements",
+          "normalizedKey": "POST /expense-claims/:param/disbursements",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/disbursements",
+            "normalizedKey": "POST /expense-claims/:param/disbursements",
+            "controller": "ExpenseClaimController",
+            "handler": "recordLoanDisbursement",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "expense_claim.disburse"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "recordLoanDisbursementWithCapability",
+              "recordExpenseClaimLoanDisbursement"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.loan-final-disbursement-pdf.generate",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "generateLoanFinalDisbursementPdfWithCapability",
+        "kind": "background_call",
+        "sourceLine": 326,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "generate_expense_claim_loan_final_disbursement_pdf",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "generateExpenseClaimLoanFinalDisbursementPdf",
+          "method": "POST",
+          "path": "/expense-claims/:param/final-disbursement-pdf",
+          "normalizedKey": "POST /expense-claims/:param/final-disbursement-pdf",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/final-disbursement-pdf",
+            "normalizedKey": "POST /expense-claims/:param/final-disbursement-pdf",
+            "controller": "ExpenseClaimController",
+            "handler": "generateLoanFinalDisbursementPdf",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "generateLoanFinalDisbursementPdfWithCapability",
+              "generateExpenseClaimLoanFinalDisbursementPdf"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.loan-funding-channel.adjust",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "adjustLoanFundingChannelWithCapability",
+        "kind": "background_call",
+        "sourceLine": 249,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "adjust_expense_claim_loan_funding_channel",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "adjustExpenseClaimLoanFundingChannel",
+          "method": "POST",
+          "path": "/expense-claims/:param/loan-funding-channel",
+          "normalizedKey": "POST /expense-claims/:param/loan-funding-channel",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/loan-funding-channel",
+            "normalizedKey": "POST /expense-claims/:param/loan-funding-channel",
+            "controller": "ExpenseClaimController",
+            "handler": "adjustLoanFundingChannel",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "adjustLoanFundingChannelWithCapability",
+              "adjustExpenseClaimLoanFundingChannel"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.loan-repayment-voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadLoanRepaymentVoucherWithCapability",
+        "kind": "background_call",
+        "sourceLine": 286,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "record_expense_claim_loan_repayment",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "uploadExpenseClaimRepaymentVoucherFile",
+          "method": "POST",
+          "path": "/expense-claims/:param/repayment-voucher-file-uploads",
+          "normalizedKey": "POST /expense-claims/:param/repayment-voucher-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/repayment-voucher-file-uploads",
+            "normalizedKey": "POST /expense-claims/:param/repayment-voucher-file-uploads",
+            "controller": "ExpenseClaimController",
+            "handler": "uploadRepaymentVoucherFile",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "expense_claim.repayment.record"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadLoanRepaymentVoucherWithCapability",
+              "uploadExpenseClaimRepaymentVoucherFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.loan-repayment.record",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "recordLoanRepaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 299,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "record_expense_claim_loan_repayment",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "recordExpenseClaimLoanRepayment",
+          "method": "POST",
+          "path": "/expense-claims/:param/repayments",
+          "normalizedKey": "POST /expense-claims/:param/repayments",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/repayments",
+            "normalizedKey": "POST /expense-claims/:param/repayments",
+            "controller": "ExpenseClaimController",
+            "handler": "recordRepayment",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "expense_claim.repayment.record"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "recordLoanRepaymentWithCapability",
+              "recordExpenseClaimLoanRepayment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.loan-repayment.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "ownerRoutePaths": [
+        "/费用与报销/:claimId",
+        "/费用与报销/:claimId/修改草稿",
+        "/费用与报销/:claimId/办理审批",
+        "/费用与报销/:claimId/登记付款",
+        "/费用与报销/:claimId/调整付款主体"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseLoanRepaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 311,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "reverse_expense_claim_loan_repayment",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "reverseExpenseClaimLoanRepayment",
+          "method": "POST",
+          "path": "/expense-claims/:param/repayments/:param/reversal",
+          "normalizedKey": "POST /expense-claims/:param/repayments/:param/reversal",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/repayments/:repaymentId/reversal",
+            "normalizedKey": "POST /expense-claims/:param/repayments/:param/reversal",
+            "controller": "ExpenseClaimController",
+            "handler": "reverseRepayment",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "expense_claim.repayment.reverse"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseLoanRepaymentWithCapability",
+              "reverseExpenseClaimLoanRepayment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "expense-claim.payment-subject.adjust",
       "usage": "background",
       "routePaths": [
@@ -10500,7 +10990,7 @@
         "event": "call",
         "handler": "adjustExpenseClaimPaymentSubjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 454,
+        "sourceLine": 476,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10573,7 +11063,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 500,
+        "sourceLine": 522,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10642,7 +11132,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 465,
+        "sourceLine": 487,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10711,7 +11201,7 @@
         "event": "call",
         "handler": "editReturnedExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 371,
+        "sourceLine": 393,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10780,7 +11270,7 @@
         "event": "call",
         "handler": "reviewExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 395,
+        "sourceLine": 417,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10849,7 +11339,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 330,
+        "sourceLine": 352,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10918,7 +11408,7 @@
         "event": "call",
         "handler": "withdrawExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 347,
+        "sourceLine": 369,
         "sourceColumn": 0
       },
       "semantic": "business_write",

@@ -5,8 +5,6 @@ import { AuditService } from "../audit/audit.service";
 import { inspectSignedPdf } from "../contract/contract-formal-pdf-inspector";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
-import type { LinkSettlementCounterpartySignedDocumentDto } from "./dto/settlement-signed-document.dto";
-import { lockSettlementDraftMutationBoundary } from "./settlement-draft-lifecycle";
 
 const SHA256 = /^[0-9a-f]{64}$/u;
 
@@ -54,126 +52,6 @@ export class SettlementCounterpartyDocumentService {
     @Optional() private readonly files?: FileService
   ) {}
 
-  async link(
-    projectId: string,
-    draftId: string,
-    actorUserId: string,
-    input: LinkSettlementCounterpartySignedDocumentDto
-  ) {
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        const draft = await this.lockDraft(tx, draftId);
-        this.assertEditable(draft, projectId, actorUserId, input.expectedRevision);
-        const documents = await this.lockDocuments(tx, draft.id);
-        this.assertReplacementGraph(documents);
-        const frozen = documents.find((item) =>
-          item.id === input.frozenDocumentId && item.purpose === "frozen_counterparty_copy" &&
-          item.status === "active" && item.sourceRevision === draft.revision
-        );
-        if (!frozen || !SHA256.test(frozen.contentSha256)) {
-          throw this.deny("冻结版结算单已过期，请按当前草稿重新生成", "settlement.counterparty_document.frozen_denied");
-        }
-        const inspections = new Map<string, Awaited<ReturnType<typeof inspectSignedPdf>>>();
-        const inspectionRequests = [
-          { key: "frozen", fileId: frozen.fileId, expectedSha: frozen.contentSha256 },
-          { key: "uploaded", fileId: input.uploadedFileId, owner: actorUserId }
-        ].sort((left, right) => left.fileId.localeCompare(right.fileId));
-        for (const request of inspectionRequests) {
-          inspections.set(
-            request.key,
-            await this.inspectFile(tx, request.fileId, request.expectedSha, request.owner)
-          );
-        }
-        const frozenPdf = inspections.get("frozen")!;
-        if (frozenPdf.pageCount !== frozen.pageCount) {
-          throw this.deny("冻结版结算单完整性校验失败，请重新生成", "settlement.counterparty_document.frozen_denied");
-        }
-        const uploadedPdf = inspections.get("uploaded")!;
-        this.assertDeclaration(input, uploadedPdf.pageCount);
-        const pdfInspection = this.comparePdfFacts(frozenPdf, uploadedPdf);
-        const bound = await tx.settlementSignedDocument.findFirst({
-          where: { fileId: input.uploadedFileId }
-        });
-        const same = documents.find((item) =>
-          item.purpose === "counterparty_signed_original" && item.status === "active" &&
-          item.sourceRevision === draft.revision && item.fileId === input.uploadedFileId
-        );
-        if (bound && !same) {
-          throw this.deny("该扫描件已关联其他结算签章事实，请重新上传", "settlement.counterparty_document.file_reuse_denied");
-        }
-        if (same && this.sameDeclaration(same.declarationSnapshot, input)) return same;
-        const previous = documents.find((item) =>
-          item.purpose === "counterparty_signed_original" && item.status === "active" &&
-          item.sourceRevision === draft.revision
-        );
-        if (previous && documents.some((item) => item.supersedesId === previous.id)) {
-          throw this.deny("当前乙方扫描件已有替代记录，请刷新后重试", "settlement.counterparty_document.replacement_denied");
-        }
-        if (previous) {
-          await tx.settlementSignedDocument.update({
-            where: { id: previous.id },
-            data: { status: "superseded", invalidatedAt: new Date(), invalidationReason: "已上传新的乙方完整签章扫描件" }
-          });
-        }
-        const created = await tx.settlementSignedDocument.create({
-          data: {
-            settlementDraftId: draft.id,
-            purpose: "counterparty_signed_original",
-            fileId: input.uploadedFileId,
-            contentSha256: uploadedPdf.sha256,
-            pageCount: uploadedPdf.pageCount,
-            sourceRevision: draft.revision,
-            businessSnapshotToken: frozen.businessSnapshotToken,
-            status: "active",
-            generationStatus: "not_applicable",
-            declarationSnapshot: {
-              ...input.declaration,
-              pdfInspection
-            } as unknown as Prisma.InputJsonValue,
-            declaredByUserId: actorUserId,
-            declaredAt: new Date(),
-            uploadedByUserId: actorUserId,
-            supersedesId: previous?.id ?? null
-          }
-        });
-        await this.audit?.record(tx, {
-          actorUserId,
-          action: "settlement.counterparty_document.link",
-          businessType: "settlement_draft",
-          businessId: draft.id,
-          metadata: {
-            documentId: created.id,
-            sourceRevision: draft.revision,
-            pageCount: created.pageCount,
-            pdfInspection
-          }
-        });
-        return created;
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    } catch (error) {
-      await this.persistDenial(draftId, actorUserId, error);
-      if (this.isSerializationConflict(error)) {
-        throw new BadRequestException("结算签章文件正在更新，请刷新后重试");
-      }
-      if (this.isUniqueConflict(error)) {
-        const existing = await this.prisma.settlementSignedDocument.findFirst({
-          where: {
-            settlementDraftId: draftId,
-            purpose: "counterparty_signed_original",
-            status: "active",
-            fileId: input.uploadedFileId,
-            sourceRevision: input.expectedRevision
-          }
-        });
-        if (existing && this.sameDeclaration(existing.declarationSnapshot, input)) {
-          return existing;
-        }
-        throw new BadRequestException("结算签章文件已被更新，请刷新后确认当前版本");
-      }
-      throw error;
-    }
-  }
-
   async assertReadyForSubmission(tx: Prisma.TransactionClient, draft: LockedDraft) {
     if (draft.governanceVersion !== 1) return null;
     const documents = await this.lockDocuments(tx, draft.id);
@@ -201,51 +79,8 @@ export class SettlementCounterpartyDocumentService {
     };
   }
 
-  private async lockDraft(tx: Prisma.TransactionClient, id: string) {
-    const boundary = await lockSettlementDraftMutationBoundary(tx, id);
-    if (!boundary) {
-      throw this.deny(
-        "未找到结算草稿，请刷新后重试",
-        "settlement.counterparty_document.draft_denied"
-      );
-    }
-    if (boundary.lifecycle.lifecycleKind === "formal_record") {
-      throw this.deny(
-        `该结算草稿已形成正式结算，不能再关联乙方扫描件：${boundary.lifecycle.blockers.join("、")}`,
-        "settlement.counterparty_document.draft_denied"
-      );
-    }
-    return boundary.draft;
-  }
-
   private lockDocuments(tx: Prisma.TransactionClient, draftId: string) {
     return tx.$queryRaw<SignedDocumentRow[]>(Prisma.sql`SELECT "id", "settlementDraftId", "purpose", "fileId", "contentSha256", "pageCount", "sourceRevision", "businessSnapshotToken", "status", "declarationSnapshot", "supersedesId" FROM "SettlementSignedDocument" WHERE "settlementDraftId" = ${draftId} ORDER BY "createdAt" ASC, "id" ASC FOR UPDATE`);
-  }
-
-  private assertEditable(
-    draft: LockedDraft,
-    projectId: string,
-    actorUserId: string,
-    revision: number
-  ) {
-    if (draft.projectId !== projectId) {
-      throw this.deny(
-        "未找到当前项目的结算草稿，请刷新后重试",
-        "settlement.counterparty_document.project_denied"
-      );
-    }
-    if (draft.ownerUserId !== actorUserId) throw this.deny("只能由结算草稿经办人关联乙方扫描件", "settlement.counterparty_document.owner_denied");
-    if (draft.status !== "draft" || draft.governanceVersion !== 1) throw this.deny("当前结算草稿不能使用新签章文件入口", "settlement.counterparty_document.draft_denied");
-    if (draft.revision !== revision) throw this.deny("结算草稿已更新，请刷新后重新上传当前修订版扫描件", "settlement.counterparty_document.revision_denied");
-  }
-
-  private assertDeclaration(input: LinkSettlementCounterpartySignedDocumentDto, pageCount: number) {
-    const declaration = input.declaration;
-    if (!declaration || declaration.pageOrderMatchesFrozenDocument !== true ||
-      declaration.counterpartySignedAndDated !== true || declaration.everyPageStamped !== true ||
-      (pageCount > 1 && declaration.crossPageSealCompleted !== true)) {
-      throw this.deny("请逐项确认乙方签字、日期、逐页盖章、骑缝章和页序", "settlement.counterparty_document.declaration_denied");
-    }
   }
 
   private storedDeclarationComplete(value: Prisma.JsonValue | null, pageCount: number) {
@@ -253,11 +88,6 @@ export class SettlementCounterpartyDocumentService {
       ["pageOrderMatchesFrozenDocument", "counterpartySignedAndDated", "everyPageStamped"]
         .every((key) => (value as Prisma.JsonObject)[key] === true) &&
       (pageCount <= 1 || (value as Prisma.JsonObject).crossPageSealCompleted === true));
-  }
-
-  private sameDeclaration(value: Prisma.JsonValue | null, input: LinkSettlementCounterpartySignedDocumentDto) {
-    return Boolean(value && typeof value === "object" && !Array.isArray(value) &&
-      Object.entries(input.declaration).every(([key, item]) => (value as Prisma.JsonObject)[key] === item));
   }
 
   private assertReplacementGraph(documents: SignedDocumentRow[]) {
@@ -322,16 +152,4 @@ export class SettlementCounterpartyDocumentService {
     try { await this.prisma.$transaction((tx) => this.audit!.record(tx, { actorUserId, action: error.action, businessType: "settlement_draft", businessId: draftId, metadata: { tag: error.action, reason: error.message } })); } catch { /* preserve original denial */ }
   }
 
-  private isUniqueConflict(error: unknown) {
-    return Boolean(error && typeof error === "object" && "code" in error && error.code === "P2002");
-  }
-
-  private isSerializationConflict(error: unknown) {
-    return Boolean(
-      error && typeof error === "object" && "code" in error &&
-      (error.code === "P2034" ||
-        (error.code === "P2010" && "meta" in error && error.meta &&
-          typeof error.meta === "object" && "code" in error.meta && error.meta.code === "40001"))
-    );
-  }
 }

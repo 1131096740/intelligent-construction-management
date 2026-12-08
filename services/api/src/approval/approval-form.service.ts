@@ -952,9 +952,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       });
       return isRetiredProjectEmployeeLoan(expense);
     }
-    if (instance.businessType !== "expense_claim") return false;
-    const claim = await client.expenseClaim.findUnique({ where: { id: instance.businessId }, select: { claimType: true } });
-    return claim?.claimType === "loan";
+    return false;
   }
 
   private async retiredArchiveReason(client: ApprovalFormClient, instance: ApprovalInstance) {
@@ -2494,6 +2492,7 @@ export class ApprovalFormService implements OnModuleDestroy {
         companyPayableAmountCents: true,
         paymentMethod: true,
         payeeNameSnapshot: true,
+        loanFundingChannel: true,
         loanExpectedClearanceAt: true
       }
     });
@@ -2546,6 +2545,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       companyPayableAmountCents: dbMoneyToBigInt(claim.companyPayableAmountCents, "费用公司支付金额"),
       paymentMethod: claim.paymentMethod,
       payeeName: claim.payeeNameSnapshot,
+      loanFundingChannel: claim.loanFundingChannel ?? null,
       loanExpectedClearanceAt: claim.loanExpectedClearanceAt,
       lines: lines.map((line) => ({
         ...line,
@@ -2884,22 +2884,20 @@ export class ApprovalFormService implements OnModuleDestroy {
       const textAgreement = payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS;
       const contractAdvance = payment.sourceType === "contract_advance";
       let submittedAgreement: { submittedText: string | null; currentText?: string | null } | undefined;
-      if ((textAgreement || contractAdvance) && typeof prisma.$queryRaw === "function") {
-        try {
-          const rows = await prisma.$queryRaw<Array<{ submittedText: string | null; currentText?: string | null }>>`
+      if (textAgreement && typeof prisma.$queryRaw === "function") {
+        [submittedAgreement] = await prisma.$queryRaw<Array<{ submittedText: string | null; currentText?: string | null }>>`
+          SELECT "submittedText", "currentText" FROM public.jg_read_payment_contract_agreement_detail_v1(
+            ${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
+        `;
+      } else if (contractAdvance && typeof prisma.$queryRaw === "function") {
+        const [routine] = await prisma.$queryRaw<Array<{ installed: boolean }>>`
+          SELECT pg_catalog.to_regprocedure('public.jg_read_payment_contract_agreement_detail_v1(text,text,text)') IS NOT NULL AS installed
+        `;
+        if (routine?.installed) {
+          [submittedAgreement] = await prisma.$queryRaw<Array<{ submittedText: string | null; currentText?: string | null }>>`
             SELECT "submittedText", "currentText" FROM public.jg_read_payment_contract_agreement_detail_v1(
               ${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
           `;
-          submittedAgreement = Array.isArray(rows) ? rows[0] : undefined;
-        } catch (error) {
-          const missingOptionalReader =
-            !textAgreement &&
-            error instanceof Prisma.PrismaClientKnownRequestError &&
-            error.code === "P2010" &&
-            String(error.meta?.code ?? "") === "42883";
-          if (!missingOptionalReader) {
-            throw error;
-          }
         }
       }
       if (textAgreement && !submittedAgreement?.submittedText) {

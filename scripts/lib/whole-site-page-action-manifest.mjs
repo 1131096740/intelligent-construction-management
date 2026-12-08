@@ -18014,7 +18014,7 @@ async function approvalSmsAuthorityIsProven(root) {
         }));`
       ]) &&
       statementsMatch(correction, [
-        'if (!claim || claim.claimType === "loan" || claim.voidedAt || !["draft", "rejected"].includes(claim.status)) return null;',
+        'if (!claim || claim.voidedAt || !["draft", "rejected"].includes(claim.status)) return null;',
         `if (round?.id !== instanceId || round.applicantUserId !== recipientId ||
           round.status !== (claim.status === "draft" ? "returned" : "rejected")) return null;`,
         'return user?.isActive ? { phone: user.phone ?? "" } : null;'

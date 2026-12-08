@@ -3,7 +3,7 @@
 - 日期：2026-12-08
 - 关联 Issue：`#560`（阶段二，未签合同先付款的受控特批与三出口核销闭环）
 - 分支：`feat/560-temporary-contract-advance`（基于阶段一 `#559` 分支演进，待 `#570` 合入 `main` 后收口推送提 PR）
-- 数据库迁移基线：推进至 **366**（新增 `20261208180000_temporary_contract_advance`，Checksum `1cf9eb3cd796c1d93a08b05a7720b9194127ef4403aaee8b8c8106f20dc62f15`，`CANDIDATE366 = 9844b8446adf2c620ee8a0f271470e28363e356c4e32c1b97e531c26f9824234`）
+- 数据库迁移基线：推进至 **367**（基于 `origin/main` 366 号员工暂支备用金迁移之上新增 `20261208180000_temporary_contract_advance`，Checksum `1cf9eb3cd796c1d93a08b05a7720b9194127ef4403aaee8b8c8106f20dc62f15`，`CANDIDATE367 = 7d27f62d0d26186bb3d4540231dd20557ca02e47d94cc0add91c0683373429f0`）
 - 验证分档：`验证分档: T1`（由 `scripts/verify-verification-tier.mjs --explain` 自动判定，触发 `migrations/`、`schema.prisma`、`payment`、`approval`、`contract`、`ledger`）
 - 外部影响：零生产服务器/生产库/COS 操作；仅在独立工作树本地验证；纯增量新增 6 张业务表、只增触发器、文件绑定专用物理守卫（`jg_guard_temporary_advance_file_binding_v1` + `FileObject` RESTRICT 外键），零改动 8 张 SHA-256 锁定核心表与密封的 `jg_file_business_binding_columns()` 闭包。
 

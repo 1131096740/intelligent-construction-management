@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException
@@ -8,11 +7,6 @@ import {
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
-import type {
-  CreateSettlementLineAttachmentDto,
-  InvalidateSettlementLineAttachmentDto
-} from "./dto/settlement-line-attachment.dto";
-import { lockSettlementDraftMutationBoundary } from "./settlement-draft-lifecycle";
 
 @Injectable()
 export class SettlementLineAttachmentService {
@@ -51,76 +45,6 @@ export class SettlementLineAttachmentService {
         status: attachment.status as "active" | "invalidated",
         createdAt: attachment.createdAt.toISOString()
       }] : [];
-    });
-  }
-
-  async attachToDraftLine(
-    projectId: string,
-    draftId: string,
-    lineKey: string,
-    actorUserId: string,
-    input: CreateSettlementLineAttachmentDto
-  ) {
-    return this.prisma.$transaction(async (tx) => {
-      const draft = await this.lockEditableDraft(tx, projectId, draftId, actorUserId, input.expectedRevision);
-      const line = await tx.settlementDraftLine.findFirst({
-        where: { settlementDraftId: draft.id, lineKey: lineKey.trim(), status: "active" },
-        select: { id: true, lineKey: true }
-      });
-      if (!line) throw new NotFoundException("未找到当前结算草稿明细，请先保存草稿后重试");
-      const file = await tx.fileObject.findUnique({
-        where: { id: input.fileId.trim() },
-        select: { id: true, uploadedByUserId: true, storageStatus: true }
-      });
-      if (!file || file.storageStatus !== "active") throw new BadRequestException("附件不可用，请重新上传后再关联");
-      if (file.uploadedByUserId !== actorUserId) throw new ForbiddenException("只能关联本人刚上传且未被占用的附件");
-      const purpose = input.purpose.trim();
-      const existing = await tx.settlementLineAttachment.findFirst({
-        where: { settlementDraftLineId: line.id, fileId: file.id, purpose, status: "active" }
-      });
-      if (existing) return { attachment: existing, revision: draft.revision, idempotent: true };
-      const attachment = await tx.settlementLineAttachment.create({
-        data: { settlementDraftLineId: line.id, fileId: file.id, purpose, uploadedByUserId: actorUserId }
-      });
-      const revision = await this.bumpDraftRevision(tx, draft.id, input.expectedRevision);
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "settlement.line_attachment.attach",
-        businessType: "settlement_draft",
-        businessId: draft.id,
-        metadata: { attachmentId: attachment.id, lineKey: line.lineKey, fileId: file.id, purpose }
-      });
-      return { attachment, revision, idempotent: false };
-    });
-  }
-
-  async invalidateDraftAttachment(
-    projectId: string,
-    draftId: string,
-    attachmentId: string,
-    actorUserId: string,
-    input: InvalidateSettlementLineAttachmentDto
-  ) {
-    return this.prisma.$transaction(async (tx) => {
-      const draft = await this.lockEditableDraft(tx, projectId, draftId, actorUserId, input.expectedRevision);
-      const attachment = await tx.settlementLineAttachment.findFirst({
-        where: { id: attachmentId, status: "active", settlementDraftLineId: { not: null } }
-      });
-      if (!attachment) throw new NotFoundException("未找到可作废的结算明细附件，请刷新后重试");
-      const line = await tx.settlementDraftLine.findFirst({
-        where: { id: attachment.settlementDraftLineId!, settlementDraftId: draft.id }, select: { lineKey: true }
-      });
-      if (!line) throw new NotFoundException("未找到当前结算草稿明细，请刷新后重试");
-      await tx.settlementLineAttachment.update({ where: { id: attachment.id }, data: { status: "invalidated" } });
-      const revision = await this.bumpDraftRevision(tx, draft.id, input.expectedRevision);
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "settlement.line_attachment.invalidate",
-        businessType: "settlement_draft",
-        businessId: draft.id,
-        metadata: { attachmentId: attachment.id, lineKey: line.lineKey, fileId: attachment.fileId }
-      });
-      return { id: attachment.id, status: "invalidated", revision };
     });
   }
 
@@ -174,30 +98,4 @@ export class SettlementLineAttachmentService {
     if (draft.ownerUserId !== actorUserId) throw new ForbiddenException("只能查看本人创建的结算草稿附件");
   }
 
-  private async lockEditableDraft(tx: Prisma.TransactionClient, projectId: string, draftId: string, actorUserId: string, expectedRevision: number) {
-    const boundary = await lockSettlementDraftMutationBoundary(tx, draftId);
-    const draft = boundary?.draft;
-    if (!draft || draft.projectId !== projectId) throw new NotFoundException("未找到当前项目的结算草稿，请刷新后重试");
-    if (draft.ownerUserId !== actorUserId) throw new ForbiddenException("只能维护本人创建的结算草稿附件");
-    if (boundary.lifecycle.lifecycleKind === "formal_record") {
-      throw new ConflictException(
-        `该结算草稿已形成正式结算，不能再修改附件：${boundary.lifecycle.blockers.join("、")}`
-      );
-    }
-    if (draft.status !== "draft") throw new BadRequestException("结算草稿已提交，不能再修改附件");
-    if (draft.revision !== expectedRevision) throw new BadRequestException("结算草稿已更新，请刷新后重试");
-    return draft;
-  }
-
-  private async bumpDraftRevision(tx: Prisma.TransactionClient, draftId: string, expectedRevision: number) {
-    const updated = await tx.settlementDraft.updateMany({
-      where: { id: draftId, status: "draft", revision: expectedRevision }, data: { revision: { increment: 1 } }
-    });
-    if (updated.count !== 1) throw new BadRequestException("结算草稿已更新，请刷新后重试");
-    await tx.settlementSignedDocument.updateMany({
-      where: { settlementDraftId: draftId, status: "active" },
-      data: { status: "invalidated", invalidatedAt: new Date(), invalidationReason: "结算明细附件已更新，请按新修订号重新生成和签章" }
-    });
-    return expectedRevision + 1;
-  }
 }

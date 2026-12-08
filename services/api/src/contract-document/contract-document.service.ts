@@ -65,14 +65,6 @@ export interface QueueDraftPreviewInput {
   sourceRevision: number;
 }
 
-export interface UploadOfflineRevisionInput {
-  fileId: string;
-  sourceGeneratedDocumentId?: string;
-  label?: string;
-  note?: string;
-  confirmationStatementAccepted: boolean;
-}
-
 export interface ContractDocumentInputSnapshot {
   documentContentRevision: number;
   documentContentFingerprint: string;
@@ -101,8 +93,6 @@ const ACTIVE_DOCUMENT_STATUSES = ["queued", "processing", "success"];
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const EDITABLE_VERSION_STATUSES = ["draft"];
 const COMPANY_ENTITY_DRIFT = Symbol("company-entity-drift");
-const DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const BASE_REQUIRED_PLACEHOLDERS = [
   "contract.name",
   "contract.temporaryCode",
@@ -599,157 +589,6 @@ export class ContractDocumentService {
     });
   }
 
-  async uploadOfflineRevision(
-    contractVersionId: string,
-    actorUserId: string,
-    rawInput: UploadOfflineRevisionInput
-  ) {
-    const input = this.parseOfflineRevisionInput(rawInput);
-    const result = await this.prisma.$transaction(async (tx) => {
-      const {
-        version,
-        contract,
-        formalBlockers
-      } = await this.loadOwnedVersionForUpdate(
-        tx,
-        contractVersionId,
-        actorUserId
-      );
-      if (version.changeType === "historical_takeover") {
-        throw new BadRequestException(
-          "历史接管草稿必须在历史接管工作台办理"
-        );
-      }
-      if (!EDITABLE_VERSION_STATUSES.includes(version.status)) {
-        throw new BadRequestException("合同草稿当前不可编辑，不能生成或修订合同文档");
-      }
-      if (formalBlockers.length > 0) {
-        throw new BadRequestException(
-          "合同已存在正式业务事实，不能生成或修订草稿文档"
-        );
-      }
-      if (await this.markOriginalDraftCompanyDrift(tx, version)) {
-        return COMPANY_ENTITY_DRIFT;
-      }
-      const file = await this.files.assertCanDownloadFile(
-        tx,
-        input.fileId,
-        actorUserId
-      );
-      if (
-        file.mimeType !== DOCX_MIME &&
-        !file.originalName.toLowerCase().endsWith(".docx")
-      ) {
-        throw new BadRequestException(
-          "线下修订稿必须上传 DOCX 文档"
-        );
-      }
-      let sourceDocxFileId: string | null = null;
-      if (input.sourceGeneratedDocumentId) {
-        const source = await tx.contractGeneratedDocument.findUnique({
-          where: { id: input.sourceGeneratedDocumentId }
-        });
-        if (!source || source.contractVersionId !== version.id) {
-          throw new BadRequestException(
-            "所选来源文档不属于当前合同版本"
-          );
-        }
-        if (
-          source.status !== "success" ||
-          typeof source.docxFileId !== "string" ||
-          source.docxFileId.trim().length === 0
-        ) {
-          throw new BadRequestException(
-            "所选来源文档尚未生成成功或缺少 DOCX 文件"
-          );
-        }
-        const sourceContent = this.optionalDocumentContentSnapshot(
-          source.inputSnapshot
-        );
-        const currentContent = this.optionalVersionDocumentContent(version);
-        if (
-          sourceContent.documentContentRevision === null ||
-          sourceContent.documentContentFingerprint === null ||
-          sourceContent.documentContentRevision !== currentContent.documentContentRevision ||
-          sourceContent.documentContentFingerprint !== currentContent.documentContentFingerprint
-        ) {
-          throw new BadRequestException(
-            "所选来源文档已过期，请重新生成后再上传"
-          );
-        }
-        sourceDocxFileId = source.docxFileId;
-      }
-      const versionGate = await tx.contractVersion.updateMany({
-        where: {
-          id: version.id,
-          draftRevision: version.draftRevision,
-          status: { in: EDITABLE_VERSION_STATUSES }
-        },
-        data: { draftRevision: { increment: 0 } }
-      });
-      if (versionGate.count !== 1) {
-        throw new BadRequestException("合同草稿状态已变化，请刷新后重试");
-      }
-      const ownerGate = await tx.contract.updateMany({
-        where: {
-          id: contract.id,
-          ownerUserId: actorUserId,
-          voidedAt: null
-        },
-        data: { ownerUserId: actorUserId }
-      });
-      if (ownerGate.count !== 1) {
-        throw new BadRequestException("合同草稿状态已变化，请刷新后重试");
-      }
-      if (sourceDocxFileId) {
-        await this.files.linkFileReplacement(tx, {
-          newFileId: input.fileId,
-          oldFileId: sourceDocxFileId,
-          actorUserId
-        });
-      }
-      const revision = await tx.contractOfflineRevision.create({
-        data: {
-          contractVersionId: version.id,
-          sourceGeneratedDocumentId: input.sourceGeneratedDocumentId ?? null,
-          fileId: input.fileId,
-          label: input.label,
-          note: input.note,
-          confirmedByUserId: actorUserId
-        }
-      });
-      await this.audit.record(tx, {
-        actorUserId,
-        action: "contract.document.offline_revision.confirm",
-        businessType: "contract_offline_revision",
-        businessId: revision.id,
-        metadata: {
-          contractVersionId: version.id,
-          fileId: input.fileId,
-          sourceGeneratedDocumentId: input.sourceGeneratedDocumentId ?? null,
-          newFileId: input.fileId,
-          oldFileId: sourceDocxFileId,
-          replacementKind: sourceDocxFileId
-            ? "contract_offline_revision_from_generated_docx"
-            : null
-        }
-      });
-      return revision;
-    });
-    if (result === COMPANY_ENTITY_DRIFT) throw this.companyEntityDriftError();
-    return result;
-  }
-
-  async listOfflineRevisions(contractVersionId: string, actorUserId: string) {
-    return this.prisma.$transaction(async (tx) => {
-      const { version } = await this.loadOwnedVersion(tx, contractVersionId, actorUserId);
-      return tx.contractOfflineRevision.findMany({
-        where: { contractVersionId: version.id },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }]
-      });
-    });
-  }
-
   async retry(documentId: string, actorUserId: string) {
     const result = await this.prisma.$transaction(async (tx) => {
       const document = await tx.contractGeneratedDocument.findUnique({
@@ -931,37 +770,6 @@ export class ContractDocumentService {
           : undefined,
       purpose: input.purpose,
       attachmentFileIds
-    };
-  }
-
-  private parseOfflineRevisionInput(input: UploadOfflineRevisionInput) {
-    if (!input || typeof input !== "object") {
-      throw new BadRequestException("请填写线下修订稿信息");
-    }
-    if (input.confirmationStatementAccepted !== true) {
-      throw new BadRequestException("请先确认线下修订稿只作为草稿层依据，不作为审批或归档事实");
-    }
-    if (typeof input.fileId !== "string" || !input.fileId.trim()) {
-      throw new BadRequestException("请选择线下修订稿文件");
-    }
-    if (
-      input.sourceGeneratedDocumentId !== undefined &&
-      (typeof input.sourceGeneratedDocumentId !== "string" ||
-        !input.sourceGeneratedDocumentId.trim())
-    ) {
-      throw new BadRequestException("所选来源文档不正确，请刷新后重试");
-    }
-    return {
-      fileId: input.fileId.trim(),
-      sourceGeneratedDocumentId: input.sourceGeneratedDocumentId?.trim(),
-      label:
-        typeof input.label === "string" && input.label.trim()
-          ? input.label.trim()
-          : "线下修订稿",
-      note:
-        typeof input.note === "string" && input.note.trim()
-          ? input.note.trim()
-          : null
     };
   }
 

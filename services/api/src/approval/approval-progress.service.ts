@@ -708,9 +708,8 @@ export class ApprovalProgressService {
       }
     }
     const retiredExpenseApproval =
-      (instance.businessType === "expense_claim" && "claimType" in business && business.claimType === "loan") ||
-      (instance.businessType === "project_expense_request" && "expenseType" in business &&
-        "expenseSubtype" in business && isRetiredProjectEmployeeLoan(business));
+      instance.businessType === "project_expense_request" && "expenseType" in business &&
+        "expenseSubtype" in business && isRetiredProjectEmployeeLoan(business);
     const retiredWageReminder = instance.businessType === "fund_execution_case" && "fundExecutionId" in business &&
       isRetiredWageOutflow(await db.fundExecution.findUnique({
         where: { id: business.fundExecutionId },

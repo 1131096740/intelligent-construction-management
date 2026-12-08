@@ -9968,6 +9968,181 @@
       ]
     },
     {
+      "id": "expense-claim.loan-funding-channel.adjust",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "adjustLoanFundingChannelWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "adjust_expense_claim_loan_funding_channel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "adjustExpenseClaimLoanFundingChannel"
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.loan-disbursement-voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadLoanDisbursementVoucherWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "record_expense_claim_loan_disbursement"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "uploadExpenseClaimDisbursementVoucherFile"
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.loan-disbursement.record",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "recordLoanDisbursementWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "record_expense_claim_loan_disbursement"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "recordExpenseClaimLoanDisbursement"
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.loan-repayment-voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadLoanRepaymentVoucherWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "record_expense_claim_loan_repayment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "uploadExpenseClaimRepaymentVoucherFile"
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.loan-repayment.record",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "recordLoanRepaymentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "record_expense_claim_loan_repayment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "recordExpenseClaimLoanRepayment"
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.loan-repayment.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseLoanRepaymentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "reverse_expense_claim_loan_repayment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "reverseExpenseClaimLoanRepayment"
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.loan-final-disbursement-pdf.generate",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/:claimId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "generateLoanFinalDisbursementPdfWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "generate_expense_claim_loan_final_disbursement_pdf"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "generateExpenseClaimLoanFinalDisbursementPdf"
+        }
+      ]
+    },
+    {
       "id": "temporary-contract-advance.attachment.upload",
       "usage": "background",
       "routePaths": [

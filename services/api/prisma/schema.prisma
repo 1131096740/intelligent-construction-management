@@ -5431,32 +5431,37 @@ model ExpenseClaim {
   claimType                       String
   incidentalExpenseCategory       String?
   status                          String
-  companyEntityId                 String
-  companyEntityNameSnapshot       String
-  costBearingCompanySpecified     Boolean                     @default(false)
-  costBearingCompanyEntityId      String?
-  projectId                       String?
-  factWitnessUserId               String?
-  factWitnessNameSnapshot         String?
-  applicantUserId                 String?
-  applicantNameSnapshot           String
-  applicantPhoneSnapshot          String?
-  handledByUserId                 String
-  handledByNameSnapshot           String
-  proxyReason                     String?
-  reason                          String
-  requestedAmountCents            BigInt
-  requestedAmountYuan             Decimal?                    @db.Decimal(24, 4)
-  loanOffsetAmountCents           BigInt                      @default(0)
-  companyPayableAmountCents       BigInt                      @default(0)
-  fundedAmountCents               BigInt                      @default(0)
-  paymentSubject                  String?
-  paymentSubjectCompanyEntityId   String?
-  paymentSubjectNameSnapshot      String?
-  paymentSubjectAdjustmentReason  String?
-  paymentSubjectAdjustedAt        DateTime?
-  paymentSubjectAdjustedByUserId  String?
-  paymentSubjectAdjustedByRoleKey String?
+  companyEntityId                    String?
+  companyEntityNameSnapshot          String?
+  costBearingCompanySpecified        Boolean                     @default(false)
+  costBearingCompanyEntityId         String?
+  projectId                          String?
+  factWitnessUserId                  String?
+  factWitnessNameSnapshot            String?
+  applicantUserId                    String?
+  applicantNameSnapshot              String
+  applicantPhoneSnapshot             String?
+  handledByUserId                    String
+  handledByNameSnapshot              String
+  proxyReason                        String?
+  reason                             String
+  requestedAmountCents               BigInt
+  requestedAmountYuan                Decimal?                    @db.Decimal(24, 4)
+  loanOffsetAmountCents              BigInt                      @default(0)
+  companyPayableAmountCents          BigInt                      @default(0)
+  fundedAmountCents                  BigInt                      @default(0)
+  paymentSubject                     String?
+  paymentSubjectCompanyEntityId      String?
+  paymentSubjectNameSnapshot         String?
+  paymentSubjectAdjustmentReason     String?
+  paymentSubjectAdjustedAt           DateTime?
+  paymentSubjectAdjustedByUserId     String?
+  paymentSubjectAdjustedByRoleKey    String?
+  loanFundingChannel                 String?
+  loanFundingChannelAdjustmentReason String?
+  loanFundingChannelAdjustedAt       DateTime?
+  loanFundingChannelAdjustedByUserId String?
+  loanFundingChannelAdjustedByRoleKey String?
   paymentMethod                   String?
   payeeNameSnapshot               String?
   payeeAccountNameSnapshot        String?
@@ -5479,6 +5484,7 @@ model ExpenseClaim {
   @@index([applicantUserId, status])
   @@index([companyEntityId, status])
   @@index([paymentSubjectCompanyEntityId, status])
+  @@index([loanFundingChannel, status])
 }
 
 // 费用领域提交快照：项目和非项目费用共用，审批实例标识提交修订。
@@ -5566,7 +5572,7 @@ model EmployeeProjectLoanAccount {
   id                        String   @id @default(uuid())
   userId                    String
   projectId                 String?
-  companyEntityId           String
+  companyEntityId           String?
   scopeKey                  String
   fundedAmountCents         BigInt   @default(0)
   offsetAmountCents         BigInt   @default(0)
@@ -5594,6 +5600,9 @@ model EmployeeProjectLoanEntry {
   reversalOfEntryId    String?
   voucherFileId        String?
   paymentMethod        String?
+  fundingChannel       String?
+  fundAccountId        String?
+  fundRegistrationId   String?
   occurredAt           DateTime
   createdByUserId      String
   note                 String?
@@ -5606,6 +5615,7 @@ model EmployeeProjectLoanEntry {
   @@index([sourceReservationId])
   @@index([reversalOfEntryId])
   @@index([voucherFileId])
+  @@index([fundAccountId])
 }
 
 model ExpenseLoanOffsetReservation {
@@ -5642,14 +5652,19 @@ model EmployeeLoanRepayment {
   confirmedByUserId String?
   confirmedAt       DateTime?
   confirmationNote  String?
-  reversedAt        DateTime?
-  reversedByUserId  String?
-  reversalReason    String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  reversedAt                 DateTime?
+  reversedByUserId           String?
+  reversalReason             String?
+  fundingChannel             String?
+  fundAccountId              String?
+  fundRegistrationId         String?
+  reversalFundRegistrationId String?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
 
   @@index([loanAccountId, status])
   @@index([voucherFileId])
+  @@index([fundAccountId])
 }
 
 model ProjectReceipt {

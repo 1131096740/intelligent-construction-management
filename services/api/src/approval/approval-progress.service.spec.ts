@@ -180,7 +180,7 @@ describe('短信催办', () => {
   });
 });
 
-it.each(["expense_claim", "project_expense_request"])(
+it.each(["project_expense_request"])(
   "keeps the historic %s loan round readable and closes live reminder sends",
   async (businessType) => {
   const { service, db, sms, logs, instance } = fixture();

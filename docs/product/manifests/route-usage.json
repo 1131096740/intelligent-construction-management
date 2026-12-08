@@ -10,32 +10,32 @@
     "exitCandidateSemantics": "candidate_only_no_deletion_authorization"
   },
   "summary": {
-    "routeCount": 823,
-    "exactRouteCount": 823,
-    "normalizedRouteCount": 823,
-    "classificationOverrideCount": 211,
-    "consumerSurfaceOverrideCount": 108,
-    "classificationOverrideSha256": "be2c76aa096ff868f9e8d3571184c2d2c416c3711cf413c2c310b4607d13dbbd",
-    "consumerSurfaceOverrideSha256": "025a60f0c1e7015c260a9d9188cb706761eff88bfdc68ca840c7748deffe51b1",
-    "derivedProductionPageCount": 612,
-    "pageRouteCount": 631,
+    "routeCount": 830,
+    "exactRouteCount": 830,
+    "normalizedRouteCount": 830,
+    "classificationOverrideCount": 210,
+    "consumerSurfaceOverrideCount": 107,
+    "classificationOverrideSha256": "154fc0df0dc9f96983bba070dfda8b15032f1fbebbefe0fad0ce1e19c0c49d4a",
+    "consumerSurfaceOverrideSha256": "187b6f834c00fa455fcf83c16a2d63e9bc1c402eb6c7f64b709edfa18bf02f3e",
+    "derivedProductionPageCount": 620,
+    "pageRouteCount": 639,
     "externalTakeoverCount": 73,
     "exitCandidateCount": 13,
-    "internalTaskCount": 106,
+    "internalTaskCount": 105,
     "unclassifiedCount": 0,
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 642,
+      "web_api_wrapper": 650,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 104,
+      "operator_endpoint": 103,
       "none": 68
     },
     "blockerCount": 0
   },
   "evidence": {
     "upstreamWebManifestStatus": "ready",
-    "productionWrapperRouteCount": 642,
+    "productionWrapperRouteCount": 650,
     "authStoreRouteCount": 5,
     "productionTicketFollowupCount": 4
   },
@@ -5159,7 +5159,8 @@
             "normalizedPath": "/expense-claims/:param/capability",
             "normalizedKey": "GET /expense-claims/:param/capability",
             "productionConsumers": [
-              "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+              "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
             ]
           }
         ],
@@ -5228,15 +5229,26 @@
       "contractCutoverSurface": false,
       "contractCutoverLegacyWrite": false,
       "contractCutoverTombstoneWrite": false,
-      "usage": "internal_task",
-      "classificationSource": "registry_override",
-      "classificationReason": "issue_425_historical_employee_loan_repayment_capability_read",
-      "consumerSurface": "operator_endpoint",
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
       "consumerEvidence": {
-        "webApiWrappers": [],
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+            "wrapper": "fetchExpenseClaimRepaymentActionCapability",
+            "method": "GET",
+            "normalizedPath": "/expense-claims/:param/repayments/:param/capability",
+            "normalizedKey": "GET /expense-claims/:param/repayments/:param/capability",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+            ]
+          }
+        ],
         "authStore": [],
         "ticketFollowups": [],
-        "manualSurfaceReason": "issue_425_historical_employee_loan_repayment_capability_read"
+        "manualSurfaceReason": null
       },
       "deletionAuthorized": false,
       "exitCandidateSemantics": null
@@ -5816,6 +5828,7 @@
             "normalizedKey": "GET /fund-accounts",
             "productionConsumers": [
               "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
               "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
               "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue",
               "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
@@ -21617,6 +21630,88 @@
     },
     {
       "method": "POST",
+      "path": "/expense-claims/:claimId/disbursement-voucher-file-uploads",
+      "normalizedKey": "POST /expense-claims/:param/disbursement-voucher-file-uploads",
+      "controller": "ExpenseClaimController",
+      "handler": "uploadDisbursementVoucherFile",
+      "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "expense_claim.disburse",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+            "wrapper": "uploadExpenseClaimDisbursementVoucherFile",
+            "method": "POST",
+            "normalizedPath": "/expense-claims/:param/disbursement-voucher-file-uploads",
+            "normalizedKey": "POST /expense-claims/:param/disbursement-voucher-file-uploads",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/expense-claims/:claimId/disbursements",
+      "normalizedKey": "POST /expense-claims/:param/disbursements",
+      "controller": "ExpenseClaimController",
+      "handler": "recordLoanDisbursement",
+      "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "expense_claim.disburse",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+            "wrapper": "recordExpenseClaimLoanDisbursement",
+            "method": "POST",
+            "normalizedPath": "/expense-claims/:param/disbursements",
+            "normalizedKey": "POST /expense-claims/:param/disbursements",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
       "path": "/expense-claims/:claimId/draft-attachment-file-uploads",
       "normalizedKey": "POST /expense-claims/:param/draft-attachment-file-uploads",
       "controller": "ExpenseClaimController",
@@ -21740,6 +21835,51 @@
     },
     {
       "method": "POST",
+      "path": "/expense-claims/:claimId/final-disbursement-pdf",
+      "normalizedKey": "POST /expense-claims/:param/final-disbursement-pdf",
+      "controller": "ExpenseClaimController",
+      "handler": "generateLoanFinalDisbursementPdf",
+      "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+            "wrapper": "generateExpenseClaimLoanFinalDisbursementPdf",
+            "method": "POST",
+            "normalizedPath": "/expense-claims/:param/final-disbursement-pdf",
+            "normalizedKey": "POST /expense-claims/:param/final-disbursement-pdf",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
       "path": "/expense-claims/:claimId/final-payment-pdf",
       "normalizedKey": "POST /expense-claims/:param/final-payment-pdf",
       "controller": "ExpenseClaimController",
@@ -21769,6 +21909,50 @@
             "normalizedKey": "POST /expense-claims/:param/final-payment-pdf",
             "productionConsumers": [
               "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/expense-claims/:claimId/loan-funding-channel",
+      "normalizedKey": "POST /expense-claims/:param/loan-funding-channel",
+      "controller": "ExpenseClaimController",
+      "handler": "adjustLoanFundingChannel",
+      "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+            "wrapper": "adjustExpenseClaimLoanFundingChannel",
+            "method": "POST",
+            "normalizedPath": "/expense-claims/:param/loan-funding-channel",
+            "normalizedKey": "POST /expense-claims/:param/loan-funding-channel",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
             ]
           }
         ],
@@ -21896,6 +22080,129 @@
             "normalizedKey": "POST /expense-claims/:param/payments",
             "productionConsumers": [
               "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/expense-claims/:claimId/repayment-voucher-file-uploads",
+      "normalizedKey": "POST /expense-claims/:param/repayment-voucher-file-uploads",
+      "controller": "ExpenseClaimController",
+      "handler": "uploadRepaymentVoucherFile",
+      "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "expense_claim.repayment.record",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+            "wrapper": "uploadExpenseClaimRepaymentVoucherFile",
+            "method": "POST",
+            "normalizedPath": "/expense-claims/:param/repayment-voucher-file-uploads",
+            "normalizedKey": "POST /expense-claims/:param/repayment-voucher-file-uploads",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/expense-claims/:claimId/repayments",
+      "normalizedKey": "POST /expense-claims/:param/repayments",
+      "controller": "ExpenseClaimController",
+      "handler": "recordRepayment",
+      "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "expense_claim.repayment.record",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+            "wrapper": "recordExpenseClaimLoanRepayment",
+            "method": "POST",
+            "normalizedPath": "/expense-claims/:param/repayments",
+            "normalizedKey": "POST /expense-claims/:param/repayments",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
+            ]
+          }
+        ],
+        "authStore": [],
+        "ticketFollowups": [],
+        "manualSurfaceReason": null
+      },
+      "deletionAuthorized": false,
+      "exitCandidateSemantics": null
+    },
+    {
+      "method": "POST",
+      "path": "/expense-claims/:claimId/repayments/:repaymentId/reversal",
+      "normalizedKey": "POST /expense-claims/:param/repayments/:param/reversal",
+      "controller": "ExpenseClaimController",
+      "handler": "reverseRepayment",
+      "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "project_action",
+      "isPublic": false,
+      "requiredPositions": [],
+      "requiredProjectAction": "expense_claim.repayment.reverse",
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false,
+      "usage": "page",
+      "classificationSource": "production_web_evidence",
+      "classificationReason": null,
+      "consumerSurface": "web_api_wrapper",
+      "consumerEvidence": {
+        "webApiWrappers": [
+          {
+            "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+            "wrapper": "reverseExpenseClaimLoanRepayment",
+            "method": "POST",
+            "normalizedPath": "/expense-claims/:param/repayments/:param/reversal",
+            "normalizedKey": "POST /expense-claims/:param/repayments/:param/reversal",
+            "productionConsumers": [
+              "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue"
             ]
           }
         ],

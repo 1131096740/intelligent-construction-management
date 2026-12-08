@@ -28,9 +28,10 @@ export interface ExpenseClaimListItemReadModel {
     | GeneralProcurementPaymentCategory
     | null;
   status: string;
+  loanFundingChannel?: "public_cash" | "company" | null;
   projectId: string | null;
   project: { id: string; code: string; name: string } | null;
-  companyEntityNameSnapshot: string;
+  companyEntityNameSnapshot: string | null;
   applicantNameSnapshot: string;
   handledByNameSnapshot: string;
   reason: string;
@@ -76,6 +77,12 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
   paymentSubjectAdjustedAt: string | null;
   paymentSubjectAdjustedByUserId: string | null;
   paymentSubjectAdjustedByRoleKey: string | null;
+  loanFundingChannel?: "public_cash" | "company" | null;
+  loanFundingChannelAdjustmentReason?: string | null;
+  loanFundingChannelAdjustedAt?: string | null;
+  loanFundingChannelAdjustedByUserId?: string | null;
+  loanFundingChannelAdjustedByRoleKey?: string | null;
+  loanFundingChannelAdjustedByName?: string | null;
   loanExpectedClearanceAt: string | null;
   submittedAt: string | null;
   approvedAt: string | null;
@@ -106,8 +113,11 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
     canRecordReimbursementPayment: boolean;
     canGenerateFinalPaymentPdf: boolean;
     canGenerateLoanFinalDisbursementPdf: boolean;
+    canAdjustLoanFundingChannel?: boolean;
     canRecordLoanDisbursement: boolean;
+    canRecordLoanPublicCashDisbursement?: boolean;
     canRecordLoanRepayment: boolean;
+    canRecordLoanPublicCashRepayment?: boolean;
     canConfirmLoanRepayment: boolean;
     canReverseLoanRepayment: boolean;
   };
@@ -128,9 +138,9 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
       relationshipEntryId: string | null;
     };
   }>;
-  loanAccount: { id: string; fundedAmountCents: string; offsetAmountCents: string; repaidAmountCents: string; reservedOffsetAmountCents: string; balanceAmountCents: string } | null;
-  loanDisbursements: Array<{ id: string; amountCents: string; occurredAt: string; paymentMethod: string | null; voucherFileId: string | null; note: string | null }>;
-  loanRepayments: Array<{ id: string; amountCents: string; repaidAt: string; paymentMethod: string; voucherFileId: string | null; status: string; confirmationNote: string | null; reversalReason: string | null; createdAt: string }>;
+  loanAccount: { id: string; fundedAmountCents: string; offsetAmountCents: string; repaidAmountCents: string; reservedOffsetAmountCents: string; balanceAmountCents: string; availableToRepayCents?: string } | null;
+  loanDisbursements: Array<{ id: string; amountCents: string; occurredAt: string; paymentMethod: string | null; voucherFileId: string | null; fundingChannel?: string | null; fundAccountId?: string | null; fundAccountName?: string | null; note: string | null }>;
+  loanRepayments: Array<{ id: string; amountCents: string; repaidAt: string; paymentMethod: string; voucherFileId: string | null; status: string; fundingChannel?: string | null; fundAccountId?: string | null; fundAccountName?: string | null; recordedByName?: string | null; confirmedByName?: string | null; reversedByName?: string | null; reversedAt?: string | null; confirmationNote: string | null; reversalReason: string | null; createdAt: string }>;
   finalPaymentPdf: { id: string; fileId: string; createdAt: string } | null;
   approval: {
     currentNodeName: string;
@@ -241,7 +251,8 @@ export type CreateExpenseClaimPayload = {
     | "sporadic_labor"
     | "other_incidental"
     | GeneralProcurementPaymentCategory;
-  companyEntityId: string;
+  companyEntityId?: string;
+  loanFundingChannel?: "public_cash" | "company";
   costBearingCompanyEntityId?: string | null;
   projectId?: string;
   factWitnessUserId?: string;
@@ -310,6 +321,7 @@ export interface ExpenseClaimLedgerRow {
   claimType: string;
   claimTypeLabel: string;
   categoryLabel: string;
+  loanFundingChannel?: "public_cash" | "company" | null;
   status: string;
   statusLabel: string;
   projectId: string | null;
@@ -460,6 +472,13 @@ export interface EditReturnedExpenseClaimDraftInput {
   costBearingCompanyEntityId?: string | null;
   lines?: CreateExpenseClaimPayload["lines"];
   requestedAmountCents?: string;
+  loanFundingChannel?: "public_cash" | "company";
+  loanExpectedClearanceOn?: string | null;
+  paymentMethod?: string | null;
+  payeeName?: string | null;
+  payeeAccountName?: string | null;
+  payeeBankName?: string | null;
+  payeeBankAccount?: string | null;
 }
 
 export async function withdrawExpenseClaim(claimId: string, approvalInstanceId: string) {
@@ -670,4 +689,157 @@ export async function deleteExpenseClaimDraft(claimId: string, expectedUpdatedAt
   });
   await ensureOk(response);
   return response.json() as Promise<{ id: string; deleted: boolean }>;
+}
+
+export async function adjustExpenseClaimLoanFundingChannel(
+  claimId: string,
+  body: { fundingChannel: "public_cash" | "company"; reason: string }
+) {
+  const response = await apiFetch(`/expense-claims/${encodeURIComponent(claimId)}/loan-funding-channel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  await ensureOk(response);
+  return response.json() as Promise<{
+    id: string;
+    loanFundingChannel: "public_cash" | "company";
+    loanFundingChannelAdjustmentReason: string;
+    loanFundingChannelAdjustedAt: string;
+    loanFundingChannelAdjustedByUserId: string;
+    loanFundingChannelAdjustedByRoleKey: string;
+  }>;
+}
+
+export function uploadExpenseClaimDisbursementVoucherFile(
+  claimId: string,
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string,
+  scopeKey?: string
+) {
+  const query = scopeKey === "public_cash" ? "?scopeKey=public_cash" : "";
+  return uploadExpenseClaimPrivateFile(
+    `/expense-claims/${encodeURIComponent(claimId)}/disbursement-voucher-file-uploads${query}`,
+    file,
+    fileName,
+    idempotencyKey
+  );
+}
+
+export interface LoanDisbursementInput {
+  amountCents: string;
+  paidAt: string;
+  paymentMethod: string;
+  voucherFileId: string;
+  confirmationPassword: string;
+  note?: string;
+  registeredFunding: {
+    scopeKey: string;
+    expectedRegistrationId: string;
+    sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
+  };
+}
+
+export async function recordExpenseClaimLoanDisbursement(claimId: string, body: LoanDisbursementInput) {
+  const response = await apiFetch(`/expense-claims/${encodeURIComponent(claimId)}/disbursements`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  await ensureOk(response);
+  return response.json() as Promise<{
+    id: string;
+    expenseClaimId: string;
+    loanAccountId: string;
+    amountCents: string;
+    fundedAmountCents: string;
+    fundAccountName: string;
+    fundingChannel: "public_cash" | "company";
+    status: string;
+  }>;
+}
+
+export async function generateExpenseClaimLoanFinalDisbursementPdf(claimId: string) {
+  const response = await apiFetch(`/expense-claims/${encodeURIComponent(claimId)}/final-disbursement-pdf`, {
+    method: "POST"
+  });
+  await ensureOk(response);
+  return response.json() as Promise<{ pdfDocumentId: string; fileId: string; existed: boolean }>;
+}
+
+export function uploadExpenseClaimRepaymentVoucherFile(
+  claimId: string,
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string,
+  scopeKey?: string
+) {
+  const query = scopeKey === "public_cash" ? "?scopeKey=public_cash" : "";
+  return uploadExpenseClaimPrivateFile(
+    `/expense-claims/${encodeURIComponent(claimId)}/repayment-voucher-file-uploads${query}`,
+    file,
+    fileName,
+    idempotencyKey
+  );
+}
+
+export interface EmployeeLoanRepaymentInput {
+  amountCents: string;
+  repaidAt: string;
+  paymentMethod: string;
+  voucherFileId: string;
+  accountScopeKey: string;
+  expectedRegistrationId: string;
+  confirmationPassword: string;
+  note?: string;
+}
+
+export async function recordExpenseClaimLoanRepayment(claimId: string, body: EmployeeLoanRepaymentInput) {
+  const response = await apiFetch(`/expense-claims/${encodeURIComponent(claimId)}/repayments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  await ensureOk(response);
+  return response.json() as Promise<{
+    id: string;
+    loanAccountId: string;
+    loanEntryId: string;
+    amountCents: string;
+    balanceAmountCents: string;
+    fundingChannel: "public_cash" | "company";
+    fundAccountName: string;
+    status: string;
+  }>;
+}
+
+export async function fetchExpenseClaimRepaymentActionCapability(claimId: string, repaymentId: string) {
+  const response = await apiFetch(
+    `/expense-claims/${encodeURIComponent(claimId)}/repayments/${encodeURIComponent(repaymentId)}/capability`
+  );
+  await ensureOk(response);
+  return response.json() as Promise<{ claimId: string; repaymentId: string; availableActions: string[] }>;
+}
+
+export async function reverseExpenseClaimLoanRepayment(
+  claimId: string,
+  repaymentId: string,
+  body: { reason: string; confirmationPassword: string }
+) {
+  const response = await apiFetch(
+    `/expense-claims/${encodeURIComponent(claimId)}/repayments/${encodeURIComponent(repaymentId)}/reversal`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  );
+  await ensureOk(response);
+  return response.json() as Promise<{
+    id: string;
+    reversalEntryId: string;
+    status: string;
+    balanceAmountCents: string;
+  }>;
 }

@@ -78,15 +78,25 @@ describe("ExpenseClaimController capability and upload wiring", () => {
   );
 
   it.each([
-    "uploadDisbursementVoucherFile",
-    "uploadRepaymentVoucherFile",
-    "recordLoanDisbursement",
-    "generateLoanFinalDisbursementPdf",
-    "recordRepayment",
-    "confirmRepayment",
-    "reverseRepayment"
-  ])("permanently removed retired loan cash handler %s", (method) => {
-    expect(ExpenseClaimController.prototype).not.toHaveProperty(method);
+    ["uploadDisbursementVoucherFile", "expense_claim.disburse"],
+    ["uploadRepaymentVoucherFile", "expense_claim.repayment.record"],
+    ["recordLoanDisbursement", "expense_claim.disburse"],
+    ["recordRepayment", "expense_claim.repayment.record"],
+    ["reverseRepayment", "expense_claim.repayment.reverse"]
+  ] as const)("exposes restored loan handler %s with project action %s", (method, projectAction) => {
+    expect(ExpenseClaimController.prototype).toHaveProperty(method);
+    expect(
+      Reflect.getMetadata(
+        REQUIRED_PROJECT_ACTION_KEY,
+        ExpenseClaimController.prototype[method]
+      )
+    ).toBe(projectAction);
+  });
+
+  it("keeps two-step confirmRepayment permanently removed and exposes position-guarded loan handlers", () => {
+    expect(ExpenseClaimController.prototype).not.toHaveProperty("confirmRepayment");
+    expect(ExpenseClaimController.prototype).toHaveProperty("adjustLoanFundingChannel");
+    expect(ExpenseClaimController.prototype).toHaveProperty("generateLoanFinalDisbursementPdf");
   });
 });
 
