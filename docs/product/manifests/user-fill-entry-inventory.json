@@ -11,7 +11,7 @@
     "activeBusinessActionCount": 385,
     "technicalActionCount": 6,
     "activeBindingCount": 484,
-    "retiredWriteEntryCount": 102,
+    "retiredWriteEntryCount": 73,
     "retainedReadonlyExitCount": 13,
     "uncoveredRetiredWriteCount": 0,
     "staleRetiredWriteCount": 0,
@@ -6529,20 +6529,6 @@
     },
     {
       "method": "PATCH",
-      "path": "/projects/:projectId/settlement-drafts/:draftId",
-      "controller": "SettlementDraftController",
-      "handler": "update",
-      "status": "gone"
-    },
-    {
-      "method": "PATCH",
-      "path": "/settlement-template-versions/:versionId",
-      "controller": "SettlementTemplateGovernanceController",
-      "handler": "update",
-      "status": "gone"
-    },
-    {
-      "method": "PATCH",
       "path": "/vat-rate-options/:optionId",
       "controller": "VatRateOptionController",
       "handler": "update",
@@ -6921,69 +6907,6 @@
     },
     {
       "method": "POST",
-      "path": "/projects/:projectId/settlement-drafts",
-      "controller": "SettlementDraftController",
-      "handler": "create",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-drafts/:draftId/abandonment",
-      "controller": "SettlementDraftController",
-      "handler": "abandon",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-drafts/:draftId/approval-submission",
-      "controller": "SettlementDraftController",
-      "handler": "submit",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-drafts/:draftId/copies",
-      "controller": "SettlementDraftController",
-      "handler": "copyAbandoned",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-drafts/:draftId/counterparty-signed-documents",
-      "controller": "SettlementDraftController",
-      "handler": "linkCounterpartySignedDocument",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-drafts/:draftId/frozen-document",
-      "controller": "SettlementDraftController",
-      "handler": "generateFrozenDocument",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-drafts/:draftId/line-attachments/:attachmentId/invalidation",
-      "controller": "SettlementDraftController",
-      "handler": "invalidateLineAttachment",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-drafts/:draftId/lines/:lineKey/attachments",
-      "controller": "SettlementDraftController",
-      "handler": "attachLineFile",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/projects/:projectId/settlement-drafts/files",
-      "controller": "SettlementDraftController",
-      "handler": "uploadPrivateFile",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
       "path": "/projects/:projectId/settlement-exception-quotas",
       "controller": "ProjectController",
       "handler": "requestSettlementExceptionQuota",
@@ -6994,132 +6917,6 @@
       "path": "/projects/:projectId/settlement-exception-quotas/:quotaId/approval",
       "controller": "ProjectController",
       "handler": "reviewSettlementExceptionQuota",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-template-versions/:versionId/clone",
-      "controller": "SettlementTemplateGovernanceController",
-      "handler": "clone",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-template-versions/:versionId/discard",
-      "controller": "SettlementTemplateGovernanceController",
-      "handler": "discard",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-template-versions/:versionId/inspection",
-      "controller": "SettlementTemplateGovernanceController",
-      "handler": "inspect",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-template-versions/:versionId/preview-generation",
-      "controller": "SettlementTemplateGovernanceController",
-      "handler": "preview",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-template-versions/:versionId/preview-pdf/download-ticket",
-      "controller": "SettlementTemplateGovernanceController",
-      "handler": "downloadPreviewPdf",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-template-versions/:versionId/preview-xlsx/download-ticket",
-      "controller": "SettlementTemplateGovernanceController",
-      "handler": "downloadPreviewXlsx",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-template-versions/:versionId/publication",
-      "controller": "SettlementTemplateGovernanceController",
-      "handler": "publish",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-template-versions/:versionId/stop",
-      "controller": "SettlementTemplateGovernanceController",
-      "handler": "stop",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-template-versions/:versionId/submission",
-      "controller": "SettlementTemplateGovernanceController",
-      "handler": "submit",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-templates",
-      "controller": "SettlementTemplateGovernanceController",
-      "handler": "create",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-workbench/contract-versions/:contractVersionId/imports/preview",
-      "controller": "SettlementImportController",
-      "handler": "preview",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlement-workbench/projects/:projectId/imports/:importId/apply",
-      "controller": "SettlementImportController",
-      "handler": "apply",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlements",
-      "controller": "SettlementController",
-      "handler": "create",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlements/:settlementId/approval",
-      "controller": "SettlementController",
-      "handler": "reviewApproval",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlements/:settlementId/approval-delegation",
-      "controller": "SettlementController",
-      "handler": "delegateApproval",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlements/:settlementId/approval-reminder",
-      "controller": "SettlementController",
-      "handler": "remindApproval",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlements/:settlementId/approval-transfer",
-      "controller": "SettlementController",
-      "handler": "transferApproval",
-      "status": "gone"
-    },
-    {
-      "method": "POST",
-      "path": "/settlements/:settlementId/approval-withdrawal",
-      "controller": "SettlementController",
-      "handler": "withdrawApproval",
       "status": "gone"
     },
     {

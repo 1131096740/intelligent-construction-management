@@ -1,13 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  applySettlementImport,
   downloadSettlementImportErrors,
   downloadSettlementImportResult,
   downloadSettlementImportTemplate,
   fetchSettlementSourceLines,
   fetchSettlementParticipantOptions,
   isSettlementFieldReviewerRoleAllowed,
-  previewSettlementImport,
   previewSettlementLines
 } from "./settlement-workbench.api";
 
@@ -126,52 +124,6 @@ describe("settlement workbench API", () => {
     expect(mockApiFetch).toHaveBeenCalledWith(
       "/settlement-workbench/contract-versions/version-1/preview",
       expect.objectContaining({ method: "POST", body: JSON.stringify({ settlementLines }) })
-    );
-  });
-
-  it("previews and applies an uploaded settlement workbook through scoped resources", async () => {
-    mockApiFetch
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            importId: "import-1",
-            sourceRevision: "revision-1",
-            selectedCount: 1,
-            settlementLines: [],
-            canonical: null,
-            errors: []
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } }
-        )
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ importId: "import-1", status: "applied", result: {} }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" }
-        })
-      );
-
-    await previewSettlementImport("version/1", {
-      fileId: "file-1",
-      settlementTemplateVersionId: "template-version-1"
-    });
-    await applySettlementImport("project/1", "import/1");
-
-    expect(mockApiFetch).toHaveBeenNthCalledWith(
-      1,
-      "/settlement-workbench/contract-versions/version%2F1/imports/preview",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          fileId: "file-1",
-          settlementTemplateVersionId: "template-version-1"
-        })
-      })
-    );
-    expect(mockApiFetch).toHaveBeenNthCalledWith(
-      2,
-      "/settlement-workbench/projects/project%2F1/imports/import%2F1/apply",
-      expect.objectContaining({ method: "POST" })
     );
   });
 

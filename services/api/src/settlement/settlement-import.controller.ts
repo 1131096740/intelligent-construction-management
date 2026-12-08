@@ -1,8 +1,7 @@
-import { Body, Controller, Get, Param, Post, Res, StreamableFile } from "@nestjs/common";
+import { Controller, Get, Param, Res, StreamableFile } from "@nestjs/common";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
-import { PreviewSettlementImportDto } from "./dto/preview-settlement-import.dto";
 import {
   SETTLEMENT_IMPORT_XLSX_MIME,
   SettlementImportService
@@ -22,26 +21,6 @@ export class SettlementImportController {
     const result = await this.imports.exportTemplate(contractVersionId, user.id);
     this.setDownloadHeaders(response, result.buffer, result.fileName);
     return new StreamableFile(result.buffer);
-  }
-
-  @Post("contract-versions/:contractVersionId/imports/preview")
-  @RequireProjectRole("settlement.create")
-  preview(
-    @Param("contractVersionId") contractVersionId: string,
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() input: PreviewSettlementImportDto
-  ) {
-    return this.imports.previewImport(contractVersionId, user.id, input);
-  }
-
-  @Post("projects/:projectId/imports/:importId/apply")
-  @RequireProjectRole("settlement.create")
-  apply(
-    @Param("projectId") projectId: string,
-    @Param("importId") importId: string,
-    @CurrentUser() user: AuthenticatedUser
-  ) {
-    return this.imports.applyImport(projectId, importId, user.id);
   }
 
   @Get("projects/:projectId/imports/:importId/errors.xlsx")
@@ -78,11 +57,9 @@ export class SettlementImportController {
     response.set({
       "Content-Type": SETTLEMENT_IMPORT_XLSX_MIME,
       "Content-Length": String(buffer.length),
-      "Content-Disposition": [
-        "attachment",
-        `filename="${fileName.replace(/[^\x20-\x7E]+/g, "_").replace(/"/g, "'")}"`,
-        `filename*=UTF-8''${encodeURIComponent(fileName)}`
-      ].join("; ")
+      "Content-Disposition": `attachment; filename="settlement-import.xlsx"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff"
     });
   }
 }

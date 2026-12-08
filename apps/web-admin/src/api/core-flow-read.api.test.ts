@@ -17,7 +17,6 @@ import {
   fetchContractLifecycleLedger,
   fetchContractWorkbenchLedger,
   copyAbandonedContractDraft,
-  copyAbandonedSettlementDraft,
   fetchDraftRetentionPreview,
   fetchPaymentDetail,
   fetchPaymentLedger,
@@ -116,7 +115,6 @@ import {
   previewContractTakeoverExcelImport,
   createPrivateFileDownloadTicket,
   getPrivateFileDownloadTicketCapability,
-  createSettlementDraft,
   confirmContractTakeoverContractSide,
   confirmContractTakeoverFinanceSide,
   returnContractTakeoverForSupplement,
@@ -196,19 +194,17 @@ describe("core flow read API client", () => {
     vi.restoreAllMocks();
   });
 
-  it("copies ended contract and settlement records into new draft resources", async () => {
+  it("copies ended contract records into new draft resources", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
       json: async () => ({ id: "new-draft", contract: { id: "new-contract" }, version: { id: "new-version" } })
     } as Response);
 
     await copyAbandonedContractDraft("version/1", "2026-07-20T01:00:00.000Z");
-    await copyAbandonedSettlementDraft("project/1", "draft/1", "2026-07-20T02:00:00.000Z");
     await fetchDraftRetentionPreview();
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       "/api/contracts/version%2F1/copies",
-      "/api/projects/project%2F1/settlement-drafts/draft%2F1/copies",
       "/api/draft-retention/preview"
     ]);
     expect(fetchMock.mock.calls[0]?.[1]).toEqual(expect.objectContaining({
@@ -2496,25 +2492,12 @@ describe("core flow read API client", () => {
     );
   });
 
-  it("creates settlement and payment requests through the backend", async () => {
+  it("creates payment requests through the backend", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
       json: async () => ({ code: "ok" })
     } as Response);
 
-    await createSettlementDraft({
-      contractVersionId: "seed-contract-version-ht-2026-001-v1",
-      settlementTemplateVersionId: "settlement-template-version-1",
-      code: "JS-2026-019",
-      periodLabel: "2026-06",
-      settlementLines: [
-        {
-          sourceType: "contract_bill_row",
-          contractBillRowId: "contract-bill-row-1",
-          quantity: "12.5"
-        }
-      ]
-    });
     await createPaymentRequest({
       settlementId: "seed-settlement-js-2026-018",
       code: "FK-2026-007",
@@ -2535,34 +2518,23 @@ describe("core flow read API client", () => {
     });
 
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "/api/settlements",
       "/api/payments",
       "/api/payments",
       "/api/payments"
     ]);
     expect(fetchMock.mock.calls.every((call) => call[1]?.method === "POST")).toBe(true);
-    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toMatchObject({
-      settlementTemplateVersionId: "settlement-template-version-1",
-      settlementLines: [
-        {
-          sourceType: "contract_bill_row",
-          contractBillRowId: "contract-bill-row-1",
-          quantity: "12.5"
-        }
-      ]
-    });
-    expect(JSON.parse(fetchMock.mock.calls[3][1]?.body as string)).toMatchObject({
+    expect(JSON.parse(fetchMock.mock.calls[2][1]?.body as string)).toMatchObject({
       sourceType: "contract_due",
       contractVersionId: "seed-contract-version-ht-2026-001-v1",
       paymentTermsStageId: "stage-contract-due-1"
     });
-    expect(JSON.parse(fetchMock.mock.calls[2][1]?.body as string)).toEqual({
+    expect(JSON.parse(fetchMock.mock.calls[1][1]?.body as string)).toEqual({
       sourceType: "contract_advance",
       contractVersionId: "seed-contract-version-ht-2026-001-v1",
       code: "FK-YF-2026-001",
       requestedAmountCents: "10000000"
     });
-    expect(JSON.parse(fetchMock.mock.calls[3][1]?.body as string)).toEqual({
+    expect(JSON.parse(fetchMock.mock.calls[2][1]?.body as string)).toEqual({
       sourceType: "contract_due",
       contractVersionId: "seed-contract-version-ht-2026-001-v1",
       paymentTermsStageId: "stage-contract-due-1",

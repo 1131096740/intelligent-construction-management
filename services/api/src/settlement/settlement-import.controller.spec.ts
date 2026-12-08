@@ -1,43 +1,10 @@
 import "reflect-metadata";
-import { REQUIRED_PROJECT_ACTION_KEY } from "../auth/decorators/require-project-role.decorator";
-import { PreviewSettlementImportDto } from "./dto/preview-settlement-import.dto";
 import { SettlementImportController } from "./settlement-import.controller";
 
 describe("SettlementImportController", () => {
-  it("uses a runtime DTO and settlement.create guard for import preview", async () => {
-    const previewImport = jest.fn().mockResolvedValue({ importId: "import-1" });
-    const controller = new SettlementImportController({ previewImport } as never);
-    const body = { fileId: "file-1" };
-
-    await expect(
-      controller.preview("version-1", { id: "user-1" } as never, body)
-    ).resolves.toEqual({ importId: "import-1" });
-    expect(previewImport).toHaveBeenCalledWith("version-1", "user-1", body);
-    expect(
-      Reflect.getMetadata(
-        REQUIRED_PROJECT_ACTION_KEY,
-        SettlementImportController.prototype.preview
-      )
-    ).toBe("settlement.create");
-    const parameterTypes = Reflect.getMetadata(
-      "design:paramtypes",
-      SettlementImportController.prototype,
-      "preview"
-    ) as unknown[];
-    expect(parameterTypes[2]).toBe(PreviewSettlementImportDto);
-  });
-
-  it("keeps apply bound to the guarded project route", async () => {
-    const applyImport = jest.fn().mockResolvedValue({ status: "applied" });
-    const controller = new SettlementImportController({ applyImport } as never);
-
-    await expect(
-      controller.apply("project-1", "import-1", { id: "user-1" } as never)
-    ).resolves.toEqual({ status: "applied" });
-    expect(applyImport).toHaveBeenCalledWith("project-1", "import-1", "user-1");
-    expect(
-      Reflect.getMetadata(REQUIRED_PROJECT_ACTION_KEY, SettlementImportController.prototype.apply)
-    ).toBe("settlement.create");
+  it("permanently removes retired import preview and apply write handlers", () => {
+    expect(SettlementImportController.prototype).not.toHaveProperty("preview");
+    expect(SettlementImportController.prototype).not.toHaveProperty("apply");
   });
 
   it("uses the business filename returned by the service for download headers", async () => {

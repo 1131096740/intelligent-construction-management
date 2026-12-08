@@ -8,7 +8,6 @@ import { PayableRegistryController } from "../payable-registry/payable-registry.
 import { PaymentController } from "../payment/payment.controller";
 import { ProjectController } from "../project/project.controller";
 import { ProjectExpenseController } from "../project-expense/project-expense.controller";
-import { SettlementDraftController } from "../settlement/settlement-draft.controller";
 import { SettlementController } from "../settlement/settlement.controller";
 import { SpotProcurementPaymentController } from "../spot-procurement/spot-procurement-payment.controller";
 import { SpotProcurementReceiptController } from "../spot-procurement/spot-procurement-receipt.controller";
@@ -27,7 +26,6 @@ const cases: Array<{ controller: Type<unknown>; route: string; fields?: Record<s
   { controller: ProjectController, route: "/projects/:projectId/financing-quotas/file-uploads" },
   { controller: ProjectExpenseController, route: "/projects/:projectId/expense-requests/file-uploads" },
   { controller: ProjectExpenseController, route: "/projects/:projectId/expense-requests/:expenseRequestId/execution-voucher-file-uploads" },
-  { controller: SettlementDraftController, route: "/projects/:projectId/settlement-drafts/files" },
   { controller: SettlementController, route: "/settlements/:settlementId/recovery-file-uploads" },
   { controller: SettlementController, route: "/settlements/:settlementId/archive-file-uploads" },
   { controller: SpotProcurementPaymentController, route: "/spot-procurement-payments/:paymentId/draft-file-uploads" },

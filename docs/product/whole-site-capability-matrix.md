@@ -6,22 +6,22 @@
 
 | 输入 | 状态 | SHA-256 |
 | --- | --- | --- |
-| nestRoutes | ready | `4554c5a83a1293775d1e9c037efa8d7d2ed6981b9734b52cfa40cf613e4f7fa0` |
-| webApiWrappers | ready | `308d48a3b705313a4794281a93f5b397a6fb1392f443c6ed5f7cf5cbc160d74d` |
-| webPageActions | ready | `cf1a1a2d33281f1d0161b0031c12cb4d5c744ee25ae281abb226bf4af160a6c5` |
-| routeUsage | ready | `ed67c9aaed449ba594b4133767c7f85c9fc7a83662944fa58a2720c8e9042153` |
+| nestRoutes | ready | `09b286e369ab814b4345aa2e4930b965e0e44edc917075a0e8db0040f840b601` |
+| webApiWrappers | ready | `c635bf80a4827879278f98d4ee038a68dc1c1f409d864f03699d2a0652c0bd53` |
+| webPageActions | ready | `6a2eb81e685779c5ec627a71a816a093e87a0f0da3292929f5faa112b2f112f9` |
+| routeUsage | ready | `19c78a8d47492dc007426ab2dd19f1b737d4b536cf4256c29cad6cb875854fdd` |
 
 ## 汇总
 
 | 指标 | 数量 |
 | --- | ---: |
-| routeCount | 910 |
+| routeCount | 881 |
 | pageRouteCount | 616 |
 | externalTakeoverRouteCount | 73 |
-| exitCandidateRouteCount | 115 |
+| exitCandidateRouteCount | 86 |
 | internalTaskRouteCount | 106 |
 | unclassifiedRouteCount | 0 |
-| mainRequestBindingCount | 856 |
+| mainRequestBindingCount | 830 |
 | webRequestWithoutNestCount | 0 |
 | authRequestWithoutNestCount | 0 |
 | orphanWrapperCount | 0 |
@@ -304,7 +304,7 @@
 | GET | /projects/:projectId/participating-company-options | page | web_api_wrapper | apps/web-admin/src/api/project-operating-profile.api.ts#fetchProjectParticipatingCompanyOptions | — | not_applicable | — |
 | GET | /projects/:projectId/settlement-drafts/:draftId/final-preparation | internal_task | operator_endpoint | apps/web-admin/src/api/settlement-drafts.api.ts#fetchSettlementFinalPreparation | — | not_applicable | — |
 | GET | /projects/:projectId/settlement-drafts/:draftId/line-attachments | page | web_api_wrapper | apps/web-admin/src/api/settlement-drafts.api.ts#listSettlementDraftLineAttachments | — | not_applicable | — |
-| GET | /projects/:projectId/settlement-drafts/:draftId | page | web_api_wrapper | apps/web-admin/src/api/settlement-drafts.api.ts#executeSettlementDraftLifecycleAction<br>apps/web-admin/src/api/settlement-drafts.api.ts#fetchSettlementDraftRecord | — | not_applicable | — |
+| GET | /projects/:projectId/settlement-drafts/:draftId | page | web_api_wrapper | apps/web-admin/src/api/settlement-drafts.api.ts#fetchSettlementDraftRecord | — | not_applicable | — |
 | GET | /projects/:projectId/settlement-drafts/capability | internal_task | operator_endpoint | apps/web-admin/src/api/settlement-drafts.api.ts#fetchSettlementProjectCapability | — | not_applicable | — |
 | GET | /projects/:projectId/settlement-drafts | page | web_api_wrapper | apps/web-admin/src/api/settlement-drafts.api.ts#listSettlementDraftRecords | — | not_applicable | — |
 | GET | /projects/:projectId/signed-contract-settlements/:id/attachments/:fileId/download | page | signed_ticket_delivery | — | — | not_applicable | — |
@@ -402,9 +402,7 @@
 | PATCH | /projects/:projectId/operating-takeovers/:batchId/rows/:rowId | external_takeover | web_api_wrapper | apps/web-admin/src/api/operating-takeover.api.ts#updateOperatingTakeoverRow | operating-takeover.update-row | covered | — |
 | PATCH | /projects/:projectId/participating-companies/:participantId/deactivation | page | web_api_wrapper | apps/web-admin/src/api/project-operating-profile.api.ts#deactivateProjectParticipatingCompany | project-operating-profile.deactivate-participating-company | covered | — |
 | PATCH | /projects/:projectId | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#updateProject | project.update | covered | — |
-| PATCH | /projects/:projectId/settlement-drafts/:draftId | exit_candidate | none | apps/web-admin/src/api/settlement-drafts.api.ts#updateSettlementDraftRecord | — | not_applicable | — |
 | PATCH | /projects/:projectId/signed-contract-settlements/:id | page | web_api_wrapper | apps/web-admin/src/api/signed-contract-settlement.api.ts#saveSignedSettlement | signed-settlement.save | covered | — |
-| PATCH | /settlement-template-versions/:versionId | exit_candidate | none | apps/web-admin/src/api/settlement-template.api.ts#updateSettlementTemplateVersion | — | not_applicable | — |
 | PATCH | /settlement-template-workbench/versions/:versionId | page | web_api_wrapper | apps/web-admin/src/api/settlement-template-workbench.api.ts#updateSettlementTemplateVersion | template-workbench.save<br>template-workbench.save-source | covered | — |
 | PATCH | /spot-procurement-payments/:paymentId/draft | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#updateSpotProcurementPaymentDraft | spot-procurement-payment.draft.update | covered | — |
 | PATCH | /spot-procurement-payments/:paymentId/payer | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#updateSpotProcurementPaymentPayer | spot-procurement-payment.payer.update | covered | — |
@@ -831,15 +829,6 @@
 | POST | /projects/:projectId/participating-companies | page | web_api_wrapper | apps/web-admin/src/api/project-operating-profile.api.ts#addProjectParticipatingCompany | project-operating-profile.add-participating-company | covered | — |
 | POST | /projects/:projectId/proxy-payments | exit_candidate | none | apps/web-admin/src/api/core-flow-read.api.ts#recordProjectProxyPayment | — | not_applicable | — |
 | POST | /projects/:projectId/receipts | exit_candidate | none | — | — | not_applicable | — |
-| POST | /projects/:projectId/settlement-drafts/:draftId/abandonment | exit_candidate | none | apps/web-admin/src/api/settlement-drafts.api.ts#abandonSettlementDraftRecord<br>apps/web-admin/src/api/settlement-drafts.api.ts#executeSettlementDraftLifecycleAction | — | not_applicable | — |
-| POST | /projects/:projectId/settlement-drafts/:draftId/approval-submission | exit_candidate | none | apps/web-admin/src/api/settlement-drafts.api.ts#submitSettlementDraftRecord | — | not_applicable | — |
-| POST | /projects/:projectId/settlement-drafts/:draftId/copies | exit_candidate | none | apps/web-admin/src/api/core-flow-read.api.ts#copyAbandonedSettlementDraft | — | not_applicable | — |
-| POST | /projects/:projectId/settlement-drafts/:draftId/counterparty-signed-documents | exit_candidate | none | apps/web-admin/src/api/settlement-drafts.api.ts#linkSettlementCounterpartySignedDocument | — | not_applicable | — |
-| POST | /projects/:projectId/settlement-drafts/:draftId/frozen-document | exit_candidate | none | apps/web-admin/src/api/settlement-drafts.api.ts#generateSettlementFrozenDocument | — | not_applicable | — |
-| POST | /projects/:projectId/settlement-drafts/:draftId/line-attachments/:attachmentId/invalidation | exit_candidate | none | apps/web-admin/src/api/settlement-drafts.api.ts#invalidateSettlementDraftLineAttachment | — | not_applicable | — |
-| POST | /projects/:projectId/settlement-drafts/:draftId/lines/:lineKey/attachments | exit_candidate | none | apps/web-admin/src/api/settlement-drafts.api.ts#attachSettlementDraftLineFile | — | not_applicable | — |
-| POST | /projects/:projectId/settlement-drafts/files | exit_candidate | none | apps/web-admin/src/api/settlement-drafts.api.ts#uploadSettlementDraftPrivateFile | — | not_applicable | — |
-| POST | /projects/:projectId/settlement-drafts | exit_candidate | none | apps/web-admin/src/api/settlement-drafts.api.ts#createSettlementDraftRecord | — | not_applicable | — |
 | POST | /projects/:projectId/settlement-exception-quotas/:quotaId/approval | exit_candidate | none | apps/web-admin/src/api/core-flow-read.api.ts#reviewSettlementExceptionQuota | — | not_applicable | — |
 | POST | /projects/:projectId/settlement-exception-quotas | exit_candidate | none | apps/web-admin/src/api/core-flow-read.api.ts#requestSettlementExceptionQuota | — | not_applicable | — |
 | POST | /projects/:projectId/signed-contract-settlements/:id/attachments/:fileId/download-ticket | page | web_api_wrapper | apps/web-admin/src/api/signed-contract-settlement.api.ts#readSignedSettlementAttachment | payment-basis.download-signed-attachment<br>signed-settlement.attachment-access | covered | — |
@@ -858,15 +847,6 @@
 | POST | /public-cash-handovers/:id/confirmation | page | web_api_wrapper | apps/web-admin/src/api/public-cash-handover.api.ts#confirmPublicCashHandover | public-cash-handover.confirm<br>public-cash-handover.recover-original | covered | — |
 | POST | /public-cash-handovers/initial-custodian | page | web_api_wrapper | apps/web-admin/src/api/public-cash-handover.api.ts#claimInitialPublicCashCustody | public-cash-handover.claim<br>public-cash-handover.recover-original | covered | — |
 | POST | /public-cash-handovers | page | web_api_wrapper | apps/web-admin/src/api/public-cash-handover.api.ts#startPublicCashHandover | public-cash-handover.recover-original<br>public-cash-handover.start | covered | — |
-| POST | /settlement-template-versions/:versionId/clone | exit_candidate | none | apps/web-admin/src/api/settlement-template.api.ts#cloneSettlementTemplateVersion | — | not_applicable | — |
-| POST | /settlement-template-versions/:versionId/discard | exit_candidate | none | apps/web-admin/src/api/settlement-template.api.ts#discardSettlementTemplateVersion | — | not_applicable | — |
-| POST | /settlement-template-versions/:versionId/inspection | exit_candidate | none | apps/web-admin/src/api/settlement-template.api.ts#inspectSettlementTemplateVersion | — | not_applicable | — |
-| POST | /settlement-template-versions/:versionId/preview-generation | exit_candidate | none | apps/web-admin/src/api/settlement-template.api.ts#generateSettlementTemplatePreview | — | not_applicable | — |
-| POST | /settlement-template-versions/:versionId/preview-pdf/download-ticket | exit_candidate | none | apps/web-admin/src/api/settlement-template.api.ts#downloadSettlementTemplatePreview | — | not_applicable | — |
-| POST | /settlement-template-versions/:versionId/preview-xlsx/download-ticket | exit_candidate | none | apps/web-admin/src/api/settlement-template.api.ts#downloadSettlementTemplatePreview | — | not_applicable | — |
-| POST | /settlement-template-versions/:versionId/publication | exit_candidate | none | apps/web-admin/src/api/settlement-template.api.ts#publishSettlementTemplateVersion | — | not_applicable | — |
-| POST | /settlement-template-versions/:versionId/stop | exit_candidate | none | apps/web-admin/src/api/settlement-template.api.ts#stopSettlementTemplateVersion | — | not_applicable | — |
-| POST | /settlement-template-versions/:versionId/submission | exit_candidate | none | apps/web-admin/src/api/settlement-template.api.ts#submitSettlementTemplateVersion | — | not_applicable | — |
 | POST | /settlement-template-workbench/templates | page | web_api_wrapper | apps/web-admin/src/api/settlement-template-workbench.api.ts#createSettlementTemplate | template-workbench.create<br>template-workbench.create-source | covered | — |
 | POST | /settlement-template-workbench/versions/:versionId/clone | page | web_api_wrapper | apps/web-admin/src/api/settlement-template-workbench.api.ts#cloneSettlementTemplateVersion | template-workbench.clone | covered | — |
 | POST | /settlement-template-workbench/versions/:versionId/discard | page | web_api_wrapper | apps/web-admin/src/api/settlement-template-workbench.api.ts#discardSettlementTemplateVersion | template-workbench.discard | covered | — |
@@ -877,16 +857,8 @@
 | POST | /settlement-template-workbench/versions/:versionId/publication | page | web_api_wrapper | apps/web-admin/src/api/settlement-template-workbench.api.ts#publishSettlementTemplateVersion | template-workbench.publish | covered | — |
 | POST | /settlement-template-workbench/versions/:versionId/stop | page | web_api_wrapper | apps/web-admin/src/api/settlement-template-workbench.api.ts#stopSettlementTemplateVersion | template-workbench.stop | covered | — |
 | POST | /settlement-template-workbench/versions/:versionId/submission | page | web_api_wrapper | apps/web-admin/src/api/settlement-template-workbench.api.ts#submitSettlementTemplateVersion | template-workbench.submit | covered | — |
-| POST | /settlement-templates | exit_candidate | none | apps/web-admin/src/api/settlement-template.api.ts#createSettlementTemplate | — | not_applicable | — |
-| POST | /settlement-workbench/contract-versions/:contractVersionId/imports/preview | exit_candidate | none | apps/web-admin/src/api/settlement-workbench.api.ts#previewSettlementImport | — | not_applicable | — |
 | POST | /settlement-workbench/contract-versions/:contractVersionId/preview | internal_task | operator_endpoint | apps/web-admin/src/api/settlement-workbench.api.ts#previewSettlementLines | — | not_applicable | — |
-| POST | /settlement-workbench/projects/:projectId/imports/:importId/apply | exit_candidate | none | apps/web-admin/src/api/settlement-workbench.api.ts#applySettlementImport | — | not_applicable | — |
-| POST | /settlements/:settlementId/approval-delegation | exit_candidate | none | — | — | not_applicable | — |
 | POST | /settlements/:settlementId/approval-pdf/latest | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#downloadSettlementLatestApprovalPdf | settlement-detail.approval-pdf | covered | — |
-| POST | /settlements/:settlementId/approval-reminder | exit_candidate | none | — | — | not_applicable | — |
-| POST | /settlements/:settlementId/approval-transfer | exit_candidate | none | — | — | not_applicable | — |
-| POST | /settlements/:settlementId/approval-withdrawal | exit_candidate | none | — | — | not_applicable | — |
-| POST | /settlements/:settlementId/approval | exit_candidate | none | — | — | not_applicable | — |
 | POST | /settlements/:settlementId/archive-confirmation | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#confirmSettlementArchive | settlement-detail.archive-confirm-or-regenerate | covered | — |
 | POST | /settlements/:settlementId/archive-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadSettlementArchivePrivateFile | settlement-detail.archive-upload | covered | — |
 | POST | /settlements/:settlementId/archive-files | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadSettlementArchiveFile | settlement-detail.archive-upload | covered | — |
@@ -897,7 +869,6 @@
 | POST | /settlements/:settlementId/recovery-file-uploads | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#uploadSettlementRecoveryPrivateFile | settlement-recovery.record<br>settlement-recovery.reverse | covered | — |
 | POST | /settlements/:settlementId/signed-document-generation-retry | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#retrySettlementSignedDocumentGeneration | settlement-detail.generation-retry | covered | — |
 | POST | /settlements/:settlementId/signed-document-regeneration | page | web_api_wrapper | apps/web-admin/src/api/core-flow-read.api.ts#regenerateSettlementSignedDocument | settlement-detail.signed-document-regenerate | covered | — |
-| POST | /settlements | exit_candidate | none | apps/web-admin/src/api/core-flow-read.api.ts#createSettlementDraft | — | not_applicable | — |
 | POST | /spot-procurement-payments/:paymentId/abandonment | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#abandonSpotProcurementPaymentDraft | spot-procurement-payment.draft.abandon | covered | — |
 | POST | /spot-procurement-payments/:paymentId/approval-withdrawal | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#withdrawSpotProcurementPayment | spot-procurement-payment.withdraw | covered | — |
 | POST | /spot-procurement-payments/:paymentId/approval | page | web_api_wrapper | apps/web-admin/src/api/spot-procurement.api.ts#executeSpotProcurementPaymentReviewAction | spot-procurement-payment.legacy-review-approve<br>spot-procurement-payment.legacy-review-return-to-applicant<br>spot-procurement-payment.review-approve<br>spot-procurement-payment.review-return-to-applicant | covered | — |

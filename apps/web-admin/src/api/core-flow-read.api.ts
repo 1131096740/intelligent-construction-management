@@ -4204,17 +4204,6 @@ export type SettlementWorkbenchLedgerRow = SettlementLifecycleLedgerRow & {
   status?: string;
 };
 
-export function copyAbandonedSettlementDraft(
-  projectId: string,
-  draftId: string,
-  expectedUpdatedAt: string
-) {
-  return postJson<{ id: string }>(
-    `/projects/${encodeURIComponent(projectId)}/settlement-drafts/${encodeURIComponent(draftId)}/copies`,
-    { expectedUpdatedAt }
-  );
-}
-
 export function fetchSettlementLifecycleLedger(
   view: DraftLedgerView,
   page: number,
@@ -6326,10 +6315,6 @@ export function confirmContractTakeoverChangeBaseline(
     `/projects/${encodeURIComponent(projectId)}/contract-takeovers/${encodeURIComponent(takeoverId)}/change-baseline-confirmation`,
     body
   );
-}
-
-export function createSettlementDraft(body: CreateSettlementPayload) {
-  return postJson<CreateSettlementReadModel>("/settlements", body);
 }
 
 export function createPaymentRequest(body: CreatePaymentRequestPayload) {
