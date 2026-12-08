@@ -2,6 +2,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { mkdir } from "node:fs/promises";
 
+import { inspectWholeSiteRouteUsageManifest } from "./whole-site-route-usage-manifest.mjs";
+
 export const USER_FILL_ENTRY_INVENTORY_PATH =
   "docs/product/manifests/user-fill-entry-inventory.json";
 export const RETIRED_WRITE_ENTRY_GUARD_PATH =
@@ -177,20 +179,40 @@ export function renderUserFillEntryInventory(inventory) {
   return `${JSON.stringify(inventory, null, 2)}\n`;
 }
 
-export async function inspectUserFillEntryInventory({ root }) {
-  const resolvedRoot = resolve(root);
-  const [pageManifest, routeUsageManifest, guardSource] = await Promise.all([
-    readFile(
-      resolve(
-        resolvedRoot,
-        "docs/product/manifests/web-page-actions.json"
-      ),
-      "utf8"
-    ).then(JSON.parse),
-    readFile(
+async function readRouteUsageManifestOrCompute(resolvedRoot) {
+  try {
+    const raw = await readFile(
       resolve(resolvedRoot, "docs/product/manifests/route-usage.json"),
       "utf8"
-    ).then(JSON.parse),
+    );
+    return JSON.parse(raw);
+  } catch (error) {
+    if (error && typeof error === "object" && error.code === "ENOENT") {
+      return inspectWholeSiteRouteUsageManifest({ root: resolvedRoot });
+    }
+    throw error;
+  }
+}
+
+export async function inspectUserFillEntryInventory({
+  root,
+  pageManifest: providedPageManifest,
+  routeUsageManifest: providedRouteUsageManifest
+}) {
+  const resolvedRoot = resolve(root);
+  const [pageManifest, routeUsageManifest, guardSource] = await Promise.all([
+    providedPageManifest !== undefined
+      ? Promise.resolve(providedPageManifest)
+      : readFile(
+          resolve(
+            resolvedRoot,
+            "docs/product/manifests/web-page-actions.json"
+          ),
+          "utf8"
+        ).then(JSON.parse),
+    providedRouteUsageManifest !== undefined
+      ? Promise.resolve(providedRouteUsageManifest)
+      : readRouteUsageManifestOrCompute(resolvedRoot),
     readFile(resolve(resolvedRoot, RETIRED_WRITE_ENTRY_GUARD_PATH), "utf8").catch(
       (error) => {
         if (error && typeof error === "object" && error.code === "ENOENT") {
@@ -210,14 +232,23 @@ export async function inspectUserFillEntryInventory({ root }) {
 export async function writeOrCheckUserFillEntryInventory({
   mode,
   targetPath,
-  rendered
+  rendered,
+  allowMissing = false
 }) {
   if (mode === "write") {
     await mkdir(dirname(targetPath), { recursive: true });
     await writeFile(targetPath, rendered, "utf8");
     return;
   }
-  const current = await readFile(targetPath, "utf8");
+  let current;
+  try {
+    current = await readFile(targetPath, "utf8");
+  } catch (error) {
+    if (allowMissing && error && typeof error === "object" && error.code === "ENOENT") {
+      return;
+    }
+    throw error;
+  }
   if (current !== rendered) {
     const error = new Error("User-fill entry inventory is stale");
     error.code = "USER_FILL_ENTRY_INVENTORY_STALE";

@@ -88,7 +88,7 @@
 | PUT | `/contract-drafts/:param/rich-body` | saveRichBody | apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts | matched | 保留 | 否 | — |
 | GET | `/contract-drafts/:param/rich-body/counterparty-scans/:param` | fetchContractCounterpartyScan | apps/web-admin/src/pages/contracts/ContractDetailPage.vue | matched | 保留 | 否 | — |
 | POST | `/contract-drafts/:param/rich-body/generate` | generateRichBody | apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts<br>apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
-| GET | `/contract-drafts/:param/rich-body/pdf` | readRichBodyPdf | apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts | matched | 保留 | 否 | — |
+| GET | `/contract-drafts/:param/rich-body/pdf` | readRichBodyPdf | apps/web-admin/src/pages/contracts/ContractDetailPage.vue<br>apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts | matched | 保留 | 否 | — |
 | POST | `/contract-drafts/:param/rich-body/pdf` | generateRichBodyPdf | apps/web-admin/src/pages/contracts/workbench/use-contract-word-editor.ts | matched | 保留 | 否 | — |
 | GET | `/contract-drafts/:param/save-requests/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/contract-drafts/:param/simple` | fetchSimpleContractWorkbench | apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |

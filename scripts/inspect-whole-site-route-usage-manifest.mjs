@@ -92,22 +92,30 @@ export async function verifyWholeSiteRouteUsageReadyInputs({
 
 export async function runWholeSiteRouteUsageManifestCli(
   arguments_,
-  { root = ROOT } = {}
+  {
+    root = ROOT,
+    nestManifest,
+    webManifest,
+    skipVerifyReadyInputs = false
+  } = {}
 ) {
   const resolvedRoot = resolve(root);
   const { mode, requireReady } = parseArguments(arguments_);
   const manifest = await inspectWholeSiteRouteUsageManifest({
-    root: resolvedRoot
+    root: resolvedRoot,
+    nestManifest,
+    webManifest
   });
   await writeOrCheckWholeSiteRouteUsageManifest({
     mode,
     targetPath: resolve(resolvedRoot, TARGET_PATH),
-    rendered: renderWholeSiteRouteUsageManifest(manifest)
+    rendered: renderWholeSiteRouteUsageManifest(manifest),
+    allowMissing: mode === "check"
   });
   if (requireReady && manifest.status !== "ready") {
     throw cliError("ROUTE_USAGE_MANIFEST_BLOCKED");
   }
-  if (requireReady) {
+  if (requireReady && !skipVerifyReadyInputs) {
     await verifyWholeSiteRouteUsageReadyInputs({
       root: resolvedRoot
     });

@@ -32,10 +32,14 @@ function parseArguments(arguments_) {
 
 export async function runUserFillEntryInventoryCli(
   arguments_ = process.argv.slice(2),
-  { root = ROOT } = {}
+  { root = ROOT, pageManifest, routeUsageManifest } = {}
 ) {
   const { mode, requireReady } = parseArguments(arguments_);
-  const inventory = await inspectUserFillEntryInventory({ root });
+  const inventory = await inspectUserFillEntryInventory({
+    root,
+    pageManifest,
+    routeUsageManifest
+  });
   if (requireReady && inventory.status !== "ready") {
     const error = new Error("User-fill entry inventory is blocked");
     error.code = "USER_FILL_ENTRY_INVENTORY_BLOCKED";
@@ -45,7 +49,8 @@ export async function runUserFillEntryInventoryCli(
   await writeOrCheckUserFillEntryInventory({
     mode,
     targetPath: resolve(root, USER_FILL_ENTRY_INVENTORY_PATH),
-    rendered: renderUserFillEntryInventory(inventory)
+    rendered: renderUserFillEntryInventory(inventory),
+    allowMissing: mode === "check"
   });
   return inventory;
 }

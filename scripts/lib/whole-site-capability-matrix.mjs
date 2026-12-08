@@ -9,6 +9,10 @@ import { isDeepStrictEqual } from "node:util";
 
 import { normalizeRoutePath } from "./whole-site-route-manifest.mjs";
 import {
+  inspectWholeSiteRouteUsageManifest,
+  renderWholeSiteRouteUsageManifest
+} from "./whole-site-route-usage-manifest.mjs";
+import {
   deriveDuplicateWebApiRoutes,
   inspectWholeSiteWebApiManifest,
   normalizeWebApiPath
@@ -2678,9 +2682,30 @@ async function readInput(root, relativePath, code) {
   return { manifest, sha256: sha256(rendered) };
 }
 
+async function readInputIfExists(root, relativePath, code) {
+  const targetPath = resolve(root, relativePath);
+  let rendered;
+  try {
+    rendered = await readFile(targetPath, "utf8");
+  } catch (error) {
+    if (error && typeof error === "object" && error.code === "ENOENT") {
+      return null;
+    }
+    throw matrixError(code);
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(rendered);
+  } catch {
+    throw matrixError(code);
+  }
+  return { manifest, sha256: sha256(rendered) };
+}
+
 export async function inspectWholeSiteCapabilityMatrix({
   root,
-  inputPaths = CAPABILITY_MATRIX_INPUT_PATHS
+  inputPaths = CAPABILITY_MATRIX_INPUT_PATHS,
+  precomputed = null
 }) {
   const resolvedRoot = resolve(root);
   assertExactKeys(
@@ -2688,11 +2713,27 @@ export async function inspectWholeSiteCapabilityMatrix({
     Object.keys(CAPABILITY_MATRIX_INPUT_PATHS),
     "CAPABILITY_MATRIX_INVALID_INPUT_PATHS"
   );
+  if (precomputed) {
+    const { nestManifest, webManifest, pageManifest, usageManifest } = precomputed;
+    LIVE_WEB_MANIFESTS.add(webManifest);
+    return buildWholeSiteCapabilityMatrix({
+      nestManifest,
+      webManifest,
+      pageManifest,
+      usageManifest,
+      inputHashes: {
+        nestRoutes: sha256(renderJson(nestManifest)),
+        webApiWrappers: sha256(renderJson(webManifest)),
+        webPageActions: sha256(renderJson(pageManifest)),
+        routeUsage: sha256(renderJson(usageManifest))
+      }
+    });
+  }
   const [
     nestInput,
     webInput,
     pageInput,
-    usageInput
+    diskUsageInput
   ] = await Promise.all([
     readInput(
       resolvedRoot,
@@ -2709,20 +2750,38 @@ export async function inspectWholeSiteCapabilityMatrix({
       inputPaths.webPageActions,
       "CAPABILITY_MATRIX_PAGE_INPUT_UNREADABLE"
     ),
-    readInput(
+    readInputIfExists(
       resolvedRoot,
       inputPaths.routeUsage,
       "CAPABILITY_MATRIX_USAGE_INPUT_UNREADABLE"
     )
   ]);
   const liveWebManifest = await inspectWholeSiteWebApiManifest({
-    root: resolvedRoot
+    root: resolvedRoot,
+    nestManifest: nestInput.manifest
   });
   assert(
     isDeepStrictEqual(webInput.manifest, liveWebManifest),
     "CAPABILITY_MATRIX_WEB_SOURCE_DRIFT"
   );
   LIVE_WEB_MANIFESTS.add(liveWebManifest);
+  let usageInput = diskUsageInput;
+  if (!usageInput) {
+    let computedUsage;
+    try {
+      computedUsage = await inspectWholeSiteRouteUsageManifest({
+        root: resolvedRoot,
+        nestManifest: nestInput.manifest,
+        webManifest: liveWebManifest
+      });
+    } catch {
+      throw matrixError("CAPABILITY_MATRIX_USAGE_INPUT_UNREADABLE");
+    }
+    usageInput = {
+      manifest: computedUsage,
+      sha256: sha256(renderWholeSiteRouteUsageManifest(computedUsage))
+    };
+  }
   return buildWholeSiteCapabilityMatrix({
     nestManifest: nestInput.manifest,
     webManifest: liveWebManifest,
@@ -2875,7 +2934,8 @@ export async function writeOrCheckWholeSiteCapabilityMatrix({
   jsonTargetPath,
   markdownTargetPath,
   jsonRendered,
-  markdownRendered
+  markdownRendered,
+  allowMissing = false
 }) {
   assert(
     mode === "write" || mode === "check",
@@ -2908,22 +2968,33 @@ export async function writeOrCheckWholeSiteCapabilityMatrix({
     ]);
     return;
   }
-  let actualJson;
-  let actualMarkdown;
-  try {
-    [actualJson, actualMarkdown] = await Promise.all([
-      readFile(jsonTargetPath, "utf8"),
-      readFile(markdownTargetPath, "utf8")
-    ]);
-  } catch {
+  const readOptional = async (targetPath) => {
+    try {
+      return { exists: true, content: await readFile(targetPath, "utf8") };
+    } catch (error) {
+      if (error && typeof error === "object" && error.code === "ENOENT") {
+        return { exists: false, content: null };
+      }
+      throw matrixError("CAPABILITY_MATRIX_OUTPUT_MISSING");
+    }
+  };
+  const [jsonResult, markdownResult] = await Promise.all([
+    readOptional(jsonTargetPath),
+    readOptional(markdownTargetPath)
+  ]);
+  if (!jsonResult.exists && !markdownResult.exists) {
+    if (allowMissing) return;
+    throw matrixError("CAPABILITY_MATRIX_OUTPUT_MISSING");
+  }
+  if (!jsonResult.exists || !markdownResult.exists) {
     throw matrixError("CAPABILITY_MATRIX_OUTPUT_MISSING");
   }
   assert(
-    actualJson === jsonRendered,
+    jsonResult.content === jsonRendered,
     "CAPABILITY_MATRIX_JSON_DRIFT"
   );
   assert(
-    actualMarkdown === markdownRendered,
+    markdownResult.content === markdownRendered,
     "CAPABILITY_MATRIX_MARKDOWN_DRIFT"
   );
 }

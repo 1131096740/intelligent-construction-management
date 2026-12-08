@@ -128,7 +128,8 @@ export async function verifyWholeSiteCapabilityMatrixReadyInputs({
         resolvedRoot,
         CAPABILITY_MATRIX_INPUT_PATHS.routeUsage
       ),
-      rendered: renderUsageManifest(usageManifest)
+      rendered: renderUsageManifest(usageManifest),
+      allowMissing: true
     })
   ]);
   const blockedInputs = [
@@ -160,15 +161,33 @@ export async function runWholeSiteCapabilityMatrixCli(
       verifyWholeSiteCapabilityMatrixReadyInputs,
     inspectMatrix = inspectWholeSiteCapabilityMatrix,
     writeOrCheckMatrix =
-      writeOrCheckWholeSiteCapabilityMatrix
+      writeOrCheckWholeSiteCapabilityMatrix,
+    precomputed = null
   } = {}
 ) {
   const { mode, requireReady } = parseArguments(arguments_);
   const resolvedRoot = resolve(root);
-  if (requireReady) {
-    await verifyReadyInputs({ root: resolvedRoot });
+  let resolvedPrecomputed = precomputed;
+  if (requireReady && !resolvedPrecomputed) {
+    const verified = await verifyReadyInputs({ root: resolvedRoot });
+    if (
+      verified?.nestRoutes &&
+      verified?.webManifest &&
+      verified?.pageManifest &&
+      verified?.usageManifest
+    ) {
+      resolvedPrecomputed = {
+        nestManifest: JSON.parse(renderRouteManifest(verified.nestRoutes)),
+        webManifest: verified.webManifest,
+        pageManifest: verified.pageManifest,
+        usageManifest: verified.usageManifest
+      };
+    }
   }
-  const manifest = await inspectMatrix({ root: resolvedRoot });
+  const manifest = await inspectMatrix({
+    root: resolvedRoot,
+    ...(resolvedPrecomputed ? { precomputed: resolvedPrecomputed } : {})
+  });
   await writeOrCheckMatrix({
     mode,
     jsonTargetPath: resolve(
@@ -181,7 +200,8 @@ export async function runWholeSiteCapabilityMatrixCli(
     ),
     jsonRendered: renderWholeSiteCapabilityMatrix(manifest),
     markdownRendered:
-      renderWholeSiteCapabilityMatrixMarkdown(manifest)
+      renderWholeSiteCapabilityMatrixMarkdown(manifest),
+    allowMissing: mode === "check"
   });
   if (requireReady && manifest.status !== "ready") {
     throw cliError("CAPABILITY_MATRIX_BLOCKED");

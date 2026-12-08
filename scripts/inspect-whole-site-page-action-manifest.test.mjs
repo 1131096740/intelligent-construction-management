@@ -11539,3 +11539,85 @@ test("multi-duty SMS retry binds to the failed attempt and enforces the same cur
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("resolves page action capability reads and mutation wrappers imported through API barrel re-exports", async () => {
+  const pagePath = "apps/web-admin/src/pages/ExamplePage.vue";
+  const canonicalApi = "apps/web-admin/src/api/sub-example.api.ts";
+  const barrelApi = "apps/web-admin/src/api/example.api.ts";
+  const root = await fixture({
+    pagePath,
+    page: `<script setup lang="ts">
+      import { shallowRef } from "vue";
+      import { fetchExampleCapability, submitExampleViaBarrel } from "../api/example.api";
+      const selectedActions = shallowRef<string[] | null>(null);
+      async function load() {
+        const response = await fetchExampleCapability("example-1");
+        selectedActions.value = response.availableActions;
+      }
+      void load();
+      function submitEnabled(key: string) {
+        return selectedActions.value !== null && selectedActions.value.includes(key);
+      }
+      async function submit() {
+        await submitExampleViaBarrel("example-1");
+      }
+    </script>
+    <template><sensitive-action-dialog v-if="submitEnabled('submit_example')" @confirm="submit" /></template>`,
+    webManifestOverrides: {
+      evidence: {
+        productionModuleCount: 6,
+        reachableProductionModuleCount: 6
+      }
+    },
+    extraFiles: {
+      [canonicalApi]: `
+        export async function fetchExampleCapability(id: string) { return { id, availableActions: [] as string[] }; }
+        export async function submitExample(id: string) { return { id, ok: true }; }
+      `,
+      [barrelApi]: `
+        export { fetchExampleCapability, submitExample as submitExampleViaBarrel } from "./sub-example.api";
+      `
+    },
+    actions: [
+      registryAction({
+        id: "example.barrel-submit",
+        sourceFile: pagePath,
+        trigger: { element: "sensitive-action-dialog", event: "confirm", handler: "submit" },
+        capability: {
+          kind: "available_action_string",
+          source: "selectedActions",
+          key: "submit_example"
+        },
+        wrappers: [{ apiFile: canonicalApi, name: "submitExample" }]
+      })
+    ],
+    wrappers: [
+      wrapper({
+        apiFile: canonicalApi,
+        name: "fetchExampleCapability",
+        normalizedKey: "GET /examples/:param/capability",
+        returnProvenance: "transparent_main_response",
+        productionConsumers: [pagePath]
+      }),
+      wrapper({
+        apiFile: canonicalApi,
+        name: "submitExample",
+        normalizedKey: "POST /examples/:param/submit",
+        productionConsumers: [pagePath]
+      })
+    ],
+    routes: [
+      route("GET /examples/:param/capability"),
+      route("POST /examples/:param/submit")
+    ]
+  });
+  try {
+    const manifest = await inspectWholeSitePageActionManifest({ root });
+    assert.equal(manifest.status, "ready", JSON.stringify(manifest.blockers));
+    assert.equal(manifest.actions[0].capability.serverDerived, true);
+    assert.equal(manifest.actions[0].capability.dominatesTrigger, true);
+    assert.equal(manifest.actions[0].bindings[0].causalVerified, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

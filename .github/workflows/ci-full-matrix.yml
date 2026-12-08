@@ -211,7 +211,7 @@ jobs:
       - name: Verify capability and usage manifests
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-        run: pnpm inspect:release-manifests
+        run: pnpm inspect:release-manifests --skip-build
 
       - name: Install browser runtimes
         run: pnpm --filter @jiangkong/web-admin exec playwright install --with-deps chromium webkit

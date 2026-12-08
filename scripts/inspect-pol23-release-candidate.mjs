@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { inspectPol23ReleaseCandidate } from "./lib/pol23-release-candidate.mjs";
+import { inspectUserFillEntryInventory } from "./lib/user-fill-entry-inventory.mjs";
 import { runPol21CrossDomainAcceptanceCli } from "./inspect-pol21-cross-domain-acceptance.mjs";
 
 const defaultRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -36,14 +37,33 @@ function loadReleaseChecks(root) {
   return result.stdout.split("\n").map((value) => value.trim()).filter(Boolean);
 }
 
+async function loadUserFillInventory(root) {
+  try {
+    const source = await readFile(
+      join(root, "docs", "product", "manifests", "user-fill-entry-inventory.json"),
+      "utf8"
+    );
+    return JSON.parse(source);
+  } catch (error) {
+    if (error && typeof error === "object" && error.code === "ENOENT") {
+      return inspectUserFillEntryInventory({ root });
+    }
+    throw error;
+  }
+}
+
 export async function runPol23ReleaseCandidateCli(
   arguments_,
-  { root = defaultRoot } = {}
+  {
+    root = defaultRoot,
+    userFillInventory: providedUserFillInventory,
+    pol21Report: providedPol21Report
+  } = {}
 ) {
   parseArguments(arguments_);
   const [
     manifestSource,
-    userFillInventorySource,
+    userFillInventory,
     dynamicGateManifestSource,
     localReleaseSource,
     runbookSource,
@@ -53,10 +73,9 @@ export async function runPol23ReleaseCandidateCli(
       join(root, "docs", "product", "manifests", "pol23-release-candidate.json"),
       "utf8"
     ),
-    readFile(
-      join(root, "docs", "product", "manifests", "user-fill-entry-inventory.json"),
-      "utf8"
-    ),
+    providedUserFillInventory !== undefined
+      ? Promise.resolve(providedUserFillInventory)
+      : loadUserFillInventory(root),
     readFile(
       join(root, "services", "api", "prisma", "database-dynamic-gate-manifest.json"),
       "utf8"
@@ -66,12 +85,14 @@ export async function runPol23ReleaseCandidateCli(
       join(root, "docs", "runbooks", "pol23-unified-cutover-release-candidate.md"),
       "utf8"
     ),
-    runPol21CrossDomainAcceptanceCli(["--check", "--require-ready"], { root })
+    providedPol21Report !== undefined
+      ? Promise.resolve(providedPol21Report)
+      : runPol21CrossDomainAcceptanceCli(["--check", "--require-ready"], { root })
   ]);
   const report = inspectPol23ReleaseCandidate({
     manifest: JSON.parse(manifestSource),
     releaseChecks: loadReleaseChecks(root),
-    userFillInventory: JSON.parse(userFillInventorySource),
+    userFillInventory,
     pol21Report,
     dynamicGateManifest: JSON.parse(dynamicGateManifestSource),
     localReleaseSource,

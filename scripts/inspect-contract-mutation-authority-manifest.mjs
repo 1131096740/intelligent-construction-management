@@ -16,6 +16,7 @@ import {
   renderRouteManifest,
   writeOrCheckRouteManifest
 } from "./lib/whole-site-route-manifest.mjs";
+import { inspectWholeSiteRouteUsageManifest } from "./lib/whole-site-route-usage-manifest.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -69,14 +70,27 @@ function runtimeRouteIdentity(route) {
   return [route.method, route.path, route.controller, route.handler].join("\u0000");
 }
 
-async function loadRouteUsageManifest(root) {
+async function loadRouteUsageManifest(root, nestManifest) {
   let routeUsage;
   try {
     routeUsage = JSON.parse(
       await readFile(resolve(root, ROUTE_USAGE_MANIFEST_PATH), "utf8")
     );
-  } catch {
-    throw cliError("CONTRACT_MUTATION_AUTHORITY_ROUTE_USAGE_INVALID");
+  } catch (error) {
+    if (error && typeof error === "object" && error.code === "ENOENT") {
+      try {
+        routeUsage = await inspectWholeSiteRouteUsageManifest({
+          root,
+          nestManifest: nestManifest
+            ? JSON.parse(renderRouteManifest(nestManifest))
+            : undefined
+        });
+      } catch {
+        throw cliError("CONTRACT_MUTATION_AUTHORITY_ROUTE_USAGE_INVALID");
+      }
+    } else {
+      throw cliError("CONTRACT_MUTATION_AUTHORITY_ROUTE_USAGE_INVALID");
+    }
   }
   if (routeUsage?.status !== "ready" || !Array.isArray(routeUsage.routes)) {
     throw cliError("CONTRACT_MUTATION_AUTHORITY_ROUTE_USAGE_INVALID");
@@ -112,19 +126,31 @@ export function assertRouteUsageMatchesRuntime({ nestManifest, routeUsage }) {
 
 export async function runContractMutationAuthorityManifestCli(
   arguments_,
-  { root = ROOT } = {}
+  {
+    root = ROOT,
+    nestManifest: providedNestManifest,
+    routeUsage: providedRouteUsage,
+    checkNestManifest = true
+  } = {}
 ) {
   const resolvedRoot = resolve(root);
   const { mode } = parseArguments(arguments_);
-  const [nestManifest, routeUsage] = await Promise.all([
-    inspectBuiltNestRouteManifest({ root: resolvedRoot }),
-    loadRouteUsageManifest(resolvedRoot)
-  ]);
-  await writeOrCheckRouteManifest({
-    mode: "check",
-    targetPath: resolve(resolvedRoot, NEST_MANIFEST_PATH),
-    rendered: renderRouteManifest(nestManifest)
-  });
+  const nestManifest = providedNestManifest !== undefined
+    ? providedNestManifest
+    : await inspectBuiltNestRouteManifest({ root: resolvedRoot });
+  const routeUsage = providedRouteUsage !== undefined
+    ? providedRouteUsage
+    : await loadRouteUsageManifest(resolvedRoot, nestManifest);
+  if (routeUsage?.status !== "ready" || !Array.isArray(routeUsage.routes)) {
+    throw cliError("CONTRACT_MUTATION_AUTHORITY_ROUTE_USAGE_INVALID");
+  }
+  if (checkNestManifest) {
+    await writeOrCheckRouteManifest({
+      mode: "check",
+      targetPath: resolve(resolvedRoot, NEST_MANIFEST_PATH),
+      rendered: renderRouteManifest(nestManifest)
+    });
+  }
   assertRouteUsageMatchesRuntime({ nestManifest, routeUsage });
   const authoritySource = loadAuthoritySource(resolvedRoot);
   const manifest = buildContractMutationAuthorityManifest({
