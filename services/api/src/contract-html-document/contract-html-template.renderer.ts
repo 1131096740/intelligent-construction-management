@@ -239,7 +239,7 @@ function normalizedForm(form: ContractHtmlForm) {
       change: {
         originalTitle: text(contract.name),
         reason: text(version.changeReason),
-        before: form.baseVersion && (form.baseVersion.amountLimitType === "unlimited" ? "金额待确定（开口合同）"
+        before: form.baseVersion && (form.baseVersion.amountLimitType === "unlimited" || form.baseVersion.amountLimitType === "uncapped" ? "无固定总价"
           : `人民币（小写）¥${displayAmount(form.baseVersion.amountCents, form.baseVersion.amountYuan?.toFixed(4))}元，（大写）${uppercaseAmount(form.baseVersion.amountCents, form.baseVersion.amountYuan?.toFixed(4))}。`)
       }
     }),
@@ -255,7 +255,7 @@ function normalizedForm(form: ContractHtmlForm) {
     pricing: basics.amountBasis === "tax_exclusive" ? "不含税" : "含税",
     amount: amountKnown ? displayAmount(version.amountCents, exact) : "",
     uppercase: amountKnown ? uppercaseAmount(version.amountCents, exact) : "",
-    uncapped: version.amountLimitType === "unlimited",
+    uncapped: version.amountLimitType === "unlimited" || version.amountLimitType === "uncapped",
     bills: form.bills.filter((bill) => bill.rows.length > 0).map((bill) => ({
       name: text(bill.name),
       priceLabel: bill.pricingMode === "tax_exclusive" ? "不含税单价（元）" : "单价（元）",
@@ -293,10 +293,11 @@ export function renderContractHtmlTemplate(
   const normalized = normalizedForm(form);
   const simple = form.simple?.form;
   if (simple) {
+    const simpleUncapped = simple.contractTypeKey !== "change_supplement" && simple.amountNature === "uncapped";
     const cents = BigInt(Math.round((simple.amountYuan ?? 0) * 100));
     Object.assign(normalized, {
       name: simple.contractName, code: simple.contractNo, signDate: simple.signDate,
-      change: undefined, notes: "", clauses: [], stages: [], uncapped: false,
+      change: undefined, notes: "", clauses: [], stages: [], uncapped: simpleUncapped,
       paymentText: simple.paymentTermsText,
       parties: [simple.partyA, simple.partyB].map(party => [[
         party.name, party.unifiedSocialCreditCode, party.legalRepresentative, party.authorizedAgentName,
@@ -307,8 +308,8 @@ export function renderContractHtmlTemplate(
         ["履行地点", simple.deliveryLocation], ["开始日期", simple.startDate], ["结束日期", simple.endDate],
         ["质量标准", simple.qualityRequirement], ["结算约定", simple.settlementMethod], ["计价方式", simple.pricingMode]
       ].filter(([, value]) => value),
-      amount: simple.amountYuan === null ? "" : displayAmount(cents),
-      uppercase: simple.amountYuan === null ? "" : uppercaseAmount(cents)
+      amount: simpleUncapped || simple.amountYuan === null ? "" : displayAmount(cents),
+      uppercase: simpleUncapped || simple.amountYuan === null ? "" : uppercaseAmount(cents)
     });
   }
   const template = override ?? builtInContractRichTemplate(templateKey);
@@ -343,7 +344,7 @@ export function renderContractHtmlTemplate(
     }
     const orig = form.simple?.original;
     if (orig?.isUnlimited) {
-      parts.push(paragraph("原合同当前有效金额：金额待确定（开口合同）。"));
+      parts.push(paragraph("原合同当前有效金额：无固定总价。"));
     } else if (orig?.currentEffectiveAmountYuan) {
       const origNum = Number(orig.currentEffectiveAmountYuan);
       if (Number.isFinite(origNum) && origNum >= 0) {
@@ -363,7 +364,10 @@ export function renderContractHtmlTemplate(
     }
     simpleSupplementAmountHtml = parts.join("");
   }
-  const amount = normalized.uncapped ? "金额待确定（开口合同）"
+  const amount = normalized.uncapped
+    ? simple?.advanceLimitYuan && simple.advanceLimitYuan > 0
+      ? `无固定总价（按实结算；合同约定固定预付款上限：人民币（小写）¥${displayAmount(BigInt(Math.round(simple.advanceLimitYuan * 100)))}元）。`
+      : "无固定总价（按实结算）。"
     : normalized.amount ? `${simple ? "合同总金额（含税）：" : normalized.pricing + "金额"}人民币（小写）¥${normalized.amount}元，（大写）${normalized.uppercase}。` : "合同金额待填写。";
   const bill = form.simple?.notionBill;
   const taxRates = bill ? notionBillTaxRates(bill) : [];

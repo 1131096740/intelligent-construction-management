@@ -1,7 +1,20 @@
 import type { ContractLedgerSection, ContractRelationship, ContractRelationshipLedger } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
-export interface RelationshipLedgerQuery { section: ContractLedgerSection; asOf?: string; projectId?: string; relationship?: ContractRelationship; companyEntityId?: string }
+export type RelationshipLedgerSourceMode = "approved_new_contract" | "post_sign_record" | "legacy_takeover";
+
+export interface RelationshipLedgerQuery {
+  section: ContractLedgerSection;
+  asOf?: string;
+  projectId?: string;
+  relationship?: ContractRelationship;
+  sourceMode?: RelationshipLedgerSourceMode;
+  companyEntityId?: string;
+  keyword?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  sort?: string;
+}
 export async function fetchContractRelationshipLedger(query: RelationshipLedgerQuery): Promise<ContractRelationshipLedger> {
   const params = new URLSearchParams(Object.entries(query).filter(([, v]) => Boolean(v)) as [string, string][]);
   const response = await apiFetch(`/contract-relationship-ledger?${params}`);

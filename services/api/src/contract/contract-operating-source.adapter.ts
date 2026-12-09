@@ -64,16 +64,22 @@ export class ContractOperatingSourceAdapter implements OperatingSourceAdapter {
           sourceVersion: source.sourceVersion, status: "confirmed", sourceSnapshot: source.sourceSnapshot };
       }
     }
-    if (contract.source === "historical_takeover" && version.changeType === "historical_takeover" && isHistoricalUpwardDraft(version.draftData)) {
+    if (
+      contract.source === "historical_takeover" &&
+      isHistoricalUpwardDraft(version.draftData) &&
+      (version.changeType === "historical_takeover" || version.signingSubjectType === "upward")
+    ) {
       const takeover = await tx.contractTakeover.findFirst({
         where: { contractVersionId: version.id, takeoverStatus: "confirmed", activatedAt: { not: null } },
         select: { id: true, takeoverLevel: true, signedAt: true, activatedAt: true, activatedByUserId: true }
       });
-      if (takeover?.takeoverLevel === "NONE" && takeover.activatedAt && takeover.activatedByUserId) {
+      const isSimpleUpward = takeover?.takeoverLevel !== "NONE" && version.signingSubjectType === "upward";
+      if (takeover && (takeover.takeoverLevel === "NONE" || isSimpleUpward) && takeover.activatedAt && takeover.activatedByUserId) {
         const authority = requireHistoricalUpwardAuthority(version.draftData);
+        const affiliateOccurredAt = isSimpleUpward ? version.effectiveAt : takeover.signedAt;
         const [effectiveDate, affiliate] = await Promise.all([
           readOperatingLedgerEffectiveDate(tx, projectId),
-          readAffiliateSnapshot(tx, { projectId, occurredAt: takeover.signedAt,
+          readAffiliateSnapshot(tx, { projectId, occurredAt: affiliateOccurredAt,
             assignmentId: authority.affiliate.assignmentId, businessPartyVersionId: authority.affiliate.businessPartyVersionId })
         ]);
         const amountKnown = version.amountLimitType !== "unlimited" && version.amountLimitType !== "uncapped";
@@ -85,7 +91,7 @@ export class ContractOperatingSourceAdapter implements OperatingSourceAdapter {
             historicalTakeoverId: takeover.id, amountNature: amountKnown ? "fixed" : "uncapped",
             commitmentDeltaCents: amountKnown ? version.amountCents.toString() : "0",
             companyEntityIdSnapshot: authority.companyEntityId, companyEntityVersionId: authority.companyEntityVersionId,
-            occurredAt: takeover.signedAt.toISOString(), confirmedAt: takeover.activatedAt.toISOString(),
+            occurredAt: affiliateOccurredAt.toISOString(), confirmedAt: takeover.activatedAt.toISOString(),
             confirmedByUserId: takeover.activatedByUserId,
             operatingLedgerEffectiveDate: effectiveDate.toISOString(), affiliate
           })
@@ -136,8 +142,8 @@ export class ContractOperatingSourceAdapter implements OperatingSourceAdapter {
     }
     if (!counterparty?.businessPartyVersionId) throw new BadRequestException("合同承诺缺少受控相对方快照，请先核对签约主体");
     const numeric2 = version.numericProtocolVersion === 2;
-    const knownAmount = version.amountLimitType !== "uncapped";
-    const priorAmount = predecessor && predecessor.amountLimitType !== "uncapped" ? predecessor.amountCents : 0n;
+    const knownAmount = version.amountLimitType !== "uncapped" && version.amountLimitType !== "unlimited";
+    const priorAmount = predecessor && predecessor.amountLimitType !== "uncapped" && predecessor.amountLimitType !== "unlimited" ? predecessor.amountCents : 0n;
     const economicRef = `contract:${contract.id}`;
     const economicExcludedCents = numeric2?null:await economicExcludedAt(tx, projectId, economicRef, version.effectiveAt, `${version.id}:${version.documentContentRevision}`);
     const Decimal=Prisma.Decimal.clone({precision:60});

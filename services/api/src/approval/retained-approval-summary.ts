@@ -182,8 +182,9 @@ export async function retainedApprovalSummary(
       : parties.partyA ?? text(legacyParties.party_a) ??
         (version.signingSubjectType === "our_company" ? text(version.companyEntityNameSnapshot) : undefined);
     const yuan = frozen ? text(frozen.amountYuan) : version.amountYuan?.toFixed(Math.max(2, version.amountYuan.decimalPlaces()));
-    const amount = (frozen ? frozenVersion.amountLimitType : version.amountLimitType) === "uncapped"
-      ? { label: "合同金额", value: "未约定总额" }
+    const amountLimitType = frozen ? frozenVersion.amountLimitType : version.amountLimitType;
+    const amount = amountLimitType === "uncapped" || amountLimitType === "unlimited"
+      ? { label: "合同金额", value: "无固定总价" }
       : yuan ? { label: "合同金额", value: `${yuan} 元` }
       : frozen ? undefined : money(version.amountCents, "合同金额");
     return {

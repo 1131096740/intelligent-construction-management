@@ -670,3 +670,32 @@ it("Stage 1B (#458): 所有极简新签合同类型均不合成 dummy PaymentTer
   legacy.version.paymentAgreementText = null;
   expect((await legacy.workbench.get(versionId, actor)).form.paymentTermsText).toBe("旧条款表付款约定");
 });
+
+it("支持无固定总价（敞口合同）表内新签，不写 0 元总价、支持无清单或仅填单价清单并输出统一文案 (#627)", async () => {
+  const { workbench, documents, version } = fixture();
+  const created = await workbench.create(actor, {
+    ...minimal,
+    partyB: { name: "钢筋框架供应商" },
+    amountNature: "uncapped",
+    amountYuan: null,
+    advanceLimitYuan: 50000,
+    notionBill: {
+      version: 1,
+      columns: [],
+      rows: [{ id: "r-unit", cells: { name: "螺纹钢 HRB400E", unit: "吨", unitPrice: 4100, taxRate: 13 } }]
+    }
+  });
+  expect(created.form.amountNature).toBe("uncapped");
+  expect(created.form.amountYuan).toBeNull();
+  expect(created.form.advanceLimitYuan).toBe(50000);
+  expect(created.readiness.hasCoreFields).toBe(true);
+  const rawVersion = version as unknown as Record<string, unknown>;
+  expect(rawVersion.amountLimitType).toBe("unlimited");
+  expect(rawVersion.pricingNature).toBe("framework");
+  expect(rawVersion.amountYuan).toBeNull();
+
+  const generated = await documents.generate(versionId, actor, {});
+  expect(generated.document.html).toContain("无固定总价");
+  expect(generated.document.html).toContain("50,000.00");
+  expect(generated.document.html).not.toContain("合同总金额（含税）：人民币（小写）¥0.00");
+});

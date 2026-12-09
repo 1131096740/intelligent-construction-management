@@ -274,9 +274,9 @@
                 <span>审批意见和结果写入完整流程记录</span>
               </div>
               <t-alert
-                v-if="ownerContractRisk && ownerContractRisk.status !== 'clear'"
+                v-if="ownerContractRisk && (ownerContractRisk.status !== 'clear' || ownerContractRisk.message.includes('无固定总价'))"
                 theme="warning"
-                title="业主主合同风险"
+                :title="ownerContractRisk.status === 'clear' ? '无固定总价敞口合同风险提示' : '业主主合同风险'"
                 :message="ownerContractRisk.message"
               />
               <div

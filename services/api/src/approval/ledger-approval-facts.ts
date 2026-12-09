@@ -43,14 +43,14 @@ export async function ledgerApprovalFacts(tx: Prisma.TransactionClient, business
   } else if (projectId) summary.push({ label: "所属项目", value: (await tx.project.findUniqueOrThrow({ where: { id: projectId }, select: { name: true } })).name });
   if ("bankReference" in row && "accountLast4" in row && "direction" in row) code = row.bankReference;
   if ("bankReference" in row && "accountLast4" in row && "direction" in row) summary.push({ label: "开户公司", value: row.companyName }, { label: "银行流水号", value: row.bankReference }, { label: "银行账号尾号", value: row.accountLast4 }, { label: "资金方向", value: row.direction === "inflow" ? "收入" : "支出" });
-  if ("amountCents" in row) summary.push({ label: "金额", value: row.amountCents === null ? "未约定总额" : `${formatMoneyCentsAsYuan(row.amountCents)} 元` });
+  if ("amountCents" in row) summary.push({ label: "金额", value: row.amountCents === null ? "无固定总价" : `${formatMoneyCentsAsYuan(row.amountCents)} 元` });
   if ("occurredAt" in row) summary.push({ label: "发生日期", value: formatDate(row.occurredAt) });
   if ("amountNature" in row) {
     const contract = await tx.projectAffiliateCompanyContract.findUniqueOrThrow({ where: { id: row.contractId } });
     companyName = contract.companyEntityNameSnapshot;
     code = `${contract.contractReference} 金额修订 ${formatDate(row.effectiveAt)}`;
     summary.push({ label: "对上合同编号", value: contract.contractReference }, { label: "对上合同名称", value: contract.contractName },
-      { label: "金额性质", value: row.amountNature === "fixed" ? "固定合同额" : "未约定总额" }, { label: "修订生效日期", value: formatDate(row.effectiveAt) });
+      { label: "金额性质", value: row.amountNature === "fixed" ? "固定合同额" : "无固定总价" }, { label: "修订生效日期", value: formatDate(row.effectiveAt) });
   }
   if ("frozenSource" in row) {
     const source = approvalEvidenceMetadata(row.frozenSource);

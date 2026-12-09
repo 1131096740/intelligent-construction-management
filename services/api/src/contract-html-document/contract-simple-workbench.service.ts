@@ -86,6 +86,20 @@ function assertValidSimpleRawInput(rawForm: Record<string, unknown>, rawBill: un
       throw new BadRequestException("合同税率必须在 0% 到 100% 之间");
     }
   }
+  if (Object.hasOwn(rawForm, "amountNature") && rawForm.amountNature !== undefined && rawForm.amountNature !== null && rawForm.amountNature !== "") {
+    if (rawForm.amountNature !== "fixed" && rawForm.amountNature !== "uncapped") {
+      throw new BadRequestException("请选择有效的金额性质（固定总价或无固定总价）");
+    }
+  }
+  if (Object.hasOwn(rawForm, "advanceLimitYuan") && rawForm.advanceLimitYuan !== null && rawForm.advanceLimitYuan !== "") {
+    const parsed = readNotionBillNumber(rawForm.advanceLimitYuan);
+    if (parsed === undefined || parsed < 0) {
+      throw new BadRequestException("预付款固定上限必须为大于零的数字");
+    }
+    if (!isSafeNotionBillAmount(parsed)) {
+      throw new BadRequestException("预付款固定上限超出系统允许的安全上限，请核对后重试");
+    }
+  }
   if (Object.hasOwn(rawForm, "amountYuan") && rawForm.amountYuan !== null && rawForm.amountYuan !== "") {
     const parsed = readNotionBillNumber(rawForm.amountYuan);
     if (parsed !== undefined) {
@@ -102,7 +116,9 @@ function assertValidSimpleRawInput(rawForm: Record<string, unknown>, rawBill: un
 const round4 = (value: number) => Math.round((value + Number.EPSILON) * 10000) / 10000;
 
 function syncBillTerms(form: SimpleContractForm, bill: NotionBillDocument) {
-  if (bill.rows.some(hasBillPrice)) {
+  if (form.amountNature === "uncapped" && form.contractTypeKey !== "change_supplement") {
+    form.amountYuan = null;
+  } else if (bill.rows.some(hasBillPrice)) {
     const amount = bill.totalAmountInclTaxYuan;
     if (!(form.contractTypeKey === "change_supplement" && form.changeDirection === "unchanged")) {
       form.amountYuan = isSafeNotionBillAmount(amount) ? amount : null;
@@ -116,6 +132,9 @@ function isSimpleFormAmountSatisfied(form: SimpleContractForm) {
   if (form.contractTypeKey === "change_supplement" && resolveSimpleChangeDirection(form) === "unchanged") {
     return true;
   }
+  if (form.contractTypeKey !== "change_supplement" && form.amountNature === "uncapped") {
+    return true;
+  }
   return Math.round((form.amountYuan ?? 0) * 100) > 0;
 }
 
@@ -127,7 +146,21 @@ function assertValidSupplementChangeInput(
   if (form.contractTypeKey !== "change_supplement") return;
   const direction = resolveSimpleChangeDirection(form) ?? "unchanged";
   if (direction === "unchanged") {
-    if (Object.hasOwn(rawForm, "amountYuan") && rawForm.amountYuan !== null && rawForm.amountYuan !== "") {
+    if (Object.hasOwn(rawForm, "amountNature") && rawForm.amountNature !== undefined && rawForm.amountNature !== null && rawForm.amountNature !== "") {
+    if (rawForm.amountNature !== "fixed" && rawForm.amountNature !== "uncapped") {
+      throw new BadRequestException("请选择有效的金额性质（固定总价或无固定总价）");
+    }
+  }
+  if (Object.hasOwn(rawForm, "advanceLimitYuan") && rawForm.advanceLimitYuan !== null && rawForm.advanceLimitYuan !== "") {
+    const parsed = readNotionBillNumber(rawForm.advanceLimitYuan);
+    if (parsed === undefined || parsed < 0) {
+      throw new BadRequestException("预付款固定上限必须为大于零的数字");
+    }
+    if (!isSafeNotionBillAmount(parsed)) {
+      throw new BadRequestException("预付款固定上限超出系统允许的安全上限，请核对后重试");
+    }
+  }
+  if (Object.hasOwn(rawForm, "amountYuan") && rawForm.amountYuan !== null && rawForm.amountYuan !== "") {
       const parsed = readNotionBillNumber(rawForm.amountYuan);
       if (parsed !== undefined && Math.round(parsed * 100) > 0) {
         throw new BadRequestException("选择「金额不变」时，本次变更金额必须为 0");
@@ -594,7 +627,8 @@ export class ContractSimpleWorkbenchService {
     }
     const dbContractTypeKey = persistContractTypeKey(form.contractTypeKey);
     const settlementMode = dbContractTypeKey === "other" ? "direct_payment" : "settlement_required";
-    const cents = form.amountYuan == null ? 0 : Math.round(form.amountYuan * 100);
+    const isUncapped = form.contractTypeKey !== "change_supplement" && form.amountNature === "uncapped";
+    const cents = isUncapped || form.amountYuan == null ? 0 : Math.round(form.amountYuan * 100);
     return {
       dbContractTypeKey,
       invoiceType,
@@ -602,8 +636,11 @@ export class ContractSimpleWorkbenchService {
       contractValues: { name: form.contractName, code: form.contractNo, contractTypeKey: dbContractTypeKey,
         counterparty: form.partyB.name, companyEntityId: companySelection?.id ?? null, companyEntityName: form.partyA.name || null },
       versionValues: {
-        numericProtocolVersion: 2, amountCents: BigInt(cents),
-        amountYuan: form.amountYuan === null ? null : new Prisma.Decimal(cents).div(100),
+        numericProtocolVersion: 2,
+        amountLimitType: isUncapped ? "unlimited" : "capped",
+        pricingNature: isUncapped ? "framework" : "fixed_total",
+        amountCents: BigInt(cents),
+        amountYuan: isUncapped || form.amountYuan === null ? null : new Prisma.Decimal(cents).div(100),
         taxMode: isMultiRate ? "multiple_rate" : "single_rate",
         defaultTaxRatePercent: resolvedTaxRate !== undefined ? new Prisma.Decimal(resolvedTaxRate) : null,
         invoiceType,

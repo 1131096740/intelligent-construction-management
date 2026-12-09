@@ -29,7 +29,20 @@ interface SignedSettlementLedgerRow {
   confirmedContractSource: Prisma.JsonValue;
 }
 
-export interface RelationshipLedgerQuery { projectId?: string; section?: ContractLedgerSection; relationship?: ContractRelationship; companyEntityId?: string; asOf?: string }
+export type RelationshipLedgerSourceMode = "approved_new_contract" | "post_sign_record" | "legacy_takeover";
+
+export interface RelationshipLedgerQuery {
+  projectId?: string;
+  section?: ContractLedgerSection;
+  relationship?: ContractRelationship;
+  sourceMode?: RelationshipLedgerSourceMode;
+  companyEntityId?: string;
+  keyword?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  sort?: string;
+  asOf?: string;
+}
 
 /** 分类台账只读取原业务事实，不复制单据，不以实付推算成本。 */
 @Injectable()
@@ -43,6 +56,22 @@ export class ContractRelationshipLedgerService {
     if (Number.isNaN(cutoff.getTime()) || new Date(`${businessDate}T00:00:00Z`).toISOString().slice(0,10) !== businessDate) throw new BadRequestException("统计基准日无效");
     if (!["contracts", "settlements", "payments", "receipts"].includes(section)) throw new BadRequestException("台账种类不正确");
     if (query.relationship && !isContractRelationship(query.relationship)) throw new BadRequestException("合同分类不正确");
+    if (query.sourceMode && !["approved_new_contract", "post_sign_record", "legacy_takeover"].includes(query.sourceMode)) {
+      throw new BadRequestException("入账来源筛选参数不正确");
+    }
+    let fromBoundary: Date | null = null;
+    if (query.dateFrom) {
+      if (!/^\d{4}-\d{2}-\d{2}$/u.test(query.dateFrom)) throw new BadRequestException("开始日期格式不正确");
+      fromBoundary = new Date(`${query.dateFrom}T00:00:00.000+08:00`);
+      if (Number.isNaN(fromBoundary.getTime())) throw new BadRequestException("开始日期无效");
+    }
+    let toBoundary: Date | null = null;
+    if (query.dateTo) {
+      if (!/^\d{4}-\d{2}-\d{2}$/u.test(query.dateTo)) throw new BadRequestException("结束日期格式不正确");
+      toBoundary = new Date(`${query.dateTo}T23:59:59.999+08:00`);
+      if (Number.isNaN(toBoundary.getTime())) throw new BadRequestException("结束日期无效");
+    }
+    const keyword = query.keyword?.trim().toLowerCase() ?? "";
     return this.prisma.$transaction(async (tx) => {
       const visible = await this.visibility.visibleProjectIdsInTransaction(tx, actorUserId);
       if (query.projectId && !visible.includes(query.projectId)) throw new ForbiddenException("当前账号无权查看该项目台账");
@@ -98,8 +127,9 @@ export class ContractRelationshipLedgerService {
         if (!c) return null;
         if (!v) return { ...base(c.projectId, id, "unclassified"), reference: c.code ?? c.name, name: c.name, counterparty: c.counterparty, detailPath: `/合同管理/${encodeURIComponent(c.id)}` };
         return { ...base(c.projectId, id, downstreamContractRelationship(v)), reference: c.code ?? c.temporaryCode ?? c.name,
-          name: c.name, signingParty: v.signingSubjectType === "affiliate" ? v.affiliateNameSnapshot ?? "待核对施工企业" : v.companyEntityNameSnapshot ?? "待核对我方公司",
+          name: c.name, signingParty: v.signingSubjectType === "affiliate" || v.signingSubjectType === "upward" ? v.affiliateNameSnapshot ?? "待核对施工企业" : v.companyEntityNameSnapshot ?? "待核对我方公司",
           counterparty: c.counterparty, companyEntityId: v.companyEntityIdSnapshot,
+          sourceMode: c.source === "historical_takeover" ? "legacy_takeover" as const : "approved_new_contract" as const,
           detailPath: `/合同管理/${encodeURIComponent(c.id)}` };
       };
       let rows: ContractRelationshipLedgerRow[] = [];
@@ -140,10 +170,19 @@ export class ContractRelationshipLedgerService {
               amountCents: exactCents,
               ...(exactCents === null ? { amountYuan: formatYuan4(effectiveUnits) } : {}),
               occurredAt: v.effectiveAt!.toISOString(),
-              accountingEffect: "按已复核补充协议调整后合同承诺；结算后确认成本"
+              accountingEffect: row.relationship === "upward"
+                ? "对上往来依据；不并入下游合同额及项目成本"
+                : "按已复核补充协议调整后合同承诺；结算后确认成本"
             });
           } else {
-            rows.push({ ...row, amountCents: baseAmountCents, occurredAt: v.effectiveAt!.toISOString(), accountingEffect: "仅合同承诺；结算后确认成本" });
+            rows.push({
+              ...row,
+              amountCents: baseAmountCents,
+              occurredAt: v.effectiveAt!.toISOString(),
+              accountingEffect: row.relationship === "upward"
+                ? "对上往来依据；不并入下游合同额及项目成本"
+                : "仅合同承诺；结算后确认成本"
+            });
           }
         }
         for (const c of externalByLedger.values()) {
@@ -154,7 +193,9 @@ export class ContractRelationshipLedgerService {
             signingParty: c.affiliateNameSnapshot, counterparty: c.counterpartyName,
             amountCents: c.amountCents === null ? null : facts.reduce((sum, f) => sum + (f.effectDirection === "decrease" ? -1n : 1n) * (f.amountCents ?? 0n), 0n).toString(),
             occurredAt: c.signedAt.toISOString(),
-            detailPath: c.approvalApplicationId ? `/合同工作台/表外对上/${encodeURIComponent(c.approvalApplicationId)}` : `/项目经营?projectId=${encodeURIComponent(c.projectId)}`,
+            detailPath: c.approvalApplicationId
+              ? `/合同工作台/表外对上/${encodeURIComponent(c.approvalApplicationId)}`
+              : `/合同工作台/已签补录?type=outside&projectId=${encodeURIComponent(c.projectId)}`,
             sourceMode,
             approvalApplicationId: c.approvalApplicationId ?? null,
             accountingEffect: classification === "unclassified" ? "存在旧对上关联，待核对；不并入下游合计" : "仅合同承诺；结算后确认成本" });
@@ -168,7 +209,9 @@ export class ContractRelationshipLedgerService {
           rows.push({ ...base(c.projectId, c.id, "upward"), reference: c.contractReference, name: c.contractName,
             signingParty: c.affiliateNameSnapshot, counterparty: c.companyEntityNameSnapshot, companyEntityId: c.companyEntityId,
             amountCents: (revision?revision.amountCents:c.amountCents)?.toString() ?? null,documentAmountCents:c.amountCents?.toString(), occurredAt: c.signedAt.toISOString(),
-            detailPath: c.approvalApplicationId ? `/合同工作台/表外对上/${encodeURIComponent(c.approvalApplicationId)}` : `/项目经营?projectId=${encodeURIComponent(c.projectId)}`,
+            detailPath: c.approvalApplicationId
+              ? `/合同工作台/表外对上/${encodeURIComponent(c.approvalApplicationId)}`
+              : `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(c.projectId)}`,
             sourceMode,
             approvalApplicationId: c.approvalApplicationId ?? null,
             accountingEffect: revision?"按已确认修订后完整金额；原签文书保留，不新增收入成本":"对上往来依据；不并入下游合同额及项目成本" });
@@ -199,7 +242,9 @@ export class ContractRelationshipLedgerService {
               : null;
           rows.push({ ...base(c.projectId, c.id, "owner"), reference: c.contractCode, name: c.contractName,
             signingParty: c.ownerName, counterparty: c.affiliateNameSnapshot ?? "施工企业", amountCents, occurredAt: c.signedAt.toISOString(),
-            accountingEffect: c.amountCents === null ? "业主合同依据（未约定固定总额）；结算确认项目收入" : delta !== 0n ? "业主合同依据（含已确认补充协议）；结算确认项目收入" : "业主合同依据；结算确认项目收入" });
+            detailPath: `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(c.projectId)}`,
+            sourceMode: "post_sign_record",
+            accountingEffect: c.amountCents === null ? "业主合同依据（无固定总价）；结算确认项目收入" : delta !== 0n ? "业主合同依据（含已确认补充协议）；结算确认项目收入" : "业主合同依据；结算确认项目收入" });
         }
       } else if (section === "settlements") {
         const [settlements, externalSettlements, ownerSettlements, signedSettlements] = await Promise.all([
@@ -221,7 +266,7 @@ export class ContractRelationshipLedgerService {
         for (const a of archives) if (!firstArchiveBySettlementId.has(a.settlementId)) firstArchiveBySettlementId.set(a.settlementId, a);
         for (const s of settlements) { const row = normal(s.contractId, s.contractVersionId, s.id); if (row) rows.push({ ...row,
           reference: s.code, amountCents: s.amountCents.toString(), occurredAt: (settlementFactByBusinessId.get(s.id)?.occurredAt??s.periodEnd??firstArchiveBySettlementId.get(s.id)?.confirmedAt??s.createdAt).toISOString(),
-          accountingEffect: "确认下游成本；付款不再次计成本", detailPath: `/结算管理/${encodeURIComponent(s.id)}` }); }
+          accountingEffect: row.relationship === "upward" ? "我方对上应收；项目整体不计收入或成本" : "确认下游成本；付款不再次计成本", detailPath: `/结算管理/${encodeURIComponent(s.id)}` }); }
         for (const s of externalSettlements) {
           const upper = s.affiliateCompanyContractId ? upwardById.get(s.affiliateCompanyContractId) : null;
           const relationship = s.affiliateCompanyContractId ? upper ? "upward" : "unclassified" : legacyInternal.has(s.contractLedgerId) ? "unclassified" : "outside";
@@ -370,8 +415,56 @@ export class ContractRelationshipLedgerService {
       }])).values()];
       const companyIds = new Set(companies.map(c => c.id));
       for(const [id,name] of involvedCompanies)if(!companyIds.has(id)){companyIds.add(id);companies.push({id,name});}
-      rows = rows.filter((r) => new Date(r.occurredAt) <= cutoff && (!query.relationship || r.relationship === query.relationship) && (!query.companyEntityId || (r.companyEntityId === query.companyEntityId || r.involvedCompanyIds?.includes(query.companyEntityId))));
-      rows.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id));
+      rows = rows.filter((r) => {
+        const occurredTime = new Date(r.occurredAt);
+        if (occurredTime > cutoff) return false;
+        if (fromBoundary && occurredTime < fromBoundary) return false;
+        if (toBoundary && occurredTime > toBoundary) return false;
+        if (query.relationship && r.relationship !== query.relationship) return false;
+        if (query.sourceMode && r.sourceMode !== query.sourceMode) return false;
+        if (query.companyEntityId && !(r.companyEntityId === query.companyEntityId || r.involvedCompanyIds?.includes(query.companyEntityId))) {
+          return false;
+        }
+        if (keyword) {
+          const haystack = [r.reference, r.name, r.projectName, r.signingParty, r.counterparty]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          if (!haystack.includes(keyword)) return false;
+        }
+        return true;
+      });
+      const sortMode = query.sort?.trim() ?? "";
+      const rowSortUnits = (row: ContractRelationshipLedgerRow): bigint | null => {
+        if (row.amountYuan !== undefined) return scaledYuan4(row.amountYuan);
+        if (row.amountCents !== null) return BigInt(row.amountCents) * 100n;
+        return null;
+      };
+      if (sortMode === "reference:asc" || sortMode === "contractNo:asc") {
+        rows.sort((a, b) => a.reference.localeCompare(b.reference, "zh-CN") || a.id.localeCompare(b.id));
+      } else if (sortMode === "project:asc") {
+        rows.sort((a, b) => a.projectName.localeCompare(b.projectName, "zh-CN") || b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id));
+      } else if (sortMode === "amount:desc" || sortMode === "amountYuan:desc") {
+        rows.sort((a, b) => {
+          const av = rowSortUnits(a);
+          const bv = rowSortUnits(b);
+          if (av === null && bv === null) return b.occurredAt.localeCompare(a.occurredAt);
+          if (av === null) return 1;
+          if (bv === null) return -1;
+          return bv > av ? 1 : bv < av ? -1 : b.occurredAt.localeCompare(a.occurredAt);
+        });
+      } else if (sortMode === "amount:asc" || sortMode === "amountYuan:asc") {
+        rows.sort((a, b) => {
+          const av = rowSortUnits(a);
+          const bv = rowSortUnits(b);
+          if (av === null && bv === null) return b.occurredAt.localeCompare(a.occurredAt);
+          if (av === null) return 1;
+          if (bv === null) return -1;
+          return av > bv ? 1 : av < bv ? -1 : b.occurredAt.localeCompare(a.occurredAt);
+        });
+      } else {
+        rows.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || a.id.localeCompare(b.id));
+      }
       return { ...summarizeRelationshipLedger(rows, section), asOf: businessDate, companies };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30000 });
   }

@@ -91,6 +91,98 @@ describe("合同承诺与成本分离", () => {
     expect(input.amountCents).toBe(0n);
     expect(input.basisSnapshot).toMatchObject({ amountNature: "uncapped" });
   });
+  it("极简对上历史合同接管只形成内部合同承诺依据且不报错缺下游受控单位 (#626)", async () => {
+    const effectiveAt = new Date("2026-10-01T00:00:00.000Z");
+    const tx = {
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "v-upward-1",
+          contractId: "c-upward-1",
+          versionNo: 1,
+          changeType: "original",
+          status: "effective",
+          signingSubjectType: "upward",
+          numericProtocolVersion: 2,
+          amountCents: 50_000_000n,
+          amountLimitType: "capped",
+          effectiveAt,
+          draftData: {
+            historicalTakeover: true,
+            relationship: "upward",
+            historicalUpwardAuthority: {
+              affiliate: {
+                assignmentId: "aff-1",
+                businessPartyVersionId: "aff-ver-1",
+                name: "施工企业甲",
+                creditCode: "91530100CE0001"
+              },
+              companyEntityId: "comp-1",
+              companyEntityVersionId: "comp-ver-1",
+              companyName: "我方参与公司A"
+            }
+          }
+        }),
+        findUniqueOrThrow: jest.fn()
+      },
+      contract: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "c-upward-1",
+          projectId: "p",
+          code: "DS-2026-001",
+          temporaryCode: "DS-2026-001",
+          name: "对上历史分包合同",
+          source: "historical_takeover"
+        }),
+        findUniqueOrThrow: jest.fn()
+      },
+      contractArchiveFile: { findFirst: jest.fn().mockResolvedValue(null) },
+      contractTakeover: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "takeover-up-1",
+          takeoverLevel: "A",
+          signedAt: new Date("2024-03-01T00:00:00.000Z"),
+          activatedAt: effectiveAt,
+          activatedByUserId: "director-1"
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({ operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00.000Z") })
+      },
+      projectAffiliateAssignment: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "aff-1",
+          businessPartyVersionId: "aff-ver-1",
+          affiliateNameSnapshot: "施工企业甲",
+          affiliateCreditCodeSnapshot: "91530100CE0001"
+        })
+      }
+    };
+    tx.contractVersion.findUniqueOrThrow.mockResolvedValue(await tx.contractVersion.findUnique());
+    tx.contract.findUniqueOrThrow.mockResolvedValue(await tx.contract.findFirst());
+
+    const read = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "p",
+      sourceType: "contract_version",
+      sourceBusinessId: "v-upward-1"
+    });
+    expect(read).not.toBeNull();
+    expect(read?.sourceSnapshot).toMatchObject({
+      contractRelationship: "upward",
+      historicalTakeoverId: "takeover-up-1",
+      occurredAt: effectiveAt.toISOString(),
+      companyEntityIdSnapshot: "comp-1"
+    });
+
+    const fact = adapter.toOperatingFactInput(read!);
+    expect(fact.input.subjects).toEqual({
+      debtor: { kind: "construction_enterprise", id: "aff-ver-1" },
+      creditor: { kind: "participating_company", id: "comp-1" }
+    });
+    expect(fact.input.impacts[0]).toMatchObject({
+      impactKind: "contract_commitment_reference",
+      description: "对上历史合同仅作为内部合同承诺依据"
+    });
+  });
 });
 
 function inlineArchiveSource(): OperatingSourceSnapshot {

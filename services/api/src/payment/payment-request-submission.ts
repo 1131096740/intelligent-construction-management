@@ -999,6 +999,7 @@ async function createContractAdvancePaymentRequest(
       amountYuan: true,
       amountLimitType: true,
       numericProtocolVersion: true,
+      draftData: true,
       effectiveAt: true,
       settlementMode: true,
       signingSubjectType: true

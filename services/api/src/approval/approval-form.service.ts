@@ -501,7 +501,7 @@ function pendingContractFormFacts(snapshot: Record<string, unknown>) {
       { label: "合同分类", value: CONTRACT_RELATIONSHIP_LABELS[isContractRelationship(relationship) ? relationship : "unclassified"] },
       { label: "签约主体", value: typeof signingParty === "string" && signingParty ? signingParty : "待核对" },
       { label: "合同金额", value: typeof snapshot.amountYuan === "string" ? `${snapshot.amountYuan} 元`
-        : version.amountLimitType === "uncapped" ? "未约定总额" : "待确定" },
+        : version.amountLimitType === "uncapped" || version.amountLimitType === "unlimited" ? "无固定总价" : "待确定" },
       { label: "版本号", value: Number.isInteger(version.versionNo) ? `第 ${version.versionNo} 版` : "待核对" },
       ...(Object.hasOwn(draft, NOTION_BILL_KEY) ? [{ label: "合同清单", value: `${bill.rows.length} 项，合计 ${bill.totalAmountYuan.toFixed(2)} 元` }] : []),
       ...(extraClausesText ? [{ label: "特别约定及补充条款", value: abbreviatedApprovalText(extraClausesText.replace(/\s+/gu, " "), 300) }] : []),
@@ -1762,7 +1762,7 @@ export class ApprovalFormService implements OnModuleDestroy {
           { label: "对方单位", value: typeof counterpartyName === "string" && counterpartyName.trim() ? counterpartyName : "待核对" },
           { label: "合同分类", value: CONTRACT_RELATIONSHIP_LABELS[relationship] },
           { label: "签约主体", value: signingParty || "待核对" },
-          { label: "合同金额", value: version.amountLimitType === "uncapped" ? "未约定总额" : formatYuan(version.amountCents) },
+          { label: "合同金额", value: version.amountLimitType === "uncapped" || version.amountLimitType === "unlimited" ? "无固定总价" : formatYuan(version.amountCents) },
           { label: "版本号", value: `第 ${version.versionNo} 版` }
         ]
       };
@@ -3119,7 +3119,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       }
       rows.push({ label: "合同分类", value: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(version)] });
       rows.push({ label: "签约主体", value: signingParty });
-      rows.push({ label: "合同金额", value: version.amountLimitType === "uncapped" ? "未约定总额" : formatYuan(version.amountCents) });
+      rows.push({ label: "合同金额", value: version.amountLimitType === "uncapped" || version.amountLimitType === "unlimited" ? "无固定总价" : formatYuan(version.amountCents) });
       rows.push({ label: "版本号", value: `第 ${version.versionNo} 版` });
       return rows;
     }

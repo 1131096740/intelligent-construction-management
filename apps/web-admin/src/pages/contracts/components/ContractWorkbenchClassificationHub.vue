@@ -116,10 +116,37 @@
       :message="loadError"
     />
 
-    <template v-if="selectedCategory === 'outside'">
+    <template v-if="selectedCategory === 'inside'">
       <div class="classification-hub__toolbar">
         <p class="classification-hub__hint">
-          表外合同汇总了新签审批、线下已签补录及历史接管的施工企业对下游合同；已生效合同可直接发起施工企业付款需求。
+          表内合同为我方公司（甲方）与下游单位（乙方）签约；未签合同走新建送审，老项目已有历史结/付款合同走历史接管。
+        </p>
+        <div
+          v-if="canManageContracts"
+          class="classification-hub__actions"
+        >
+          <t-button
+            size="small"
+            theme="primary"
+            @click="router.push('/合同工作台/新建')"
+          >
+            新建表内合同（送审）
+          </t-button>
+          <t-button
+            size="small"
+            variant="outline"
+            @click="router.push({ path: '/历史合同接管', query: { relationship: 'in_ledger' } })"
+          >
+            表内历史合同接管
+          </t-button>
+        </div>
+      </div>
+    </template>
+
+    <template v-else-if="selectedCategory === 'outside'">
+      <div class="classification-hub__toolbar">
+        <p class="classification-hub__hint">
+          表外合同汇总了新签送审、已签补录及历史接管的施工企业对下游合同；已生效合同可直接发起施工企业付款需求。
         </p>
         <div
           v-if="canManageContracts"
@@ -137,7 +164,14 @@
             variant="outline"
             @click="emit('quick-record', 'outside')"
           >
-            线下已签补录
+            补录已签表外合同
+          </t-button>
+          <t-button
+            size="small"
+            variant="outline"
+            @click="router.push({ path: '/历史合同接管', query: { relationship: 'affiliate' } })"
+          >
+            表外历史合同接管
           </t-button>
         </div>
       </div>
@@ -218,7 +252,14 @@
             variant="outline"
             @click="emit('quick-record', 'upward')"
           >
-            线下已签补录
+            补录已签对上合同
+          </t-button>
+          <t-button
+            size="small"
+            variant="outline"
+            @click="router.push({ path: '/历史合同接管', query: { relationship: 'upward' } })"
+          >
+            对上历史合同接管
           </t-button>
         </div>
       </div>
@@ -319,9 +360,9 @@
           <template #operation="{ row }">
             <t-link
               theme="primary"
-              @click="router.push({ path: '/项目经营', query: { projectId: row.projectId, tab: 'contracts' } })"
+              @click="router.push({ path: '/合同工作台/已签补录', query: { type: 'owner', projectId: row.projectId } })"
             >
-              管理与补充协议
+              查看 / 补充协议
             </t-link>
           </template>
         </t-table>
@@ -450,7 +491,7 @@ function sourceBadgeTheme(sourceKey: SourceKey): TagTone {
 }
 
 function sourceLabelOf(sourceKey: SourceKey): string {
-  if (sourceKey === "approved_new_contract") return "新签审批";
+  if (sourceKey === "approved_new_contract") return "新签送审";
   if (sourceKey === "post_sign_record") return "已签补录";
   return "历史接管";
 }
@@ -515,7 +556,7 @@ function mergeClassifiedRows(
       amountCents: app.amountNature === "fixed" ? app.amountCents : null,
       amountText: app.amountNature === "fixed" ? formatCentsOrUncapped(app.amountCents) : "无固定总价",
       sourceKey: "approved_new_contract",
-      sourceLabel: "新签审批",
+      sourceLabel: "新签送审",
       statusLabel: statusInfo.label,
       statusTone: statusInfo.tone,
       isPending: statusInfo.pending,

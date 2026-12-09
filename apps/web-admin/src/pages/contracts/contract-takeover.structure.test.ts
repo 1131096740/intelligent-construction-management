@@ -69,4 +69,24 @@ describe("historical takeover two-step workbench structure", () => {
     expect(page).toContain('{ label: "已结束", value: "ended" }');
     expect(page).toContain("放弃历史合同接管申请（移出主台账）");
   });
+
+  it("supports upward historical contract takeover with project-parties lookup, historical received wording, and isolation notice (#626)", () => {
+    expect(api).toContain("/contract-takeovers/simple/project-parties");
+    expect(api).toContain("export async function fetchSimpleTakeoverProjectParties(");
+    expect(page).toContain("fetchSimpleTakeoverProjectParties");
+    expect(page).toContain("接管前历史已收金额（元，施工企业已付我方）");
+    expect(page).toContain("不计入项目下游成本、不写入下游合作单位档案、严禁对外发起付款");
+    const step1 = readFileSync(new URL("./workbench/SimpleContractStep1Form.vue", import.meta.url), "utf8");
+    expect(step1).toContain('{ label: "对上合同（施工企业 ↔ 我方）", value: "upward" }');
+    expect(step1).toContain("usePartyBSelect");
+  });
+
+  it("supports uncapped contracts across takeover and step-1 workbench with unified 无固定总价 wording (#627)", () => {
+    const step1 = readFileSync(new URL("./workbench/SimpleContractStep1Form.vue", import.meta.url), "utf8");
+    expect(step1).toContain('<t-radio-button value="uncapped">无固定总价</t-radio-button>');
+    expect(step1).toContain("预付款固定上限（元，选填）");
+    expect(step1).not.toContain("开口合同（不设上限）");
+    expect(page).toContain('row.amountNature === \'uncapped\' || row.amountYuan === null');
+    expect(page).toContain('form.value.amountNature === "uncapped"');
+  });
 });

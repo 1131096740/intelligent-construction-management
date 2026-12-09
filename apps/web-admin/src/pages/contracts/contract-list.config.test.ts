@@ -28,8 +28,10 @@ describe("contract ledger page configuration", () => {
     expect(source).toContain(":title=\"formalLedgerOnly ? '合同台账' : '合同工作台'\"");
     expect(source).toContain('router.push("/合同工作台/新建")');
     expect(source).toContain("新建合同（送审）");
-    expect(source).toContain("登记已签合同（补录）");
-    expect(source).toContain("历史合同接管（含财务期初核对）");
+    expect(source).toContain("已签合同补录");
+    expect(source).toContain("历史合同接管");
+    expect(source).toContain("/合同工作台/已签补录");
+    expect(source).not.toContain('path: "/项目经营"');
     expect(source).toContain("<ContractWorkbenchClassificationHub");
   });
 

@@ -1,0 +1,121 @@
+import * as ExcelJS from "exceljs";
+import { Readable } from "node:stream";
+import { ContractRelationshipLedgerController } from "./contract-relationship-ledger.controller";
+
+describe("ContractRelationshipLedgerController full-scope contract ledger export (#629)", () => {
+  it("exports filtered full-scope contracts with category, sourceMode, 无固定总价 wording, and records audit log", async () => {
+    const ledger = {
+      list: jest.fn().mockResolvedValue({
+        readAt: "2026-12-09T10:00:00.000Z",
+        asOf: "2026-12-09",
+        notice: "分口径汇总说明：对上、业主与下游分别列示，不相加。",
+        totals: [],
+        rows: [
+          {
+            id: "c-inside",
+            projectId: "p-1",
+            projectName: "星光大厦总包工程",
+            section: "contracts",
+            relationship: "inside",
+            relationshipLabel: "表内（我方签约）",
+            sourceMode: "approved_new_contract",
+            reference: "HT-2026-001",
+            name: "主体钢筋框架合同",
+            signingParty: "宏达建工公司",
+            counterparty: "钢材供应商",
+            companyEntityId: "co-1",
+            actualPayer: null,
+            amountCents: null,
+            amountLabel: "合同承诺",
+            occurredAt: "2026-12-01T00:00:00.000Z",
+            statusLabel: "已确认",
+            accountingEffect: "仅合同承诺；结算后确认成本",
+            detailPath: "/合同管理/c-inside"
+          },
+          {
+            id: "c-owner",
+            projectId: "p-1",
+            projectName: "星光大厦总包工程",
+            section: "contracts",
+            relationship: "owner",
+            relationshipLabel: "业主合同",
+            sourceMode: "post_sign_record",
+            reference: "YZ-2026-001",
+            name: "总包主合同",
+            signingParty: "建设开发有限公司",
+            counterparty: "联合施工企业",
+            companyEntityId: null,
+            actualPayer: null,
+            amountCents: "500000000",
+            amountLabel: "合同承诺",
+            occurredAt: "2026-11-15T00:00:00.000Z",
+            statusLabel: "已确认",
+            accountingEffect: "业主合同依据；结算确认项目收入",
+            detailPath: "/合同工作台/已签补录?type=owner&projectId=p-1"
+          }
+        ]
+      })
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const prisma = {};
+    const preflight = {};
+    const controller = new ContractRelationshipLedgerController(
+      ledger as never,
+      audit as never,
+      prisma as never,
+      preflight as never
+    );
+
+    const headers: Record<string, string> = {};
+    const file = await controller.export(
+      { id: "u-contract-staff" } as never,
+      {
+        section: "contracts",
+        sourceMode: "approved_new_contract",
+        keyword: "钢筋"
+      },
+      { set: (h) => Object.assign(headers, h) }
+    );
+
+    expect(ledger.list).toHaveBeenCalledWith("u-contract-staff", {
+      section: "contracts",
+      sourceMode: "approved_new_contract",
+      keyword: "钢筋"
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        actorUserId: "u-contract-staff",
+        action: "contract.relationship_ledger.export",
+        metadata: expect.objectContaining({
+          section: "contracts",
+          sourceMode: "approved_new_contract",
+          keyword: "钢筋",
+          rows: 2
+        })
+      })
+    );
+    expect(headers["Content-Disposition"]).toContain(encodeURIComponent("全口径合同总台账.xlsx"));
+
+    const chunks: Buffer[] = [];
+    for await (const chunk of file.getStream()) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.read(Readable.from([Buffer.concat(chunks)]));
+    const sheet = workbook.getWorksheet("全口径合同总台账")!;
+    expect(sheet).toBeDefined();
+    const headerRow = sheet.getRow(1).values as Array<string | undefined>;
+    expect(headerRow).toContain("合同分类");
+    expect(headerRow).toContain("入账来源");
+    expect(headerRow).toContain("合同/业务名称");
+    expect(headerRow).toContain("有效金额（元）");
+
+    const sourceCol = headerRow.indexOf("入账来源");
+    const amountCol = headerRow.indexOf("有效金额（元）");
+    expect(sheet.getRow(2).getCell(sourceCol).value).toBe("新签送审");
+    expect(sheet.getRow(2).getCell(amountCol).value).toBe("无固定总价");
+    expect(sheet.getRow(3).getCell(sourceCol).value).toBe("已签补录");
+    expect(sheet.getRow(3).getCell(amountCol).value).toBe("5,000,000.00");
+  });
+});

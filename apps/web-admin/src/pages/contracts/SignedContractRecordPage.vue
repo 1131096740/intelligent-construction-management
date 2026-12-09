@@ -1,0 +1,339 @@
+<template>
+  <main
+    class="signed-record-page jg-responsive-workspace"
+    aria-label="已签合同补录"
+  >
+    <header class="signed-record-header">
+      <div class="signed-record-title">
+        <t-button
+          variant="text"
+          size="small"
+          @click="router.push('/合同工作台')"
+        >
+          ← 返回合同工作台
+        </t-button>
+        <h1>已签合同补录</h1>
+        <t-tag
+          variant="light"
+          theme="warning"
+        >
+          线下已签 · 无历史结/收付款
+        </t-tag>
+        <p class="signed-record-subtitle">
+          未签合同请走「新建合同（送审）」；线下已签且无历史结/收付款走本页补录；老项目已有历史结/收付款请走「历史合同接管」。
+        </p>
+      </div>
+      <div class="signed-record-actions">
+        <t-button
+          variant="outline"
+          size="small"
+          @click="router.push('/合同工作台/新建')"
+        >
+          前往新建合同（送审）
+        </t-button>
+        <t-button
+          variant="outline"
+          size="small"
+          @click="router.push('/历史合同接管')"
+        >
+          前往历史合同接管
+        </t-button>
+      </div>
+    </header>
+
+    <t-alert
+      theme="info"
+      title="三类合同主体边界说明（严禁混类）"
+      message="① 表外合同 = 施工企业（甲方）↔ 下游合作单位（乙方）；② 对上合同 = 施工企业（甲方）↔ 我方参与公司（乙方，仅内部往来，绝非业主合同）；③ 业主主合同 = 业主单位（甲方）↔ 施工企业（乙方，总包主合同基准，用于下游超额风控）。"
+    />
+
+    <t-card
+      :bordered="true"
+      class="signed-record-project-card"
+    >
+      <div class="project-selector-row">
+        <label class="project-selector-field">
+          <span class="project-selector-label">所属项目<span class="required-mark" aria-hidden="true">*</span></span>
+          <t-select
+            v-model="selectedProjectId"
+            :options="projectOptions"
+            filterable
+            :loading="projectsLoading"
+            placeholder="请选择要办理已签合同补录的项目"
+            @change="handleProjectChange"
+          />
+        </label>
+        <t-button
+          variant="outline"
+          size="small"
+          :loading="projectsLoading"
+          @click="loadProjects"
+        >
+          刷新项目
+        </t-button>
+      </div>
+      <t-alert
+        v-if="projectsError"
+        class="project-error-alert"
+        theme="error"
+        :message="projectsError"
+      />
+    </t-card>
+
+    <section class="signed-record-tabs-panel">
+      <t-tabs
+        v-model="activeType"
+        @change="handleTypeChange"
+      >
+        <t-tab-panel
+          value="outside"
+          label="表外合同补录（施工企业 ↔ 下游）"
+        />
+        <t-tab-panel
+          value="upward"
+          label="对上合同补录（施工企业 ↔ 我方）"
+        />
+        <t-tab-panel
+          value="owner"
+          label="业主主合同登记与补充协议（业主 ↔ 施工企业）"
+        />
+      </t-tabs>
+
+      <div
+        v-if="!selectedProjectId"
+        class="signed-record-empty"
+      >
+        <t-alert
+          theme="warning"
+          title="请先选择所属项目"
+          message="选择所属项目后，即可在本页直接办理该项目的表外合同补录、对上合同补录或业主主合同与补充协议登记。"
+        />
+      </div>
+
+      <div
+        v-else
+        class="signed-record-content"
+      >
+        <AffiliateBusinessLedgerPanel
+          v-if="activeType === 'outside'"
+          :key="`outside:${selectedProjectId}`"
+          :project-id="selectedProjectId"
+          contracts-only
+          :initial-quick-action="autoOpenTab === 'outside' ? 'contract' : undefined"
+        />
+        <AffiliateCompanyContractPanel
+          v-else-if="activeType === 'upward'"
+          :key="`upward:${selectedProjectId}`"
+          :project-id="selectedProjectId"
+          :auto-open-create="autoOpenTab === 'upward'"
+        />
+        <OwnerContractPanel
+          v-else
+          :key="`owner:${selectedProjectId}`"
+          :project-id="selectedProjectId"
+          :auto-open-create="autoOpenTab === 'owner'"
+        />
+      </div>
+    </section>
+  </main>
+</template>
+
+<script setup lang="ts">
+import { onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { formatUnknownApiError } from "../../api/error-message";
+import { listSimpleContractProjects } from "../../api/simple-contract-workbench.api";
+import AffiliateBusinessLedgerPanel from "../projects/components/AffiliateBusinessLedgerPanel.vue";
+import AffiliateCompanyContractPanel from "../projects/components/AffiliateCompanyContractPanel.vue";
+import OwnerContractPanel from "../projects/components/OwnerContractPanel.vue";
+
+type SignedRecordType = "outside" | "upward" | "owner";
+
+function normalizeType(raw: unknown): SignedRecordType {
+  if (raw === "upward" || raw === "owner" || raw === "outside") return raw;
+  return "outside";
+}
+
+function queryText(raw: unknown): string {
+  return typeof raw === "string" ? raw.trim() : "";
+}
+
+const route = useRoute();
+const router = useRouter();
+
+const activeType = ref<SignedRecordType>(normalizeType(route.query.type));
+const selectedProjectId = ref(queryText(route.query.projectId));
+const autoOpenTab = ref<SignedRecordType | "">(
+  route.query.autoOpen === "1" ? normalizeType(route.query.type) : ""
+);
+const projectOptions = ref<Array<{ label: string; value: string }>>([]);
+const projectsLoading = ref(false);
+const projectsError = ref("");
+
+async function loadProjects() {
+  projectsLoading.value = true;
+  projectsError.value = "";
+  try {
+    const items = await listSimpleContractProjects();
+    projectOptions.value = items.map((item) => ({
+      label: item.code ? `${item.code} · ${item.name}` : item.name,
+      value: item.id
+    }));
+    if (
+      selectedProjectId.value &&
+      !projectOptions.value.some((option) => option.value === selectedProjectId.value)
+    ) {
+      // 保留显式深链项目 ID（后端子接口会按项目可见性精确校验）
+      projectOptions.value = [
+        { label: `当前项目 (${selectedProjectId.value})`, value: selectedProjectId.value },
+        ...projectOptions.value
+      ];
+    } else if (!selectedProjectId.value && projectOptions.value.length === 1) {
+      selectedProjectId.value = projectOptions.value[0].value;
+      syncQuery();
+    }
+  } catch (failure) {
+    projectsError.value = formatUnknownApiError(failure, "读取可办理项目列表失败");
+  } finally {
+    projectsLoading.value = false;
+  }
+}
+
+function syncQuery() {
+  const nextQuery: Record<string, string> = { type: activeType.value };
+  if (selectedProjectId.value) {
+    nextQuery.projectId = selectedProjectId.value;
+  }
+  void router.replace({ path: "/合同工作台/已签补录", query: nextQuery });
+}
+
+function handleProjectChange() {
+  autoOpenTab.value = "";
+  syncQuery();
+}
+
+function handleTypeChange(value: string | number) {
+  activeType.value = normalizeType(String(value));
+  autoOpenTab.value = "";
+  syncQuery();
+}
+
+watch(
+  () => [route.query.type, route.query.projectId] as const,
+  ([nextType, nextProjectId]) => {
+    const normalized = normalizeType(nextType);
+    if (activeType.value !== normalized) {
+      activeType.value = normalized;
+    }
+    const projectStr = queryText(nextProjectId);
+    if (projectStr && selectedProjectId.value !== projectStr) {
+      selectedProjectId.value = projectStr;
+    }
+  }
+);
+
+onMounted(() => {
+  void loadProjects();
+});
+</script>
+
+<style scoped>
+.signed-record-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-md);
+  max-width: var(--jg-layout-detail-max-width);
+  margin-inline: auto;
+  min-width: 0;
+}
+
+.signed-record-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-md-plus) var(--jg-space-lg);
+  background: var(--jg-color-bg-panel);
+  border: 1px solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+}
+
+.signed-record-title,
+.signed-record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.signed-record-title {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.signed-record-title h1 {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-page-title);
+  font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-title);
+}
+
+.signed-record-subtitle {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  line-height: var(--jg-line-height-body);
+}
+
+.signed-record-project-card {
+  border-color: var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+}
+
+.project-selector-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--jg-space-md);
+}
+
+.project-selector-field {
+  flex: 1 1 320px;
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.project-selector-label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.required-mark {
+  margin-inline-start: var(--jg-space-xs);
+  color: var(--jg-color-danger);
+}
+
+.project-error-alert {
+  margin-top: var(--jg-space-sm);
+}
+
+.signed-record-tabs-panel {
+  display: grid;
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-md);
+  background: var(--jg-color-bg-panel);
+  border: 1px solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  min-width: 0;
+}
+
+.signed-record-empty,
+.signed-record-content {
+  min-width: 0;
+}
+</style>

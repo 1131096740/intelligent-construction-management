@@ -90,7 +90,7 @@ export class UpwardAmountNotificationService extends DutyNotificationPollingBase
       businessLabel:"对上合同金额修订",dutyName:"复核合同金额修订",businessCode:contract.contractReference,
       scopeName:project?.name??"所属项目",initiatorName:author?.name??"登记人待核对",subject:contract.contractName,
       participants:[contract.affiliateNameSnapshot,contract.companyEntityNameSnapshot].filter(Boolean),
-      amountText:row.amountNature==="uncapped"?"未约定总额":row.amountCents===null?"金额待确定":
+      amountText:row.amountNature==="uncapped"?"无固定总价":row.amountCents===null?"金额待确定":
         `修订为 ${formatMoneyCentsAsPlainYuan(row.amountCents)} 元`,
       targetPath:approvalIndependentDutyTarget("upward_contract_amount_revision",row.id)
     }};

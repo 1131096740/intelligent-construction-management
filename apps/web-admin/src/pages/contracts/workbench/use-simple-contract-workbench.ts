@@ -196,6 +196,7 @@ export function useSimpleContractWorkbench() {
       if (direction === "unchanged") return true;
       return Math.round((form.value.amountYuan ?? 0) * 100) > 0 && !supplementDecreaseExceeded.value;
     }
+    if (form.value.amountNature === "uncapped") return true;
     return Math.round((form.value.amountYuan ?? 0) * 100) > 0;
   });
   const hasCore = computed(() => Boolean(projectId.value && form.value.contractName.trim() && hasValidPartyA.value &&
@@ -216,7 +217,11 @@ export function useSimpleContractWorkbench() {
 
   watch(notionBill, bill => {
     if (!editable.value) return;
-    if (bill.rows.some(hasBillPrice) && !(form.value.contractTypeKey === "change_supplement" && form.value.changeDirection === "unchanged")) {
+    if (
+      form.value.amountNature !== "uncapped" &&
+      bill.rows.some(hasBillPrice) &&
+      !(form.value.contractTypeKey === "change_supplement" && form.value.changeDirection === "unchanged")
+    ) {
       form.value.amountYuan = bill.totalAmountInclTaxYuan;
     }
     const rates = notionBillTaxRates(bill);

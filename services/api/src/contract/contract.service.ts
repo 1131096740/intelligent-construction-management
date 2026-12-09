@@ -103,6 +103,7 @@ import {
 } from "../project/project-affiliate-subject";
 import { translateProjectOperatingSerializationConflict } from "../project/project-operating-constraint";
 import {
+  formatContractOwnerRiskMessage,
   loadContractOwnerRisk,
   type ContractOwnerRisk
 } from "./contract-owner-risk";
@@ -4268,15 +4269,7 @@ function contractOwnerRiskReviewSnapshot(
 ): ExpectedContractOwnerRiskDto {
   return {
     ...contractOwnerRiskToApi(risk),
-    message: risk.status === "clear"
-      ? "我方对下合同累计金额未超过业主主合同有效金额。"
-      : risk.status === "uncapped_owner_contract"
-        ? "项目已登记生效业主主合同（未约定固定总额），当前下游合同累计金额供审批参考。"
-        : risk.status === "missing_owner_contract"
-          ? "项目尚未登记生效业主主合同，本次合同终审必须显式确认风险。"
-          : `我方对下合同累计金额已超过业主主合同有效金额 ${formatMoneyCentsAsYuan(
-              risk.excessAmountCents
-            )} 元，本次合同终审必须显式确认风险。`,
+    message: formatContractOwnerRiskMessage(risk),
     requiresExplicitConfirmation:
       risk.status === "missing_owner_contract" || risk.status === "exceeds_owner_contract"
   };

@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 
 export const DOWNSTREAM_CONTRACT_OCCUPANCY_STATUSES = [
   "in_approval",
@@ -25,6 +26,7 @@ export interface ContractOwnerRisk {
   ownerContractAmountCents: bigint;
   downstreamContractAmountCents: bigint;
   excessAmountCents: bigint;
+  uncappedDownstreamContractCount?: number;
 }
 
 export interface OwnerContractRiskSource {
@@ -55,9 +57,11 @@ interface ContractOwnerRiskInput {
     contractId: string;
     amountCents: bigint;
     signingSubjectType: string;
+    amountLimitType?: string | null;
   }>;
   affiliateContractFacts?: AffiliateContractFactRiskSource[];
   additionalDownstreamAmountCents?: bigint;
+  additionalUncappedDownstreamCount?: number;
 }
 
 type ContractOwnerRiskClient = Pick<
@@ -116,6 +120,7 @@ export function calculateContractOwnerRisk(
   }
 
   const maximumDownstreamAmountByContract = new Map<string, bigint>();
+  const uncappedDownstreamContractIds = new Set<string>();
   for (const version of input.downstreamVersions) {
     if (
       version.signingSubjectType &&
@@ -124,9 +129,17 @@ export function calculateContractOwnerRisk(
     ) {
       continue;
     }
+    if (version.amountLimitType === "unlimited" || version.amountLimitType === "uncapped") {
+      uncappedDownstreamContractIds.add(version.contractId);
+    }
     const current = maximumDownstreamAmountByContract.get(version.contractId) ?? 0n;
     if (version.amountCents > current) {
       maximumDownstreamAmountByContract.set(version.contractId, version.amountCents);
+    }
+  }
+  for (const [contractId, amount] of maximumDownstreamAmountByContract.entries()) {
+    if (amount > 0n) {
+      uncappedDownstreamContractIds.delete(contractId);
     }
   }
   const versionDownstreamTotal = Array.from(
@@ -134,13 +147,23 @@ export function calculateContractOwnerRisk(
   ).reduce((total, amount) => total + amount, 0n);
 
   const affiliateLedgerTotals = new Map<string, bigint>();
+  const affiliateUncappedLedgerIds = new Set<string>();
   for (const fact of input.affiliateContractFacts ?? []) {
+    if (fact.amountNature === "uncapped") {
+      affiliateUncappedLedgerIds.add(fact.ledgerId);
+      continue;
+    }
     if (fact.amountNature !== "fixed" || fact.amountCents === null) continue;
     const signed = fact.effectDirection === "decrease" ? -fact.amountCents : fact.amountCents;
     affiliateLedgerTotals.set(
       fact.ledgerId,
       (affiliateLedgerTotals.get(fact.ledgerId) ?? 0n) + signed
     );
+  }
+  for (const [ledgerId, amount] of affiliateLedgerTotals.entries()) {
+    if (amount > 0n) {
+      affiliateUncappedLedgerIds.delete(ledgerId);
+    }
   }
   const affiliateFactTotal = Array.from(affiliateLedgerTotals.values()).reduce(
     (total, amount) => (amount > 0n ? total + amount : total),
@@ -151,6 +174,12 @@ export function calculateContractOwnerRisk(
     input.additionalDownstreamAmountCents && input.additionalDownstreamAmountCents > 0n
       ? input.additionalDownstreamAmountCents
       : 0n;
+  const uncappedDownstreamContractCount =
+    uncappedDownstreamContractIds.size +
+    affiliateUncappedLedgerIds.size +
+    Math.max(0, input.additionalUncappedDownstreamCount ?? 0);
+  const uncappedMeta =
+    uncappedDownstreamContractCount > 0 ? { uncappedDownstreamContractCount } : {};
 
   const downstreamContractAmountCents =
     versionDownstreamTotal + affiliateFactTotal + extraDownstream;
@@ -160,7 +189,8 @@ export function calculateContractOwnerRisk(
       status: "missing_owner_contract",
       ownerContractAmountCents: 0n,
       downstreamContractAmountCents,
-      excessAmountCents: downstreamContractAmountCents
+      excessAmountCents: downstreamContractAmountCents,
+      ...uncappedMeta
     };
   }
 
@@ -169,7 +199,8 @@ export function calculateContractOwnerRisk(
       status: "uncapped_owner_contract",
       ownerContractAmountCents: 0n,
       downstreamContractAmountCents,
-      excessAmountCents: 0n
+      excessAmountCents: 0n,
+      ...uncappedMeta
     };
   }
 
@@ -178,8 +209,27 @@ export function calculateContractOwnerRisk(
     status: excessAmountCents > 0n ? "exceeds_owner_contract" : "clear",
     ownerContractAmountCents,
     downstreamContractAmountCents,
-    excessAmountCents: excessAmountCents > 0n ? excessAmountCents : 0n
+    excessAmountCents: excessAmountCents > 0n ? excessAmountCents : 0n,
+    ...uncappedMeta
   };
+}
+
+export function formatContractOwnerRiskMessage(risk: ContractOwnerRisk): string {
+  const base =
+    risk.status === "clear"
+      ? "我方对下合同累计金额未超过业主主合同有效金额。"
+      : risk.status === "uncapped_owner_contract"
+        ? "项目已登记生效业主主合同（无固定总价），当前下游合同累计金额供审批参考。"
+        : risk.status === "missing_owner_contract"
+          ? "项目尚未登记生效业主主合同，本次合同终审必须显式确认风险。"
+          : `我方对下合同累计金额已超过业主主合同有效金额 ${formatMoneyCentsAsYuan(
+              risk.excessAmountCents
+            )} 元，本次合同终审必须显式确认风险。`;
+  const uncappedCount = risk.uncappedDownstreamContractCount ?? 0;
+  if (uncappedCount > 0) {
+    return `${base}本合同/本项目含 ${uncappedCount} 份无固定总价敞口合同，请审批人重点核对单价及后续实际结算规模。`;
+  }
+  return base;
 }
 
 export async function loadContractOwnerRisk(
@@ -253,7 +303,8 @@ export async function loadContractOwnerRisk(
         select: {
           contractId: true,
           amountCents: true,
-          signingSubjectType: true
+          signingSubjectType: true,
+          amountLimitType: true
         }
       })
     : [];
@@ -265,6 +316,9 @@ export async function loadContractOwnerRisk(
         : sum,
     0n
   );
+  const pendingOutsideUncappedCount = pendingOutsideApps.filter(
+    (item) => item.amountNature === "uncapped"
+  ).length;
 
   return calculateContractOwnerRisk({
     ownerContracts: ownerContracts.map((contract) => ({
@@ -277,6 +331,7 @@ export async function loadContractOwnerRisk(
     downstreamVersions,
     affiliateContractFacts: affiliateFacts,
     additionalDownstreamAmountCents:
-      pendingOutsideTotal + (options?.additionalDownstreamAmountCents ?? 0n)
+      pendingOutsideTotal + (options?.additionalDownstreamAmountCents ?? 0n),
+    additionalUncappedDownstreamCount: pendingOutsideUncappedCount
   });
 }

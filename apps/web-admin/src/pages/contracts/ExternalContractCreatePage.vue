@@ -326,14 +326,20 @@ onMounted(() => {
     <t-card :bordered="true" class="ext-create-card">
       <div class="ext-create-header">
         <div>
+          <t-button
+            variant="text"
+            size="small"
+            @click="router.push('/合同工作台')"
+          >
+            ← 返回合同工作台
+          </t-button>
           <h2 class="ext-create-title">
-            {{ editId ? "编辑表外 / 对上合同审批申请" : "新建表外 / 对上合同（盖章前送审）" }}
+            {{ editId ? "编辑表外 / 对上合同（送审）" : "新建表外 / 对上合同（送审）" }}
           </h2>
           <p class="ext-create-subtitle">
-            直接上传待审合同草稿文档，沿用标准合同审批链走完我方审批后再盖章归档；无需使用在线合同模板生成。
+            新建合同（送审）· 适用于尚未签章的表外合同（施工企业 ↔ 下游）或对上合同（施工企业 ↔ 我方），上传合同草稿走完审批后再盖章归档。
           </p>
         </div>
-        <t-button variant="outline" @click="router.push('/合同工作台')">返回合同工作台</t-button>
       </div>
 
       <t-alert
@@ -459,8 +465,8 @@ onMounted(() => {
         <div class="ext-grid-3">
           <t-form-item label="金额约定方式" required-mark>
             <t-radio-group v-model="amountNature">
-              <t-radio value="fixed">固定总额合同</t-radio>
-              <t-radio value="uncapped">无固定总额上限（按实结算）</t-radio>
+              <t-radio value="fixed">固定总价</t-radio>
+              <t-radio value="uncapped">无固定总价（按实结算）</t-radio>
             </t-radio-group>
           </t-form-item>
 
@@ -472,6 +478,14 @@ onMounted(() => {
             <t-input v-model="taxRatePercent" placeholder="例如：13 或 9 或 3" />
           </t-form-item>
         </div>
+
+        <t-alert
+          v-if="amountNature === 'uncapped'"
+          theme="warning"
+          title="无固定总价敞口合同送审提示"
+          message="本合同为无固定总价敞口合同，不计入项目固定下游合同总额数值；送审后系统将显著提醒审批人重点核对单价及后续实际结算规模。"
+          class="ext-section"
+        />
 
         <div v-if="applicationType === 'outside'" class="ext-subsection">
           <div class="ext-subsection-title">下游合作单位补充资料（选填，归档入库时自动带入单位档案）</div>

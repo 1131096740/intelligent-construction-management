@@ -29,11 +29,15 @@ export function isSimpleContractChangeDirection(value: unknown): value is Simple
   return value === "increase" || value === "decrease" || value === "unchanged";
 }
 
+export type SimpleContractAmountNature = "fixed" | "uncapped";
+
 export interface SimpleContractForm {
   contractName: string;
   contractNo: string;
   contractTypeKey: ContractHtmlTemplateKey;
   contractRelationship?: "in_ledger" | "upward" | "affiliate";
+  amountNature?: SimpleContractAmountNature;
+  advanceLimitYuan?: number | null;
   changeDirection?: SimpleContractChangeDirection;
   changeAmountDeltaYuan?: string | null;
   partyA: SimpleContractPartyInput;
@@ -128,8 +132,26 @@ export function normalizeSimpleForm(input: unknown, fallback?: SimpleContractFor
     ? rawTypeKey
     : fallback?.contractTypeKey ?? "generic";
   const relationship = source.contractRelationship ?? fallback?.contractRelationship;
+  const rawAmountNature = Object.hasOwn(source, "amountNature") ? source.amountNature : fallback?.amountNature;
+  const amountNature: SimpleContractAmountNature =
+    contractTypeKey !== "change_supplement" && rawAmountNature === "uncapped" ? "uncapped" : "fixed";
   const amount = Object.hasOwn(source, "amountYuan") ? finiteNumber(source.amountYuan) : fallback?.amountYuan;
-  let normalizedAmount = amount != null && amount >= 0 && Number.isSafeInteger(Math.round(amount * 100)) ? amount : null;
+  let normalizedAmount =
+    amountNature === "uncapped"
+      ? null
+      : amount != null && amount >= 0 && Number.isSafeInteger(Math.round(amount * 100))
+        ? amount
+        : null;
+  const rawAdvanceLimit = Object.hasOwn(source, "advanceLimitYuan")
+    ? finiteNumber(source.advanceLimitYuan)
+    : fallback?.advanceLimitYuan;
+  const normalizedAdvanceLimit =
+    amountNature === "uncapped" &&
+    rawAdvanceLimit != null &&
+    rawAdvanceLimit > 0 &&
+    Number.isSafeInteger(Math.round(rawAdvanceLimit * 100))
+      ? Math.round(rawAdvanceLimit * 100) / 100
+      : null;
   let changeDirection: SimpleContractChangeDirection | undefined;
   let changeAmountDeltaYuan: string | null | undefined;
   if (contractTypeKey === "change_supplement") {
@@ -169,6 +191,8 @@ export function normalizeSimpleForm(input: unknown, fallback?: SimpleContractFor
     contractTypeKey,
     ...(relationship === "in_ledger" || relationship === "upward" || relationship === "affiliate"
       ? { contractRelationship: relationship } : {}),
+    ...(amountNature === "uncapped" ? { amountNature: "uncapped" as const } : {}),
+    ...(amountNature === "uncapped" && normalizedAdvanceLimit != null ? { advanceLimitYuan: normalizedAdvanceLimit } : {}),
     ...(changeDirection !== undefined ? { changeDirection, changeAmountDeltaYuan: changeAmountDeltaYuan ?? null } : {}),
     partyA: party("partyA"), partyB: party("partyB"),
     amountYuan: normalizedAmount,
@@ -178,7 +202,9 @@ export function normalizeSimpleForm(input: unknown, fallback?: SimpleContractFor
 
 export interface SimpleFormSource {
   contract: Pick<Contract, "name" | "code" | "temporaryCode" | "companyEntityName" | "companyEntityId" | "counterparty" | "contractTypeKey">;
-  version: Pick<ContractVersion, "draftData" | "amountCents" | "amountYuan" | "invoiceType" | "defaultTaxRatePercent" | "changeType" | "signingSubjectType">;
+  version: Pick<ContractVersion, "draftData" | "amountCents" | "amountYuan" | "invoiceType" | "defaultTaxRatePercent" | "changeType" | "signingSubjectType"> & {
+    amountLimitType?: string | null;
+  };
   parties: Pick<ContractPartySnapshot, "roleKey" | "snapshot">[];
   paymentText?: string;
 }
@@ -201,19 +227,22 @@ export function readSimpleForm({ contract, version, parties, paymentText }: Simp
     };
   };
   const persistedTypeKey = basics.businessType ?? contract.contractTypeKey;
+  const isUncappedVersion = version.amountLimitType === "unlimited" || version.amountLimitType === "uncapped";
   const legacy = normalizeSimpleForm({
     contractName: draft.contractName ?? contract.name, contractNo: contract.code ?? contract.temporaryCode,
     contractTypeKey: version.changeType === "original"
       ? (persistedTypeKey === "generic_contract" || persistedTypeKey === "other" ? "generic" : persistedTypeKey)
       : "change_supplement",
     contractRelationship: version.signingSubjectType === "affiliate" || basics.relationship === "outside" ? "affiliate"
+      : version.signingSubjectType === "upward" || basics.relationship === "upward" ? "upward"
       : basics.relationship === "inside" ? "in_ledger" : basics.relationship,
+    ...(isUncappedVersion ? { amountNature: "uncapped" as const } : {}),
     partyA: legacyParty("party_a", {
       name: contract.companyEntityName, companyId: contract.companyEntityId,
       ...(simpleText(selection.name) ? selection : {}), ...(boundBank ? recordValue(bank.values) : {})
     }),
     partyB: legacyParty("party_b", { name: contract.counterparty }),
-    amountYuan: version.amountYuan?.toNumber() ?? (version.amountCents ? Number(version.amountCents) / 100 : null),
+    amountYuan: isUncappedVersion ? null : (version.amountYuan?.toNumber() ?? (version.amountCents ? Number(version.amountCents) / 100 : null)),
     taxRatePercent: version.defaultTaxRatePercent?.toString(),
     invoiceType: { vat_special: "增值税专用发票", vat_general: "增值税普通发票", none: "无票" }[version.invoiceType ?? ""] ?? version.invoiceType,
     pricingMode: fields.pricingMode,

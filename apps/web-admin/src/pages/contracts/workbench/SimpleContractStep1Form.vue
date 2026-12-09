@@ -74,10 +74,14 @@
             <t-input
               :model-value="form.partyA.name"
               :disabled="disabled"
-              placeholder="按所属项目带出，可手动修改"
+              :placeholder="isUpward ? '按所属项目自动带出施工企业' : '按所属项目带出，可手动修改'"
               @change="(name: unknown) => editParty('partyA', String(name))"
             />
           </label>
+          <span
+            v-if="isUpward || form.contractRelationship === 'affiliate'"
+            class="supporting"
+          >甲方为本项目唯一有效施工企业（挂靠单位）</span>
           <label>甲方联系人 <t-input
             v-model="form.partyA.contactName"
             :disabled="disabled"
@@ -89,27 +93,49 @@
           /></label>
         </div>
         <div class="party">
-          <h3>乙方</h3>
-          <t-select
-            :model-value="form.partyB.companyId ?? ''"
-            :options="companies"
-            filterable
-            :filter="() => true"
-            :loading="searching"
-            :disabled="disabled"
-            aria-label="从往来单位选择乙方"
-            placeholder="搜索往来单位"
-            @search="searchCompanies"
-            @change="chooseCompany"
-          />
-          <label><span class="field-label">乙方单位<span class="required-mark" aria-hidden="true">*</span></span>
-            <t-input
-              :model-value="form.partyB.name"
+          <h3>{{ isUpward ? "乙方（我方参与公司）" : "乙方" }}</h3>
+          <template v-if="usePartyBSelect">
+            <label><span class="field-label">乙方单位<span class="required-mark" aria-hidden="true">*</span></span>
+              <t-select
+                :model-value="selectedPartyBId"
+                :options="partyASelectOptions"
+                filterable
+                :disabled="disabled"
+                :placeholder="partyASelectOptions.length ? '请选择项目有效我方参与公司' : '当前项目尚未配置有效参与公司'"
+                @change="choosePartyB"
+              />
+            </label>
+            <span
+              v-if="partyBWarning"
+              class="party-warning"
+            >{{ partyBWarning }}</span>
+            <span
+              v-else
+              class="supporting"
+            >对上合同乙方为我方参与公司，仅计主体内部往来，不计入下游成本且严禁对外付款</span>
+          </template>
+          <template v-else>
+            <t-select
+              :model-value="form.partyB.companyId ?? ''"
+              :options="companies"
+              filterable
+              :filter="() => true"
+              :loading="searching"
               :disabled="disabled"
-              placeholder="也可手动填写"
-              @change="(name: unknown) => editParty('partyB', String(name))"
+              aria-label="从往来单位选择乙方"
+              placeholder="搜索往来单位"
+              @search="searchCompanies"
+              @change="chooseCompany"
             />
-          </label>
+            <label><span class="field-label">乙方单位<span class="required-mark" aria-hidden="true">*</span></span>
+              <t-input
+                :model-value="form.partyB.name"
+                :disabled="disabled"
+                placeholder="也可手动填写"
+                @change="(name: unknown) => editParty('partyB', String(name))"
+              />
+            </label>
+          </template>
           <label>乙方联系人 <t-input
             v-model="form.partyB.contactName"
             :disabled="disabled"
@@ -158,7 +184,52 @@
             </t-radio-group>
           </label>
         </div>
-        <div class="full amount-field">
+        <div
+          v-if="!isChangeSupplement"
+          class="full supplement-direction-field"
+        >
+          <label><span class="field-label">金额性质<span class="required-mark" aria-hidden="true">*</span></span>
+            <t-radio-group
+              :model-value="effectiveAmountNature"
+              variant="default-filled"
+              :disabled="disabled"
+              @change="onAmountNatureSelect"
+            >
+              <t-radio-button value="fixed">固定总价</t-radio-button>
+              <t-radio-button value="uncapped">无固定总价</t-radio-button>
+            </t-radio-group>
+          </label>
+        </div>
+        <div
+          v-if="isUncapped"
+          class="full amount-field"
+        >
+          <t-alert
+            theme="info"
+            message="无固定总价（按实结算）：不填写固定合同总额，系统不写入 ¥0.00、不计入固定合同总额小计；下方合同清单可选填单价（数量可留空）或直接留空。"
+          />
+          <label
+            v-if="isInLedger"
+          >预付款固定上限（元，选填）
+            <t-input-number
+              :model-value="form.advanceLimitYuan ?? undefined"
+              :disabled="disabled"
+              :min="0"
+              :decimal-places="2"
+              theme="normal"
+              placeholder="不填则禁止发起合同预付款；如需预付请填写固定金额上限"
+              @change="onAdvanceLimitChange"
+            />
+          </label>
+          <span
+            v-if="isInLedger"
+            class="supporting"
+          >无固定总价合同默认禁止发起合同预付款；若合同明确约定固定预付款上限，填写后将按该上限控制累计预付款。</span>
+        </div>
+        <div
+          v-else
+          class="full amount-field"
+        >
           <label><span class="field-label">{{ isChangeSupplement ? "本次增减金额（元）" : "合同总金额（含税）" }}<span class="required-mark" aria-hidden="true">*</span></span>
             <t-input-number
               :model-value="isUnchangedSupplement ? 0 : (form.amountYuan ?? undefined)"
@@ -389,9 +460,14 @@ defineEmits<{
 }>();
 const form = defineModel<SimpleContractForm>("form", { required: true });
 const bill = defineModel<NotionBillDocument>("bill", { required: true });
+const isUpward = computed(() => form.value.contractRelationship === "upward");
 const relationships = computed(() =>
   props.mode === "takeover"
-    ? [{ label: "表内我方签约", value: "in_ledger" }, { label: "关联挂靠", value: "affiliate" }]
+    ? [
+        { label: "表内合同（我方 ↔ 下游）", value: "in_ledger" },
+        { label: "表外合同（施工企业 ↔ 下游）", value: "affiliate" },
+        { label: "对上合同（施工企业 ↔ 我方）", value: "upward" }
+      ]
     : [{ label: "表内我方签约", value: "in_ledger" }]
 );
 const visibleContractTypeOptions = computed(() => {
@@ -404,7 +480,10 @@ const visibleContractTypeOptions = computed(() => {
   return contractTypeOptions.filter(option => option.value !== "change_supplement");
 });
 const usePartyASelect = computed(() =>
-  form.value.contractRelationship !== "affiliate" && props.partyAOptions !== undefined
+  form.value.contractRelationship === "in_ledger" && props.partyAOptions !== undefined
+);
+const usePartyBSelect = computed(() =>
+  form.value.contractRelationship === "upward" && props.partyAOptions !== undefined
 );
 const partyASelectOptions = computed(() =>
   (props.partyAOptions ?? []).map(item => ({
@@ -423,6 +502,17 @@ const selectedPartyAId = computed(() => {
     : undefined;
   return byName?.companyId ?? "";
 });
+const selectedPartyBId = computed(() => {
+  const options = props.partyAOptions ?? [];
+  const byId = form.value.partyB.companyId
+    ? options.find(item => item.companyId === form.value.partyB.companyId && (!form.value.partyB.name || item.name === form.value.partyB.name))
+    : undefined;
+  if (byId) return byId.companyId;
+  const byName = form.value.partyB.name
+    ? options.find(item => item.name === form.value.partyB.name)
+    : undefined;
+  return byName?.companyId ?? "";
+});
 const partyAWarning = computed(() => {
   if (!usePartyASelect.value || !props.projectId) return "";
   if (!props.partyAOptions?.length) return "当前项目尚未配置有效参与公司，请先在项目设置中维护参与公司";
@@ -431,8 +521,21 @@ const partyAWarning = computed(() => {
   }
   return "";
 });
+const partyBWarning = computed(() => {
+  if (!usePartyBSelect.value || !props.projectId) return "";
+  if (!props.partyAOptions?.length) return "当前项目尚未配置有效参与公司，请先在项目设置中维护参与公司";
+  if (form.value.partyB.name.trim() && !selectedPartyBId.value) {
+    return `当前乙方「${form.value.partyB.name}」未命中本项目有效参与公司，请重新选择`;
+  }
+  return "";
+});
 const billPriced = computed(() => bill.value.rows.some(hasBillPrice));
 const isChangeSupplement = computed(() => form.value.contractTypeKey === "change_supplement");
+const isInLedger = computed(() => (form.value.contractRelationship ?? "in_ledger") === "in_ledger");
+const effectiveAmountNature = computed<"fixed" | "uncapped">(() =>
+  !isChangeSupplement.value && form.value.amountNature === "uncapped" ? "uncapped" : "fixed"
+);
+const isUncapped = computed(() => effectiveAmountNature.value === "uncapped");
 const effectiveChangeDirection = computed<SimpleContractChangeDirection>(() => {
   if (form.value.changeDirection === "increase" || form.value.changeDirection === "decrease" || form.value.changeDirection === "unchanged") {
     return form.value.changeDirection;
@@ -448,7 +551,7 @@ const originalAmountNum = computed(() => {
 });
 const originalAmountDisplay = computed(() => {
   if (!props.originalContract) return "—";
-  if (props.originalContract.isUnlimited) return "开口合同（不设上限）";
+  if (props.originalContract.isUnlimited) return "无固定总价";
   return originalAmountNum.value !== null ? `¥ ${formatNotionBillMoney(originalAmountNum.value)}` : "待核对";
 });
 const signedDeltaDisplay = computed(() => {
@@ -483,8 +586,27 @@ function onChangeDirectionSelect(value: unknown) {
   }
 }
 
+function onAmountNatureSelect(value: unknown) {
+  if (props.disabled) return;
+  if (value !== "fixed" && value !== "uncapped") return;
+  form.value.amountNature = value;
+  if (value === "uncapped") {
+    form.value.amountYuan = null;
+  } else {
+    form.value.advanceLimitYuan = null;
+    if (billPriced.value) {
+      form.value.amountYuan = bill.value.totalAmountInclTaxYuan;
+    }
+  }
+}
+
+function onAdvanceLimitChange(value: unknown) {
+  if (props.disabled) return;
+  form.value.advanceLimitYuan = typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
 function onAmountChange(value: unknown) {
-  if (isUnchangedSupplement.value || billPriced.value) return;
+  if (isUnchangedSupplement.value || isUncapped.value || billPriced.value) return;
   form.value.amountYuan = typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 const billRates = computed(() => notionBillTaxRates(bill.value));
@@ -546,6 +668,22 @@ function choosePartyA(value: unknown) {
   if (!selected) return;
   const { contactName, contactPhone, bankName, bankAccountName, bankAccountNo } = form.value.partyA;
   form.value.partyA = {
+    name: selected.name,
+    companyId: selected.companyId,
+    contactName,
+    contactPhone,
+    bankName,
+    bankAccountName,
+    bankAccountNo
+  };
+}
+
+function choosePartyB(value: unknown) {
+  if (props.disabled) return;
+  const selected = (props.partyAOptions ?? []).find(item => item.companyId === value);
+  if (!selected) return;
+  const { contactName, contactPhone, bankName, bankAccountName, bankAccountNo } = form.value.partyB;
+  form.value.partyB = {
     name: selected.name,
     companyId: selected.companyId,
     contactName,

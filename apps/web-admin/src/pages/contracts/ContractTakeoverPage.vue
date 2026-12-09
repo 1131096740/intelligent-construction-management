@@ -7,9 +7,16 @@
     <template v-if="mode === 'list'">
       <header class="takeover-header">
         <div class="takeover-title">
+          <t-button
+            variant="text"
+            size="small"
+            @click="router.push('/合同工作台')"
+          >
+            ← 返回合同工作台
+          </t-button>
           <h1>历史合同接管</h1>
           <p class="takeover-subtitle">
-            极简两步录入 · 财务核对期初 · 主管复核归档
+            适用于老项目已签且存在历史结/收付款的合同（支持表内 / 表外 / 对上）· 极简两步录入 · 财务核对期初 · 主管复核归档
           </p>
         </div>
         <div class="takeover-actions">
@@ -38,7 +45,7 @@
           <t-button
             v-if="canCreate"
             theme="primary"
-            @click="startCreate"
+            @click="startCreate()"
           >
             新建历史合同接管
           </t-button>
@@ -91,6 +98,15 @@
             <template #contractTypeKey="{ row }">
               {{ contractTypeLabel(row.contractTypeKey) }}
             </template>
+            <template #contractRelationship="{ row }">
+              <t-tag
+                size="small"
+                variant="light"
+                :theme="relationshipTheme(row.contractRelationship)"
+              >
+                {{ relationshipShortLabel(row.contractRelationship) }}
+              </t-tag>
+            </template>
             <template #partyAName="{ row }">
               {{ row.partyAName || "—" }}
             </template>
@@ -101,10 +117,17 @@
               {{ row.updatedAt ? dateFormat.format(new Date(row.updatedAt)) : "—" }}
             </template>
             <template #amountYuan="{ row }">
-              <span class="amount-num">¥ {{ formatMoney(row.amountYuan) }}</span>
+              <span
+                v-if="row.amountNature === 'uncapped' || row.amountYuan === null"
+                class="amount-num"
+              >无固定总价</span>
+              <span
+                v-else
+                class="amount-num"
+              >¥ {{ formatMoney(row.amountYuan) }}</span>
             </template>
             <template #opening="{ row }">
-              <span class="amount-num">已结 {{ formatMoney(row.historicalSettledYuan) }} / 已付 {{ formatMoney(row.historicalPaidYuan) }}</span>
+              <span class="amount-num">已结 {{ formatMoney(row.historicalSettledYuan) }} / {{ row.contractRelationship === "upward" ? "已收" : "已付" }} {{ formatMoney(row.historicalPaidYuan) }}</span>
             </template>
             <template #takeoverStatus="{ row }">
               <t-tag
@@ -318,17 +341,28 @@
       <t-alert
         v-else-if="snapshot?.takeover.takeoverStatus === 'pending_finance'"
         theme="info"
-        :message="canFinanceReview ? '请核对历史合同扫描件与清单，填写或调整接管前历史已结/已付金额后确认转合同部主管复核。' : '已推送财务专员/财务主管核对并确认历史期初金额，确认后将自动转合同部主管复核归档。'"
+        :message="canFinanceReview
+          ? (isUpwardContract
+              ? '请核对对上历史合同扫描件与清单，填写或调整接管前历史已结与历史已收（施工企业已付我方）金额后确认转合同部主管复核。'
+              : '请核对历史合同扫描件与清单，填写或调整接管前历史已结/已付金额后确认转合同部主管复核。')
+          : '已推送财务专员/财务主管核对并确认历史期初金额，确认后将自动转合同部主管复核归档。'"
       />
       <t-alert
         v-else-if="snapshot?.takeover.takeoverStatus === 'pending_review' && snapshot.takeover.financeConfirmedByName"
         theme="success"
-        :message="`财务（${snapshot.takeover.financeConfirmedByName}）已于 ${snapshot.takeover.financeConfirmedAt ? dateFormat.format(new Date(snapshot.takeover.financeConfirmedAt)) : ''} 核对并确认期初金额（历史已结 ¥${formatMoney(historicalSettledYuan)} / 历史已付 ¥${formatMoney(historicalPaidYuan)}），请合同部主管复核后归档生效。`"
+        :message="`财务（${snapshot.takeover.financeConfirmedByName}）已于 ${snapshot.takeover.financeConfirmedAt ? dateFormat.format(new Date(snapshot.takeover.financeConfirmedAt)) : ''} 核对并确认期初金额（历史已结 ¥${formatMoney(historicalSettledYuan)} / ${isUpwardContract ? '历史已收' : '历史已付'} ¥${formatMoney(historicalPaidYuan)}），请合同部主管复核后归档生效。`"
+      />
+      <t-alert
+        v-if="isUpwardContract"
+        theme="info"
+        message="对上合同（施工企业 ↔ 我方公司）历史接管：财务核对期初为「历史已结 / 历史已收（施工企业已付我方）」；归档生效后落入对上合同正式台账，不计入项目下游成本、不写入下游合作单位档案、严禁对外发起付款。"
       />
       <t-alert
         v-if="snapshot?.takeover.takeoverStatus === 'confirmed'"
         theme="success"
-        :message="`该历史合同已复核通过并归档生效（合同编号：${snapshot.contract.code}），现已在合同台账、结算与付款中可用。`"
+        :message="isUpwardContract
+          ? `该对上历史合同已复核通过并归档生效（合同编号：${snapshot.contract.code}），已落入对上合同正式台账（不计入下游成本、严禁对外付款）。`
+          : `该历史合同已复核通过并归档生效（合同编号：${snapshot.contract.code}），现已在合同台账、结算与付款中可用。`"
       >
         <template #operation>
           <t-button
@@ -405,7 +439,7 @@
                     @change="(val: unknown) => historicalSettledYuan = isGenericContract ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
                   />
                 </label>
-                <label>接管前历史已付金额（元）
+                <label>{{ isUpwardContract ? "接管前历史已收金额（元，施工企业已付我方）" : "接管前历史已付金额（元）" }}
                   <t-input-number
                     :model-value="historicalPaidYuan"
                     :min="0"
@@ -417,7 +451,9 @@
                 </label>
               </div>
               <p class="opening-hint">
-                合同经办人可不填（保持 0），推送后统一由财务专员或财务主管核对账面并直接填写/修改历史已结与历史已付金额，确认后再转合同部主管复核归档。
+                {{ isUpwardContract
+                  ? "合同经办人可不填（保持 0），推送后统一由财务专员或财务主管核对账面并直接填写/修改对上历史已结与历史已收（施工企业已付我方）金额，确认后再转合同部主管复核归档。"
+                  : "合同经办人可不填（保持 0），推送后统一由财务专员或财务主管核对账面并直接填写/修改历史已结与历史已付金额，确认后再转合同部主管复核归档。" }}
               </p>
             </t-card>
           </template>
@@ -496,7 +532,7 @@
                 @change="(val: unknown) => historicalSettledYuan = isGenericContract ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
               />
             </label>
-            <label>接管前历史已付金额（元）
+            <label>{{ isUpwardContract ? "接管前历史已收金额（元，施工企业已付我方）" : "接管前历史已付金额（元）" }}
               <t-input-number
                 :model-value="historicalPaidYuan"
                 :min="0"
@@ -508,7 +544,9 @@
             </label>
           </div>
           <p class="opening-hint">
-            财务专员或财务主管可直接填写或修改历史已结算、历史已付金额；若该合同接管前确无历史结算/付款，保持 0 点确认即可，确认后将自动转合同部主管复核归档。
+            {{ isUpwardContract
+              ? "财务专员或财务主管可直接填写或修改对上历史已结算与历史已收（施工企业已付我方）金额；若接管前确无历史结算/收款，保持 0 点确认即可，确认后将自动转合同部主管复核归档。"
+              : "财务专员或财务主管可直接填写或修改历史已结算、历史已付金额；若该合同接管前确无历史结算/付款，保持 0 点确认即可，确认后将自动转合同部主管复核归档。" }}
           </p>
         </t-card>
 
@@ -530,6 +568,10 @@
               <dd class="jg-mono-code">{{ snapshot?.contract.code || form.contractNo || "复核通过后自动分配" }}</dd>
             </div>
             <div>
+              <dt>合同分类</dt>
+              <dd>{{ relationshipFullLabel(form.contractRelationship) }}</dd>
+            </div>
+            <div>
               <dt>合同类型</dt>
               <dd>{{ contractTypeLabel(form.contractTypeKey) }}</dd>
             </div>
@@ -543,14 +585,21 @@
             </div>
             <div>
               <dt>合同总金额（含税）</dt>
-              <dd class="amount-num">¥ {{ formatMoney(form.amountYuan ?? 0) }}</dd>
+              <dd class="amount-num">
+                <template v-if="form.amountNature === 'uncapped'">
+                  无固定总价<span v-if="form.advanceLimitYuan && form.advanceLimitYuan > 0">（约定预付款上限 ¥{{ formatMoney(form.advanceLimitYuan) }}）</span>
+                </template>
+                <template v-else>
+                  ¥ {{ formatMoney(form.amountYuan ?? 0) }}
+                </template>
+              </dd>
             </div>
             <div>
               <dt>发票与税率</dt>
               <dd>{{ form.invoiceType || "默认增值税专用发票" }} · {{ form.taxRatePercent ? `${form.taxRatePercent}%` : "按清单/默认税率" }}</dd>
             </div>
             <div>
-              <dt>接管前历史已结 / 已付</dt>
+              <dt>{{ isUpwardContract ? "接管前历史已结 / 已收（施工企业已付我方）" : "接管前历史已结 / 已付" }}</dt>
               <dd class="amount-num">
                 ¥ {{ formatMoney(historicalSettledYuan) }} / ¥ {{ formatMoney(historicalPaidYuan) }}
                 <span
@@ -669,7 +718,9 @@
     <SensitiveActionDialog
       v-model="financeConfirmVisible"
       title="确认期初金额并转合同部主管"
-      :description="`确认接管前历史已结算 ¥${formatMoney(historicalSettledYuan)}、历史已付 ¥${formatMoney(historicalPaidYuan)} 无误？确认后将流转至合同部主管复核并归档入账。`"
+      :description="isUpwardContract
+        ? `确认对上合同接管前历史已结算 ¥${formatMoney(historicalSettledYuan)}、历史已收（施工企业已付我方）¥${formatMoney(historicalPaidYuan)} 无误？确认后将流转至合同部主管复核并归档入对上正式台账。`
+        : `确认接管前历史已结算 ¥${formatMoney(historicalSettledYuan)}、历史已付 ¥${formatMoney(historicalPaidYuan)} 无误？确认后将流转至合同部主管复核并归档入账。`"
       confirm-text="确认并转合同部主管"
       confirm-theme="primary"
       :loading="operation === 'finance_confirm'"
@@ -691,7 +742,9 @@
     <SensitiveActionDialog
       v-model="approveConfirmVisible"
       title="复核通过并归档入账"
-      description="复核通过后将立即分配/确认合同编号、生效合同版本与清单、归档已签扫描件并同步进入合同台账、结算与付款流程。"
+      :description="isUpwardContract
+        ? '复核通过后将分配/确认对上合同编号、生效合同版本与清单、归档已签扫描件并落入对上合同正式台账（不计入项目下游成本、不入下游合作单位档案、严禁对外发起付款）。'
+        : '复核通过后将立即分配/确认合同编号、生效合同版本与清单、归档已签扫描件并同步进入合同台账、结算与付款流程。'"
       confirm-text="确认复核通过"
       confirm-theme="primary"
       :loading="operation === 'approve'"
@@ -763,6 +816,7 @@ import {
   createSimpleTakeover,
   exportSimpleTakeoverBill,
   fetchSimpleTakeover,
+  fetchSimpleTakeoverProjectParties,
   fetchSimpleTakeoverSignedScanBlob,
   importSimpleTakeoverBill,
   listSimpleTakeovers,
@@ -993,11 +1047,12 @@ const listColumns = [
   { colKey: "contractNo", title: "合同编号", width: 145 },
   { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
   { colKey: "projectName", title: "所属项目", minWidth: 180, ellipsis: true },
+  { colKey: "contractRelationship", title: "合同分类", width: 92 },
   { colKey: "contractTypeKey", title: "合同类型", width: 110 },
   { colKey: "partyAName", title: "甲方单位", minWidth: 160, ellipsis: true },
   { colKey: "counterparty", title: "乙方单位", minWidth: 150, ellipsis: true },
   { colKey: "amountYuan", title: "合同金额（含税）", width: 145, align: "right" as const },
-  { colKey: "opening", title: "接管前已结 / 已付", width: 190, align: "right" as const },
+  { colKey: "opening", title: "接管前已结 / 已付（已收）", width: 205, align: "right" as const },
   { colKey: "signedScanCount", title: "扫描件", width: 76, align: "center" as const },
   { colKey: "createdByName", title: "录入人", width: 100 },
   { colKey: "takeoverStatus", title: "状态", width: 140 },
@@ -1014,13 +1069,14 @@ const editable = computed(() => (snapshot.value ? snapshot.value.canEdit : canCr
 const canFinanceReview = computed(() => Boolean(snapshot.value?.canFinanceReview));
 const canReview = computed(() => Boolean(snapshot.value?.canReview));
 const isGenericContract = computed(() => ["generic", "generic_contract", "other"].includes(form.value.contractTypeKey as string));
+const isUpwardContract = computed(() => form.value.contractRelationship === "upward");
 const canSave = computed(() => Boolean(projectId.value && form.value.contractName.trim()));
 const hasCore = computed(() => Boolean(
   projectId.value &&
   form.value.contractName.trim() &&
   form.value.partyA.name.trim() &&
   form.value.partyB.name.trim() &&
-  Math.round((form.value.amountYuan ?? 0) * 100) > 0
+  (form.value.amountNature === "uncapped" || Math.round((form.value.amountYuan ?? 0) * 100) > 0)
 ));
 const hasScans = computed(() => signedScans.value.length > 0 || pendingScans.value.length > 0);
 const canSubmitReview = computed(() => editable.value && hasCore.value && signedScans.value.length > 0 && pendingScans.value.length === 0);
@@ -1030,9 +1086,12 @@ const projectName = computed(() =>
   "—"
 );
 const checks = computed(() => [
-  { label: "核心信息完整（项目、合同名称、甲乙方单位、合同金额）", ready: hasCore.value },
+  { label: "核心信息完整（项目、合同名称、甲乙方单位、合同金额或无固定总价）", ready: hasCore.value },
   { label: `已签合同扫描件已上传（当前 ${signedScans.value.length} 份，需 1~20 份）`, ready: hasScans.value && pendingScans.value.length === 0 },
-  { label: `接管前历史期初金额（已结 ¥${formatMoney(historicalSettledYuan.value)} / 已付 ¥${formatMoney(historicalPaidYuan.value)}，合同员可不填，由财务填写或核对确认）`, ready: true }
+  {
+    label: `接管前历史期初金额（已结 ¥${formatMoney(historicalSettledYuan.value)} / ${isUpwardContract.value ? "已收" : "已付"} ¥${formatMoney(historicalPaidYuan.value)}，合同员可不填，由财务填写或核对确认）`,
+    ready: true
+  }
 ]);
 
 function formatMoney(value: number) {
@@ -1063,6 +1122,24 @@ function statusTheme(status: SimpleTakeoverStatus | string) {
 function contractTypeLabel(key: string | null | undefined) {
   if (key === "generic_contract" || key === "generic" || key === "other") return "通用合同";
   return contractTypeOptions.find(item => item.value === key)?.label ?? key ?? "—";
+}
+
+function relationshipShortLabel(relationship: string | null | undefined) {
+  if (relationship === "upward") return "对上合同";
+  if (relationship === "affiliate") return "表外合同";
+  return "表内合同";
+}
+
+function relationshipFullLabel(relationship: string | null | undefined) {
+  if (relationship === "upward") return "对上合同（施工企业 ↔ 我方）";
+  if (relationship === "affiliate") return "表外合同（施工企业 ↔ 下游）";
+  return "表内合同（我方 ↔ 下游）";
+}
+
+function relationshipTheme(relationship: string | null | undefined) {
+  if (relationship === "upward") return "warning";
+  if (relationship === "affiliate") return "primary";
+  return "default";
 }
 
 function applySnapshot(next: SimpleTakeoverSnapshot) {
@@ -1110,7 +1187,7 @@ function switchQuickView(nextStatus: string) {
 }
 
 function applyDefaultPartyAFromProfile(relationship: SimpleContractForm["contractRelationship"]) {
-  if (relationship === "affiliate") {
+  if (relationship === "affiliate" || relationship === "upward") {
     const enterprise = projectConstructionEnterprise.value;
     form.value.partyA = enterprise
       ? {
@@ -1119,6 +1196,16 @@ function applyDefaultPartyAFromProfile(relationship: SimpleContractForm["contrac
           ...(enterprise.creditCode ? { unifiedSocialCreditCode: enterprise.creditCode } : {})
         }
       : { name: "" };
+    if (relationship === "upward") {
+      const preferred = partyAOptions.value[0];
+      form.value.partyB = preferred
+        ? {
+            name: preferred.name,
+            companyId: preferred.companyId,
+            ...(preferred.creditCode ? { unifiedSocialCreditCode: preferred.creditCode } : {})
+          }
+        : { name: "" };
+    }
     return;
   }
   const preferred = partyAOptions.value[0];
@@ -1136,11 +1223,28 @@ async function loadProjectPartyAProfile(targetProjectId: string, resetPartyA: bo
   if (!targetProjectId) {
     partyAOptions.value = [];
     projectConstructionEnterprise.value = null;
-    if (resetPartyA) form.value.partyA = { name: "" };
+    if (resetPartyA) {
+      form.value.partyA = { name: "" };
+      if (form.value.contractRelationship === "upward") form.value.partyB = { name: "" };
+    }
     return;
   }
   try {
-    const profile = await fetchProjectOperatingProfile(targetProjectId);
+    let profile: {
+      constructionEnterprise: { businessPartyId: string; name: string; creditCode: string | null } | null;
+      participatingCompanies: Array<{
+        companyEntityId: string;
+        companyName: string;
+        companyCreditCode: string | null;
+        effectiveFrom: string;
+        status: string;
+      }>;
+    };
+    try {
+      profile = await fetchSimpleTakeoverProjectParties(targetProjectId);
+    } catch {
+      profile = await fetchProjectOperatingProfile(targetProjectId);
+    }
     if (sequence !== profileLoadSequence || projectId.value !== targetProjectId) return;
     const activeCompanies = profile.participatingCompanies
       .filter(row => row.status === "active" || row.status === "scheduled_inactive")
@@ -1158,7 +1262,10 @@ async function loadProjectPartyAProfile(targetProjectId: string, resetPartyA: bo
           creditCode: profile.constructionEnterprise.creditCode
         }
       : null;
-    if (resetPartyA || (editable.value && !form.value.partyA.name.trim())) {
+    if (
+      resetPartyA ||
+      (editable.value && (!form.value.partyA.name.trim() || (form.value.contractRelationship === "upward" && !form.value.partyB.name.trim())))
+    ) {
       applyDefaultPartyAFromProfile(form.value.contractRelationship);
     }
   } catch {
@@ -1168,12 +1275,22 @@ async function loadProjectPartyAProfile(targetProjectId: string, resetPartyA: bo
   }
 }
 
-function startCreate() {
+function parseRouteRelationship(raw: unknown): SimpleContractForm["contractRelationship"] | undefined {
+  if (raw === "in_ledger" || raw === "inside") return "in_ledger";
+  if (raw === "affiliate" || raw === "outside") return "affiliate";
+  if (raw === "upward") return "upward";
+  return undefined;
+}
+
+function startCreate(initialRelationship?: SimpleContractForm["contractRelationship"]) {
   error.value = "";
   snapshot.value = null;
   takeoverId.value = "";
   projectId.value = filterProjectId.value || (projects.value.length === 1 ? projects.value[0].value : "");
   form.value = emptyTakeoverForm();
+  if (initialRelationship === "in_ledger" || initialRelationship === "affiliate" || initialRelationship === "upward") {
+    form.value.contractRelationship = initialRelationship;
+  }
   notionBill.value = emptyNotionBill();
   signedScans.value = [];
   pendingScans.value = [];
@@ -1216,18 +1333,22 @@ async function backToList() {
 }
 
 function handleScopeChange(nextProjectId: string, nextRelationship: SimpleContractForm["contractRelationship"]) {
-  const scopeChanged = nextProjectId !== projectId.value || nextRelationship !== form.value.contractRelationship;
+  const previousRelationship = form.value.contractRelationship;
+  const scopeChanged = nextProjectId !== projectId.value || nextRelationship !== previousRelationship;
   projectId.value = nextProjectId;
   form.value.contractRelationship = nextRelationship;
   if (scopeChanged) {
     form.value.partyA = { name: "" };
+    if (nextRelationship === "upward" || previousRelationship === "upward") {
+      form.value.partyB = { name: "" };
+    }
     void loadProjectPartyAProfile(nextProjectId, true);
   }
 }
 
 watch(notionBill, bill => {
   if (!editable.value) return;
-  if (bill.rows.some(hasBillPrice)) {
+  if (form.value.amountNature !== "uncapped" && bill.rows.some(hasBillPrice)) {
     form.value.amountYuan = bill.totalAmountInclTaxYuan;
   }
   const rates = notionBillTaxRates(bill);
@@ -1566,9 +1687,16 @@ async function handleAbandonTakeover(payload: { reason: string }) {
 
 onMounted(async () => {
   await loadProjects();
+  const queryProjectId = typeof route.query.projectId === "string" ? route.query.projectId.trim() : "";
+  if (queryProjectId && projects.value.some(item => item.value === queryProjectId)) {
+    filterProjectId.value = queryProjectId;
+  }
   const queryTakeoverId = typeof route.query.takeoverId === "string" ? route.query.takeoverId.trim() : "";
+  const queryRelationship = parseRouteRelationship(route.query.relationship);
   if (queryTakeoverId) {
     await openRecord(queryTakeoverId);
+  } else if (queryRelationship && canCreate.value) {
+    startCreate(queryRelationship);
   } else {
     await loadList();
   }

@@ -721,7 +721,8 @@ describe("Issue #559: Phase 1 lightweight contract_advance real PG16 full chain"
         expect(basisAfterRefund.outstandingCents).toBe(5_000_000n);
         expect(basisAfterRefund.remainingCents).toBe(15_000_000n);
 
-        // Step G: Unlimited open-ended V2 contract succeeds without total ceiling
+        // Step G: Unlimited open-ended V2 contract blocks advance without fixed advanceLimitYuan (#627),
+        // and enforces fixed advance cap once configured on the contract version.
         const openPreview = await apiJson<{
           advanceSummary: { unlimitedTotal: boolean; currentWarning: { severity: string } };
         }>(
@@ -733,6 +734,30 @@ describe("Issue #559: Phase 1 lightweight contract_advance real PG16 full chain"
         expect(openPreview.body.advanceSummary.unlimitedTotal).toBe(true);
         expect(openPreview.body.advanceSummary.currentWarning.severity).toBe("info");
 
+        const blockedOpenAdvance = await apiJson<{ message?: string }>(baseUrl, applicantToken, "/payments", {
+          method: "POST",
+          body: {
+            sourceType: "contract_advance",
+            contractVersionId: openVersion.id,
+            code: "FK-559-OPEN-BLK",
+            requestedAmountCents: "60000000",
+            paymentMatter: "敞口框架合同备料预付款",
+            amountCalculationExplanation: "按首批发货清单估价预付 60 万元"
+          }
+        });
+        expect(blockedOpenAdvance.status).toBe(400);
+        expect(blockedOpenAdvance.body.message).toContain("无固定总价合同未约定固定预付款上限");
+
+        await prisma.contractVersion.update({
+          where: { id: openVersion.id },
+          data: {
+            draftData: {
+              contractName: openContract.name,
+              simpleForm: { amountNature: "uncapped", amountYuan: null, advanceLimitYuan: 800000 }
+            }
+          }
+        });
+
         const openAdvance = await apiJson<{ code: string }>(baseUrl, applicantToken, "/payments", {
           method: "POST",
           body: {
@@ -741,7 +766,7 @@ describe("Issue #559: Phase 1 lightweight contract_advance real PG16 full chain"
             code: "FK-559-OPEN-1",
             requestedAmountCents: "60000000",
             paymentMatter: "敞口框架合同备料预付款",
-            amountCalculationExplanation: "按首批发货清单估价预付 60 万元"
+            amountCalculationExplanation: "约定固定预付款上限 80 万元内预付 60 万元"
           }
         });
         expect(openAdvance.status).toBe(201);

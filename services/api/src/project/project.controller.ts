@@ -377,7 +377,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/affiliate-business-facts")
-  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS, "contract_staff")
   affiliateBusinessFacts(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser
