@@ -11,6 +11,7 @@ import {
   type ExternalContractApplicationType,
   type ExternalContractTypeKey
 } from "../../api/external-contract-application.api";
+import { normalizeExternalContractDetail } from "./external-contract-detail.normalize";
 import { fetchContractCreateProjects } from "../../api/project-operating.api";
 import { fetchProjectOwnerContracts } from "../../api/project-owner-contract.api";
 import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
@@ -131,7 +132,9 @@ async function loadInitialData() {
     companyEntities.value = companyList;
 
     if (editId.value) {
-      const detail = await getExternalContractApplicationDetail(editId.value);
+      const detail = normalizeExternalContractDetail(
+        await getExternalContractApplicationDetail(editId.value)
+      );
       applicationType.value = detail.applicationType;
       projectId.value = detail.project.id;
       contractTypeKey.value = detail.contractTypeKey;
