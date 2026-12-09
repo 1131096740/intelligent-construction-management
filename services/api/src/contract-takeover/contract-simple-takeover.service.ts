@@ -2096,7 +2096,7 @@ export class ContractSimpleTakeoverService {
 
   private async loadFinanceReviewers(tx: Tx, projectId: string) {
     const positions = await tx.position.findMany({
-      where: { key: { in: ["finance_staff", "finance_director"] } },
+      where: { key: "finance_accountant" },
       select: { id: true }
     });
     if (!positions.length) return [];

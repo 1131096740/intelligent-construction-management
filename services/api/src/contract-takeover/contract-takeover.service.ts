@@ -5664,7 +5664,7 @@ export class ContractTakeoverService {
           select: { key: true }
         })
       : [];
-    const allowed = new Set(["finance_staff", "finance_director"]);
+    const allowed = new Set(["finance_accountant", "finance_director"]);
     const canEdit =
       positions.some((position) => allowed.has(position.key)) ||
       memberships.some((membership) => allowed.has(membership.positionKey));

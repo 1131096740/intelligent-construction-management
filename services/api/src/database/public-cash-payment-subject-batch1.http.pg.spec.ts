@@ -203,7 +203,7 @@ acceptance(
           version: 1,
           kind: "opening",
           status: "confirmed",
-          balanceYuan: "20000.0000",
+          balanceYuan: "26000.0000",
           asOfDate: "2026-11-01",
           evidenceReference: "公共现金期初盘点",
           reconciliationNote: "Batch1真库期初",
@@ -229,6 +229,14 @@ acceptance(
                 sourceStatus: "known",
                 sourceName: "公司公共备用金",
                 projectStatus: "pending",
+                projectId: null
+              },
+              {
+                lineNo: 3,
+                amountYuan: "6000.0000",
+                sourceStatus: "known",
+                sourceName: "杨颖个卡公共日常现金",
+                projectStatus: "company_daily",
                 projectId: null
               }
             ]
@@ -912,14 +920,61 @@ acceptance(
       expect(spotPayFact.actualPayerSubjectId).toBe("public_cash");
       expect(spotPayFact.impacts.map((i) => i.impactKind)).toEqual(["public_cash_funds_decrease"]);
 
+      // =========================================================================
+      // SCENARIO 5: Project reimbursement paid from public_cash company_daily pool
+      // =========================================================================
+      const s5 = await exchange("S5_PROJECT_DAILY_POOL_CREATE", "POST", "/expense-claims", 201, users.employee.token, {
+        claimType: "reimbursement",
+        projectId: project.id,
+        applicantUserId: users.employee.id,
+        paymentSubjectKind: "public_cash",
+        reason: "一标段现场零星支出（公共现金日常统筹池）",
+        requestedAmountCents: "120000",
+        lines: [
+          {
+            expenseCategory: "现场材料费",
+            occurredOn: "2026-11-09",
+            purpose: "现场零星耗材",
+            amountCents: "120000",
+            receiptCount: 1,
+            evidenceType: "receipt_or_other"
+          }
+        ]
+      });
+      await exchange("S5_SUBMIT", "POST", `/expense-claims/${s5.id}/submission`, 201, users.employee.token, {});
+      await approveExpenseClaim("S5", s5.id);
+      const s5VoucherId = await uploadExpenseVoucher("S5_VOUCHER", s5.id, users.comprehensive_director.token, "public_cash");
+      const pcReg5 = await latestRegistration(publicCashAccount.id);
+      const pcDailyBatch5 = pcReg5.sources.find((s) => s.projectStatus === "company_daily")!;
+      expect(pcDailyBatch5.amountYuan.toFixed(4)).toBe("6000.0000");
+
+      const s5Pay = await exchange("S5_PAY_FROM_COMPANY_DAILY", "POST", `/expense-claims/${s5.id}/payments`, 201, users.comprehensive_director.token, {
+        amountCents: "120000",
+        paidAt: "2026-11-11",
+        paymentMethod: "现金",
+        confirmationPassword: password,
+        voucherFileId: s5VoucherId,
+        registeredFunding: {
+          scopeKey: "public_cash",
+          expectedRegistrationId: pcReg5.id,
+          sourceAllocations: [{ sourceBatchId: pcDailyBatch5.id, amountCents: "120000" }]
+        }
+      });
+      expect(s5Pay).toMatchObject({
+        status: "paid",
+        registeredFunding: { actualPayerKind: "public_cash", actualPayerCompanyId: null, relationshipEntryId: null }
+      });
+
       // Final registered cash balances check:
       // project cash pool: 15000 - 300 (S1A) - 5481 (S2) - 400 (S4) = 8819.0000
       // pending cash pool: 5000 - 150 (S3) = 4850.0000
-      // total public_cash: 13669.0000
+      // company_daily cash pool: 6000 - 1200 (S5) = 4800.0000
+      // total public_cash: 18469.0000
       const pcFinal = await latestRegistration(publicCashAccount.id);
-      expect(pcFinal.balanceYuan?.toFixed(4)).toBe("13669.0000");
+      expect(pcFinal.balanceYuan?.toFixed(4)).toBe("18469.0000");
       expect(pcFinal.sources.find((s) => s.projectStatus === "project")?.amountYuan.toFixed(4)).toBe("8819.0000");
       expect(pcFinal.sources.find((s) => s.projectStatus === "pending")?.amountYuan.toFixed(4)).toBe("4850.0000");
+      expect(pcFinal.sources.find((s) => s.projectStatus === "company_daily")?.amountYuan.toFixed(4)).toBe("4800.0000");
 
       // xiongcheng daily basic pool: 4000 - 200 (S1B) = 3800.0000
       const xcFinal = await latestRegistration(xiongchengAccount.id);

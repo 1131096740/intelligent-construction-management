@@ -9,6 +9,7 @@ export const ROLE_KEYS = [
   "budget_staff",
   "finance_director",
   "finance_staff",
+  "finance_accountant",
   "material_director",
   "material_staff",
   "engineering_department_member",
@@ -34,6 +35,7 @@ export const GLOBAL_BUSINESS_ROLE_KEYS: readonly RoleKey[] = [
   "deputy_general_manager",
   "engineering_department_director",
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "contract_director",
   "contract_staff",
@@ -62,6 +64,7 @@ export const GLOBAL_USER_POSITION_ROLE_KEYS: readonly RoleKey[] = [
 export const DUAL_SCOPE_ROLE_KEYS: readonly RoleKey[] = [
   "contract_staff",
   "finance_staff",
+  "finance_accountant",
   "comprehensive_staff"
 ];
 
@@ -75,6 +78,7 @@ export const HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS = [
   "contract_staff",
   "contract_director",
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "comprehensive_director"
 ] as const satisfies readonly RoleKey[];
@@ -89,6 +93,7 @@ export const CONTRACT_SETTLEMENT_LEDGER_EXPORT_ROLE_KEYS = [
   "contract_staff",
   "contract_director",
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "comprehensive_director"
 ] as const satisfies readonly RoleKey[];
@@ -110,6 +115,7 @@ export const CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS = [
   "material_director",
   "finance_director",
   "finance_staff",
+  "finance_accountant",
   "comprehensive_director",
   "comprehensive_staff",
   "budget_director",

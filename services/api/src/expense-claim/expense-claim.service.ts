@@ -868,14 +868,14 @@ export class ExpenseClaimService {
       !["draft", "rejected"].includes(claim.status) &&
       (claim.status !== "offset_completed" || claim.requestedAmountCents === 0n) &&
       (claim.handledByUserId === actorUserId ||
-        roles.some((role) => ["comprehensive_director", "finance_staff", "finance_director"].includes(role)));
+        roles.some((role) => ["comprehensive_director", "finance_staff", "finance_accountant", "finance_director"].includes(role)));
     const canAdjustPaymentSubject =
       ["reimbursement", "incidental_expense"].includes(claim.claimType) &&
       claim.status === "approved_pending_payment" &&
       claim.fundedAmountCents === 0n &&
       roles.some((role) => PAYMENT_SUBJECT_ADJUSTMENT_ROLES.includes(role));
     const procurementActor = claim.generalProcurementId && claim.projectId ? await generalProcurementActor(this.prisma, this.visibility ?? new ProjectVisibilityService(this.prisma), actorUserId, claim.projectId) : null;
-    const canReadProcurementPayment = procurementActor && (procurementActor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "finance_staff", "finance_director"].includes(role)) || procurementActor.projectRoleKeys.some((role) => ["project_manager", "finance_staff", "finance_director"].includes(role)));
+    const canReadProcurementPayment = procurementActor && (procurementActor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "finance_staff", "finance_accountant", "finance_director"].includes(role)) || procurementActor.projectRoleKeys.some((role) => ["project_manager", "finance_staff", "finance_accountant", "finance_director"].includes(role)));
     const isSuperAdmin = await isActiveSuperAdmin(this.prisma, actorUserId);
     const existingDetailAccess = isOwner || isSuperAdmin || duties.length > 0 || canReadExistingExpenseEvidence || Boolean(canReadProcurementPayment);
     if (!existingDetailAccess && !(claim.status !== "draft" && await this.approvalProgress?.canViewBusiness("expense_claim", claim.id, actorUserId))) throw new NotFoundException("费用申请不存在或当前账号无权读取");
@@ -1600,7 +1600,7 @@ export class ExpenseClaimService {
       const roleKeys = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
       const canAppend =
         claim.handledByUserId === actorUserId ||
-        roleKeys.some((role) => ["comprehensive_director", "finance_staff", "finance_director"].includes(role));
+        roleKeys.some((role) => ["comprehensive_director", "finance_staff", "finance_accountant", "finance_director"].includes(role));
       if (!canAppend) throw new ForbiddenException("当前账号无权追加费用资料");
       const file = await this.files!.assertFileHasNoBusinessBinding(tx, fileId);
       if (file.uploadedByUserId !== actorUserId) throw new ForbiddenException("费用附件必须由追加人本人上传");
@@ -4060,6 +4060,7 @@ const EXPENSE_LEDGER_GLOBAL_ROLES = new Set<RoleKey>([
   "general_manager",
   "deputy_general_manager",
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "comprehensive_director",
   "project_manager"

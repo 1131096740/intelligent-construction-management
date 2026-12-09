@@ -252,7 +252,7 @@ export class ActualPurchaseBatchService {
     const visible: BatchRow[] = [];
     for (const row of rows) {
       const roles = await this.actorRoles(this.prisma as unknown as Prisma.TransactionClient, actorUserId, row.projectId);
-      if (row.createdByUserId === actorUserId || roles.some((role) => ["comprehensive_director", "comprehensive_staff", "finance_staff", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"].includes(role))) visible.push(row);
+      if (row.createdByUserId === actorUserId || roles.some((role) => ["comprehensive_director", "comprehensive_staff", "finance_staff", "finance_accountant", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"].includes(role))) visible.push(row);
     }
     return { items: await Promise.all(visible.map((row) => this.detailView(this.prisma as unknown as Prisma.TransactionClient, row))) };
   }
@@ -263,7 +263,7 @@ export class ActualPurchaseBatchService {
       const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
       if (!batch) throw new NotFoundException("实际采购批次不存在");
       const roles = await this.actorRoles(tx, actorUserId, batch.projectId);
-      if (batch.createdByUserId !== actorUserId && !roles.some((role) => ["comprehensive_director", "comprehensive_staff", "finance_staff", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"].includes(role))) throw new ForbiddenException("当前账号无权查看该实际采购批次");
+      if (batch.createdByUserId !== actorUserId && !roles.some((role) => ["comprehensive_director", "comprehensive_staff", "finance_staff", "finance_accountant", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"].includes(role))) throw new ForbiddenException("当前账号无权查看该实际采购批次");
       return this.detailView(tx, batch);
     });
   }

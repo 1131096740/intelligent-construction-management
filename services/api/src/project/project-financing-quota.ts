@@ -233,7 +233,7 @@ async function requireProjectFinancingQuotaRequester(
   tx: Prisma.TransactionClient,
   projectId: string,
   actorUserId: string
-): Promise<"finance_director" | "finance_staff"> {
+): Promise<"finance_director" | "finance_accountant"> {
   const project = await lockActiveProjectForFinancingQuotaMutation(tx, projectId);
   if (!project) {
     throw new NotFoundException("项目不存在或已停用");
@@ -257,7 +257,7 @@ async function requireProjectFinancingQuotaRequester(
   }
   return actorRoleKeys.includes("finance_director")
     ? "finance_director"
-    : "finance_staff";
+    : "finance_accountant";
 }
 
 async function toProjectFinancingQuotaRequestReplay(
@@ -282,6 +282,7 @@ async function toProjectFinancingQuotaRequestReplay(
     quota.validUntil?.toISOString() !== request.validUntil?.toISOString() ||
     quota.attachmentFileId !== request.attachmentFileId ||
     (quota.requestedByRoleKey !== "finance_staff" &&
+      quota.requestedByRoleKey !== "finance_accountant" &&
       quota.requestedByRoleKey !== "finance_director") ||
     !isLowercaseSha256(quota.attachmentFileSha256Snapshot)
   ) {

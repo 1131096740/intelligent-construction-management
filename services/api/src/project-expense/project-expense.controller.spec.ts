@@ -321,6 +321,7 @@ describe("ProjectExpenseController authorization wiring", () => {
     "project_manager",
     "finance_director",
     "finance_staff",
+    "finance_accountant",
     "material_director",
     "material_staff"
   ];

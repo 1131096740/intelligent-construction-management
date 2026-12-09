@@ -120,7 +120,8 @@ const ROLE_LABELS: Record<string, string> = {
   budget_director: "预算部主管",
   budget_staff: "预算员",
   finance_director: "财务主管",
-  finance_staff: "财务人员",
+  finance_staff: "出纳",
+  finance_accountant: "会计",
   material_director: "物资主管",
   material_staff: "物资员",
   engineering_director: "工程部主管",
@@ -257,6 +258,7 @@ export function deriveSpotPaymentCurrentTask(input: {
   const executionAction = action("record_execution");
   const payerRoles = [
     "finance_staff",
+    "finance_accountant",
     "comprehensive_director",
     "finance_director"
   ] as const;
@@ -1285,7 +1287,7 @@ export class SpotProcurementReadService {
       view === "all" &&
       [...roleContextByProjectId.values()].some((context) =>
         context.effectiveRoleKeys.some((role) =>
-          ["finance_staff", "finance_director"].includes(role)
+          ["finance_staff", "finance_accountant", "finance_director"].includes(role)
         )
       )
         ? paymentAmountSummary(projected, !sourceTruncated)
@@ -2967,7 +2969,7 @@ export class SpotProcurementReadService {
       abnormalTerminationBaseReady &&
       input.abnormalTermination === null &&
       (input.actorUserId === input.procurement.handlerUserId ||
-        input.roleKeys.includes("finance_staff"));
+        input.roleKeys.includes("finance_accountant"));
     const canConfirmAbnormalTermination =
       abnormalTerminationBaseReady &&
       input.abnormalTermination?.status === "requested" &&
@@ -3299,7 +3301,7 @@ export class SpotProcurementReadService {
   }): DetailActionReadModel[] {
     const actorCanAppend =
       input.actorUserId === input.payment.handlerUserId ||
-      input.roleKeys.includes("finance_staff") ||
+      input.roleKeys.includes("finance_accountant") ||
       input.roleKeys.includes("finance_director");
     const canInvalidate =
       input.pilotEnabled &&
@@ -4298,7 +4300,7 @@ function payerManagementReadModel(input: {
   activeExecutionCount: number;
 }) {
   const canManage = input.roleKeys.some((role) =>
-    ["finance_staff", "comprehensive_director", "finance_director"].includes(role)
+    ["finance_staff", "finance_accountant", "comprehensive_director", "finance_director"].includes(role)
   );
   if (!canManage) {
     return {

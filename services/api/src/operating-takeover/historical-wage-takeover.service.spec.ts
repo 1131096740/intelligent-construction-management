@@ -25,10 +25,10 @@ const HASH = "a".repeat(64);
 describe("HistoricalWageTakeoverController authorization", () => {
   it("binds every route to company-global finance positions with the exact action matrix", () => {
     const expected = {
-      options: { action: "clearing.prepare", positions: ["finance_staff", "finance_director"] },
-      issueScopedCommandSelection: { action: "clearing.prepare", positions: ["finance_staff", "finance_director"] },
-      createScope: { action: "clearing.prepare", positions: ["finance_staff", "finance_director"] },
-      apply: { action: "clearing.prepare", positions: ["finance_staff", "finance_director"] },
+      options: { action: "clearing.prepare", positions: ["finance_accountant", "finance_director"] },
+      issueScopedCommandSelection: { action: "clearing.prepare", positions: ["finance_accountant", "finance_director"] },
+      createScope: { action: "clearing.prepare", positions: ["finance_accountant", "finance_director"] },
+      apply: { action: "clearing.prepare", positions: ["finance_accountant", "finance_director"] },
       attest: { action: "clearing.attest", positions: ["finance_director"] },
       activate: { action: "clearing.confirm", positions: ["finance_director"] },
       compensate: { action: "clearing.confirm", positions: ["finance_director"] }
@@ -585,7 +585,7 @@ describe("HistoricalWageTakeoverService", () => {
     const rootRoles = { resolveActiveRoleScopes: jest.fn(() => { throw new Error("root authorization read is forbidden"); }) };
     const roles = {
       ...rootRoles,
-      resolveActiveRoleScopesInTransaction: jest.fn().mockResolvedValue(["finance_staff"])
+      resolveActiveRoleScopesInTransaction: jest.fn().mockResolvedValue(["finance_accountant"])
     };
     const selectionRefs = new HistoricalWageTakeoverSelectionRefService({ secret: "s".repeat(48) });
     const wageStatements = {
@@ -810,7 +810,7 @@ describe("HistoricalWageTakeoverService", () => {
       Promise.resolve(scopeForLifecycle())
     );
     fixture.roles.resolveActiveRoleScopesInTransaction.mockImplementation((_tx, actorUserId) =>
-      Promise.resolve(actorUserId === "finance-1" ? ["finance_staff"] : ["finance_director"])
+      Promise.resolve(actorUserId === "finance-1" ? ["finance_accountant"] : ["finance_director"])
     );
     const preparedScope = scopeForLifecycle();
     let appliedScope = preparedScope;
@@ -2601,7 +2601,7 @@ describe("HistoricalWageTakeoverService", () => {
     const fixture = await createCScopeForApply(initialFixture);
     fixture.roles.resolveActiveRoleScopesInTransaction.mockImplementation(
       (_tx: unknown, actorUserId: string) => Promise.resolve(
-        actorUserId === "finance-director-1" ? ["finance_director"] : ["finance_staff"]
+        actorUserId === "finance-director-1" ? ["finance_director"] : ["finance_accountant"]
       )
     );
     const renewed = await fixture.service.issueScopedCommandSelection("finance-director-1", {
@@ -2653,7 +2653,7 @@ describe("HistoricalWageTakeoverService", () => {
           (_tx: unknown, actorUserId: string) => Promise.resolve(
             actorUserId === "finance-director-1" || actorUserId === "finance-director-2"
               ? ["finance_director"]
-              : ["finance_staff"]
+              : ["finance_accountant"]
           )
         );
         const renewed = await fixture.service.issueScopedCommandSelection("finance-director-2", {
@@ -3572,7 +3572,7 @@ describe("HistoricalWageTakeoverService", () => {
       delegatorUserId: null,
       actorSetSnapshot: {
         actualUserId: "finance-staff-prior",
-        actualRoles: ["finance_staff"],
+        actualRoles: ["finance_accountant"],
         delegatorUserId: null,
         delegatorRoles: null,
         actorIds: ["finance-staff-prior"]
@@ -4242,7 +4242,7 @@ describe("HistoricalWageTakeoverService", () => {
       delegatorUserId: null,
       actorSetSnapshot: {
         actualUserId: "finance-staff-root",
-        actualRoles: ["finance_staff"],
+        actualRoles: ["finance_accountant"],
         delegatorUserId: null,
         delegatorRoles: null,
         actorIds: ["finance-staff-root"]
@@ -4702,7 +4702,7 @@ describe("HistoricalWageTakeoverService", () => {
         const receipt = priorLifecycleReceipt(fixture, action);
         receipt.actorSetSnapshot = {
           ...receipt.actorSetSnapshot,
-          actualRoles: ["finance_staff", "finance_director"]
+          actualRoles: ["finance_accountant", "finance_director"]
         };
       }],
       [`${action} receipt-line set addition`, (fixture: PublicPriorGraphFixture) => {
@@ -4841,7 +4841,7 @@ describe("HistoricalWageTakeoverService", () => {
 
     priorCanonicalGraphFixture.priorScope.receipts[0]!.actorSetSnapshot = {
       ...priorCanonicalGraphFixture.priorScope.receipts[0]!.actorSetSnapshot,
-      actualRoles: ["finance_director", "finance_staff"]
+      actualRoles: ["finance_director", "finance_accountant"]
     };
     const secondOption = (await service.options("finance-1", "project-1", now)).options.find((option) => option.grade === "A");
     expect(secondOption).toBeDefined();
@@ -4865,7 +4865,7 @@ describe("HistoricalWageTakeoverService", () => {
 
     priorCanonicalGraphFixture.priorScope.receipts[0]!.actorSetSnapshot = {
       ...priorCanonicalGraphFixture.priorScope.receipts[0]!.actorSetSnapshot,
-      actualRoles: ["finance_director", "finance_staff"]
+      actualRoles: ["finance_director", "finance_accountant"]
     };
     const savedSha = process.env.BUILD_COMMIT_SHA;
     process.env.BUILD_COMMIT_SHA = "f".repeat(40);
@@ -5098,7 +5098,7 @@ describe("HistoricalWageTakeoverService", () => {
     );
     harness.roles.resolveActiveRoleScopesInTransaction.mockImplementation(
       (_tx: unknown, actorUserId: string) => Promise.resolve(
-        actorUserId === "finance-director-1" ? ["finance_director"] : ["finance_staff"]
+        actorUserId === "finance-director-1" ? ["finance_director"] : ["finance_accountant"]
       )
     );
     const renewed = await harness.service.issueScopedCommandSelection("finance-director-1", {
@@ -5440,7 +5440,7 @@ describe("HistoricalWageTakeoverService", () => {
       delegatorUserId: null,
       actorSetSnapshot: {
         actualUserId: "finance-staff-1",
-        actualRoles: ["finance_staff"],
+        actualRoles: ["finance_accountant"],
         delegatorUserId: null,
         delegatorRoles: null,
         actorIds: ["finance-staff-1"]
@@ -5479,7 +5479,7 @@ describe("HistoricalWageTakeoverService", () => {
       delegatorUserId: null,
       actorSetSnapshot: {
         actualUserId: "finance-staff-1",
-        actualRoles: ["finance_staff"],
+        actualRoles: ["finance_accountant"],
         delegatorUserId: null,
         delegatorRoles: null,
         actorIds: ["finance-staff-1"]
@@ -8808,7 +8808,7 @@ describe("HistoricalWageTakeoverService", () => {
   });
 
   it.each([
-    ["apply", "finance-1", ["finance_staff"]],
+    ["apply", "finance-1", ["finance_accountant"]],
     ["activate", "finance-director-3", ["finance_director"]]
   ] as const)("rejects public B %s at the authority-input gate when the frozen summary becomes malformed", async (action, actorUserId, actorRoles) => {
     const fixture = await captureActiveBPrior(r2HistoricalSummary());
@@ -10533,7 +10533,7 @@ describe("HistoricalWageTakeoverService", () => {
   });
 
   it.each([
-    ["apply", "finance-1", ["finance_staff"]],
+    ["apply", "finance-1", ["finance_accountant"]],
     ["activate", "finance-director-3", ["finance_director"]]
   ] as const)("rejects public B %s when the complete prior-lineage read-set changes after scope creation", async (action, actorUserId, actorRoles) => {
     const current = await captureActiveBPrior(r2HistoricalSummary());
@@ -11521,7 +11521,7 @@ describe("HistoricalWageTakeoverService", () => {
   });
 
   it.each([
-    ["apply", "finance-1", ["finance_staff"], "36363636-3636-4363-8363-363636363636"],
+    ["apply", "finance-1", ["finance_accountant"], "36363636-3636-4363-8363-363636363636"],
     ["attest", "finance-director-1", ["finance_director"], "37373737-3737-4373-8373-373737373737"],
     ["activate", "finance-director-2", ["finance_director"], "38383838-3838-4383-8383-383838383838"]
   ] as const)("rejects C authority drift with zero writes at scoped %s", async (action, actorUserId, actorRoles, idempotencyKey) => {
@@ -12032,7 +12032,7 @@ describe("HistoricalWageTakeoverService", () => {
 
     fixture.activation.actorSetSnapshot = {
       ...fixture.activation.actorSetSnapshot,
-      actualRoles: ["finance_director", "finance_staff"]
+      actualRoles: ["finance_director", "finance_accountant"]
     };
     const receiptRewrite = await fixture.prove() as { priorCanonicalGraphFingerprint: string };
     expect(receiptRewrite.priorCanonicalGraphFingerprint).not.toBe(envelopeRewrite.priorCanonicalGraphFingerprint);

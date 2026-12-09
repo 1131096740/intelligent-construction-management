@@ -17,6 +17,7 @@ export const ORGANIZATION_ROLE_KEYS = [
   "budget_staff",
   "finance_director",
   "finance_staff",
+  "finance_accountant",
   "material_director",
   "material_staff",
   "engineering_department_member",

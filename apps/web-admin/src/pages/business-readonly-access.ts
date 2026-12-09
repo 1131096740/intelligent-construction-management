@@ -73,7 +73,7 @@ export function canSubmitHistoricalTakeoverCorrection(
   const allowed =
     side === "contract"
       ? (["contract_staff", "contract_director"] as const)
-      : (["finance_staff", "finance_director"] as const);
+      : (["finance_accountant", "finance_director"] as const);
   return hasAnyRole(roleKeys, allowed);
 }
 

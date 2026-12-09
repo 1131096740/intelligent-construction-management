@@ -10,7 +10,7 @@ import { ProjectFundDisputeService } from "./project-fund-dispute.service";
 
 describe("ProjectFundDisputeService public business seam", () => {
   const actorRole = new Map([
-    ["finance-staff-1", "finance_staff"],
+    ["finance-staff-1", "finance_accountant"],
     ["project-manager-1", "project_manager"],
     ["finance-director-1", "finance_director"]
   ]);

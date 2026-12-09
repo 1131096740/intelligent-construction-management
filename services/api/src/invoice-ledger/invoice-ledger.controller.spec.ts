@@ -23,13 +23,13 @@ describe("InvoiceLedgerController", () => {
 
     expect(
       Reflect.getMetadata(REQUIRED_POSITIONS_KEY, InvoiceLedgerController.prototype.listGlobalInvoices)
-    ).toEqual(["finance_staff", "finance_director"]);
+    ).toEqual(["finance_accountant", "finance_director"]);
     expect(
       Reflect.getMetadata(
         REQUIRED_POSITIONS_KEY,
         InvoiceLedgerController.prototype.listGlobalInvoiceEvidenceRepairImpacts
       )
-    ).toEqual(["finance_staff", "finance_director"]);
+    ).toEqual(["finance_accountant", "finance_director"]);
   });
 
   it("permanently removes all 13 retired invoice write handlers", () => {

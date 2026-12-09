@@ -174,7 +174,7 @@ export function isLowercaseSha256(value: unknown): value is string {
 export function projectFinancingQuotaRequestFingerprint(value: {
   projectId: string;
   actorUserId: string;
-  requestedByRoleKey: "finance_staff" | "finance_director";
+  requestedByRoleKey: "finance_staff" | "finance_accountant" | "finance_director";
   amountCents: string;
   reason: string;
   validUntil: string | null;

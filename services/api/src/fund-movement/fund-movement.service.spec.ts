@@ -52,7 +52,7 @@ function crossProjectInput(overrides: Partial<CreateFundMovementInput> = {}): Cr
   };
 }
 
-function createHarness(roleKeys: string[] = ["finance_staff"]) {
+function createHarness(roleKeys: string[] = ["finance_accountant"]) {
   const receipts = new Map<string, { payloadFingerprint: string; responseSnapshot: unknown }>();
   let legIndex = 0;
   const positionRows = roleKeys.map((key, index) => ({
@@ -729,7 +729,7 @@ describe("FundMovementService", () => {
   });
 
   it("rejects project-scoped and super-admin roles before any write", async () => {
-    for (const roleKeys of [["project_finance"], ["super_admin", "finance_staff"]]) {
+    for (const roleKeys of [["project_finance"], ["super_admin", "finance_accountant"]]) {
       const { service, prisma } = createHarness(roleKeys);
       await expect(service.create("actor-1", crossProjectInput())).rejects.toBeInstanceOf(ForbiddenException);
       expect(prisma.$transaction).not.toHaveBeenCalled();

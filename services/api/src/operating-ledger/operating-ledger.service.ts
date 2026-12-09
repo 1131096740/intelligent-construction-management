@@ -1218,7 +1218,7 @@ export class OperatingLedgerService {
         })
       : [];
     const keys = [...projectMembers.map((member) => member.positionKey), ...positions.map((position) => position.key)];
-    if (!keys.some((key) => key === "finance_staff" || key === "finance_director")) {
+    if (!keys.some((key) => key === "finance_staff" || key === "finance_accountant" || key === "finance_director")) {
       throw new ForbiddenException("只有当前项目财务人员可以登记经营事实");
     }
   }

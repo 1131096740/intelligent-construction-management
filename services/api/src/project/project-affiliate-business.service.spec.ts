@@ -121,7 +121,7 @@ function paymentFact(overrides: Record<string, unknown> = {}) {
     idempotencyKey: "cdad0cb7-2e78-48db-ae27-86253bf54bbd",
     requestFingerprint: "1".repeat(64),
     recordedByUserId: "finance-1",
-    recordedByRoleKey: "finance_staff",
+    recordedByRoleKey: "finance_accountant",
     status: "pending_confirm",
     confirmedByUserId: null,
     confirmedAt: null,
@@ -173,7 +173,7 @@ describe("ProjectAffiliateBusinessService", () => {
   });
 
   it.each([
-    ["finance_staff", ["supplement_affiliate_evidence"]],
+    ["finance_accountant", ["supplement_affiliate_evidence"]],
     ["finance_director", ["confirm_affiliate_fact", "supplement_affiliate_evidence"]]
   ])("derives oral payment fact capability for %s", async (roleKey, expected) => {
     const tx = {
@@ -271,7 +271,7 @@ describe("ProjectAffiliateBusinessService", () => {
       companyEntityVersion: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn().mockResolvedValue([]),
       project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
       projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
       projectAffiliatePaymentFact: {
@@ -455,7 +455,7 @@ describe("ProjectAffiliateBusinessService", () => {
           operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
         })
       },
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       projectAffiliateContractFact: {
         findMany: jest.fn().mockResolvedValue([contractFact()])
       },
@@ -523,7 +523,7 @@ describe("ProjectAffiliateBusinessService", () => {
           operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
         })
       },
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       projectAffiliateContractFact: {
         findMany: jest.fn().mockResolvedValue([contractFact()])
       },
@@ -832,7 +832,7 @@ describe("ProjectAffiliateBusinessService", () => {
           operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
         })
       },
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       paymentRequest: {
         findFirst: jest.fn().mockResolvedValue({
           id: "payment-request-1",
@@ -1108,7 +1108,7 @@ describe("ProjectAffiliateBusinessService", () => {
             operatingLedgerEffectiveDate: new Date("2026-08-01T00:00:00.000Z")
           })
         },
-        ...roleTables("finance_staff"),
+        ...roleTables("finance_accountant"),
         paymentRequest: {
           findFirst: jest.fn().mockResolvedValue({
             id: "payment-request-1",
@@ -1185,7 +1185,7 @@ describe("ProjectAffiliateBusinessService", () => {
       companyEntityVersion: { findFirst: jest.fn().mockResolvedValue(null) },
       $queryRaw: jest.fn().mockResolvedValue([{ id: "contract-fact-1" }]),
       project: { findFirst: jest.fn().mockResolvedValue({ id: "project-1" }) },
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       projectAffiliateContractFact: {
         findMany: jest.fn().mockResolvedValue([contractFact()])
       },

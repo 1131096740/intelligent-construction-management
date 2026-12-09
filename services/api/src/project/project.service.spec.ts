@@ -2270,7 +2270,7 @@ describe("ProjectService", () => {
       user: { findFirst: jest.fn().mockResolvedValue({ id: "finance-staff-1" }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }])
       },
       position: { findMany: jest.fn().mockResolvedValue([]) },
       spotProcurementReceiptPhoto: {
@@ -2287,7 +2287,7 @@ describe("ProjectService", () => {
           attachmentFileId: "file-1",
           attachmentFileSha256Snapshot,
           requestedByUserId: "finance-staff-1",
-          requestedByRoleKey: "finance_staff",
+          requestedByRoleKey: "finance_accountant",
           requestIdempotencyKey: idempotencyKey,
           requestFingerprint: "b".repeat(64),
           approvedByUserId: null,
@@ -2327,7 +2327,7 @@ describe("ProjectService", () => {
         attachmentFileId: "file-1",
         attachmentFileSha256Snapshot,
         requestedByUserId: "finance-staff-1",
-        requestedByRoleKey: "finance_staff",
+        requestedByRoleKey: "finance_accountant",
         requestIdempotencyKey: idempotencyKey,
         requestFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/u),
         status: "approval_pending"

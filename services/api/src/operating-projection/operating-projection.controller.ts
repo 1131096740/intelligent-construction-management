@@ -43,7 +43,7 @@ export class OperatingProjectionController {
   }
 
   @Get("project/:projectId/details")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_staff", "finance_accountant", "finance_director")
   projectDetails(
     @CurrentUser() user: AuthenticatedUser,
     @Param("projectId") projectId: string,
@@ -66,7 +66,7 @@ export class OperatingProjectionController {
   }
 
   @Get("company/:companyEntityId/details")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_staff", "finance_accountant", "finance_director")
   companyDetails(
     @CurrentUser() user: AuthenticatedUser,
     @Param("companyEntityId") companyEntityId: string,
@@ -85,7 +85,7 @@ export class OperatingProjectionController {
   }
 
   @Get("as-of/details")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_staff", "finance_accountant", "finance_director")
   asOfDetails(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: OperatingProjectionAsOfDetailQueryDto
@@ -95,7 +95,7 @@ export class OperatingProjectionController {
   }
 
   @Post("export")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_staff", "finance_accountant", "finance_director")
   async export(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: OperatingProjectionExportDto

@@ -1713,7 +1713,7 @@ describe("MeService", () => {
       $queryRaw:jest.fn().mockResolvedValue([]),
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ projectId: "project-1", positionKey: "finance_staff" }])
+        findMany: jest.fn().mockResolvedValue([{ projectId: "project-1", positionKey: "finance_accountant" }])
       },
       project: {
         findMany: jest.fn().mockImplementation(({ where }: { where?: { isActive?: boolean } }) =>
@@ -2880,7 +2880,7 @@ describe("MeService takeover handover continuation", () => {
       projectMember: {
         findMany: jest.fn().mockResolvedValue([
           { projectId: "project-1", positionKey: "contract_staff" },
-          { projectId: "project-1", positionKey: "finance_staff" }
+          { projectId: "project-1", positionKey: "finance_accountant" }
         ])
       },
       project: { findMany: jest.fn().mockResolvedValue([{ id: "project-1", name: "一号项目" }]) },

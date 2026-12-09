@@ -5,7 +5,7 @@ function financeField(key: string, label: string, type: BusinessEntryFieldDefini
     key, label, type, order, scope: "header", description: `请按实际入账情况填写${label}。`,
     example: key === "amountYuan" ? "100.00" : "2026-09-17T04:34:56.000Z",
     unit: "", precision: key === "amountYuan" ? 2 : 0, required: true,
-    permissions: { view: ["finance_staff", "finance_director"], edit: ["finance_staff", "finance_director"] },
+    permissions: { view: ["finance_accountant", "finance_director"], edit: ["finance_accountant", "finance_director"] },
     bulk: { enabled: false, strategy: "replace" },
     excel: { column: label, paste: "single", errorLocation: "cell" },
     display: { formHint: `请填写${label}`, gridColumn: label, mobilePriority: order, readonlyText: `以本次登记的${label}为准` }

@@ -218,7 +218,7 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
 
   it("旧定义指纹保持不变，新定义与四位清单在提交时冻结且未知小计不补零", async () => {
     const options = await harness.request("/general-procurements/create-options");
-    expect(createHash("sha256").update(JSON.stringify(options.body.entryDefinition)).digest("hex")).toBe("112e0445bae53aaf89463bf20667aa582b6f378cbe5b84ce32ac2ad98434e8e7");
+    expect(createHash("sha256").update(JSON.stringify(options.body.entryDefinition)).digest("hex")).toBe("f6ffe53e9d5df0f0f5ac673a8f6dbd9854b4e1bc862922cae6759774eb81f231");
     expect(options.body.requestEntryDefinition).toMatchObject({ key: "general_procurement.request", version: 2 });
     const created = await harness.request("/general-procurements", { ...draft(), estimatedAmount: "1.5340" }); const root = `/general-procurements/${created.body.id}`;
     expect(created.status).toBe(201); expect((await harness.request(`${root}/submission`, { revision: 1 })).status).toBe(201);

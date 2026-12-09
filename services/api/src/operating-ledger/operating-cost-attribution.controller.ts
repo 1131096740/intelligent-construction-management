@@ -11,7 +11,7 @@ import { OperatingCostAttributionService } from "./operating-cost-attribution.se
 @Controller("projects/:projectId/cost-attributions")
 @RequirePositions(
   "comprehensive_director",
-  "finance_staff",
+  "finance_accountant",
   "finance_director"
 )
 export class OperatingCostAttributionController {

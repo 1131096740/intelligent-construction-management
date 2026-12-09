@@ -16,11 +16,11 @@ type Row = { id: string; businessType?: string | null; businessId?: string | nul
 const sqlText = (query: unknown) => typeof query === "string" ? query
   : (query as { sql?: string } | null)?.sql ?? (query as string[] | null)?.join?.("?") ?? "";
 
-const dutyNames = ["合同部主管", "项目经理", "财务"];
+const dutyNames = ["合同部主管", "项目经理", "财务主管"];
 const duties = () => [
   { name: "合同部主管", protocolVersion: 1, executionMode: "parallel", mode: "any", roleKeys: ["contract_director"], approvedRoleKeys: [] },
   { name: "项目经理", protocolVersion: 1, executionMode: "parallel", mode: "any", roleKeys: ["project_manager"], approvedRoleKeys: [] },
-  { name: "财务", protocolVersion: 1, executionMode: "parallel", mode: "any", roleKeys: ["finance_staff", "finance_director"], approvedRoleKeys: [] }
+  { name: "财务主管", protocolVersion: 1, executionMode: "parallel", mode: "any", roleKeys: ["finance_director"], approvedRoleKeys: [] }
 ] as Array<Record<string, unknown>>;
 
 const version = { id: "version", contractId: "contract", status: "effective", companyEntityNameSnapshot: "本公司",
@@ -150,17 +150,23 @@ const smsStub = (send: jest.Mock = jest.fn().mockResolvedValue({ status: "accept
   ({ available: () => true, sendDutyIntent: send } as unknown as ApprovalSmsService);
 
 describe("合同履约确认的待办短信入队", () => {
-  it("提交后三个职责各自入队一次，同一职责双岗同人只发一条", async () => {
+  it("提交后三个职责各自入队一次，第3职责仅通知财务主管（不通知出纳或会计）", async () => {
     const { service, tx, createMany, state } = fixture({
-      contract_director: ["director"], project_manager: ["manager"], finance_staff: ["finance"], finance_director: ["finance"]
+      contract_director: ["director"], project_manager: ["manager"],
+      finance_staff: ["cashier"], finance_accountant: ["accountant"], finance_director: ["finance"]
     });
+    // 即便历史轮次冻结了 finance_staff，也只定向通知财务主管
+    state.round.frozenNodes[2] = {
+      name: "财务主管", protocolVersion: 1, executionMode: "parallel", mode: "any",
+      roleKeys: ["finance_staff", "finance_director"], approvedRoleKeys: []
+    };
     await service.queueDuty(tx as never, "completion", "round");
     const command = createMany.mock.calls[0][0];
     expect(command.skipDuplicates).toBe(true);
     expect(command.data.map((row: Row) => row.metadata)).toMatchObject([
       { stage: "duty", nodeIndex: 0, recipientId: "director", dutyName: "合同部主管", completionId: "completion", roundId: "round" },
       { stage: "duty", nodeIndex: 1, recipientId: "manager", dutyName: "项目经理" },
-      { stage: "duty", nodeIndex: 2, recipientId: "finance", dutyName: "财务" }
+      { stage: "duty", nodeIndex: 2, recipientId: "finance", dutyName: "财务主管" }
     ]);
     expect(command.data.every((row: Row) => row.businessType === KIND && row.businessId === "completion" &&
       row.action === "queued" && row.actorUserId === "author")).toBe(true);
@@ -171,7 +177,7 @@ describe("合同履约确认的待办短信入队", () => {
 
   it("同一职责同一轮次重复入队保持同一标识，不重复通知", async () => {
     const { service, tx, createMany, state } = fixture({ contract_director: ["director"], project_manager: ["manager"],
-      finance_staff: ["finance"], finance_director: [] });
+      finance_staff: ["cashier"], finance_director: ["finance"] });
     await service.queueDuty(tx as never, "completion", "round");
     await service.queueDuty(tx as never, "completion", "round");
     expect(createMany).toHaveBeenCalledTimes(2);
@@ -181,7 +187,7 @@ describe("合同履约确认的待办短信入队", () => {
 
   it("60 秒共享冷却按职责生效：同一职责刚发过则整批跳过，超过冷却后重新通知", async () => {
     const { service, tx, createMany, state } = fixture({ contract_director: ["director"], project_manager: ["manager"],
-      finance_staff: ["finance"], finance_director: [] });
+      finance_staff: ["cashier"], finance_director: ["finance"] });
     state.cooling = [{ nodeIndex: 1, createdAt: new Date(Date.now() - 10_000) }];
     resubmitted(state, "round-2");
     await service.queueDuty(tx as never, "completion", "round-2");

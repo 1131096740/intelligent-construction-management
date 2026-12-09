@@ -36,11 +36,11 @@ describe("operating takeover scene catalog", () => {
     const settlement = OPERATING_TAKEOVER_SCENE_DEFINITIONS.find((scene) => scene.key === "owner_settlement");
     const amount = expense?.fields.find((field) => field.key === "amountYuan");
 
-    expect(expense?.permissions?.view).toEqual(["finance_staff", "finance_director"]);
+    expect(expense?.permissions?.view).toEqual(["finance_accountant", "finance_director"]);
     expect(settlement?.permissions?.view).toEqual([
       "contract_staff",
       "contract_director",
-      "finance_staff",
+      "finance_accountant",
       "finance_director"
     ]);
     expect(amount?.permissions?.sensitive).toBeUndefined();

@@ -149,7 +149,7 @@ export async function appendRegisteredOperationalPayment(
         : source.projectStatus === "project"
           ? false
           : isPublicCash
-            ? source.projectStatus === "pending"
+            ? source.projectStatus === "pending" || source.projectStatus === "company_daily"
             : sameCompanyPool || provenOwned.get(source.id) === company?.id
     );
     if (!source || !eligible || source.amountYuan.lt(amount) ||

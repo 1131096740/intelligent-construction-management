@@ -115,7 +115,7 @@ const ACTIONS = {
       [API, "verify: boolean;"]
     ],
     serverPins: ['@RequireProjectRole("history_expense.verify")'],
-    companyServerPin: '@Patch("batches/:batchId/rows/:rowId") @RequirePositions("finance_staff", "finance_director")',
+    companyServerPin: '@Patch("batches/:batchId/rows/:rowId") @RequirePositions("finance_accountant", "finance_director")',
     wrappers: [{ apiFile: API, name: "verifyHistoryExpenseRow" }]
   },
   "history-expense.correct-row": {

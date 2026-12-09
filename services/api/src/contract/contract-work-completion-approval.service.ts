@@ -21,7 +21,7 @@ const flowType = "contract.work_completion.approve";
 const duties: { name: string; roleKeys: RoleKey[] }[] = [
   { name: "合同部主管", roleKeys: ["contract_director"] },
   { name: "项目经理", roleKeys: ["project_manager"] },
-  { name: "财务", roleKeys: ["finance_staff", "finance_director"] }
+  { name: "财务主管", roleKeys: ["finance_director"] }
 ];
 const subjectConflictMessages = [
   "合同生效时项目施工企业关系不唯一，请核对历史资料",
@@ -72,7 +72,7 @@ export class ContractWorkCompletionApprovalService {
           && this.isOriginalDutySet(frozenNodes) ? activeApprovalNodeIndexes(frozenNodes, 0).flatMap(index => {
             const { mode, roleKeys, approvedRoleKeys, candidateUserIdsByRole } = frozenNodes[index];
             const identity = resolveApprovalReviewIdentity({
-              node: { mode, roleKeys, approvedRoleKeys, candidateUserIdsByRole },
+              node: { mode, roleKeys: index === 2 ? duties[2].roleKeys : roleKeys, approvedRoleKeys, candidateUserIdsByRole },
               actorUserId: actorId, actorRoleKeys: own, activeDelegators: delegated
             });
             return identity ? [{ index, name: duties[index].name, selfReview:
@@ -134,7 +134,7 @@ export class ContractWorkCompletionApprovalService {
         userId, roleKeys: currentRoles(await loadEffectiveProjectApprovalAssignments(tx, projectId, matchingRoles, userId, false))
       })));
       const identity = resolveApprovalReviewIdentity({
-        node: { mode: node.mode, roleKeys: node.roleKeys, approvedRoleKeys: node.approvedRoleKeys,
+        node: { mode: node.mode, roleKeys: matchingRoles, approvedRoleKeys: node.approvedRoleKeys,
           candidateUserIdsByRole: node.candidateUserIdsByRole },
         actorUserId: actorId, actorRoleKeys: ownRoles, activeDelegators: delegatedRoles
       });
@@ -210,7 +210,11 @@ export class ContractWorkCompletionApprovalService {
   }
 
   private isOriginalDutySet(nodes: readonly Record<string, unknown>[]): boolean {
-    return nodes.length === duties.length && nodes.every((node, index) =>
-      node.mode === "any" && JSON.stringify(node.roleKeys) === JSON.stringify(duties[index].roleKeys));
+    return nodes.length === duties.length && nodes.every((node, index) => {
+      if (node.mode !== "any") return false;
+      const actual = JSON.stringify(node.roleKeys);
+      if (actual === JSON.stringify(duties[index].roleKeys)) return true;
+      return index === 2 && actual === JSON.stringify(["finance_staff", "finance_director"]);
+    });
   }
 }

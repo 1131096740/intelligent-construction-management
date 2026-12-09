@@ -82,7 +82,8 @@ acceptance(
         { key: "budget_staff_checker", positionKey: "budget_staff", name: "预算员乙", projectScoped: true },
         { key: "project_manager", name: "项目经理", projectScoped: true },
         { key: "finance_director", name: "财务部主管" },
-        { key: "finance_staff", name: "财务人员" },
+        { key: "finance_accountant", name: "财务会计" },
+        { key: "finance_staff", name: "财务出纳" },
         { key: "deputy_general_manager", name: "副总经理" },
         { key: "chairman", name: "董事长" }
       ];
@@ -112,7 +113,11 @@ acceptance(
             projectId: spec.projectScoped ? project.id : null
           }
         });
-        if (spec.key === "finance_staff" || spec.key === "contract_staff") {
+        if (
+          spec.key === "finance_staff" ||
+          spec.key === "finance_accountant" ||
+          spec.key === "contract_staff"
+        ) {
           await ownerDb.userPosition.create({
             data: { userId: user.id, positionId: pos.id, projectId: project.id }
           });
@@ -878,7 +883,7 @@ acceptance(
       const affPayVoucher = await uploadPdf(
         "AFF_PAY_FACT_UPLOAD",
         `/projects/${project.id}/affiliate-payment-facts/file-uploads`,
-        users.finance_staff.token,
+        users.finance_accountant.token,
         "aff-pay-voucher.pdf"
       );
       const affPayFact = await exchange(
@@ -886,7 +891,7 @@ acceptance(
         "POST",
         `/projects/${project.id}/affiliate-payment-facts`,
         201,
-        users.finance_staff.token,
+        users.finance_accountant.token,
         {
           contractLedgerId: materializedFact!.ledgerId,
           settlementLedgerId: affSettle.ledgerId,

@@ -35,7 +35,7 @@ function fact(overrides: Record<string, unknown> = {}) {
     idempotencyKey: "11111111-1111-4111-8111-111111111111",
     requestFingerprint: "b".repeat(64),
     recordedByUserId: ACTOR_ID,
-    recordedByRoleKey: "finance_staff",
+    recordedByRoleKey: "finance_accountant",
     status: "pending_confirm",
     confirmedByUserId: null,
     confirmedAt: null,
@@ -49,7 +49,7 @@ function fact(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function roleTables(roleKey: "finance_staff" | "finance_director" | "contract_staff") {
+function roleTables(roleKey: "finance_accountant" | "finance_director" | "contract_staff") {
   return {
     userPosition: { findMany: jest.fn().mockResolvedValue([]) },
     projectMember: {
@@ -80,7 +80,7 @@ function createTx(overrides: Record<string, unknown> = {}) {
       )
     },
     fileObject: { findUnique: jest.fn().mockResolvedValue(null) },
-    ...roleTables("finance_staff"),
+    ...roleTables("finance_accountant"),
     ...overrides
   };
 }
@@ -132,7 +132,7 @@ describe("ProjectConstructionEnterpriseDeductionService", () => {
         description: "管理费",
         status: "pending_confirm",
         recordedByUserId: ACTOR_ID,
-        recordedByRoleKey: "finance_staff"
+        recordedByRoleKey: "finance_accountant"
       })
     });
     expect(result).toMatchObject({

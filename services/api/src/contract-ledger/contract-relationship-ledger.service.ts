@@ -52,7 +52,7 @@ export class ContractRelationshipLedgerService {
       if (query.projectId && !projectIds.length) throw new ForbiddenException("当前岗位仅可查看合同摘要，不能读取金额台账");
       // A management receipt is not granted by contract handling authority.
       if (section === "receipts" && projectIds.some((id) => !roles.get(id)?.some((role) =>
-        ["finance_staff", "finance_director", "chairman", "general_manager", "deputy_general_manager", "project_manager", "super_admin"].includes(role)))) {
+        ["finance_staff", "finance_accountant", "finance_director", "chairman", "general_manager", "deputy_general_manager", "project_manager", "super_admin"].includes(role)))) {
         throw new ForbiddenException("当前岗位无权读取收款资金台账");
       }
       if (!projectIds.length) return {...summarizeRelationshipLedger([], section),asOf:businessDate};

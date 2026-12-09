@@ -22,7 +22,7 @@ const auth = useAuthStore();
 const canRegisterConstructionPayment = computed(
   () =>
     auth.user?.roleKeys.some((role) =>
-      ["comprehensive_director", "finance_staff", "finance_director"].includes(role)
+      ["comprehensive_director", "finance_accountant", "finance_director"].includes(role)
     ) ?? false
 );
 const view = ref<FundsWorkbenchView>("all");

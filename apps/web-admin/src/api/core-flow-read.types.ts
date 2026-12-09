@@ -1525,7 +1525,7 @@ export interface ProjectUpstreamFundFactReadModel {
   evidenceFileId: string | null;
   status: "pending_confirm" | "confirmed" | "pending_reconciliation";
   recordedByUserId: string;
-  recordedByRoleKey: "finance_staff" | "finance_director";
+  recordedByRoleKey: "finance_staff" | "finance_accountant" | "finance_director";
   confirmedByUserId: string | null;
   confirmedAt: string | null;
   confirmationSignatureVersionId: string | null;

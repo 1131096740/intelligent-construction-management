@@ -25,6 +25,7 @@ describe("role constants", () => {
         "contract_staff",
         "finance_director",
         "finance_staff",
+        "finance_accountant",
         "budget_director",
         "project_manager",
         "engineering_department_member",
@@ -51,6 +52,7 @@ describe("role constants", () => {
     expect(DUAL_SCOPE_ROLE_KEYS).toEqual([
       "contract_staff",
       "finance_staff",
+      "finance_accountant",
       "comprehensive_staff"
     ]);
     expect(GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS).toContain("contract_staff");
@@ -63,6 +65,7 @@ describe("role constants", () => {
       "contract_staff",
       "contract_director",
       "finance_staff",
+      "finance_accountant",
       "finance_director",
       "comprehensive_director"
     ]);
@@ -70,12 +73,14 @@ describe("role constants", () => {
       "contract_staff",
       "contract_director",
       "finance_staff",
+      "finance_accountant",
       "finance_director",
       "comprehensive_director"
     ]);
     expect(GLOBAL_PROJECT_VISIBILITY_ROLE_KEYS).toEqual(
       expect.arrayContaining([
         "finance_staff",
+        "finance_accountant",
         "finance_director",
         "comprehensive_director"
       ])
@@ -131,6 +136,7 @@ describe("role constants", () => {
         "material_director",
         "finance_director",
         "finance_staff",
+        "finance_accountant",
         "comprehensive_director",
         "comprehensive_staff",
         "budget_director",
@@ -138,7 +144,7 @@ describe("role constants", () => {
         "super_admin"
       ])
     );
-    expect(new Set(CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS).size).toBe(13);
+    expect(new Set(CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS).size).toBe(14);
   });
 
   it("covers the spec project full-view positions exactly", () => {

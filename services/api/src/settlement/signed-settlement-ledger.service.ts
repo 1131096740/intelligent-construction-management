@@ -34,6 +34,7 @@ export const SIGNED_SETTLEMENT_LEDGER_READ_ROLE_KEYS = [
   "contract_director",
   "contract_staff",
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "comprehensive_director",
   "project_manager"

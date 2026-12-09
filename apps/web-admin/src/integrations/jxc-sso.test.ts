@@ -16,12 +16,13 @@ const ALLOWED_ROLES = new Set<RoleKey>([
   "deputy_general_manager",
   "finance_director",
   "finance_staff",
+  "finance_accountant",
   "material_director",
   "material_staff"
 ]);
 
 describe("jxc-sso frontend integration helper", () => {
-  it("delegates entry visibility to shared-domain matrix for all 20 roles", () => {
+  it("delegates entry visibility to shared-domain matrix for all 21 roles", () => {
     expect(canOpenJxcSystem(null)).toBe(false);
     expect(canOpenJxcSystem(undefined)).toBe(false);
     expect(canOpenJxcSystem({ roleKeys: [] })).toBe(false);

@@ -35,8 +35,8 @@ export class CompanyTransferReadService {
   }
   async list(actor: string, query: { projectId?: string; companyId?: string; asOf?: string; projectsOnly?: string; page?: string; transferId?: string; originalSource?: string } = {}, allRows = false) {
 return this.prisma.$transaction(async tx => {
-      const global = await companyTransferRoles(tx, actor), finance = global.some(r => ["finance_staff", "finance_director"].includes(r)), leader = global.some(r => ["chairman", "general_manager", "deputy_general_manager"].includes(r));
-      const visible = await this.visibility.visibleProjectIdsInTransaction(tx, actor), scopes = await this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actor, visible), allowed = visible.filter(p => (scopes.get(p) ?? []).some(r => ["finance_staff", "finance_director", "project_manager", "contract_staff", "contract_director"].includes(r)));
+      const global = await companyTransferRoles(tx, actor), finance = global.some(r => ["finance_staff", "finance_director"].includes(r)), leader = global.some(r => ["chairman", "general_manager", "deputy_general_manager", "finance_accountant"].includes(r));
+      const visible = await this.visibility.visibleProjectIdsInTransaction(tx, actor), scopes = await this.visibility.effectiveRoleKeysByProjectInTransaction(tx, actor, visible), allowed = visible.filter(p => (scopes.get(p) ?? []).some(r => ["finance_staff", "finance_accountant", "finance_director", "project_manager", "contract_staff", "contract_director"].includes(r)));
       const comprehensive = global.includes("comprehensive_director");
       const ordinaryAllowed = [...allowed];
       if (comprehensive) allowed.push(...visible.filter(projectId => !allowed.includes(projectId)));

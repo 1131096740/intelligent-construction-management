@@ -445,7 +445,7 @@ const HISTORICAL_WAGE_PRIOR_SUMMARY_PAYABLE_SELECT = {
 const HISTORICAL_WAGE_ACTION_POLICY = {
   prepare: {
     actionKey: "clearing.prepare",
-    positions: ["finance_staff", "finance_director"]
+    positions: ["finance_accountant", "finance_director"]
   },
   attest: {
     actionKey: "clearing.attest",

@@ -35,31 +35,31 @@ export class PayableRegistryController {
   ) {}
 
   @Get("capabilities")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   capabilities(@CurrentUser() user: AuthenticatedUser) {
     return this.registry.getCapabilities(user.id);
   }
 
   @Get("workbench")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   workbench(@CurrentUser() user: AuthenticatedUser) {
     return this.registry.listWorkbench(user.id);
   }
 
   @Get("inter-entity-relationships")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   interEntityRelationships(@CurrentUser() user: AuthenticatedUser) {
     return this.registry.listInterEntityRelationships(user.id);
   }
 
   @Get("wage-payable-cases")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   wagePayableCases(@CurrentUser() user: AuthenticatedUser) {
     return this.registry.listWagePayableCases(user.id);
   }
 
   @Get("wage-payable-cases/:payableRef/payment-execution-candidates")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   paymentExecutionCandidates(
     @CurrentUser() user: AuthenticatedUser,
     @Param("payableRef") payableRef: string
@@ -68,7 +68,7 @@ export class PayableRegistryController {
   }
 
   @Post("wage-payable-cases/:payableRef/allocations")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   allocatePaymentExecution(
     @CurrentUser() user: AuthenticatedUser,
     @Param("payableRef") payableRef: string,
@@ -85,7 +85,7 @@ export class PayableRegistryController {
   }
 
   @Post(":settlementCaseId/submit")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   submit(@CurrentUser() user: AuthenticatedUser, @Param("settlementCaseId") settlementCaseId: string, @Body() input: PayableSettlementCaseCommandDto) {
     return this.registry.submit(user.id, { ...input, settlementCaseId });
   }

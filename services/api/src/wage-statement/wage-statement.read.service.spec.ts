@@ -65,8 +65,8 @@ describe("WageStatementService aggregate reads", () => {
       companyEntity
     };
     const roles = {
-      resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_staff"]),
-      resolveActiveRoleScopesInTransaction: jest.fn().mockResolvedValue(["finance_staff"])
+      resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_accountant"]),
+      resolveActiveRoleScopesInTransaction: jest.fn().mockResolvedValue(["finance_accountant"])
     };
     const audit = { record: jest.fn().mockResolvedValue({ id: "audit-1" }) };
     return {

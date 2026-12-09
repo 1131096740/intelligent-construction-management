@@ -24,7 +24,7 @@ function buildFakePrisma(options: {
   const events: EventRow[] = options.events ? [...options.events] : [];
   const positions = options.positions ?? {
     "user-contract": "contract_staff",
-    "user-finance": "finance_staff",
+    "user-finance": "finance_accountant",
     "user-supervisor": "contract_director",
     "user-other": "project_manager",
     "user-contract-2": "contract_staff",

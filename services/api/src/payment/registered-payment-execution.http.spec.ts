@@ -560,13 +560,14 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     });
     expect(approval).toMatchObject({status:201,body:{status:"approved_pending_payment"}});
     expect(notificationSmsCalls).toEqual([]);
-    const beforeMe=await get("keeper","/me/work-items");
+    const beforeMe=await get("finance","/me/work-items");
     expect(beforeMe.status).toBe(200);
     expect(beforeMe.body.queues.pending).toContainEqual(expect.objectContaining({type:"payment_execution",businessId:"payment-a"}));
-    const notification=await get("keeper","/payment-executions/notifications");
+    const notification=await get("finance","/payment-executions/notifications");
     expect(notification).toMatchObject({status:200,body:{items:[{businessCode:"FK-16-01",status:"queued",summary:expect.stringContaining("付款"),targetPath:"/付款管理?payment=FK-16-01"}]}});
-    expect(await get("keeper","/payment-executions/notifications")).toEqual(notification);
-    const afterMe=await get("keeper","/me/work-items");
+    expect(await get("finance","/payment-executions/notifications")).toEqual(notification);
+    expect(await get("keeper","/payment-executions/notifications")).toMatchObject({status:200,body:{items:[],total:0}});
+    const afterMe=await get("finance","/me/work-items");
     expect(afterMe.status).toBe(200);
     expect(afterMe.body.queues.pending.filter((item:{type:string})=>item.type === "payment_execution").map((item:{businessId:string})=>item.businessId)).toEqual(["payment-a"]);
     expect(notificationSmsCalls).toEqual([]);
@@ -589,11 +590,13 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     if (!(pending.updatedAt instanceof Date) || !(round.updatedAt instanceof Date)) throw new Error("Synthetic approval coordinates must contain real dates");
     const approval=await post("director","/payments/payment-a/approval",{decision:"approve",expectedPaymentUpdatedAt:pending.updatedAt.toISOString(),expectedApprovalInstanceId:"approved-round-a",expectedNodeIndex:0,expectedApprovalUpdatedAt:round.updatedAt.toISOString()});
     expect(approval).toMatchObject({status:201,body:{status:"approved_pending_payment"}});
-    expect(notificationSmsCalls.sort()).toEqual(["13000000001", "13000000002"]);
-    expect(notificationSmsTransactionStates).toEqual([false, false]);
-    expect(await get("keeper","/payment-executions/notifications")).toMatchObject({status:200,body:{items:[expect.objectContaining({status:"accepted"})]}});
-    await get("keeper","/payment-executions/notifications");
-    expect(notificationSmsCalls).toHaveLength(2);
+    // 合同付款执行短信仅定向通知出纳（finance_staff），不通知财务主管或综合部主管
+    expect(notificationSmsCalls).toEqual(["13000000001"]);
+    expect(notificationSmsTransactionStates).toEqual([false]);
+    expect(await get("finance","/payment-executions/notifications")).toMatchObject({status:200,body:{items:[expect.objectContaining({status:"accepted"})]}});
+    expect(await get("keeper","/payment-executions/notifications")).toMatchObject({status:200,body:{items:[],total:0}});
+    await get("finance","/payment-executions/notifications");
+    expect(notificationSmsCalls).toHaveLength(1);
   });
   it("sends rich approved payment only from authenticated frozen payment and settlement facts", async () => {
     await prepareApprovedPayment();
@@ -624,18 +627,19 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
       if (prior === undefined) delete process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED;
       else process.env.APPROVAL_SMS_RICH_TEMPLATE_ENABLED = prior;
     }
-    expect(richPaymentIntents).toEqual(Array(2).fill(expect.objectContaining({
+    expect(richPaymentIntents).toEqual([expect.objectContaining({
       businessLabel:"付款申请",businessCode:"FK-16-01",dutyName:"实际付款登记",scopeName:"甲项目",
       initiatorName:"合成人员",subject:"材料阶段付款",participants:["申请付款主体：甲公司","合同对方：合成供应商"],
       amountText:"待实付 100.00 元",details:["本申请已付 0.00 元","关联累计结算 123.45 元"],targetPath:"/付款管理/payment-a",
-    })));
-    expect(notificationSmsCalls.sort()).toEqual(["13000000001", "13000000002"]);
-    expect(notificationSmsTransactionStates).toEqual([false, false]);
+    })]);
+    expect(notificationSmsCalls).toEqual(["13000000001"]);
+    expect(notificationSmsTransactionStates).toEqual([false]);
     expect((await get("keeper","/payment-executions/payment-a/registration-options")).status).toBe(200);
     expect((await get("employee","/payment-executions/payment-a/registration-options")).status).toBe(403);
-    expect(await get("keeper","/payment-executions/notifications")).toMatchObject({status:200,body:{items:[expect.objectContaining({status:"accepted"})]}});
-    await get("keeper","/payment-executions/notifications");
-    expect(notificationSmsCalls).toHaveLength(2);
+    expect(await get("finance","/payment-executions/notifications")).toMatchObject({status:200,body:{items:[expect.objectContaining({status:"accepted"})]}});
+    expect(await get("keeper","/payment-executions/notifications")).toMatchObject({status:200,body:{items:[],total:0}});
+    await get("finance","/payment-executions/notifications");
+    expect(notificationSmsCalls).toHaveLength(1);
   });
   it("keeps the genuine approval pending when its same-transaction notification intent cannot be persisted", async () => {
     await prepareApprovedPayment();
@@ -666,11 +670,12 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     notificationSmsEnabled=true;notificationSmsOutcome=outcome;
     const approval=await post("director","/payments/payment-a/approval",{decision:"approve",expectedPaymentUpdatedAt:pending.updatedAt.toISOString(),expectedApprovalInstanceId:"approved-round-a",expectedNodeIndex:0,expectedApprovalUpdatedAt:round.updatedAt.toISOString()});
     expect(approval).toMatchObject({status:201,body:{status:"approved_pending_payment"}});
-    expect(notificationSmsCalls.sort()).toEqual(["13000000001","13000000002"]);
-    expect(await get("keeper","/payment-executions/notifications")).toMatchObject({status:200,body:{items:[expect.objectContaining({status:outcome})]}});
+    expect(notificationSmsCalls).toEqual(["13000000001"]);
+    expect(await get("finance","/payment-executions/notifications")).toMatchObject({status:200,body:{items:[expect.objectContaining({status:outcome})]}});
+    expect(await get("keeper","/payment-executions/notifications")).toMatchObject({status:200,body:{items:[],total:0}});
     await app.get(RegisteredPaymentNotificationService).dispatchQueued("payment-a");
-    expect(notificationSmsCalls).toHaveLength(2);
-    expect((await get("keeper")).body.items).toContainEqual(expect.objectContaining({paymentId:"payment-a",remainingAmountCents:"10000"}));
+    expect(notificationSmsCalls).toHaveLength(1);
+    expect((await get("finance")).body.items).toContainEqual(expect.objectContaining({paymentId:"payment-a",remainingAmountCents:"10000"}));
     const url="/payment-executions/payment-a/duty-sms";
     const raw=database.prisma.$queryRaw;
     jest.spyOn(database.prisma,"$queryRaw").mockImplementation(async(query,...values)=>{
@@ -678,43 +683,44 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
           query.sql.includes("FOR UPDATE")) return [{id:"payment-a"}] as never;
       return raw(query,...values);
     });
-    const original=await get("keeper",url);
+    const original=await get("finance",url);
     expect(original).toMatchObject({status:200,body:{notice:{status:outcome,canRetry:outcome==="failed"}}});
+    expect(await get("keeper",url)).toMatchObject({status:200,body:{notice:null}});
     const attemptId=original.body.notice.attemptId as string;
     expect(attemptId).toMatch(/^[a-f0-9]{64}$/u);
     expect((await get("employee",url)).status).toBe(403);
     expect((await post("employee",url+"/retry",{attemptId})).status).toBe(403);
-    expect((await post("finance",url+"/retry",{attemptId})).status).toBe(409);
-    expect((await post("keeper",url+"/retry",{attemptId:"bad-input"})).status).toBe(400);
+    expect((await post("keeper",url+"/retry",{attemptId})).status).toBe(409);
+    expect((await post("finance",url+"/retry",{attemptId:"bad-input"})).status).toBe(400);
     if(outcome==="unknown") {
-      expect((await post("keeper",url+"/retry",{attemptId})).status).toBe(409);
-      expect(notificationSmsCalls).toHaveLength(2);
+      expect((await post("finance",url+"/retry",{attemptId})).status).toBe(409);
+      expect(notificationSmsCalls).toHaveLength(1);
       return;
     }
 
     await seed.project.update({where:{id:"project-a"},data:{isActive:false}});
-    expect(await get("keeper",url)).toMatchObject({status:200,body:{notice:null}});
-    expect((await post("keeper",url+"/retry",{attemptId})).status).toBe(409);
+    expect(await get("finance",url)).toMatchObject({status:200,body:{notice:null}});
+    expect((await post("finance",url+"/retry",{attemptId})).status).toBe(409);
     await seed.project.update({where:{id:"project-a"},data:{isActive:true}});
-    database.setRole("keeper","employee");
-    expect((await get("keeper",url)).status).toBe(403);
-    expect((await post("keeper",url+"/retry",{attemptId})).status).toBe(403);
-    database.setRole("keeper","comprehensive_director");
+    database.setRole("finance","employee");
+    expect((await get("finance",url)).status).toBe(403);
+    expect((await post("finance",url+"/retry",{attemptId})).status).toBe(403);
+    database.setRole("finance","finance_staff");
     await seed.approvalInstance.update({where:{id:"approved-round-a"},data:{status:"returned"}});
-    expect(await get("keeper",url)).toMatchObject({status:200,body:{notice:null}});
-    expect((await post("keeper",url+"/retry",{attemptId})).status).toBe(409);
+    expect(await get("finance",url)).toMatchObject({status:200,body:{notice:null}});
+    expect((await post("finance",url+"/retry",{attemptId})).status).toBe(409);
     await seed.approvalInstance.update({where:{id:"approved-round-a"},data:{status:"approved"}});
     const logs=(database.prisma as unknown as {approvalActionLog:{
       findMany(args:{where:{action:string}}):Promise<Array<{id:string;signatureSha256Snapshot:string}>>
     }}).approvalActionLog;
     const [signed]=await logs.findMany({where:{action:"approve"}});
     await seed.approvalActionLog.update({where:{id:signed.id},data:{signatureSha256Snapshot:"b".repeat(64)}});
-    expect(await get("keeper",url)).toMatchObject({status:200,body:{notice:null}});
-    expect((await post("keeper",url+"/retry",{attemptId})).status).toBe(409);
+    expect(await get("finance",url)).toMatchObject({status:200,body:{notice:null}});
+    expect((await post("finance",url+"/retry",{attemptId})).status).toBe(409);
     await seed.approvalActionLog.update({where:{id:signed.id},data:{signatureSha256Snapshot:signed.signatureSha256Snapshot}});
-    expect(notificationSmsCalls).toHaveLength(2);
+    expect(notificationSmsCalls).toHaveLength(1);
     await seed.paymentRequest.update({where:{id:"payment-a"},data:{status:"partially_paid",paidAmountCents:2000n}});
-    expect(await get("keeper",url)).toEqual(original);
+    expect(await get("finance",url)).toEqual(original);
     const tx=database.prisma.$transaction;
     let serial:Promise<unknown>=Promise.resolve();
     database.prisma.$transaction=(<T>(run:(client:unknown)=>Promise<T>)=>{
@@ -722,25 +728,25 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     }) as typeof tx;
     const service=app.get(RegisteredPaymentNotificationService);
     const dispatch=jest.spyOn(service,"dispatchQueued").mockResolvedValue({accepted:0,failed:0,unknown:0,deferred:true});
-    const concurrent=await Promise.all([post("keeper",url+"/retry",{attemptId}),post("keeper",url+"/retry",{attemptId})]);
+    const concurrent=await Promise.all([post("finance",url+"/retry",{attemptId}),post("finance",url+"/retry",{attemptId})]);
     expect(concurrent[0]).toEqual(concurrent[1]);
     expect(concurrent[0]).toMatchObject({status:201,body:{status:"queued",canRetry:false}});
     expect(dispatch).toHaveBeenCalledTimes(1);
     const retryId=concurrent[0].body.attemptId as string;
-    expect((await post("keeper",url+"/retry",{attemptId:retryId})).status).toBe(409);
-    expect(await get("keeper","/payment-executions/notifications")).toMatchObject({status:200,body:{total:1,items:[{status:"queued"}]}});
+    expect((await post("finance",url+"/retry",{attemptId:retryId})).status).toBe(409);
+    expect(await get("finance","/payment-executions/notifications")).toMatchObject({status:200,body:{total:1,items:[{status:"queued"}]}});
     dispatch.mockRestore();
     notificationSmsOutcome="accepted";
     await service.dispatchQueued("payment-a",retryId);
     await service.dispatchQueued("payment-a",retryId);
-    expect(notificationSmsCalls).toHaveLength(3);
-    expect(notificationSmsCalls.at(-1)).toBe("13000000002");
-    expect(await post("keeper",url+"/retry",{attemptId})).toMatchObject({status:201,body:{attemptId:retryId,status:"accepted",canRetry:false}});
-    expect((await post("keeper",url+"/retry",{attemptId:retryId})).status).toBe(409);
+    expect(notificationSmsCalls).toHaveLength(2);
+    expect(notificationSmsCalls.at(-1)).toBe("13000000001");
+    expect(await post("finance",url+"/retry",{attemptId})).toMatchObject({status:201,body:{attemptId:retryId,status:"accepted",canRetry:false}});
+    expect((await post("finance",url+"/retry",{attemptId:retryId})).status).toBe(409);
     await seed.paymentRequest.update({where:{id:"payment-a"},data:{status:"paid",paidAmountCents:10000n}});
-    expect(await get("keeper",url)).toMatchObject({status:200,body:{notice:null}});
-    expect((await post("keeper",url+"/retry",{attemptId})).status).toBe(409);
-    expect(notificationSmsCalls).toHaveLength(3);
+    expect(await get("finance",url)).toMatchObject({status:200,body:{notice:null}});
+    expect((await post("finance",url+"/retry",{attemptId})).status).toBe(409);
+    expect(notificationSmsCalls).toHaveLength(2);
   });
   it("resolves the current phone at dispatch and omits a revoked recipient without leaking phone numbers through notification reads", async () => {
     await prepareApprovedPayment();
@@ -751,14 +757,14 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     if (!(pending.updatedAt instanceof Date) || !(round.updatedAt instanceof Date)) throw new Error("Synthetic approval coordinates must contain real dates");
     expect(await post("director","/payments/payment-a/approval",{decision:"approve",expectedPaymentUpdatedAt:pending.updatedAt.toISOString(),expectedApprovalInstanceId:"approved-round-a",expectedNodeIndex:0,expectedApprovalUpdatedAt:round.updatedAt.toISOString()})).toMatchObject({status:201,body:{status:"approved_pending_payment"}});
     expect(notificationSmsCalls).toEqual([]);
-    database.setPhone("keeper","13000000002");database.setRole("finance","employee");
+    database.setPhone("finance","13000000002");database.setRole("keeper","employee");
     notificationSmsEnabled=true;
     await app.get(RegisteredPaymentNotificationService).dispatchQueued("payment-a");
     expect(notificationSmsCalls).toEqual(["13000000002"]);
-    const own=await get("keeper","/payment-executions/notifications");
+    const own=await get("finance","/payment-executions/notifications");
     expect(own).toMatchObject({status:200,body:{items:[expect.objectContaining({status:"accepted"})]}});
     for (const phone of ["13000000002","13000000003","13000000004"]) expect(JSON.stringify(own.body)).not.toContain(phone);
-    expect((await get("finance","/payment-executions/notifications")).status).toBe(403);
+    expect((await get("keeper","/payment-executions/notifications")).status).toBe(403);
     await app.get(RegisteredPaymentNotificationService).dispatchQueued("payment-a");
     expect(notificationSmsCalls).toHaveLength(1);
   });
@@ -1807,7 +1813,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     for(const actor of ["finance","keeper"]) {
       expect((await get(actor)).body.items).toContainEqual(expect.objectContaining({paymentId:"payment-a",paidAmountCents:"0",remainingAmountCents:"10000"}));
       const notification=await get(actor,"/payment-executions/notifications");
-      expect(notification).toMatchObject({status:200,body:{items:[expect.objectContaining({businessCode:"FK-16-01",status:"queued",targetPath:"/付款管理?payment=FK-16-01"})]}});
+      expect(notification).toMatchObject({status:200,body:{items:actor==="finance" ? [expect.objectContaining({businessCode:"FK-16-01",status:"queued",targetPath:"/付款管理?payment=FK-16-01"})] : []}});
       expect(await get(actor,"/payment-executions/notifications")).toEqual(notification);
       expect((await get(actor,"/me/work-items")).body.queues.pending).toContainEqual(expect.objectContaining({type:"payment_execution",businessId:"payment-a"}));
     }

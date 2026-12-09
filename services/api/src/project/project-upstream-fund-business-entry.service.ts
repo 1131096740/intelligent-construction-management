@@ -6,7 +6,7 @@ import { BUSINESS_ENTRY_DEFINITION_REGISTRY as registry } from "../business-entr
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 
 const definition = registry.getSceneDefinition("project_upstream_fund_fact");
-const financeRoles = ["finance_staff", "finance_director"] as const;
+const financeRoles = ["finance_accountant", "finance_director"] as const;
 
 export interface ProjectUpstreamFundEntryFact {
   id: string;

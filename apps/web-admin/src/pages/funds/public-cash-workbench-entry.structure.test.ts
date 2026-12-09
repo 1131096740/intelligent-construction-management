@@ -57,4 +57,19 @@ describe("public cash workbench direct payment entry & custodian setup UX", () =
     expect(cashReturn).toContain("PublicCashCustodianSetupAlert");
     expect(cashReturn).toContain("listNeedsCustodianSetup");
   });
+
+  it("never pre-populates raw public_cash code into unloaded payer account selects and aligns expense public-cash copy", () => {
+    const expense = read("pages/expense-claims/ExpenseClaimDetailPage.vue");
+    const loanPanel = read("pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue");
+    const spot = read("pages/spot-procurement/SpotProcurementPaymentDetailPage.vue");
+
+    expect(expense).not.toContain('fundingScopeKey.value = preferPublicCash ? "public_cash" : ""');
+    expect(spot).not.toContain('fundingScopeKey.value = preferPublicCash ? "public_cash" : ""');
+    expect(loanPanel).not.toContain('scopeKey: effectiveChannel.value === "public_cash" ? "public_cash" : ""');
+
+    expect(expense).toContain("待公共现金付款");
+    expect(expense).toContain("登记费用报销公共现金实付");
+    expect(expense).toContain("仅登记本次真实公共现金实付");
+    expect(spot).toContain("displayFundingScopeKey");
+  });
 });

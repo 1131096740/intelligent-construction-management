@@ -542,7 +542,7 @@ export class ProjectService {
       return await this.prisma.$transaction(async (tx) => {
         if (directReceipt) await lockMasterDataRow(tx, "Project", projectId);
         const receiptRoles = directReceipt ? await loadActorRoleKeys(tx, actorUserId, projectId) : null;
-        if (receiptRoles && !receiptRoles.some(role => role === "finance_staff" || role === "finance_director")) {
+        if (receiptRoles && !receiptRoles.some(role => role === "finance_staff" || role === "finance_accountant" || role === "finance_director")) {
           throw new ForbiddenException("只有项目财务人员或财务主管可以登记上游实际到账");
         }
         const existing = await tx.projectUpstreamFundFact.findUnique({
@@ -579,9 +579,11 @@ export class ProjectService {
           ? "comprehensive_director"
           : roleKeys.includes("finance_director")
             ? "finance_director"
-            : roleKeys.includes("finance_staff")
-              ? "finance_staff"
-              : null;
+            : roleKeys.includes("finance_accountant")
+              ? "finance_accountant"
+              : directReceipt && roleKeys.includes("finance_staff")
+                ? "finance_staff"
+                : null;
         if (!recordedByRoleKey) {
           throw new ForbiddenException("只有综合部主管、财务人员或财务主管可以登记上游资金事实");
         }
@@ -898,7 +900,7 @@ export class ProjectService {
       if (isUniqueConstraintError(error)) {
         if (directReceipt) {
           const roles = await loadActorRoleKeys(this.prisma, actorUserId, projectId);
-          if (!roles.some(role => role === "finance_staff" || role === "finance_director")) {
+          if (!roles.some(role => role === "finance_staff" || role === "finance_accountant" || role === "finance_director")) {
             throw new ForbiddenException("只有项目财务人员或财务主管可以登记上游实际到账");
           }
           // 综合部主管按 OPS-04 也可登记施工企业已付事实，由权限矩阵兜底。
@@ -1024,7 +1026,7 @@ export class ProjectService {
 
       const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
       const canConfirmWritten =
-        roleKeys.includes("finance_staff") || roleKeys.includes("finance_director");
+        roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director");
       const canConfirmOral = roleKeys.includes("finance_director");
       if (
         (fact.basisType === "written" && !canConfirmWritten) ||
@@ -1165,7 +1167,7 @@ export class ProjectService {
       }
 
       if (input.amountYuan.startsWith("-") &&
-        !activeRoles.some(role => role === "finance_staff" || role === "finance_director")) {
+        !activeRoles.some(role => role === "finance_accountant" || role === "finance_director")) {
         throw new ForbiddenException("只有项目财务人员或财务主管可以冲减业主结算");
       }
 

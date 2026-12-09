@@ -52,7 +52,7 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
       if (cooling.has(index)) continue;
       const node = nodes[index];
       if (!node) continue;
-      for (const recipientId of await this.recipients(tx, context.contract.projectId, node.roleKeys as string[])) {
+      for (const recipientId of await this.recipients(tx, context.contract.projectId, this.dutyNoticeRoleKeys(index, node.roleKeys as string[]))) {
         data.push({
           id: auditDutyNoticeId(KIND, round.id, "duty", String(index), recipientId),
           businessType: KIND, businessId: completion.id, actorUserId: round.applicantUserId, action: "queued",
@@ -158,6 +158,11 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
     return indexes;
   }
 
+  private dutyNoticeRoleKeys(nodeIndex: number, roleKeys: readonly string[]): readonly string[] {
+    // 合同履约确认第 3 职责明确归属财务主管（finance_director），即使历史轮次冻结了 finance_staff 也不再通知出纳/会计。
+    return nodeIndex === 2 ? ["finance_director"] : roleKeys;
+  }
+
   private async recipients(tx: Prisma.TransactionClient, projectId: string, roleKeys: readonly string[]) {
     const holders = (await loadEffectiveProjectApprovalAssignments(tx, projectId, roleKeys))
       .filter(row => row.userIsActive).map(row => row.userId);
@@ -224,7 +229,7 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
       const node = nodes[data.nodeIndex];
       if (!node || isApprovalDutyComplete(node) ||
         !activeApprovalNodeIndexes(nodes, round.currentNodeIndex).includes(data.nodeIndex)) return null;
-      if (!(await this.recipients(tx, context.contract.projectId, node.roleKeys as string[])).includes(data.recipientId)) return null;
+      if (!(await this.recipients(tx, context.contract.projectId, this.dutyNoticeRoleKeys(data.nodeIndex, node.roleKeys as string[]))).includes(data.recipientId)) return null;
       dutyName = typeof node.name === "string" ? node.name : "履约确认";
     } else if (data.stage === "correction") {
       if (completion.status !== "draft" || round.status !== "rejected" || round.applicantUserId !== completion.createdByUserId ||

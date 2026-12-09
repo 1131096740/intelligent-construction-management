@@ -6,7 +6,7 @@ export async function requireProxyFinance(tx:Prisma.TransactionClient,visibility
   actor:string,projectId:string,confirm=false) {
   if (!(await visibility.visibleProjectIdsInTransaction(tx,actor)).includes(projectId)) throw new ForbiddenException("无权办理该项目代付");
   const roles=(await visibility.effectiveRoleKeysByProjectInTransaction(tx,actor,[projectId])).get(projectId)??[];
-  if (!roles.some(role=>role==="finance_director" || (!confirm && role==="finance_staff"))) {
+  if (!roles.some(role=>role==="finance_director" || (!confirm && role==="finance_accountant"))) {
     throw new ForbiddenException("该动作须由所属项目财务岗位办理");
   }
   return roles;
