@@ -118,8 +118,10 @@ async function paymentDutyIntent(tx: Prisma.TransactionClient,
   const [project,applicant,contract,settlement] = await Promise.all([
     tx.project.findUnique({where:{id:payment.projectId},select:{name:true}}),
     tx.user.findUnique({where:{id:round.applicantUserId},select:{name:true}}),
-    tx.contract.findUnique({where:{id:payment.contractId,projectId:payment.projectId},select:{name:true,counterparty:true}}),
-    payment.settlementId ? tx.settlement.findUnique({where:{
+    payment.contractId
+      ? tx.contract.findUnique({where:{id:payment.contractId,projectId:payment.projectId},select:{name:true,counterparty:true}})
+      : Promise.resolve(null),
+    payment.settlementId && payment.contractId ? tx.settlement.findUnique({where:{
       id:payment.settlementId,projectId:payment.projectId,contractId:payment.contractId,
     },select:{finalCumulativeAmountCents:true,payableAmountCents:true}}) : null,
   ]);

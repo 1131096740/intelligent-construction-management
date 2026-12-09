@@ -5,14 +5,25 @@ export async function addContractRelationshipSummaries<T extends {businessType?:
  const ids=(types:string[])=>[...new Set(items.filter(i=>i.businessId&&types.includes(i.businessType??"")).map(i=>i.businessId!))];
  const [settlements,payments,takeovers]=await Promise.all([
   ids(["settlement"]).length?tx.settlement.findMany({where:{id:{in:ids(["settlement"])}},select:{id:true,contractVersionId:true}}):[],
-  ids(["payment_request"]).length?tx.paymentRequest.findMany({where:{id:{in:ids(["payment_request"])}},select:{id:true,contractVersionId:true}}):[],
+  ids(["payment_request"]).length?tx.paymentRequest.findMany({where:{id:{in:ids(["payment_request"])}},select:{id:true,contractVersionId:true,paymentSubjectType:true}}):[],
   ids(["contract_takeover"]).length?tx.contractTakeover.findMany({where:{id:{in:ids(["contract_takeover"])}},select:{id:true,contractVersionId:true}}):[]
  ]);
- const linked=new Map<string,string>([...settlements.map(r=>[`settlement:${r.id}`,r.contractVersionId] as const),...payments.map(r=>[`payment_request:${r.id}`,r.contractVersionId] as const),...takeovers.map(r=>[`contract_takeover:${r.id}`,r.contractVersionId] as const)]);
+ const linked=new Map<string,string>([
+  ...settlements.map(r=>[`settlement:${r.id}`,r.contractVersionId] as [string, string]),
+  ...payments.filter((r): r is { id: string; contractVersionId: string; paymentSubjectType: string } => typeof r.contractVersionId === "string").map(r=>[`payment_request:${r.id}`,r.contractVersionId] as [string, string]),
+  ...takeovers.map(r=>[`contract_takeover:${r.id}`,r.contractVersionId] as [string, string])
+ ]);
+ const affiliatePaymentIds = new Set(payments.filter((r) => !r.contractVersionId && r.paymentSubjectType === "affiliate").map((r) => r.id));
  const versionIds=[...ids(["contract_version"]),...linked.values()];
  const contractIds=ids(["contract"]);
  const versions=versionIds.length||contractIds.length?await tx.contractVersion.findMany({where:{OR:[{id:{in:versionIds}},{contractId:{in:contractIds}}]},orderBy:{versionNo:"desc"}}):[];
  for(const item of items){
+  if (item.businessType === "payment_request" && item.businessId && affiliatePaymentIds.has(item.businessId)) {
+   item.contractRelationshipLabel = CONTRACT_RELATIONSHIP_LABELS.outside;
+   item.signingParty = "施工企业";
+   item.accountingEffect = "施工企业直接付款需求（非我方出纳出款）；审批额度不等于实付";
+   continue;
+  }
   const version=versions.find(v=>item.businessType==="contract"?v.contractId===item.businessId:v.id===(item.businessType==="contract_version"?item.businessId:linked.get(`${item.businessType}:${item.businessId}`)));
   const isContract=["contract","contract_version","contract_takeover","settlement","payment_request"].includes(item.businessType??"");
   if(!isContract){if(item.contractRelationshipLabel)continue;item.contractRelationshipLabel="无合同业务";continue;}

@@ -1918,7 +1918,10 @@ export class ApprovalFormService implements OnModuleDestroy {
         ? expenseClaim.generalProcurementId ? "综合采购付款申请单"
           : expenseClaim.claimType === "reimbursement" ? "费用报销单"
             : expenseClaim.claimType === "incidental_expense" ? "零星费用支付申请单" : "借款申请单"
-        : BUSINESS_TYPE_LABELS[instance.businessType] ?? "审批单"),
+        : instance.businessType === "payment_request" &&
+          summary.some((item) => item.label === "付款执行方式" && item.value.includes("施工企业直接付款需求"))
+          ? "施工企业付款需求审批单"
+          : BUSINESS_TYPE_LABELS[instance.businessType] ?? "审批单"),
       companyName,
       businessCode,
       ...(instance.businessType === "contract_version" ? {
@@ -2472,6 +2475,14 @@ export class ApprovalFormService implements OnModuleDestroy {
     } else if (businessType === "payment_request") {
       const payment = await prisma.paymentRequest.findUnique({ where: { id: businessId } });
       contractId = payment?.contractId ?? null;
+      if (!contractId && payment?.affiliateContractFactId && typeof (prisma as unknown as { projectAffiliateContractFact?: { findUnique?: unknown } }).projectAffiliateContractFact?.findUnique === "function") {
+        const fact = await (prisma as unknown as {
+          projectAffiliateContractFact: {
+            findUnique: (args: { where: { id: string } }) => Promise<{ affiliateNameSnapshot: string } | null>;
+          };
+        }).projectAffiliateContractFact.findUnique({ where: { id: payment.affiliateContractFactId } });
+        return fact?.affiliateNameSnapshot ?? "";
+      }
     } else if (businessType === "contract_version") {
       const version = await prisma.contractVersion.findUnique({ where: { id: businessId } });
       contractId = version?.contractId ?? null;
@@ -2872,37 +2883,70 @@ export class ApprovalFormService implements OnModuleDestroy {
         contractVersion,
         paymentTermsStage,
         effectiveSettlements,
-        paidPayments
+        paidPayments,
+        affiliateContractFact,
+        affiliateSettlementFact
       ] =
         await Promise.all([
           prisma.project.findUnique({ where: { id: payment.projectId } }),
-        payment.settlementId
-          ? prisma.settlement.findUnique({ where: { id: payment.settlementId } })
-          : Promise.resolve(null),
-          prisma.contract.findUnique({ where: { id: payment.contractId } }),
-          prisma.contractVersion.findUnique({ where: { id: payment.contractVersionId } }),
+          payment.settlementId
+            ? prisma.settlement.findUnique({ where: { id: payment.settlementId } })
+            : Promise.resolve(null),
+          payment.contractId
+            ? prisma.contract.findUnique({ where: { id: payment.contractId } })
+            : Promise.resolve(null),
+          payment.contractVersionId
+            ? prisma.contractVersion.findUnique({ where: { id: payment.contractVersionId } })
+            : Promise.resolve(null),
           payment.paymentTermsStageId
             ? prisma.paymentTermsStage.findUnique({ where: { id: payment.paymentTermsStageId } })
             : Promise.resolve(null),
-          prisma.settlement.findMany({
-            where: { contractId: payment.contractId, status: { in: ["effective", "partially_paid", "paid"] } },
-            select: { amountCents: true }
-          }),
-          prisma.paymentRequest.findMany({
-            where: { contractId: payment.contractId, status: { in: ["partially_paid", "paid"] } },
-            select: { paidAmountCents: true }
-          })
+          payment.contractId
+            ? prisma.settlement.findMany({
+                where: { contractId: payment.contractId, status: { in: ["effective", "partially_paid", "paid"] } },
+                select: { amountCents: true }
+              })
+            : Promise.resolve([]),
+          payment.contractId
+            ? prisma.paymentRequest.findMany({
+                where: { contractId: payment.contractId, status: { in: ["partially_paid", "paid"] } },
+                select: { paidAmountCents: true }
+              })
+            : Promise.resolve([]),
+          payment.affiliateContractFactId &&
+          typeof (prisma as unknown as { projectAffiliateContractFact?: { findUnique?: unknown } }).projectAffiliateContractFact?.findUnique === "function"
+            ? (prisma as unknown as {
+                projectAffiliateContractFact: {
+                  findUnique: (args: { where: { id: string } }) => Promise<{
+                    externalContractReference: string;
+                    counterpartyName: string;
+                    affiliateNameSnapshot: string;
+                    amountCents: bigint | null;
+                  } | null>;
+                };
+              }).projectAffiliateContractFact.findUnique({ where: { id: payment.affiliateContractFactId } })
+            : Promise.resolve(null),
+          payment.affiliateSettlementFactId &&
+          typeof (prisma as unknown as { projectAffiliateSettlementFact?: { findUnique?: unknown } }).projectAffiliateSettlementFact?.findUnique === "function"
+            ? (prisma as unknown as {
+                projectAffiliateSettlementFact: {
+                  findUnique: (args: { where: { id: string } }) => Promise<{
+                    periodLabel: string;
+                  } | null>;
+                };
+              }).projectAffiliateSettlementFact.findUnique({ where: { id: payment.affiliateSettlementFactId } })
+            : Promise.resolve(null)
         ]);
 
       const textAgreement = payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS;
       const contractAdvance = payment.sourceType === "contract_advance";
       let submittedAgreement: { submittedText: string | null; currentText?: string | null } | undefined;
-      if (textAgreement && typeof prisma.$queryRaw === "function") {
+      if (textAgreement && payment.contractId && typeof prisma.$queryRaw === "function") {
         [submittedAgreement] = await prisma.$queryRaw<Array<{ submittedText: string | null; currentText?: string | null }>>`
           SELECT "submittedText", "currentText" FROM public.jg_read_payment_contract_agreement_detail_v1(
             ${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
         `;
-      } else if (contractAdvance && typeof prisma.$queryRaw === "function") {
+      } else if (contractAdvance && payment.contractId && typeof prisma.$queryRaw === "function") {
         const [routine] = await prisma.$queryRaw<Array<{ installed: boolean }>>`
           SELECT pg_catalog.to_regprocedure('public.jg_read_payment_contract_agreement_detail_v1(text,text,text)') IS NOT NULL AS installed
         `;
@@ -2921,9 +2965,9 @@ export class ApprovalFormService implements OnModuleDestroy {
       let advanceContractLimit: bigint | null = null;
       let advanceWarning: ContractAdvanceWarning | null = null;
       let advanceAgreementText: string | null = submittedAgreement?.submittedText ?? submittedAgreement?.currentText ?? null;
-      if (contractAdvance && contractVersion) {
+      if (contractAdvance && contractVersion && payment.contractId) {
         if (!advanceAgreementText) {
-          const terms = typeof prisma.paymentTermsVersion?.findUnique === "function"
+          const terms = payment.paymentTermsVersionId && typeof prisma.paymentTermsVersion?.findUnique === "function"
             ? await prisma.paymentTermsVersion.findUnique({
                 where: { id: payment.paymentTermsVersionId },
                 select: { originalText: true }
@@ -2953,30 +2997,67 @@ export class ApprovalFormService implements OnModuleDestroy {
           });
         }
       }
-      return [{label:"合同分类",value:CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(contractVersion??{})]},{label:"原签约主体",value:contractVersion?.signingSubjectType==="affiliate"?contractVersion.affiliateNameSnapshot??"待核对":contractVersion?.companyEntityNameSnapshot??"待核对"},...buildProjectPaymentApprovalRows({
-        payment,
-        applicantName: context.applicantName,
-        companyName: context.companyName,
-        projectName: project?.name,
-        contract,
-        settlement,
-        contractAmountCents: textAgreement
-          ? textAgreementLimit
-          : contractAdvance
-            ? advanceContractLimit
-            : contractVersion?.amountCents,
-        submittedTextAgreement: textAgreement
-          ? submittedAgreement?.submittedText
-          : advanceAgreementText,
-        advanceWarning,
-        cumulativeSettledCents: sumCents(effectiveSettlements),
-        cumulativePaidCents: sumCents(paidPayments),
-        paymentTermsStageName:
-          paymentTermsStage &&
-          paymentTermsStage.paymentTermsVersionId === payment.paymentTermsVersionId
-            ? paymentTermsStage.name
-            : null
-      })];
+      const resolvedContract = contract ?? (affiliateContractFact
+        ? {
+            code: affiliateContractFact.externalContractReference,
+            name: affiliateContractFact.externalContractReference,
+            counterparty: affiliateContractFact.counterpartyName,
+            companyEntityName: affiliateContractFact.affiliateNameSnapshot
+          }
+        : null);
+      const resolvedSettlement = settlement ?? (affiliateSettlementFact
+        ? { code: null, periodLabel: affiliateSettlementFact.periodLabel }
+        : null);
+      const affiliateHeaderRows =
+        payment.paymentSubjectType === "affiliate"
+          ? [
+              {
+                label: "付款执行方式",
+                value: "施工企业直接付款需求（由施工企业对外支付，非我方出纳出款）"
+              }
+            ]
+          : [];
+      return [
+        ...affiliateHeaderRows,
+        {
+          label: "合同分类",
+          value: contractVersion
+            ? CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(contractVersion)]
+            : "表外（施工企业签约）"
+        },
+        {
+          label: "原签约主体",
+          value: affiliateContractFact
+            ? affiliateContractFact.affiliateNameSnapshot
+            : contractVersion?.signingSubjectType === "affiliate"
+              ? contractVersion.affiliateNameSnapshot ?? "待核对"
+              : contractVersion?.companyEntityNameSnapshot ?? "待核对"
+        },
+        ...buildProjectPaymentApprovalRows({
+          payment,
+          applicantName: context.applicantName,
+          companyName: context.companyName,
+          projectName: project?.name,
+          contract: resolvedContract,
+          settlement: resolvedSettlement,
+          contractAmountCents: textAgreement
+            ? textAgreementLimit
+            : contractAdvance
+              ? advanceContractLimit
+              : contractVersion?.amountCents ?? affiliateContractFact?.amountCents ?? null,
+          submittedTextAgreement: textAgreement
+            ? submittedAgreement?.submittedText
+            : advanceAgreementText,
+          advanceWarning,
+          cumulativeSettledCents: sumCents(effectiveSettlements),
+          cumulativePaidCents: sumCents(paidPayments),
+          paymentTermsStageName:
+            paymentTermsStage &&
+            paymentTermsStage.paymentTermsVersionId === payment.paymentTermsVersionId
+              ? paymentTermsStage.name
+              : null
+        })
+      ];
     }
 
     if (businessType === "settlement") {

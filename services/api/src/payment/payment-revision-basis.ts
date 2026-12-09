@@ -10,7 +10,8 @@ export function paymentRevisionAction(round: { status: string; frozenNodes?: unk
 
 export function hasPaymentRevisionBasis(payment: Pick<PaymentRequest,
   "sourceType" | "settlementId" | "signedSettlementId" | "paymentTermsStageId" |
-  "contractDueBasis" | "requestedAmountCents" | "approvedAmountCents" | "paidAmountCents">): boolean {
+  "contractDueBasis" | "requestedAmountCents" | "approvedAmountCents" | "paidAmountCents" |
+  "affiliateContractFactId" | "affiliateSettlementFactId">): boolean {
   if (payment.requestedAmountCents <= 0n || payment.approvedAmountCents !== null || payment.paidAmountCents !== 0n) return false;
   switch (payment.sourceType) {
     case "settlement":
@@ -22,6 +23,10 @@ export function hasPaymentRevisionBasis(payment: Pick<PaymentRequest,
         !payment.signedSettlementId && !payment.settlementId;
     case "contract_advance":
       return !payment.paymentTermsStageId && !payment.signedSettlementId && !payment.settlementId;
+    case "affiliate_settlement_fact":
+      return Boolean(payment.affiliateContractFactId && payment.affiliateSettlementFactId);
+    case "affiliate_direct_payment":
+      return Boolean(payment.affiliateContractFactId);
     default:
       return false;
   }

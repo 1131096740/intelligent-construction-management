@@ -198,33 +198,47 @@ export async function retainedApprovalSummary(
   if (businessType === "payment_request") {
     const payment = await prisma.paymentRequest.findUnique({
       where: { id: businessId },
-      select: { projectId: true, contractVersionId: true, contractId: true, paymentSubjectType: true,
+      select: { projectId: true, contractVersionId: true, contractId: true, affiliateContractFactId: true, paymentSubjectType: true,
         requestedAmountCents: true, approvedAmountCents: true, paymentMatter: true, sourceType: true,
         paymentTermsStage: { select: { name: true } } }
     });
     if (!payment) return {};
-    const [project, version, snapshots] = await Promise.all([
+    const [project, version, snapshots, affiliateFact] = await Promise.all([
       projectName(payment.projectId),
-      prisma.contractVersion.findUnique({ where: { id: payment.contractVersionId },
-        select: {
-          id: true,
-          contractId: true,
-          amountCents: true,
-          amountYuan: true,
-          amountLimitType: true,
-          numericProtocolVersion: true,
-          draftData: true,
-          readinessSnapshot: true,
-          affiliateNameSnapshot: true,
-          companyEntityNameSnapshot: true
-        } }),
-      loadContractParties(prisma, payment.contractVersionId)
+      payment.contractVersionId
+        ? prisma.contractVersion.findUnique({ where: { id: payment.contractVersionId },
+            select: {
+              id: true,
+              contractId: true,
+              amountCents: true,
+              amountYuan: true,
+              amountLimitType: true,
+              numericProtocolVersion: true,
+              draftData: true,
+              readinessSnapshot: true,
+              affiliateNameSnapshot: true,
+              companyEntityNameSnapshot: true
+            } })
+        : Promise.resolve(null),
+      payment.contractVersionId ? loadContractParties(prisma, payment.contractVersionId) : Promise.resolve([]),
+      payment.affiliateContractFactId && typeof (prisma as unknown as { projectAffiliateContractFact?: { findUnique?: unknown } }).projectAffiliateContractFact?.findUnique === "function"
+        ? (prisma as unknown as {
+            projectAffiliateContractFact: {
+              findUnique: (args: { where: { id: string } }) => Promise<{
+                externalContractReference: string;
+                counterpartyName: string;
+                affiliateNameSnapshot: string;
+              } | null>;
+            };
+          }).projectAffiliateContractFact.findUnique({ where: { id: payment.affiliateContractFactId } })
+        : Promise.resolve(null)
     ]);
-    const boundVersion = version?.contractId === payment.contractId ? version : undefined;
+    const boundVersion = payment.contractId && version?.contractId === payment.contractId ? version : undefined;
     const draft = record(boundVersion?.draftData);
     const parties = contractParties(snapshots);
     const affiliate = payment.paymentSubjectType === "affiliate";
-    const payer = affiliate ? text(boundVersion?.affiliateNameSnapshot)
+    const payer = affiliate
+      ? text(boundVersion?.affiliateNameSnapshot) ?? text(affiliateFact?.affiliateNameSnapshot)
       : boundVersion && payment.paymentSubjectType === "our_company"
         ? text(boundVersion.companyEntityNameSnapshot) ?? parties.partyA : undefined;
     const identity = record(record(boundVersion?.readinessSnapshot).signingIdentity);
@@ -232,12 +246,18 @@ export async function retainedApprovalSummary(
     const downstreamParty = typeof counterpartSlot === "string" ? snapshots.find(party => party.id === counterpartSlot) : undefined;
     const legacyCounterparts = [...new Set([parties.partyA, parties.partyB].filter(name => name && name !== payer))];
     const namedPayee = affiliate
-      ? text(record(downstreamParty?.snapshot).name) ?? (payer && legacyCounterparts.length === 1 ? legacyCounterparts[0] : undefined)
+      ? text(record(downstreamParty?.snapshot).name) ?? text(affiliateFact?.counterpartyName) ?? (payer && legacyCounterparts.length === 1 ? legacyCounterparts[0] : undefined)
       : parties.partyB ?? text(record(draft.partyValues).party_b);
-    const contract = text(draft.contractName) && namedPayee ? null : await prisma.contract.findUnique({
-      where: { id: payment.contractId }, select: { name: true, counterparty: true }
-    });
-    const payee = boundVersion ? namedPayee ?? (contract?.counterparty !== payer ? text(contract?.counterparty) : undefined) : undefined;
+    const contract = (text(draft.contractName) && namedPayee) || !payment.contractId
+      ? null
+      : await prisma.contract.findUnique({
+          where: { id: payment.contractId }, select: { name: true, counterparty: true }
+        });
+    const payee = boundVersion
+      ? namedPayee ?? (contract?.counterparty !== payer ? text(contract?.counterparty) : undefined)
+      : affiliateFact
+        ? text(affiliateFact.counterpartyName)
+        : undefined;
     const purpose = text(payment.paymentMatter);
     let readablePurpose: string | undefined;
     if (purpose && visibility) {
@@ -248,11 +268,16 @@ export async function retainedApprovalSummary(
       }
     }
     const kind = payment.sourceType === "contract_advance" ? "预付款" : payment.sourceType === "contract_due"
-      ? text(payment.paymentTermsStage?.name) ?? "按合同付款" : "结算付款";
+      ? text(payment.paymentTermsStage?.name) ?? "按合同付款"
+      : payment.sourceType === "affiliate_direct_payment"
+        ? "表外直接付款需求"
+        : "结算付款";
     let advanceWarningDetail: string | undefined;
     if (
       payment.sourceType === "contract_advance" &&
       boundVersion &&
+      payment.contractId &&
+      payment.contractVersionId &&
       typeof prisma.paymentRequest?.findMany === "function"
     ) {
       const snapshot = await loadContractAdvanceCapacitySnapshot(

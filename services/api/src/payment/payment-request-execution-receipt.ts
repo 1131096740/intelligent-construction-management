@@ -152,7 +152,7 @@ export async function assertPaymentExecutionReceiptReplay(
       paymentSubjectType: true
     }
   });
-  if (!payment || payment.paymentSubjectType !== "our_company") {
+  if (!payment || payment.paymentSubjectType !== "our_company" || !payment.contractVersionId) {
     throw new ConflictException("该付款实付登记幂等键已绑定不同的付款申请");
   }
   const version = await tx.contractVersion.findUnique({

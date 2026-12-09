@@ -1393,24 +1393,34 @@ export class FundMovementService {
       "职责分离冲突：确认人不能兼任创建人、提交人、付款执行人或最终审批人及其委托身份"
     );
 
+    if (!request.contractId || !request.contractVersionId || !request.paymentTermsVersionId) {
+      throw new ConflictException("实际付款缺少合同、合同版本或付款条款绑定");
+    }
+    const boundRequest = {
+      ...request,
+      contractId: request.contractId,
+      contractVersionId: request.contractVersionId,
+      paymentTermsVersionId: request.paymentTermsVersionId
+    };
+
     await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id"
       FROM "Contract"
-      WHERE "id" = ${request.contractId}
+      WHERE "id" = ${boundRequest.contractId}
       FOR UPDATE
     `);
     const contract = await tx.contract.findUnique({
-      where: { id: request.contractId },
+      where: { id: boundRequest.contractId },
       select: { id: true, projectId: true, voidedAt: true }
     });
     await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT "id"
       FROM "ContractVersion"
-      WHERE "id" = ${request.contractVersionId}
+      WHERE "id" = ${boundRequest.contractVersionId}
       FOR UPDATE
     `);
     const contractVersion = await tx.contractVersion.findUnique({
-      where: { id: request.contractVersionId },
+      where: { id: boundRequest.contractVersionId },
       select: {
         id: true,
         contractId: true,
@@ -1639,19 +1649,19 @@ export class FundMovementService {
         allowedAggregateIds: allocations.map((row) => row.sourceRowId),
         sourceAllocationCount: allocations.length,
         sourceAllocationAmountCents,
-        contractId: request.contractId,
-        contractVersionId: request.contractVersionId,
+        contractId: boundRequest.contractId,
+        contractVersionId: boundRequest.contractVersionId,
         allocations: normalizedAllocations,
         sourceSnapshot: {
           authority: "payment_execution_source",
           paymentExecutionId: execution.id,
-          paymentRequestId: request.id,
-          projectId: request.projectId,
+          paymentRequestId: boundRequest.id,
+          projectId: boundRequest.projectId,
           sourceType,
-          contractId: request.contractId,
-          contractVersionId: request.contractVersionId,
-          paymentTermsVersionId: request.paymentTermsVersionId,
-          settlementId: request.settlementId,
+          contractId: boundRequest.contractId,
+          contractVersionId: boundRequest.contractVersionId,
+          paymentTermsVersionId: boundRequest.paymentTermsVersionId,
+          settlementId: boundRequest.settlementId,
           sourceAllocationCount: normalizedAllocations.length,
           sourceAllocationAmountCents: sourceAllocationAmountCents.toString(),
           allocations: normalizedAllocations.map((row) => ({
@@ -1702,26 +1712,26 @@ export class FundMovementService {
         allowedAggregateIds: [settlement.id],
         sourceAllocationCount: 1,
         sourceAllocationAmountCents: movement.paymentAmountCents,
-        contractId: request.contractId,
-        contractVersionId: request.contractVersionId,
+        contractId: boundRequest.contractId,
+        contractVersionId: boundRequest.contractVersionId,
         allocations: [{
           allocationType: "settlement",
           sourceRowId: settlement.id,
           settlementId: settlement.id,
-          contractVersionId: request.contractVersionId,
-          paymentTermsVersionId: request.paymentTermsVersionId,
+          contractVersionId: boundRequest.contractVersionId,
+          paymentTermsVersionId: boundRequest.paymentTermsVersionId,
           sourcePayableAmountCents: BigInt(settlement.payableAmountCents ?? movement.paymentAmountCents),
           amountCents: movement.paymentAmountCents
         }],
         sourceSnapshot: {
           authority: "payment_execution_source",
           paymentExecutionId: execution.id,
-          paymentRequestId: request.id,
-          projectId: request.projectId,
+          paymentRequestId: boundRequest.id,
+          projectId: boundRequest.projectId,
           sourceType: "settlement",
-          contractId: request.contractId,
-          contractVersionId: request.contractVersionId,
-          paymentTermsVersionId: request.paymentTermsVersionId,
+          contractId: boundRequest.contractId,
+          contractVersionId: boundRequest.contractVersionId,
+          paymentTermsVersionId: boundRequest.paymentTermsVersionId,
           settlementId: settlement.id,
           sourceAllocationCount: 1,
           sourceAllocationAmountCents: movement.paymentAmountCents.toString(),
@@ -1729,8 +1739,8 @@ export class FundMovementService {
             allocationType: "settlement",
             sourceRowId: settlement.id,
             settlementId: settlement.id,
-            contractVersionId: request.contractVersionId,
-            paymentTermsVersionId: request.paymentTermsVersionId,
+            contractVersionId: boundRequest.contractVersionId,
+            paymentTermsVersionId: boundRequest.paymentTermsVersionId,
             sourcePayableAmountCents: BigInt(settlement.payableAmountCents ?? movement.paymentAmountCents).toString(),
             amountCents: movement.paymentAmountCents.toString()
           }]
@@ -1741,7 +1751,7 @@ export class FundMovementService {
     const payable = await this.lockAndValidatePayableSettlement(
       tx,
       execution.id,
-      request,
+      boundRequest,
       movement,
       payerCompanyEntityId,
       approvedPayerCompanyId
@@ -1759,7 +1769,7 @@ export class FundMovementService {
         paidAt: execution.paidAt,
         payerAttestationFingerprint: execution.payerAttestationFingerprint
       },
-      request,
+      request: boundRequest,
       approval: approvalContext,
       approvedPayerCompanyId,
       payerCompanyEntityId,

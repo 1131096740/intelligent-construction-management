@@ -3840,10 +3840,13 @@ model PaymentRequest {
   signedSettlementBasisAt               DateTime?
   sourceType                            String             @default("settlement")
   contractDueBasis                      String?
-  contractId                            String
-  contractVersionId                     String
-  paymentTermsVersionId                 String
+  contractId                            String?
+  contractVersionId                     String?
+  paymentTermsVersionId                 String?
   paymentTermsStageId                   String?
+  affiliateContractFactId               String?
+  affiliateContractLedgerId             String?
+  affiliateSettlementFactId             String?
   code                                  String             @unique
   status                                String
   requestedAmountCents                  BigInt
@@ -3865,6 +3868,9 @@ model PaymentRequest {
 
   @@index([paymentTermsStageId], map: "PaymentRequest_paymentTermsStageId_idx")
   @@index([signedSettlementId], map: "PaymentRequest_signedSettlementId_idx")
+  @@index([affiliateContractLedgerId, status], map: "PaymentRequest_affiliateContractLedgerId_status_idx")
+  @@index([affiliateContractFactId], map: "PaymentRequest_affiliateContractFactId_idx")
+  @@index([affiliateSettlementFactId], map: "PaymentRequest_affiliateSettlementFactId_idx")
   @@index([status, updatedAt])
   @@index([projectId, status])
   @@index([contractVersionId])

@@ -644,6 +644,8 @@ export async function assertSignedSettlementPaymentExecutionCapacity(
     throw new ConflictException("未找到付款申请关联的已签结算，请刷新后核对");
   }
   if (
+    !payment.contractId ||
+    !payment.contractVersionId ||
     signedSettlement.contractKind !== SIGNED_SETTLEMENT_PAYMENT_CONTRACT_KIND ||
     signedSettlement.contractId !== payment.contractId
   ) {
@@ -746,6 +748,8 @@ export async function assertSignedSettlementApprovalCapacity(
     throw new ConflictException("未找到付款申请关联的已签结算，请刷新后核对");
   }
   if (
+    !payment.contractId ||
+    !payment.contractVersionId ||
     signedSettlement.contractKind !== SIGNED_SETTLEMENT_PAYMENT_CONTRACT_KIND ||
     signedSettlement.contractId !== payment.contractId
   ) {

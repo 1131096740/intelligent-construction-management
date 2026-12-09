@@ -85,7 +85,16 @@ export class PaymentExecutionOperatingSourceAdapter
         verificationEvidenceContentSha256: true
       }
     });
-    return this.snapshot(tx, { ...row, payerAttestation }, installed, request, funding);
+    if (!request || !request.contractId || !request.contractVersionId) {
+      throw new BadRequestException("付款执行缺少付款申请或合同绑定");
+    }
+    return this.snapshot(
+      tx,
+      { ...row, payerAttestation },
+      installed,
+      { ...request, contractId: request.contractId, contractVersionId: request.contractVersionId },
+      funding
+    );
   }
 
   toOperatingFactInput(snapshot: OperatingSourceSnapshot): OperatingSourceFactInput {
@@ -222,7 +231,9 @@ export class PaymentExecutionOperatingSourceAdapter
     const request =
       loadedRequest ??
       (await tx.paymentRequest.findUnique({ where: { id: row.paymentRequestId } }));
-    if (!request) throw new BadRequestException("付款执行缺少付款申请");
+    if (!request || !request.contractId || !request.contractVersionId) {
+      throw new BadRequestException("付款执行缺少付款申请或合同绑定");
+    }
     const [version, counterparty, allocations, executionTotal, effectiveDate] =
       await Promise.all([
         tx.contractVersion.findUnique({

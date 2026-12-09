@@ -75,18 +75,21 @@ export function paymentPostResponseToApi<T>(value: T) {
 
 export interface PaymentExecutionLockRow {
   companyDirectoryIsActive: boolean | null;
-  contractVersionStatus: string;
-  contractProjectId: string;
+  contractVersionStatus: string | null;
+  contractProjectId: string | null;
   companyEntityVersionId: string | null;
   id: string;
   code: string;
   projectId: string;
-  contractId: string;
-  contractTypeKey?: string;
-  contractVersionId: string;
-  paymentTermsVersionId?: string;
+  contractId: string | null;
+  contractTypeKey?: string | null;
+  contractVersionId: string | null;
+  paymentTermsVersionId?: string | null;
   paymentTermsStageId?: string | null;
   contractDueBasis?: string | null;
+  affiliateContractFactId?: string | null;
+  affiliateContractLedgerId?: string | null;
+  affiliateSettlementFactId?: string | null;
   settlementId: string | null;
   signedSettlementId: string | null;
   sourceType?: string;
@@ -133,15 +136,32 @@ export async function lockPaymentRequestForUpdate(
   paymentId: string
 ): Promise<PaymentExecutionLockRow | null> {
   const rows = await tx.$queryRaw<Array<PaymentExecutionLockRow>>(Prisma.sql`
+      WITH locked_payment AS (
+        SELECT *
+        FROM "PaymentRequest"
+        WHERE "id" = ${paymentId} OR "code" = ${paymentId}
+        LIMIT 1
+        FOR UPDATE
+      ),
+      locked_version AS (
+        SELECT v.*
+        FROM "ContractVersion" v
+        INNER JOIN locked_payment p
+          ON v."id" = p."contractVersionId" AND v."contractId" = p."contractId"
+        FOR UPDATE OF v
+      )
       SELECT
         payment."id",
         payment."code",
         payment."projectId",
         payment."contractId",
-        contract."contractTypeKey",
+        COALESCE(contract."contractTypeKey", affiliate."contractType") AS "contractTypeKey",
         payment."contractVersionId",
         payment."paymentTermsVersionId",
         payment."paymentTermsStageId", payment."contractDueBasis",
+        payment."affiliateContractFactId",
+        payment."affiliateContractLedgerId",
+        payment."affiliateSettlementFactId",
         payment."settlementId", payment."signedSettlementId",
         payment."sourceType",
         payment."updatedAt",
@@ -151,24 +171,24 @@ export async function lockPaymentRequestForUpdate(
         payment."approvedAmountCents",
         payment."paidAmountCents",
         payment."remainingWithdrawnCents",
-        version."signingSubjectType",
+        COALESCE(version."signingSubjectType", CASE WHEN affiliate."id" IS NOT NULL THEN 'affiliate' ELSE NULL END) AS "signingSubjectType",
         version."companyEntityIdSnapshot",
         version."companyEntityNameSnapshot",
         version."companyEntityCreditCodeSnapshot",
         version."companyEntityVersionId",
         company."isActive" AS "companyDirectoryIsActive",
-        version."status" AS "contractVersionStatus",
-        contract."projectId" AS "contractProjectId"
-      FROM "PaymentRequest" payment
-      INNER JOIN "ContractVersion" version
+        COALESCE(version."status", CASE WHEN affiliate."status" = 'confirmed' THEN 'effective' ELSE affiliate."status" END) AS "contractVersionStatus",
+        COALESCE(contract."projectId", affiliate."projectId") AS "contractProjectId"
+      FROM locked_payment payment
+      LEFT JOIN locked_version version
         ON version."id" = payment."contractVersionId" AND version."contractId" = payment."contractId"
-      INNER JOIN "Contract" contract
+      LEFT JOIN "Contract" contract
         ON contract."id" = payment."contractId"
+      LEFT JOIN "ProjectAffiliateContractFact" affiliate
+        ON affiliate."id" = payment."affiliateContractFactId"
       LEFT JOIN "CompanyEntity" company
         ON company."id" = version."companyEntityIdSnapshot"
-      WHERE payment."id" = ${paymentId} OR payment."code" = ${paymentId}
       LIMIT 1
-      FOR UPDATE OF payment, version
     `);
   return rows[0] ?? null;
 }

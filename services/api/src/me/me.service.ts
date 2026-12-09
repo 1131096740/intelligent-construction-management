@@ -3493,7 +3493,7 @@ export class MeService {
     const contractIds = [
       ...versions.map((version) => version.contractId),
       ...settlements.map((settlement) => settlement.contractId),
-      ...payments.map((payment) => payment.contractId)
+      ...payments.map((payment) => payment.contractId).filter((id): id is string => typeof id === "string" && id.length > 0)
     ];
     const contracts = contractIds.length
       ? await this.prisma.contract.findMany({
@@ -3557,7 +3557,7 @@ export class MeService {
       });
     }
     for (const payment of payments) {
-      const contract = contractById.get(payment.contractId);
+      const contract = payment.contractId ? contractById.get(payment.contractId) : undefined;
       result.set(`payment_request:${payment.id}`, {
         projectId: payment.projectId,
         projectName: projectNames.get(payment.projectId) ?? payment.projectId,

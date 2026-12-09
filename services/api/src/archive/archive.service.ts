@@ -188,7 +188,10 @@ export class ArchiveService {
       ...spotArchives.payments.map((row) => row.projectId)
     ]);
 
-    const detailVersions=await this.findContractVersions([...settlements.map(s=>s.contractVersionId),...payments.map(p=>p.contractVersionId)]);
+    const detailVersions=await this.findContractVersions([
+      ...settlements.map(s=>s.contractVersionId),
+      ...payments.map(p=>p.contractVersionId).filter((id): id is string => typeof id === "string" && id.length > 0)
+    ]);
     const versionById = new Map([...contractVersions,...detailVersions].map((row) => [row.id, row]));
     const contractById = new Map(contracts.map((row) => [row.id, row]));
     const settlementById = new Map(settlements.map((row) => [row.id, row]));
@@ -320,7 +323,7 @@ export class ArchiveService {
       ...governedSettlementEvidence,
       ...paymentVouchers.map((row) => {
         const payment = paymentById.get(row.paymentRequestId);
-        const paymentContract = payment
+        const paymentContract = payment?.contractVersionId
           ? contractById.get(versionById.get(payment.contractVersionId)?.contractId ?? "")
           : null;
         return {

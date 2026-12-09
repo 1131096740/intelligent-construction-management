@@ -118,6 +118,7 @@ export function calculateContractOwnerRisk(
   const maximumDownstreamAmountByContract = new Map<string, bigint>();
   for (const version of input.downstreamVersions) {
     if (
+      version.signingSubjectType &&
       version.signingSubjectType !== "our_company" &&
       version.signingSubjectType !== "affiliate"
     ) {

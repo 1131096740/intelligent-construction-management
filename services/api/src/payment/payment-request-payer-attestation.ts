@@ -88,7 +88,7 @@ export async function assertGlobalFinanceDirectorUser(
 }
 
 export async function assertInactiveOriginalCompanyReference(tx: Prisma.TransactionClient, payment: Pick<PaymentExecutionLockRow, "status" | "projectId" | "contractProjectId" | "contractVersionStatus" | "companyEntityVersionId" | "companyEntityIdSnapshot" | "companyEntityNameSnapshot" | "companyEntityCreditCodeSnapshot">) {
-  if (!["effective", "superseded"].includes(payment.contractVersionStatus) || payment.contractProjectId !== payment.projectId ||
+  if (!payment.contractVersionStatus || !["effective", "superseded"].includes(payment.contractVersionStatus) || payment.contractProjectId !== payment.projectId ||
       !["approved_pending_payment", "partially_paid"].includes(payment.status)) {
     throw new ConflictException("原单尚未批准、合同未生效或项目来源不一致，不能沿停用主体继续付款");
   }

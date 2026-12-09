@@ -1278,7 +1278,10 @@ export class ContractReadService {
     };
   }
 
-  async listCreateOptions(projectId: string): Promise<ContractBusinessOptionReadModel[]> {
+  async listCreateOptions(
+    projectId: string,
+    options?: { includeAffiliateFacts?: boolean }
+  ): Promise<ContractBusinessOptionReadModel[]> {
     if (!projectId?.trim()) {
       throw new BadRequestException("项目不能为空");
     }
@@ -1288,7 +1291,7 @@ export class ContractReadService {
       orderBy: [{ code: "asc" }, { temporaryCode: "asc" }, { updatedAt: "desc" }]
     });
     const contractIds = contracts.map((contract) => contract.id);
-    if (!contractIds.length) {
+    if (!contractIds.length && !options?.includeAffiliateFacts) {
       return [];
     }
 
@@ -1360,7 +1363,8 @@ export class ContractReadService {
       settlementsByContractId.set(settlement.contractId, [...rows, settlement]);
     }
 
-    return contracts.filter(contract => {
+    const systemOptions: ContractBusinessOptionReadModel[] = contractIds.length
+      ? contracts.filter(contract => {
       const effective = effectiveVersionByContractId.get(contract.id), latest = latestVersionByContractId.get(contract.id);
       return effective ? !hasDirectSigningInput(effective.draftData) : !hasDirectSigningInput(latest?.draftData) && latest?.signingSubjectType !== "draft_unconfirmed";
     }).map((contract) => {
@@ -1368,6 +1372,7 @@ export class ContractReadService {
       const effectiveVersion = effectiveVersionByContractId.get(contract.id);
       const takeover = takeoverByContractId.get(contract.id);
       const source = contract.source === "historical_takeover" ? "historical_takeover" : "system";
+      const isAffiliateContract = effectiveVersion?.signingSubjectType === "affiliate";
       const paymentUnavailableReason = this.contractPaymentUnavailableReason(
         source,
         latestVersion?.status ?? "draft",
@@ -1412,11 +1417,25 @@ export class ContractReadService {
         contractStatusLabel: this.statusView(effectiveVersion?.status ?? latestVersion?.status ?? "draft").label,
         ...(effectiveVersion?.signingSubjectType === "affiliate" || effectiveVersion?.signingSubjectType === "our_company"
           ? { paymentSubjectType: effectiveVersion.signingSubjectType } : {}),
+        contractSourceKind: "system_contract" as const,
+        ...(isAffiliateContract
+          ? {
+              affiliateName: effectiveVersion?.affiliateNameSnapshot ?? null,
+              affiliateSourceMode:
+                source === "historical_takeover"
+                  ? ("historical_takeover" as const)
+                  : null
+            }
+          : {}),
         source,
         sourceLabel:
-          source === "historical_takeover"
-            ? `历史接管${takeover?.balanceSourceSummary ? ` · ${takeover.balanceSourceSummary}` : ""}`
-            : "系统合同",
+          isAffiliateContract && source === "historical_takeover"
+            ? `表外（施工企业签约 · 历史接管${takeover?.balanceSourceSummary ? ` · ${takeover.balanceSourceSummary}` : ""}）`
+            : isAffiliateContract
+              ? "表外（施工企业签约）"
+              : source === "historical_takeover"
+                ? `历史接管${takeover?.balanceSourceSummary ? ` · ${takeover.balanceSourceSummary}` : ""}`
+                : "系统合同",
         takeoverLevel: takeover?.takeoverLevel ?? null,
         takeoverStatus: takeover?.takeoverStatus ?? null,
         takeoverStatusLabel: takeover ? this.takeoverStatusLabel(takeover.takeoverStatus) : null,
@@ -1445,7 +1464,142 @@ export class ContractReadService {
           };
         })
       };
-    });
+    })
+      : [];
+
+    if (
+      !options?.includeAffiliateFacts ||
+      typeof this.prisma.projectAffiliateContractFact?.findMany !== "function"
+    ) {
+      return systemOptions;
+    }
+
+    const [affiliateContracts, affiliateSettlementFacts] = await Promise.all([
+      this.prisma.projectAffiliateContractFact.findMany({
+        where: { projectId, status: "confirmed" },
+        orderBy: [{ signedAt: "desc" }, { id: "asc" }]
+      }),
+      typeof this.prisma.projectAffiliateSettlementFact?.findMany === "function"
+        ? this.prisma.projectAffiliateSettlementFact.findMany({
+            where: { projectId, status: "confirmed", affiliateCompanyContractId: null },
+            orderBy: [{ settledAt: "desc" }, { id: "asc" }]
+          })
+        : Promise.resolve([])
+    ]);
+
+    const contractFactsByLedger = new Map<string, typeof affiliateContracts>();
+    for (const fact of affiliateContracts) {
+      const list = contractFactsByLedger.get(fact.ledgerId) ?? [];
+      list.push(fact);
+      contractFactsByLedger.set(fact.ledgerId, list);
+    }
+
+    const settlementFactsByContractLedger = new Map<
+      string,
+      Map<
+        string,
+        {
+          settlementFactId: string;
+          settlementLedgerId: string;
+          periodLabel: string;
+          settledAt: Date;
+          netConfirmedCents: bigint;
+        }
+      >
+    >();
+    for (const s of affiliateSettlementFacts) {
+      let bySettlement = settlementFactsByContractLedger.get(s.contractLedgerId);
+      if (!bySettlement) {
+        bySettlement = new Map();
+        settlementFactsByContractLedger.set(s.contractLedgerId, bySettlement);
+      }
+      const delta = s.effectDirection === "decrease" ? -s.amountCents : s.amountCents;
+      const existing = bySettlement.get(s.ledgerId);
+      if (!existing) {
+        bySettlement.set(s.ledgerId, {
+          settlementFactId: s.id,
+          settlementLedgerId: s.ledgerId,
+          periodLabel: s.periodLabel,
+          settledAt: s.settledAt,
+          netConfirmedCents: delta
+        });
+      } else {
+        if (s.entryKind === "original") {
+          existing.settlementFactId = s.id;
+          existing.periodLabel = s.periodLabel;
+          existing.settledAt = s.settledAt;
+        }
+        existing.netConfirmedCents += delta;
+      }
+    }
+
+    const affiliateOptions: ContractBusinessOptionReadModel[] = [];
+    for (const [ledgerId, facts] of contractFactsByLedger.entries()) {
+      const original = facts.find((f) => f.entryKind === "original");
+      if (!original) continue;
+      const netAmountCents =
+        original.amountNature === "uncapped"
+          ? 0n
+          : facts.reduce(
+              (sum, f) =>
+                sum + (f.effectDirection === "decrease" ? -1n : 1n) * (f.amountCents ?? 0n),
+              0n
+            );
+      const isDirect = original.contractType === "general_direct_payment";
+      const sourceMode =
+        original.sourceMode === "approved_new_contract"
+          ? ("approved_new_contract" as const)
+          : ("post_sign_record" as const);
+      const settlementEntries = [
+        ...(settlementFactsByContractLedger.get(ledgerId)?.values() ?? [])
+      ]
+        .filter((entry) => entry.netConfirmedCents > 0n)
+        .sort((a, b) => b.settledAt.getTime() - a.settledAt.getTime())
+        .map((entry) => ({
+          settlementFactId: entry.settlementFactId,
+          settlementLedgerId: entry.settlementLedgerId,
+          periodLabel: entry.periodLabel,
+          settledAt: entry.settledAt.toISOString(),
+          netConfirmedCents: moneyCentsToApi(entry.netConfirmedCents)
+        }));
+
+      affiliateOptions.push({
+        contractId: ledgerId,
+        contractVersionId: null,
+        contractNo: original.externalContractReference,
+        contractName: original.externalContractReference,
+        contractTypeKey: original.contractType,
+        counterparty: original.counterpartyName,
+        amountCents: this.centsValue(netAmountCents > 0n ? netAmountCents : 0n),
+        versionLabel: "表外生效合同",
+        contractStatus: "effective",
+        contractStatusLabel: "已确认生效",
+        paymentSubjectType: "affiliate",
+        contractSourceKind: "affiliate_contract_fact",
+        affiliateContractFactId: original.id,
+        affiliateContractLedgerId: ledgerId,
+        affiliateName: original.affiliateNameSnapshot,
+        affiliateSourceMode: sourceMode,
+        affiliateSettlements: settlementEntries,
+        source: "system",
+        sourceLabel:
+          sourceMode === "approved_new_contract"
+            ? "表外（施工企业签约 · 新签审批）"
+            : "表外（施工企业签约 · 已签补录）",
+        takeoverLevel: null,
+        takeoverStatus: null,
+        takeoverStatusLabel: null,
+        historicalBalanceConfirmedAt: null,
+        canCreateSettlement: false,
+        settlementUnavailableReason: "表外合同请在项目经营表外台账或已签结算登记处办理结算",
+        canCreatePayment: true,
+        ...(isDirect ? { canApplyContractDirectPayment: true as const } : {}),
+        paymentUnavailableReason: null,
+        settlements: []
+      });
+    }
+
+    return [...systemOptions, ...affiliateOptions];
   }
 
   async getDetail(

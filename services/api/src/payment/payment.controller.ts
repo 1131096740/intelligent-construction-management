@@ -82,6 +82,15 @@ export class PaymentController {
       : this.paymentRead.getContractApplication(contractVersionId, undefined, sourceType);
   }
 
+  @Get("affiliate-contract-application")
+  @RequireProjectRole("payment.create")
+  affiliateContractApplication(
+    @Query("projectId") projectId: string,
+    @Query("affiliateContractFactId") affiliateContractFactId: string
+  ) {
+    return this.paymentRead.getAffiliateContractApplication(projectId, affiliateContractFactId);
+  }
+
   @Get()
   @RequirePositions(...LEDGER_READ_POSITION_KEYS)
   async list(

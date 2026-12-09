@@ -360,7 +360,7 @@ function createMockHarness() {
   const operatingSources: OperatingSourceAppendPort = {
     appendConfirmedSourceIfEnabledInTransaction: jest.fn(async (_tx, payload) => {
       operatingAppends.push(payload as unknown as Record<string, unknown>);
-      return { appended: true };
+      return null;
     })
   };
 

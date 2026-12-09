@@ -891,6 +891,39 @@ export class PermissionGuard implements CanActivate {
       return signedSettlement.projectId;
     }
 
+    const affiliateSettlementFactId =
+      typeof request.body?.affiliateSettlementFactId === "string"
+        ? request.body.affiliateSettlementFactId
+        : undefined;
+    if (affiliateSettlementFactId) {
+      const fact = await this.prisma.projectAffiliateSettlementFact.findUnique({
+        where: { id: affiliateSettlementFactId },
+        select: { projectId: true }
+      });
+      if (!fact) {
+        throw new ForbiddenException("表外结算记录不存在或当前账号无权访问");
+      }
+      return fact.projectId;
+    }
+
+    const affiliateContractFactId =
+      (typeof request.body?.affiliateContractFactId === "string"
+        ? request.body.affiliateContractFactId
+        : undefined) ??
+      (typeof request.query?.affiliateContractFactId === "string"
+        ? request.query.affiliateContractFactId
+        : undefined);
+    if (affiliateContractFactId) {
+      const fact = await this.prisma.projectAffiliateContractFact.findUnique({
+        where: { id: affiliateContractFactId },
+        select: { projectId: true }
+      });
+      if (!fact) {
+        throw new ForbiddenException("表外合同记录不存在或当前账号无权访问");
+      }
+      return fact.projectId;
+    }
+
     const contractVersionId =
       (typeof request.body?.contractVersionId === "string"
         ? request.body.contractVersionId

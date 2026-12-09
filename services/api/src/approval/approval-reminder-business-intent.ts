@@ -29,9 +29,30 @@ export async function contractReminderIntent(tx: Prisma.TransactionClient, versi
 export async function paymentReminderIntent(tx: Prisma.TransactionClient, paymentId:string, scope: Scope): Promise<ApprovalDutySmsIntent|null> {
   if (!scope.projectId || !scope.projectName || !scope.applicantName) return null;
   const payment=await tx.paymentRequest.findUnique({where:{id:paymentId},select:{
-    id:true,projectId:true,code:true,contractId:true,contractVersionId:true,settlementId:true,paymentMatter:true,requestedAmountCents:true,paidAmountCents:true,
+    id:true,projectId:true,code:true,contractId:true,contractVersionId:true,affiliateContractFactId:true,settlementId:true,paymentMatter:true,requestedAmountCents:true,paidAmountCents:true,
   }});
   if (!payment || payment.projectId !== scope.projectId) return null;
+  if (!payment.contractId || !payment.contractVersionId) {
+    const affiliateFact = payment.affiliateContractFactId
+      ? await tx.projectAffiliateContractFact.findUnique({
+          where: { id: payment.affiliateContractFactId },
+          select: { externalContractReference: true, counterpartyName: true, affiliateNameSnapshot: true }
+        })
+      : null;
+    if (!affiliateFact || !payment.code) return null;
+    return {
+      businessLabel: scope.businessLabel,
+      dutyName: scope.dutyName,
+      businessCode: payment.code,
+      scopeName: scope.projectName,
+      initiatorName: scope.applicantName,
+      subject: payment.paymentMatter?.trim() || affiliateFact.externalContractReference,
+      participants: known(affiliateFact.affiliateNameSnapshot, affiliateFact.counterpartyName),
+      amountText: yuan(payment.requestedAmountCents),
+      details: [`施工企业付款需求`, `本申请已付 ${yuan(payment.paidAmountCents)}`],
+      targetPath: approvalDutyTarget("payment", payment.id)
+    };
+  }
   const [contract,version,settlement]=await Promise.all([
     tx.contract.findUnique({where:{id:payment.contractId},select:{projectId:true,name:true,counterparty:true}}),
     tx.contractVersion.findUnique({where:{id:payment.contractVersionId},select:{contractId:true,companyEntityNameSnapshot:true}}),

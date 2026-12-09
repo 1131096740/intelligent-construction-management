@@ -1,4 +1,10 @@
 import { assertContractAdvanceCapacityForExistingPayment } from "./contract-advance-capacity";
+import {
+  assertAffiliateDirectPaymentCapacity,
+  assertAffiliateSettlementPaymentCapacity,
+  loadAffiliateContractPaymentCapacity,
+  lockAffiliateContractPaymentCapacityRows
+} from "./affiliate-contract-payment-capacity";
 import { PAYMENT_TEXT_AGREEMENT_BASIS } from "./payment-text-agreement";
 import { randomUUID } from "node:crypto";
 import { paymentApprovalAmountEntryValues } from "./payment-approval-amount-business-entry-definition";
@@ -931,25 +937,52 @@ export async function reviewApproval(
       );
     }
 
-    if (flowCompleted && payment.sourceType === "signed_settlement") {
+    if (flowCompleted && payment.affiliateContractLedgerId) {
+      await lockAffiliateContractPaymentCapacityRows(
+        tx,
+        payment.projectId,
+        payment.affiliateContractLedgerId
+      );
+      const snapshot = await loadAffiliateContractPaymentCapacity(tx, {
+        projectId: payment.projectId,
+        affiliateContractLedgerId: payment.affiliateContractLedgerId,
+        excludePaymentRequestId: payment.id
+      });
+      if (payment.sourceType === "affiliate_direct_payment") {
+        assertAffiliateDirectPaymentCapacity(snapshot, approvedAmountCents, "批准");
+      } else {
+        assertAffiliateSettlementPaymentCapacity(snapshot, approvedAmountCents, "批准");
+      }
+    }
+
+    if (flowCompleted && payment.sourceType === "signed_settlement" && payment.contractId && payment.contractVersionId) {
       await assertSignedSettlementApprovalCapacity(
         deps,
         tx,
-        payment,
+        { ...payment, contractId: payment.contractId, contractVersionId: payment.contractVersionId },
         approvedAmountCents,
         actorUserId
       );
     }
 
-    if (flowCompleted && payerFacts.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS) {
-      await assertTextAgreementCapacity(tx, payment, approvedAmountCents);
+    if (flowCompleted && payerFacts.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS && payment.contractId && payment.contractVersionId) {
+      await assertTextAgreementCapacity(
+        tx,
+        { ...payment, contractId: payment.contractId, contractVersionId: payment.contractVersionId },
+        approvedAmountCents
+      );
     }
 
-    if (flowCompleted && payment.sourceType === "contract_advance") {
-      await assertContractAdvanceCapacityForExistingPayment(tx, payment, approvedAmountCents, {
-        errorPrefix: "合同预付款超过有效合同可批准总额",
-        actionVerb: "批准"
-      });
+    if (flowCompleted && payment.sourceType === "contract_advance" && payment.contractId && payment.contractVersionId) {
+      await assertContractAdvanceCapacityForExistingPayment(
+        tx,
+        { ...payment, contractId: payment.contractId, contractVersionId: payment.contractVersionId },
+        approvedAmountCents,
+        {
+          errorPrefix: "合同预付款超过有效合同可批准总额",
+          actionVerb: "批准"
+        }
+      );
     }
 
     const approved = await tx.paymentRequest.update({

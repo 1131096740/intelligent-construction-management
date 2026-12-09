@@ -719,6 +719,18 @@ export interface ContractBusinessOptionReadModel {
   contractStatus: string;
   contractStatusLabel: string;
   paymentSubjectType?: "our_company" | "affiliate";
+  contractSourceKind?: "system_contract" | "affiliate_contract_fact";
+  affiliateContractFactId?: string | null;
+  affiliateContractLedgerId?: string | null;
+  affiliateName?: string | null;
+  affiliateSourceMode?: "approved_new_contract" | "post_sign_record" | "historical_takeover" | null;
+  affiliateSettlements?: Array<{
+    settlementFactId: string;
+    settlementLedgerId: string;
+    periodLabel: string;
+    settledAt: string;
+    netConfirmedCents: MoneyCents;
+  }>;
   source: ContractBusinessOptionSource;
   sourceLabel: string;
   takeoverLevel: string | null;

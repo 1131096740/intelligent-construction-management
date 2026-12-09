@@ -872,9 +872,12 @@ export class ProjectAffiliateBusinessService {
         let approvedPaymentRequest: {
           id: string;
           sourceType: string;
-          contractId: string;
-          contractVersionId: string;
+          contractId: string | null;
+          contractVersionId: string | null;
           settlementId: string | null;
+          affiliateContractFactId?: string | null;
+          affiliateContractLedgerId?: string | null;
+          affiliateSettlementFactId?: string | null;
         } | null = null;
         let resolvedPaymentRequestId: string | null = null;
         const existing = await tx.projectAffiliatePaymentFact.findUnique({
@@ -932,6 +935,9 @@ export class ProjectAffiliateBusinessService {
               contractId: true,
               contractVersionId: true,
               settlementId: true,
+              affiliateContractFactId: true,
+              affiliateContractLedgerId: true,
+              affiliateSettlementFactId: true,
               approvedAmountCents: true,
               requestedAmountCents: true
             }
@@ -949,13 +955,13 @@ export class ProjectAffiliateBusinessService {
               "施工企业付款只能关联已审批且付款主体为施工企业的付款申请"
             );
           }
-          const expectedPaymentSourceType =
+          const allowedPaymentSourceTypes =
             paymentKind === "normal"
-              ? "settlement"
+              ? ["settlement", "signed_settlement", "affiliate_settlement_fact"]
               : paymentKind === "advance"
-                ? "contract_advance"
-                : "contract_due";
-          if (paymentRequest.sourceType !== expectedPaymentSourceType) {
+                ? ["contract_advance"]
+                : ["contract_due", "affiliate_direct_payment"];
+          if (!allowedPaymentSourceTypes.includes(paymentRequest.sourceType)) {
             throw new BadRequestException("施工企业付款类型与付款申请来源不一致");
           }
           approvedPaymentRequest = paymentRequest;
@@ -1583,9 +1589,12 @@ async function assertAffiliatePaymentRequestMatchesDebt(
   input: {
     paymentRequest: {
       sourceType: string;
-      contractId: string;
-      contractVersionId: string;
+      contractId: string | null;
+      contractVersionId: string | null;
       settlementId: string | null;
+      affiliateContractFactId?: string | null;
+      affiliateContractLedgerId?: string | null;
+      affiliateSettlementFactId?: string | null;
     };
     projectId: string;
     contract: AffiliateContractFactRow;
@@ -1593,6 +1602,31 @@ async function assertAffiliatePaymentRequestMatchesDebt(
     counterpartyName: string;
   }
 ) {
+  if (input.paymentRequest.affiliateContractLedgerId) {
+    if (input.paymentRequest.affiliateContractLedgerId !== input.contract.ledgerId) {
+      throw new BadRequestException("施工企业付款申请与当前表外合同不一致");
+    }
+    if (input.paymentRequest.sourceType === "affiliate_direct_payment") {
+      if (input.settlement) {
+        throw new BadRequestException("表外直接付款需求不得关联施工企业结算");
+      }
+      return;
+    }
+    if (input.paymentRequest.affiliateSettlementFactId && input.settlement) {
+      const reqSettlement = await tx.projectAffiliateSettlementFact.findUnique({
+        where: { id: input.paymentRequest.affiliateSettlementFactId },
+        select: { ledgerId: true }
+      });
+      if (!reqSettlement || reqSettlement.ledgerId !== input.settlement.ledgerId) {
+        throw new BadRequestException("施工企业付款申请关联的表外结算与本次实付结算不一致");
+      }
+    }
+    return;
+  }
+
+  if (!input.paymentRequest.contractVersionId || !input.paymentRequest.contractId) {
+    throw new BadRequestException("施工企业付款申请缺少关联合同信息");
+  }
   const version = await tx.contractVersion.findUnique({
     where: { id: input.paymentRequest.contractVersionId },
     select: {

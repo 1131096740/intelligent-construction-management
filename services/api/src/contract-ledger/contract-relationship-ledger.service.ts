@@ -283,7 +283,7 @@ export class ContractRelationshipLedgerService {
           tx.paymentExecution.findMany({ where: { paymentRequestId: { in: requests.map((r) => r.id) } }, include: { payerAttestation: true }, take: MAX_ROWS + 1 }),
           tx.projectAffiliatePaymentFact.findMany({ where: { ...scope, status: "confirmed" }, take: MAX_ROWS + 1 })
         ]); assertBounded(executions, payments);
-        for (const e of executions) { const r = requestById.get(e.paymentRequestId); if (!r) continue;
+        for (const e of executions) { const r = requestById.get(e.paymentRequestId); if (!r || !r.contractId || !r.contractVersionId) continue;
           const row = normal(r.contractId, r.contractVersionId, e.id); if (!row) continue;
           const payerCompanyId=e.payerAttestation?.holderCompanyEntityId??e.companyEntityIdSnapshot,payerCompanyName=e.payerAttestation?.holderNameSnapshot??e.companyEntityNameSnapshot;
           if(payerCompanyId&&payerCompanyName)involvedCompanies.set(payerCompanyId,payerCompanyName);

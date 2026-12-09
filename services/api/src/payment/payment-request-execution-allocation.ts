@@ -30,14 +30,22 @@ export async function createContractDuePaymentExecutionAllocations(
     await tx.$executeRaw`SELECT public.jg_append_text_payment_allocation_v1(${paymentExecutionId}::text)`;
     return;
   }
-  if (payment.paymentTermsStageId && payment.paymentTermsVersionId) {
+  if (!payment.contractId || !payment.contractVersionId) {
+    throw new BadRequestException("付款申请缺少关联合同或版本信息，不能分配我方实付");
+  }
+  const boundPayment = {
+    ...payment,
+    contractId: payment.contractId,
+    contractVersionId: payment.contractVersionId
+  };
+  if (boundPayment.paymentTermsStageId && boundPayment.paymentTermsVersionId) {
     const [contractVersion, stage] = await Promise.all([
       tx.contractVersion.findUnique({
-        where: { id: payment.contractVersionId },
+        where: { id: boundPayment.contractVersionId },
         select: { id: true, amountCents: true, effectiveAt: true }
       }),
       tx.paymentTermsStage.findUnique({
-        where: { id: payment.paymentTermsStageId },
+        where: { id: boundPayment.paymentTermsStageId },
         select: {
           id: true,
           paymentTermsVersionId: true,
@@ -55,7 +63,7 @@ export async function createContractDuePaymentExecutionAllocations(
     if (!contractVersion || !contractVersion.effectiveAt) {
       throw new BadRequestException("合同生效事实缺失，不能登记实付");
     }
-    assertGenericContractPaymentStage(stage, payment.paymentTermsVersionId);
+    assertGenericContractPaymentStage(stage, boundPayment.paymentTermsVersionId);
 
     const contractAmountCents = dbMoneyToBigInt(contractVersion.amountCents, "合同金额");
     const configuredAmountCents = stage!.fixedAmountCents !== null
@@ -71,15 +79,15 @@ export async function createContractDuePaymentExecutionAllocations(
     await tx.paymentExecutionAllocation.createMany({
       data: [{
         paymentExecutionId,
-        paymentRequestId: payment.id,
-        projectId: payment.projectId,
-        contractId: payment.contractId,
+        paymentRequestId: boundPayment.id,
+        projectId: boundPayment.projectId,
+        contractId: boundPayment.contractId,
         contractVersionId: contractVersion.id,
         settlementId: null,
         sourceType: "contract_due",
         allocationType: "contract_due_payment",
-        sourceRowId: `contract:${payment.paymentTermsVersionId}:${stage!.id}`,
-        paymentTermsVersionId: payment.paymentTermsVersionId,
+        sourceRowId: `contract:${boundPayment.paymentTermsVersionId}:${stage!.id}`,
+        paymentTermsVersionId: boundPayment.paymentTermsVersionId,
         stageType: stage!.stageType,
         stageId: stage!.id,
         stageName: stage!.name,
@@ -100,7 +108,7 @@ export async function createContractDuePaymentExecutionAllocations(
 
   const contractSettlements = await tx.settlement.findMany({
     where: {
-      contractId: payment.contractId,
+      contractId: boundPayment.contractId,
       status: { in: [...CONTRACT_DUE_PAYMENT_SETTLEMENT_STATUSES] }
     },
     select: {
@@ -118,7 +126,7 @@ export async function createContractDuePaymentExecutionAllocations(
   const settlementIds = contractSettlements.map((settlement) => settlement.id);
   const historicalBalance = await confirmedHistoricalBalanceForContract(
     tx,
-    payment.contractId
+    boundPayment.contractId
   );
   const paymentTermsVersionIds = [
     ...new Set([
@@ -187,14 +195,14 @@ export async function createContractDuePaymentExecutionAllocations(
     loadSettlementPaymentConfirmationFacts(tx, settlementIds),
     tx.paymentExecutionAllocation.findMany({
       where: {
-        contractId: payment.contractId,
+        contractId: boundPayment.contractId,
         allocationType: { in: ["contract_due_payment", "advance_deduction"] }
       },
       select: { paymentRequestId: true, allocationType: true, sourceRowId: true, amountCents: true }
     }),
     paymentRequestClient.findMany({
       where: {
-        contractId: payment.contractId,
+        contractId: boundPayment.contractId,
         sourceType: "contract_due",
         settlementId: null,
         paidAmountCents: { gt: 0 }
@@ -209,7 +217,7 @@ export async function createContractDuePaymentExecutionAllocations(
     }),
     paymentRequestClient.findMany({
       where: {
-        contractId: payment.contractId,
+        contractId: boundPayment.contractId,
         sourceType: "settlement",
         settlementId: { in: settlementIds },
         status: { in: [...SETTLEMENT_CAPACITY_PAYMENT_STATUSES] }
@@ -224,7 +232,7 @@ export async function createContractDuePaymentExecutionAllocations(
     }),
     paymentRequestClient.findMany({
       where: {
-        contractId: payment.contractId,
+        contractId: boundPayment.contractId,
         sourceType: "contract_advance",
         paymentTermsVersionId: { in: paymentTermsVersionIds },
         paidAmountCents: { gt: 0 }
@@ -241,7 +249,7 @@ export async function createContractDuePaymentExecutionAllocations(
       ? projectProxyPaymentClient.findMany({
           where: {
             voidedAt: null,
-            OR: [{ contractId: payment.contractId }, { settlementId: { in: settlementIds } }]
+            OR: [{ contractId: boundPayment.contractId }, { settlementId: { in: settlementIds } }]
           },
           select: { settlementId: true, amountCents: true }
         })
@@ -385,9 +393,9 @@ export async function createContractDuePaymentExecutionAllocations(
   ) =>
     allocationRows.map((allocation, index) => ({
       paymentExecutionId,
-      paymentRequestId: payment.id,
-      projectId: payment.projectId,
-      contractId: payment.contractId,
+      paymentRequestId: boundPayment.id,
+      projectId: boundPayment.projectId,
+      contractId: boundPayment.contractId,
       contractVersionId: allocation.contractVersionId,
       settlementId: allocation.settlementId,
       sourceType: "contract_due",
