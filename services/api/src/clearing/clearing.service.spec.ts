@@ -558,7 +558,7 @@ describe("ClearingService", () => {
     };
     const { service, audit } = serviceWith({
       tx,
-      roleScopesByUser: { "finance-2": ["finance_staff"] }
+      roleScopesByUser: { "finance-2": ["finance_accountant"] }
     });
 
     await expect(service.attestEvent("finance-2", "event-1", {

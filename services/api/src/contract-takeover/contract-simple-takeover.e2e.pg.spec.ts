@@ -17,6 +17,7 @@ const ALL_ROLES = [
   "contract_staff",
   "contract_director",
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "comprehensive_director",
   "material_director",
@@ -428,12 +429,15 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(submitted1.status).toBe(201);
     expect(submitted1.body.takeover.takeoverStatus).toBe("pending_finance");
     expect(
-      smsCalls.some(call => call.phone === actors.finance_staff.phone && call.nodeName === "财务")
+      smsCalls.some(call => call.phone === actors.finance_accountant.phone && call.nodeName === "财务")
     ).toBe(true);
+    expect(
+      smsCalls.some(call => call.phone === actors.finance_staff.phone)
+    ).toBe(false);
 
     // 验证财务专员可在首页工作台看到直达链接待办且合同分类不为“无合同业务”
     const financeWork = await api<{ queues: { pending: Array<{ id: string; nextAction: string; targetPath: string; contractRelationshipLabel?: string }> } }>(
-      "finance_staff",
+      "finance_accountant",
       "/me/work-items"
     );
     expect(financeWork.status).toBe(200);
@@ -454,7 +458,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
         financeConfirmedByName: string | null;
         financeConfirmedAt: string | null;
       };
-    }>("finance_staff", `/contract-takeovers/simple/${takeoverId}/finance-confirm`, "POST", {
+    }>("finance_accountant", `/contract-takeovers/simple/${takeoverId}/finance-confirm`, "POST", {
       historicalSettledYuan: 20000,
       historicalPaidYuan: 10000
     });
@@ -794,7 +798,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
 
     expect((await api("contract_staff", `/contract-takeovers/simple/${takeoverId}/submit-review`, "POST")).status).toBe(201);
     expect(
-      (await api("finance_staff", `/contract-takeovers/simple/${takeoverId}/finance-confirm`, "POST", {
+      (await api("finance_accountant", `/contract-takeovers/simple/${takeoverId}/finance-confirm`, "POST", {
         historicalSettledYuan: 10,
         historicalPaidYuan: 10
       })).status
@@ -977,7 +981,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
 
     expect((await api("contract_staff", `/contract-takeovers/simple/${opTakeoverId}/submit-review`, "POST")).status).toBe(201);
     expect(
-      (await api("finance_staff", `/contract-takeovers/simple/${opTakeoverId}/finance-confirm`, "POST", {
+      (await api("finance_accountant", `/contract-takeovers/simple/${opTakeoverId}/finance-confirm`, "POST", {
         historicalSettledYuan: 200,
         historicalPaidYuan: 500
       })).status
@@ -1067,7 +1071,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     ).toBe(201);
     expect((await api("contract_staff", `/contract-takeovers/simple/${genId}/submit-review`, "POST")).status).toBe(201);
     expect(
-      (await api("finance_staff", `/contract-takeovers/simple/${genId}/finance-confirm`, "POST", {
+      (await api("finance_accountant", `/contract-takeovers/simple/${genId}/finance-confirm`, "POST", {
         historicalSettledYuan: 0,
         historicalPaidYuan: 4000
       })).status
@@ -1274,7 +1278,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     ).toBe(201);
     expect((await api("contract_staff", `/contract-takeovers/simple/${proId}/submit-review`, "POST")).status).toBe(201);
     expect(
-      (await api("finance_staff", `/contract-takeovers/simple/${proId}/finance-confirm`, "POST", {
+      (await api("finance_accountant", `/contract-takeovers/simple/${proId}/finance-confirm`, "POST", {
         historicalSettledYuan: 30000,
         historicalPaidYuan: 20000
       })).status

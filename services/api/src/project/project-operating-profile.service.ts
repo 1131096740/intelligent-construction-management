@@ -677,7 +677,7 @@ export class ProjectOperatingProfileService {
         })
       : [];
     return [...projectMembers.map((row) => row.positionKey), ...positions.map((row) => row.key)]
-      .some((key) => key === "finance_staff" || key === "finance_director");
+      .some((key) => key === "finance_accountant" || key === "finance_director");
   }
 }
 

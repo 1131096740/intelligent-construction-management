@@ -15,6 +15,7 @@ export const JXC_INTEGRATION_ALLOWED_ROLE_KEYS = [
   "deputy_general_manager",
   "finance_director",
   "finance_staff",
+  "finance_accountant",
   "material_director",
   "material_staff"
 ] as const satisfies readonly RoleKey[];

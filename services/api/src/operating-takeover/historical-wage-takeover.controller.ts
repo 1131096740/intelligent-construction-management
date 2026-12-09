@@ -20,7 +20,7 @@ export class HistoricalWageTakeoverController {
   @Get("options")
   @UseAnyProjectPositionScope()
   @RequireProjectRole("clearing.prepare")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   options(@CurrentUser() user: AuthenticatedUser, @Query("projectId") projectId?: string) {
     return this.historicalWages.options(user.id, projectId);
   }
@@ -28,7 +28,7 @@ export class HistoricalWageTakeoverController {
   @Post("scopes/selection-ref")
   @UseAnyProjectPositionScope()
   @RequireProjectRole("clearing.prepare")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   issueScopedCommandSelection(@CurrentUser() user: AuthenticatedUser, @Body() body: HistoricalWageTakeoverSelectionRenewalDto) {
     return this.historicalWages.issueScopedCommandSelection(user.id, body);
   }
@@ -36,7 +36,7 @@ export class HistoricalWageTakeoverController {
   @Post("scopes")
   @UseAnyProjectPositionScope()
   @RequireProjectRole("clearing.prepare")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   createScope(@CurrentUser() user: AuthenticatedUser, @Body() body: HistoricalWageTakeoverCommandDto) {
     return this.historicalWages.createScope(user.id, body);
   }
@@ -44,7 +44,7 @@ export class HistoricalWageTakeoverController {
   @Post("scopes/apply")
   @UseAnyProjectPositionScope()
   @RequireProjectRole("clearing.prepare")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   apply(@CurrentUser() user: AuthenticatedUser, @Body() body: HistoricalWageTakeoverCommandDto) {
     return this.historicalWages.apply(user.id, body);
   }

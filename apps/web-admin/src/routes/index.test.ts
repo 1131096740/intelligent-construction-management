@@ -758,6 +758,17 @@ describe("web admin routes", () => {
       "资金办理工作台",
       "资金执行案件",
       "公司互转台账",
+      "统一更正"
+    ]);
+    expect(
+      visibleAdminNavigationGroups(["finance_accountant"])
+        .find((group) => group.label === "财务岗")
+        ?.items.map((item) => item.label)
+    ).toEqual([
+      "资金流水",
+      "付款工作台",
+      "待补合同暂付款",
+      "公司互转台账",
       "资金移动工作台",
       "历史工资承担",
       "历史工资应付核销",

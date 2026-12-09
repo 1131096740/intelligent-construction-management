@@ -40,7 +40,7 @@ const definition: BusinessEntrySceneDefinition = {
       precision: 0,
       required: true,
       options: [{ value: "operating_with_takeover", label: "正式使用、历史接管中" }],
-      permissions: { view: ["finance_staff"], edit: ["finance_staff"] },
+      permissions: { view: ["finance_accountant"], edit: ["finance_accountant"] },
       display: {
         formHint: "选择经营接管状态",
         gridColumn: "经营接管状态",
@@ -496,7 +496,7 @@ describe("BusinessEntryDefinitionService", () => {
     const service = new BusinessEntryDefinitionService(
       createBusinessEntryDefinitionRegistry([definition, companyDefinition]),
       accessRegistry([definition, companyDefinition]),
-      projectVisibility(["finance_staff"]),
+      projectVisibility(["finance_accountant"]),
       snapshots,
       prisma as never,
       undefined as never,
@@ -558,7 +558,7 @@ describe("BusinessEntryDefinitionService", () => {
     const service = new BusinessEntryDefinitionService(
       createBusinessEntryDefinitionRegistry([definition]),
       accessRegistry([definition]),
-      projectVisibility(["finance_staff"]),
+      projectVisibility(["finance_accountant"]),
       snapshotStoreMock(),
       projectPrisma() as never,
       undefined as never
@@ -582,7 +582,7 @@ describe("BusinessEntryDefinitionService", () => {
     const service = new BusinessEntryDefinitionService(
       createBusinessEntryDefinitionRegistry([definition]),
       accessRegistry([definition]),
-      projectVisibility(["finance_staff"]),
+      projectVisibility(["finance_accountant"]),
       snapshots,
       projectPrisma() as never,
       undefined as never
@@ -605,7 +605,7 @@ describe("BusinessEntryDefinitionService", () => {
   it("freezes and persists through the caller's existing Prisma transaction client", async () => {
     const registry = createBusinessEntryDefinitionRegistry([definition]);
     const tx = projectTransactionClient();
-    const visibility = projectVisibility(["finance_staff"]);
+    const visibility = projectVisibility(["finance_accountant"]);
     const rootPrisma = projectPrisma();
     rootPrisma.project.findUnique.mockRejectedValue(
       new Error("root prisma must not be used by joined transaction freeze")
@@ -703,7 +703,7 @@ describe("BusinessEntryDefinitionService", () => {
 
   it("uses server-resolved project roles for validation and freezes the accepted version", async () => {
     const registry = createBusinessEntryDefinitionRegistry([definition]);
-    const visibility = projectVisibility(["finance_staff"]);
+    const visibility = projectVisibility(["finance_accountant"]);
     const snapshots = snapshotStoreMock(
       jest.fn().mockImplementation(async (_projectId, _userId, snapshot) => snapshot)
     );
@@ -773,7 +773,7 @@ describe("BusinessEntryDefinitionService", () => {
           definitionVersion: 3,
           target: { entityType: "project", entityId: "project-1" },
           values: { takeoverStatus: "operating_with_takeover" },
-          effectiveRoleKeys: ["finance_staff"]
+          effectiveRoleKeys: ["finance_accountant"]
         } as never,
         "2026-08-16T10:00:00.000Z"
       )
@@ -782,7 +782,7 @@ describe("BusinessEntryDefinitionService", () => {
 
   it("rejects wrong-domain and cross-project targets before validation or freeze", async () => {
     const registry = createBusinessEntryDefinitionRegistry([definition]);
-    const visibility = projectVisibility(["finance_staff"]);
+    const visibility = projectVisibility(["finance_accountant"]);
     const snapshots = snapshotStoreMock();
     const service = new BusinessEntryDefinitionService(
       registry,
@@ -863,7 +863,7 @@ describe("BusinessEntryDefinitionService", () => {
     const service = new BusinessEntryDefinitionService(
       createBusinessEntryDefinitionRegistry([versionDefinition]),
       access,
-      projectVisibility(["finance_staff"]),
+      projectVisibility(["finance_accountant"]),
       snapshotStoreMock(),
       projectPrisma() as never,
       authorizationMock()
@@ -907,7 +907,7 @@ describe("BusinessEntryDefinitionService", () => {
     const registry = createBusinessEntryDefinitionRegistry([definition]);
     const visibility = {
       effectiveRoleScopes: jest.fn().mockResolvedValue({
-        globalRoleKeys: ["finance_staff"],
+        globalRoleKeys: ["finance_accountant"],
         projectRoleKeys: []
       })
     };
@@ -989,7 +989,7 @@ describe("BusinessEntryDefinitionService", () => {
 
   it("resolves import fields and validates an Excel batch with one authoritative role lookup", async () => {
     const registry = createBusinessEntryDefinitionRegistry([definition]);
-    const visibility = projectVisibility(["finance_staff"]);
+    const visibility = projectVisibility(["finance_accountant"]);
     const service = new BusinessEntryDefinitionService(
       registry,
       accessRegistry([definition]),
@@ -1180,7 +1180,7 @@ describe("BusinessEntryDefinitionService", () => {
       {
         project: { findUnique: jest.fn() },
         userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "finance" }]) },
-        position: { findMany: jest.fn().mockResolvedValue([{ key: "finance_staff" }]) }
+        position: { findMany: jest.fn().mockResolvedValue([{ key: "finance_accountant" }]) }
       } as never,
       authorizationMock()
     );

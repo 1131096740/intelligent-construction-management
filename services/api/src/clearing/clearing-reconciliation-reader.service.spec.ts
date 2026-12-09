@@ -90,7 +90,7 @@ describe("ClearingReconciliationReaderService", () => {
     };
     const roles = {
       resolveActiveRoleScopesInTransaction: jest.fn().mockResolvedValue([
-        "finance_staff"
+        "finance_accountant"
       ])
     };
     const service = new ClearingReconciliationReaderService(

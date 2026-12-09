@@ -25,7 +25,7 @@ const DUTY_POSITION_RULES: Record<
     requirementText: "合同员或合同部主管"
   },
   finance: {
-    allowed: new Set(["finance_staff", "finance_director"]),
+    allowed: new Set(["finance_accountant", "finance_director"]),
     requirementText: "财务或财务主管"
   },
   supervisor: {

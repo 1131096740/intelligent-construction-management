@@ -213,7 +213,7 @@ export function assertNecessaryExpenseReserveTransition(input: {
     throw new ConflictException("必要准备冻结指纹已变化，请刷新后重试");
   }
   const requiredRoleByAction: Record<NecessaryExpenseReserveTransitionAction, RoleKey> = {
-    submit: input.actorRoles.includes("finance_director") ? "finance_director" : "finance_staff",
+    submit: input.actorRoles.includes("finance_director") ? "finance_director" : "finance_accountant",
     attest: "project_manager",
     confirm: "finance_director",
     return: "finance_director"

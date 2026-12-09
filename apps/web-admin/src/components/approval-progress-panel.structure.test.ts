@@ -183,4 +183,157 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(collectText(failedRoot)).toContain("供应商已受理，送达待确认");
     failedApp.unmount();
   });
+
+  it("手动短信催办：单人默认选中，多人默认不勾选并展示职责，仅发送给勾选对象", async () => {
+    const source = readSrc("components/ApprovalProgressPanel.vue");
+    const { descriptor } = parse(source, { filename: "ApprovalProgressPanel.vue" });
+    const script = compileScript(descriptor, { id: "ApprovalProgressPanel.vue", inlineTemplate: true });
+    const compiled = ts.transpileModule(script.content, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+    }).outputText;
+
+    const singleFlow = {
+      id: "inst-single",
+      businessType: "payment",
+      businessId: "pay-1",
+      title: "付款审批",
+      businessCode: "FK-001",
+      projectName: "演示项目",
+      applicant: { id: "u-init", name: "发起人" },
+      status: "in_progress",
+      createdAt: "2026-12-09T01:00:00Z",
+      currentNodeIndex: 0,
+      currentNodeName: "财务主管",
+      nodes: [
+        { name: "财务主管", mode: "或签", status: "处理中", participants: [{ id: "u-dir", name: "财务主管张" }], pending: [{ id: "u-dir", name: "财务主管张" }], legacyRoster: false }
+      ],
+      pendingRecipients: [{ id: "u-dir", name: "财务主管张" }],
+      remindableRecipients: [{ id: "u-dir", name: "财务主管张" }],
+      reminderToken: "a".repeat(64),
+      canRemind: true,
+      reminderUnavailableReason: null,
+      nextRemindAt: null,
+      history: [],
+      reminders: [],
+      viewerOnly: false,
+      canHandle: false
+    };
+
+    const multiFlow = {
+      ...singleFlow,
+      id: "inst-multi",
+      businessCode: "FK-002",
+      currentNodeName: "董事长/总经理审批",
+      nodes: [
+        {
+          name: "董事长/总经理审批",
+          mode: "或签",
+          status: "处理中",
+          participants: [
+            { id: "u-chair", name: "王董事长" },
+            { id: "u-gm", name: "李总经理" }
+          ],
+          pending: [
+            { id: "u-chair", name: "王董事长" },
+            { id: "u-gm", name: "李总经理" }
+          ],
+          legacyRoster: false
+        }
+      ],
+      pendingRecipients: [
+        { id: "u-chair", name: "王董事长" },
+        { id: "u-gm", name: "李总经理" }
+      ],
+      remindableRecipients: [
+        { id: "u-chair", name: "王董事长" },
+        { id: "u-gm", name: "李总经理" }
+      ],
+      reminderToken: "b".repeat(64)
+    };
+
+    const fetchApprovalProgress = vi.fn().mockImplementation(async (id: string) =>
+      id === "inst-single" ? singleFlow : multiFlow
+    );
+    const remindApprovalBySms = vi.fn().mockImplementation(async (id: string) =>
+      id === "inst-single" ? singleFlow : multiFlow
+    );
+
+    const exports = {} as { default: Vue.Component };
+    new Function("require", "exports", compiled)((name: string) => {
+      if (name === "vue") return Vue;
+      if (name === "@jiangkong/shared-domain") return { chinaDateTimeInput: () => "2026-12-09 09:00" };
+      if (name === "../api/approval-progress.api") {
+        return {
+          ApprovalProgressApiError: class extends Error { status = 400; },
+          fetchApprovalProgress,
+          listApprovalProgress: vi.fn(),
+          remindApprovalBySms
+        };
+      }
+      if (name === "../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-init" } }) };
+      if (name === "./DutySmsStatusPanel.vue") return { default: defineComponent({ render: () => null }) };
+      if (name === "./approval/ApprovalDocumentDownload.vue") return { default: defineComponent({ render: () => null }) };
+      throw new Error(`Unexpected dependency: ${name}`);
+    }, exports);
+
+    const Panel = exports.default;
+    const Stub = (name: string) => defineComponent({
+      name,
+      props: ["confirmBtn", "value", "options", "disabled", "loading", "theme", "variant", "placement", "message"],
+      emits: ["confirm", "change", "click"],
+      setup(props, { slots, emit }) {
+        return () => h(name, {
+          ...props,
+          onConfirm: () => emit("confirm"),
+          onChange: (val: unknown) => emit("change", val),
+          onClick: () => emit("click")
+        }, [slots.content?.(), slots.default?.()]);
+      }
+    });
+
+    const mountPanel = async (instanceId: string) => {
+      const root = makeNode("root");
+      const app = testRenderer.createApp(Panel, { instanceId });
+      for (const name of ["TButton", "TAlert", "TPopconfirm", "TCheckboxGroup"]) app.component(name, Stub(name));
+      app.mount(root);
+      await flush();
+      return { root, app };
+    };
+
+    // 1. 单人待办：默认自动选中，直接可发送
+    const single = await mountPanel("inst-single");
+    const singlePop = findNodes(single.root, (item) => item.tag === "TPopconfirm")[0];
+    expect((singlePop.props.confirmBtn as { disabled: boolean }).disabled).toBe(false);
+    expect(collectText(singlePop)).toContain("向财务主管张发送审批催办短信？");
+    single.app.unmount();
+
+    // 2. 多人待办：默认不全选、确认按钮禁用、展示职责标签，勾选 1 人后仅发送给该人
+    const multi = await mountPanel("inst-multi");
+    const multiPop = findNodes(multi.root, (item) => item.tag === "TPopconfirm")[0];
+    expect((multiPop.props.confirmBtn as { disabled: boolean }).disabled).toBe(true);
+    expect(collectText(multiPop)).toContain("请勾选需要催办的待处理人（默认不全选，避免打扰他人）");
+
+    const checkboxGroup = findNodes(multi.root, (item) => item.tag === "TCheckboxGroup")[0];
+    expect(checkboxGroup.props.value).toEqual([]);
+    expect(checkboxGroup.props.options).toEqual([
+      { label: "王董事长（董事长/总经理审批）", value: "u-chair" },
+      { label: "李总经理（董事长/总经理审批）", value: "u-gm" }
+    ]);
+
+    (checkboxGroup.props.onChange as (v: string[]) => void)(["u-chair"]);
+    await flush();
+
+    const updatedPop = findNodes(multi.root, (item) => item.tag === "TPopconfirm")[0];
+    expect((updatedPop.props.confirmBtn as { disabled: boolean }).disabled).toBe(false);
+    expect(collectText(updatedPop)).toContain("向王董事长（董事长/总经理审批）发送审批催办短信？");
+
+    (updatedPop.props.onConfirm as () => void)();
+    await flush();
+
+    expect(remindApprovalBySms).toHaveBeenCalledTimes(1);
+    expect(remindApprovalBySms.mock.calls[0][0]).toBe("inst-multi");
+    expect(remindApprovalBySms.mock.calls[0][2]).toBe("b".repeat(64));
+    expect(remindApprovalBySms.mock.calls[0][3]).toEqual(["u-chair"]);
+    multi.app.unmount();
+  });
 });

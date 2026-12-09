@@ -4,7 +4,7 @@ import { ContractWorkCompletionApprovalService } from "./contract-work-completio
 
 const witnessKey = "a".repeat(64);
 
-function fixture(author = "author", financeRoleKeys = ["finance_staff"]) {
+function fixture(author = "author", financeRoleKeys = ["finance_director"]) {
   const assignments = [
     { userId: "contract", roleKey: "contract_director" },
     { userId: "manager", roleKey: "project_manager" },
@@ -150,19 +150,19 @@ describe("其他合同履约的三个并联职责", () => {
     expect(fact).toHaveBeenCalledTimes(1);
   });
 
-  it("财务同一人兼任两岗时按冻结顺序只确认一次，三项齐全才计一次成本", async () => {
+  it("财务主管职责仅允许财务主管确认（出纳不能替代），三项齐全才计一次成本", async () => {
     const { service, fact, action, ledger } = fixture("author", ["finance_staff", "finance_director"]);
     await service.submit("version", "report", "author");
 
     const visible = await service.view("version", "finance");
     expect(visible.entries).toEqual([expect.objectContaining({
-      duties: [{ index: 2, name: "财务", selfReview: false, canReview: true }]
+      duties: [{ index: 2, name: "财务主管", selfReview: false, canReview: true }]
     })]);
 
     const financeApproval = { approvalInstanceId: "round", dutyIndex: 2, decision: "approve" } as const;
     await expect(service.review("version", "report", "finance", financeApproval)).resolves.toMatchObject({ status: "in_approval" });
     expect(action).toHaveBeenLastCalledWith(expect.objectContaining({
-      approvedRoleKey: "finance_staff", representedUserId: "finance"
+      approvedRoleKey: "finance_director", representedUserId: "finance"
     }));
     await expect(service.review("version", "report", "finance", financeApproval)).rejects.toMatchObject({ status: 409 });
     expect(action).toHaveBeenCalledTimes(1);
@@ -173,6 +173,14 @@ describe("其他合同履约的三个并联职责", () => {
     })).resolves.toMatchObject({ status: "confirmed" });
     expect(fact).toHaveBeenCalledTimes(1);
     expect(ledger.appendConfirmedSourceInTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("仅配置出纳而缺少财务主管时不允许提交履约确认", async () => {
+    const { service } = fixture("author", ["finance_staff"]);
+    await expect(service.submit("version", "report", "author")).rejects.toMatchObject({
+      status: 409,
+      message: "缺少财务主管，请配置后再提交履约登记"
+    });
   });
 
   it("末岗没有写入成本时，具名约束在成功返回前拒绝该事务", async () => {

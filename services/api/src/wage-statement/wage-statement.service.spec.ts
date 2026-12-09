@@ -89,7 +89,7 @@ describe("WageStatementService", () => {
       wageCommandReceipt: { findUnique: jest.fn() },
       wageApprovedSourceCommandReceipt: { findUnique: jest.fn() }
     };
-    const resolveActiveRoleScopes = jest.fn().mockResolvedValue(["finance_staff"]);
+    const resolveActiveRoleScopes = jest.fn().mockResolvedValue(["finance_accountant"]);
     const roles = {
       resolveActiveRoleScopes,
       resolveActiveRoleScopesInTransaction: jest.fn((_tx: unknown, actorUserId: string) =>
@@ -763,7 +763,7 @@ describe("WageStatementService", () => {
     const { prisma, roles } = setup();
     const audit = { record: jest.fn().mockResolvedValue({ id: "audit-1" }) };
     const service = new WageStatementService(prisma as never, roles as never, audit as never);
-    roles.resolveActiveRoleScopes.mockResolvedValue(["finance_staff"]);
+    roles.resolveActiveRoleScopes.mockResolvedValue(["finance_accountant"]);
 
     await expect(service.createSensitiveExportTicket("finance-user", "statement-1", "  核对工资归档  "))
       .rejects.toThrow("工资敏感导出工件尚未生成");

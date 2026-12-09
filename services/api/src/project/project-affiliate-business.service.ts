@@ -244,7 +244,7 @@ export class ProjectAffiliateBusinessService {
           ...(roleKeys.includes("budget_staff")
             ? (["record_settlement"] as const)
             : []),
-          ...(roleKeys.includes("finance_staff") ||
+          ...(roleKeys.includes("finance_accountant") ||
           roleKeys.includes("finance_director")
             ? (["record_payment"] as const)
             : [])
@@ -475,7 +475,7 @@ export class ProjectAffiliateBusinessService {
         (businessType === "contract" && roleKeys.includes("contract_staff")) ||
         (businessType === "settlement" && roleKeys.includes("budget_staff")) ||
         (businessType === "payment" &&
-          (roleKeys.includes("finance_staff") || roleKeys.includes("finance_director")));
+          (roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director")));
       let allowed = entryKind === "original" && originalAllowed;
       if (entryKind !== "original" && adjustsFactId) {
         const target = await factDelegate(tx, businessType).findFirst({
@@ -894,8 +894,8 @@ export class ProjectAffiliateBusinessService {
           ? "comprehensive_director"
           : roleKeys.includes("finance_director")
             ? "finance_director"
-            : roleKeys.includes("finance_staff")
-              ? "finance_staff"
+            : roleKeys.includes("finance_accountant")
+              ? "finance_accountant"
               : null;
         if (!recordedByRoleKey) {
           throw new ForbiddenException(
@@ -2334,7 +2334,7 @@ function assertCanConfirm(
     return;
   }
   const writtenAllowed =
-    roleKeys.includes("finance_staff") || roleKeys.includes("finance_director");
+    roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director");
   if (
     (basisType === "written" && !writtenAllowed) ||
     (basisType === "oral" && !roleKeys.includes("finance_director"))
@@ -2358,7 +2358,7 @@ function requireEvidenceRole(
     if (roleKeys.includes("budget_staff")) return "budget_staff";
   } else {
     if (roleKeys.includes("finance_director")) return "finance_director";
-    if (roleKeys.includes("finance_staff")) return "finance_staff";
+    if (roleKeys.includes("finance_accountant")) return "finance_accountant";
   }
   throw new ForbiddenException("当前岗位不能为该施工企业外部事实补充依据");
 }
@@ -2375,12 +2375,12 @@ function availableActions(
       (roleKeys.includes("contract_staff") || roleKeys.includes("contract_director"))) ||
     (businessType === "settlement" && roleKeys.includes("budget_staff")) ||
     (businessType === "payment" &&
-      (roleKeys.includes("finance_staff") || roleKeys.includes("finance_director")));
+      (roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director")));
   const canRecordAdjustment =
     (businessType === "contract" && roleKeys.includes("contract_staff")) ||
     (businessType === "settlement" && roleKeys.includes("budget_staff")) ||
     (businessType === "payment" &&
-      (roleKeys.includes("finance_staff") || roleKeys.includes("finance_director")));
+      (roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director")));
   if (canSupplement) actions.push("supplement_evidence");
   if (status === "pending_confirm") {
     try {

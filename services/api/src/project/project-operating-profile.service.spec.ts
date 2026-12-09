@@ -37,7 +37,7 @@ describe("ProjectOperatingProfileService", () => {
       }]) },
       user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
       position: { findMany: jest.fn().mockResolvedValue([]) }
     };
     const service = new ProjectOperatingProfileService(prisma as never);
@@ -78,7 +78,7 @@ describe("ProjectOperatingProfileService", () => {
       },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }])
       },
       position: { findMany: jest.fn().mockResolvedValue([]) },
       project: {
@@ -121,7 +121,7 @@ describe("ProjectOperatingProfileService", () => {
       user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }])
       },
       position: { findMany: jest.fn().mockResolvedValue([]) },
       project: {
@@ -148,7 +148,7 @@ describe("ProjectOperatingProfileService", () => {
     const tx = {
       user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
       position: { findMany: jest.fn().mockResolvedValue([]) },
       project: {
         findUnique: jest.fn().mockResolvedValue({
@@ -183,7 +183,7 @@ describe("ProjectOperatingProfileService", () => {
       user: { findUnique: jest.fn().mockResolvedValue({ id: "comprehensive-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "comprehensive-position" }]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }])
       },
       position: { findMany: jest.fn().mockResolvedValue([{ key: "comprehensive_director" }]) },
       $queryRaw: jest.fn().mockResolvedValue([{ id: "project-1" }]),
@@ -288,7 +288,7 @@ describe("ProjectOperatingProfileService", () => {
     const tx = {
       user: { findUnique: jest.fn().mockResolvedValue({ id: "comprehensive-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "comprehensive-position" }]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
       position: { findMany: jest.fn().mockResolvedValue([{ key: "comprehensive_director" }]) },
       $queryRaw: jest.fn().mockResolvedValue([{ id: "project-1" }]),
       project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true }) },
@@ -315,7 +315,7 @@ describe("ProjectOperatingProfileService", () => {
       project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true }) },
       user: { findUnique: jest.fn().mockResolvedValue({ id: "comprehensive-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "comprehensive-position" }]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
       position: { findMany: jest.fn().mockResolvedValue([{ key: "comprehensive_director" }]) },
       companyEntity: { findMany: jest.fn().mockResolvedValue([{ id: "company-1", name: "项目公司一" }]) }
     };
@@ -335,7 +335,7 @@ describe("ProjectOperatingProfileService", () => {
       project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true }) },
       user: { findUnique: jest.fn().mockResolvedValue({ id: "comprehensive-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "comprehensive-position" }]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
       position: { findMany: jest.fn().mockResolvedValue([{ key: "comprehensive_director" }]) },
       businessParty: { findMany: jest.fn().mockResolvedValue([{ id: "party-1" }]) },
       businessPartyVersion: { findMany: jest.fn().mockResolvedValue([{
@@ -353,7 +353,7 @@ describe("ProjectOperatingProfileService", () => {
       user: { findUnique: jest.fn().mockResolvedValue({ id: "comprehensive-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "comprehensive-position" }]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }])
       },
       position: { findMany: jest.fn().mockResolvedValue([{ key: "comprehensive_director" }]) },
       $queryRaw: jest.fn()
@@ -379,7 +379,7 @@ describe("ProjectOperatingProfileService", () => {
     const tx = {
       user: { findUnique: jest.fn().mockResolvedValue({ id: "comprehensive-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "comprehensive-position" }]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
       position: { findMany: jest.fn().mockResolvedValue([{ key: "comprehensive_director" }]) },
       $queryRaw: jest.fn()
         .mockResolvedValueOnce([{
@@ -408,7 +408,7 @@ describe("ProjectOperatingProfileService", () => {
     const tx = {
       user: { findUnique: jest.fn().mockResolvedValue({ id: "comprehensive-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "comprehensive-position" }]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
       position: { findMany: jest.fn().mockResolvedValue([{ key: "comprehensive_director" }]) },
       $queryRaw: jest.fn()
         .mockResolvedValueOnce([{
@@ -439,7 +439,7 @@ describe("ProjectOperatingProfileService", () => {
       user: { findUnique: jest.fn().mockResolvedValue({ id: "comprehensive-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "comprehensive-position" }]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }])
       },
       position: { findMany: jest.fn().mockResolvedValue([{ key: "comprehensive_director" }]) },
       $executeRaw: jest.fn(),
@@ -505,7 +505,7 @@ describe("ProjectOperatingProfileService", () => {
     const tx = {
       user: { findUnique: jest.fn().mockResolvedValue({ id: "comprehensive-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "comprehensive-position" }]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
       position: { findMany: jest.fn().mockResolvedValue([{ key: "comprehensive_director" }]) },
       $queryRaw: jest.fn()
         .mockResolvedValueOnce([{ id: "project-1" }])
@@ -550,7 +550,7 @@ describe("ProjectOperatingProfileService", () => {
       }]) },
       user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
       position: { findMany: jest.fn().mockResolvedValue([]) }
     };
     try {
@@ -578,7 +578,7 @@ describe("ProjectOperatingProfileService", () => {
       }]) },
       user: { findUnique: jest.fn().mockResolvedValue({ id: "finance-1", isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
-      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_accountant" }]) },
       position: { findMany: jest.fn().mockResolvedValue([]) }
     };
     try {

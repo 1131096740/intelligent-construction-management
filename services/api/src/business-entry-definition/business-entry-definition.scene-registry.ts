@@ -22,7 +22,7 @@ import {
   type BusinessEntrySceneAccessPolicy
 } from "./business-entry-scene-access";
 
-const projectFinanceRoles = ["finance_staff", "finance_director"] as const;
+const projectFinanceRoles = ["finance_accountant", "finance_director"] as const;
 const projectMaintenanceRoles = MASTER_DATA_MAINTAINER_ROLES;
 const organizationRoles = ORGANIZATION_ENTRY_MANAGER_ROLE_KEYS;
 const companyRoles = MASTER_DATA_MAINTAINER_ROLES;

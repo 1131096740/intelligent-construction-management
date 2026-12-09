@@ -52,7 +52,7 @@ describe("independent review source eligibility", () => {
   it.each([
     ["affiliate_contract", "projectAffiliateContractFact", "contract_director"],
     ["affiliate_settlement", "projectAffiliateSettlementFact", "budget_staff"],
-    ["affiliate_payment", "projectAffiliatePaymentFact", "finance_staff"],
+    ["affiliate_payment", "projectAffiliatePaymentFact", "finance_accountant"],
     ["affiliate_company_contract", "projectAffiliateCompanyContract", "contract_director"],
     ["upstream_settlement", "projectUpstreamSettlement", "budget_staff"],
     ["owner_contract", "projectOwnerContract", "contract_director"]
@@ -216,10 +216,10 @@ describe("independent review source eligibility", () => {
     task.handlerUserId = "uploader";
     expect((await load("contract_archive", data))?.nodes[0].excludeUserIds).toEqual([]);
   });
-  it("restricts oral affiliate payments to directors while written facts include finance staff",async()=>{
+  it("restricts oral affiliate payments to directors while written facts target finance accountant only",async()=>{
     const fact=row({status:"pending_confirm",recordedByUserId:"author",basisType:"written"});
     const data={projectAffiliatePaymentFact:[fact]};
-    expect((await load("affiliate_payment",data))?.nodes[0].roleKeys).toEqual(["finance_staff","finance_director"]);
+    expect((await load("affiliate_payment",data))?.nodes[0].roleKeys).toEqual(["finance_accountant"]);
     fact.basisType="oral";expect((await load("affiliate_payment",data))?.nodes[0].roleKeys).toEqual(["finance_director"]);
   });
   it("preserves stopped publication as cancelled even when it previously published",async()=>{
@@ -296,6 +296,6 @@ describe('latest-main independent approval sources', () => {
     const resumed=await load('employee_registration',data);
     expect(resumed?.currentNodeIndex).toBe(0);
     expect(resumed?.nodes.map(n=>n.status)).toEqual(['处理中','未开始']);
-    expect(resumed?.nodes[0].roleKeys).toEqual(['comprehensive_director','chairman']);
+    expect(resumed?.nodes[0].roleKeys).toEqual(['comprehensive_director']);
   });
 });

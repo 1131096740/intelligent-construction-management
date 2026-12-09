@@ -226,6 +226,7 @@ const PROJECT_EXPENSE_READ_ROLES: readonly RoleKey[] = [
   "comprehensive_director",
   "finance_director",
   "finance_staff",
+  "finance_accountant",
   "deputy_general_manager",
   "chairman",
   "general_manager"
@@ -533,10 +534,9 @@ export class ProjectExpenseService {
       ? this.resolveProjectExpenseReviewIdentity(currentNode, actorUserId, actorRoleKeys)
       : null;
     const isExpenseApplicant = expense.applicantUserId === actorUserId;
-    const canReadAsExpenseExecutor = canPerform(
-      "project_expense.execution",
-      actorRoleKeys
-    );
+    const canReadAsExpenseExecutor =
+      canPerform("project_expense.execution", actorRoleKeys) ||
+      canPerform("project_expense.finance_record", actorRoleKeys);
     const canExecuteExpense =
       financeRoleAccess.actorActive &&
       financeRoleAccess.canRecordExecution;
@@ -2999,7 +2999,7 @@ export class ProjectExpenseService {
       actorActive: true,
       canRecordExecution: projectRoleKeys.has("finance_staff"),
       canRecordFinance:
-        projectRoleKeys.has("finance_staff") ||
+        projectRoleKeys.has("finance_accountant") ||
         projectRoleKeys.has("finance_director"),
       canConfirmReceipt:
         projectRoleKeys.has("employee") ||

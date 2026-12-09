@@ -94,11 +94,11 @@ export function takeoverDepartmentAccess(
       roleKeys.includes("contract_director"),
     canConfirmContract: roleKeys.includes("contract_director"),
     canEditFinance:
-      roleKeys.includes("finance_staff") ||
+      roleKeys.includes("finance_accountant") ||
       roleKeys.includes("finance_director"),
     canConfirmFinance:
       roleKeys.includes("finance_director") ||
-      (noGrade && roleKeys.includes("finance_staff"))
+      (noGrade && roleKeys.includes("finance_accountant"))
   };
 }
 

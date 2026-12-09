@@ -2917,7 +2917,7 @@ export class FundMovementService {
     } catch {
       throw new ForbiddenException("当前账号不具备全系统财务资金移动权限");
     }
-    if (roleKeys.includes("super_admin") || !roleKeys.some((role) => role === "finance_staff" || role === "finance_director")) {
+    if (roleKeys.includes("super_admin") || !roleKeys.some((role) => role === "finance_accountant" || role === "finance_director")) {
       throw new ForbiddenException("只有全系统财务人员可以办理资金移动");
     }
     return [...roleKeys];
@@ -2967,7 +2967,7 @@ export class FundMovementService {
     const resolved = [...new Set(roleKeys as RoleKey[])].sort();
     if (
       resolved.includes("super_admin") ||
-      !resolved.some((role) => role === "finance_staff" || role === "finance_director")
+      !resolved.some((role) => role === "finance_accountant" || role === "finance_director")
     ) {
       throw new ForbiddenException("只有全系统财务人员可以办理资金移动");
     }

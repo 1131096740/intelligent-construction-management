@@ -62,7 +62,7 @@ import { BUSINESS_ENTRY_DEFINITION_REGISTRY } from "../business-entry-definition
 const CREATE_ROLES = new Set<RoleKey>(["material_staff", "material_director"]);
 const VOID_ROLES = new Set<RoleKey>(["project_manager", "finance_director"]);
 const ABNORMAL_TERMINATION_REQUEST_ROLES = new Set<RoleKey>([
-  "finance_staff"
+  "finance_accountant"
 ]);
 const ABNORMAL_TERMINATION_CONFIRM_ROLES = new Set<RoleKey>([
   "finance_director"

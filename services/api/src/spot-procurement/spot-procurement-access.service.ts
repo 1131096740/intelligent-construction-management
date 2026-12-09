@@ -42,6 +42,7 @@ const INVOICE_EVIDENCE_PROJECT_ROLES = new Set<RoleKey>([
   "material_staff",
   "material_director",
   "finance_staff",
+  "finance_accountant",
   "finance_director"
 ]);
 const PAYMENT_EXECUTOR_VISIBLE_STATUSES = new Set([

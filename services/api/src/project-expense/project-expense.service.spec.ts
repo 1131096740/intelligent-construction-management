@@ -655,7 +655,7 @@ describe("ProjectExpenseService", () => {
     ).toBe(false);
   });
 
-  it.each(["finance_staff", "finance_director"] as const)(
+  it.each(["finance_accountant", "finance_director"] as const)(
     "当前项目在职 %s 只在存在未入账实付时发布唯一 record_finance 和父记录 CAS",
     async (roleKey) => {
       const { service } = approvalDetailFixture({
@@ -697,7 +697,7 @@ describe("ProjectExpenseService", () => {
     [
       "fully recorded",
       {
-        actorRoleKeys: ["finance_staff"],
+        actorRoleKeys: ["finance_accountant"],
         actorUserId: "finance-1",
         status: "paid",
         paidAmountCents: 50_000n,
@@ -717,7 +717,7 @@ describe("ProjectExpenseService", () => {
     [
       "inactive actor",
       {
-        actorRoleKeys: ["finance_staff"],
+        actorRoleKeys: ["finance_accountant"],
         applicantUserId: "finance-1",
         actorUserId: "finance-1",
         actorActive: false,
@@ -3159,7 +3159,7 @@ describe("ProjectExpenseService", () => {
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
         findMany: jest.fn().mockResolvedValue([
-          { positionKey: "finance_staff" }
+          { positionKey: "finance_accountant" }
         ])
       },
       position: { findMany: jest.fn().mockResolvedValue([]) },
@@ -3227,7 +3227,7 @@ describe("ProjectExpenseService", () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it.each(["finance_staff", "finance_director"] as const)(
+  it.each(["finance_accountant", "finance_director"] as const)(
     "records one project expense finance fact for current project %s with CAS, idempotency and audit",
     async (roleKey) => {
       const { service, prisma, request, tx } =
@@ -3369,7 +3369,7 @@ describe("ProjectExpenseService", () => {
     [
       "inactive actor",
       false,
-      ["finance_staff"],
+      ["finance_accountant"],
       "当前项目支出财务入账账号不存在或已停用"
     ],
     [
@@ -3746,7 +3746,7 @@ describe("ProjectExpenseService", () => {
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
         findMany: jest.fn().mockResolvedValue([
-          { positionKey: "finance_staff" }
+          { positionKey: "finance_accountant" }
         ])
       },
       position: { findMany: jest.fn().mockResolvedValue([]) },

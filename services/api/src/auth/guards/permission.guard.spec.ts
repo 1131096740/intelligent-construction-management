@@ -2674,7 +2674,7 @@ describe("PermissionGuard", () => {
         .fn()
         .mockResolvedValue("project-real")
     };
-    const prisma = buildPrisma("finance_staff");
+    const prisma = buildPrisma("finance_accountant");
     const guard = new PermissionGuard(
       {
         getAllAndOverride: jest

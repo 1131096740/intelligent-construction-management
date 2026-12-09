@@ -50,10 +50,10 @@ export const CLEARING_ACTIONS = Object.freeze([
 export type ClearingAction = (typeof CLEARING_ACTIONS)[number];
 
 const CLEARING_ACTION_ROLES = Object.freeze({
-  read: ["finance_staff", "finance_director"],
-  prepare: ["finance_staff", "finance_director"],
-  submit: ["finance_staff", "finance_director"],
-  attest: ["finance_staff", "finance_director"],
+  read: ["finance_accountant", "finance_director"],
+  prepare: ["finance_accountant", "finance_director"],
+  submit: ["finance_accountant", "finance_director"],
+  attest: ["finance_accountant", "finance_director"],
   confirm: ["finance_director"],
   return: ["finance_director"],
   reopen: ["finance_director"],

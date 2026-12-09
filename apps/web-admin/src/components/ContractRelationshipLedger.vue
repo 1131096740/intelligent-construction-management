@@ -41,7 +41,7 @@ const showHandling = ref(false);
 const handling = ref<"outside" | "upward" | "upward_settlement">("outside");
 let generation = 0;
 let alive = true;
-const canReadReceipts = computed(() => (auth.user?.roleKeys ?? []).some((role) => ["finance_staff", "finance_director", "chairman", "general_manager", "deputy_general_manager", "project_manager", "super_admin"].includes(role)));
+const canReadReceipts = computed(() => (auth.user?.roleKeys ?? []).some((role) => ["finance_staff", "finance_accountant", "finance_director", "chairman", "general_manager", "deputy_general_manager", "project_manager", "super_admin"].includes(role)));
 const sections = computed(() => [
   { label: "合同承诺", value: "contracts" }, { label: "确认结算", value: "settlements" },
   { label: "实际付款", value: "payments" }, ...(canReadReceipts.value ? [{ label: "收款与拨款", value: "receipts" }] : [])
@@ -163,17 +163,17 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
       </div>
     </div>
     <UpwardReceiptMatchPanel
-      v-if="selectedProject && section==='receipts' && (auth.user?.roleKeys??[]).some(r=>['finance_staff','finance_director'].includes(r))"
+      v-if="selectedProject && section==='receipts' && (auth.user?.roleKeys??[]).some(r=>['finance_staff','finance_accountant','finance_director'].includes(r))"
       :project-id="selectedProject"
       @changed="load"
     />
     <ContractBankVerificationPanel
-      v-if="selectedProject && (auth.user?.roleKeys??[]).some(r=>['finance_staff','finance_director'].includes(r))"
+      v-if="selectedProject && (auth.user?.roleKeys??[]).some(r=>['finance_staff','finance_accountant','finance_director'].includes(r))"
       :project-id="selectedProject"
       @changed="load"
     />
     <ContractProxyExecutionPanel
-      v-if="selectedProject && (auth.user?.roleKeys ?? []).some(role=>['finance_staff','finance_director'].includes(role))"
+      v-if="selectedProject && (auth.user?.roleKeys ?? []).some(role=>['finance_accountant','finance_director'].includes(role))"
       :project-id="selectedProject"
       @changed="load"
     />

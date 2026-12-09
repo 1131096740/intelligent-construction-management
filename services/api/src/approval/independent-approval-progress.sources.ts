@@ -405,10 +405,10 @@ const employeeRegistration=source("employee_registration","员工入职审核","
   const state=str(row,"status");const referred=state!=="pending"&&(state==="chairman_review"||history.some(event=>event.action==="转交董事长"));
   // Pending external applicants do not have a User account. Never manufacture a user ID or SMS recipient.
   const applicant=state==="approved"?str(row,"userId"):"";
-  const result=one(row,identity,{projectId:null,applicant,code:"入职申请",roles:["comprehensive_director","chairman"],scope:"global",pending:["pending","chairman_review"].includes(state),approved:state==="approved",participants:people(str(row,"reviewedBy")),history});
+  const result=one(row,identity,{projectId:null,applicant,code:"入职申请",roles:["comprehensive_director"],scope:"global",pending:["pending","chairman_review"].includes(state),approved:state==="approved",participants:people(str(row,"reviewedBy")),history});
   result.applicantName=applicant?undefined:"待入职人员";
-  // employeeManagerRoles permits either global manager at pending; a referral locks the next stage to chairman.
-  result.nodes=[{name:"入职初审",roleKeys:["comprehensive_director","chairman"],scope:"global",status:referred||state==="approved"?"已通过":state==="pending"?"处理中":"已驳回"},
+  // 初审阶段催办与超期提醒仅通知综合部主管；董事长保留页面直批权，转交董事长后才定向通知董事长。
+  result.nodes=[{name:"入职初审",roleKeys:["comprehensive_director"],scope:"global",status:referred||state==="approved"?"已通过":state==="pending"?"处理中":"已驳回"},
     {name:"董事长复核（转交后）",roleKeys:["chairman"],scope:"global",status:state==="chairman_review"?"处理中":referred&&state==="approved"?"已通过":referred&&state==="returned"?"已驳回":state==="pending"?"未开始":"未执行"}];
   result.currentNodeIndex=state==="approved"?2:referred?1:0;return result;
 });
@@ -420,10 +420,10 @@ export const SOURCES: readonly IndependentReviewSource[] = [
   ledgerConfirmation("upward_receipt_match","对上到账核销","upwardReceiptMatch","finance_director","global_or_project","contract.receipt_match"),
   seal, contractArchive, settlementArchive, receipt, tax, takeover, takeoverBatch, takeoverSide("contract"), takeoverSide("finance"), correction, abnormal, repayment,
   invoice("no_invoice", "noInvoiceConfirmation", "无票据确认"), invoice("invoice_exception", "invoiceExceptionConfirmation", "票据例外确认"),
-  fact("upstream_fund", "projectUpstreamFundFact", "上游资金事实确认", ["finance_staff", "finance_director"], "counterpartyName"),
+  fact("upstream_fund", "projectUpstreamFundFact", "上游资金事实确认", ["finance_accountant"], "counterpartyName"),
   fact("affiliate_contract", "projectAffiliateContractFact", "施工企业合同事实确认", ["contract_director"], "externalContractReference"),
   fact("affiliate_settlement", "projectAffiliateSettlementFact", "施工企业结算事实确认", ["budget_staff"], "periodLabel"),
-  fact("affiliate_payment", "projectAffiliatePaymentFact", "施工企业付款事实确认", ["finance_staff", "finance_director"], "externalPaymentReference"),
+  fact("affiliate_payment", "projectAffiliatePaymentFact", "施工企业付款事实确认", ["finance_accountant"], "externalPaymentReference"),
   fact("affiliate_company_contract", "projectAffiliateCompanyContract", "挂靠公司合同确认", ["contract_director"], "contractReference"),
   fact("upstream_settlement", "projectUpstreamSettlement", "上游结算确认", ["budget_staff"], "periodLabel"),
   fact("owner_contract", "projectOwnerContract", "业主主合同确认", ["contract_director"], "contractCode"),

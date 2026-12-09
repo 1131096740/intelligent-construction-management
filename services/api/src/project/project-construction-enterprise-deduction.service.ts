@@ -292,8 +292,8 @@ export class ProjectConstructionEnterpriseDeductionService {
 
         const recordedByRoleKey = roleKeys.includes("finance_director")
           ? "finance_director"
-          : roleKeys.includes("finance_staff")
-            ? "finance_staff"
+          : roleKeys.includes("finance_accountant")
+            ? "finance_accountant"
             : "comprehensive_director";
         const created = await tx.projectUpstreamFundFact.create({
           data: {

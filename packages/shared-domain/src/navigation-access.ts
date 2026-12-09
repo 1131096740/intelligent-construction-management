@@ -48,6 +48,7 @@ export const ARCHIVE_READ_ROLE_KEYS = [
   "contract_staff",
   "finance_director",
   "finance_staff",
+  "finance_accountant",
   "super_admin"
 ] as const satisfies readonly RoleKey[];
 
@@ -188,6 +189,7 @@ export const NAVIGATION_ENTRY_ACCESS = {
   correction_center: {
     kind: "actions",
     actions: [
+      "payment.execution",
       "project.construction_payment_correction.request",
       "project.construction_payment_correction.confirm",
       "contract.create"

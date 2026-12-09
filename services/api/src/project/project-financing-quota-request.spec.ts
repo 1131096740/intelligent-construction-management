@@ -32,7 +32,7 @@ function requestInput(overrides: Partial<RequestInput> = {}): RequestInput {
 function requestFingerprint(input: {
   projectId?: string;
   actorUserId?: string;
-  requestedByRoleKey?: "finance_staff" | "finance_director";
+  requestedByRoleKey?: "finance_accountant" | "finance_director";
   amountCents?: string;
   reason?: string;
   validUntil?: string | null;
@@ -42,7 +42,7 @@ function requestFingerprint(input: {
   return createHash("sha256").update(JSON.stringify({
     projectId: input.projectId ?? "project-1",
     actorUserId: input.actorUserId ?? "finance-staff-1",
-    requestedByRoleKey: input.requestedByRoleKey ?? "finance_staff",
+    requestedByRoleKey: input.requestedByRoleKey ?? "finance_accountant",
     amountCents: input.amountCents ?? "5000000",
     reason: input.reason ?? "阶段性垫资保障项目付款",
     validUntil: input.validUntil ?? null,
@@ -62,7 +62,7 @@ function quotaRow(overrides: Record<string, unknown> = {}) {
     attachmentFileId: "file-1",
     attachmentFileSha256Snapshot: FILE_SHA256,
     requestedByUserId: "finance-staff-1",
-    requestedByRoleKey: "finance_staff",
+    requestedByRoleKey: "finance_accountant",
     requestIdempotencyKey: IDEMPOTENCY_KEY,
     requestFingerprint: requestFingerprint({}),
     approvedByUserId: null,
@@ -140,7 +140,7 @@ function makeTx(input: {
     userPosition: { findMany: jest.fn().mockResolvedValue([]) },
     projectMember: {
       findMany: jest.fn().mockResolvedValue(
-        (input.roleKeys ?? ["finance_staff"]).map((positionKey) => ({ positionKey }))
+        (input.roleKeys ?? ["finance_accountant"]).map((positionKey) => ({ positionKey }))
       )
     },
     position: { findMany: jest.fn().mockResolvedValue([]) },
@@ -271,7 +271,7 @@ describe("ProjectService project financing quota request", () => {
         attachmentFileId: "file-1",
         attachmentFileSha256Snapshot: FILE_SHA256,
         requestedByUserId: "finance-staff-1",
-        requestedByRoleKey: "finance_staff",
+        requestedByRoleKey: "finance_accountant",
         requestIdempotencyKey: IDEMPOTENCY_KEY,
         requestFingerprint: requestFingerprint({}),
         status: "approval_pending"
@@ -296,7 +296,7 @@ describe("ProjectService project financing quota request", () => {
       action: "project.financing_quota.request",
       businessId: "financing-quota-1",
       metadata: expect.objectContaining({
-        requestedByRoleKey: "finance_staff",
+        requestedByRoleKey: "finance_accountant",
         requestIdempotencyKey: IDEMPOTENCY_KEY,
         attachmentFileSha256Snapshot: FILE_SHA256,
         requestFingerprint: requestFingerprint({})
@@ -305,7 +305,7 @@ describe("ProjectService project financing quota request", () => {
   });
 
   it("freezes finance director when the requester holds both finance roles", async () => {
-    const tx = makeTx({ roleKeys: ["finance_staff", "finance_director"] });
+    const tx = makeTx({ roleKeys: ["finance_accountant", "finance_director"] });
     const { service } = serviceFor(tx);
 
     await service.requestProjectFinancingQuota(
@@ -321,7 +321,7 @@ describe("ProjectService project financing quota request", () => {
 
   it.each([
     [["project_manager"], true, "只有财务人员或财务主管可以申请项目垫资额度"],
-    [["finance_staff"], false, "当前账号已停用或不存在"]
+    [["finance_accountant"], false, "当前账号已停用或不存在"]
   ])("rejects unauthorized or inactive requesters before file and business writes", async (
     roleKeys,
     activeUser,
@@ -421,7 +421,7 @@ describe("ProjectService project financing quota request", () => {
 
   it("replays a finance-staff request after the actor also gains finance-director", async () => {
     const tx = makeTx({
-      roleKeys: ["finance_staff", "finance_director"],
+      roleKeys: ["finance_accountant", "finance_director"],
       replays: [quotaRow()],
       approvalRows: [approvalRow()]
     });

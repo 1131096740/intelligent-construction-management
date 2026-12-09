@@ -90,9 +90,28 @@ function eligibleRecipients(flow: ApprovalProgress) {
   return flow.remindableRecipients ?? flow.pendingRecipients;
 }
 
+function recipientLabel(flow: ApprovalProgress, user: ApprovalPerson) {
+  const duties = [...new Set(
+    flow.nodes
+      .filter(node => node.pending.some(person => person.id === user.id))
+      .map(node => node.name.trim())
+      .filter(name => Boolean(name) && name !== user.name.trim())
+  )];
+  return duties.length ? `${user.name}（${duties.join("、")}）` : user.name;
+}
+
+function reminderSummaryRecipient(flow: ApprovalProgress, user: ApprovalPerson) {
+  return eligibleRecipients(flow).length > 1 ? recipientLabel(flow, user) : user.name;
+}
+
 function selectedRecipients(flow: ApprovalProgress) {
+  const eligible = eligibleRecipients(flow);
   const selection = selections.value[flow.id];
-  return eligibleRecipients(flow).filter(user => selection?.token !== flow.reminderToken || selection.recipientIds.includes(user.id));
+  if (selection?.token === flow.reminderToken) {
+    return eligible.filter(user => selection.recipientIds.includes(user.id));
+  }
+  // 只有 1 位待办人时默认选中；多位待办人时默认不勾选，避免一键误群发，由发起人点选具体催办对象。
+  return eligible.length === 1 ? eligible : [];
 }
 
 function selectRecipients(flow: ApprovalProgress, values: Array<string | number>) {
@@ -190,12 +209,12 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           >
             <template #content>
               <div class="approval-progress__remind-content">
-                <p v-if="selectedRecipients(flow).length">向{{ names(selectedRecipients(flow)) }}发送审批催办短信？</p>
-                <p v-else>请选择催办对象</p>
+                <p v-if="selectedRecipients(flow).length">向{{ selectedRecipients(flow).map(user => reminderSummaryRecipient(flow, user)).join('、') }}发送审批催办短信？</p>
+                <p v-else>请勾选需要催办的待处理人（默认不全选，避免打扰他人）</p>
                 <t-checkbox-group
                   v-if="flow.canRemind && eligibleRecipients(flow).length > 1"
                   :value="selectedRecipients(flow).map(user => user.id)"
-                  :options="eligibleRecipients(flow).map(user => ({label: user.name, value: user.id}))"
+                  :options="eligibleRecipients(flow).map(user => ({label: recipientLabel(flow, user), value: user.id}))"
                   :disabled="sending"
                   aria-label="选择催办对象"
                   @change="selectRecipients(flow, $event)"

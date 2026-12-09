@@ -114,13 +114,18 @@ describe("contract takeover page configuration", () => {
       canConfirmContract: true,
       canEditFinance: false
     });
-    expect(takeoverDepartmentAccess(["finance_staff"], false)).toMatchObject({
+    expect(takeoverDepartmentAccess(["finance_accountant"], false)).toMatchObject({
       canEditFinance: true,
       canEditContract: false,
       canConfirmFinance: false
     });
-    expect(takeoverDepartmentAccess(["finance_staff"], false, true)).toMatchObject({
+    expect(takeoverDepartmentAccess(["finance_accountant"], false, true)).toMatchObject({
       canConfirmFinance: true
+    });
+    expect(takeoverDepartmentAccess(["finance_staff"], false)).toMatchObject({
+      canEditFinance: false,
+      canEditContract: false,
+      canConfirmFinance: false
     });
     expect(takeoverDepartmentAccess(["finance_director"], false)).toMatchObject({
       canEditFinance: true,

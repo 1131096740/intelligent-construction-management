@@ -1236,7 +1236,7 @@ export class SpotProcurementPaymentService {
       const roles = await this.loadActorRoleKeys(tx, actorUserId, payment.projectId);
       this.requireAnyRole(
         roles,
-        new Set(["finance_staff", "comprehensive_director", "finance_director"]),
+        new Set(["finance_staff", "finance_accountant", "comprehensive_director", "finance_director"]),
         "只有财务人员、综合部主管或财务主管可以维护付款主体"
       );
       const approval = payment.status === "approval_pending"

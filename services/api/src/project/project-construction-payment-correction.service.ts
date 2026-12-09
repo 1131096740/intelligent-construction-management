@@ -625,9 +625,9 @@ export class ProjectConstructionPaymentCorrectionService {
 
   private roleKeyFor(roleKeys: readonly RoleKey[]) {
     if (roleKeys.includes("finance_director")) return "finance_director";
-    if (roleKeys.includes("finance_staff")) return "finance_staff";
+    if (roleKeys.includes("finance_accountant")) return "finance_accountant";
     if (roleKeys.includes("comprehensive_director")) return "comprehensive_director";
-    return "finance_staff";
+    return "finance_accountant";
   }
 
   private async assertNoOpenCorrection(

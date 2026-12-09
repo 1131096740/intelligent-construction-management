@@ -35,7 +35,7 @@ import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 
 const auth = useAuthStore();
 const canSeeCompanyHistory = computed(() => auth.user?.globalRoleKeys.some(role =>
-  role === "comprehensive_director" || role === "finance_staff" || role === "finance_director") ?? false);
+  role === "comprehensive_director" || role === "finance_accountant" || role === "finance_director") ?? false);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const companies = ref<CompanyEntityModel[]>([]);
 const scopeKind = ref<"project" | "company">("project");

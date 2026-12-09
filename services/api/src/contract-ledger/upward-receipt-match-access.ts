@@ -6,7 +6,7 @@ export async function requireUpwardReceiptFinance(tx:Prisma.TransactionClient,vi
   actor:string,projectId:string,confirm=false) {
   if(!(await visibility.visibleProjectIdsInTransaction(tx,actor)).includes(projectId))throw new ForbiddenException("无权核对该项目到账");
   const roles=(await visibility.effectiveRoleKeysByProjectInTransaction(tx,actor,[projectId])).get(projectId)??[];
-  if(!roles.some(role=>role==="finance_director" || (!confirm&&role==="finance_staff")))throw new ForbiddenException("到账核销由项目财务办理");
+  if(!roles.some(role=>role==="finance_director" || (!confirm&&(role==="finance_staff"||role==="finance_accountant"))))throw new ForbiddenException("到账核销由项目财务办理");
   return roles;
 }
 

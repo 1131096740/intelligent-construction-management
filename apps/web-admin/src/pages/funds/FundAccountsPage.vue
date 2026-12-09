@@ -63,6 +63,9 @@ const shownAccounts = computed(() => data.value.accounts.filter(account => activ
 const history = computed(() => data.value.accounts.flatMap(account =>
   account.history.filter(row => row.id !== targetReview.value?.id).map(row => ({ account, row }))
 ));
+const pendingReviewEntries = computed(() => history.value.filter(entry => entry.row.status === "pending_review"));
+const pendingReviewCount = computed(() => pendingReviewEntries.value.length);
+const pendingReviewForAccount = (account: FundAccount) => account.history.find(row => row.status === "pending_review") ?? null;
 const targetMetrics = computed(() => {
   const row = targetReview.value;
   return row ? [
@@ -264,6 +267,52 @@ onMounted(load);
       />
     </div>
     <section
+      v-if="!isTargetReview && pendingReviewEntries.length"
+      class="fund-accounts__pending-banner"
+      aria-label="待财务主管复核提醒"
+    >
+      <header class="fund-accounts__pending-banner-head">
+        <t-tag
+          theme="warning"
+          variant="light"
+          size="small"
+        >
+          待财务主管复核
+        </t-tag>
+        <span>当前有 {{ pendingReviewCount }} 条资金余额更正待财务主管复核；复核通过前，系统余额仍按原有效登记显示。</span>
+      </header>
+      <ul class="fund-accounts__pending-list">
+        <li
+          v-for="entry in pendingReviewEntries"
+          :key="entry.row.id"
+          class="fund-accounts__pending-item"
+        >
+          <div class="fund-accounts__pending-meta">
+            <strong>{{ entry.account.name }}</strong>
+            <span>拟更正为 {{ amount(entry.row.balanceYuan) }} · 核对日期 {{ entry.row.asOfDate }} · 登记人：{{ entry.row.createdByName || '原登记人员' }}</span>
+            <span v-if="entry.row.pendingConfiguration">财务主管待配置，保留原登记等待补岗复核</span>
+          </div>
+          <div class="fund-accounts__actions">
+            <t-button
+              v-if="entry.row.canConfirm"
+              theme="primary"
+              size="small"
+              @click="openReview(entry.row)"
+            >
+              处理复核
+            </t-button>
+            <t-button
+              variant="outline"
+              size="small"
+              @click="activeView = 'history'"
+            >
+              查看核对记录
+            </t-button>
+          </div>
+        </li>
+      </ul>
+    </section>
+    <section
       v-if="!isTargetReview"
       class="jg-ledger-card fund-accounts-ledger"
     >
@@ -297,10 +346,21 @@ onMounted(load);
             value="handover"
             label="现金保管交接"
           />
-          <t-tab-panel
-            value="history"
-            label="流水与核对记录"
-          />
+          <t-tab-panel value="history">
+            <template #label>
+              <span class="fund-accounts__tab-label">
+                <span>流水与核对记录</span>
+                <t-tag
+                  v-if="pendingReviewCount > 0"
+                  theme="warning"
+                  variant="light"
+                  size="small"
+                >
+                  {{ pendingReviewCount }}
+                </t-tag>
+              </span>
+            </template>
+          </t-tab-panel>
         </t-tabs>
       </div>
       <div class="fund-accounts-ledger__body">
@@ -373,12 +433,41 @@ onMounted(load);
                 <strong class="jg-mono-code">{{ account.asOfDate || '尚未登记' }}</strong>
               </div>
             </div>
-            <p
-              v-if="account.history.some(row => row.status === 'pending_review')"
-              class="fund-account-row__warn"
+            <div
+              v-if="pendingReviewForAccount(account)"
+              class="fund-account-row__pending"
             >
-              有待复核更正，当前余额仍按原有效登记显示
-            </p>
+              <div class="fund-account-row__pending-text">
+                <t-tag
+                  theme="warning"
+                  variant="light"
+                  size="small"
+                >
+                  待财务主管复核
+                </t-tag>
+                <p class="fund-account-row__warn">
+                  有待复核更正，当前余额仍按原有效登记显示
+                </p>
+              </div>
+              <div class="fund-accounts__actions">
+                <t-button
+                  v-if="pendingReviewForAccount(account)?.canConfirm"
+                  theme="primary"
+                  size="small"
+                  @click="openReview(pendingReviewForAccount(account)!)"
+                >
+                  处理复核
+                </t-button>
+                <t-button
+                  v-else
+                  variant="outline"
+                  size="small"
+                  @click="activeView = 'history'"
+                >
+                  查看核对记录
+                </t-button>
+              </div>
+            </div>
             <div class="fund-account-row__details">
               <div
                 v-if="account.projectBalances.length"
@@ -986,6 +1075,88 @@ onMounted(load);
 
 .fund-accounts__tabs :deep(.t-tabs__nav-container::after) {
   display: none;
+}
+
+.fund-accounts__tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.fund-accounts__pending-banner {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-warning);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-warning-soft);
+  min-width: 0;
+}
+
+.fund-accounts__pending-banner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
+}
+
+.fund-accounts__pending-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.fund-accounts__pending-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
+}
+
+.fund-accounts__pending-meta {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.fund-accounts__pending-meta strong {
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.fund-accounts__pending-meta span {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.fund-account-row__pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-warning);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-warning-soft);
+}
+
+.fund-account-row__pending-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  min-width: 0;
 }
 
 .fund-accounts__rules-toggle {

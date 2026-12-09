@@ -147,10 +147,10 @@ export class GeneralProcurementService {
   ): Promise<Prisma.GeneralProcurementWhereInput> {
     const roles = await this.listRoles(actorUserId);
     const all = roles.some((role) => !role.projectId && ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "comprehensive_staff", "super_admin"].includes(role.key));
-    const financeGlobal = roles.some((role) => !role.projectId && ["general_manager", "deputy_general_manager", "finance_director", "finance_staff"].includes(role.key));
+    const financeGlobal = roles.some((role) => !role.projectId && ["general_manager", "deputy_general_manager", "finance_director", "finance_staff", "finance_accountant"].includes(role.key));
     const managedProjects = roles.filter((role) => role.key === "project_manager" && role.projectId).map((role) => role.projectId!);
     const comprehensiveProjects = roles.filter(role => ["comprehensive_director", "comprehensive_staff"].includes(role.key) && role.projectId).map(role => role.projectId!);
-    const financeProjects = roles.filter((role) => ["finance_director", "finance_staff"].includes(role.key) && role.projectId).map((role) => role.projectId!);
+    const financeProjects = roles.filter((role) => ["finance_director", "finance_staff", "finance_accountant"].includes(role.key) && role.projectId).map((role) => role.projectId!);
     const access: Prisma.GeneralProcurementWhereInput = all ? {} : { OR: [
       { applicantUserId: actorUserId }, { projectId: { in: managedProjects } }, { requestProtocolVersion: 2, projectId: { in: comprehensiveProjects } },
       { status: "archived", ...(financeGlobal ? {} : { projectId: { in: financeProjects } }) }
@@ -607,7 +607,7 @@ export class GeneralProcurementService {
         canCancelPayment: actor.globalRoleKeys.includes("comprehensive_director") && payments.some((payment) => payment.status === "draft"), canEdit, canSubmit: canEdit, canReview: Boolean(identity && !identity.viaAssignment), canWithdraw: row.applicantUserId === actorUserId && row.status === "approval_pending",
         canArchive: row.status === "approved_pending_archive" && actor.globalRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role)),
         payments: payments.map((payment) => ({ ...payment,
-          canOpen: actor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "finance_staff", "finance_director"].includes(role)) || actor.projectRoleKeys.some((role) => ["project_manager", "finance_staff", "finance_director"].includes(role)),
+          canOpen: actor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "finance_staff", "finance_accountant", "finance_director"].includes(role)) || actor.projectRoleKeys.some((role) => ["project_manager", "finance_staff", "finance_accountant", "finance_director"].includes(role)),
           canCancel: payment.status === "draft" && actor.globalRoleKeys.includes("comprehensive_director"), requestedAmountCents: payment.requestedAmountCents.toString(), fundedAmountCents: payment.fundedAmountCents.toString() })),
         paymentSummary: { reservedAmountCents: reserved.toString(), availableAmountCents: (row.requestedAmountCents - reserved).toString() },
         canRequestPayment: row.status === "archived" && actor.globalRoleKeys.includes("comprehensive_director"),

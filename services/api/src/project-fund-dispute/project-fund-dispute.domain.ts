@@ -232,7 +232,7 @@ export function assertProjectFundDisputeTransition(input: {
     throw new ConflictException("争议资金冻结指纹已变化，请刷新后重试");
   }
   const allowedRolesByAction: Record<ProjectFundDisputeTransitionAction, readonly RoleKey[]> = {
-    submit: ["contract_staff", "contract_director", "finance_staff", "finance_director"],
+    submit: ["contract_staff", "contract_director", "finance_accountant", "finance_director"],
     attest: ["project_manager", "contract_director"],
     confirm: ["finance_director"],
     return: ["finance_director"]

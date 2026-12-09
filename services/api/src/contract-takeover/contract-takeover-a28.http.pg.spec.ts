@@ -11,7 +11,7 @@ import { openSignedSettlementQualification } from "../database/signed-settlement
 import { createApiValidationPipe } from "../validation/api-validation";
 
 const enabled = process.env.RUN_CONTRACT_TAKEOVER_A28_PG16 === "1";
-const roles = ["contract_staff", "finance_staff", "finance_director", "contract_director"] as const;
+const roles = ["contract_staff", "finance_staff", "finance_accountant", "finance_director", "contract_director"] as const;
 const paymentReviewRoles = ["material_director", "comprehensive_director", "project_manager", "chairman", "general_manager"] as const;
 const openingProof = process.env.JG_HISTORICAL_ACCEPTANCE_SCENARIO === "a29-opening";
 const unknownExcessProof = process.env.JG_HISTORICAL_ACCEPTANCE_SCENARIO === "a28-unknown-overpay";
@@ -317,18 +317,18 @@ describe("A28 历史合同接管真实 HTTP 与 PostgreSQL 16", () => {
   type HistoricalCase = {
     relationship: "outside" | "inside" | "upward";
     settledCents: "0" | "6000";
-    finance: "finance_staff" | "finance_director";
+    finance: "finance_accountant" | "finance_director";
     excessTreatment: "historical_advance" | "abnormal_overpay" | null | undefined;
   };
   const cases: HistoricalCase[] = [
-    { relationship: "outside", settledCents: "6000", finance: "finance_staff", excessTreatment: "historical_advance" },
+    { relationship: "outside", settledCents: "6000", finance: "finance_accountant", excessTreatment: "historical_advance" },
     { relationship: "inside", settledCents: "0", finance: "finance_director", excessTreatment: null },
-    { relationship: "upward", settledCents: "6000", finance: "finance_staff", excessTreatment: "abnormal_overpay" }
+    { relationship: "upward", settledCents: "6000", finance: "finance_accountant", excessTreatment: "abnormal_overpay" }
   ];
   const selectedCases: HistoricalCase[] = openingProof
     ? [{ relationship: "inside", settledCents: "6000", finance: "finance_director", excessTreatment: undefined }]
     : unknownExcessProof
-      ? [{ relationship: "outside", settledCents: "6000", finance: "finance_staff", excessTreatment: "abnormal_overpay" }]
+      ? [{ relationship: "outside", settledCents: "6000", finance: "finance_accountant", excessTreatment: "abnormal_overpay" }]
       : cases;
   test.each(selectedCases)("由实际岗位接管并继续办理 $relationship 历史合同", async ({ relationship, settledCents, finance, excessTreatment }) => {
     if (relationship === "upward" || openingProof) await enableOperatingLedger();
@@ -462,7 +462,7 @@ describe("A28 历史合同接管真实 HTTP 与 PostgreSQL 16", () => {
       return result.body.queues.pending.find((item) => item.id === `takeover:${draft.body.id}`);
     }
     if (relationship === "outside") {
-      expect(await pendingItem("finance_staff")).toMatchObject({ currentNode: "核对历史收付" });
+      expect(await pendingItem("finance_accountant")).toMatchObject({ currentNode: "核对历史收付" });
       expect(await pendingItem("finance_director")).toMatchObject({ currentNode: "核对历史收付" });
     }
     const confirmDirector = () => request("contract_director", `${entry}/contract-side/confirmation`, "POST", {
@@ -472,7 +472,7 @@ describe("A28 历史合同接管真实 HTTP 与 PostgreSQL 16", () => {
     expect(await confirmFinance(1)).toMatchObject({ status: 201, body: { confirmed: true, activated: false } });
     if (relationship === "outside") {
       expect(await confirmFinance(1, "finance_director")).toMatchObject({ status: 400 });
-      expect(await pendingItem("finance_staff")).toBeUndefined();
+      expect(await pendingItem("finance_accountant")).toBeUndefined();
       expect(await pendingItem("finance_director")).toBeUndefined();
       expect(await pendingItem("contract_director")).toMatchObject({ currentNode: "复核历史合同接管" });
     }

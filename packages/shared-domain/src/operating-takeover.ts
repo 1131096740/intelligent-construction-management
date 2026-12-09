@@ -48,12 +48,12 @@ export interface OperatingTakeoverSceneDefinition extends BusinessEntrySceneDefi
 const entryRoles = [
   "contract_staff",
   "contract_director",
-  "finance_staff",
+  "finance_accountant",
   "finance_director"
 ] as const satisfies readonly RoleKey[];
 const professionRoles: Readonly<Record<OperatingTakeoverProfession, readonly RoleKey[]>> = {
   contract: ["contract_staff", "contract_director"],
-  finance: ["finance_staff", "finance_director"]
+  finance: ["finance_accountant", "finance_director"]
 };
 
 const options = <const T extends readonly { value: string; label: string }[]>(items: T) => items;

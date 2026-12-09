@@ -16,7 +16,7 @@ export class WageStatementController {
   ) {}
 
   @Get("capabilities")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   capabilities(@CurrentUser() user: AuthenticatedUser) {
     return this.wages.capabilities(user.id);
   }

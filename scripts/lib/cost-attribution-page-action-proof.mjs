@@ -34,7 +34,7 @@ const LOAD = {
 
 const DIALOG_CONFIRM = 'costAttributionReview ? submitCostAttributionReview() : submitCostAttribution()';
 
-const CONTROLLER_POSITIONS = '@RequirePositions( "comprehensive_director", "finance_staff", "finance_director" )';
+const CONTROLLER_POSITIONS = '@RequirePositions( "comprehensive_director", "finance_accountant", "finance_director" )';
 const CANDIDATE_REVIEW_GATE = "candidate.activeStatus === 'pending_review' && canReviewCostAttribution";
 const CANDIDATE_REVIEW_ROW =
   "(costAttribution?.confirmations ?? []).find((row) => row.id === candidate.activeConfirmationId)!";
@@ -62,7 +62,7 @@ const ACTIONS = {
     });`,
     capabilityPins: [
       [PAGE, "canRequestCostAttribution = computed("],
-      [PAGE, '["comprehensive_director", "finance_staff", "finance_director"].includes(role)'],
+      [PAGE, '["comprehensive_director", "finance_accountant", "finance_director"].includes(role)'],
       [PAGE, "!candidate.activeConfirmationId && canRequestCostAttribution"]
     ],
     serverPins: [
@@ -74,7 +74,7 @@ const ACTIONS = {
       [SERVICE, 'expenseCashCostLinkId: evidence.id, attributedAmountCents: amount, status: "pending_review"'],
       [EVIDENCE, 'WHERE link.id = ${linkId} AND claim."projectId" = ${projectId} FOR UPDATE OF claim'],
       [EVIDENCE, "costImpact: { ...expenseCashCostImpactEligibility(projectId), factId }"],
-      [PERMISSIONS, '"operating_cost_attribution.request": ["comprehensive_director", "finance_staff", "finance_director"]']
+      [PERMISSIONS, '"operating_cost_attribution.request": ["comprehensive_director", "finance_accountant", "finance_director"]']
     ],
     wrappers: [{ apiFile: API, name: "requestCostAttribution" }]
   },

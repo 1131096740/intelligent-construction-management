@@ -19,6 +19,7 @@ describe("company entity domain constants", () => {
       "contract_staff",
       "contract_director",
       "finance_staff",
+      "finance_accountant",
       "finance_director",
       "chairman",
       "general_manager",
