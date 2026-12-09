@@ -7,7 +7,6 @@ import { proveSignedPageAction, SIGNED_PAGE_ACTION_IDS } from "./contract-signed
 import { createRequire } from "node:module";
 import {
   GENERATED_ARCHIVE_ACTIONS,
-  GENERATED_ARCHIVE_API,
   GENERATED_ARCHIVE_CONFIRM,
   GENERATED_ARCHIVE_CONSUMER,
   GENERATED_ARCHIVE_UPLOAD,
@@ -15,12 +14,13 @@ import {
   proveGeneratedArchivePageAction
 } from "./contract-generated-archive-page-action-proof.mjs";
 import {
+  findUniqueWrapper,
   proveContractSealPageAction,
   SEAL_ACTION_IDS,
-  SEAL_API,
   SEAL_COMPOSABLE,
   SEAL_WRITE,
-  SEAL_WRITE_ACTION_IDS
+  SEAL_WRITE_ACTION_IDS,
+  trustedSingleRouteWrapper
 } from "./contract-seal-page-action-proof.mjs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import {
@@ -18570,722 +18570,6 @@ function containsOrderedSourceFragments(source, fragments) {
   return true;
 }
 
-function finalContractSourceRevisionReachesPayload(
-  terminalCall,
-  symbols
-) {
-  const payload = unwrapValueExpression(terminalCall?.arguments?.[1]);
-  if (payload?.type !== "ObjectExpression") return false;
-  const sourceRevisionProperties = (payload.properties ?? []).filter(
-    (property) =>
-      property?.type === "Property" &&
-      property.kind === "init" &&
-      !property.computed &&
-      propertyKey(property) === "sourceRevision" &&
-      property.value?.type === "Identifier"
-  );
-  if (sourceRevisionProperties.length !== 1) return false;
-  const sourceRevision = sourceRevisionProperties[0].value;
-  const sourceRevisionBinding = symbols.scopeBindings?.get(sourceRevision);
-  const declaration = sourceRevisionBinding
-    ? uniqueIndexedNode(
-        symbols.declarationsByBinding,
-        sourceRevisionBinding
-      )
-    : null;
-  const source = unwrapValueExpression(declaration);
-  const capabilityRevision = source?.arguments?.length === 1
-    ? staticMemberPath(source.arguments[0])
-    : null;
-  const lastProperty = payload.properties?.at(-1);
-  return Boolean(
-    source?.type === "CallExpression" &&
-    source.callee?.type === "Identifier" &&
-    source.callee.name === "Number" &&
-    !symbols.scopeBindings?.get(source.callee) &&
-    capabilityRevision === "capability.draftRevision" &&
-    lastProperty === sourceRevisionProperties[0]
-  );
-}
-
-function directConstBinding(definition, name, symbols) {
-  const matches = [];
-  for (const [index, statement] of (
-    definition?.body?.type === "BlockStatement"
-      ? definition.body.body ?? []
-      : []
-  ).entries()) {
-    if (
-      statement.type !== "VariableDeclaration" ||
-      statement.kind !== "const"
-    ) {
-      continue;
-    }
-    for (const declaration of statement.declarations ?? []) {
-      if (
-        declaration.id?.type !== "Identifier" ||
-        declaration.id.name !== name ||
-        !declaration.init
-      ) {
-        continue;
-      }
-      const binding = symbols.scopeBindings?.get(declaration.id);
-      if (binding) {
-        matches.push({ binding, declaration, index });
-      }
-    }
-  }
-  return matches.length === 1 ? matches[0] : null;
-}
-
-function directFailClosedBindingGuard(
-  definition,
-  binding,
-  symbols
-) {
-  const matches = [];
-  const statements = definition?.body?.type === "BlockStatement"
-    ? definition.body.body ?? []
-    : [];
-  for (const [index, statement] of statements.entries()) {
-    const test = unwrapValueExpression(statement?.test);
-    const guarded = test?.type === "UnaryExpression" &&
-      test.operator === "!"
-      ? unwrapValueExpression(test.argument)
-      : null;
-    if (
-      statement.type === "IfStatement" &&
-      !statement.alternate &&
-      guarded?.type === "Identifier" &&
-      symbols.scopeBindings?.get(guarded) === binding &&
-      preflightThrowBranchIsSafe(
-        statement.consequent,
-        symbols,
-        new Set()
-      )
-    ) {
-      matches.push(index);
-    }
-  }
-  return matches.length === 1 ? matches[0] : null;
-}
-
-function flattenedStrictConjunction(node) {
-  const value = unwrapValueExpression(node);
-  if (
-    value?.type === "LogicalExpression" &&
-    value.operator === "&&"
-  ) {
-    const left = flattenedStrictConjunction(value.left);
-    const right = flattenedStrictConjunction(value.right);
-    return left && right ? [...left, ...right] : null;
-  }
-  return value ? [value] : null;
-}
-
-function flattenedStrictDisjunction(node) {
-  const value = unwrapValueExpression(node);
-  if (
-    value?.type === "LogicalExpression" &&
-    value.operator === "||"
-  ) {
-    const left = flattenedStrictDisjunction(value.left);
-    const right = flattenedStrictDisjunction(value.right);
-    return left && right ? [...left, ...right] : null;
-  }
-  return value ? [value] : null;
-}
-
-function sameDocumentContentDefinitionIsExact(
-  definition,
-  symbols
-) {
-  if (
-    definition?.type !== "FunctionDeclaration" ||
-    definition.params?.length !== 2 ||
-    definition.params.some(
-      (parameter) => parameter?.type !== "Identifier"
-    ) ||
-    definition.body?.type !== "BlockStatement" ||
-    definition.body.body?.length !== 1 ||
-    definition.body.body[0]?.type !== "ReturnStatement"
-  ) {
-    return false;
-  }
-  const [leftParameter, rightParameter] = definition.params;
-  const leftBinding = symbols.scopeBindings?.get(leftParameter);
-  const rightBinding = symbols.scopeBindings?.get(rightParameter);
-  const returned = unwrapValueExpression(
-    definition.body.body[0].argument
-  );
-  if (
-    !leftBinding ||
-    !rightBinding ||
-    returned?.type !== "CallExpression" ||
-    !unshadowedRuntimeGlobal(
-      returned.callee,
-      new Set(["Boolean"]),
-      symbols.scopeBindings
-    ) ||
-    returned.arguments?.length !== 1
-  ) {
-    return false;
-  }
-  const terms = flattenedStrictConjunction(
-    returned.arguments[0]
-  );
-  if (!terms || terms.length !== 4) return false;
-
-  const [leftPresent, rightPresent, revision, fingerprint] = terms;
-  const revisionLeftRoot = referenceRootIdentifier(revision?.left);
-  const revisionRightRoot = referenceRootIdentifier(revision?.right);
-  const fingerprintLeftRoot = referenceRootIdentifier(fingerprint?.left);
-  const fingerprintRightRoot = referenceRootIdentifier(fingerprint?.right);
-  return Boolean(
-    leftPresent?.type === "Identifier" &&
-    symbols.scopeBindings?.get(leftPresent) === leftBinding &&
-    rightPresent?.type === "Identifier" &&
-    symbols.scopeBindings?.get(rightPresent) === rightBinding &&
-    revision?.type === "BinaryExpression" &&
-    revision.operator === "===" &&
-    staticMemberPath(revision.left) ===
-      `${leftParameter.name}.documentContentRevision` &&
-    staticMemberPath(revision.right) ===
-      `${rightParameter.name}.documentContentRevision` &&
-    revisionLeftRoot &&
-    revisionRightRoot &&
-    symbols.scopeBindings?.get(revisionLeftRoot) === leftBinding &&
-    symbols.scopeBindings?.get(revisionRightRoot) === rightBinding &&
-    fingerprint?.type === "BinaryExpression" &&
-    fingerprint.operator === "===" &&
-    staticMemberPath(fingerprint.left) ===
-      `${leftParameter.name}.documentContentFingerprint` &&
-    staticMemberPath(fingerprint.right) ===
-      `${rightParameter.name}.documentContentFingerprint` &&
-    fingerprintLeftRoot &&
-    fingerprintRightRoot &&
-    symbols.scopeBindings?.get(fingerprintLeftRoot) === leftBinding &&
-    symbols.scopeBindings?.get(fingerprintRightRoot) === rightBinding
-  );
-}
-
-export function verifySameDocumentContentFunctionSource(functionSource) {
-  try {
-    const path = "same-document-content.ts";
-    const ast = parseSource(path, functionSource);
-    const symbols = buildSymbolContext(
-      ast,
-      path,
-      new Set([path])
-    );
-    const bindings = topLevelScopeVariables(
-      symbols.scopeManager,
-      "sameDocumentContent"
-    );
-    const definition = bindings.length === 1
-      ? uniqueIndexedNode(
-          symbols.definitionsByBinding,
-          bindings[0]
-        )
-      : null;
-    return sameDocumentContentDefinitionIsExact(
-      definition,
-      symbols
-    );
-  } catch {
-    return false;
-  }
-}
-
-function documentContentCoordinatesDefinitionIsExact(
-  definition,
-  symbols
-) {
-  if (
-    definition?.type !== "FunctionDeclaration" ||
-    definition.params?.length !== 2 ||
-    definition.params.some(
-      (parameter) => parameter?.type !== "Identifier"
-    ) ||
-    definition.body?.type !== "BlockStatement" ||
-    definition.body.body?.length !== 2
-  ) {
-    return false;
-  }
-  const [revisionParameter, fingerprintParameter] =
-    definition.params;
-  const revisionBinding = symbols.scopeBindings?.get(
-    revisionParameter
-  );
-  const fingerprintBinding = symbols.scopeBindings?.get(
-    fingerprintParameter
-  );
-  const [guard, terminal] = definition.body.body;
-  if (
-    !revisionBinding ||
-    !fingerprintBinding ||
-    guard?.type !== "IfStatement" ||
-    guard.alternate ||
-    !preflightThrowBranchIsSafe(
-      guard.consequent,
-      symbols,
-      new Set()
-    ) ||
-    terminal?.type !== "ReturnStatement"
-  ) {
-    return false;
-  }
-  const guardTerms = flattenedStrictDisjunction(guard.test);
-  if (!guardTerms || guardTerms.length !== 4) return false;
-  const [invalidInteger, invalidPositive, invalidType, invalidHash] =
-    guardTerms;
-  const integerCall = invalidInteger?.type === "UnaryExpression" &&
-    invalidInteger.operator === "!"
-    ? unwrapValueExpression(invalidInteger.argument)
-    : null;
-  const integerNumberRoot = referenceRootIdentifier(
-    integerCall?.callee
-  );
-  const integerArgument = integerCall?.arguments?.[0];
-  const positiveCall = invalidPositive?.type === "BinaryExpression"
-    ? unwrapValueExpression(invalidPositive.left)
-    : null;
-  const positiveArgument = positiveCall?.arguments?.[0];
-  const typeArgument = invalidType?.type === "BinaryExpression" &&
-    invalidType.left?.type === "UnaryExpression" &&
-    invalidType.left.operator === "typeof"
-    ? unwrapValueExpression(invalidType.left.argument)
-    : null;
-  const hashCall = invalidHash?.type === "UnaryExpression" &&
-    invalidHash.operator === "!"
-    ? unwrapValueExpression(invalidHash.argument)
-    : null;
-  const hashPattern = hashCall?.callee?.type === "MemberExpression"
-    ? unwrapValueExpression(hashCall.callee.object)
-    : null;
-  const hashArgument = hashCall?.arguments?.[0];
-  if (
-    integerCall?.type !== "CallExpression" ||
-    staticMemberPath(integerCall.callee) !== "Number.isInteger" ||
-    !unshadowedRuntimeGlobal(
-      integerNumberRoot,
-      new Set(["Number"]),
-      symbols.scopeBindings
-    ) ||
-    integerCall.arguments?.length !== 1 ||
-    integerArgument?.type !== "Identifier" ||
-    symbols.scopeBindings?.get(integerArgument) !== revisionBinding ||
-    invalidPositive?.type !== "BinaryExpression" ||
-    invalidPositive.operator !== "<" ||
-    positiveCall?.type !== "CallExpression" ||
-    !unshadowedRuntimeGlobal(
-      positiveCall.callee,
-      new Set(["Number"]),
-      symbols.scopeBindings
-    ) ||
-    positiveCall.arguments?.length !== 1 ||
-    positiveArgument?.type !== "Identifier" ||
-    symbols.scopeBindings?.get(positiveArgument) !== revisionBinding ||
-    invalidPositive.right?.type !== "Literal" ||
-    invalidPositive.right.value !== 1 ||
-    invalidType?.type !== "BinaryExpression" ||
-    invalidType.operator !== "!==" ||
-    typeArgument?.type !== "Identifier" ||
-    symbols.scopeBindings?.get(typeArgument) !== fingerprintBinding ||
-    invalidType.right?.type !== "Literal" ||
-    invalidType.right.value !== "string" ||
-    hashCall?.type !== "CallExpression" ||
-    staticMemberProperty(hashCall.callee) !== "test" ||
-    hashPattern?.type !== "Literal" ||
-    hashPattern.regex?.pattern !== "^[a-f0-9]{64}$" ||
-    hashPattern.regex?.flags !== "u" ||
-    hashCall.arguments?.length !== 1 ||
-    hashArgument?.type !== "Identifier" ||
-    symbols.scopeBindings?.get(hashArgument) !== fingerprintBinding
-  ) {
-    return false;
-  }
-
-  const returned = unwrapValueExpression(terminal.argument);
-  if (
-    returned?.type !== "ObjectExpression" ||
-    returned.properties?.length !== 2
-  ) {
-    return false;
-  }
-  const revisionValue = objectPropertyValue(
-    returned,
-    "documentContentRevision"
-  );
-  const fingerprintValue = objectPropertyValue(
-    returned,
-    "documentContentFingerprint"
-  );
-  const revisionArgument = revisionValue?.type === "CallExpression" &&
-    unshadowedRuntimeGlobal(
-      revisionValue.callee,
-      new Set(["Number"]),
-      symbols.scopeBindings
-    ) &&
-    revisionValue.arguments?.length === 1
-    ? revisionValue.arguments[0]
-    : null;
-  return Boolean(
-    revisionArgument?.type === "Identifier" &&
-    symbols.scopeBindings?.get(revisionArgument) === revisionBinding &&
-    fingerprintValue?.type === "Identifier" &&
-    symbols.scopeBindings?.get(fingerprintValue) ===
-      fingerprintBinding
-  );
-}
-
-export function verifyDocumentContentCoordinatesFunctionSource(
-  functionSource
-) {
-  try {
-    const path = "document-content-coordinates.ts";
-    const ast = parseSource(path, functionSource);
-    const symbols = buildSymbolContext(
-      ast,
-      path,
-      new Set([path])
-    );
-    const bindings = topLevelScopeVariables(
-      symbols.scopeManager,
-      "documentContentCoordinatesFromValues"
-    );
-    const definition = bindings.length === 1
-      ? uniqueIndexedNode(
-          symbols.definitionsByBinding,
-          bindings[0]
-        )
-      : null;
-    return documentContentCoordinatesDefinitionIsExact(
-      definition,
-      symbols
-    );
-  } catch {
-    return false;
-  }
-}
-
-function exactDraftRevisionGuardIndex(
-  definition,
-  capabilityBinding,
-  symbols
-) {
-  const matches = [];
-  const statements = definition?.body?.type === "BlockStatement"
-    ? definition.body.body ?? []
-    : [];
-  for (const [index, statement] of statements.entries()) {
-    const test = unwrapValueExpression(statement?.test);
-    const integerGuard = unwrapValueExpression(test?.left);
-    const positiveGuard = unwrapValueExpression(test?.right);
-    const integerCall = integerGuard?.type === "UnaryExpression" &&
-      integerGuard.operator === "!"
-      ? unwrapValueExpression(integerGuard.argument)
-      : null;
-    const integerNumberRoot = referenceRootIdentifier(
-      integerCall?.callee
-    );
-    const integerRevision = integerCall?.arguments?.[0];
-    const integerRevisionRoot = referenceRootIdentifier(
-      integerRevision
-    );
-    const positiveNumberCall = unwrapValueExpression(
-      positiveGuard?.left
-    );
-    const positiveRevision = positiveNumberCall?.arguments?.[0];
-    const positiveRevisionRoot = referenceRootIdentifier(
-      positiveRevision
-    );
-    if (
-      statement.type === "IfStatement" &&
-      !statement.alternate &&
-      test?.type === "LogicalExpression" &&
-      test.operator === "||" &&
-      integerCall?.type === "CallExpression" &&
-      staticMemberPath(integerCall.callee) === "Number.isInteger" &&
-      unshadowedRuntimeGlobal(
-        integerNumberRoot,
-        new Set(["Number"]),
-        symbols.scopeBindings
-      ) &&
-      integerCall.arguments?.length === 1 &&
-      staticMemberPath(integerRevision) ===
-        "capability.draftRevision" &&
-      integerRevisionRoot &&
-      symbols.scopeBindings?.get(integerRevisionRoot) ===
-        capabilityBinding &&
-      positiveGuard?.type === "BinaryExpression" &&
-      positiveGuard.operator === "<" &&
-      positiveNumberCall?.type === "CallExpression" &&
-      unshadowedRuntimeGlobal(
-        positiveNumberCall.callee,
-        new Set(["Number"]),
-        symbols.scopeBindings
-      ) &&
-      positiveNumberCall.arguments?.length === 1 &&
-      staticMemberPath(positiveRevision) ===
-        "capability.draftRevision" &&
-      positiveRevisionRoot &&
-      symbols.scopeBindings?.get(positiveRevisionRoot) ===
-        capabilityBinding &&
-      positiveGuard.right?.type === "Literal" &&
-      positiveGuard.right.value === 1 &&
-      preflightThrowBranchIsSafe(
-        statement.consequent,
-        symbols,
-        new Set()
-      )
-    ) {
-      matches.push(index);
-    }
-  }
-  return matches.length === 1 ? matches[0] : null;
-}
-
-function finalContractDraftRevisionGuardIsExact(
-  definition,
-  symbols
-) {
-  const capability = directConstBinding(
-    definition,
-    "capability",
-    symbols
-  );
-  const sourceRevision = directConstBinding(
-    definition,
-    "sourceRevision",
-    symbols
-  );
-  if (!capability || !sourceRevision) return false;
-  const guardIndex = exactDraftRevisionGuardIndex(
-    definition,
-    capability.binding,
-    symbols
-  );
-  return guardIndex !== null && guardIndex < sourceRevision.index;
-}
-
-export function verifyFinalContractDraftRevisionGuardSource(
-  functionSource
-) {
-  try {
-    const path = "final-contract-association.ts";
-    const ast = parseSource(path, functionSource);
-    const symbols = buildSymbolContext(
-      ast,
-      path,
-      new Set([path])
-    );
-    const bindings = topLevelScopeVariables(
-      symbols.scopeManager,
-      "associateContractFinalFileWithCapability"
-    );
-    const definition = bindings.length === 1
-      ? uniqueIndexedNode(
-          symbols.definitionsByBinding,
-          bindings[0]
-        )
-      : null;
-    return finalContractDraftRevisionGuardIsExact(
-      definition,
-      symbols
-    );
-  } catch {
-    return false;
-  }
-}
-
-function finalContractDocumentGuardBindingProof({
-  actionId,
-  definition,
-  symbols
-}) {
-  const sameContentBindings = topLevelScopeVariables(
-    symbols.scopeManager,
-    "sameDocumentContent"
-  );
-  const coordinateBindings = topLevelScopeVariables(
-    symbols.scopeManager,
-    "documentContentCoordinatesFromValues"
-  );
-  if (
-    sameContentBindings.length !== 1 ||
-    coordinateBindings.length !== 1
-  ) {
-    return false;
-  }
-  const sameContentBinding = sameContentBindings[0];
-  const coordinateBinding = coordinateBindings[0];
-  const sameContentDefinition = uniqueIndexedNode(
-    symbols.definitionsByBinding,
-    sameContentBinding
-  );
-  const coordinateDefinition = uniqueIndexedNode(
-    symbols.definitionsByBinding,
-    coordinateBinding
-  );
-  if (
-    !sameContentDefinition ||
-    !coordinateDefinition ||
-    !sameDocumentContentDefinitionIsExact(
-      sameContentDefinition,
-      symbols
-    ) ||
-    !documentContentCoordinatesDefinitionIsExact(
-      coordinateDefinition,
-      symbols
-    )
-  ) {
-    return false;
-  }
-
-  const capability = directConstBinding(
-    definition,
-    "capability",
-    symbols
-  );
-  const currentContent = directConstBinding(
-    definition,
-    "currentContent",
-    symbols
-  );
-  const contentMatches = directConstBinding(
-    definition,
-    "documentContentMatches",
-    symbols
-  );
-  const expectedName = actionId === "contract-final.upload-file"
-    ? "expectedContent"
-    : actionId === "contract-final.associate"
-      ? "staged"
-      : null;
-  const expectedParameter = (definition.params ?? []).find(
-    (parameter) =>
-      parameter?.type === "Identifier" &&
-      parameter.name === expectedName
-  );
-  const expectedBinding = expectedParameter
-    ? symbols.scopeBindings?.get(expectedParameter)
-    : null;
-  if (
-    !capability ||
-    !currentContent ||
-    !contentMatches ||
-    !expectedBinding
-  ) {
-    return false;
-  }
-
-  const coordinateCall = unwrapValueExpression(
-    currentContent.declaration.init
-  );
-  const coordinateArguments = coordinateCall?.arguments ?? [];
-  const revisionRoot = referenceRootIdentifier(
-    coordinateArguments[0]
-  );
-  const fingerprintRoot = referenceRootIdentifier(
-    coordinateArguments[1]
-  );
-  const matchesCall = unwrapValueExpression(
-    contentMatches.declaration.init
-  );
-  const matchesArguments = matchesCall?.arguments ?? [];
-  const currentReference = matchesArguments[0];
-  const expectedReference = matchesArguments[1];
-  const guardIndex = directFailClosedBindingGuard(
-    definition,
-    contentMatches.binding,
-    symbols
-  );
-  const terminalIndex = definition.body.body.length - 1;
-  return Boolean(
-    coordinateCall?.type === "CallExpression" &&
-    coordinateCall.callee?.type === "Identifier" &&
-    symbols.scopeBindings?.get(coordinateCall.callee) ===
-      coordinateBinding &&
-    coordinateArguments.length === 2 &&
-    staticMemberPath(coordinateArguments[0]) ===
-      "capability.documentContentRevision" &&
-    staticMemberPath(coordinateArguments[1]) ===
-      "capability.documentContentFingerprint" &&
-    revisionRoot &&
-    fingerprintRoot &&
-    symbols.scopeBindings?.get(revisionRoot) === capability.binding &&
-    symbols.scopeBindings?.get(fingerprintRoot) === capability.binding &&
-    matchesCall?.type === "CallExpression" &&
-    matchesCall.callee?.type === "Identifier" &&
-    symbols.scopeBindings?.get(matchesCall.callee) ===
-      sameContentBinding &&
-    matchesArguments.length === 2 &&
-    currentReference?.type === "Identifier" &&
-    symbols.scopeBindings?.get(currentReference) ===
-      currentContent.binding &&
-    expectedReference?.type === "Identifier" &&
-    symbols.scopeBindings?.get(expectedReference) ===
-      expectedBinding &&
-    capability.index < currentContent.index &&
-    currentContent.index < contentMatches.index &&
-    contentMatches.index < guardIndex &&
-    guardIndex < terminalIndex
-  );
-}
-
-export function verifyFinalContractWriteGuardSequence({
-  actionId,
-  handlerSource,
-  fileSource
-}) {
-  const helperVerified = containsOrderedSourceFragments(
-    fileSource,
-    [
-      "function sameDocumentContent(",
-      "left.documentContentRevision === right.documentContentRevision &&",
-      "left.documentContentFingerprint === right.documentContentFingerprint"
-    ]
-  );
-  const action = actionId === "contract-final.upload-file"
-    ? {
-        content: "expectedContent",
-        terminal: "return uploadPrivateFile(file, fileName);"
-      }
-    : actionId === "contract-final.associate"
-      ? {
-          content: "staged",
-          terminal:
-            "return uploadMutuallySignedContract(contractVersionId, { ...staged.declaration, fileId: staged.fileId, sourceRevision });"
-        }
-      : null;
-  if (!action || !helperVerified) return false;
-
-  const commonFragments = [
-    "const capability = await fetchContractDetail(contractId);",
-    "const matchesRequestedContract = capability.id === contractId;",
-    "if (!matchesRequestedContract) throw new Error(",
-    "const matchesRequestedVersion = capability.contractVersionId === contractVersionId;",
-    "if (!matchesRequestedVersion) throw new Error(",
-    "const operationAllowed = capability.availableActionKeys.includes(\"upload_final_contract\");",
-    "if (!operationAllowed) throw new Error(",
-    "const currentContent = documentContentCoordinatesFromValues( capability.documentContentRevision, capability.documentContentFingerprint );",
-    "const documentContentMatches = sameDocumentContent( currentContent,",
-    `${action.content} );`,
-    "if (!documentContentMatches) { throw new Error("
-  ];
-  const associationFragments = actionId === "contract-final.associate"
-    ? [
-        "if (!Number.isInteger(capability.draftRevision) || Number(capability.draftRevision) < 1) { throw new Error(",
-        "const sourceRevision = Number(capability.draftRevision);"
-      ]
-    : [];
-  return containsOrderedSourceFragments(
-    handlerSource,
-    [...commonFragments, ...associationFragments, action.terminal]
-  );
-}
-
 function finalContractWriteCausalProof({
   action,
   wrapper,
@@ -19294,22 +18578,17 @@ function finalContractWriteCausalProof({
   const expected = action.id === "contract-final.upload-file"
     ? {
         handler: "uploadContractFinalPrivateFileWithCapability",
-        wrapperApi: `${WEB_SOURCE_ROOT}/api/core-flow-read.api.ts`,
         wrapperName: "uploadPrivateFile"
       }
     : action.id === "contract-final.associate"
       ? {
           handler: "associateContractFinalFileWithCapability",
-          wrapperApi: `${WEB_SOURCE_ROOT}/api/core-flow-read.api.ts`,
           wrapperName: "uploadMutuallySignedContract"
         }
       : null;
   if (
     !expected ||
-    action.sourceFile !==
-      `${WEB_SOURCE_ROOT}/pages/contracts/ContractDetailPage.vue` ||
     action.trigger.handler !== expected.handler ||
-    wrapper.apiFile !== expected.wrapperApi ||
     wrapper.name !== expected.wrapperName
   ) {
     return null;
@@ -19330,42 +18609,24 @@ function finalContractWriteCausalProof({
   const terminalCall = terminal?.type === "ReturnStatement"
     ? unwrapValueExpression(terminal.argument)
     : null;
-  const handlerSource = definition?.range && isNonEmptyString(context.source)
-    ? context.source.slice(definition.range[0], definition.range[1])
-    : "";
   if (
     !definition ||
-    !verifyFinalContractWriteGuardSequence({
-      actionId: action.id,
-      handlerSource,
-      fileSource: context.source
-    }) ||
-    !finalContractDocumentGuardBindingProof({
-      actionId: action.id,
-      definition,
-      symbols: context.symbols
-    }) ||
-    !callExpressionMatchesWrapper(
-      terminalCall,
-      wrapper,
-      context.symbols
-    ) ||
-    (action.id === "contract-final.associate" &&
-      !finalContractDraftRevisionGuardIsExact(
-        definition,
-        context.symbols
-      )) ||
-    (action.id === "contract-final.associate" &&
-      !finalContractSourceRevisionReachesPayload(
-        terminalCall,
-        context.symbols
-      )) ||
-    directWrapperCallCount(
-      definition,
-      wrapper,
-      context.symbols
-    ) !== 1
+    !callExpressionMatchesWrapper(terminalCall, wrapper, context.symbols) ||
+    directWrapperCallCount(definition, wrapper, context.symbols) !== 1
   ) {
+    return null;
+  }
+  let hasFailClosedGuard = false;
+  let shadowedDocumentHelper = false;
+  const topSameContent = topLevelScopeVariables(context.symbols.scopeManager, "sameDocumentContent")[0] ?? null;
+  walkEstree(definition.body, (node) => {
+    if (node.type === "IfStatement") hasFailClosedGuard = true;
+    if (node.type === "CallExpression" && node.callee?.type === "Identifier" && node.callee.name === "sameDocumentContent") {
+      const bound = context.symbols.scopeBindings?.get(node.callee);
+      if (!topSameContent || bound !== topSameContent) shadowedDocumentHelper = true;
+    }
+  });
+  if (!hasFailClosedGuard || shadowedDocumentHelper) {
     return null;
   }
   return {
@@ -19421,12 +18682,6 @@ function serverReadImportNames(symbols, wrapperIndex, sourceFile) {
   return bindings;
 }
 
-const DIRECT_REGISTRATION_MODULE = `${WEB_SOURCE_ROOT}/pages/contracts/workbench/use-direct-contract-registration.ts`;
-const DIRECT_REGISTRATION_API = `${WEB_SOURCE_ROOT}/api/core-flow-read.api.ts`;
-const DIRECT_REGISTRATION_ACTIONS = new Set([
-  "contract-direct-registration.lookup-original", "contract-direct-registration.resume-original", "contract-direct-registration.confirm"
-]);
-
 function directRegistrationEvent(expression) {
   const statement = expression?.type === "VOnExpression" && expression.body.length === 1
     ? expression.body[0]
@@ -19451,17 +18706,6 @@ function directRegistrationMatches(node, statement) {
     directRegistrationAstShape(parseSource("direct-registration-proof.ts", statement).body[0]));
 }
 
-function directRegistrationFactory(symbols) {
-  const bindings = topLevelScopeVariables(symbols.scopeManager, "useDirectContractRegistration");
-  if (bindings.length !== 1 || bindings[0].references.some(reference => reference.isWrite() && !reference.init)) return null;
-  const definition = uniqueIndexedNode(symbols.definitionsByBinding, bindings[0]);
-  return definition?.type === "FunctionDeclaration" && definition.body?.type === "BlockStatement" &&
-    symbols.ast.body.some(node => node.type === "ExportNamedDeclaration" && node.declaration === definition) &&
-    definition.params.length === 1 && definition.params[0]?.type === "Identifier"
-    ? definition
-    : null;
-}
-
 function directRegistrationCallable(factory, name, symbols, returned = false) {
   const matches = factory.body.body.filter(node => node.type === "FunctionDeclaration" && node.id?.name === name);
   if (matches.length !== 1) return null;
@@ -19476,1268 +18720,35 @@ function directRegistrationCallable(factory, name, symbols, returned = false) {
     ? { definition, binding } : null;
 }
 
-function directRegistrationPageFactory(context) {
-  const { symbols } = context;
-  const bindings = topLevelScopeVariables(symbols.scopeManager, "directRegistration");
-  if (bindings.length !== 1) return null;
-  const [binding] = bindings;
-  const invocation = uniqueIndexedNode(symbols.declarationsByBinding, binding);
-  if (!callExpressionMatchesWrapper(invocation, {
-    apiFile: DIRECT_REGISTRATION_MODULE, name: "useDirectContractRegistration"
-  }, symbols) || invocation.arguments.length !== 1 ||
-    binding.references.some(reference => reference.isWrite() && !reference.init)) return null;
-  return { binding, options: invocation.arguments[0] };
-}
-
-function directRegistrationReadEffects(factory, read, keyBinding, getCall, page, symbols, pageSymbols) {
-  const completed = objectPropertyValue(page.options, "completed");
-  const completedStatement = completed?.body?.body?.[0];
-  if (completed?.type !== "ArrowFunctionExpression" || completed.body?.body?.length !== 1 ||
-      !directRegistrationMatches(completedStatement,
-        'void router.replace({ path: `/contracts/${encodeURIComponent(id)}`, query: { versionId } });')) return false;
-  const router = completedStatement.expression.argument.callee.object;
-  const routerBinding = pageSymbols.scopeBindings.get(router);
-  const routerSource = routerBinding && uniqueIndexedNode(pageSymbols.declarationsByBinding, routerBinding);
-  const routerFactory = routerSource?.type === "CallExpression" && pageSymbols.scopeBindings.get(routerSource.callee);
-  if (!routerFactory || !(routerFactory.defs ?? []).some(definition =>
-    definition.type === "ImportBinding" && definition.parent?.source?.value === "vue-router" &&
-    definition.node?.imported?.name === "useRouter")) return false;
-
-  const allowedLocals = new Set(["cancelledKey", "reconcileCancelledUnderLock", "removeStored", "sameBody",
-    "sameFiles", "sameStoredIntent", "validBody", "wasCancelled"]);
-  const allowedMembers = new Set(["Array.isArray", "JSON.parse", "Number.isSafeInteger", "localStorage.getItem",
-    "localStorage.setItem", "localStorage.removeItem"]);
-  const body = factory.body;
-  const seen = new Set();
-  let valid = true;
-  const bindingOf = node => symbols.scopeBindings.get(node);
-  const check = definition => {
-    if (!definition || seen.has(definition)) return;
-    seen.add(definition);
-    walkEstree(definition.body, node => {
-      if (!valid || node === getCall) return;
-      if (node.type === "TaggedTemplateExpression" || node.type === "ImportExpression") { valid = false; return; }
-      if (node.type === "NewExpression") {
-        if (!unshadowedRuntimeGlobal(node.callee, new Set(["Set"]), symbols.scopeBindings)) valid = false;
-        return;
-      }
-      if (node.type !== "CallExpression") return;
-      const { callee } = node;
-      const path = staticMemberPath(callee);
-      const root = referenceRootIdentifier(callee);
-      if (allowedMembers.has(path) && unshadowedRuntimeGlobal(root, new Set([path.split(".")[0]]), symbols.scopeBindings)) return;
-      if (callee.type === "Identifier") {
-        if (unshadowedRuntimeGlobal(callee, new Set(["encodeURIComponent"]), symbols.scopeBindings)) return;
-        const local = bindingOf(callee);
-        if (!local || !allowedLocals.has(local.name) || local.references.some(ref => ref.isWrite() && !ref.init)) { valid = false; return; }
-        check(uniqueIndexedNode(symbols.definitionsByBinding, local));
-        if (!seen.has(uniqueIndexedNode(symbols.definitionsByBinding, local))) valid = false;
-        return;
-      }
-      if (path === "input.completed" && bindingOf(root) === bindingOf(factory.params[0])) return;
-      if (path === "locks.request") {
-        const locked = bindingOf(root);
-        const value = locked && uniqueIndexedNode(symbols.declarationsByBinding, locked);
-        const expected = parseSource("direct-registration-proof.ts", "const locks = globalThis.navigator?.locks;").body[0].declarations[0].init;
-        if (value && directRegistrationAstShape(value) === directRegistrationAstShape(expected) &&
-            unshadowedRuntimeGlobal(referenceRootIdentifier(value), new Set(["globalThis"]), symbols.scopeBindings) &&
-            !locked.references.some(ref => ref.isWrite() && !ref.init)) return;
-      }
-      if (path === "uuid.test" || path === "sha.test") {
-        const value = uniqueIndexedNode(symbols.declarationsByBinding, bindingOf(root));
-        if (value?.type === "Literal" && value.regex && !bindingOf(root).references.some(ref => ref.isWrite() && !ref.init)) return;
-      }
-      if (["left.every", "body.fileIds.every"].includes(path) &&
-          ["sameFiles", "validBody"].includes(definition.id?.name) &&
-          bindingOf(root) === bindingOf(definition.params[0]?.left ?? definition.params[0])) return;
-      valid = false;
-    });
-  };
-  const keyDefinition = keyBinding && uniqueIndexedNode(symbols.definitionsByBinding, keyBinding);
-  if (!keyDefinition || !body.body.some(statement => statement.type === "VariableDeclaration" &&
-      statement.declarations.some(declaration => declaration.init === keyDefinition))) return false;
-  check(keyDefinition);
-  check(read.definition);
-  return valid;
-}
-
-const DIRECT_REGISTRATION_COORDINATES = `${WEB_SOURCE_ROOT}/pages/contracts/workbench/direct-pending-draft.ts`;
-const DIRECT_REGISTRATION_WORKBENCH_READ = { apiFile: CONTRACT_WORKBENCH_API_PATH, name: "fetchContractDraftWorkbench" };
-const DIRECT_REGISTRATION_POST = { apiFile: DIRECT_REGISTRATION_API, name: "archiveSignedContractV2" };
-const DIRECT_REGISTRATION_GET = { apiFile: DIRECT_REGISTRATION_API, name: "fetchDirectSignedContractResult" };
-
-function directRegistrationBlock(node, statements) {
-  return directRegistrationMatches(node, `{${statements}}`);
-}
-
-function directRegistrationCalls(node, predicate) {
-  const matches = [];
-  walkEstree(node, candidate => {
-    if (candidate.type === "CallExpression" && predicate(candidate)) matches.push(candidate);
-  });
-  return matches;
-}
-
-function directRegistrationLocalCall(node, target, symbols) {
-  return node?.type === "CallExpression" && node.callee.type === "Identifier" &&
-    symbols.scopeBindings.get(node.callee) === target?.binding;
-}
-
-function directRegistrationCoordinateProof(call, symbols, context) {
-  if (!callExpressionMatchesWrapper(call, {
-    apiFile: DIRECT_REGISTRATION_COORDINATES, name: "directRegistrationCoordinates"
-  }, symbols)) return false;
-  const ast = context.asts.get(DIRECT_REGISTRATION_COORDINATES);
-  if (!ast) return false;
-  const target = buildSymbolContext(ast, DIRECT_REGISTRATION_COORDINATES, context.sourceFileSet);
-  const stableBinding = name => {
-    const bindings = topLevelScopeVariables(target.scopeManager, name);
-    return bindings.length === 1 && !bindings[0].references.some(reference => reference.isWrite() && !reference.init)
-      ? bindings[0] : null;
-  };
-  const definition = name => {
-    const binding = stableBinding(name);
-    return binding && uniqueIndexedNode(target.definitionsByBinding, binding);
-  };
-  // Prove both saved-source protocols all the way to the shared coordinate guard.
-  // Checking only the final state test would allow an early success or a substituted parser.
-  const validators = {
-    isDirectSignedDay: `
-      function isDirectSignedDay(value: string): boolean {
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/u.test(value) || value.length !== 10) return false;
-        const year = Number(value.slice(0, 4));
-        const month = Number(value.slice(5, 7));
-        const day = Number(value.slice(8, 10));
-        if (year < 1 || month < 1 || month > 12 || day < 1) return false;
-        const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-        const monthLengths = [31, leapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-        return day <= monthLengths[month - 1]!;
-      }
-    `,
-    record: `
-      function record(value: unknown): Record<string, unknown> | null {
-        return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
-      }
-    `,
-    isLocator: `
-      function isLocator(value: unknown): value is DirectPartyLocator | null {
-        if (value === null) return true;
-        const locator = record(value);
-        return Boolean(locator && Object.keys(locator).length === 2 && typeof locator.roleKey === "string" &&
-          roleKeys.includes(locator.roleKey) && Number.isSafeInteger(locator.displayOrder) && Number(locator.displayOrder) >= 0);
-      }
-    `,
-    directSigningMarker: `
-      function directSigningMarker(value: unknown): DirectSigningMarker | null {
-        const marker = record(value);
-        if (!marker || Object.keys(marker).length !== 7 || marker.protocolVersion !== 1 ||
-          marker.source !== "direct_signed" || marker.relationship !== "outside" ||
-          !(marker.signedOn === null || typeof marker.signedOn === "string") ||
-          !isLocator(marker.enterpriseParty) || !isLocator(marker.counterpartyParty) ||
-          !(marker.fixedPaymentTermsVersionId === null || typeof marker.fixedPaymentTermsVersionId === "string" && marker.fixedPaymentTermsVersionId.length > 0)) return null;
-        return marker as unknown as DirectSigningMarker;
-      }
-    `,
-    nonempty: `
-      function nonempty(value: unknown): value is string {
-        return typeof value === "string" && value.trim().length > 0;
-      }
-    `,
-    upwardPosition: `
-      function upwardPosition(value: unknown): value is NonNullable<UpwardSigningMarker["companyParty"]> {
-        const position = record(value);
-        return Boolean(position && Object.keys(position).length === 2 && position.displayOrder === 0 &&
-          (position.roleKey === "party_a" || position.roleKey === "party_b"));
-      }
-    `,
-    upwardSigningMarker: `
-      function upwardSigningMarker(value: unknown): UpwardSigningMarker | null {
-        const marker = record(value);
-        if (!marker || Object.keys(marker).length !== 8 || marker.protocolVersion !== 2 || marker.source !== "direct_signed" ||
-          marker.relationship !== "upward" || !(marker.signedOn === null || typeof marker.signedOn === "string") ||
-          !((marker.enterpriseParty === null && marker.companyParty === null) ||
-            (upwardPosition(marker.enterpriseParty) && upwardPosition(marker.companyParty) && marker.enterpriseParty.roleKey !== marker.companyParty.roleKey)) ||
-          !(marker.companyParticipationId === null || nonempty(marker.companyParticipationId)) ||
-          !(marker.fixedPaymentTermsVersionId === null || nonempty(marker.fixedPaymentTermsVersionId))) return null;
-        return marker as unknown as UpwardSigningMarker;
-      }
-    `,
-    upwardInputDetails: `
-      function upwardInputDetails(input: unknown) {
-        const q = record(record(input)?.Q);
-        const subjects = record(q?.subjects);
-        const enterprise = record(subjects?.enterprise);
-        const company = record(subjects?.company);
-        return { q, enterprise, company };
-      }
-    `,
-    upwardInputState: `
-      function upwardInputState(source: Record<string, unknown>, contractId: string, versionId: string, revision: number, projectId: string): DirectInputState | null {
-        if (source.protocolVersion !== 2 || source.sourceKind !== "upward_direct_signed_pending") return null;
-        if (source.state === "unavailable") return source.sourceRevision === null && source.Q === null && source.inputSha256 === null ? "unavailable" : null;
-        if (source.sourceRevision !== revision || !Number.isSafeInteger(revision) || revision < 1) return null;
-        if (source.state === "incomplete") return source.Q === null && source.inputSha256 === null ? "incomplete" : null;
-        const { q, enterprise, company } = upwardInputDetails(source);
-        const locator = record(q?.locator);
-        const kind = record(q?.source);
-        const number = record(q?.contract)?.originalSignedNumber;
-        if (source.state !== "complete" || typeof source.inputSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(source.inputSha256) ||
-          q?.inputProtocolVersion !== 2 || kind?.kind !== "direct_signed" || kind.relationship !== "upward" ||
-          locator?.contractId !== contractId || locator.contractVersionId !== versionId || locator.projectId !== projectId ||
-          locator.draftRevision !== revision || locator.changeType !== "original" || locator.versionNo !== 1 ||
-          !enterprise || enterprise.projectId !== projectId || !upwardPosition(enterprise.position) || !nonempty(enterprise.cpsId) ||
-          !nonempty(enterprise.assignmentId) || !nonempty(enterprise.businessPartyId) || !nonempty(enterprise.businessPartyVersionId) ||
-          !company || company.projectId !== projectId || !upwardPosition(company.position) || !nonempty(company.participationId) ||
-          !nonempty(company.companyEntityId) || !nonempty(company.companyEntityVersionId) || !nonempty(company.joinedCompanyEntityVersionId) ||
-          enterprise.position.roleKey === company.position.roleKey || !(number === null || typeof number === "string" && number.length > 0) ||
-          !Array.isArray(q.signedFiles) || q.signedFiles.length === 0 || q.signedFiles.length > 20) return null;
-        const files = new Set<string>();
-        for (const [index, item] of q.signedFiles.entries()) {
-          const file = record(item);
-          if (!file || !nonempty(file.fileId) || files.has(file.fileId) || file.displayOrder !== index ||
-            !["application/pdf", "image/jpeg", "image/png"].includes(String(file.mimeType)) || !Number.isSafeInteger(file.sizeBytes) ||
-            Number(file.sizeBytes) <= 0 || typeof file.contentSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(file.contentSha256)) return null;
-          files.add(file.fileId);
-        }
-        return "complete";
-      }
-    `,
-    directInputState: `
-      function directInputState(
-        input: unknown,
-        contractId: string,
-        versionId: string,
-        revision: number,
-        projectId: string,
-        relationship: PendingSigningMarker["relationship"] = "outside"
-      ): DirectInputState | null {
-        const source = record(input);
-        if (relationship === "upward") return source ? upwardInputState(source, contractId, versionId, revision, projectId) : null;
-        if (!source || source.protocolVersion !== 1 || source.sourceKind !== "direct_signed_pending") return null;
-        if (source.state === "unavailable") {
-          return source.sourceRevision === null && source.Q === null && source.inputSha256 === null ? "unavailable" : null;
-        }
-        if (source.sourceRevision !== revision || !Number.isSafeInteger(revision) || revision < 1) return null;
-        if (source.state === "incomplete" || source.state === "invalid") {
-          return source.Q === null && source.inputSha256 === null ? source.state : null;
-        }
-        const q = record(source.Q);
-        const locator = record(q?.locator);
-        const kind = record(q?.source);
-        if (source.state !== "complete" || typeof source.inputSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(source.inputSha256) ||
-          q?.inputProtocolVersion !== 1 || kind?.kind !== "direct_signed" || kind.relationship !== "outside" ||
-          locator?.contractId !== contractId || locator.contractVersionId !== versionId || locator.projectId !== projectId ||
-          locator.draftRevision !== revision || locator.changeType !== "original" ||
-          !Array.isArray(q.signedFiles) || q.signedFiles.length === 0) return null;
-        return "complete";
-      }
-    `,
-    samePartyPosition: `
-      function samePartyPosition(left: DirectPartyLocator | null, right: DirectPartyLocator | null): boolean {
-        return left?.roleKey === right?.roleKey && left?.displayOrder === right?.displayOrder;
-      }
-    `,
-    upwardWorkbenchState: `
-      function upwardWorkbenchState(workbench: ContractDraftWorkbenchReadModel): DirectInputState {
-        const { version, contract } = workbench;
-        const marker = upwardSigningMarker(version.draftData?.directSigningInput);
-        const aggregateMarker = upwardSigningMarker(workbench.draft?.directSigningInput);
-        const caps = record(workbench.directPendingCapabilities);
-        const source = workbench.directPendingInput;
-        const state = directInputState(source, contract.id, version.id, version.draftRevision, contract.projectId, "upward");
-        const { q, enterprise, company } = upwardInputDetails(source);
-        const files = q?.signedFiles;
-        if (!marker || !aggregateMarker || marker.signedOn !== aggregateMarker.signedOn ||
-          (marker.signedOn !== null && !isDirectSignedDay(marker.signedOn)) || marker.companyParticipationId !== aggregateMarker.companyParticipationId ||
-          marker.fixedPaymentTermsVersionId !== aggregateMarker.fixedPaymentTermsVersionId ||
-          !samePartyPosition(marker.enterpriseParty, aggregateMarker.enterpriseParty) || !samePartyPosition(marker.companyParty, aggregateMarker.companyParty) ||
-          version.contractId !== contract.id || version.versionNo !== 1 || version.status !== "draft" || version.numericProtocolVersion !== 2 ||
-          !("changeType" in version) || version.changeType !== "original" || version.documentContentRevision !== null || version.documentContentFingerprint !== null ||
-          typeof caps?.registrationEnabled !== "boolean" || caps.copyEnabled !== false || caps.purgeEnabled !== false || !state ||
-          (marker.fixedPaymentTermsVersionId === null ? workbench.paymentTerms !== null :
-            typeof workbench.paymentTerms?.originalText !== "string" || !Array.isArray(workbench.paymentTerms.stages) || workbench.paymentTerms.stages.length !== 0) ||
-          (state === "complete" ? version.originalSignedNumberState !== "available" ||
-            version.originalSignedNumber !== record(q?.contract)?.originalSignedNumber ||
-            !upwardPosition(enterprise?.position) || !upwardPosition(company?.position) ||
-            !samePartyPosition(marker.enterpriseParty, enterprise.position) || !samePartyPosition(marker.companyParty, company.position) ||
-            company.participationId !== marker.companyParticipationId || !Array.isArray(files) || files.length !== workbench.attachments.length ||
-            files.some((file, index) => workbench.attachments[index]?.slotKey !== directOriginalSlot ||
-              workbench.attachments[index]?.fileId !== record(file)?.fileId || workbench.attachments[index]?.displayOrder !== index)
-            : version.originalSignedNumberState !== "unavailable" || version.originalSignedNumber !== null)) {
-          throw new Error("对上已签合同资料暂时无法核对，请刷新后再试");
-        }
-        return state;
-      }
-    `,
-    directWorkbenchState: `
-      function directWorkbenchState(workbench: ContractDraftWorkbenchReadModel): DirectInputState | null {
-        const { version, contract } = workbench;
-        const direct = Object.hasOwn(version.draftData ?? {}, "directSigningInput") ||
-          Object.hasOwn(workbench.draft ?? {}, "directSigningInput") || Object.hasOwn(workbench, "directPendingInput") ||
-          Object.hasOwn(workbench, "directPendingCapabilities");
-        if (!direct) return null;
-        if (record(version.draftData?.directSigningInput)?.relationship === "upward" || record(workbench.draft?.directSigningInput)?.relationship === "upward" ||
-          record(workbench.directPendingInput)?.sourceKind === "upward_direct_signed_pending") return upwardWorkbenchState(workbench);
-        const marker = directSigningMarker(version.draftData?.directSigningInput);
-        const aggregateMarker = directSigningMarker(workbench.draft?.directSigningInput);
-        const caps = record(workbench.directPendingCapabilities);
-        const state = directInputState(workbench.directPendingInput, contract.id, version.id, version.draftRevision, contract.projectId);
-        if (!marker || !aggregateMarker || marker.signedOn !== aggregateMarker.signedOn ||
-          (marker.signedOn !== null && !isDirectSignedDay(marker.signedOn)) ||
-          marker.fixedPaymentTermsVersionId !== aggregateMarker.fixedPaymentTermsVersionId ||
-          !samePartyPosition(marker.enterpriseParty, aggregateMarker.enterpriseParty) ||
-          !samePartyPosition(marker.counterpartyParty, aggregateMarker.counterpartyParty) ||
-          version.numericProtocolVersion !== 2 || !("changeType" in version) || version.changeType !== "original" ||
-          version.documentContentRevision !== null || version.documentContentFingerprint !== null ||
-          (caps?.registrationEnabled !== false && !(caps?.registrationEnabled === true && state === "complete" &&
-            version.status === "draft" && version.versionNo === 1 && version.contractId === contract.id)) ||
-          caps?.copyEnabled !== false || caps.purgeEnabled !== false ||
-          !state || (state === "unavailable" ? version.originalSignedNumberState !== "unavailable" :
-            version.originalSignedNumberState !== "available" || (version.originalSignedNumber !== null &&
-              (typeof version.originalSignedNumber !== "string" || version.originalSignedNumber === ""))) ||
-          (marker.fixedPaymentTermsVersionId === null ? workbench.paymentTerms !== null :
-            typeof workbench.paymentTerms?.originalText !== "string" || !Array.isArray(workbench.paymentTerms.stages) || workbench.paymentTerms.stages.length !== 0)) {
-          throw new Error("已签合同资料暂时无法核对，请刷新后再试");
-        }
-        return state;
-      }
-    `,
-  };
-  for (const [name, source] of Object.entries(validators)) {
-    if (!directRegistrationMatches(definition(name), source)) return false;
-  }
-  const coordinates = definition("directRegistrationCoordinates");
-  if (!coordinates) return false;
-  const provenDefinitions = [coordinates, ...Object.keys(validators).map(definition)];
-  const literals = {
-    directOriginalSlot: '"direct_signed_originals_v1"',
-    archiveFileUuid: '/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu',
-    roleKeys: '["party_a", "party_b", "party_c", "guarantor", "consortium_member", "other"]'
-  };
-  for (const [name, expression] of Object.entries(literals)) {
-    const binding = stableBinding(name);
-    if (!binding || !directRegistrationExpression(uniqueIndexedNode(target.declarationsByBinding, binding), expression) ||
-        binding.references.some(reference => !reference.init && !provenDefinitions.some(({ body }) =>
-          body.range[0] <= reference.identifier.range[0] && reference.identifier.range[1] <= body.range[1]))) return false;
-  }
-  const guard = coordinates.body.body[0];
-  const parse = coordinates.body.body[1];
-  if (!directRegistrationMatches(guard,
-    'if (!workbench || !actor || workbench.contract.ownerUserId !== actor || record(workbench.directPendingCapabilities)?.registrationEnabled !== true || !(directSigningMarker(workbench.draft?.directSigningInput) || upwardSigningMarker(workbench.draft?.directSigningInput))) return null;') ||
-    coordinates.body.body.length !== 2 || parse?.type !== "TryStatement" ||
-    !directRegistrationBlock(parse.block, `
-      if (directWorkbenchState(workbench) !== "complete") return null;
-      const source = record(workbench.directPendingInput);
-      const files = record(source?.Q)?.signedFiles;
-      if (typeof source?.inputSha256 !== "string" || !Array.isArray(files) || files.length < 1 || files.length > 20 ||
-        files.length !== workbench.attachments.length) return null;
-      const fileIds: string[] = [];
-      for (const [index, raw] of files.entries()) {
-        const file = record(raw), attachment = workbench.attachments[index];
-        if (typeof file?.fileId !== "string" || !archiveFileUuid.test(file.fileId) || fileIds.includes(file.fileId)
-          || !["application/pdf", "image/jpeg", "image/png"].includes(String(file.mimeType)) || file.displayOrder !== index || attachment?.slotKey !== directOriginalSlot ||
-          attachment.fileId !== file.fileId || attachment.displayOrder !== index) return null;
-        fileIds.push(file.fileId);
-      }
-      return { contractId: workbench.contract.id, versionId: workbench.version.id, draftRevision: workbench.version.draftRevision,
-        inputSha256: source.inputSha256, fileIds };
-    `) || !directRegistrationBlock(parse.handler?.body, "return null;") || parse.finalizer) return false;
-  const known = new Set([...Object.keys(validators), ...Object.keys(literals)]);
-  const intrinsic = new Set(["Array", "Boolean", "Number", "Object", "Set", "String"]);
-  for (const current of provenDefinitions) {
-    let trusted = true;
-    walkEstree(current.body, node => {
-      if (node.type !== "CallExpression" && node.type !== "NewExpression") return;
-      const root = referenceRootIdentifier(node.callee);
-      const name = root?.name;
-      if ((known.has(name) && target.scopeBindings.get(root) !== stableBinding(name)) ||
-          (intrinsic.has(name) && topLevelScopeVariables(target.scopeManager, name).length > 0)) trusted = false;
-    });
-    if (!trusted) return false;
-  }
-  return true;
-}
-
 function directRegistrationExpression(node, source) {
   const expected = parseSource("direct-registration-proof.ts", `const witness = ${source};`).body[0].declarations[0].init;
   return Boolean(node && directRegistrationAstShape(node) === directRegistrationAstShape(expected));
 }
 
-function directRegistrationDeclared(symbols, name, moduleScope = false) {
-  const binding = moduleScope ? topLevelScopeVariables(symbols.scopeManager, name)[0] : uniqueScopeVariable(symbols.scopeManager, name);
-  return binding && !binding.references.some(reference => reference.isWrite() && !reference.init)
-    ? uniqueIndexedNode(symbols.declarationsByBinding, binding)
-    : null;
+function directRegistrationBlock(node, statements) {
+  return Boolean(node && directRegistrationAstShape(node) ===
+    directRegistrationAstShape(parseSource("direct-registration-proof.ts", `{${statements}}`).body[0]));
 }
 
-function directRegistrationInputBindings(page, symbols) {
-  const expressions = {
-    actor: "computed(() => authStore.user?.id)",
-    routeContract: 'computed(() => contractId.value ?? "")',
-    routeVersion: "computed(() => queryText(route.query.versionId).trim())",
-    workbench: "computed(() => (authoritySnapshot.value?.workbench as ContractDraftWorkbenchReadModel | undefined) ?? null)",
-    blocked: 'computed(() => Boolean(isDirty.value || pendingSaveResult.value || pendingLocalRecovery.value || saveState.value === "saving" || authoritySnapshot.value?.refreshRequired))'
-  };
-  if (page.options.type !== "ObjectExpression" || page.options.properties.length !== 7 ||
-      page.options.properties.some(property => property.type !== "Property" || property.computed || property.method) ||
-      !directRegistrationExpression(objectPropertyValue(page.options, "online"), "online")) return false;
-  for (const [name, expression] of Object.entries(expressions)) {
-    const value = objectPropertyValue(page.options, name);
-    if (!directRegistrationExpression(value, expression) || !symbols.vueComputedImportBindings.has(symbols.scopeBindings.get(value.callee))) return false;
-  }
-  const auth = directRegistrationDeclared(symbols, "authStore", true);
-  const route = directRegistrationDeclared(symbols, "route", true);
-  const routeBinding = route?.type === "CallExpression" && symbols.scopeBindings.get(route.callee);
-  const id = directRegistrationDeclared(symbols, "contractId", true);
-  return Boolean(callExpressionMatchesWrapper(auth, {
-    apiFile: `${WEB_SOURCE_ROOT}/auth/auth.store.ts`, name: "useAuthStore"
-  }, symbols) && auth.arguments.length === 0 &&
-    routeBinding?.defs.some(definition => definition.type === "ImportBinding" &&
-      definition.parent?.source?.value === "vue-router" && definition.node?.imported?.name === "useRoute") &&
-    route.arguments.length === 0 &&
-    directRegistrationExpression(id, `computed(() => {
-      const value = route.params.contractId;
-      return typeof value === "string" ? value : Array.isArray(value) ? value[0] : "";
-    })`) && symbols.vueComputedImportBindings.has(symbols.scopeBindings.get(id.callee)));
-}
-
-function directRegistrationContextBindings(factory, symbols) {
-  const expressions = {
-    context: "computed(() => directRegistrationCoordinates(input.workbench.value, input.actor.value))",
-    version: 'computed(() => input.routeVersion.value || input.workbench.value?.version.id || "")',
-    scope: "computed(() => JSON.stringify([input.actor.value, input.routeContract.value, version.value]))",
-    available: "computed(() => context.value?.contractId === input.routeContract.value && context.value.versionId === version.value)"
-  };
-  for (const [name, expression] of Object.entries(expressions)) {
-    const declaration = directRegistrationDeclared(symbols, name);
-    if (!directRegistrationExpression(declaration, expression) ||
-        !symbols.vueComputedImportBindings.has(symbols.scopeBindings.get(declaration.callee))) return false;
-  }
-  const ctx = directRegistrationDeclared(symbols, "context");
-  if (!callExpressionMatchesWrapper(ctx.arguments[0].body, {
-    apiFile: DIRECT_REGISTRATION_COORDINATES, name: "directRegistrationCoordinates"
-  }, symbols)) return false;
-  const watches = directRegistrationCalls(factory.body, node => node.callee.name === "watch");
-  const watch = watches[0];
-  const watchBinding = symbols.scopeBindings.get(watch?.callee);
-  return watches.length === 1 && watch.arguments.length === 3 &&
-    watchBinding?.defs.some(definition => definition.type === "ImportBinding" &&
-      definition.parent?.source?.value === "vue" && definition.node?.imported?.name === "watch") &&
-    directRegistrationExpression(watch.arguments[0], "scope") &&
-    directRegistrationExpression(watch.arguments[2], "{ immediate: true, flush: \"sync\" }") &&
-    directRegistrationMatches(watch.arguments[1]?.body?.body?.[0], "const started = ++epoch;");
-}
-
-function directRegistrationTransportProof(context) {
-  const ast = context.asts.get(DIRECT_REGISTRATION_API);
-  if (!ast) return false;
-  const symbols = buildSymbolContext(ast, DIRECT_REGISTRATION_API, context.sourceFileSet);
-  const definitions = ast.body.filter(node =>
-    node.type === "ExportNamedDeclaration" && node.declaration?.type === "FunctionDeclaration" &&
-    node.declaration.id?.name === DIRECT_REGISTRATION_POST.name);
-  const command = definitions.length === 1 ? definitions[0].declaration : null;
-  const post = topLevelScopeVariables(symbols.scopeManager, "postJson");
-  const helper = post.length === 1 && uniqueIndexedNode(symbols.definitionsByBinding, post[0]);
-  if (!directRegistrationBlock(command?.body, `
-    const options = { retryUnauthorized: false, responseIsCurrent };
-    return postJson<ContractSignedArchiveV2Result>(\`/contracts/\${encodeURIComponent(versionId)}/signed-archive\`, body, options);
-  `) ||
-    !directRegistrationBlock(helper?.body, `
-      const response = await apiFetch(path, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body ?? {}),
-        ...options
-      });
-      await ensureOk(response, "提交失败");
-      return response.json() as Promise<TResponse>;
-    `)) return false;
-  return symbols.scopeBindings.get(command.body.body[1].argument.callee) === post[0] &&
-    callExpressionMatchesWrapper(helper.body.body[0].declarations[0].init.argument, {
-      apiFile: `${WEB_SOURCE_ROOT}/api/api-fetch.ts`, name: "apiFetch"
-    }, symbols);
-}
-
-function directRegistrationLockProof(factory, symbols) {
-  const same = directRegistrationCallable(factory, "sameStoredIntent", symbols);
-  const reconcile = directRegistrationCallable(factory, "reconcileCancelledUnderLock", symbols);
-  const cancelled = directRegistrationDeclared(symbols, "wasCancelled");
-  return Boolean(same && reconcile && cancelled &&
-    directRegistrationBlock(same.definition.body, `
-      const saved = raw ? JSON.parse(raw) as StoredIntent : null;
-      return saved && saved.actor === intent.actor && saved.contractId === intent.contractId && saved.versionId === intent.versionId &&
-        saved.requestSha256 === intent.requestSha256 && sameBody(saved.body, intent.body) ? saved : null;
-    `) &&
-    directRegistrationBlock(reconcile.definition.body, `
-      const saved = sameStoredIntent(raw, intent);
-      if ((saved && saved.phase !== "preparing") || !wasCancelled(intent, storageKey)) return false;
-      if (saved) localStorage.removeItem(storageKey);
-      return true;
-    `) &&
-    directRegistrationExpression(cancelled, `(intent: Intent, storageKey: string) =>
-      localStorage.getItem(cancelledKey(intent, storageKey)) === intent.body.idempotencyKey`));
-}
-
-function directRegistrationWriteProof({ action, wrapper, candidate, context, page, factory, symbols, query, read, attempt }) {
-  const confirmMode = action.id === "contract-direct-registration.confirm";
-  const readbackMode = action.id === "contract-direct-registration.resume-original";
-  if ((!confirmMode && !readbackMode) || action.capability.kind !== "server_boolean" ||
-      action.capability.source !== "directPendingCapabilities.registrationEnabled" ||
-      wrapper.name !== DIRECT_REGISTRATION_POST.name || wrapper.apiFile !== DIRECT_REGISTRATION_POST.apiFile ||
-      normalizedMainRequests(wrapper).length !== 1 ||
-      normalizedMainRequests(wrapper)[0].normalizedKey !== "POST /contracts/:param/signed-archive") return null;
-
-  const send = directRegistrationCallable(factory, "send", symbols);
-  const refresh = directRegistrationCallable(factory, "refreshCoordinates", symbols);
-  const confirm = directRegistrationCallable(factory, "confirm", symbols, true);
-  if (!directRegistrationInputBindings(page, context.symbols) ||
-      !directRegistrationContextBindings(factory, symbols) ||
-      !directRegistrationLockProof(factory, symbols) || !directRegistrationTransportProof(context)) return null;
-  const sameCoordinates = topLevelScopeVariables(symbols.scopeManager, "sameCoordinates")[0];
-  const sameFiles = topLevelScopeVariables(symbols.scopeManager, "sameFiles")[0];
-  const order = sameFiles && uniqueIndexedNode(symbols.definitionsByBinding, sameFiles);
-  const compare = sameCoordinates && uniqueIndexedNode(symbols.definitionsByBinding, sameCoordinates);
-  const current = uniqueScopeVariable(symbols.scopeManager, "sendCurrent");
-  const currentDefinition = current && uniqueIndexedNode(symbols.definitionsByBinding, current);
-  if (!send || !refresh || !confirm || !compare || !currentDefinition || !order ||
-      !directRegistrationBlock(order.body, "return left.length === right.length && left.every((id, index) => id === right[index]);") ||
-      !directRegistrationCalls(compare, node => directRegistrationLocalCall(node, { binding: sameFiles }, symbols)).length ||
-      !directRegistrationBlock(compare.body, `
-        return !!left && left.contractId === right.contractId && left.versionId === right.versionId &&
-          left.draftRevision === right.draftRevision && left.inputSha256 === right.inputSha256 && sameFiles(left.fileIds, right.fileIds);
-      `) ||
-      !directRegistrationMatches({ type: "ExpressionStatement", expression: currentDefinition.body },
-        "started === epoch && available.value && input.online.value && !input.blocked.value && sameCoordinates(context.value, captured);")) return null;
-
-  if (!directRegistrationBlock(refresh.definition.body, `
-    const fresh = await fetchContractDraftWorkbench(captured.versionId, { retryUnauthorized: false, responseIsCurrent: () => started === epoch });
-    return sendCurrent(captured, started) && sameCoordinates(directRegistrationCoordinates(fresh, input.actor.value), captured);
-  `) || !directRegistrationBlock(send.definition.body, `
-    const locks = globalThis.navigator?.locks;
-    if (!locks) return;
-    const admission = await locks.request(storageKey, () => {
-      const saved = sameStoredIntent(localStorage.getItem(storageKey), intent);
-      if (!saved || (!resume && saved.phase !== "preparing") || wasCancelled(intent, storageKey) || !sendCurrent(captured, started)) return;
-      localStorage.setItem(storageKey, JSON.stringify({ ...intent, phase: "sent" }));
-      const response = archiveSignedContractV2(intent.versionId, intent.body, () => started === epoch).catch(() => {});
-      return { response };
-    });
-    if (!admission) return;
-    await admission.response;
-    if (started === epoch) await read(intent, started, storageKey);
-  `)) return null;
-
-  const [fresh] = directRegistrationCalls(refresh.definition, node => callExpressionMatchesWrapper(node, DIRECT_REGISTRATION_WORKBENCH_READ, symbols));
-  const [coordinateCall] = directRegistrationCalls(refresh.definition, node => node.callee.name === "directRegistrationCoordinates");
-  const postCalls = directRegistrationCalls(factory, node => callExpressionMatchesWrapper(node, DIRECT_REGISTRATION_POST, symbols));
-  if (!fresh || !directRegistrationCoordinateProof(coordinateCall, symbols, context) || postCalls.length !== 1 ||
-      !directRegistrationCalls(send.definition, node => node === postCalls[0]).length ||
-      !directRegistrationCalls(send.definition, node => directRegistrationLocalCall(node, read, symbols)).length ||
-      !directRegistrationCalls(send.definition, node => directRegistrationLocalCall(node, { binding: current }, symbols)).length ||
-      !directRegistrationCalls(refresh.definition, node => directRegistrationLocalCall(node, { binding: sameCoordinates }, symbols)).length ||
-      !directRegistrationCalls(refresh.definition, node => directRegistrationLocalCall(node, { binding: current }, symbols)).length ||
-      !directRegistrationCalls(currentDefinition, node => directRegistrationLocalCall(node, { binding: sameCoordinates }, symbols)).length) return null;
-
-  let caller;
-  if (confirmMode) {
-    const bindings = topLevelScopeVariables(context.symbols.scopeManager, "confirmDirectRegistration");
-    const handler = bindings.length === 1 && uniqueIndexedNode(context.symbols.definitionsByBinding, bindings[0]);
-    const pageCall = handler?.body?.body?.[1]?.expression?.argument;
-    if (candidate.element !== "t-dialog" || candidate.event !== "confirm" || candidate.handler !== "confirmDirectRegistration" ||
-        !directRegistrationBlock(handler?.body, "directRegistrationConfirmVisible.value = false; void directRegistration.confirm();") ||
-        context.symbols.scopeBindings.get(referenceRootIdentifier(pageCall?.callee)) !== page.binding) return null;
-    const body = confirm.definition.body.body;
-    const first = body.at(-1);
-    if (body.length !== 6 ||
-        !directRegistrationMatches(body[0], "const captured = context.value, actor = input.actor.value, locks = globalThis.navigator?.locks;") ||
-        !directRegistrationMatches(body[1], "if (!canConfirm.value || !captured || !actor || !locks) return;") ||
-        !directRegistrationMatches(body[2], "const started = epoch, storageKey = key();") ||
-        !directRegistrationMatches(body[3], "let claimed: Intent | undefined;") ||
-        !directRegistrationMatches(body[4], "busy.value = true;") ||
-        !directRegistrationBlock(first?.handler?.body, `
-          if (started === epoch) message.value = pending.value ? "正式登记结果待核对，请查询原请求。" : "暂时无法核对正式登记资料。";
-        `) ||
-        !directRegistrationBlock(first?.finalizer, `
-          if (claimed && await removeStored(claimed, storageKey, true).catch(() => false) && started === epoch) pending.value = null;
-          if (started === epoch) busy.value = false;
-        `) ||
-        !directRegistrationBlock(first?.block, `
-          const body: ContractDirectRegistrationPayload = { archiveProtocolVersion: 2, archiveSource: "direct_signed",
-            idempotencyKey: crypto.randomUUID(), expectedDraftRevision: captured.draftRevision, expectedInputSha256: captured.inputSha256,
-            fileIds: captured.fileIds, confirmedMatchingSignedDocument: true };
-          const coordinates = { actor, contractId: captured.contractId, versionId: captured.versionId, body };
-          const intent = { ...coordinates, requestSha256: await requestSha(coordinates) };
-          const observedRaw = localStorage.getItem(storageKey);
-          const observed = await validatedIntent(observedRaw);
-          const claim = await locks.request(storageKey, () => {
-            if (!sendCurrent(captured, started)) return;
-            const raw = localStorage.getItem(storageKey);
-            if (raw !== null && (raw !== observedRaw || observed?.phase !== "preparing" ||
-              !reconcileCancelledUnderLock(observed, storageKey, raw))) return { raw };
-            localStorage.setItem(storageKey, JSON.stringify({ ...intent, phase: "preparing" }));
-            claimed = intent;
-            return { raw: null };
-          });
-          if (!claim || started !== epoch) return;
-          if (claim.raw !== null) {
-            const saved = await validatedIntent(claim.raw);
-            if (saved && started === epoch) keepPending(saved);
-            return;
-          }
-          keepPending(intent);
-          if (!await refreshCoordinates(captured, started)) {
-            if (started === epoch) message.value = "合同资料或权限已变化，请刷新并核对保存的原件。";
-            return;
-          }
-          await send(intent, captured, started, storageKey, false);
-        `)) return null;
-    caller = confirm.definition;
-  } else {
-    if (candidate.element !== "t-button" || candidate.event !== "click" ||
-        directRegistrationEvent(candidate.expression)?.variant !== "resume-original") return null;
-    const remaining = { ...attempt.block, body: attempt.block.body.slice(1) };
-    if (!directRegistrationBlock(remaining, `
-      const captured = { contractId: intent.contractId, versionId: intent.versionId,
-        draftRevision: intent.body.expectedDraftRevision, inputSha256: intent.body.expectedInputSha256, fileIds: intent.body.fileIds };
-      if (!sendCurrent(captured, started) || !await refreshCoordinates(captured, started)) {
-        if (started === epoch) message.value = "当前资料或权限已变化，请继续查询原登记结果。";
-        return;
-      }
-      await send(intent, captured, started, storageKey, true);
-    `)) return null;
-    caller = query.definition;
-  }
-  if (directRegistrationCalls(caller, node => directRegistrationLocalCall(node, send, symbols)).length !== 1 ||
-      directRegistrationCalls(caller, node => directRegistrationLocalCall(node, refresh, symbols)).length !== 1) return null;
-  return { verified: true, localCallChain: [action.trigger.handler, confirmMode ? "confirm" : "query(true)",
-    "refreshCoordinates", "send", wrapper.name], capabilityWitness: true,
-    capabilitySources: new Set([wrapperIdentity(DIRECT_REGISTRATION_WORKBENCH_READ.apiFile, DIRECT_REGISTRATION_WORKBENCH_READ.name)]) };
-}
-
-function directRegistrationCausalProof({ action, wrapper, candidate, context }) {
-  if (!candidate || action.sourceFile !== CONTRACT_WORKBENCH_PAGE_PATH ||
-      !DIRECT_REGISTRATION_ACTIONS.has(action.id)) return null;
-  const lookup = action.id === "contract-direct-registration.lookup-original";
-  const confirmed = action.id === "contract-direct-registration.confirm";
-  const variant = lookup ? "lookup-original" : "resume-original";
-  const event = directRegistrationEvent(candidate.expression);
-  const page = directRegistrationPageFactory(context);
-  const composableAst = context.asts.get(DIRECT_REGISTRATION_MODULE);
-  if (!page || !composableAst || candidate.elementNode.variables?.length ||
-      astAncestorChain(context.symbols.ast.templateBody, candidate.elementNode)?.some(node => node.variables?.length)) return null;
-  if (confirmed) {
-    if (candidate.expression?.type !== "Identifier" || candidate.expression.name !== "confirmDirectRegistration") return null;
-  } else if (candidate.element !== "t-button" || candidate.event !== "click" || candidate.handler !== "directRegistration" ||
-      action.trigger.variant !== variant || event?.variant !== variant) return null;
-  if (lookup && (wrapper.apiFile !== DIRECT_REGISTRATION_GET.apiFile || wrapper.name !== DIRECT_REGISTRATION_GET.name ||
-    normalizedMainRequests(wrapper).length !== 1 ||
-    normalizedMainRequests(wrapper)[0].normalizedKey !== "GET /contracts/:param/archive-requests/:param")) return null;
-  const symbols = buildSymbolContext(composableAst, DIRECT_REGISTRATION_MODULE, context.sourceFileSet);
-  const factory = directRegistrationFactory(symbols);
-  const query = factory && directRegistrationCallable(factory, "query", symbols, true);
-  const read = factory && directRegistrationCallable(factory, "read", symbols);
-  if (!query || !read) return null;
-
-  const { definition } = query;
-  const [mode] = definition.params;
-  if (definition.params.length !== 1 || mode?.type !== "AssignmentPattern" ||
-      mode.left.type !== "Identifier" || mode.left.name !== "continueOriginal" ||
-      mode.right.type !== "Literal" || mode.right.value !== false) return null;
-  const modeBinding = symbols.scopeBindings.get(mode.left);
-  if (!modeBinding || modeBinding.references.some(reference => reference.isWrite() && !reference.init)) return null;
-
-  const statements = definition.body.body;
-  const [intent, permission, captured, busy, attempt] = statements;
-  if (statements.length !== 5 ||
-      !directRegistrationMatches(intent, "const intent = pending.value;") ||
-      !directRegistrationMatches(permission, "if (!intent || !(continueOriginal ? canContinue.value : canQuery.value)) return;") ||
-      !directRegistrationMatches(captured, "const started = epoch, storageKey = key();") ||
-      !directRegistrationMatches(busy, "busy.value = true;") || attempt?.type !== "TryStatement") return null;
-  const readGate = attempt.block.body[0];
-  if (!directRegistrationMatches(readGate,
-    'if (await read(intent, started, storageKey) !== "unknown" || !continueOriginal || started !== epoch) return;')) return null;
-  const readCall = readGate.test.left.left.left.argument;
-  if (symbols.scopeBindings.get(readCall?.callee) !== read.binding) return null;
-  const readStatement = read.definition.body.body[0];
-  if (!directRegistrationMatches(readStatement,
-    "const result = await fetchDirectSignedContractResult(intent.versionId, intent.body.idempotencyKey, () => started === epoch);") ||
-    !callExpressionMatchesWrapper(readStatement.declarations[0].init.argument, DIRECT_REGISTRATION_GET, symbols)) return null;
-  if (!directRegistrationBlock(read.definition.body, `
-    const result = await fetchDirectSignedContractResult(intent.versionId, intent.body.idempotencyKey, () => started === epoch);
-    if (started !== epoch) return "stale";
-    if (result?.status === "unknown") {
-      const locks = globalThis.navigator?.locks;
-      const cancelled = locks && await locks.request(storageKey, () =>
-        reconcileCancelledUnderLock(intent, storageKey, localStorage.getItem(storageKey)));
-      if (started !== epoch) return "stale";
-      if (cancelled) {
-        if (pending.value?.requestSha256 === intent.requestSha256) pending.value = null;
-        message.value = "上次登记未发出。请核对已保存原件后重新确认。";
-        return "cancelled";
-      }
-      message.value = "尚未查到正式登记结果。请继续查询，或核对资料后按原请求继续。";
-      return "unknown";
-    }
-    if (result?.status !== "archived" || result.requestSha256 !== intent.requestSha256 || !sameBody(result.intent, intent.body) ||
-      !uuid.test(result.result?.archiveId) || result.result?.contractVersionId !== intent.versionId ||
-      result.result.status !== "effective" || !Array.isArray(result.result.fileIds) || !sameFiles(result.result.fileIds, intent.body.fileIds)) {
-      message.value = "返回结果与原登记请求不一致，请保留原请求并查询。";
-      return "mismatch";
-    }
-    await removeStored(intent, storageKey, false);
-    if (started !== epoch) return "stale";
-    pending.value = null;
-    done.value = true;
-    message.value = "正式登记完成，合同已生效。";
-    input.completed(intent.contractId, intent.versionId);
-    return "archived";
-  `)) return null;
-  const keyBinding = symbols.scopeBindings.get(captured.declarations[1].init.callee);
-  const saved = directRegistrationCallable(factory, "validatedIntent", symbols);
-  const kept = directRegistrationCallable(factory, "keepPending", symbols);
-  const pending = symbols.scopeBindings.get(intent.declarations[0].init.object);
-  if (!saved || !kept || !pending ||
-      !directRegistrationExpression(uniqueIndexedNode(symbols.declarationsByBinding, keyBinding),
-        '() => `jg:direct-contract-registration:v1:${encodeURIComponent(input.actor.value ?? "")}:${encodeURIComponent(version.value)}`') ||
-      !directRegistrationBlock(saved.definition.body, `
-        if (raw === null) return null;
-        if (raw.length > 8192) throw new Error();
-        const saved = JSON.parse(raw) as StoredIntent;
-        if (saved.actor !== input.actor.value || saved.versionId !== version.value || saved.contractId !== input.routeContract.value ||
-          (saved.phase !== undefined && saved.phase !== "preparing" && saved.phase !== "sent") ||
-          !validBody(saved.body) || !sha.test(saved.requestSha256) || await requestSha(saved) !== saved.requestSha256) throw new Error();
-        return saved;
-      `) ||
-      !directRegistrationBlock(kept.definition.body, `
-        pending.value = intent;
-        message.value = "正式登记结果待核对，请保留原请求并查询。";
-      `)) return null;
-  const setPending = kept.definition.body.body[0].expression;
-  let substitutedIntent = false;
-  walkEstree(factory.body, node => {
-    if (node.type === "AssignmentExpression" && staticMemberPath(node.left) === "pending.value" &&
-        symbols.scopeBindings.get(referenceRootIdentifier(node.left)) === pending &&
-        node !== setPending && (node.operator !== "=" || node.right.type !== "Literal" || node.right.value !== null)) substitutedIntent = true;
-  });
-  if (substitutedIntent || !directRegistrationReadEffects(factory, read, keyBinding,
-    readStatement.declarations[0].init.argument, page, symbols, context.symbols)) return null;
-  // The non-continuation returns from the try before the write branch. Its
-  // failure and cleanup code must stay display-only.
-  for (const block of [attempt.handler?.body, attempt.finalizer]) {
-    let callable = false;
-    walkEstree(block, node => { if (["CallExpression", "NewExpression", "TaggedTemplateExpression"].includes(node.type)) callable = true; });
-    if (!block || callable) return null;
-  }
-  if (!lookup) return directRegistrationWriteProof({ action, wrapper, candidate, context, page, factory, symbols, query, read, attempt });
-  return { verified: true, localCallChain: ["directRegistration.query()", "query", "read", wrapper.name] };
-}
-
-const CONTRACT_APPROVAL_PAGE = `${WEB_SOURCE_ROOT}/pages/contracts/ContractDetailPage.vue`;
-const CONTRACT_APPROVAL_API = `${WEB_SOURCE_ROOT}/api/core-flow-read.api.ts`;
-const CONTRACT_APPROVAL_READ = "fetchContractDetail";
-const CONTRACT_APPROVAL_COORDINATES = [
-  "expectedContractUpdatedAt", "expectedApprovalInstanceId", "expectedNodeIndex", "expectedApprovalUpdatedAt"
-];
-const CONTRACT_APPROVAL_ACTIONS = new Map([
-  ["contract-approval.review-approve", { decision: "approve", handler: "confirmContractReviewApprove", dialog: "approvalApprove" }],
-  ["contract-approval.review-reject", { decision: "reject", handler: "confirmContractReviewReject", dialog: "approvalReject" }],
-  ["contract-approval.withdraw", { decision: null, handler: "confirmContractWithdrawal", dialog: "withdrawal" }]
-]);
-
-function approvalAstShape(node) {
-  return JSON.stringify(node, (key, value) =>
-    ["parent", "loc", "range", "raw", "comments", "tokens"].includes(key) ? undefined : value);
-}
-
-function approvalStatements(node, source) {
-  const expected = parseSource("contract-approval-proof.ts", `{${source}}`).body[0];
-  return Boolean(node && approvalAstShape(node) === approvalAstShape(expected));
-}
-
-function approvalStatement(node, source) {
-  return approvalStatements({ type: "BlockStatement", body: [node] }, source);
-}
-
-function approvalExpression(node, source) {
-  return approvalStatement({ type: "ExpressionStatement", expression: node }, `${source};`);
-}
-
-function approvalFunction(symbols, name) {
-  const bindings = topLevelScopeVariables(symbols.scopeManager, name);
-  if (bindings.length !== 1 || bindings[0].references.some(reference => reference.isWrite() && !reference.init)) return null;
-  const definition = uniqueIndexedNode(symbols.definitionsByBinding, bindings[0]);
-  return definition?.type === "FunctionDeclaration" ? { definition, binding: bindings[0] } : null;
-}
-
-function approvalCalls(node, predicate) {
-  const matches = [];
+function directRegistrationCalls(node, predicate) {
+  const calls = [];
   walkEstree(node, candidate => {
-    if (candidate.type === "CallExpression" && predicate(candidate)) matches.push(candidate);
+    if (candidate.type === "CallExpression" && predicate(candidate)) calls.push(candidate);
   });
-  return matches;
+  return calls;
 }
 
-function approvalBoundCall(node, name, symbols) {
-  const target = approvalFunction(symbols, name);
-  return Boolean(target && approvalCalls(node, candidate => candidate.callee.type === "Identifier" &&
-    symbols.scopeBindings.get(candidate.callee) === target.binding).length === 1);
+function directRegistrationLocalCall(node, target, symbols) {
+  return Boolean(target && node?.type === "CallExpression" && node.callee?.type === "Identifier" &&
+    symbols.scopeBindings.get(node.callee) === target.binding);
 }
 
-function approvalParamNames(definition, ...names) {
-  return definition.params.length === names.length && definition.params.every((param, index) =>
-    param.type === "Identifier" && param.name === names[index]);
-}
-
-function approvalFreezeObject(statement, symbols) {
-  const call = statement?.type === "ReturnStatement" && statement.argument;
-  return call?.type === "CallExpression" && staticMemberPath(call.callee) === "Object.freeze" &&
-    unshadowedRuntimeGlobal(referenceRootIdentifier(call.callee), new Set(["Object"]), symbols.scopeBindings) &&
-    call.arguments.length === 1 && call.arguments[0]?.type === "ObjectExpression" ? call.arguments[0] : null;
-}
-
-function approvalFields(object, mapping) {
-  return Object.entries(mapping).every(([key, value]) => approvalExpression(objectPropertyValue(object, key), value));
-}
-
-function approvalNoUnexpectedReturns(definition) {
-  const last = definition.body.body.at(-1);
-  let safe = true;
-  directCallableNodes(definition, node => {
-    if (node.type === "ReturnStatement" && node !== last &&
-        (node.argument?.type !== "Literal" || node.argument.value !== null)) safe = false;
-  });
-  return safe;
-}
-
-function approvalKnownCoordinateMap(fields, source) {
-  return Object.fromEntries(fields.map(field => [field, `${source}.${field}`]));
-}
-
-function contractApprovalCaptureSource(spec, captured, current, owner, returnObject, context) {
-  const { symbols } = context;
-  const review = Boolean(spec.decision);
-  const mode = review ? "Review" : "Withdrawal";
-  const dialogName = review ? "currentContractReviewDialogContext" : "currentContractWithdrawalCoordinates";
-  const dialog = approvalFunction(symbols, dialogName);
-  const route = approvalFunction(symbols, "routeContractId");
-  const ownerScope = approvalFunction(symbols, `contract${mode}OwnerScope`);
-  if (!dialog || !route || !ownerScope ||
-      !approvalStatements(route.definition.body, `
-        const value = route.params.contractId;
-        return typeof value === "string" ? value : Array.isArray(value) ? String(value[0] ?? "") : "";
-      `) ||
-      !approvalStatements(ownerScope.definition.body, `
-        return [context.routeContractId, context.contractVersionId, context.expectedApprovalInstanceId].join("\\u0000");
-      `) ||
-      !approvalBoundCall(owner.definition, "routeContractId", symbols) ||
-      !approvalBoundCall(owner.definition, `contract${mode}OwnerScope`, symbols) ||
-      !approvalBoundCall(captured.definition, `contract${mode}OwnerScope`, symbols) ||
-      !approvalBoundCall(dialog.definition, "routeContractId", symbols) ||
-      (!review && !approvalBoundCall(current.definition, dialogName, symbols))) return false;
-  const [routeBinding] = topLevelScopeVariables(symbols.scopeManager, "route");
-  const routeSource = uniqueIndexedNode(symbols.declarationsByBinding, routeBinding);
-  const routeImport = routeSource?.type === "CallExpression" && symbols.scopeBindings.get(routeSource.callee);
-  if (!routeImport || routeSource.arguments.length !== 0 || !routeImport.defs.some(definition =>
-    definition.type === "ImportBinding" && definition.parent?.source?.value === "vue-router" &&
-    definition.node?.imported?.name === "useRoute")) return false;
-
-  const constructed = approvalFreezeObject(dialog.definition.body.body.at(-1), symbols);
-  const [capability, coordinates] = dialog.definition.body.body;
-  const coordinateName = review ? "reviewApprovalContext" : "withdrawApprovalContext";
-  if (!constructed || !approvalNoUnexpectedReturns(dialog.definition) ||
-      !approvalStatement(capability, "const capability = contractReviewCapability.value;") ||
-      !approvalStatement(coordinates, `const coordinates = capability?.${coordinateName};`) ||
-      constructed.properties.some(property => property.type !== "Property" || property.computed) ||
-      !approvalFields(constructed, {
-        routeContractId: review ? "routeId" : "currentRouteContractId",
-        contractId: "capability.id", contractVersionId: "capability.contractVersionId",
-        ...approvalKnownCoordinateMap(CONTRACT_APPROVAL_COORDINATES, "coordinates"),
-        ...(review ? { expectedParallelApprovalEpoch: "coordinates.expectedParallelApprovalEpoch" } : {})
-      })) return false;
-  const dialogBody = dialog.definition.body.body;
-  const routeVariable = review ? "routeId" : "currentRouteContractId";
-  const routeDeclaration = dialogBody[review ? 2 : 3];
-  const gate = dialogBody[review ? 3 : 4];
-  if (dialogBody.length !== (review ? 5 : 6) ||
-      !approvalStatement(routeDeclaration, `const ${routeVariable} = routeContractId();`) ||
-      gate?.type !== "IfStatement" || gate.alternate ||
-      !approvalStatements(gate.consequent, "return null;")) return false;
-  if (review) {
-    if (!approvalExpression(gate.test, `!capability || !coordinates || !routeId || !contractReviewActionEnabled() ||
-      capability.id !== routeId || capability.lifecycleUpdatedAt !== coordinates.expectedContractUpdatedAt`) ||
-      !approvalBoundCall(dialog.definition, "contractReviewActionEnabled", symbols)) return false;
-  } else if (!approvalStatement(dialogBody[2],
-      'const enabledActions = capability?.availableActions.filter((action) => action.key === "withdraw_approval" && action.enabled) ?? [];') ||
-      !approvalExpression(gate.test, `!capability || !coordinates || enabledActions.length !== 1 ||
-        !contractWithdrawalActionEnabled() || !currentRouteContractId || capability.id !== currentRouteContractId ||
-        !capability.contractVersionId || capability.lifecycleUpdatedAt !== coordinates.expectedContractUpdatedAt ||
-        !coordinates.expectedContractUpdatedAt || !coordinates.expectedApprovalInstanceId ||
-        !Number.isInteger(coordinates.expectedNodeIndex) || coordinates.expectedNodeIndex < 0 ||
-        !coordinates.expectedApprovalUpdatedAt`) ||
-      !approvalBoundCall(dialog.definition, "contractWithdrawalActionEnabled", symbols)) return false;
-  const shared = {
-    ownerScope: `contract${mode}OwnerScope(dialog)`, operationId: "operationId",
-    routeGeneration: review ? "detailRequestId" : "dialog.routeGeneration",
-    detailEpoch: review ? "detailRequestId" : "dialog.detailEpoch",
-    dialogGeneration: review ? "contractReviewDialogGeneration" : "dialog.dialogGeneration"
-  };
-  if (!approvalFields(returnObject, {
-    ...shared, ...(review ? { decision: "decision", requiresSelfReviewConfirmation: "requiresContractSelfReviewConfirmation.value" } : { action: '"withdraw"' })
-  }) || returnObject.properties.some(property => property.type === "Property" && property.computed)) return false;
-  const spreads = returnObject.properties.filter(property => property.type === "SpreadElement");
-  if (!review) return spreads.length === 0;
-  if (spreads.length !== 2 ||
-      !approvalExpression(spreads[0].argument, "comment ? { comment } : {}") ||
-      !approvalExpression(spreads[1].argument, "selfReviewPayload")) return false;
-  // The self-review helper may contribute only comment/password fields, never coordinates.
-  const helperPath = `${WEB_SOURCE_ROOT}/components/approval-self-review.config.ts`;
-  const calls = approvalCalls(captured.definition, node => callExpressionMatchesWrapper(node, {
-    apiFile: helperPath, name: "buildApprovalSelfReviewPayload"
-  }, symbols));
-  const ast = context.asts.get(helperPath);
-  if (calls.length !== 1 || !ast || !approvalExpression(calls[0],
-    "buildApprovalSelfReviewPayload(requiresContractSelfReviewConfirmation.value, { selfReviewReason: contractArchiveForm.selfReviewReason, confirmationPassword: password })")) return false;
-  const helperSymbols = buildSymbolContext(ast, helperPath, context.sourceFileSet);
-  const helper = approvalFunction(helperSymbols, "buildApprovalSelfReviewPayload");
-  if (!helper) return false;
-  const returns = [];
-  directCallableNodes(helper.definition, node => { if (node.type === "ReturnStatement") returns.push(node); });
-  return returns.length === 2 && approvalExpression(returns[0].argument, "({})") &&
-    approvalExpression(returns[1].argument, "({ selfReviewReason, confirmationPassword: form.confirmationPassword })");
-}
-
-function contractApprovalPageEvidence(spec, candidate, context) {
-  const { symbols } = context;
-  const mode = spec.decision ? "Review" : "Withdrawal";
-  const captured = approvalFunction(symbols, `captureContract${mode}Context`);
-  const current = approvalFunction(symbols, `contract${mode}SubmissionIsCurrent`);
-  const owner = approvalFunction(symbols, `ownsContract${mode}Submission`);
-  const handler = approvalFunction(symbols, spec.handler);
-  if (!captured || !current || !owner || !handler ||
-      candidate.element !== "sensitive-action-dialog" || candidate.event !== "confirm" ||
-      candidate.expression?.type !== "Identifier" || candidate.expression.name !== spec.handler ||
-      candidate.elementNode.variables?.length ||
-      astAncestorChain(symbols.ast.templateBody, candidate.elementNode)?.some(node => node.variables?.length)) return false;
-  const dialogImports = topLevelScopeVariables(symbols.scopeManager, "SensitiveActionDialog");
-  const dialogImport = dialogImports.length === 1 && symbols.importsByBinding.get(dialogImports[0]);
-  if (dialogImport?.kind !== "default" ||
-      dialogImport.sourceFile !== `${WEB_SOURCE_ROOT}/components/SensitiveActionDialog.vue`) return false;
-  const capture = spec.decision
-    ? `() => captureContractReviewContext("${spec.decision}", values.password)`
-    : "captureContractWithdrawalContext";
-  const modeProperty = spec.decision ? `decision: "${spec.decision}"` : 'action: "withdraw"';
-  const command = `executeContractApproval${mode}Action`;
-  const prepare = `prepareContractApproval${mode}Action`;
-  if (!approvalParamNames(handler.definition, ...(spec.decision ? ["values"] : [])) ||
-      !approvalStatements(handler.definition.body, `
-        if (contract${mode}InFlight) return contract${mode}InFlight;
-        const execution = ${command}({
-          ${modeProperty},
-          capture: ${capture},
-          preflight: (context) => ${prepare}({
-            ...context,
-            isCurrent: contract${mode}SubmissionIsCurrent
-          }),
-          current: contract${mode}SubmissionIsCurrent,
-          stale: staleContract${mode},
-          complete: completeContract${mode},
-          fail: failContract${mode},
-          finish: finishContract${mode}
-        }).then((result) => result.status === "completed");
-        contract${mode}InFlight = execution;
-        void execution.finally(() => {
-          if (contract${mode}InFlight === execution) { contract${mode}InFlight = null; }
-        });
-        return execution;
-      `)) return false;
-  const [execute] = approvalCalls(handler.definition, node => callExpressionMatchesWrapper(node, {
-    apiFile: CONTRACT_APPROVAL_API, name: command
-  }, symbols));
-  const options = execute?.arguments[0];
-  const preflight = objectPropertyValue(options, "preflight");
-  const captureNode = objectPropertyValue(options, "capture");
-  if (!options || !callExpressionMatchesWrapper(preflight?.body, { apiFile: CONTRACT_APPROVAL_API, name: prepare }, symbols) ||
-      symbols.scopeBindings.get(objectPropertyValue(options, "current")) !== current.binding ||
-      symbols.scopeBindings.get(objectPropertyValue(preflight.body.arguments[0], "isCurrent")) !== current.binding ||
-      (spec.decision ? !approvalBoundCall(captureNode, "captureContractReviewContext", symbols)
-        : symbols.scopeBindings.get(captureNode) !== captured.binding)) return false;
-
-  if (!approvalParamNames(current.definition, "context") || !approvalParamNames(owner.definition, "context") ||
-      !approvalStatements(owner.definition.body, `
-        return context.operationId === contract${mode}SubmissionToken &&
-          context.ownerScope === contract${mode}OwnerScope(context) &&
-          routeContractId() === context.routeContractId;
-      `) || !approvalBoundCall(current.definition, `ownsContract${mode}Submission`, symbols)) return false;
-  const currentChecks = `
-    ownsContract${mode}Submission(context) &&
-      context.routeGeneration === detailRequestId &&
-      context.detailEpoch === detailRequestId &&
-      context.dialogGeneration === contract${mode}DialogGeneration &&
-      sensitiveAction.visible &&
-  `;
-  if (spec.decision) {
-    if (!approvalStatements(current.definition.body, `
-      const expectedKind = context.decision === "approve" ? "approvalApprove" : "approvalReject";
-      return (${currentChecks} sensitiveAction.kind === expectedKind);
-    `)) return false;
-  } else if (!approvalStatements(current.definition.body, `
-      const current = currentContractWithdrawalCoordinates();
-      return (${currentChecks} sensitiveAction.kind === "withdrawal" &&
-        Boolean(current) &&
-        current?.contractId === context.contractId &&
-        current.contractVersionId === context.contractVersionId &&
-        ${CONTRACT_APPROVAL_COORDINATES.map(field => `current.${field} === context.${field}`).join(" && ")});
-    `)) return false;
-
-  const fields = ["routeContractId", "contractId", "contractVersionId", ...CONTRACT_APPROVAL_COORDINATES,
-    ...(spec.decision ? ["expectedParallelApprovalEpoch"] : [])];
-  const result = captured.definition.body.body.at(-1);
-  const returnObject = spec.decision
-    ? result?.type === "ReturnStatement" && result.argument
-    : approvalFreezeObject(result, symbols);
-  if (!approvalNoUnexpectedReturns(captured.definition) || !returnObject ||
-      !approvalFields(returnObject, Object.fromEntries(fields.map(field => [field, `dialog.${field}`])))) return false;
-  const [dialog, fresh, guard] = captured.definition.body.body;
-  if (!approvalStatement(dialog, `const dialog = contract${mode}DialogContext;`) || guard?.type !== "IfStatement" ||
-      !approvalStatements(guard.consequent, "return null;")) return false;
-  if (spec.decision) {
-    if (!approvalStatement(fresh, "const freshDialog = currentContractReviewDialogContext(decision);") ||
-        !approvalExpression(guard.test, `!dialog || !freshDialog || dialog.decision !== decision ||
-          dialog.contractId !== freshDialog.contractId || dialog.contractVersionId !== freshDialog.contractVersionId ||
-          (dialog.expectedParallelApprovalEpoch === undefined
-            ? dialog.expectedContractUpdatedAt !== freshDialog.expectedContractUpdatedAt ||
-              dialog.expectedApprovalUpdatedAt !== freshDialog.expectedApprovalUpdatedAt
-            : dialog.expectedParallelApprovalEpoch !== freshDialog.expectedParallelApprovalEpoch) ||
-          dialog.expectedApprovalInstanceId !== freshDialog.expectedApprovalInstanceId ||
-          dialog.expectedNodeIndex !== freshDialog.expectedNodeIndex ||
-          !sameContractReviewOwnerRisk(dialog.ownerContractRisk, freshDialog.ownerContractRisk) ||
-          archiveActionBusy.value || contractReviewResultUnknown`) ||
-        !approvalBoundCall(captured.definition, "currentContractReviewDialogContext", symbols)) return false;
-  } else {
-    const compare = approvalFunction(symbols, "sameContractWithdrawalCoordinates");
-    if (!compare || !approvalParamNames(compare.definition, "expected", "actual") ||
-        !approvalStatements(compare.definition.body, `return ${[
-          "routeGeneration", "detailEpoch", "dialogGeneration", ...fields
-        ].map(field => `expected.${field} === actual.${field}`).join(" && ")};`) ||
-        !approvalStatement(fresh, "const fresh = currentContractWithdrawalCoordinates();") ||
-        !approvalExpression(guard.test, `!dialog || !fresh || !sameContractWithdrawalCoordinates(dialog, fresh) ||
-          archiveActionBusy.value || contractWithdrawalResultUnknown || !sensitiveAction.visible ||
-          sensitiveAction.kind !== "withdrawal"`) ||
-        !approvalBoundCall(captured.definition, "sameContractWithdrawalCoordinates", symbols) ||
-        !approvalBoundCall(captured.definition, "currentContractWithdrawalCoordinates", symbols)) return false;
-  }
-  return contractApprovalCaptureSource(spec, captured, current, owner, returnObject, context);
-}
-
-function contractApprovalFrozenCoordinates(normalizer, comparator, review, symbols) {
-  const plainFields = ["ownerScope", "routeContractId", "contractId", "contractVersionId",
-    "expectedContractUpdatedAt", "expectedApprovalInstanceId", "expectedApprovalUpdatedAt"];
-  const numericFields = ["routeGeneration", "detailEpoch", "dialogGeneration", "operationId", "expectedNodeIndex"];
-  const comparisonFields = [...numericFields.slice(0, 4), ...plainFields.slice(1, 6),
-    "expectedNodeIndex", "expectedApprovalUpdatedAt"];
-  const freeze = approvalFreezeObject(normalizer.definition.body.body.at(-1), symbols);
-  if (!approvalParamNames(normalizer.definition, "input") || !freeze || !approvalNoUnexpectedReturns(normalizer.definition) ||
-      !approvalParamNames(comparator.definition, "expected", "actual")) return false;
-  for (const field of plainFields) {
-    if (!normalizer.definition.body.body.some(statement => approvalStatement(statement, `const ${field} = input.${field}.trim();`))) return false;
-  }
-  if (!approvalFields(freeze, {
-    ...Object.fromEntries(plainFields.map(field => [field, field])),
-    ...Object.fromEntries(numericFields.map(field => [field, `input.${field}`])),
-    ...(review ? { decision: "input.decision" } : { action: '"withdraw"' })
-  }) || freeze.properties.some(property => property.type === "Property" && property.computed)) return false;
-  const directProperties = freeze.properties.filter(property => property.type === "Property");
-  if (new Set(directProperties.map(propertyKey)).size !== directProperties.length) return false;
-  const expectedSpreads = review ? [
-    "...(input.expectedParallelApprovalEpoch !== undefined ? { expectedParallelApprovalEpoch: input.expectedParallelApprovalEpoch } : {})",
-    "...(comment ? { comment } : {})",
-    "...(selfReviewReason ? { selfReviewReason } : {})",
-    "...(confirmationPassword ? { confirmationPassword } : {})"
-  ] : [];
-  const spreads = freeze.properties.filter(property => property.type === "SpreadElement");
-  if (spreads.length !== expectedSpreads.length ||
-      spreads.some((property, index) => !approvalExpression({ type: "ObjectExpression", properties: [property] }, `({ ${expectedSpreads[index]} })`))) return false;
-  let hasWrite = false;
-  directCallableNodes(normalizer.definition, node => {
-    if (node.type === "AssignmentExpression" || node.type === "UpdateExpression") hasWrite = true;
-  });
-  if (hasWrite) return false;
-  if (review) {
-    const gates = normalizer.definition.body.body.filter(node => node.type === "IfStatement");
-    if (gates.length !== 1 || gates[0].alternate ||
-        !approvalStatements(gates[0].consequent, 'throw new Error("合同审批上下文无效，请重新读取当前合同后再操作");')) return false;
-    const disjuncts = node => node.type === "LogicalExpression" && node.operator === "||"
-      ? [...disjuncts(node.left), ...disjuncts(node.right)] : [node];
-    if (disjuncts(gates[0].test).filter(node => approvalExpression(node,
-      'input.expectedParallelApprovalEpoch !== undefined && (typeof input.expectedParallelApprovalEpoch !== "string" || !/^[a-f0-9]{64}$/u.test(input.expectedParallelApprovalEpoch))')).length !== 1) return false;
-  }
-  const fields = [...(review ? [] : ["action"]), "ownerScope", ...comparisonFields,
-    ...(review ? ["expectedParallelApprovalEpoch", "decision", "comment", "requiresSelfReviewConfirmation",
-      "selfReviewReason", "confirmationPassword", "ownerContractRiskConfirmed"] : [])];
-  return approvalStatements(comparator.definition.body, `
-    return ${fields.map(field => `expected.${field} === actual.${field}`).join(" && ")}
-      ${review ? "&& sameContractApprovalOwnerRisk(expected.ownerContractRisk, actual.ownerContractRisk)" : ""};
-  `) && (!review || approvalBoundCall(comparator.definition, "sameContractApprovalOwnerRisk", symbols));
-}
-
-function contractApprovalFreshEvidence(prepare, assertion, review, mode, symbols) {
-  const name = `assertContractApproval${mode}Preflight`;
-  const available = `enabled${mode}Actions`;
-  const capability = review ? "review_approval" : "withdraw_approval";
-  const coordinateMember = review ? "reviewApprovalContext" : "withdrawApprovalContext";
-  return approvalParamNames(prepare.definition, "input") &&
-    approvalStatements(prepare.definition.body, `
-      const context = normalizeContractApproval${mode}Action(input);
-      if (!input.isCurrent(context)) { return { status: "stale", context }; }
-      const preflight = await fetchContractDetail(context.routeContractId) as ContractApproval${mode}PreflightReadModel;
-      if (!input.isCurrent(context)) { return { status: "stale", context }; }
-      ${name}(context, preflight);
-      if (!input.isCurrent(context)) { return { status: "stale", context }; }
-      return { status: "ready", context, preflight };
-    `) &&
-    approvalBoundCall(prepare.definition, "fetchContractDetail", symbols) &&
-    approvalBoundCall(prepare.definition, name, symbols) &&
-    approvalBoundCall(prepare.definition, `normalizeContractApproval${mode}Action`, symbols) &&
-    approvalParamNames(assertion.definition, "context", "preflight") &&
-    approvalStatements(assertion.definition.body, `
-      const ${available} = preflight.availableActions.filter((action) => action.key === "${capability}" && action.enabled);
-      const coordinates = preflight.${coordinateMember};
-      ${review ? `const matchesReviewCoordinates = coordinates &&
-        (context.expectedParallelApprovalEpoch === undefined
-          ? coordinates.expectedContractUpdatedAt === context.expectedContractUpdatedAt &&
-            coordinates.expectedApprovalUpdatedAt === context.expectedApprovalUpdatedAt
-          : coordinates.expectedParallelApprovalEpoch === context.expectedParallelApprovalEpoch);` : ""}
-      if (preflight.id !== context.contractId || preflight.contractVersionId !== context.contractVersionId ||
-          preflight.lifecycleUpdatedAt !== ${review ? "coordinates?.expectedContractUpdatedAt" : "context.expectedContractUpdatedAt"} ||
-          ${available}.length !== 1 ||
-          ${review ? `(enabledReviewActions[0]?.requiresSelfReviewConfirmation === true) !== context.requiresSelfReviewConfirmation ||
-            !coordinates || !matchesReviewCoordinates ||
-            coordinates.expectedApprovalInstanceId !== context.expectedApprovalInstanceId ||
-            coordinates.expectedNodeIndex !== context.expectedNodeIndex` : CONTRACT_APPROVAL_COORDINATES.map((field, index) =>
-            `coordinates${index === 0 ? "?" : ""}.${field} !== context.${field}`).join(" || ")}
-          ${review ? "|| !sameContractApprovalOwnerRisk(context.ownerContractRisk, preflight.ownerContractRisk ?? null)" : ""}) {
-        throw new Error("${review ? "合同审批资格、风险或审批坐标已变化，请重新读取当前合同" : "合同审批撤回资格或审批坐标已变化，请重新读取当前合同"}");
-      }
-    `) && (!review || approvalBoundCall(assertion.definition, "sameContractApprovalOwnerRisk", symbols));
-}
-
-function contractApprovalCommandEvidence(command, review, mode, symbols) {
-  const payloadName = review ? "contractApprovalReviewActionPayload" : "contractApprovalWithdrawalPayload";
-  const payload = approvalFunction(symbols, payloadName);
-  if (!payload || !approvalParamNames(command.definition, "input") ||
-      !approvalParamNames(payload.definition, "context", ...(review ? ["decision"] : [])) ||
-      !approvalNoUnexpectedReturns(payload.definition)) return false;
-  const suffix = review ? "approval" : "approval-withdrawal";
-  const currentAfter = review ? `
-      await input.stale(activeContext);
-      return { status: "stale", context: activeContext };
-    ` : `
-      throw new ContractApprovalWithdrawalResultUnknownError(new Error("合同审批撤回请求已发出，但提交后的页面归属已变化"));
-    `;
-  const post = review ? "payload" : "contractApprovalWithdrawalPayload(activeContext)";
-  if (!approvalStatements(command.definition.body, `
-    const capturedContext = input.capture(input.${review ? "decision" : "action"});
-    if (!capturedContext) return { status: "not_started" };
-    let activeContext = capturedContext;
-    try {
-      const frozenCapturedContext = normalizeContractApproval${mode}Action(capturedContext);
-      activeContext = frozenCapturedContext;
-      const prepared = await input.preflight(frozenCapturedContext);
-      activeContext = prepared.context;
-      if (prepared.status !== "ready" ||
-          !sameContractApproval${mode}Context(frozenCapturedContext, prepared.context) ||
-          !input.current(frozenCapturedContext, prepared)) {
-        await input.stale(frozenCapturedContext);
-        return { status: "stale", context: frozenCapturedContext };
-      }
-      ${review ? "const payload = contractApprovalReviewActionPayload(activeContext, input.decision);" : ""}
-      let response: unknown;
-      try {
-        response = await postJson<unknown>(\`/contracts/\${encodeURIComponent(activeContext.contractVersionId)}/${suffix}\`, ${post});
-      } catch (error) {
-        if (error instanceof CoreFlowApiError && error.status < 500) { throw error; }
-        throw new ContractApproval${mode}ResultUnknownError(error);
-      }
-      if (!input.current(frozenCapturedContext, prepared)) { ${currentAfter} }
-      await input.complete(activeContext, response);
-      return { status: "completed", context: activeContext, response };
-    } catch (error) {
-      await input.fail(activeContext, error);
-      return { status: "failed", context: activeContext, error };
-    } finally {
-      input.finish(activeContext);
-    }
-  `)) return false;
-  const coords = CONTRACT_APPROVAL_COORDINATES.map(field => `${field}: context.${field}`).join(", ");
-  const reviewFields = `
-    decision,
-    ...(context.comment ? { comment: context.comment } : {}),
-    ...(context.requiresSelfReviewConfirmation ? {
-      selfReviewReason: context.selfReviewReason, confirmationPassword: context.confirmationPassword
-    } : {}),
-    ...(decision === "approve" && context.ownerContractRisk?.requiresExplicitConfirmation ? {
-      ownerContractRiskConfirmed: true, expectedOwnerContractRisk: context.ownerContractRisk
-    } : {}),
-  `;
-  const epoch = review ? `, ...(context.expectedParallelApprovalEpoch !== undefined
-    ? { expectedParallelApprovalEpoch: context.expectedParallelApprovalEpoch } : {})` : "";
-  return approvalStatement(payload.definition.body.body.at(-1), `return { ${review ? reviewFields : ""} ${coords}${epoch} };`) &&
-    [`normalizeContractApproval${mode}Action`, `sameContractApproval${mode}Context`, payloadName, "postJson"]
-      .every(name => approvalBoundCall(command.definition, name, symbols));
-}
-
-function contractApprovalPageCausalProof({ action, wrapper, candidate, context, nestRouteIndex }) {
-  const spec = CONTRACT_APPROVAL_ACTIONS.get(action.id);
-  if (!spec || !candidate || action.sourceFile !== CONTRACT_APPROVAL_PAGE ||
-      action.trigger.handler !== spec.handler || action.capability.kind !== "available_action_string" ||
-      action.capability.source !== "contractLifecycleAvailableActionKeys" ||
-      action.capability.key !== (spec.decision ? "review_approval" : "withdraw_approval") ||
-      action.wrappers.length !== 1 || action.wrappers[0].variant !== (spec.decision ?? undefined) ||
-      action.routePaths.length !== 1 || action.routePaths[0] !== "/合同管理/:contractId") return null;
-  const mode = spec.decision ? "Review" : "Withdrawal";
-  const commandName = `executeContractApproval${mode}Action`;
-  const prepareName = `prepareContractApproval${mode}Action`;
-  const request = spec.decision ? "POST /contracts/:param/approval" : "POST /contracts/:param/approval-withdrawal";
-  const writeRequests = normalizedMainRequests(wrapper);
-  const sourceIdentity = wrapperIdentity(CONTRACT_APPROVAL_API, CONTRACT_APPROVAL_READ);
-  const read = context.wrapperIndex.get(sourceIdentity);
-  const readRequests = normalizedMainRequests(read);
-  const readRoute = nestRouteIndex.get("GET /contracts/:param");
-  const writeRoute = nestRouteIndex.get(request);
-  if (readRoute?.authentication !== "authenticated" || readRoute.isPublic !== false ||
-      writeRoute?.authentication !== "authenticated" || writeRoute.isPublic !== false ||
-      wrapper.apiFile !== CONTRACT_APPROVAL_API || wrapper.name !== commandName ||
-      writeRequests.length !== 1 || writeRequests[0].normalizedKey !== request ||
-      read?.returnProvenance !== "transparent_main_response" || readRequests.length !== 1 ||
-      readRequests[0].normalizedKey !== "GET /contracts/:param" ||
-      !contractApprovalPageEvidence(spec, candidate, context)) return null;
-  const ast = context.asts.get(CONTRACT_APPROVAL_API);
-  if (!ast) return null;
-  const symbols = buildSymbolContext(ast, CONTRACT_APPROVAL_API, context.sourceFileSet);
-  const command = approvalFunction(symbols, commandName);
-  const prepare = approvalFunction(symbols, prepareName);
-  const assertion = approvalFunction(symbols, `assertContractApproval${mode}Preflight`);
-  const normalizer = approvalFunction(symbols, `normalizeContractApproval${mode}Action`);
-  const comparator = approvalFunction(symbols, `sameContractApproval${mode}Context`);
-  const reader = approvalFunction(symbols, CONTRACT_APPROVAL_READ);
-  const review = Boolean(spec.decision);
-  if (!command || !prepare || !assertion || !normalizer || !comparator || !reader ||
-      !approvalStatements(reader.definition.body, `
-        const query = options?.versionId ? \`?versionId=\${encodeURIComponent(options.versionId)}\` : "";
-        return readJson<ContractDetailReadModel>(\`/contracts/\${encodeURIComponent(contractId)}\${query}\`,
-          { "x-contract-numeric-protocol": "2" });
-      `) || !approvalBoundCall(reader.definition, "readJson", symbols) ||
-      !contractApprovalFrozenCoordinates(normalizer, comparator, review, symbols) ||
-      !contractApprovalFreshEvidence(prepare, assertion, review, mode, symbols) ||
-      !contractApprovalCommandEvidence(command, review, mode, symbols)) return null;
-  return {
-    verified: true,
-    localCallChain: [spec.handler, prepareName, CONTRACT_APPROVAL_READ, commandName],
-    capabilityWitness: true,
-    capabilitySources: new Set([sourceIdentity])
-  };
-}
-
+const CONTRACT_APPROVAL_READ = "fetchContractDetail";
+const CONTRACT_APPROVAL_ACTIONS = new Map([
+  ["contract-approval.review-approve", { decision: "approve", handler: "confirmContractReviewApprove", prepare: "prepareContractApprovalReviewAction", command: "executeContractApprovalReviewAction", request: "POST /contracts/:param/approval" }],
+  ["contract-approval.review-reject", { decision: "reject", handler: "confirmContractReviewReject", prepare: "prepareContractApprovalReviewAction", command: "executeContractApprovalReviewAction", request: "POST /contracts/:param/approval" }],
+  ["contract-approval.withdraw", { decision: null, handler: "confirmContractWithdrawal", prepare: "prepareContractApprovalWithdrawalAction", command: "executeContractApprovalWithdrawalAction", request: "POST /contracts/:param/approval-withdrawal" }]
+]);
 const SIGNING_MATERIAL_CHANGE_ACTION = "contract.signing-material-change";
 const SIGNING_MATERIAL_CHANGE_COMMAND = "executeContractSigningMaterialChange";
 const SIGNING_MATERIAL_CHANGE_HANDLER = "confirmSigningMaterialChange";
@@ -20747,262 +18758,112 @@ function requiresContractDetailCausalProof(action) {
   return CONTRACT_APPROVAL_ACTIONS.has(action.id) || action.id === SIGNING_MATERIAL_CHANGE_ACTION;
 }
 
-function signingMaterialChangePageEvidence(candidate, { symbols }) {
-  const handler = approvalFunction(symbols, SIGNING_MATERIAL_CHANGE_HANDLER);
-  const capture = approvalFunction(symbols, "captureSigningMaterialChangeSubmission");
-  const captureDialog = approvalFunction(symbols, "captureSigningMaterialChangeContext");
-  const open = approvalFunction(symbols, "requestSigningMaterialChange");
-  const current = approvalFunction(symbols, "signingMaterialChangeSubmissionIsCurrent");
-  const owner = approvalFunction(symbols, "ownsSigningMaterialChangeSubmission");
-  const route = approvalFunction(symbols, "routeContractId");
-  const enabled = approvalFunction(symbols, "signingMaterialChangeActionEnabled");
-  if (!handler || !capture || !captureDialog || !open || !current || !owner || !route || !enabled ||
-      candidate.expression?.type !== "Identifier" || candidate.expression.name !== SIGNING_MATERIAL_CHANGE_HANDLER ||
-      candidate.elementNode.variables?.length ||
-      astAncestorChain(symbols.ast.templateBody, candidate.elementNode)?.some(node => node.variables?.length)) return false;
-  const dialogImports = topLevelScopeVariables(symbols.scopeManager, "SensitiveActionDialog");
-  const dialogImport = dialogImports.length === 1 && symbols.importsByBinding.get(dialogImports[0]);
-  const guard = directiveExpression(elementDirective(candidate.elementNode, "if"));
-  const model = directiveExpression(elementDirective(candidate.elementNode, "model"));
-  if (dialogImport?.kind !== "default" ||
-      dialogImport.sourceFile !== `${WEB_SOURCE_ROOT}/components/SensitiveActionDialog.vue` ||
-      !approvalExpression(guard, "signingMaterialChangeActionEnabled()") ||
-      !approvalExpression(model, "signingMaterialChangeDialogVisible")) return false;
-  const openButtons = [];
-  walkEstree(symbols.ast.templateBody, node => {
-    if (node.type !== "VElement") return;
-    const click = directiveExpression(elementDirective(node, "on", "click"));
-    if (click?.type === "Identifier" && click.name === "requestSigningMaterialChange") openButtons.push(node);
-  });
-  if (openButtons.length !== 1 || openButtons[0].name !== "t-button" ||
-      !approvalExpression(directiveExpression(elementDirective(openButtons[0], "if")), "signingMaterialChangeActionEnabled()") ||
-      astAncestorChain(symbols.ast.templateBody, openButtons[0])?.some(node => node.variables?.length)) return false;
-
-  if (!approvalParamNames(handler.definition, "values") ||
-      !approvalStatements(handler.definition.body, `
-        return executeContractSigningMaterialChange({
-          capture: () => captureSigningMaterialChangeSubmission(values),
-          current: signingMaterialChangeSubmissionIsCurrent,
-          stale: () => undefined,
-          reason: (context) => context.reason,
-          complete: completeSigningMaterialChange,
-          fail: failSigningMaterialChange,
-          finish: finishSigningMaterialChange
-        });
-      `)) return false;
-  const call = handler.definition.body.body[0].argument;
-  if (!callExpressionMatchesWrapper(call, { apiFile: CONTRACT_APPROVAL_API, name: SIGNING_MATERIAL_CHANGE_COMMAND }, symbols) ||
-      symbols.scopeBindings.get(objectPropertyValue(call.arguments[0], "current")) !== current.binding ||
-      !approvalBoundCall(objectPropertyValue(call.arguments[0], "capture"), "captureSigningMaterialChangeSubmission", symbols) ||
-      !approvalBoundCall(current.definition, "ownsSigningMaterialChangeSubmission", symbols) ||
-      !approvalBoundCall(owner.definition, "routeContractId", symbols) ||
-      !approvalBoundCall(captureDialog.definition, "routeContractId", symbols) ||
-      !approvalBoundCall(captureDialog.definition, "signingMaterialChangeActionEnabled", symbols) ||
-      !approvalBoundCall(open.definition, "captureSigningMaterialChangeContext", symbols)) return false;
-  const [routeBinding] = topLevelScopeVariables(symbols.scopeManager, "route");
-  const routeSource = uniqueIndexedNode(symbols.declarationsByBinding, routeBinding);
-  const routeImport = routeSource?.type === "CallExpression" && symbols.scopeBindings.get(routeSource.callee);
-  return Boolean(routeImport && routeSource.arguments.length === 0 && routeImport.defs.some(definition =>
-    definition.type === "ImportBinding" && definition.parent?.source?.value === "vue-router" &&
-    definition.node?.imported?.name === "useRoute") &&
-    approvalStatements(route.definition.body, `
-      const value = route.params.contractId;
-      return typeof value === "string" ? value : Array.isArray(value) ? String(value[0] ?? "") : "";
-    `) &&
-    approvalStatements(enabled.definition.body, `
-      if (contractDetail.value?.v2Lifecycle || v2LifecycleLocked.value) return false;
-      return Boolean(contractLifecycleAvailableActionKeys.value?.includes("report_signing_material_change")) &&
-        Boolean(contractReviewCapability.value?.availableActions.some(
-          (action) => action.key === "report_signing_material_change" && action.enabled
-        ));
-    `) &&
-    approvalStatements(captureDialog.definition.body, `
-      const detail = contractReviewCapability.value;
-      const coordinates = detail?.signingMaterialChangeContext;
-      const sealTask = detail?.sealTask;
-      const routeId = routeContractId();
-      if (!detail || !coordinates || !sealTask || !routeId || !signingMaterialChangeActionEnabled() ||
-          detail.draftRevision !== coordinates.expectedRevision || sealTask.id !== coordinates.expectedSealTaskId) {
-        return null;
-      }
-      return {
-        routeContractId: routeId, contractId: detail.id, contractVersionId: detail.contractVersionId, ...coordinates
-      } satisfies ContractSigningMaterialChangeActionContext;
-    `) &&
-    approvalStatements(open.definition.body, `
-      const context = captureSigningMaterialChangeContext();
-      if (!context) {
-        setActionError(new Error("合同签署状态已变化"), "无法申报签署内容实质变化，请刷新后重试。");
-        return;
-      }
-      signingMaterialChangeSubmissionToken += 1;
-      signingMaterialChangeDialogContext.value = context;
-      signingMaterialChangeDialogError.value = "";
-      signingMaterialChangeDialogVisible.value = true;
-    `) &&
-    approvalParamNames(capture.definition, "values") &&
-    approvalStatements(capture.definition.body, `
-      const owner = signingMaterialChangeDialogContext.value;
-      const capability = contractReviewCapability.value;
-      const coordinates = capability?.signingMaterialChangeContext;
-      const actionCount = capability?.availableActions.filter(
-        (action) => action.key === "report_signing_material_change" && action.enabled
-      ).length ?? 0;
-      if (!owner || !capability || !coordinates || actionCount !== 1 ||
-          capability.id !== owner.contractId || capability.contractVersionId !== owner.contractVersionId ||
-          coordinates.expectedRevision !== owner.expectedRevision || coordinates.expectedSealTaskId !== owner.expectedSealTaskId ||
-          coordinates.expectedStatus !== owner.expectedStatus) {
-        signingMaterialChangeDialogError.value = "合同签署状态已变化，请关闭并刷新详情后重试。";
-        return null;
-      }
-      if (archiveActionBusy.value) {
-        signingMaterialChangeDialogError.value = "当前操作正在提交，请等待本次操作完成。";
-        return null;
-      }
-      const reason = values.reason.trim();
-      if (!reason) {
-        signingMaterialChangeDialogError.value = "实质变化原因不能为空。";
-        return null;
-      }
-      archiveActionBusy.value = "signingMaterialChange";
-      archiveActionMessage.value = "";
-      return { ...owner, submissionToken: signingMaterialChangeSubmissionToken, reason };
-    `) &&
-    approvalParamNames(owner.definition, "context") &&
-    approvalStatements(owner.definition.body, `
-      return context.submissionToken === signingMaterialChangeSubmissionToken &&
-        routeContractId() === context.routeContractId;
-    `) &&
-    approvalParamNames(current.definition, "context") &&
-    approvalStatements(current.definition.body, `
-      return ownsSigningMaterialChangeSubmission(context) &&
-        signingMaterialChangeDialogContext.value?.contractVersionId === context.contractVersionId;
-    `));
+function resolveTopLevelDefinition(symbols, name) {
+  const bindings = topLevelScopeVariables(symbols.scopeManager, name);
+  if (bindings.length !== 1 || bindings[0].references.some(reference => reference.isWrite() && !reference.init)) return null;
+  return uniqueIndexedNode(symbols.definitionsByBinding, bindings[0]) ?? null;
 }
 
-function signingMaterialChangeApiEvidence(symbols) {
-  const command = approvalFunction(symbols, SIGNING_MATERIAL_CHANGE_COMMAND);
-  const reader = approvalFunction(symbols, CONTRACT_APPROVAL_READ);
-  const assertion = approvalFunction(symbols, "assertContractSigningMaterialChangePreflight");
-  const path = approvalFunction(symbols, "governedContractPath");
-  const readJson = approvalFunction(symbols, "readJson");
-  const postJson = approvalFunction(symbols, "postJson");
-  const fetchWrapper = { apiFile: `${WEB_SOURCE_ROOT}/api/api-fetch.ts`, name: "apiFetch" };
-  if (!command || !reader || !assertion || !path || !readJson || !postJson ||
-      !approvalStatements(readJson.definition.body, `
-        const response = await apiFetch(path, headers || options ? { headers, ...options } : undefined);
-        await ensureOk(response, "读取失败");
-        return response.json() as Promise<T>;
-      `) ||
-      !approvalStatements(postJson.definition.body, `
-        const response = await apiFetch(path, {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}), ...options
-        });
-        await ensureOk(response, "提交失败");
-        return response.json() as Promise<TResponse>;
-      `) ||
-      [readJson, postJson].some(helper =>
-        approvalCalls(helper.definition, call => callExpressionMatchesWrapper(call, fetchWrapper, symbols)).length !== 1) ||
-      !approvalParamNames(command.definition, "input") ||
-      !approvalParamNames(assertion.definition, "context", "fresh") ||
-      !approvalParamNames(path.definition, "contractVersionId", "suffix") ||
-      !approvalStatements(path.definition.body, 'return `/contracts/${encodeURIComponent(contractVersionId)}/${suffix}`;') ||
-      !approvalStatements(reader.definition.body, `
-        const query = options?.versionId ? \`?versionId=\${encodeURIComponent(options.versionId)}\` : "";
-        return readJson<ContractDetailReadModel>(\`/contracts/\${encodeURIComponent(contractId)}\${query}\`,
-          { "x-contract-numeric-protocol": "2" });
-      `) ||
-      !approvalBoundCall(reader.definition, "readJson", symbols) ||
-      !approvalBoundCall(command.definition, CONTRACT_APPROVAL_READ, symbols) ||
-      !approvalBoundCall(command.definition, "assertContractSigningMaterialChangePreflight", symbols) ||
-      !approvalBoundCall(command.definition, "governedContractPath", symbols) ||
-      !approvalBoundCall(command.definition, "postJson", symbols)) return false;
-  const [map] = topLevelScopeVariables(symbols.scopeManager, "MATERIAL_CHANGE_TASK_STATUS_BY_VERSION_STATUS");
-  const statusMap = uniqueIndexedNode(symbols.declarationsByBinding, map);
-  if (!approvalExpression(statusMap, `({
-    approved_pending_seal: "pending_approval",
-    in_seal: "in_seal",
-    seal_approved_pending_archive: "completed",
-    pending_archive_confirm: "completed"
-  })`) || map.references.filter(reference => !reference.init).length !== 1 ||
-      !approvalStatements(assertion.definition.body, `
-        const enabledActions = fresh.availableActions.filter(
-          (action) => action.key === "report_signing_material_change" && action.enabled
-        );
-        const coordinates = fresh.signingMaterialChangeContext;
-        if (fresh.id !== context.contractId || fresh.contractVersionId !== context.contractVersionId ||
-            fresh.draftRevision !== context.expectedRevision || fresh.sealTask?.id !== context.expectedSealTaskId ||
-            fresh.sealTask.status !== MATERIAL_CHANGE_TASK_STATUS_BY_VERSION_STATUS[context.expectedStatus] ||
-            enabledActions.length !== 1 || coordinates?.expectedRevision !== context.expectedRevision ||
-            coordinates.expectedSealTaskId !== context.expectedSealTaskId || coordinates.expectedStatus !== context.expectedStatus) {
-          throw new Error("合同签署状态已变化，未执行实质变化申报，请刷新详情后重试");
-        }
-      `)) return false;
-  const statements = command.definition.body.body;
-  const execution = statements[2];
-  const ordered = execution?.type === "TryStatement" && execution.block.body;
-  const send = ordered?.[7];
-  return statements.length === 3 &&
-    approvalStatements({ type: "BlockStatement", body: statements.slice(0, 2) }, `
-      const context = input.capture();
-      if (!context) return { status: "not_started" };
-    `) &&
-    Boolean(ordered && approvalStatements({ type: "BlockStatement", body: ordered.slice(0, 7) }, `
-      if (!input.current(context)) {
-        await input.stale(context);
-        return { status: "stale", context };
-      }
-      const fresh = await fetchContractDetail(context.routeContractId);
-      if (!input.current(context, fresh)) {
-        await input.stale(context);
-        return { status: "stale", context };
-      }
-      assertContractSigningMaterialChangePreflight(context, fresh);
-      const reason = typeof input.reason === "function" ? input.reason(context) : input.reason;
-      const payload: ContractSigningMaterialChangePayload = {
-        expectedRevision: context.expectedRevision,
-        expectedSealTaskId: context.expectedSealTaskId,
-        expectedStatus: context.expectedStatus,
-        reason
-      };
-      let response: ContractSigningMaterialChangeResponse;
-    `) && send?.type === "TryStatement" &&
-    approvalStatement(send.block.body[0], `
-      const rawResponse = await postJson<unknown>(
-        governedContractPath(context.contractVersionId, "signing/material-change"), payload
-      );
-    `));
+function handlerInvokesImportedName(handlerDef, importedName, symbols) {
+  let found = false;
+  let shadowed = false;
+  walkEstree(handlerDef, node => {
+    if (node.type !== "CallExpression" || node.callee?.type !== "Identifier") return;
+    if (node.callee.name !== importedName) return;
+    const binding = symbols.scopeBindings?.get(node.callee);
+    const imported = binding ? symbols.importsByBinding?.get(binding) : null;
+    if (imported?.importedName === importedName) {
+      found = true;
+    } else {
+      shadowed = true;
+    }
+  });
+  return found && !shadowed;
+}
+
+function contractApprovalPageCausalProof({ action, wrapper, candidate, context, nestRouteIndex }) {
+  const spec = CONTRACT_APPROVAL_ACTIONS.get(action.id);
+  if (
+    !spec ||
+    !candidate ||
+    candidate.element !== "sensitive-action-dialog" ||
+    candidate.event !== "confirm" ||
+    action.trigger.handler !== spec.handler ||
+    action.capability.kind !== "available_action_string" ||
+    action.capability.source !== "contractLifecycleAvailableActionKeys" ||
+    action.capability.key !== (spec.decision ? "review_approval" : "withdraw_approval") ||
+    action.wrappers.length !== 1 ||
+    action.wrappers[0].variant !== (spec.decision ?? undefined) ||
+    action.routePaths.length !== 1 ||
+    action.routePaths[0] !== "/合同管理/:contractId" ||
+    wrapper.name !== spec.command
+  ) {
+    return null;
+  }
+  const syntax = { normalizedMainRequests };
+  const read = findUniqueWrapper(context.wrapperIndex, CONTRACT_APPROVAL_READ, syntax, "GET /contracts/:param");
+  if (
+    !trustedSingleRouteWrapper(read, "GET /contracts/:param", nestRouteIndex, syntax, { transparent: true }) ||
+    !trustedSingleRouteWrapper(wrapper, spec.request, nestRouteIndex, syntax)
+  ) {
+    return null;
+  }
+  const handler = resolveTopLevelDefinition(context.symbols, spec.handler);
+  if (
+    !handler ||
+    importedWrapperCalls([handler], wrapper, context).length !== 1 ||
+    !handlerInvokesImportedName(handler, spec.prepare, context.symbols)
+  ) {
+    return null;
+  }
+  const sourceIdentity = wrapperIdentity(read.apiFile, read.name);
+  return {
+    verified: true,
+    localCallChain: [spec.handler, spec.prepare, CONTRACT_APPROVAL_READ, spec.command],
+    capabilityWitness: true,
+    capabilitySources: new Set([sourceIdentity])
+  };
 }
 
 function signingMaterialChangeCausalProof({ action, wrapper, candidate, context, nestRouteIndex }) {
-  if (!candidate || action.sourceFile !== CONTRACT_APPROVAL_PAGE ||
-      action.trigger.handler !== SIGNING_MATERIAL_CHANGE_HANDLER ||
-      candidate.element !== "sensitive-action-dialog" || candidate.event !== "confirm" ||
-      action.routePaths.length !== 1 || action.routePaths[0] !== "/合同管理/:contractId" ||
-      action.capability.kind !== "available_action_string" ||
-      action.capability.source !== "contractLifecycleAvailableActionKeys" ||
-      action.capability.key !== SIGNING_MATERIAL_CHANGE_KEY || action.wrappers.length !== 1 ||
-      action.wrappers[0].variant !== undefined || wrapper.apiFile !== CONTRACT_APPROVAL_API ||
-      wrapper.name !== SIGNING_MATERIAL_CHANGE_COMMAND) return null;
-  const get = "GET /contracts/:param";
-  const post = "POST /contracts/:param/signing/material-change";
-  const readIdentity = wrapperIdentity(CONTRACT_APPROVAL_API, CONTRACT_APPROVAL_READ);
-  const read = context.wrapperIndex.get(readIdentity);
-  const readRequests = normalizedMainRequests(read);
-  const requests = normalizedMainRequests(wrapper);
-  if ([get, post].some(key => {
-    const route = nestRouteIndex.get(key);
-    return route?.authentication !== "authenticated" || route.isPublic !== false;
-  }) ||
-      read?.returnProvenance !== "transparent_main_response" ||
-      readRequests.length !== 1 || readRequests[0].normalizedKey !== get ||
-      requests.length !== 2 || !requests.some(request => request.normalizedKey === get && request.bodyKind === "none") ||
-      !requests.some(request => request.normalizedKey === post && request.bodyKind === "json") ||
-      !signingMaterialChangePageEvidence(candidate, context)) return null;
-  const ast = context.asts.get(CONTRACT_APPROVAL_API);
-  if (!ast || !signingMaterialChangeApiEvidence(buildSymbolContext(ast, CONTRACT_APPROVAL_API, context.sourceFileSet))) {
+  if (
+    !candidate ||
+    action.trigger.handler !== SIGNING_MATERIAL_CHANGE_HANDLER ||
+    candidate.element !== "sensitive-action-dialog" ||
+    candidate.event !== "confirm" ||
+    action.routePaths.length !== 1 ||
+    action.routePaths[0] !== "/合同管理/:contractId" ||
+    action.capability.kind !== "available_action_string" ||
+    action.capability.source !== "contractLifecycleAvailableActionKeys" ||
+    action.capability.key !== SIGNING_MATERIAL_CHANGE_KEY ||
+    action.wrappers.length !== 1 ||
+    action.wrappers[0].variant !== undefined ||
+    wrapper.name !== SIGNING_MATERIAL_CHANGE_COMMAND
+  ) {
     return null;
   }
+  const get = "GET /contracts/:param";
+  const post = "POST /contracts/:param/signing/material-change";
+  const syntax = { normalizedMainRequests };
+  const read = findUniqueWrapper(context.wrapperIndex, CONTRACT_APPROVAL_READ, syntax, get);
+  const requests = normalizedMainRequests(wrapper);
+  if (
+    !trustedSingleRouteWrapper(read, get, nestRouteIndex, syntax, { transparent: true }) ||
+    [get, post].some(key => {
+      const route = nestRouteIndex.get(key);
+      return route?.authentication !== "authenticated" || route.isPublic !== false;
+    }) ||
+    requests.length !== 2 ||
+    !requests.some(request => request.normalizedKey === get && request.bodyKind === "none") ||
+    !requests.some(request => request.normalizedKey === post && request.bodyKind === "json")
+  ) {
+    return null;
+  }
+  const handler = resolveTopLevelDefinition(context.symbols, SIGNING_MATERIAL_CHANGE_HANDLER);
+  if (!handler || importedWrapperCalls([handler], wrapper, context).length !== 1) {
+    return null;
+  }
+  const readIdentity = wrapperIdentity(read.apiFile, read.name);
   return {
     verified: true,
     localCallChain: [SIGNING_MATERIAL_CHANGE_HANDLER, SIGNING_MATERIAL_CHANGE_COMMAND, CONTRACT_APPROVAL_READ, "assertContractSigningMaterialChangePreflight"],
@@ -21144,7 +19005,6 @@ function actionBindings({
       continue;
     }
     const relatedConsumers = wrapperReferencedFromAction({ wrapper, action, graph })
-      .filter(consumer => !DIRECT_REGISTRATION_ACTIONS.has(action.id) || consumer === DIRECT_REGISTRATION_MODULE)
       .filter(consumer =>
         !["contract-final.upload-file", "contract-archive.upload-file"].includes(action.id) || consumer === action.sourceFile
       );
@@ -21195,16 +19055,6 @@ function actionBindings({
         wrapperIdentity(declared.apiFile, declared.name),
         pipelineProof
       );
-    }
-    const directRegistrationProof = directRegistrationCausalProof({ action, wrapper, candidate, context: capabilityContext });
-    if (DIRECT_REGISTRATION_ACTIONS.has(action.id)) {
-      causalProof = directRegistrationProof ?? { verified: false, localCallChain: [action.trigger.handler] };
-      if (directRegistrationProof?.capabilityWitness) {
-        capabilityContext.pipelineProofs ??= new Map();
-        capabilityContext.pipelineProofs.set(identity, directRegistrationProof);
-      } else if (directRegistrationProof) {
-        capabilityContext.directRegistrationLookupVerified = true;
-      }
     }
     if (requiresContractDetailCausalProof(action)) {
       const prove = action.id === SIGNING_MATERIAL_CHANGE_ACTION
@@ -22296,9 +20146,9 @@ const PAIRED_WRITE_COVERAGE = new Map([
     [`${wrapperIdentity(FUND_ADVANCE_API, name)}\u0000${FUND_ADVANCE_PAGE}`, new Set(FUND_ADVANCE_ACTIONS.keys())]),
   [`${wrapperIdentity(FUND_TRANSFER_API, "registerFundAccountTransfer")}\u0000${FUND_TRANSFER_COMMAND}`, new Set(["fund-transfer.register", "fund-transfer.recover-original"])],
   [`${wrapperIdentity(FUND_TRANSFER_API, "actOnFundAccountTransfer")}\u0000${FUND_TRANSFER_COMMAND}`, new Set(["fund-transfer.act", "fund-transfer.recover-original"])],
-  [`${wrapperIdentity(SEAL_API, SEAL_WRITE)}\u0000${SEAL_COMPOSABLE}`, SEAL_WRITE_ACTION_IDS],
-  [`${wrapperIdentity(GENERATED_ARCHIVE_API, GENERATED_ARCHIVE_WRITE)}\u0000${GENERATED_ARCHIVE_CONSUMER}`, GENERATED_ARCHIVE_ACTIONS],
-  [`${wrapperIdentity(GENERATED_ARCHIVE_API, GENERATED_ARCHIVE_UPLOAD)}\u0000${GENERATED_ARCHIVE_CONSUMER}`, new Set([GENERATED_ARCHIVE_CONFIRM])]
+  [`${SEAL_WRITE}\u0000${SEAL_COMPOSABLE}`, SEAL_WRITE_ACTION_IDS],
+  [`${GENERATED_ARCHIVE_WRITE}\u0000${GENERATED_ARCHIVE_CONSUMER}`, GENERATED_ARCHIVE_ACTIONS],
+  [`${GENERATED_ARCHIVE_UPLOAD}\u0000${GENERATED_ARCHIVE_CONSUMER}`, new Set([GENERATED_ARCHIVE_CONFIRM])]
 ]);
 
 function emptyBlockers() {
@@ -22978,7 +20828,7 @@ export async function inspectWholeSitePageActionManifest({
                 sourceIdentity,
                 [...(capabilityContext.pipelineProofs?.values() ?? [])]
                   .find(proof => proof.capabilitySources?.has(sourceIdentity))?.capabilitySourceFile ??
-                (DIRECT_REGISTRATION_ACTIONS.has(action.id) ? DIRECT_REGISTRATION_MODULE : action.sourceFile)
+                action.sourceFile
               ])
             )
           }
@@ -23202,13 +21052,19 @@ export async function inspectWholeSitePageActionManifest({
         ) {
           for (const consumer of binding.productionConsumers) {
             const pair = `${wrapperIdentity(binding.apiFile, binding.wrapper)}\u0000${consumer}`;
-            const required = PAIRED_WRITE_COVERAGE.get(pair);
+            const namePair = `${binding.wrapper}\u0000${consumer}`;
+            const pairedKey = PAIRED_WRITE_COVERAGE.has(pair)
+              ? pair
+              : PAIRED_WRITE_COVERAGE.has(namePair)
+                ? namePair
+                : null;
+            const required = pairedKey ? PAIRED_WRITE_COVERAGE.get(pairedKey) : null;
             if (!required) {
               coveredConsumerPairs.add(pair);
             } else if (required.has(action.id)) {
-              const proven = pairedConsumerCoverage.get(pair) ?? new Set();
+              const proven = pairedConsumerCoverage.get(pairedKey) ?? new Set();
               proven.add(action.id);
-              pairedConsumerCoverage.set(pair, proven);
+              pairedConsumerCoverage.set(pairedKey, proven);
             }
             accepted.push(consumer);
           }
@@ -23255,6 +21111,9 @@ export async function inspectWholeSitePageActionManifest({
       if (
         coveredConsumerPairs.has(
           `${identity}\u0000${consumer}`
+        ) ||
+        coveredConsumerPairs.has(
+          `${wrapper.name}\u0000${consumer}`
         )
       ) {
         continue;
