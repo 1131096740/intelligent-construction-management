@@ -432,6 +432,7 @@
         "contract_director",
         "contract_staff",
         "deputy_general_manager",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -734,8 +735,8 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -756,8 +757,8 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -778,8 +779,8 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -820,8 +821,8 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -1594,6 +1595,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -1634,6 +1636,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -1674,6 +1677,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -1724,6 +1728,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "super_admin"
@@ -1749,6 +1754,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "super_admin"
@@ -1774,6 +1780,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "super_admin"
@@ -1993,6 +2000,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -2202,6 +2210,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -2237,6 +2246,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -2313,6 +2323,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -3015,6 +3026,7 @@
         "chairman",
         "comprehensive_director",
         "deputy_general_manager",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -3041,6 +3053,7 @@
         "chairman",
         "comprehensive_director",
         "deputy_general_manager",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -3064,8 +3077,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3085,8 +3098,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3218,8 +3231,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3293,8 +3306,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3482,6 +3495,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -3507,6 +3521,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -3534,6 +3549,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -3559,6 +3575,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -3586,6 +3603,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -3611,6 +3629,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -3632,8 +3651,8 @@
       "guardAuthorization": "positions_and_project_action",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": "clearing.prepare",
       "authorizationCombination": "AND",
@@ -3848,8 +3867,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3869,8 +3888,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3890,8 +3909,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3911,8 +3930,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -3932,8 +3951,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -4165,6 +4184,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -4295,6 +4315,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -4408,6 +4429,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -4476,6 +4498,7 @@
         "contract_staff",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -4507,6 +4530,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -4592,6 +4616,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -4638,6 +4663,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -4662,6 +4688,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -4686,6 +4713,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -4710,6 +4738,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -4734,6 +4763,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -4758,6 +4788,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -4836,6 +4867,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -4858,8 +4890,8 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -4881,6 +4913,7 @@
       "requiredPositions": [
         "chairman",
         "deputy_general_manager",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -4966,6 +4999,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -5028,8 +5062,8 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -5050,8 +5084,8 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -5072,8 +5106,8 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -5117,6 +5151,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -5148,6 +5183,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -6006,6 +6042,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -6046,6 +6083,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -6158,6 +6196,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -6187,6 +6226,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -6222,6 +6262,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -6262,6 +6303,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -6291,6 +6333,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -6326,6 +6369,7 @@
         "engineering_director",
         "engineering_foreman",
         "engineering_tech",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -6829,8 +6873,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -6940,8 +6984,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -7816,6 +7860,7 @@
         "contract_director",
         "contract_staff",
         "deputy_general_manager",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -7843,6 +7888,7 @@
         "contract_director",
         "contract_staff",
         "deputy_general_manager",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -9297,6 +9343,7 @@
         "comprehensive_director",
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "super_admin"
@@ -10615,6 +10662,7 @@
       "requiredPositions": [
         "contract_director",
         "contract_staff",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -11116,8 +11164,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -11157,8 +11205,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -11378,6 +11426,7 @@
       "requiredPositions": [
         "chairman",
         "deputy_general_manager",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -11511,6 +11560,7 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -11532,8 +11582,8 @@
       "guardAuthorization": "positions_and_project_action",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": "clearing.prepare",
       "authorizationCombination": "AND",
@@ -11573,8 +11623,8 @@
       "guardAuthorization": "positions_and_project_action",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": "clearing.prepare",
       "authorizationCombination": "AND",
@@ -11634,8 +11684,8 @@
       "guardAuthorization": "positions_and_project_action",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": "clearing.prepare",
       "authorizationCombination": "AND",
@@ -12059,8 +12109,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -12120,8 +12170,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -12963,6 +13013,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -12994,6 +13045,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -13025,6 +13077,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -13056,6 +13109,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -13087,6 +13141,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -13118,6 +13173,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -13149,6 +13205,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -13180,6 +13237,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -13211,6 +13269,7 @@
         "contract_director",
         "deputy_general_manager",
         "engineering_department_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager",
@@ -13813,8 +13872,8 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -13835,8 +13894,8 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
-        "finance_director",
-        "finance_staff"
+        "finance_accountant",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,

@@ -17,7 +17,7 @@
     "totalVueFileCount": 237,
     "parsedVueFileCount": 237,
     "reachableProductionModuleCount": 410,
-    "templateEventDirectiveCount": 1452,
+    "templateEventDirectiveCount": 1454,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 416,
     "candidateProductionMutationConsumerCount": 416,
@@ -833,7 +833,7 @@
         "event": "call",
         "handler": "sendReminderWithCapability",
         "kind": "background_call",
-        "sourceLine": 104,
+        "sourceLine": 123,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -931,6 +931,7 @@
               "contract_director",
               "contract_staff",
               "deputy_general_manager",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -1168,6 +1169,7 @@
               "contract_director",
               "contract_staff",
               "deputy_general_manager",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -2842,6 +2844,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -3509,6 +3512,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -3858,6 +3862,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -3929,6 +3934,7 @@
               "contract_director",
               "contract_staff",
               "deputy_general_manager",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -5534,6 +5540,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -5639,6 +5646,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -5936,6 +5944,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -6157,6 +6166,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -6833,6 +6843,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -7168,6 +7179,7 @@
               "comprehensive_director",
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "super_admin"
@@ -8274,7 +8286,7 @@
         "event": "call",
         "handler": "submitCostAttribution",
         "kind": "background_call",
-        "sourceLine": 2584,
+        "sourceLine": 2587,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8305,8 +8317,8 @@
             "isPublic": false,
             "requiredPositions": [
               "comprehensive_director",
-              "finance_director",
-              "finance_staff"
+              "finance_accountant",
+              "finance_director"
             ],
             "requiredProjectAction": null
           },
@@ -8342,7 +8354,7 @@
         "event": "call",
         "handler": "submitCostAttributionReview",
         "kind": "background_call",
-        "sourceLine": 2627,
+        "sourceLine": 2630,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8373,8 +8385,8 @@
             "isPublic": false,
             "requiredPositions": [
               "comprehensive_director",
-              "finance_director",
-              "finance_staff"
+              "finance_accountant",
+              "finance_director"
             ],
             "requiredProjectAction": null
           },
@@ -11717,7 +11729,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 903,
+        "sourceLine": 992,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -11782,7 +11794,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 794,
+        "sourceLine": 883,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -11851,7 +11863,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 801,
+        "sourceLine": 890,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -11920,7 +11932,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 896,
+        "sourceLine": 985,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -11986,7 +11998,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 917,
+        "sourceLine": 1006,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -15789,8 +15801,8 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "finance_director",
-              "finance_staff"
+              "finance_accountant",
+              "finance_director"
             ],
             "requiredProjectAction": null
           },
@@ -16117,6 +16129,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -16560,6 +16573,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -17197,6 +17211,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -20113,6 +20128,7 @@
               "contract_director",
               "deputy_general_manager",
               "engineering_department_director",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -20191,6 +20207,7 @@
               "contract_director",
               "deputy_general_manager",
               "engineering_department_director",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -20269,6 +20286,7 @@
               "contract_director",
               "deputy_general_manager",
               "engineering_department_director",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -20347,6 +20365,7 @@
               "contract_director",
               "deputy_general_manager",
               "engineering_department_director",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -20425,6 +20444,7 @@
               "contract_director",
               "deputy_general_manager",
               "engineering_department_director",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -20503,6 +20523,7 @@
               "contract_director",
               "deputy_general_manager",
               "engineering_department_director",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -20544,7 +20565,7 @@
         "event": "call",
         "handler": "reconcileProjectCloseImpactsWithCapability",
         "kind": "background_call",
-        "sourceLine": 2463,
+        "sourceLine": 2466,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -20580,6 +20601,7 @@
               "contract_director",
               "deputy_general_manager",
               "engineering_department_director",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -20658,6 +20680,7 @@
               "contract_director",
               "deputy_general_manager",
               "engineering_department_director",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -20736,6 +20759,7 @@
               "contract_director",
               "deputy_general_manager",
               "engineering_department_director",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -20842,7 +20866,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseApprovalPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 3639,
+        "sourceLine": 3642,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20907,7 +20931,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 3601,
+        "sourceLine": 3604,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20972,7 +20996,7 @@
         "event": "call",
         "handler": "uploadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2965,
+        "sourceLine": 2968,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21037,7 +21061,7 @@
         "event": "call",
         "handler": "createProjectExpenseRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 2949,
+        "sourceLine": 2952,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21340,7 +21364,7 @@
         "event": "call",
         "handler": "recordProjectExpensePurchaseExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 3560,
+        "sourceLine": 3563,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21701,6 +21725,7 @@
               "contract_director",
               "deputy_general_manager",
               "engineering_department_director",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -21853,6 +21878,7 @@
               "contract_director",
               "deputy_general_manager",
               "engineering_department_director",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -22005,6 +22031,7 @@
               "contract_director",
               "deputy_general_manager",
               "engineering_department_director",
+              "finance_accountant",
               "finance_director",
               "finance_staff",
               "general_manager",
@@ -22406,6 +22433,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -23065,6 +23093,7 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -24453,7 +24482,7 @@
         "event": "call",
         "handler": "createProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2374,
+        "sourceLine": 2377,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24518,7 +24547,7 @@
         "event": "call",
         "handler": "uploadOwnerSettlementFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1862,
+        "sourceLine": 1863,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24583,7 +24612,7 @@
         "event": "call",
         "handler": "recordOwnerSettlementWithCapability",
         "kind": "background_call",
-        "sourceLine": 1853,
+        "sourceLine": 1854,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24996,7 +25025,7 @@
         "event": "call",
         "handler": "updateProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2383,
+        "sourceLine": 2386,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25061,7 +25090,7 @@
         "event": "call",
         "handler": "confirmProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3342,
+        "sourceLine": 3345,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25128,7 +25157,7 @@
         "event": "call",
         "handler": "uploadProjectUpstreamFundEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 3281,
+        "sourceLine": 3284,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25197,7 +25226,7 @@
         "event": "call",
         "handler": "recordProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3229,
+        "sourceLine": 3232,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25264,7 +25293,7 @@
         "event": "call",
         "handler": "validateProjectUpstreamFundDraftWithDefinition",
         "kind": "background_call",
-        "sourceLine": 3245,
+        "sourceLine": 3248,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30279,6 +30308,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -30864,6 +30894,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
@@ -32277,6 +32308,7 @@
             "requiredPositions": [
               "contract_director",
               "contract_staff",
+              "finance_accountant",
               "finance_director",
               "finance_staff"
             ],
