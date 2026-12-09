@@ -987,6 +987,7 @@ test("fund account transfer SMS retry stays with the current eligible transfer",
   });
   await routeCoreDetailMocks(page);
   await page.route(match("/api/fund-accounts"), route => route.fulfill({ json: { accounts: [], projects: [], notice: "" } }));
+  await page.route(match("/api/offline-paid-backfills"), route => route.fulfill({ json: { items: [], canCreate: false } }));
   const row = {
     id: "eligible-transfer", revision: 2, status: "pending_receipt", canReceive: true, canResolveRejection: false,
     sourceScopeKey: "public_cash", destinationScopeKey: "company:1", amountYuan: "5.0000",
