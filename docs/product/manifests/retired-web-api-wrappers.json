@@ -48,14 +48,28 @@
       ]
     },
     {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
       "classification": "test_only",
       "reason": "No production consumer; retained only by API unit tests.",
       "wrappers": [
         "fetchActiveContractNumberRules",
-        "fetchContractWorkbenchLedger",
-        "fetchSettlementLifecycleLedger",
+        "fetchContractWorkbenchLedger"
+      ]
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "classification": "test_only",
+      "reason": "No production consumer; retained only by API unit tests.",
+      "wrappers": [
         "recordPaymentExecution"
+      ]
+    },
+    {
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "classification": "test_only",
+      "reason": "No production consumer; retained only by API unit tests.",
+      "wrappers": [
+        "fetchSettlementLifecycleLedger"
       ]
     },
     {
@@ -90,7 +104,7 @@
       ]
     },
     {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "classification": "unreferenced",
       "reason": "No production or test consumer; not part of the active Phase 1 UI surface.",
       "wrappers": [
@@ -123,7 +137,7 @@
       ]
     },
     {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
       "classification": "test_only",
       "reason": "The signed-supplement workflow (SignedContractChanges, #395) replaces legacy contract change drafts; the remaining eligibility wrapper covers only the historical read.",
       "wrappers": [
@@ -140,7 +154,7 @@
       ]
     },
     {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
       "classification": "test_only",
       "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer.",
       "wrappers": [

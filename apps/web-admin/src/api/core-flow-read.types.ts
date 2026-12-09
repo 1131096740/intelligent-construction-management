@@ -11,7 +11,7 @@ import type { ContractDetailResponse as ContractDetailReadModel } from "./contra
 import type {
   PaymentLifecycleDetailReadModel,
   PaymentReviewApprovalContext
-} from "./core-flow-read.api";
+} from "./payment-core.api";
 import type { ProjectExpenseApprovalLifecycleDetailReadModel } from "./project-expense.api";
 
 export interface ProjectActionCapabilityReadModel {
@@ -2252,4 +2252,14 @@ export interface WorkItemsReadModel {
   approvalCenter: Record<ApprovalCenterViewKey, WorkItemReadModel[]>;
   /** 首页动作分组；缺失时首页降级到四队列（兼容旧接口桩）。 */
   groups?: WorkItemActionGroupReadModel[];
+}
+
+export interface LedgerExportQueryParams {
+  projectId?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  status?: string;
+  keyword?: string;
+  columns?: readonly string[];
+  sort?: string;
 }

@@ -11,7 +11,9 @@ const web = "apps/web-admin/src";
 const page = web + "/pages/contracts/ContractSignedArchiveSection.vue";
 const detail = web + "/pages/contracts/ContractDetailPage.vue";
 const consumer = web + "/pages/contracts/use-contract-signed-archive.ts";
-const api = web + "/api/core-flow-read.api.ts";
+const barrelApi = web + "/api/core-flow-read.api.ts";
+const contractApi = web + "/api/contract-core.api.ts";
+const privateFileApi = web + "/api/private-file.api.ts";
 const docs = "docs/product/manifests/";
 const read = path => readFile(join(root, path), "utf8");
 const names = new Set(["archiveSignedContractV2", "fetchContractDetail", "fetchSignedContractArchiveV2Result", "fetchContractChangeEligibility", "uploadPrivateFile"]);
@@ -28,16 +30,23 @@ async function fixture(t, { transform = s => s, only = null, parentEdit = s => s
   const [webValue, nestValue, registryValue] = await Promise.all([
     readJson(docs + "web-api-wrappers.json"), readJson(docs + "nest-business-routes.json"), readJson(docs + "web-page-actions.registry.json")
   ]);
-  const targetApi = splitApiFile ?? api;
   const wrappers = webValue.wrappers.filter(w => names.has(w.name)).map(w => ({
-    ...w, apiFile: targetApi, productionConsumers: [consumer], testConsumers: [], unreachableConsumers: []
+    ...w,
+    apiFile: splitApiFile ?? (w.name === "uploadPrivateFile" ? privateFileApi : contractApi),
+    productionConsumers: [consumer], testConsumers: [], unreachableConsumers: []
   }));
   assert.equal(wrappers.length, names.size);
   const keys = new Set(wrappers.flatMap(w => w.requests.map(r => r.normalizedKey)));
   const routes = nestValue.routes.filter(r => keys.has(r.normalizedKey)).map(routeEdit);
   const actions = registryValue.actions
     .filter(row => actionIds.includes(row.id) && (only === null || row.id === only))
-    .map(row => ({ ...row, wrappers: row.wrappers.map(w => ({ ...w, apiFile: targetApi })) }));
+    .map(row => ({
+      ...row,
+      wrappers: row.wrappers.map(w => ({
+        ...w,
+        apiFile: splitApiFile ?? (w.name === "uploadPrivateFile" ? privateFileApi : contractApi)
+      }))
+    }));
   assert.equal(actions.length, only === null ? 2 : 1);
   const writes = [
     write(web + "/main.ts", 'import { createApp } from "vue"; import { router } from "./routes"; createApp({}).use(router);'),
@@ -52,17 +61,21 @@ async function fixture(t, { transform = s => s, only = null, parentEdit = s => s
     write(docs + "web-page-actions.registry.json", { schemaVersion: 1, actions }),
     write(docs + "web-api-wrappers.json", {
       ...webValue, wrappers, blockers: {}, authTransportExceptions: [],
-      evidence: { productionModuleCount: splitApiFile ? 13 : 12, reachableProductionModuleCount: splitApiFile ? 13 : 12 }
+      evidence: { productionModuleCount: splitApiFile ? 13 : 14, reachableProductionModuleCount: splitApiFile ? 13 : 14 }
     }),
     write(docs + "nest-business-routes.json", { schemaVersion: 1, authorizationScope: "guard_metadata_only", routes })
   ];
   if (splitApiFile) {
     writes.push(
-      read(api).then(source => write(splitApiFile, source)),
-      write(api, `export * from "./${splitApiFile.split("/").at(-1).replace(/\.ts$/, "")}";\n`)
+      Promise.all([read(contractApi), read(privateFileApi)]).then(([c, p]) => write(splitApiFile, c + "\n" + p)),
+      write(barrelApi, `export * from "./${splitApiFile.split("/").at(-1).replace(/\.ts$/, "")}";\n`)
     );
   } else {
-    writes.push(read(api).then(source => write(api, source)));
+    writes.push(
+      read(contractApi).then(source => write(contractApi, source)),
+      read(privateFileApi).then(source => write(privateFileApi, source)),
+      write(barrelApi, 'export * from "./contract-core.api";\nexport * from "./private-file.api";\n')
+    );
   }
   await Promise.all(writes);
   return inspectWholeSitePageActionManifest({ root: isolated });

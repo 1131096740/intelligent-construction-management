@@ -7,7 +7,7 @@ const read = (relativePath: string) =>
 const detailPage = read("./SettlementDetailPage.vue");
 const listPage = read("./SettlementListPage.vue");
 const recoveryPanel = read("./components/SettlementRecoveryLedgerPanel.vue");
-const coreApi = read("../../api/core-flow-read.api.ts");
+const coreApi = read("../../api/settlement-core.api.ts");
 const draftApi = read("../../api/settlement-drafts.api.ts");
 
 describe("settlement capability gates", () => {
