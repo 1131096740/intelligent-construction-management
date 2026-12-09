@@ -139,6 +139,17 @@ export const NAVIGATION_ENTRY_ACCESS = {
 
   // 合同/结算工作台同时是只读台账入口：后端台账读取岗位即可进入，写动作仍由接口单独校验。
   contract_workbench: { kind: "positions", roles: CONTRACT_LEDGER_READ_ROLE_KEYS },
+  signed_contract_record: {
+    kind: "actions",
+    actions: [
+      "project.affiliate_contract_fact.record",
+      "project.affiliate_contract_fact.confirm",
+      "project.affiliate_company_contract.record",
+      "project.affiliate_company_contract.confirm",
+      "project.owner_contract.record",
+      "project.owner_contract.confirm"
+    ]
+  },
   historical_contract_takeover: {
     kind: "positions",
     roles: HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS

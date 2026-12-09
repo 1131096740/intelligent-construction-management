@@ -97,8 +97,9 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
     label: "合同岗",
     items: [
       { label: "合同工作台", path: "/合同工作台", access: "contract_workbench" },
-      { label: "结算工作台", path: "/结算工作台", access: "settlement_workbench" },
+      { label: "已签合同补录", path: "/合同工作台/已签补录", access: "signed_contract_record" },
       { label: "历史合同接管", path: "/历史合同接管", access: "historical_contract_takeover" },
+      { label: "结算工作台", path: "/结算工作台", access: "settlement_workbench" },
       { label: "合同模板库", path: "/合同模板库", access: "contract_template_library" }
     ]
   },
@@ -292,6 +293,14 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: {
           title: "表外/对上合同审批详情",
           activeNavigationPath: "/合同工作台"
+        }
+      },
+      {
+        path: "合同工作台/已签补录",
+        component: () => import("../pages/contracts/SignedContractRecordPage.vue"),
+        meta: {
+          requiredRoleKeys: navigationEntryRoleKeys("signed_contract_record"),
+          title: "已签合同补录"
         }
       },
       {

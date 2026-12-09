@@ -7,9 +7,16 @@
     <template v-if="mode === 'list'">
       <header class="takeover-header">
         <div class="takeover-title">
+          <t-button
+            variant="text"
+            size="small"
+            @click="router.push('/合同工作台')"
+          >
+            ← 返回合同工作台
+          </t-button>
           <h1>历史合同接管</h1>
           <p class="takeover-subtitle">
-            极简两步录入 · 财务核对期初 · 主管复核归档
+            适用于老项目已签且存在历史结/收付款的合同（支持表内 / 表外 / 对上）· 极简两步录入 · 财务核对期初 · 主管复核归档
           </p>
         </div>
         <div class="takeover-actions">

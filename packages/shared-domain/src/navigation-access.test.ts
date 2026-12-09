@@ -28,6 +28,7 @@ describe("navigation entry access matrix", () => {
       "wage_assumption",
       "fund_account",
       "project_workbench",
+      "signed_contract_record",
       "company_entity",
       "correction_center",
       "company_transfer_ledger",
@@ -53,6 +54,7 @@ describe("navigation entry access matrix", () => {
     const contractStaff = visible("contract_staff");
     for (const allowed of [
       "contract_workbench",
+      "signed_contract_record",
       "historical_contract_takeover",
       "contract_template_library",
       "correction_center",
@@ -143,6 +145,7 @@ describe("navigation entry access matrix", () => {
       "wage_assumption",
       "payable_settlement_workbench",
       "fund_handling_workbench",
+      "signed_contract_record",
       "historical_contract_takeover"
     ] as NavigationEntryKey[]) {
       expect(superAdmin.has(actionOnly)).toBe(false);
@@ -182,6 +185,7 @@ describe("navigation entry access matrix", () => {
     }
     for (const denied of [
       "contract_template_library",
+      "signed_contract_record",
       "historical_contract_takeover",
       "project_workbench",
       "fund_account",

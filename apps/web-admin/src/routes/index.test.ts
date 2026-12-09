@@ -642,8 +642,9 @@ describe("web admin routes", () => {
       { label: "一般争议资金", path: "/一般争议资金" },
       { label: "历史全局发票记录", path: "/全局发票与清分分配" },
       { label: "合同工作台", path: "/合同工作台" },
-      { label: "结算工作台", path: "/结算工作台" },
+      { label: "已签合同补录", path: "/合同工作台/已签补录" },
       { label: "历史合同接管", path: "/历史合同接管" },
+      { label: "结算工作台", path: "/结算工作台" },
       { label: "合同模板库", path: "/合同模板库" },
       { label: "零星采购工作台", path: "/零星采购工作台" },
       { label: "零星材料付款工作台", path: "/零星材料付款工作台" },
@@ -902,6 +903,14 @@ describe("web admin routes", () => {
     expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).toContain("/历史合同接管");
     expect(visibleAdminNavigationItems(["contract_director"]).map((item) => item.path)).toContain("/历史合同接管");
     expect(visibleAdminNavigationItems(["budget_staff"]).map((item) => item.path)).not.toContain("/历史合同接管");
+    expect(
+      visibleAdminNavigationGroups(["contract_staff"])
+        .find((group) => group.label === "合同岗")
+        ?.items.map((item) => item.label)
+    ).toEqual(["合同工作台", "已签合同补录", "历史合同接管", "结算工作台", "合同模板库"]);
+    expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).toContain("/合同工作台/已签补录");
+    expect(visibleAdminNavigationItems(["contract_staff"]).map((item) => item.path)).not.toContain("/项目经营");
+    expect(visibleAdminNavigationItems(["finance_staff"]).map((item) => item.path)).not.toContain("/合同工作台/已签补录");
   });
 
   it.each([

@@ -27,7 +27,19 @@
               variant="outline"
               size="small"
             >
-              登记已签合同（补录）
+              已签合同补录
+            </t-button>
+          </t-dropdown>
+          <t-dropdown
+            :options="takeoverDropdownOptions"
+            trigger="click"
+            @click="handleTakeoverOption"
+          >
+            <t-button
+              variant="outline"
+              size="small"
+            >
+              历史合同接管
             </t-button>
           </t-dropdown>
         </div>
@@ -450,27 +462,6 @@
       v-if="!formalLedgerOnly"
       initial-section="contracts"
     />
-
-    <t-dialog
-      v-model:visible="quickRecordDialogVisible"
-      :header="quickRecordDialogTitle"
-      confirm-btn="进入项目办理"
-      cancel-btn="取消"
-      @confirm="confirmQuickRecordProject"
-    >
-      <div class="quick-record-picker">
-        <p>{{ quickRecordDialogHint }}</p>
-        <label class="filter-field">
-          <span>所属项目</span>
-          <t-select
-            v-model="quickRecordProjectId"
-            :options="quickRecordProjectOptions"
-            placeholder="请选择要补录合同的项目"
-            :loading="quickRecordProjectsLoading"
-          />
-        </label>
-      </div>
-    </t-dialog>
   </section>
 </template>
 
@@ -563,34 +554,22 @@ function routeLifecycleView(value: unknown): DraftLedgerView {
 }
 const activeTab = ref<DraftLedgerView>(routeLifecycleView(route.query.view));
 const selectedCategory = ref<ContractWorkbenchCategory>("all");
-const quickRecordDialogVisible = ref(false);
-const quickRecordTarget = ref<"outside" | "upward" | "owner">("outside");
-const quickRecordProjectId = ref("");
-const quickRecordProjectOptions = ref<Array<{ label: string; value: string }>>([]);
-const quickRecordProjectsLoading = ref(false);
 const newContractDropdownOptions: DropdownOption[] = [
-  { content: "表内合同（我方与下游）", value: "inside" },
-  { content: "表外合同（施工企业与下游）", value: "outside" },
-  { content: "对上合同（施工企业与我方公司）", value: "upward" }
+  { content: "表内合同（我方公司 ↔ 下游单位）", value: "inside" },
+  { content: "表外合同（施工企业 ↔ 下游单位）", value: "outside" },
+  { content: "对上合同（施工企业 ↔ 我方公司）", value: "upward" }
 ];
 const signedRecordDropdownOptions: DropdownOption[] = [
-  { content: "— 线下已签（无历史付款）—", value: "group_post_sign", disabled: true },
-  { content: "表外合同补录（施工企业与下游）", value: "outside" },
-  { content: "对上合同补录（施工企业与我方公司）", value: "upward" },
-  { content: "业主主合同登记（业主与施工企业）", value: "owner" },
-  { content: "— 老项目在建合同（已有历史结/付款）—", value: "group_takeover", disabled: true, divider: true },
-  { content: "历史合同接管（含财务期初核对）", value: "takeover" }
+  { content: "表外合同补录（施工企业 ↔ 下游单位）", value: "outside" },
+  { content: "对上合同补录（施工企业 ↔ 我方公司）", value: "upward" },
+  { content: "— 业主总包主合同（不属对上合同）—", value: "group_owner", disabled: true, divider: true },
+  { content: "业主主合同登记（业主单位 ↔ 施工企业）", value: "owner" }
 ];
-const quickRecordDialogTitle = computed(() => ({
-  outside: "选择项目 — 表外合同线下已签补录",
-  upward: "选择项目 — 对上合同线下已签补录",
-  owner: "选择项目 — 业主主合同登记"
-})[quickRecordTarget.value]);
-const quickRecordDialogHint = computed(() => ({
-  outside: "适用于施工企业与下游已在线下签完、且系统外无历史结算付款的合同快捷补录。",
-  upward: "适用于施工企业与我方参与公司已在线下签完的内部协议快捷补录。",
-  owner: "适用于业主单位与施工企业已签总包主合同的登记与主管生效确认。"
-})[quickRecordTarget.value]);
+const takeoverDropdownOptions: DropdownOption[] = [
+  { content: "表内历史合同接管（我方公司 ↔ 下游单位）", value: "in_ledger" },
+  { content: "表外历史合同接管（施工企业 ↔ 下游单位）", value: "affiliate" },
+  { content: "对上历史合同接管（施工企业 ↔ 我方公司）", value: "upward" }
+];
 const contractLedgerRows = ref<Array<ContractLedgerRow & ContractLifecycleLedgerRow>>([]);
 const contractFilters = reactive(emptyContractLedgerFilters());
 const formalFilters = reactive({ projectId: "", dateFrom: "", dateTo: "", status: "", keyword: "", sort: "" });
@@ -803,49 +782,25 @@ function handleNewContractOption(option: DropdownOption) {
 
 function handleSignedRecordOption(option: DropdownOption) {
   const value = String(option.value ?? "");
-  if (value === "takeover") {
-    void router.push("/历史合同接管");
-    return;
-  }
   if (value === "outside" || value === "upward" || value === "owner") {
-    void openQuickRecordPicker(value);
+    openQuickRecordPicker(value);
   }
 }
 
-async function openQuickRecordPicker(target: "outside" | "upward" | "owner") {
-  quickRecordTarget.value = target;
-  quickRecordDialogVisible.value = true;
-  if (quickRecordProjectOptions.value.length > 0) return;
-  quickRecordProjectsLoading.value = true;
-  try {
-    const projects = await fetchProjects();
-    quickRecordProjectOptions.value = projects.map((project) => ({
-      label: `${project.code} · ${project.name}`,
-      value: project.id
-    }));
-    if (quickRecordProjectOptions.value.length === 1) {
-      quickRecordProjectId.value = quickRecordProjectOptions.value[0].value;
-    }
-  } catch (error) {
-    await MessagePlugin.error(formatUnknownApiError(error, "读取项目列表失败"));
-  } finally {
-    quickRecordProjectsLoading.value = false;
+function handleTakeoverOption(option: DropdownOption) {
+  const value = String(option.value ?? "");
+  if (value === "in_ledger" || value === "affiliate" || value === "upward") {
+    void router.push({
+      path: "/历史合同接管",
+      query: { relationship: value }
+    });
   }
 }
 
-function confirmQuickRecordProject() {
-  if (!quickRecordProjectId.value) {
-    void MessagePlugin.warning("请先选择所属项目");
-    return;
-  }
-  quickRecordDialogVisible.value = false;
+function openQuickRecordPicker(target: "outside" | "upward" | "owner") {
   void router.push({
-    path: "/项目经营",
-    query: {
-      projectId: quickRecordProjectId.value,
-      tab: "contracts",
-      quickAction: quickRecordTarget.value
-    }
+    path: "/合同工作台/已签补录",
+    query: { type: target }
   });
 }
 

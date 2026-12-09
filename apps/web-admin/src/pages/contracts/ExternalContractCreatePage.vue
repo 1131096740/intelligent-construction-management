@@ -326,14 +326,20 @@ onMounted(() => {
     <t-card :bordered="true" class="ext-create-card">
       <div class="ext-create-header">
         <div>
+          <t-button
+            variant="text"
+            size="small"
+            @click="router.push('/合同工作台')"
+          >
+            ← 返回合同工作台
+          </t-button>
           <h2 class="ext-create-title">
-            {{ editId ? "编辑表外 / 对上合同审批申请" : "新建表外 / 对上合同（盖章前送审）" }}
+            {{ editId ? "编辑表外 / 对上合同（送审）" : "新建表外 / 对上合同（送审）" }}
           </h2>
           <p class="ext-create-subtitle">
-            直接上传待审合同草稿文档，沿用标准合同审批链走完我方审批后再盖章归档；无需使用在线合同模板生成。
+            新建合同（送审）· 适用于尚未签章的表外合同（施工企业 ↔ 下游）或对上合同（施工企业 ↔ 我方），上传合同草稿走完审批后再盖章归档。
           </p>
         </div>
-        <t-button variant="outline" @click="router.push('/合同工作台')">返回合同工作台</t-button>
       </div>
 
       <t-alert

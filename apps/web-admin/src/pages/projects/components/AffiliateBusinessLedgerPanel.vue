@@ -40,6 +40,7 @@ const props = defineProps<{
   startWithUpwardSettlement?: boolean;
   initialPaymentRequestId?: string;
   initialQuickAction?: "contract" | "settlement" | "payment";
+  contractsOnly?: boolean;
 }>();
 
 type RecordType = ProjectAffiliateBusinessFactType;
@@ -1011,26 +1012,31 @@ function errorMessage(error: unknown, fallback: string) {
   >
     <header class="affiliate-ledger__header">
       <div>
-        <h2>施工企业业务持续接管</h2>
-        <p>外部合同、结算和付款只形成可复核不可变账本，不补造我方审批、用章或资金执行。</p>
+        <h2>{{ contractsOnly ? "表外合同补录（施工企业 ↔ 下游单位）" : "施工企业业务持续接管" }}</h2>
+        <p>
+          {{ contractsOnly
+            ? "登记施工企业与下游单位已在线下签完且系统外无历史结/付款的表外合同，经合同部主管确认生效后入账（不补造我方用章审批）。"
+            : "外部合同、结算和付款只形成可复核不可变账本，不补造我方审批、用章或资金执行。" }}
+        </p>
       </div>
       <t-space>
         <t-button
           v-if="data?.availableActions.includes('record_contract')"
-          variant="outline"
+          :theme="contractsOnly ? 'primary' : 'default'"
+          :variant="contractsOnly ? 'base' : 'outline'"
           @click="openRecord('contract')"
         >
-          登记外部合同
+          {{ contractsOnly ? "补录已签表外合同" : "登记外部合同" }}
         </t-button>
         <t-button
-          v-if="data?.availableActions.includes('record_settlement')"
+          v-if="!contractsOnly && data?.availableActions.includes('record_settlement')"
           variant="outline"
           @click="openRecord('settlement')"
         >
           登记外部结算
         </t-button>
         <t-button
-          v-if="data?.availableActions.includes('record_payment')"
+          v-if="!contractsOnly && data?.availableActions.includes('record_payment')"
           theme="primary"
           @click="openRecord('payment')"
         >
@@ -1122,6 +1128,7 @@ function errorMessage(error: unknown, fallback: string) {
         </t-tab-panel>
 
         <t-tab-panel
+          v-if="!contractsOnly"
           value="settlement"
           :label="`外部结算 (${data?.settlements.length ?? 0})`"
         >
@@ -1182,6 +1189,7 @@ function errorMessage(error: unknown, fallback: string) {
         </t-tab-panel>
 
         <t-tab-panel
+          v-if="!contractsOnly"
           value="payment"
           :label="`外部付款 (${data?.payments.length ?? 0})`"
         >

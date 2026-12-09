@@ -164,7 +164,9 @@ export class ContractRelationshipLedgerService {
             signingParty: c.affiliateNameSnapshot, counterparty: c.counterpartyName,
             amountCents: c.amountCents === null ? null : facts.reduce((sum, f) => sum + (f.effectDirection === "decrease" ? -1n : 1n) * (f.amountCents ?? 0n), 0n).toString(),
             occurredAt: c.signedAt.toISOString(),
-            detailPath: c.approvalApplicationId ? `/合同工作台/表外对上/${encodeURIComponent(c.approvalApplicationId)}` : `/项目经营?projectId=${encodeURIComponent(c.projectId)}`,
+            detailPath: c.approvalApplicationId
+              ? `/合同工作台/表外对上/${encodeURIComponent(c.approvalApplicationId)}`
+              : `/合同工作台/已签补录?type=outside&projectId=${encodeURIComponent(c.projectId)}`,
             sourceMode,
             approvalApplicationId: c.approvalApplicationId ?? null,
             accountingEffect: classification === "unclassified" ? "存在旧对上关联，待核对；不并入下游合计" : "仅合同承诺；结算后确认成本" });
@@ -178,7 +180,9 @@ export class ContractRelationshipLedgerService {
           rows.push({ ...base(c.projectId, c.id, "upward"), reference: c.contractReference, name: c.contractName,
             signingParty: c.affiliateNameSnapshot, counterparty: c.companyEntityNameSnapshot, companyEntityId: c.companyEntityId,
             amountCents: (revision?revision.amountCents:c.amountCents)?.toString() ?? null,documentAmountCents:c.amountCents?.toString(), occurredAt: c.signedAt.toISOString(),
-            detailPath: c.approvalApplicationId ? `/合同工作台/表外对上/${encodeURIComponent(c.approvalApplicationId)}` : `/项目经营?projectId=${encodeURIComponent(c.projectId)}`,
+            detailPath: c.approvalApplicationId
+              ? `/合同工作台/表外对上/${encodeURIComponent(c.approvalApplicationId)}`
+              : `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(c.projectId)}`,
             sourceMode,
             approvalApplicationId: c.approvalApplicationId ?? null,
             accountingEffect: revision?"按已确认修订后完整金额；原签文书保留，不新增收入成本":"对上往来依据；不并入下游合同额及项目成本" });
@@ -209,6 +213,8 @@ export class ContractRelationshipLedgerService {
               : null;
           rows.push({ ...base(c.projectId, c.id, "owner"), reference: c.contractCode, name: c.contractName,
             signingParty: c.ownerName, counterparty: c.affiliateNameSnapshot ?? "施工企业", amountCents, occurredAt: c.signedAt.toISOString(),
+            detailPath: `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(c.projectId)}`,
+            sourceMode: "post_sign_record",
             accountingEffect: c.amountCents === null ? "业主合同依据（无固定总价）；结算确认项目收入" : delta !== 0n ? "业主合同依据（含已确认补充协议）；结算确认项目收入" : "业主合同依据；结算确认项目收入" });
         }
       } else if (section === "settlements") {

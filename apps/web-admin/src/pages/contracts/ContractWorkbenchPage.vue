@@ -6,7 +6,14 @@
   >
     <header class="workbench-header">
       <div class="workbench-title">
-        <h1>{{ form.contractName || "新建合同" }}</h1>
+        <t-button
+          variant="text"
+          size="small"
+          @click="router.push('/合同工作台')"
+        >
+          ← 返回合同工作台
+        </t-button>
+        <h1>{{ form.contractName || "新建表内合同（送审）" }}</h1>
         <t-tag
           class="jg-mono-code"
           variant="light"
@@ -20,6 +27,9 @@
         >
           {{ statusLabel }}
         </t-tag>
+        <p class="workbench-subtitle">
+          新建合同（送审）· 适用于尚未签章的表内合同，在线成文并经审批、用章与归档后生效。
+        </p>
       </div>
       <div
         v-if="editable"
@@ -317,6 +327,7 @@ function confirmImport() {
 .workbench-title, .workbench-actions, .bottom-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
 .workbench-title { flex: 1; min-width: 0; }
 .workbench-title h1 { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-page-title); font-weight: var(--jg-font-weight-semibold); line-height: var(--jg-line-height-title); overflow-wrap: anywhere; }
+.workbench-subtitle { flex-basis: 100%; margin: 0; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: var(--jg-line-height-body); }
 .save-time { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); font-variant-numeric: tabular-nums; }
 .workbench-steps { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs);
   padding: var(--jg-space-xs); background: var(--jg-color-bg-muted); border: 1px solid var(--jg-color-border-subtle);
