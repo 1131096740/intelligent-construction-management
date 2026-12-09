@@ -1,0 +1,532 @@
+import { Prisma } from "@prisma/client";
+import { buildFundAccountHistoryDetails } from "./fund-account-history-details";
+
+const dec = (value: string) => new Prisma.Decimal(value);
+
+function makeFakeTx(tables: Record<string, Array<Record<string, unknown>>>) {
+  const matches = (row: Record<string, unknown>, where: Record<string, unknown> = {}): boolean =>
+    Object.entries(where).every(([key, value]) => {
+      if (key === "OR") return (value as Array<Record<string, unknown>>).some(branch => matches(row, branch));
+      if (value && typeof value === "object" && "in" in value) {
+        return ((value as { in: unknown[] }).in).includes(row[key]);
+      }
+      return row[key] === value;
+    });
+  return new Proxy({}, {
+    get(_target, prop: string) {
+      return {
+        findMany: async (args: { where?: Record<string, unknown> } = {}) =>
+          (tables[prop] ?? []).filter(row => matches(row, args.where))
+      };
+    }
+  }) as unknown as Prisma.TransactionClient;
+}
+
+describe("buildFundAccountHistoryDetails", () => {
+  it("还原公共现金费用报销实付明细（替换 UUID 依据、带出真实付款日期/单号/收款方/事由与来源扣减）", async () => {
+    const execUuid = "d6487fff-428d-4d19-b208-0ecab705be4f";
+    const tx = makeFakeTx({
+      registeredOperationalPayment: [
+        {
+          id: "op-1",
+          registrationId: "reg-2",
+          expenseExecutionId: execUuid,
+          spotExecutionId: null,
+          projectId: "proj-1",
+          originalDebtorCompanyId: "co-1",
+          actualPayerCompanyId: null,
+          actualPayerName: "公共现金",
+          actorUserId: "u-keeper",
+          amountCents: 548100n,
+          paidAt: new Date("2026-12-09T05:00:00.000Z")
+        }
+      ],
+      expenseClaimPaymentExecution: [
+        {
+          id: execUuid,
+          expenseClaimId: "claim-1",
+          amountCents: 548100n,
+          paidAt: new Date("2026-12-09T05:00:00.000Z"),
+          note: "现场现金付清",
+          recordedByUserId: "u-keeper"
+        }
+      ],
+      expenseClaim: [
+        {
+          id: "claim-1",
+          code: "BX-20261209-001",
+          claimType: "reimbursement",
+          projectId: "proj-1",
+          applicantNameSnapshot: "张三",
+          payeeNameSnapshot: "李四材料店",
+          reason: "项目部临时办公与零星维修报销",
+          companyEntityId: "co-1",
+          companyEntityNameSnapshot: "甲公司"
+        }
+      ],
+      project: [{ id: "proj-1", name: "昆明东站市政工程" }]
+    });
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-cash",
+          scopeKey: "public_cash",
+          kind: "public_cash",
+          companyEntityId: null,
+          registrations: [
+            {
+              id: "reg-1",
+              accountId: "acc-cash",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              approvalInstanceId: null,
+              balanceYuan: dec("10738.2600"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-08",
+              evidenceReference: "杨颖个卡",
+              reconciliationNote: "已核对",
+              reason: "启用2026年12月7日余额",
+              idempotencyKey: "k-1",
+              payloadFingerprint: "fp-1",
+              createdByUserId: "u-keeper",
+              confirmedByUserId: "u-keeper",
+              confirmedAt: new Date("2026-12-08T08:36:26.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-08T08:36:26.000Z"),
+              sources: [
+                {
+                  id: "src-1",
+                  registrationId: "reg-1",
+                  lineNo: 1,
+                  previousSourceBatchId: null,
+                  receivedTransferLineId: null,
+                  sourceStatus: "known",
+                  sourceName: "杨颖个卡",
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  amountYuan: dec("10738.2600")
+                }
+              ]
+            },
+            {
+              id: "reg-2",
+              accountId: "acc-cash",
+              version: 2,
+              kind: "operational_payment",
+              status: "confirmed",
+              previousRegistrationId: "reg-1",
+              approvalInstanceId: null,
+              balanceYuan: dec("5257.2600"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-08",
+              evidenceReference: execUuid,
+              reconciliationNote: "按原业务实际付款来源扣减",
+              reason: "登记资金实际付款",
+              idempotencyKey: "k-2",
+              payloadFingerprint: "fp-2",
+              createdByUserId: "u-keeper",
+              confirmedByUserId: "u-keeper",
+              confirmedAt: new Date("2026-12-09T05:22:41.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-09T05:22:41.000Z"),
+              sources: [
+                {
+                  id: "src-2",
+                  registrationId: "reg-2",
+                  lineNo: 1,
+                  previousSourceBatchId: "src-1",
+                  receivedTransferLineId: null,
+                  sourceStatus: "known",
+                  sourceName: "杨颖个卡",
+                  projectStatus: "company_daily",
+                  projectId: null,
+                  amountYuan: dec("5257.2600")
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      scopes: [{ scopeKey: "public_cash", name: "公共现金", companyEntityId: null, kind: "public_cash", active: true }],
+      companies: [{ id: "co-1", name: "甲公司" }],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: () => "杨颖",
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["comprehensive_director"],
+      actorUserId: "u-keeper"
+    });
+
+    const entries = result.ledgerEntriesByScope.get("public_cash") ?? [];
+    expect(entries).toHaveLength(2);
+
+    const payment = entries[0];
+    expect(payment).toMatchObject({
+      businessKind: "expense_reimbursement",
+      businessKindLabel: "费用报销",
+      direction: "outflow",
+      changeYuan: "-5481.0000",
+      balanceAfterYuan: "5257.2600",
+      occurredDate: "2026-12-09",
+      businessCode: "BX-20261209-001",
+      projectName: "昆明东站市政工程",
+      payerName: "公共现金（原承担：甲公司）",
+      payeeName: "李四材料店",
+      reason: "项目部临时办公与零星维修报销；现场现金付清",
+      evidenceReference: "BX-20261209-001",
+      detailPath: "/费用与报销/claim-1",
+      detailActionLabel: "查看原单"
+    });
+    expect(payment.evidenceReference).not.toContain(execUuid);
+    expect(payment.sourceChanges).toEqual([
+      expect.objectContaining({
+        sourceName: "杨颖个卡",
+        projectName: "公司日常",
+        changeYuan: "-5481.0000",
+        balanceAfterYuan: "5257.2600"
+      })
+    ]);
+
+    const opening = entries[1];
+    expect(opening).toMatchObject({
+      businessKind: "opening",
+      direction: "baseline",
+      changeYuan: null,
+      balanceAfterYuan: "10738.2600",
+      occurredDate: "2026-12-08",
+      evidenceReference: "杨颖个卡"
+    });
+  });
+
+  it("补齐合同付款实付并与业务实付、余额核对更正、已含期初历史实付、在途转款严格连续对账", async () => {
+    const tx = makeFakeTx({
+      registeredPaymentFunding: [
+        {
+          executionId: "exec-pay-1",
+          accountId: "acc-co",
+          balanceRegistrationId: "reg-1",
+          actualPayerKind: "participating_company",
+          actualPayerId: "co-1",
+          openingTreatment: "not_included",
+          openingReason: "期初后新付进度款",
+          openingEvidence: "网银回单-01"
+        },
+        {
+          executionId: "exec-pay-hist",
+          accountId: "acc-co",
+          balanceRegistrationId: "reg-1",
+          actualPayerKind: "participating_company",
+          actualPayerId: "co-1",
+          openingTreatment: "included_in_opening",
+          openingReason: "已在期初余额中扣除",
+          openingEvidence: "历史回单-00"
+        }
+      ],
+      registeredFundPaymentAllocation: [
+        { executionId: "exec-pay-1", accountId: "acc-co", sourceBatchId: "src-1", amountCents: 200000n }
+      ],
+      paymentExecution: [
+        {
+          id: "exec-pay-1",
+          paymentRequestId: "pr-1",
+          companyEntityIdSnapshot: "co-1",
+          companyEntityNameSnapshot: "甲公司",
+          amountCents: 200000n,
+          paidAt: new Date("2026-12-09T02:00:00.000Z"),
+          executedByUserId: "u-fin",
+          createdAt: new Date("2026-12-09T02:05:00.000Z")
+        },
+        {
+          id: "exec-pay-hist",
+          paymentRequestId: "pr-hist",
+          companyEntityIdSnapshot: "co-1",
+          companyEntityNameSnapshot: "甲公司",
+          amountCents: 150000n,
+          paidAt: new Date("2026-11-28T02:00:00.000Z"),
+          executedByUserId: "u-fin",
+          createdAt: new Date("2026-12-09T01:00:00.000Z")
+        }
+      ],
+      paymentRequest: [
+        {
+          id: "pr-1",
+          code: "FK-2026-001",
+          projectId: "proj-1",
+          contractId: "con-1",
+          affiliateContractFactId: null,
+          paymentMatter: "主体结构二期进度款",
+          amountCalculationExplanation: null
+        },
+        {
+          id: "pr-hist",
+          code: "FK-2026-000",
+          projectId: "proj-1",
+          contractId: "con-1",
+          affiliateContractFactId: null,
+          paymentMatter: "历史补录一期进度款",
+          amountCalculationExplanation: null
+        }
+      ],
+      contract: [{ id: "con-1", code: "HT-001", name: "主体劳务分包合同", counterparty: "宏达劳务公司" }],
+      registeredOperationalPayment: [
+        {
+          id: "op-spot-1",
+          registrationId: "reg-2",
+          expenseExecutionId: null,
+          spotExecutionId: "spot-exec-1",
+          projectId: "proj-1",
+          originalDebtorCompanyId: "co-1",
+          actualPayerCompanyId: "co-1",
+          actualPayerName: "甲公司",
+          actorUserId: "u-fin",
+          amountCents: 100000n,
+          paidAt: new Date("2026-12-09T06:00:00.000Z")
+        }
+      ],
+      spotProcurementPaymentExecution: [
+        { id: "spot-exec-1", paymentId: "sp-pay-1", amountCents: 100000n, paidAt: new Date("2026-12-09T06:00:00.000Z"), executedByUserId: "u-fin" }
+      ],
+      spotProcurementPayment: [
+        { id: "sp-pay-1", code: "LC-2026-008", projectId: "proj-1", procurementId: "sp-1", merchantNameSnapshot: "盛泰建材", payeeNameSnapshot: "盛泰建材", paymentNote: "水泥沙石零星补货", originalDebtorCompanyId: "co-1" }
+      ],
+      spotProcurement: [{ id: "sp-1", code: "CG-2026-008" }],
+      project: [{ id: "proj-1", name: "一号标段" }],
+      user: [{ id: "u-fin", name: "梁出纳" }]
+    });
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-co",
+          scopeKey: "company:co-1",
+          kind: "company",
+          companyEntityId: "co-1",
+          registrations: [
+            {
+              id: "reg-1", accountId: "acc-co", version: 1, kind: "opening", status: "confirmed",
+              previousRegistrationId: null, approvalInstanceId: null, balanceYuan: dec("10000.0000"),
+              coveredExecutionIds: [], transferId: null, asOfDate: "2026-12-01",
+              evidenceReference: "基本户对账单", reconciliationNote: "期初", reason: "公司期初",
+              idempotencyKey: "co-1", payloadFingerprint: "fp-1", createdByUserId: "u-fin",
+              confirmedByUserId: "u-fin", confirmedAt: new Date("2026-12-01T08:00:00.000Z"),
+              reviewNote: null, closedByUserId: null, closedAt: null, closeReason: null,
+              createdAt: new Date("2026-12-01T08:00:00.000Z"),
+              sources: [{ id: "src-1", registrationId: "reg-1", lineNo: 1, previousSourceBatchId: null, receivedTransferLineId: null, sourceStatus: "known", sourceName: "基本户期初", projectStatus: "project", projectId: "proj-1", amountYuan: dec("10000.0000") }]
+            },
+            {
+              id: "reg-2", accountId: "acc-co", version: 2, kind: "operational_payment", status: "confirmed",
+              previousRegistrationId: "reg-1", approvalInstanceId: null, balanceYuan: dec("9000.0000"),
+              coveredExecutionIds: [], transferId: null, asOfDate: "2026-12-01",
+              evidenceReference: "spot-exec-1", reconciliationNote: "按原业务实际付款来源扣减", reason: "登记资金实际付款",
+              idempotencyKey: "co-2", payloadFingerprint: "fp-2", createdByUserId: "u-fin",
+              confirmedByUserId: "u-fin", confirmedAt: new Date("2026-12-09T06:10:00.000Z"),
+              reviewNote: null, closedByUserId: null, closedAt: null, closeReason: null,
+              createdAt: new Date("2026-12-09T06:10:00.000Z"),
+              sources: [{ id: "src-2", registrationId: "reg-2", lineNo: 1, previousSourceBatchId: "src-1", receivedTransferLineId: null, sourceStatus: "known", sourceName: "基本户期初", projectStatus: "project", projectId: "proj-1", amountYuan: dec("9000.0000") }]
+            },
+            {
+              id: "reg-3", accountId: "acc-co", version: 3, kind: "correction", status: "confirmed",
+              previousRegistrationId: "reg-2", approvalInstanceId: "ap-3", balanceYuan: dec("7500.0000"),
+              coveredExecutionIds: ["exec-pay-1"], transferId: null, asOfDate: "2026-12-09",
+              evidenceReference: "银行月末对账单", reconciliationNote: "包含第一笔合同付款并补记利息差额", reason: "核对补录差额500元",
+              idempotencyKey: "co-3", payloadFingerprint: "fp-3", createdByUserId: "u-fin",
+              confirmedByUserId: "u-dir", confirmedAt: new Date("2026-12-09T09:00:00.000Z"),
+              reviewNote: "复核无误", closedByUserId: null, closedAt: null, closeReason: null,
+              createdAt: new Date("2026-12-09T08:00:00.000Z"),
+              sources: [{ id: "src-3", registrationId: "reg-3", lineNo: 1, previousSourceBatchId: "src-2", receivedTransferLineId: null, sourceStatus: "known", sourceName: "基本户期初", projectStatus: "project", projectId: "proj-1", amountYuan: dec("7500.0000") }]
+            },
+            {
+              id: "reg-4", accountId: "acc-co", version: 4, kind: "correction", status: "pending_review",
+              previousRegistrationId: "reg-3", approvalInstanceId: "ap-4", balanceYuan: dec("7600.0000"),
+              coveredExecutionIds: ["exec-pay-1"], transferId: null, asOfDate: "2026-12-09",
+              evidenceReference: "待复核核对表", reconciliationNote: "待复核", reason: "待复核更正",
+              idempotencyKey: "co-4", payloadFingerprint: "fp-4", createdByUserId: "u-fin",
+              confirmedByUserId: null, confirmedAt: null, reviewNote: null, closedByUserId: null,
+              closedAt: null, closeReason: null, createdAt: new Date("2026-12-09T10:00:00.000Z"),
+              sources: []
+            }
+          ]
+        }
+      ],
+      scopes: [{ scopeKey: "company:co-1", name: "甲公司", companyEntityId: "co-1", kind: "company", active: true }],
+      companies: [{ id: "co-1", name: "甲公司" }],
+      availableByAccount: new Map([
+        ["acc-co", { heldTransferAllocations: [{ amountYuan: dec("300.0000") }] } as never]
+      ]),
+      approvalLogs: [],
+      actorName: id => (id === "u-dir" ? "王主管" : "梁出纳"),
+      validPending: new Set(["reg-4"]),
+      reviewable: new Set(["reg-4"]),
+      reviewerAvailable: true,
+      roles: ["finance_director"],
+      actorUserId: "u-dir"
+    });
+
+    expect(result.heldTransferAmountByScope.get("company:co-1")).toBe("300.0000");
+
+    const allEntries = result.ledgerEntriesByScope.get("company:co-1") ?? [];
+    const effective = allEntries.filter(row => row.affectsBalance);
+    // Newest first: reg-3 (7500) -> reg-2 (7000) -> exec-pay-1 (8000) -> reg-1 (10000)
+    expect(effective.map(row => ({
+      kind: row.businessKind,
+      change: row.changeYuan,
+      balance: row.balanceAfterYuan
+    }))).toEqual([
+      { kind: "correction", change: "+500.0000", balance: "7500.0000" },
+      { kind: "spot_procurement_payment", change: "-1000.0000", balance: "7000.0000" },
+      { kind: "contract_payment", change: "-2000.0000", balance: "8000.0000" },
+      { kind: "opening", change: null, balance: "10000.0000" }
+    ]);
+
+    const contractRow = effective.find(row => row.businessKind === "contract_payment")!;
+    expect(contractRow).toMatchObject({
+      businessCode: "FK-2026-001",
+      payerName: "甲公司",
+      payeeName: "宏达劳务公司",
+      reason: "主体结构二期进度款",
+      detailPath: "/付款管理/pr-1"
+    });
+
+    const histRow = allEntries.find(row => row.includedInOpening)!;
+    expect(histRow).toMatchObject({
+      affectsBalance: false,
+      includedInOpening: true,
+      changeYuan: null,
+      originalAmountYuan: "1500.0000",
+      balanceAfterYuan: null
+    });
+
+    const pendingRow = allEntries.find(row => row.status === "pending_review")!;
+    expect(pendingRow).toMatchObject({
+      affectsBalance: false,
+      canConfirm: true
+    });
+  });
+
+  it("完整映射员工暂支、项目现金回流、内部资金转款、垫资到账、本金归还与退款回补", async () => {
+    const tx = makeFakeTx({
+      employeeProjectLoanEntry: [
+        { id: "le-1", loanAccountId: "la-1", entryType: "disbursement", amountCents: 100000n, sourceExpenseClaimId: "claim-loan", sourceRepaymentId: null, fundRegistrationId: "reg-loan", occurredAt: new Date("2026-12-09T01:00:00.000Z"), createdByUserId: "u-keeper", note: "现场借支" }
+      ],
+      employeeProjectLoanAccount: [{ id: "la-1", userId: "u-emp", projectId: "proj-1", companyEntityId: null }],
+      expenseClaim: [{ id: "claim-loan", code: "ZZ-2026-01", claimType: "loan", projectId: "proj-1", applicantNameSnapshot: "赵工", payeeNameSnapshot: null, reason: "工地临时备用金", companyEntityId: null, companyEntityNameSnapshot: null }],
+      projectCashReturnRegistration: [
+        { id: "cr-1", code: "HL-2026-01", projectId: "proj-1", registrationId: "reg-cr", reversalRegistrationId: null, sourceKind: "other", linkedCompanyNameSnapshot: null, contractCodeSnapshot: null, contractNameSnapshot: "劳务退费协议", counterpartyName: "云南某工程队", receivedOn: "2026-12-09", evidenceReference: "现金收据01", note: "多余款退回", reversedAt: null, reversalReason: null }
+      ],
+      registeredFundTransfer: [
+        { id: "tr-1", sourceAccountId: "acc-co", destinationAccountId: "acc-cash", amountYuan: dec("3000.0000"), transferredOn: "2026-12-09", evidenceReference: "公户提现补现金" }
+      ],
+      registeredFundAdvanceReceipt: [
+        { id: "adv-1", registrationId: "reg-adv", contributorKind: "person", contributorNameSnapshot: "林总", projectId: "proj-1", amountYuan: dec("5000.0000"), receivedOn: "2026-12-09", evidenceReference: "股东垫资收条" }
+      ],
+      registeredPrincipalReturnPayment: [
+        { id: "prp-1", applicationId: "pra-1", registrationId: "reg-pr", amountYuan: dec("2000.0000"), paidOn: "2026-12-09", evidenceReference: "退还部分垫资", paidByUserId: "u-keeper" }
+      ],
+      registeredPrincipalReturnApplication: [
+        { id: "pra-1", projectId: "proj-1", contributorName: "林总", reason: "项目回款后归还部分垫资" }
+      ],
+      paymentExecutionRefund: [
+        { id: "rf-1", fundRegistrationId: "reg-rf", executionType: "payment_execution", paymentExecutionId: "pe-rf", spotProcurementPaymentExecutionId: null, expenseClaimPaymentExecutionId: null, paymentRequestId: "pr-rf", projectId: "proj-1", amountCents: 50000n, receivedAt: new Date("2026-12-09T00:00:00Z"), reason: "多付工程款退回", evidenceReference: "退款回单01" }
+      ],
+      paymentExecutionCorrection: [
+        { id: "pc-1", fundRegistrationId: "reg-pc", paymentExecutionId: "pe-rf", paymentRequestId: "pr-rf", projectId: "proj-1", correctionReason: "实付金额补差", amountDeltaCents: 20000n, correctedPaidAt: new Date("2026-12-09T00:00:00Z") }
+      ],
+      paymentRequest: [
+        { id: "pr-rf", code: "FK-2026-099", projectId: "proj-1", contractId: "con-rf", affiliateContractFactId: null, paymentMatter: "分包结算付款", amountCalculationExplanation: null }
+      ],
+      contract: [{ id: "con-rf", code: "HT-099", name: "安装工程分包", counterparty: "兴盛安装队" }],
+      project: [{ id: "proj-1", name: "示范项目" }],
+      user: [{ id: "u-emp", name: "赵工" }]
+    });
+
+    const baseReg = {
+      accountId: "acc-cash", approvalInstanceId: null, coveredExecutionIds: [], transferId: null,
+      asOfDate: "2026-12-08", evidenceReference: "ref", reconciliationNote: "note", reason: "reason",
+      payloadFingerprint: "fp", createdByUserId: "u-keeper", confirmedByUserId: "u-keeper",
+      reviewNote: null, closedByUserId: null, closedAt: null, closeReason: null, sources: []
+    };
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        { id: "acc-co", scopeKey: "company:co-1", kind: "company", companyEntityId: "co-1", registrations: [] },
+        {
+          id: "acc-cash",
+          scopeKey: "public_cash",
+          kind: "public_cash",
+          companyEntityId: null,
+          registrations: [
+            { ...baseReg, id: "reg-open", version: 1, kind: "opening", status: "confirmed", previousRegistrationId: null, balanceYuan: dec("10000.0000"), idempotencyKey: "1", confirmedAt: new Date("2026-12-08T01:00:00Z"), createdAt: new Date("2026-12-08T01:00:00Z") },
+            { ...baseReg, id: "reg-loan", version: 2, kind: "employee_loan_disbursement", status: "confirmed", previousRegistrationId: "reg-open", balanceYuan: dec("9000.0000"), idempotencyKey: "2", confirmedAt: new Date("2026-12-09T01:00:00Z"), createdAt: new Date("2026-12-09T01:00:00Z") },
+            { ...baseReg, id: "reg-cr", version: 3, kind: "cash_return_receipt", status: "confirmed", previousRegistrationId: "reg-loan", balanceYuan: dec("11500.0000"), idempotencyKey: "3", confirmedAt: new Date("2026-12-09T02:00:00Z"), createdAt: new Date("2026-12-09T02:00:00Z") },
+            { ...baseReg, id: "reg-tr", version: 4, kind: "transfer", status: "confirmed", previousRegistrationId: "reg-cr", transferId: "tr-1", balanceYuan: dec("14500.0000"), idempotencyKey: "4", confirmedAt: new Date("2026-12-09T03:00:00Z"), createdAt: new Date("2026-12-09T03:00:00Z") },
+            { ...baseReg, id: "reg-adv", version: 5, kind: "advance_receipt", status: "confirmed", previousRegistrationId: "reg-tr", balanceYuan: dec("19500.0000"), idempotencyKey: "5", confirmedAt: new Date("2026-12-09T04:00:00Z"), createdAt: new Date("2026-12-09T04:00:00Z") },
+            { ...baseReg, id: "reg-pr", version: 6, kind: "principal_return", status: "confirmed", previousRegistrationId: "reg-adv", balanceYuan: dec("17500.0000"), idempotencyKey: "6", confirmedAt: new Date("2026-12-09T05:00:00Z"), createdAt: new Date("2026-12-09T05:00:00Z") },
+            { ...baseReg, id: "reg-rf", version: 7, kind: "payment_refund", status: "confirmed", previousRegistrationId: "reg-pr", balanceYuan: dec("18000.0000"), idempotencyKey: "7", confirmedAt: new Date("2026-12-09T06:00:00Z"), createdAt: new Date("2026-12-09T06:00:00Z") },
+            { ...baseReg, id: "reg-pc", version: 8, kind: "payment_correction", status: "confirmed", previousRegistrationId: "reg-rf", balanceYuan: dec("17800.0000"), idempotencyKey: "8", confirmedAt: new Date("2026-12-09T07:00:00Z"), createdAt: new Date("2026-12-09T07:00:00Z") }
+          ]
+        }
+      ],
+      scopes: [
+        { scopeKey: "company:co-1", name: "甲公司", companyEntityId: "co-1", kind: "company", active: true },
+        { scopeKey: "public_cash", name: "公共现金", companyEntityId: null, kind: "public_cash", active: true }
+      ],
+      companies: [{ id: "co-1", name: "甲公司" }],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: () => "杨颖",
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["comprehensive_director"],
+      actorUserId: "u-keeper"
+    });
+
+    const rows = result.ledgerEntriesByScope.get("public_cash") ?? [];
+    const byId = new Map(rows.map(row => [row.registrationId, row]));
+
+    expect(byId.get("reg-loan")).toMatchObject({
+      businessKind: "employee_loan_disbursement", direction: "outflow", changeYuan: "-1000.0000",
+      payerName: "公共现金", payeeName: "赵工", businessCode: "ZZ-2026-01", detailPath: "/费用与报销/claim-loan"
+    });
+    expect(byId.get("reg-cr")).toMatchObject({
+      businessKind: "cash_return_receipt", direction: "inflow", changeYuan: "+2500.0000",
+      payerName: "云南某工程队", payeeName: "公共现金", businessCode: "HL-2026-01", detailPath: "/资金账户?tab=cash-returns"
+    });
+    expect(byId.get("reg-tr")).toMatchObject({
+      businessKind: "transfer_in", direction: "inflow", changeYuan: "+3000.0000",
+      payerName: "甲公司", payeeName: "公共现金", detailPath: "/资金账户?tab=transfers"
+    });
+    expect(byId.get("reg-adv")).toMatchObject({
+      businessKind: "advance_receipt", direction: "inflow", changeYuan: "+5000.0000",
+      payerName: "林总", payeeName: "公共现金"
+    });
+    expect(byId.get("reg-pr")).toMatchObject({
+      businessKind: "principal_return", direction: "outflow", changeYuan: "-2000.0000",
+      payerName: "公共现金", payeeName: "林总", detailPath: "/垫资本金归还/pra-1"
+    });
+    expect(byId.get("reg-rf")).toMatchObject({
+      businessKind: "payment_refund", direction: "inflow", changeYuan: "+500.0000",
+      payerName: "兴盛安装队", payeeName: "公共现金", businessCode: "FK-2026-099", detailPath: "/付款管理/pr-rf"
+    });
+    expect(byId.get("reg-pc")).toMatchObject({
+      businessKind: "payment_correction", direction: "outflow", changeYuan: "-200.0000",
+      payerName: "公共现金", payeeName: "兴盛安装队", businessCode: "FK-2026-099", detailPath: "/付款管理/pr-rf"
+    });
+  });
+});

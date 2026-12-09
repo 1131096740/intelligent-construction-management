@@ -12,12 +12,12 @@
     "registeredActionCount": 439,
     "pageActionCount": 95,
     "backgroundActionCount": 344,
-    "reachableVueFileCount": 239,
+    "reachableVueFileCount": 240,
     "routeRootCount": 88,
-    "totalVueFileCount": 245,
-    "parsedVueFileCount": 245,
-    "reachableProductionModuleCount": 412,
-    "templateEventDirectiveCount": 1531,
+    "totalVueFileCount": 246,
+    "parsedVueFileCount": 246,
+    "reachableProductionModuleCount": 414,
+    "templateEventDirectiveCount": 1553,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 441,
     "candidateProductionMutationConsumerCount": 441,
@@ -26,10 +26,10 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 425,
-    "reachableProductionModuleCount": 412,
-    "totalVueFileCount": 245,
-    "parsedVueFileCount": 245
+    "totalProductionModuleCount": 427,
+    "reachableProductionModuleCount": 414,
+    "totalVueFileCount": 246,
+    "parsedVueFileCount": 246
   },
   "actions": [
     {
@@ -12525,7 +12525,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 992,
+        "sourceLine": 971,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12590,7 +12590,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 883,
+        "sourceLine": 862,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12659,7 +12659,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 890,
+        "sourceLine": 869,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12728,7 +12728,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 985,
+        "sourceLine": 964,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12794,7 +12794,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1006,
+        "sourceLine": 985,
         "sourceColumn": 6
       },
       "semantic": "business_write",
