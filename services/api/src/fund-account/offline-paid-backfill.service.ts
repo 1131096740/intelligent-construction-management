@@ -1,0 +1,1598 @@
+import {
+  chinaDateOnly,
+  PRIMARY_COST_CATEGORY_CODES,
+  requiredPastChinaDate,
+  type PrimaryCostCategoryCode,
+  type RoleKey
+} from "@jiangkong/shared-domain";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional
+} from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { createHash, randomUUID } from "node:crypto";
+import { AuditService } from "../audit/audit.service";
+import { AuthService } from "../auth/auth.service";
+import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
+import { PrismaService } from "../database/prisma.service";
+import { FileService } from "../file/file.service";
+import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
+import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
+import {
+  type ConfirmOfflinePaidBackfillDto,
+  type CreateOfflinePaidBackfillDto,
+  type ListOfflinePaidBackfillsQueryDto,
+  type OfflineBackfillBusinessType,
+  type OfflineBackfillLoanOffsetStatus,
+  type OfflineBackfillOpeningTreatment,
+  type OfflineBackfillSourceAllocationDto,
+  type ResubmitOfflinePaidBackfillDto,
+  type ReturnOfflinePaidBackfillDto,
+  type ReverseOfflinePaidBackfillDto
+} from "./offline-paid-backfill.dto";
+import { currentPublicCashCustodian } from "./public-cash-custodian";
+
+export const OFFLINE_BACKFILL_READ_ROLES: readonly RoleKey[] = [
+  "comprehensive_director",
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "chairman",
+  "general_manager",
+  "deputy_general_manager"
+];
+
+export const OFFLINE_BACKFILL_CREATE_ROLES: readonly RoleKey[] = [
+  "comprehensive_director",
+  "finance_staff",
+  "finance_director"
+];
+
+export const OFFLINE_BACKFILL_BUSINESS_TYPE_LABELS: Readonly<Record<OfflineBackfillBusinessType, string>> = {
+  expense_reimbursement: "费用报销",
+  incidental_expense: "无合同日常直接付款",
+  spot_procurement_payment: "零星材料采购付款",
+  employee_loan: "员工暂支备用金"
+};
+
+export const OFFLINE_BACKFILL_STATUS_LABELS: Readonly<Record<string, string>> = {
+  pending_review: "待财务主管复核",
+  returned: "已退回待修改",
+  confirmed: "已生效",
+  reversed: "已冲销作废"
+};
+
+export const OFFLINE_BACKFILL_EXPENSE_CATEGORY_PRESETS: ReadonlyArray<{
+  label: string;
+  costCategoryCode: PrimaryCostCategoryCode;
+}> = [
+  { label: "零星材料", costCategoryCode: "material" },
+  { label: "班组及临时人工", costCategoryCode: "crew_and_labor" },
+  { label: "机械维修与租赁", costCategoryCode: "machinery_and_rental" },
+  { label: "工地临设及措施费", costCategoryCode: "site_construction_and_measures" },
+  { label: "差旅与交通燃油", costCategoryCode: "project_daily_expense" },
+  { label: "餐费与业务招待", costCategoryCode: "project_daily_expense" },
+  { label: "办公用品与水电物业", costCategoryCode: "project_daily_expense" },
+  { label: "其他零星费用", costCategoryCode: "other_project_cost" }
+];
+
+const validCostCategorySet = new Set<string>(PRIMARY_COST_CATEGORY_CODES);
+
+type NormalizedAllocation = { sourceBatchId: string; amountCents: bigint };
+type StoredPlannedAllocation = { sourceBatchId: string; amountCents: string };
+
+function parsePositiveCents(raw: string, label: string): bigint {
+  if (!/^\d+$/u.test(raw)) throw new BadRequestException(`${label}格式不正确`);
+  const value = BigInt(raw);
+  if (value <= 0n) throw new BadRequestException(`${label}必须大于 0`);
+  return value;
+}
+
+function parseNonNegativeCents(raw: string | null | undefined, label: string): bigint {
+  if (raw === null || raw === undefined || raw === "") return 0n;
+  if (!/^\d+$/u.test(raw)) throw new BadRequestException(`${label}格式不正确`);
+  const value = BigInt(raw);
+  if (value < 0n) throw new BadRequestException(`${label}不能为负数`);
+  return value;
+}
+
+function normalizeAllocations(
+  allocations: readonly OfflineBackfillSourceAllocationDto[] | undefined,
+  expectedCents: bigint
+): NormalizedAllocation[] {
+  if (!allocations?.length) {
+    throw new BadRequestException("请明确扣减的资金来源池及对应金额");
+  }
+  const lines = allocations
+    .map(item => ({
+      sourceBatchId: item.sourceBatchId.trim(),
+      amountCents: parsePositiveCents(item.amountCents, "来源分摊金额")
+    }))
+    .sort((a, b) => a.sourceBatchId.localeCompare(b.sourceBatchId));
+  if (new Set(lines.map(item => item.sourceBatchId)).size !== lines.length) {
+    throw new BadRequestException("资金来源分摊不能重复选择同一批次");
+  }
+  const total = lines.reduce((sum, item) => sum + item.amountCents, 0n);
+  if (total !== expectedCents) {
+    throw new BadRequestException("资金来源分摊合计必须等于实际付款金额");
+  }
+  return lines;
+}
+
+function resolveCostCategoryCode(
+  businessType: OfflineBackfillBusinessType,
+  rawCostCategoryCode: string | null | undefined,
+  expenseCategory: string | null | undefined
+): PrimaryCostCategoryCode {
+  if (rawCostCategoryCode && validCostCategorySet.has(rawCostCategoryCode)) {
+    return rawCostCategoryCode as PrimaryCostCategoryCode;
+  }
+  if (expenseCategory) {
+    const preset = OFFLINE_BACKFILL_EXPENSE_CATEGORY_PRESETS.find(item => item.label === expenseCategory);
+    if (preset) return preset.costCategoryCode;
+  }
+  if (businessType === "spot_procurement_payment") return "material";
+  return "project_daily_expense";
+}
+
+function isBatchEligibleForProject(
+  batch: { projectStatus: string; projectId: string | null },
+  projectId: string | null
+): boolean {
+  if (batch.projectStatus === "project") {
+    return projectId !== null && batch.projectId === projectId;
+  }
+  return batch.projectStatus === "pending" || batch.projectStatus === "company_daily";
+}
+
+function occurredAtDate(dateOnly: string): Date {
+  return new Date(`${dateOnly}T04:00:00.000Z`);
+}
+
+function hashPayload(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex");
+}
+
+function formatCentsToYuan(cents: bigint): string {
+  return new RegisteredBalanceDecimal(cents.toString()).div(100).toFixed(2);
+}
+
+@Injectable()
+export class OfflinePaidBackfillService {
+  private readonly roles: CompanyRoleResolverService;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auth: AuthService,
+    private readonly audit: AuditService,
+    @Optional() private readonly files?: FileService
+  ) {
+    this.roles = new CompanyRoleResolverService(prisma);
+  }
+
+  private async resolveRoles(tx: Prisma.TransactionClient, userId: string): Promise<RoleKey[]> {
+    try {
+      return await this.roles.resolveActiveRoleScopesInTransaction(tx, userId);
+    } catch {
+      throw new ForbiddenException("当前账号缺少有效公司级岗位，无法办理线下补录");
+    }
+  }
+
+  private async generateCode(tx: Prisma.TransactionClient, paidOn: string): Promise<string> {
+    const dateStamp = paidOn.replace(/-/gu, "");
+    const prefix = `BL-${dateStamp}-`;
+    const latest = await tx.offlinePaidBackfillRecord.findFirst({
+      where: { code: { startsWith: prefix } },
+      orderBy: { code: "desc" },
+      select: { code: true }
+    });
+    const prevSeq = latest ? Number.parseInt(latest.code.slice(prefix.length), 10) || 0 : 0;
+    return `${prefix}${String(prevSeq + 1).padStart(3, "0")}`;
+  }
+
+  private async resolveActivePublicCashCustodianId(
+    tx: Prisma.TransactionClient,
+    accountId: string
+  ): Promise<string | null> {
+    return currentPublicCashCustodian(tx, accountId);
+  }
+
+  async options(actorUserId: string) {
+    return this.prisma.$transaction(async tx => {
+      const actorRoles = await this.resolveRoles(tx, actorUserId);
+      if (!actorRoles.some(role => OFFLINE_BACKFILL_CREATE_ROLES.includes(role))) {
+        throw new ForbiddenException("只有综合部主管、财务专员（出纳）或财务主管可以进入补录页面");
+      }
+
+      const isComprehensiveDirector = actorRoles.includes("comprehensive_director");
+      const isFinanceStaff = actorRoles.includes("finance_staff");
+      const isFinanceDirector = actorRoles.includes("finance_director");
+
+      const [persistedAccounts, projects, users] = await Promise.all([
+        tx.registeredFundAccount.findMany({
+          include: {
+            company: true,
+            registrations: {
+              include: { sources: true },
+              orderBy: { version: "desc" }
+            },
+            publicCashCustody: { select: { currentCustodianId: true } }
+          }
+        }),
+        tx.project.findMany({
+          where: { isActive: true },
+          select: { id: true, code: true, name: true },
+          orderBy: { name: "asc" }
+        }),
+        tx.user.findMany({
+          where: { isActive: true },
+          select: { id: true, name: true },
+          orderBy: { name: "asc" }
+        })
+      ]);
+
+      const accounts = [];
+      for (const account of persistedAccounts) {
+        const current = account.registrations.find(row => row.status === "confirmed");
+        if (!current) continue;
+        const hasPendingCorrection = account.registrations.some(row => row.status === "pending_review");
+        const available = await availableRegisteredBalance(tx, current);
+
+        if (account.kind === "public_cash") {
+          const isCustodian = isComprehensiveDirector && account.publicCashCustody?.currentCustodianId === actorUserId;
+          const allowedOpeningTreatments: OfflineBackfillOpeningTreatment[] = [];
+          if (isCustodian) {
+            allowedOpeningTreatments.push("post_opening_deduct", "included_in_opening");
+          } else if (isFinanceStaff || isFinanceDirector) {
+            allowedOpeningTreatments.push("included_in_opening");
+          }
+          if (!allowedOpeningTreatments.length) continue;
+
+          accounts.push({
+            scopeKey: account.scopeKey,
+            name: "公共现金",
+            kind: "public_cash" as const,
+            asOfDate: current.asOfDate,
+            currentRegistrationId: current.id,
+            balanceYuan: available.balanceYuan?.toFixed(4) ?? null,
+            hasPendingCorrection,
+            allowedOpeningTreatments,
+            directConfirm: isCustodian,
+            requiresPasswordOnSubmit: isCustodian,
+            sources: available.sources.map(source => ({
+              id: source.id,
+              sourceStatus: source.sourceStatus,
+              sourceName: source.sourceName,
+              projectStatus: source.projectStatus,
+              projectId: source.projectId,
+              amountYuan: source.amountYuan.toFixed(4)
+            }))
+          });
+        } else if (account.kind === "company" && account.company?.isActive) {
+          if (!isFinanceStaff && !isFinanceDirector) continue;
+          accounts.push({
+            scopeKey: account.scopeKey,
+            name: account.company.name,
+            kind: "company" as const,
+            asOfDate: current.asOfDate,
+            currentRegistrationId: current.id,
+            balanceYuan: available.balanceYuan?.toFixed(4) ?? null,
+            hasPendingCorrection,
+            allowedOpeningTreatments: ["post_opening_deduct", "included_in_opening"] as OfflineBackfillOpeningTreatment[],
+            directConfirm: false,
+            requiresPasswordOnSubmit: false,
+            sources: available.sources.map(source => ({
+              id: source.id,
+              sourceStatus: source.sourceStatus,
+              sourceName: source.sourceName,
+              projectStatus: source.projectStatus,
+              projectId: source.projectId,
+              amountYuan: source.amountYuan.toFixed(4)
+            }))
+          });
+        }
+      }
+
+      accounts.sort((a, b) => (a.kind === "public_cash" ? -1 : b.kind === "public_cash" ? 1 : a.name.localeCompare(b.name, "zh")));
+
+      return {
+        accounts,
+        projects,
+        employees: users,
+        expenseCategories: OFFLINE_BACKFILL_EXPENSE_CATEGORY_PRESETS,
+        canCreate: accounts.length > 0
+      };
+    });
+  }
+
+  async uploadProofFile(actorUserId: string, file: MemoryUploadedFile | undefined, idempotencyKey?: string) {
+    if (!file) throw new BadRequestException("请选择要上传的凭据文件");
+    if (!this.files) throw new BadRequestException("文件服务暂不可用，请稍后重试");
+    await this.prisma.$transaction(async tx => {
+      const actorRoles = await this.resolveRoles(tx, actorUserId);
+      if (!actorRoles.some(role => OFFLINE_BACKFILL_CREATE_ROLES.includes(role))) {
+        throw new ForbiddenException("只有综合部主管、财务专员（出纳）或财务主管可以上传补录凭据");
+      }
+    });
+
+    return this.files.uploadPrivateFile({
+      originalName: normalizeUploadedOriginalName(file.originalname),
+      mimeType: file.mimetype,
+      sizeBytes: file.size,
+      uploadedByUserId: actorUserId,
+      buffer: file.buffer,
+      ...(idempotencyKey ? { idempotencyKey } : {})
+    });
+  }
+
+  private async validateNormalizedForm(
+    tx: Prisma.TransactionClient,
+    input: CreateOfflinePaidBackfillDto
+  ) {
+    requiredPastChinaDate(input.paidOn, "实际付款日期");
+    const paidAmountCents = parsePositiveCents(input.paidAmountCents, "实际付款金额");
+    const summary = input.summary.trim();
+    const reason = input.reason.trim();
+    if (!summary) throw new BadRequestException("请填写业务摘要");
+    if (!reason) throw new BadRequestException("请填写付款原因");
+
+    const approvalProofFileId = input.approvalProofFileId.trim();
+    const paymentVoucherFileId = input.combinedApprovalAndPaymentProof ? null : (input.paymentVoucherFileId?.trim() || null);
+    if (!approvalProofFileId) throw new BadRequestException("请上传线下已签批依据");
+    if (!input.combinedApprovalAndPaymentProof) {
+      if (!paymentVoucherFileId) throw new BadRequestException("请上传实际付款凭证，或勾选「签批与付款在同一张单据上」合并上传");
+      if (paymentVoucherFileId === approvalProofFileId) {
+        throw new BadRequestException("分开上传时签批依据与付款凭证不能为同一份文件；若在同一张单据上请勾选合并上传");
+      }
+    }
+
+    const invoiceFileId = input.invoiceFileId?.trim() || null;
+    const repaymentVoucherFileId = input.repaymentVoucherFileId?.trim() || null;
+
+    let projectId: string | null = input.projectId?.trim() || null;
+    let projectNameSnapshot: string | null = null;
+    if (projectId) {
+      const project = await tx.project.findUnique({ where: { id: projectId }, select: { id: true, name: true } });
+      if (!project) throw new BadRequestException("所选项目不存在，请刷新后重试");
+      projectId = project.id;
+      projectNameSnapshot = project.name;
+    }
+
+    let loanBorrowerUserId: string | null = null;
+    let loanOffsetStatus: OfflineBackfillLoanOffsetStatus | null = null;
+    let loanOffsetAmountCents = 0n;
+    let loanRepaidAmountCents = 0n;
+    let remainingLoanAmountCents = 0n;
+    let payeeName = input.payeeName?.trim() || "";
+
+    if (input.businessType === "employee_loan") {
+      loanBorrowerUserId = input.loanBorrowerUserId?.trim() || null;
+      if (!loanBorrowerUserId) throw new BadRequestException("补录员工暂支备用金请选择借款员工");
+      const borrower = await tx.user.findUnique({ where: { id: loanBorrowerUserId }, select: { id: true, name: true } });
+      if (!borrower) throw new BadRequestException("所选借款员工不存在");
+      payeeName = borrower.name;
+
+      loanOffsetStatus = input.loanOffsetStatus ?? "none";
+      if (loanOffsetStatus === "none") {
+        loanOffsetAmountCents = 0n;
+        loanRepaidAmountCents = 0n;
+        remainingLoanAmountCents = paidAmountCents;
+      } else if (loanOffsetStatus === "full") {
+        loanOffsetAmountCents = paidAmountCents;
+        loanRepaidAmountCents = 0n;
+        remainingLoanAmountCents = 0n;
+        if (!invoiceFileId) {
+          throw new BadRequestException("员工暂支已全部发票冲抵结清时，请上传发票/冲抵凭据");
+        }
+      } else {
+        loanOffsetAmountCents = parseNonNegativeCents(input.loanOffsetAmountCents, "已发票冲抵金额");
+        loanRepaidAmountCents = parseNonNegativeCents(input.loanRepaidAmountCents, "已退回现金金额");
+        if (loanOffsetAmountCents === 0n && loanRepaidAmountCents === 0n) {
+          throw new BadRequestException("部分冲抵时，已发票冲抵金额与已退回金额不能同时为 0");
+        }
+        if (loanOffsetAmountCents + loanRepaidAmountCents > paidAmountCents) {
+          throw new BadRequestException("已冲抵金额与已退回金额合计不能超过原暂支金额");
+        }
+        remainingLoanAmountCents = paidAmountCents - loanOffsetAmountCents - loanRepaidAmountCents;
+        if (loanOffsetAmountCents > 0n && !invoiceFileId) {
+          throw new BadRequestException("填写了已发票冲抵金额，请上传对应发票/冲抵凭据");
+        }
+      }
+    } else {
+      if (!payeeName) throw new BadRequestException("请填写收款方（收款人或供应商名称）");
+    }
+
+    const expenseCategory = input.expenseCategory?.trim() || null;
+    const costCategoryCode = resolveCostCategoryCode(input.businessType, input.costCategoryCode, expenseCategory);
+
+    return {
+      businessType: input.businessType,
+      scopeKey: input.scopeKey.trim(),
+      openingTreatment: input.openingTreatment,
+      paidOn: input.paidOn,
+      paidAmountCents,
+      projectId,
+      projectNameSnapshot,
+      expenseCategory,
+      costCategoryCode,
+      payeeName,
+      loanBorrowerUserId,
+      loanOffsetStatus,
+      loanOffsetAmountCents,
+      loanRepaidAmountCents,
+      remainingLoanAmountCents,
+      summary,
+      reason,
+      offlineDocumentNo: input.offlineDocumentNo?.trim() || null,
+      note: input.note?.trim() || null,
+      combinedApprovalAndPaymentProof: input.combinedApprovalAndPaymentProof,
+      approvalProofFileId,
+      paymentVoucherFileId,
+      invoiceFileId,
+      repaymentVoucherFileId
+    };
+  }
+
+  private async debitFundAccountForBackfill(
+    tx: Prisma.TransactionClient,
+    params: {
+      accountId: string;
+      code: string;
+      paidOn: string;
+      paidAmountCents: bigint;
+      projectId: string | null;
+      expectedRegistrationId: string | null;
+      allocations: NormalizedAllocation[];
+      actorUserId: string;
+      fingerprint: string;
+    }
+  ): Promise<{ registrationId: string; allocations: NormalizedAllocation[] }> {
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAccount" WHERE id = ${params.accountId} FOR UPDATE`);
+    const registrations = await tx.fundAccountBalanceRegistration.findMany({
+      where: { accountId: params.accountId },
+      include: { sources: true },
+      orderBy: { version: "desc" }
+    });
+    if (registrations.some(row => row.status === "pending_review")) {
+      throw new ConflictException("该资金账户存在待复核的余额核对更正，请先完成复核后再扣减余额");
+    }
+    const current = registrations.find(row => row.status === "confirmed");
+    if (!current || current.balanceYuan === null) {
+      throw new ConflictException("所选资金账户尚未核对登记可用余额，请先完成期初登记");
+    }
+    if (params.expectedRegistrationId && current.id !== params.expectedRegistrationId) {
+      throw new ConflictException("该账户登记余额版本已变化，请刷新资金来源后重新确认");
+    }
+    if (params.paidOn < current.asOfDate) {
+      throw new ConflictException(`付款日期（${params.paidOn}）早于账户核对日期（${current.asOfDate}），该笔支出应已包含在期初余额内，不能重复扣减`);
+    }
+
+    const available = await availableRegisteredBalance(tx, current);
+    const amountYuan = new RegisteredBalanceDecimal(params.paidAmountCents.toString()).div(100);
+    if (
+      available.balanceYuan === null ||
+      available.balanceYuan.lt(amountYuan) ||
+      available.heldTransferAllocations.some(hold => hold.candidateSourceIds.length !== 1)
+    ) {
+      throw new ConflictException("所选资金账户可用余额不足或存在待核对占用");
+    }
+
+    const debitByBatch = new Map<string, Prisma.Decimal>();
+    for (const line of params.allocations) {
+      const source = available.sources.find(item => item.id === line.sourceBatchId);
+      const lineYuan = new RegisteredBalanceDecimal(line.amountCents.toString()).div(100);
+      if (
+        !source ||
+        !isBatchEligibleForProject(source, params.projectId) ||
+        source.amountYuan.lt(lineYuan) ||
+        available.pendingAllocations.some(pending => pending.candidateSourceIds.includes(line.sourceBatchId))
+      ) {
+        throw new ConflictException("所选资金来源池余额不足、存在待核对分摊，或不允许跨项目挪用");
+      }
+      debitByBatch.set(line.sourceBatchId, lineYuan);
+    }
+
+    await tx.registeredFundAccount.update({
+      where: { id: params.accountId },
+      data: { writeRevision: { increment: 1 } }
+    });
+    const latestVersion = registrations[0]?.version ?? current.version;
+    const registration = await tx.fundAccountBalanceRegistration.create({
+      data: {
+        kind: "offline_backfill_payment",
+        status: "confirmed",
+        accountId: params.accountId,
+        previousRegistrationId: current.id,
+        version: latestVersion + 1,
+        balanceYuan: new RegisteredBalanceDecimal(current.balanceYuan.toFixed(4)).minus(amountYuan),
+        coveredExecutionIds: current.coveredExecutionIds,
+        asOfDate: current.asOfDate,
+        evidenceReference: params.code,
+        reconciliationNote: `线下已批已付单据补录扣减（${params.code}）`,
+        reason: `线下补录实付（${params.code}）`,
+        idempotencyKey: `offline-backfill-pay:${params.code}`,
+        payloadFingerprint: params.fingerprint,
+        createdByUserId: params.actorUserId,
+        confirmedByUserId: params.actorUserId,
+        confirmedAt: new Date()
+      }
+    });
+
+    await tx.fundAccountSourceBatch.createMany({
+      data: current.sources.map(source => ({
+        registrationId: registration.id,
+        lineNo: source.lineNo,
+        previousSourceBatchId: source.id,
+        sourceStatus: source.sourceStatus,
+        sourceName: source.sourceName,
+        projectStatus: source.projectStatus,
+        projectId: source.projectId,
+        amountYuan: new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).minus(debitByBatch.get(source.id) ?? 0)
+      }))
+    });
+
+    return { registrationId: registration.id, allocations: params.allocations };
+  }
+
+  private async postEmployeeLoanDisbursement(
+    tx: Prisma.TransactionClient,
+    params: {
+      recordId: string;
+      code: string;
+      borrowerUserId: string;
+      projectId: string | null;
+      remainingLoanAmountCents: bigint;
+      paidOn: string;
+      actorUserId: string;
+      fundingChannel: "public_cash" | "company" | null;
+      fundAccountId: string | null;
+      fundRegistrationId: string | null;
+    }
+  ): Promise<string> {
+    const scopeKey = params.projectId ? `project:${params.projectId}` : "general";
+    let accounts = await tx.$queryRaw<Array<{ id: string; fundedAmountCents: bigint; balanceAmountCents: bigint }>>(
+      Prisma.sql`SELECT "id", "fundedAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "userId" = ${params.borrowerUserId} AND "scopeKey" = ${scopeKey} FOR UPDATE`
+    );
+    if (!accounts.length) {
+      const created = await tx.employeeProjectLoanAccount.create({
+        data: {
+          userId: params.borrowerUserId,
+          projectId: params.projectId,
+          companyEntityId: null,
+          scopeKey
+        }
+      });
+      accounts = await tx.$queryRaw<Array<{ id: string; fundedAmountCents: bigint; balanceAmountCents: bigint }>>(
+        Prisma.sql`SELECT "id", "fundedAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${created.id} FOR UPDATE`
+      );
+    }
+    const loanAccount = accounts[0]!;
+    const latestEntry = await tx.employeeProjectLoanEntry.findFirst({
+      where: { loanAccountId: loanAccount.id },
+      orderBy: { sequenceNo: "desc" },
+      select: { sequenceNo: true }
+    });
+    const nextSeq = (latestEntry?.sequenceNo ?? 0n) + 1n;
+
+    const entry = await tx.employeeProjectLoanEntry.create({
+      data: {
+        loanAccountId: loanAccount.id,
+        sequenceNo: nextSeq,
+        entryType: "disbursement",
+        amountCents: params.remainingLoanAmountCents,
+        balanceDeltaCents: params.remainingLoanAmountCents,
+        sourceOfflineBackfillId: params.recordId,
+        fundingChannel: params.fundRegistrationId ? params.fundingChannel : null,
+        fundAccountId: params.fundRegistrationId ? params.fundAccountId : null,
+        fundRegistrationId: params.fundRegistrationId,
+        occurredAt: occurredAtDate(params.paidOn),
+        createdByUserId: params.actorUserId,
+        note: `线下已批已付单据补录挂账暂支（${params.code}）`
+      }
+    });
+
+    await tx.employeeProjectLoanAccount.update({
+      where: { id: loanAccount.id },
+      data: {
+        fundedAmountCents: loanAccount.fundedAmountCents + params.remainingLoanAmountCents,
+        balanceAmountCents: loanAccount.balanceAmountCents + params.remainingLoanAmountCents
+      }
+    });
+
+    return entry.id;
+  }
+
+  async create(actorUserId: string, input: CreateOfflinePaidBackfillDto) {
+    return this.prisma.$transaction(async tx => {
+      const actorRoles = await this.resolveRoles(tx, actorUserId);
+      if (!actorRoles.some(role => OFFLINE_BACKFILL_CREATE_ROLES.includes(role))) {
+        throw new ForbiddenException("只有综合部主管、财务专员（出纳）或财务主管可以补录线下已付单据");
+      }
+
+      const normalized = await this.validateNormalizedForm(tx, input);
+      const fingerprint = hashPayload({
+        actorUserId,
+        ...normalized,
+        paidAmountCents: normalized.paidAmountCents.toString(),
+        loanOffsetAmountCents: normalized.loanOffsetAmountCents.toString(),
+        loanRepaidAmountCents: normalized.loanRepaidAmountCents.toString(),
+        remainingLoanAmountCents: normalized.remainingLoanAmountCents.toString(),
+        sourceAllocations: input.sourceAllocations ?? []
+      });
+
+      const replay = await tx.offlinePaidBackfillRecord.findUnique({
+        where: { idempotencyKey: input.idempotencyKey.trim() }
+      });
+      if (replay) {
+        if (replay.createdByUserId !== actorUserId || replay.payloadFingerprint !== fingerprint) {
+          throw new ConflictException("该重试凭据已用于另一笔补录单据，请刷新后核对");
+        }
+        return this.loadDetailView(tx, replay.id, actorUserId, actorRoles);
+      }
+
+      const account = await tx.registeredFundAccount.findUnique({
+        where: { scopeKey: normalized.scopeKey },
+        include: { company: true }
+      });
+      if (!account) {
+        throw new ConflictException("所选资金账户尚未核对登记，请先在「资金账户」完成期初登记");
+      }
+      if (account.kind === "company" && !account.company?.isActive) {
+        throw new ConflictException("所选公司资金账户已停用，不能新建补录");
+      }
+
+      const currentReg = await tx.fundAccountBalanceRegistration.findFirst({
+        where: { accountId: account.id, status: "confirmed" },
+        orderBy: { version: "desc" }
+      });
+      if (!currentReg) {
+        throw new ConflictException("所选资金账户尚未完成期初余额登记");
+      }
+      if (normalized.openingTreatment === "post_opening_deduct" && normalized.paidOn < currentReg.asOfDate) {
+        throw new BadRequestException(
+          `付款日期（${normalized.paidOn}）早于该账户期初核对日期（${currentReg.asOfDate}），该笔支出应已包含在期初余额内，请选择「已含在期初余额内（不扣当前余额）」`
+        );
+      }
+
+      const isPublicCash = account.kind === "public_cash";
+      const activeCustodianId = isPublicCash ? await this.resolveActivePublicCashCustodianId(tx, account.id) : null;
+      const isPublicCashCustodian = isPublicCash && actorRoles.includes("comprehensive_director") && activeCustodianId === actorUserId;
+      const isFinanceStaff = actorRoles.includes("finance_staff");
+      const isFinanceDirector = actorRoles.includes("finance_director");
+
+      // Dual-track permission checks (Q17, Q23, Q24, Q25)
+      if (isPublicCash) {
+        if (normalized.openingTreatment === "post_opening_deduct") {
+          if (!isPublicCashCustodian) {
+            throw new ForbiddenException("期初之后需扣减公共现金当前余额的补录，仅限当前具名公共现金保管人（综合部主管）发起");
+          }
+        } else {
+          if (!isPublicCashCustodian && !isFinanceStaff && !isFinanceDirector) {
+            throw new ForbiddenException("仅当前公共现金保管人（综合部主管）、出纳或财务主管可以补录历史公共现金单据");
+          }
+        }
+      } else {
+        if (!isFinanceStaff && !isFinanceDirector) {
+          throw new ForbiddenException("公司资金账户的线下已付补录仅限财务专员（出纳）或财务主管发起");
+        }
+      }
+
+      const directConfirm = isPublicCash && isPublicCashCustodian;
+      if (directConfirm) {
+        if (!input.confirmationPassword?.trim()) {
+          throw new BadRequestException("公共现金保管人直接生效补录必须输入本人当前密码二次确认");
+        }
+        await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
+      }
+
+      const normalizedAllocations = normalized.openingTreatment === "post_opening_deduct"
+        ? normalizeAllocations(input.sourceAllocations, normalized.paidAmountCents)
+        : [];
+      const plannedSourceAllocations: StoredPlannedAllocation[] | null =
+        normalized.openingTreatment === "post_opening_deduct"
+          ? normalizedAllocations.map(item => ({ sourceBatchId: item.sourceBatchId, amountCents: item.amountCents.toString() }))
+          : null;
+
+      const actorUser = await tx.user.findUnique({ where: { id: actorUserId }, select: { name: true } });
+      const actorName = actorUser?.name ?? "经办人";
+      const createdByRoleKey = isPublicCashCustodian
+        ? "comprehensive_director"
+        : isFinanceDirector
+          ? "finance_director"
+          : "finance_staff";
+
+      const recordId = randomUUID();
+      const code = await this.generateCode(tx, normalized.paidOn);
+      const accountNameSnapshot = isPublicCash ? "公共现金" : (account.company?.name ?? "公司资金账户");
+      const now = new Date();
+
+      let paymentRegistrationId: string | null = null;
+      if (directConfirm && normalized.openingTreatment === "post_opening_deduct") {
+        const debitResult = await this.debitFundAccountForBackfill(tx, {
+          accountId: account.id,
+          code,
+          paidOn: normalized.paidOn,
+          paidAmountCents: normalized.paidAmountCents,
+          projectId: normalized.projectId,
+          expectedRegistrationId: input.expectedRegistrationId?.trim() || null,
+          allocations: normalizedAllocations,
+          actorUserId,
+          fingerprint
+        });
+        paymentRegistrationId = debitResult.registrationId;
+      }
+
+      const needsLoanEntry = Boolean(
+        directConfirm &&
+        normalized.businessType === "employee_loan" &&
+        normalized.remainingLoanAmountCents > 0n &&
+        normalized.loanBorrowerUserId
+      );
+
+      await tx.offlinePaidBackfillRecord.create({
+        data: {
+          id: recordId,
+          code,
+          status: directConfirm && !needsLoanEntry ? "confirmed" : "pending_review",
+          businessType: normalized.businessType,
+          accountId: account.id,
+          scopeKey: account.scopeKey,
+          accountKind: account.kind,
+          accountNameSnapshot,
+          companyEntityId: account.companyEntityId,
+          openingTreatment: normalized.openingTreatment,
+          paidOn: normalized.paidOn,
+          paidAmountCents: normalized.paidAmountCents,
+          projectId: normalized.projectId,
+          projectNameSnapshot: normalized.projectNameSnapshot,
+          expenseCategory: normalized.expenseCategory,
+          costCategoryCode: normalized.costCategoryCode,
+          payeeName: normalized.payeeName,
+          loanBorrowerUserId: normalized.loanBorrowerUserId,
+          loanOffsetStatus: normalized.loanOffsetStatus,
+          loanOffsetAmountCents: normalized.loanOffsetAmountCents,
+          loanRepaidAmountCents: normalized.loanRepaidAmountCents,
+          remainingLoanAmountCents: normalized.remainingLoanAmountCents,
+          summary: normalized.summary,
+          reason: normalized.reason,
+          offlineDocumentNo: normalized.offlineDocumentNo,
+          note: normalized.note,
+          combinedApprovalAndPaymentProof: normalized.combinedApprovalAndPaymentProof,
+          approvalProofFileId: normalized.approvalProofFileId,
+          paymentVoucherFileId: normalized.paymentVoucherFileId,
+          invoiceFileId: normalized.invoiceFileId,
+          repaymentVoucherFileId: normalized.repaymentVoucherFileId,
+          plannedSourceAllocations: plannedSourceAllocations ?? Prisma.JsonNull,
+          paymentRegistrationId: directConfirm && !needsLoanEntry ? paymentRegistrationId : null,
+          createdByUserId: actorUserId,
+          createdByNameSnapshot: actorName,
+          createdByRoleKey,
+          submittedAt: now,
+          confirmedAt: directConfirm && !needsLoanEntry ? now : null,
+          confirmedByUserId: directConfirm && !needsLoanEntry ? actorUserId : null,
+          confirmedByNameSnapshot: directConfirm && !needsLoanEntry ? actorName : null,
+          reviewNote: directConfirm && !needsLoanEntry ? "公共现金保管人上传双凭据并经密码二次确认直接生效" : null,
+          idempotencyKey: input.idempotencyKey.trim(),
+          payloadFingerprint: fingerprint,
+          revision: 1
+        }
+      });
+
+      if (needsLoanEntry && normalized.loanBorrowerUserId) {
+        const loanEntryId = await this.postEmployeeLoanDisbursement(tx, {
+          recordId,
+          code,
+          borrowerUserId: normalized.loanBorrowerUserId,
+          projectId: normalized.projectId,
+          remainingLoanAmountCents: normalized.remainingLoanAmountCents,
+          paidOn: normalized.paidOn,
+          actorUserId,
+          fundingChannel: paymentRegistrationId ? (isPublicCash ? "public_cash" : "company") : null,
+          fundAccountId: paymentRegistrationId ? account.id : null,
+          fundRegistrationId: paymentRegistrationId
+        });
+        await tx.offlinePaidBackfillRecord.update({
+          where: { id: recordId },
+          data: {
+            status: "confirmed",
+            paymentRegistrationId,
+            loanEntryId,
+            confirmedAt: now,
+            confirmedByUserId: actorUserId,
+            confirmedByNameSnapshot: actorName,
+            reviewNote: "公共现金保管人上传双凭据并经密码二次确认直接生效"
+          }
+        });
+      }
+
+      if (directConfirm && paymentRegistrationId) {
+        await tx.offlinePaidBackfillAllocation.createMany({
+          data: normalizedAllocations.map(line => ({
+            id: randomUUID(),
+            recordId,
+            sourceBatchId: line.sourceBatchId,
+            amountCents: line.amountCents
+          }))
+        });
+        await tx.$executeRaw`
+          SET CONSTRAINTS public."FundAccountBalanceRegistration_offline_backfill_payment",
+                          public."OfflinePaidBackfillRecord_payment_check" IMMEDIATE
+        `;
+      }
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: directConfirm ? "offline_paid_backfill.create_direct_confirm" : "offline_paid_backfill.submit",
+        businessType: "offline_paid_backfill",
+        businessId: recordId,
+        metadata: {
+          code,
+          businessType: normalized.businessType,
+          scopeKey: account.scopeKey,
+          openingTreatment: normalized.openingTreatment,
+          paidOn: normalized.paidOn,
+          paidAmountCents: normalized.paidAmountCents.toString(),
+          remainingLoanAmountCents: normalized.remainingLoanAmountCents.toString(),
+          directConfirm
+        }
+      });
+
+      return this.loadDetailView(tx, recordId, actorUserId, actorRoles);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async resubmit(actorUserId: string, id: string, input: ResubmitOfflinePaidBackfillDto) {
+    return this.prisma.$transaction(async tx => {
+      const actorRoles = await this.resolveRoles(tx, actorUserId);
+      const existing = await tx.offlinePaidBackfillRecord.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException("线下补录单据不存在");
+      if (existing.status !== "returned") {
+        throw new ConflictException("只有已退回状态的补录单据允许修改重提");
+      }
+      if (existing.createdByUserId !== actorUserId) {
+        throw new ForbiddenException("仅原制单人可以修改重提被退回的补录单据");
+      }
+      if (existing.revision !== input.expectedRevision) {
+        throw new ConflictException("单据版本已变化，请刷新后重试");
+      }
+
+      const normalized = await this.validateNormalizedForm(tx, input);
+      const account = await tx.registeredFundAccount.findUnique({
+        where: { scopeKey: normalized.scopeKey },
+        include: { company: true }
+      });
+      if (!account || (account.kind === "company" && !account.company?.isActive)) {
+        throw new ConflictException("所选资金账户不可用");
+      }
+      if (account.kind === "public_cash" && normalized.openingTreatment === "post_opening_deduct") {
+        throw new ForbiddenException("待复核流程仅支持历史公共现金或公司账户补录");
+      }
+      const currentReg = await tx.fundAccountBalanceRegistration.findFirst({
+        where: { accountId: account.id, status: "confirmed" },
+        orderBy: { version: "desc" }
+      });
+      if (!currentReg) throw new ConflictException("所选资金账户尚未完成期初登记");
+      if (normalized.openingTreatment === "post_opening_deduct" && normalized.paidOn < currentReg.asOfDate) {
+        throw new BadRequestException(`付款日期早于账户核对日期（${currentReg.asOfDate}），请选择已含期初不扣余额`);
+      }
+
+      const normalizedAllocations = normalized.openingTreatment === "post_opening_deduct"
+        ? normalizeAllocations(input.sourceAllocations, normalized.paidAmountCents)
+        : [];
+      const plannedSourceAllocations: StoredPlannedAllocation[] | null =
+        normalized.openingTreatment === "post_opening_deduct"
+          ? normalizedAllocations.map(item => ({ sourceBatchId: item.sourceBatchId, amountCents: item.amountCents.toString() }))
+          : null;
+
+      const fingerprint = hashPayload({
+        actorUserId,
+        revision: existing.revision + 1,
+        ...normalized,
+        paidAmountCents: normalized.paidAmountCents.toString(),
+        loanOffsetAmountCents: normalized.loanOffsetAmountCents.toString(),
+        loanRepaidAmountCents: normalized.loanRepaidAmountCents.toString(),
+        remainingLoanAmountCents: normalized.remainingLoanAmountCents.toString()
+      });
+
+      await tx.offlinePaidBackfillRecord.update({
+        where: { id: existing.id },
+        data: {
+          status: "pending_review",
+          businessType: normalized.businessType,
+          accountId: account.id,
+          scopeKey: account.scopeKey,
+          accountKind: account.kind,
+          accountNameSnapshot: account.kind === "public_cash" ? "公共现金" : (account.company?.name ?? "公司资金账户"),
+          companyEntityId: account.companyEntityId,
+          openingTreatment: normalized.openingTreatment,
+          paidOn: normalized.paidOn,
+          paidAmountCents: normalized.paidAmountCents,
+          projectId: normalized.projectId,
+          projectNameSnapshot: normalized.projectNameSnapshot,
+          expenseCategory: normalized.expenseCategory,
+          costCategoryCode: normalized.costCategoryCode,
+          payeeName: normalized.payeeName,
+          loanBorrowerUserId: normalized.loanBorrowerUserId,
+          loanOffsetStatus: normalized.loanOffsetStatus,
+          loanOffsetAmountCents: normalized.loanOffsetAmountCents,
+          loanRepaidAmountCents: normalized.loanRepaidAmountCents,
+          remainingLoanAmountCents: normalized.remainingLoanAmountCents,
+          summary: normalized.summary,
+          reason: normalized.reason,
+          offlineDocumentNo: normalized.offlineDocumentNo,
+          note: normalized.note,
+          combinedApprovalAndPaymentProof: normalized.combinedApprovalAndPaymentProof,
+          approvalProofFileId: normalized.approvalProofFileId,
+          paymentVoucherFileId: normalized.paymentVoucherFileId,
+          invoiceFileId: normalized.invoiceFileId,
+          repaymentVoucherFileId: normalized.repaymentVoucherFileId,
+          plannedSourceAllocations: plannedSourceAllocations ?? Prisma.JsonNull,
+          submittedAt: new Date(),
+          returnedAt: null,
+          returnedByUserId: null,
+          returnedByNameSnapshot: null,
+          returnReason: null,
+          payloadFingerprint: fingerprint,
+          revision: existing.revision + 1
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "offline_paid_backfill.resubmit",
+        businessType: "offline_paid_backfill",
+        businessId: existing.id,
+        metadata: { code: existing.code, revision: existing.revision + 1 }
+      });
+
+      return this.loadDetailView(tx, existing.id, actorUserId, actorRoles);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async confirm(actorUserId: string, id: string, input: ConfirmOfflinePaidBackfillDto) {
+    return this.prisma.$transaction(async tx => {
+      const actorRoles = await this.resolveRoles(tx, actorUserId);
+      if (!actorRoles.includes("finance_director")) {
+        throw new ForbiddenException("只有财务主管可以复核确认待审的线下补录单据");
+      }
+
+      const record = await tx.offlinePaidBackfillRecord.findUnique({ where: { id } });
+      if (!record) throw new NotFoundException("线下补录单据不存在");
+      if (record.status === "confirmed") {
+        return this.loadDetailView(tx, record.id, actorUserId, actorRoles);
+      }
+      if (record.status !== "pending_review") {
+        throw new ConflictException("该单据当前状态不可复核确认");
+      }
+      if (record.revision !== input.expectedRevision) {
+        throw new ConflictException("单据版本已变化，请刷新后再复核");
+      }
+
+      const reviewNote = input.reviewNote.trim();
+      if (!reviewNote) throw new BadRequestException("请填写财务主管复核意见");
+
+      const isSelfReview = record.createdByUserId === actorUserId;
+      let selfReviewReason: string | null = null;
+      if (isSelfReview) {
+        selfReviewReason = input.selfReviewReason?.trim() || null;
+        if (!selfReviewReason) throw new BadRequestException("复核本人发起的补录单据须填写自审原因");
+        if (!input.confirmationPassword?.trim()) throw new BadRequestException("复核本人发起的补录单据须核验当前密码");
+        await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
+      }
+
+      const actorUser = await tx.user.findUnique({ where: { id: actorUserId }, select: { name: true } });
+      const actorName = actorUser?.name ?? "财务主管";
+
+      let paymentRegistrationId: string | null = null;
+      let effectiveAllocations: NormalizedAllocation[] = [];
+      if (record.openingTreatment === "post_opening_deduct") {
+        const rawAllocations: OfflineBackfillSourceAllocationDto[] =
+          input.sourceAllocations?.length
+            ? input.sourceAllocations
+            : Array.isArray(record.plannedSourceAllocations)
+              ? (record.plannedSourceAllocations as StoredPlannedAllocation[])
+              : [];
+        const normalizedAllocations = normalizeAllocations(rawAllocations, record.paidAmountCents);
+        const debitResult = await this.debitFundAccountForBackfill(tx, {
+          accountId: record.accountId,
+          code: record.code,
+          paidOn: record.paidOn,
+          paidAmountCents: record.paidAmountCents,
+          projectId: record.projectId,
+          expectedRegistrationId: input.expectedRegistrationId?.trim() || null,
+          allocations: normalizedAllocations,
+          actorUserId,
+          fingerprint: hashPayload({ recordId: record.id, confirmKey: input.idempotencyKey })
+        });
+        paymentRegistrationId = debitResult.registrationId;
+        effectiveAllocations = debitResult.allocations;
+      }
+
+      let loanEntryId: string | null = null;
+      if (record.businessType === "employee_loan" && record.remainingLoanAmountCents > 0n && record.loanBorrowerUserId) {
+        loanEntryId = await this.postEmployeeLoanDisbursement(tx, {
+          recordId: record.id,
+          code: record.code,
+          borrowerUserId: record.loanBorrowerUserId,
+          projectId: record.projectId,
+          remainingLoanAmountCents: record.remainingLoanAmountCents,
+          paidOn: record.paidOn,
+          actorUserId,
+          fundingChannel: paymentRegistrationId ? (record.accountKind === "public_cash" ? "public_cash" : "company") : null,
+          fundAccountId: paymentRegistrationId ? record.accountId : null,
+          fundRegistrationId: paymentRegistrationId
+        });
+      }
+
+      await tx.offlinePaidBackfillRecord.update({
+        where: { id: record.id },
+        data: {
+          status: "confirmed",
+          confirmedAt: new Date(),
+          confirmedByUserId: actorUserId,
+          confirmedByNameSnapshot: actorName,
+          reviewNote,
+          selfReviewReason,
+          paymentRegistrationId,
+          loanEntryId
+        }
+      });
+
+      if (paymentRegistrationId && effectiveAllocations.length) {
+        await tx.offlinePaidBackfillAllocation.createMany({
+          data: effectiveAllocations.map(line => ({
+            id: randomUUID(),
+            recordId: record.id,
+            sourceBatchId: line.sourceBatchId,
+            amountCents: line.amountCents
+          }))
+        });
+        await tx.$executeRaw`
+          SET CONSTRAINTS public."FundAccountBalanceRegistration_offline_backfill_payment",
+                          public."OfflinePaidBackfillRecord_payment_check" IMMEDIATE
+        `;
+      }
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "offline_paid_backfill.confirm",
+        businessType: "offline_paid_backfill",
+        businessId: record.id,
+        metadata: {
+          code: record.code,
+          reviewNote,
+          isSelfReview,
+          paymentRegistrationId,
+          loanEntryId
+        }
+      });
+
+      return this.loadDetailView(tx, record.id, actorUserId, actorRoles);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async returnRecord(actorUserId: string, id: string, input: ReturnOfflinePaidBackfillDto) {
+    return this.prisma.$transaction(async tx => {
+      const actorRoles = await this.resolveRoles(tx, actorUserId);
+      if (!actorRoles.includes("finance_director")) {
+        throw new ForbiddenException("只有财务主管可以退回待复核的线下补录单据");
+      }
+      const record = await tx.offlinePaidBackfillRecord.findUnique({ where: { id } });
+      if (!record) throw new NotFoundException("线下补录单据不存在");
+      if (record.status !== "pending_review") {
+        throw new ConflictException("只有待财务主管复核状态的补录单据可以退回");
+      }
+      if (record.revision !== input.expectedRevision) {
+        throw new ConflictException("单据版本已变化，请刷新后再处理");
+      }
+      const returnReason = input.returnReason.trim();
+      if (!returnReason) throw new BadRequestException("请填写退回原因");
+
+      const actorUser = await tx.user.findUnique({ where: { id: actorUserId }, select: { name: true } });
+      await tx.offlinePaidBackfillRecord.update({
+        where: { id: record.id },
+        data: {
+          status: "returned",
+          returnedAt: new Date(),
+          returnedByUserId: actorUserId,
+          returnedByNameSnapshot: actorUser?.name ?? "财务主管",
+          returnReason
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "offline_paid_backfill.return",
+        businessType: "offline_paid_backfill",
+        businessId: record.id,
+        metadata: { code: record.code, returnReason }
+      });
+
+      return this.loadDetailView(tx, record.id, actorUserId, actorRoles);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async reverse(actorUserId: string, id: string, input: ReverseOfflinePaidBackfillDto) {
+    return this.prisma.$transaction(async tx => {
+      const actorRoles = await this.resolveRoles(tx, actorUserId);
+      const record = await tx.offlinePaidBackfillRecord.findUnique({
+        where: { id },
+        include: { allocations: true }
+      });
+      if (!record) throw new NotFoundException("线下补录单据不存在");
+
+      const reversalIdempotencyKey = input.idempotencyKey.trim();
+      const reason = input.reason.trim();
+      if (!reason) throw new BadRequestException("请填写冲销作废原因");
+
+      if (record.status === "reversed") {
+        if (record.reversalIdempotencyKey === reversalIdempotencyKey && record.reversedByUserId === actorUserId) {
+          return this.loadDetailView(tx, record.id, actorUserId, actorRoles);
+        }
+        throw new ConflictException("该补录单据已经冲销作废，不能重复操作");
+      }
+      if (record.status !== "confirmed") {
+        throw new ConflictException("只有已生效的补录单据才能执行冲销作废");
+      }
+
+      // Role check (Q20): public_cash -> active custodian comprehensive_director OR finance_director; company -> finance_director
+      const isFinanceDirector = actorRoles.includes("finance_director");
+      if (record.accountKind === "public_cash") {
+        const custodianId = await this.resolveActivePublicCashCustodianId(tx, record.accountId);
+        const isCustodian = actorRoles.includes("comprehensive_director") && custodianId === actorUserId;
+        if (!isCustodian && !isFinanceDirector) {
+          throw new ForbiddenException("公共现金补录单据仅允许当前公共现金保管人（综合部主管）或财务主管冲销作废");
+        }
+      } else if (!isFinanceDirector) {
+        throw new ForbiddenException("公司资金账户补录单据仅允许财务主管冲销作废");
+      }
+
+      await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
+
+      let reversalRegistrationId: string | null = null;
+      if (record.openingTreatment === "post_opening_deduct") {
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAccount" WHERE id = ${record.accountId} FOR UPDATE`);
+        const registrations = await tx.fundAccountBalanceRegistration.findMany({
+          where: { accountId: record.accountId },
+          include: { sources: true },
+          orderBy: { version: "desc" }
+        });
+        if (registrations.some(row => row.status === "pending_review")) {
+          throw new ConflictException("该资金账户存在待复核的余额更正，请先完成复核后再冲销");
+        }
+        const current = registrations.find(row => row.status === "confirmed");
+        if (!current || current.balanceYuan === null) {
+          throw new ConflictException("当前资金账户余额状态异常，不能冲销");
+        }
+        if (input.expectedRegistrationId?.trim() && current.id !== input.expectedRegistrationId.trim()) {
+          throw new ConflictException("资金账户余额版本已变化，请刷新后再执行冲销");
+        }
+
+        // Map originally debited source batches to their unique lineage descendants in current.sources
+        const allBatches = await tx.fundAccountSourceBatch.findMany({
+          where: { registrationId: { in: registrations.map(item => item.id) } }
+        });
+        const batchById = new Map(allBatches.map(item => [item.id, item]));
+        const isDescendant = (candidateId: string, ancestorId: string): boolean => {
+          const visited = new Set<string>();
+          let cursor: string | null = candidateId;
+          while (cursor && !visited.has(cursor)) {
+            if (cursor === ancestorId) return true;
+            visited.add(cursor);
+            cursor = batchById.get(cursor)?.previousSourceBatchId ?? null;
+          }
+          return false;
+        };
+
+        const creditByCurrentBatchId = new Map<string, Prisma.Decimal>();
+        const appendedBatches: Array<{
+          sourceStatus: string;
+          sourceName: string | null;
+          projectStatus: string;
+          projectId: string | null;
+          amountYuan: Prisma.Decimal;
+        }> = [];
+
+        for (const alloc of record.allocations) {
+          const restoreYuan = new RegisteredBalanceDecimal(alloc.amountCents.toString()).div(100);
+          const descendants = current.sources.filter(source => isDescendant(source.id, alloc.sourceBatchId));
+          if (descendants.length === 1) {
+            const targetId = descendants[0]!.id;
+            creditByCurrentBatchId.set(
+              targetId,
+              (creditByCurrentBatchId.get(targetId) ?? new RegisteredBalanceDecimal(0)).plus(restoreYuan)
+            );
+          } else {
+            const originalBatch = batchById.get(alloc.sourceBatchId);
+            appendedBatches.push({
+              sourceStatus: originalBatch?.sourceStatus ?? "pending",
+              sourceName: originalBatch?.sourceName ?? null,
+              projectStatus: originalBatch?.projectStatus ?? (record.projectId ? "project" : "company_daily"),
+              projectId: originalBatch?.projectId ?? record.projectId,
+              amountYuan: restoreYuan
+            });
+          }
+        }
+
+        const restoreTotalYuan = new RegisteredBalanceDecimal(record.paidAmountCents.toString()).div(100);
+        await tx.registeredFundAccount.update({
+          where: { id: record.accountId },
+          data: { writeRevision: { increment: 1 } }
+        });
+
+        const latestVersion = registrations[0]?.version ?? current.version;
+        const reversalReg = await tx.fundAccountBalanceRegistration.create({
+          data: {
+            kind: "offline_backfill_reversal",
+            status: "confirmed",
+            accountId: record.accountId,
+            previousRegistrationId: current.id,
+            version: latestVersion + 1,
+            balanceYuan: new RegisteredBalanceDecimal(current.balanceYuan.toFixed(4)).plus(restoreTotalYuan),
+            coveredExecutionIds: current.coveredExecutionIds,
+            asOfDate: current.asOfDate,
+            evidenceReference: `冲销 ${record.code}`,
+            reconciliationNote: `冲销作废线下补录单据（${record.code}）：${reason}`,
+            reason: `冲销线下补录（${record.code}）：${reason}`,
+            idempotencyKey: `offline-backfill-rev:${record.code}`,
+            payloadFingerprint: hashPayload({ recordId: record.id, reason, reversalIdempotencyKey }),
+            createdByUserId: actorUserId,
+            confirmedByUserId: actorUserId,
+            confirmedAt: new Date()
+          }
+        });
+        reversalRegistrationId = reversalReg.id;
+
+        const nextLines = current.sources.map(source => ({
+          registrationId: reversalReg.id,
+          lineNo: source.lineNo,
+          previousSourceBatchId: source.id as string | null,
+          sourceStatus: source.sourceStatus,
+          sourceName: source.sourceName,
+          projectStatus: source.projectStatus,
+          projectId: source.projectId,
+          amountYuan: new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).plus(creditByCurrentBatchId.get(source.id) ?? 0)
+        }));
+        let maxLineNo = Math.max(0, ...nextLines.map(item => item.lineNo));
+        for (const extra of appendedBatches) {
+          nextLines.push({
+            registrationId: reversalReg.id,
+            lineNo: ++maxLineNo,
+            previousSourceBatchId: null,
+            sourceStatus: extra.sourceStatus,
+            sourceName: extra.sourceName,
+            projectStatus: extra.projectStatus,
+            projectId: extra.projectId,
+            amountYuan: extra.amountYuan
+          });
+        }
+        await tx.fundAccountSourceBatch.createMany({ data: nextLines });
+      }
+
+      let reversalLoanEntryId: string | null = null;
+      if (record.loanEntryId && record.remainingLoanAmountCents > 0n && record.loanBorrowerUserId) {
+        const originalLoanEntry = await tx.employeeProjectLoanEntry.findUnique({
+          where: { id: record.loanEntryId },
+          select: { id: true, loanAccountId: true, amountCents: true }
+        });
+        if (!originalLoanEntry) {
+          throw new ConflictException("原员工暂支挂账分录缺失，不能执行冲销");
+        }
+        const accounts = await tx.$queryRaw<Array<{
+          id: string; fundedAmountCents: bigint; reservedOffsetAmountCents: bigint; balanceAmountCents: bigint;
+        }>>(
+          Prisma.sql`SELECT "id", "fundedAmountCents", "reservedOffsetAmountCents", "balanceAmountCents" FROM "EmployeeProjectLoanAccount" WHERE "id" = ${originalLoanEntry.loanAccountId} FOR UPDATE`
+        );
+        const loanAccount = accounts[0];
+        if (!loanAccount || loanAccount.balanceAmountCents - loanAccount.reservedOffsetAmountCents < record.remainingLoanAmountCents) {
+          throw new ConflictException("该笔补录暂支已有部分或全部被后续报销单冲抵/预留，无法直接冲销，请先核对关联报销单");
+        }
+        const latestEntry = await tx.employeeProjectLoanEntry.findFirst({
+          where: { loanAccountId: loanAccount.id },
+          orderBy: { sequenceNo: "desc" },
+          select: { sequenceNo: true }
+        });
+        const revEntry = await tx.employeeProjectLoanEntry.create({
+          data: {
+            loanAccountId: loanAccount.id,
+            sequenceNo: (latestEntry?.sequenceNo ?? 0n) + 1n,
+            entryType: "reversal",
+            amountCents: record.remainingLoanAmountCents,
+            balanceDeltaCents: -record.remainingLoanAmountCents,
+            reversalOfEntryId: originalLoanEntry.id,
+            fundingChannel: reversalRegistrationId ? (record.accountKind === "public_cash" ? "public_cash" : "company") : null,
+            fundAccountId: reversalRegistrationId ? record.accountId : null,
+            fundRegistrationId: reversalRegistrationId,
+            occurredAt: new Date(),
+            createdByUserId: actorUserId,
+            note: `冲销线下补录暂支（${record.code}）：${reason}`
+          }
+        });
+        reversalLoanEntryId = revEntry.id;
+
+        await tx.employeeProjectLoanAccount.update({
+          where: { id: loanAccount.id },
+          data: {
+            fundedAmountCents: loanAccount.fundedAmountCents - record.remainingLoanAmountCents,
+            balanceAmountCents: loanAccount.balanceAmountCents - record.remainingLoanAmountCents
+          }
+        });
+      }
+
+      const actorUser = await tx.user.findUnique({ where: { id: actorUserId }, select: { name: true } });
+      await tx.offlinePaidBackfillRecord.update({
+        where: { id: record.id },
+        data: {
+          status: "reversed",
+          reversedAt: new Date(),
+          reversedByUserId: actorUserId,
+          reversedByNameSnapshot: actorUser?.name ?? "操作人",
+          reversalReason: reason,
+          reversalRegistrationId,
+          reversalLoanEntryId,
+          reversalIdempotencyKey
+        }
+      });
+
+      if (reversalRegistrationId) {
+        await tx.$executeRaw`
+          SET CONSTRAINTS public."FundAccountBalanceRegistration_offline_backfill_reversal",
+                          public."OfflinePaidBackfillRecord_reversal_check" IMMEDIATE
+        `;
+      }
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "offline_paid_backfill.reverse",
+        businessType: "offline_paid_backfill",
+        businessId: record.id,
+        metadata: {
+          code: record.code,
+          reason,
+          reversalRegistrationId,
+          reversalLoanEntryId
+        }
+      });
+
+      return this.loadDetailView(tx, record.id, actorUserId, actorRoles);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async list(actorUserId: string, query: ListOfflinePaidBackfillsQueryDto = {}) {
+    return this.prisma.$transaction(async tx => {
+      const actorRoles = await this.resolveRoles(tx, actorUserId);
+      if (!actorRoles.some(role => OFFLINE_BACKFILL_READ_ROLES.includes(role))) {
+        throw new ForbiddenException("当前岗位无权查看线下已付补录单据");
+      }
+
+      const rows = await tx.offlinePaidBackfillRecord.findMany({
+        where: {
+          ...(query.status ? { status: query.status } : {}),
+          ...(query.scopeKey ? { scopeKey: query.scopeKey } : {}),
+          ...(query.projectId ? { projectId: query.projectId } : {}),
+          ...(query.businessType ? { businessType: query.businessType } : {})
+        },
+        orderBy: [{ createdAt: "desc" }]
+      });
+
+      const keyword = query.keyword?.trim().toLowerCase() ?? "";
+      const filtered = keyword
+        ? rows.filter(row =>
+            [row.code, row.summary, row.reason, row.payeeName, row.projectNameSnapshot, row.accountNameSnapshot, row.offlineDocumentNo]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase()
+              .includes(keyword)
+          )
+        : rows;
+
+      const publicCashAccount = await tx.registeredFundAccount.findUnique({
+        where: { scopeKey: "public_cash" },
+        select: { id: true, publicCashCustody: { select: { currentCustodianId: true } } }
+      });
+      const custodianId = publicCashAccount?.publicCashCustody?.currentCustodianId ?? null;
+      const isFinanceDirector = actorRoles.includes("finance_director");
+      const isPublicCashCustodian = actorRoles.includes("comprehensive_director") && custodianId === actorUserId;
+
+      return {
+        items: filtered.map(row => ({
+          id: row.id,
+          code: row.code,
+          status: row.status,
+          statusLabel: OFFLINE_BACKFILL_STATUS_LABELS[row.status] ?? row.status,
+          businessType: row.businessType,
+          businessTypeLabel: OFFLINE_BACKFILL_BUSINESS_TYPE_LABELS[row.businessType as OfflineBackfillBusinessType] ?? row.businessType,
+          scopeKey: row.scopeKey,
+          accountKind: row.accountKind,
+          accountName: row.accountNameSnapshot,
+          openingTreatment: row.openingTreatment,
+          paidOn: row.paidOn,
+          paidAmountCents: row.paidAmountCents.toString(),
+          paidAmountYuan: formatCentsToYuan(row.paidAmountCents),
+          projectId: row.projectId,
+          projectName: row.projectNameSnapshot ?? "公司日常",
+          expenseCategory: row.expenseCategory,
+          payeeName: row.payeeName,
+          loanOffsetStatus: row.loanOffsetStatus,
+          loanOffsetAmountCents: row.loanOffsetAmountCents.toString(),
+          loanRepaidAmountCents: row.loanRepaidAmountCents.toString(),
+          remainingLoanAmountCents: row.remainingLoanAmountCents.toString(),
+          summary: row.summary,
+          reason: row.reason,
+          offlineDocumentNo: row.offlineDocumentNo,
+          createdByUserId: row.createdByUserId,
+          createdByName: row.createdByNameSnapshot,
+          confirmedByName: row.confirmedByNameSnapshot,
+          confirmedAt: row.confirmedAt?.toISOString() ?? null,
+          reversedAt: row.reversedAt?.toISOString() ?? null,
+          updatedAt: row.updatedAt.toISOString(),
+          revision: row.revision,
+          canConfirm: row.status === "pending_review" && isFinanceDirector,
+          canReturn: row.status === "pending_review" && isFinanceDirector,
+          canResubmit: row.status === "returned" && row.createdByUserId === actorUserId,
+          canReverse: row.status === "confirmed" && (row.accountKind === "public_cash" ? (isPublicCashCustodian || isFinanceDirector) : isFinanceDirector)
+        })),
+        canCreate: actorRoles.some(role => OFFLINE_BACKFILL_CREATE_ROLES.includes(role))
+      };
+    });
+  }
+
+  async getById(actorUserId: string, id: string) {
+    return this.prisma.$transaction(async tx => {
+      const actorRoles = await this.resolveRoles(tx, actorUserId);
+      if (!actorRoles.some(role => OFFLINE_BACKFILL_READ_ROLES.includes(role))) {
+        throw new ForbiddenException("当前岗位无权查看线下已付补录单据");
+      }
+      return this.loadDetailView(tx, id, actorUserId, actorRoles);
+    });
+  }
+
+  private async loadDetailView(
+    tx: Prisma.TransactionClient,
+    id: string,
+    actorUserId: string,
+    actorRoles: readonly RoleKey[]
+  ) {
+    const row = await tx.offlinePaidBackfillRecord.findUnique({
+      where: { id },
+      include: { allocations: true }
+    });
+    if (!row) throw new NotFoundException("线下补录单据不存在");
+
+    const fileIds = [row.approvalProofFileId, row.paymentVoucherFileId, row.invoiceFileId, row.repaymentVoucherFileId]
+      .filter((fid): fid is string => Boolean(fid));
+    const files = fileIds.length
+      ? await tx.fileObject.findMany({
+          where: { id: { in: fileIds } },
+          select: { id: true, originalName: true, mimeType: true, sizeBytes: true }
+        })
+      : [];
+    const fileMap = new Map(files.map(item => [item.id, {
+      id: item.id,
+      originalName: item.originalName,
+      mimeType: item.mimeType,
+      sizeBytes: Number(item.sizeBytes)
+    }]));
+
+    const batchIds = row.allocations.map(item => item.sourceBatchId);
+    const batches = batchIds.length
+      ? await tx.fundAccountSourceBatch.findMany({
+          where: { id: { in: batchIds } },
+          select: { id: true, sourceStatus: true, sourceName: true, projectStatus: true, projectId: true }
+        })
+      : [];
+    const projectIds = batches.map(b => b.projectId).filter((pid): pid is string => Boolean(pid));
+    const projects = projectIds.length
+      ? await tx.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } })
+      : [];
+    const projectNameMap = new Map(projects.map(p => [p.id, p.name]));
+    const batchMap = new Map(batches.map(b => [b.id, b]));
+
+    const custodianId = row.accountKind === "public_cash"
+      ? await this.resolveActivePublicCashCustodianId(tx, row.accountId)
+      : null;
+    const isFinanceDirector = actorRoles.includes("finance_director");
+    const isPublicCashCustodian = actorRoles.includes("comprehensive_director") && custodianId === actorUserId;
+
+    const latestConfirmed = await tx.fundAccountBalanceRegistration.findFirst({
+      where: { accountId: row.accountId, status: "confirmed" },
+      include: { sources: true },
+      orderBy: { version: "desc" }
+    });
+    const available = latestConfirmed ? await availableRegisteredBalance(tx, latestConfirmed) : null;
+
+    return {
+      id: row.id,
+      code: row.code,
+      status: row.status,
+      statusLabel: OFFLINE_BACKFILL_STATUS_LABELS[row.status] ?? row.status,
+      businessType: row.businessType,
+      businessTypeLabel: OFFLINE_BACKFILL_BUSINESS_TYPE_LABELS[row.businessType as OfflineBackfillBusinessType] ?? row.businessType,
+      scopeKey: row.scopeKey,
+      accountKind: row.accountKind,
+      accountName: row.accountNameSnapshot,
+      companyEntityId: row.companyEntityId,
+      openingTreatment: row.openingTreatment,
+      paidOn: row.paidOn,
+      paidAmountCents: row.paidAmountCents.toString(),
+      paidAmountYuan: formatCentsToYuan(row.paidAmountCents),
+      projectId: row.projectId,
+      projectName: row.projectNameSnapshot ?? "公司日常",
+      expenseCategory: row.expenseCategory,
+      costCategoryCode: row.costCategoryCode,
+      payeeName: row.payeeName,
+      loanBorrowerUserId: row.loanBorrowerUserId,
+      loanOffsetStatus: row.loanOffsetStatus,
+      loanOffsetAmountCents: row.loanOffsetAmountCents.toString(),
+      loanOffsetAmountYuan: formatCentsToYuan(row.loanOffsetAmountCents),
+      loanRepaidAmountCents: row.loanRepaidAmountCents.toString(),
+      loanRepaidAmountYuan: formatCentsToYuan(row.loanRepaidAmountCents),
+      remainingLoanAmountCents: row.remainingLoanAmountCents.toString(),
+      remainingLoanAmountYuan: formatCentsToYuan(row.remainingLoanAmountCents),
+      summary: row.summary,
+      reason: row.reason,
+      offlineDocumentNo: row.offlineDocumentNo,
+      note: row.note,
+      combinedApprovalAndPaymentProof: row.combinedApprovalAndPaymentProof,
+      approvalProofFile: fileMap.get(row.approvalProofFileId) ?? { id: row.approvalProofFileId, originalName: "线下签批依据", mimeType: "application/octet-stream", sizeBytes: 0 },
+      paymentVoucherFile: row.paymentVoucherFileId ? (fileMap.get(row.paymentVoucherFileId) ?? { id: row.paymentVoucherFileId, originalName: "实际付款凭证", mimeType: "application/octet-stream", sizeBytes: 0 }) : null,
+      invoiceFile: row.invoiceFileId ? (fileMap.get(row.invoiceFileId) ?? { id: row.invoiceFileId, originalName: "发票与冲抵凭据", mimeType: "application/octet-stream", sizeBytes: 0 }) : null,
+      repaymentVoucherFile: row.repaymentVoucherFileId ? (fileMap.get(row.repaymentVoucherFileId) ?? { id: row.repaymentVoucherFileId, originalName: "退回凭据", mimeType: "application/octet-stream", sizeBytes: 0 }) : null,
+      plannedSourceAllocations: Array.isArray(row.plannedSourceAllocations) ? row.plannedSourceAllocations : [],
+      allocations: row.allocations.map(alloc => {
+        const batch = batchMap.get(alloc.sourceBatchId);
+        return {
+          sourceBatchId: alloc.sourceBatchId,
+          amountCents: alloc.amountCents.toString(),
+          amountYuan: formatCentsToYuan(alloc.amountCents),
+          sourceName: batch?.sourceStatus === "known" ? (batch.sourceName ?? "已核来源") : "出资方待核对",
+          projectName: batch?.projectStatus === "project"
+            ? (batch.projectId ? projectNameMap.get(batch.projectId) ?? "原登记项目" : "原登记项目")
+            : batch?.projectStatus === "company_daily"
+              ? "公司日常"
+              : "项目归属待核对"
+        };
+      }),
+      currentAccountRegistrationId: latestConfirmed?.id ?? null,
+      currentAccountBalanceYuan: available?.balanceYuan?.toFixed(4) ?? null,
+      currentAccountSources: available?.sources.map(source => ({
+        id: source.id,
+        sourceStatus: source.sourceStatus,
+        sourceName: source.sourceName,
+        projectStatus: source.projectStatus,
+        projectId: source.projectId,
+        amountYuan: source.amountYuan.toFixed(4)
+      })) ?? [],
+      paymentRegistrationId: row.paymentRegistrationId,
+      reversalRegistrationId: row.reversalRegistrationId,
+      loanEntryId: row.loanEntryId,
+      reversalLoanEntryId: row.reversalLoanEntryId,
+      createdByUserId: row.createdByUserId,
+      createdByName: row.createdByNameSnapshot,
+      createdByRoleKey: row.createdByRoleKey,
+      submittedAt: row.submittedAt.toISOString(),
+      confirmedAt: row.confirmedAt?.toISOString() ?? null,
+      confirmedByName: row.confirmedByNameSnapshot,
+      reviewNote: row.reviewNote,
+      selfReviewReason: row.selfReviewReason,
+      returnedAt: row.returnedAt?.toISOString() ?? null,
+      returnedByName: row.returnedByNameSnapshot,
+      returnReason: row.returnReason,
+      reversedAt: row.reversedAt?.toISOString() ?? null,
+      reversedByName: row.reversedByNameSnapshot,
+      reversalReason: row.reversalReason,
+      revision: row.revision,
+      canConfirm: row.status === "pending_review" && isFinanceDirector,
+      canReturn: row.status === "pending_review" && isFinanceDirector,
+      requiresSelfReview: row.status === "pending_review" && isFinanceDirector && row.createdByUserId === actorUserId,
+      canResubmit: row.status === "returned" && row.createdByUserId === actorUserId,
+      canReverse: row.status === "confirmed" && (row.accountKind === "public_cash" ? (isPublicCashCustodian || isFinanceDirector) : isFinanceDirector)
+    };
+  }
+}
+
+void chinaDateOnly;

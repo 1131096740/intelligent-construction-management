@@ -110,6 +110,25 @@ describe("fund-account-ledger.helpers", () => {
       includeOpeningIncluded: false
     });
     expect(byKeyword.map(row => row.id)).toEqual(["reg:pay"]);
+
+    const backfillFiltered = filterLedgerEntries(
+      [
+        makeEntry({ id: "reg:ob-1", businessKind: "offline_backfill_payment", businessKindLabel: "线下已付补录", sequenceOrder: 5 }),
+        makeEntry({ id: "reg:ob-2", businessKind: "offline_backfill_reversal", businessKindLabel: "线下补录冲销", direction: "inflow", changeYuan: "+5481.0000", sequenceOrder: 6 }),
+        makeEntry({ id: "reg:normal", businessKind: "expense_reimbursement", sequenceOrder: 7 })
+      ],
+      {
+        scopeKey: "public_cash",
+        dateFrom: "",
+        dateTo: "",
+        direction: "",
+        businessKindGroup: "offline_backfill",
+        keyword: "",
+        includeNonEffective: false,
+        includeOpeningIncluded: false
+      }
+    );
+    expect(backfillFiltered.map(row => row.id)).toEqual(["reg:ob-2", "reg:ob-1"]);
   });
 
   it("summarizeLedgerEntries 精确汇总有效业务收支并严格剔除期初登记与余额核对更正", () => {

@@ -222,6 +222,20 @@ function openAccountLedger(scopeKey: string, includeNonEffective = false) {
   ledgerIncludeNonEffective.value = includeNonEffective;
   activeView.value = "history";
 }
+function canBackfillAccount(account: FundAccount): boolean {
+  if (!account.currentRegistrationId) return false;
+  const roles = new Set([
+    ...(auth.user?.globalRoleKeys ?? []),
+    ...(auth.user?.roleKeys ?? [])
+  ]);
+  if (account.kind === "public_cash") {
+    return roles.has("comprehensive_director") || roles.has("finance_staff") || roles.has("finance_director");
+  }
+  return roles.has("finance_staff") || roles.has("finance_director");
+}
+function openOfflineBackfill(scopeKey: string) {
+  void router.push({ path: "/线下已付补录/新建", query: { account: scopeKey } });
+}
 function openEvidenceById(registrationId: string) {
   const row = findHistoryRowById(registrationId);
   if (row) void openEvidence(row);
@@ -451,6 +465,14 @@ onMounted(load);
                   @click="openAccountLedger(account.scopeKey)"
                 >
                   查看本账户明细
+                </t-button>
+                <t-button
+                  v-if="canBackfillAccount(account)"
+                  variant="outline"
+                  size="small"
+                  @click="openOfflineBackfill(account.scopeKey)"
+                >
+                  补录线下已付单据
                 </t-button>
                 <t-button
                   v-if="account.canRegisterOpening"

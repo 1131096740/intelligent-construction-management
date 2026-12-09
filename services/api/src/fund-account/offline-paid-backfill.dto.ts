@@ -1,0 +1,274 @@
+import { Type } from "class-transformer";
+import {
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  MaxLength,
+  Min,
+  ValidateNested
+} from "class-validator";
+
+export const OFFLINE_BACKFILL_BUSINESS_TYPES = [
+  "expense_reimbursement",
+  "incidental_expense",
+  "spot_procurement_payment",
+  "employee_loan"
+] as const;
+export type OfflineBackfillBusinessType = (typeof OFFLINE_BACKFILL_BUSINESS_TYPES)[number];
+
+export const OFFLINE_BACKFILL_OPENING_TREATMENTS = [
+  "post_opening_deduct",
+  "included_in_opening"
+] as const;
+export type OfflineBackfillOpeningTreatment = (typeof OFFLINE_BACKFILL_OPENING_TREATMENTS)[number];
+
+export const OFFLINE_BACKFILL_LOAN_OFFSET_STATUSES = [
+  "none",
+  "partial",
+  "full"
+] as const;
+export type OfflineBackfillLoanOffsetStatus = (typeof OFFLINE_BACKFILL_LOAN_OFFSET_STATUSES)[number];
+
+export const OFFLINE_BACKFILL_STATUSES = [
+  "pending_review",
+  "returned",
+  "confirmed",
+  "reversed"
+] as const;
+export type OfflineBackfillStatus = (typeof OFFLINE_BACKFILL_STATUSES)[number];
+
+export class OfflineBackfillSourceAllocationDto {
+  @IsString({ message: "请选择资金来源批次" })
+  @Length(1, 200, { message: "资金来源批次标识无效" })
+  sourceBatchId!: string;
+
+  @IsString({ message: "请填写来源分摊金额" })
+  @Matches(/^\d+$/u, { message: "来源分摊金额格式不正确" })
+  amountCents!: string;
+}
+
+export class CreateOfflinePaidBackfillDto {
+  @IsIn(OFFLINE_BACKFILL_BUSINESS_TYPES, { message: "请选择有效的无合同业务类型" })
+  businessType!: OfflineBackfillBusinessType;
+
+  @IsString({ message: "请选择付款账户" })
+  @Length(1, 200, { message: "付款账户标识无效" })
+  scopeKey!: string;
+
+  @IsIn(OFFLINE_BACKFILL_OPENING_TREATMENTS, { message: "请选择有效的余额归属口径" })
+  openingTreatment!: OfflineBackfillOpeningTreatment;
+
+  @IsString({ message: "请填写实际付款日期" })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/u, { message: "实际付款日期格式须为 YYYY-MM-DD" })
+  paidOn!: string;
+
+  @IsString({ message: "请填写实际付款金额" })
+  @Matches(/^\d+$/u, { message: "实际付款金额格式不正确" })
+  paidAmountCents!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  projectId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  expenseCategory?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  costCategoryCode?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  payeeName?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  loanBorrowerUserId?: string | null;
+
+  @IsOptional()
+  @IsIn(OFFLINE_BACKFILL_LOAN_OFFSET_STATUSES, { message: "请选择有效的暂支冲抵状态" })
+  loanOffsetStatus?: OfflineBackfillLoanOffsetStatus | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+$/u, { message: "已发票冲抵金额格式不正确" })
+  loanOffsetAmountCents?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+$/u, { message: "已退回金额格式不正确" })
+  loanRepaidAmountCents?: string | null;
+
+  @IsString({ message: "请填写业务摘要" })
+  @Length(1, 300, { message: "业务摘要请控制在 1-300 字" })
+  summary!: string;
+
+  @IsString({ message: "请填写付款原因" })
+  @Length(1, 1000, { message: "付款原因请控制在 1-1000 字" })
+  reason!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  offlineDocumentNo?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  note?: string | null;
+
+  @IsBoolean({ message: "请明确签批与付款是否在同一张单据上" })
+  combinedApprovalAndPaymentProof!: boolean;
+
+  @IsString({ message: "请上传线下已签批依据" })
+  @Length(1, 200, { message: "线下签批依据文件标识无效" })
+  approvalProofFileId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  paymentVoucherFileId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  invoiceFileId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  repaymentVoucherFileId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  expectedRegistrationId?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => OfflineBackfillSourceAllocationDto)
+  sourceAllocations?: OfflineBackfillSourceAllocationDto[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  confirmationPassword?: string;
+
+  @IsString({ message: "缺少幂等凭据" })
+  @Length(1, 200, { message: "幂等凭据格式无效" })
+  idempotencyKey!: string;
+}
+
+export class ResubmitOfflinePaidBackfillDto extends CreateOfflinePaidBackfillDto {
+  @Type(() => Number)
+  @IsInt({ message: "单据版本号无效" })
+  @Min(1, { message: "单据版本号无效" })
+  expectedRevision!: number;
+}
+
+export class ConfirmOfflinePaidBackfillDto {
+  @Type(() => Number)
+  @IsInt({ message: "单据版本号无效" })
+  @Min(1, { message: "单据版本号无效" })
+  expectedRevision!: number;
+
+  @IsString({ message: "请填写财务主管复核意见" })
+  @Length(1, 1000, { message: "复核意见请控制在 1-1000 字" })
+  reviewNote!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  expectedRegistrationId?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => OfflineBackfillSourceAllocationDto)
+  sourceAllocations?: OfflineBackfillSourceAllocationDto[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  selfReviewReason?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  confirmationPassword?: string;
+
+  @IsString({ message: "缺少幂等凭据" })
+  @Length(1, 200, { message: "幂等凭据格式无效" })
+  idempotencyKey!: string;
+}
+
+export class ReturnOfflinePaidBackfillDto {
+  @Type(() => Number)
+  @IsInt({ message: "单据版本号无效" })
+  @Min(1, { message: "单据版本号无效" })
+  expectedRevision!: number;
+
+  @IsString({ message: "请填写退回修改原因" })
+  @Length(1, 1000, { message: "退回原因请控制在 1-1000 字" })
+  returnReason!: string;
+
+  @IsString({ message: "缺少幂等凭据" })
+  @Length(1, 200, { message: "幂等凭据格式无效" })
+  idempotencyKey!: string;
+}
+
+export class ReverseOfflinePaidBackfillDto {
+  @IsString({ message: "请填写冲销作废原因" })
+  @Length(1, 1000, { message: "冲销原因请控制在 1-1000 字" })
+  reason!: string;
+
+  @IsString({ message: "请输入本人当前密码以确认冲销作废" })
+  @Length(1, 200, { message: "请输入本人当前密码" })
+  confirmationPassword!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  expectedRegistrationId?: string | null;
+
+  @IsString({ message: "缺少幂等凭据" })
+  @Length(1, 200, { message: "幂等凭据格式无效" })
+  idempotencyKey!: string;
+}
+
+export class ListOfflinePaidBackfillsQueryDto {
+  @IsOptional()
+  @IsIn(OFFLINE_BACKFILL_STATUSES)
+  status?: OfflineBackfillStatus;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  scopeKey?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  projectId?: string;
+
+  @IsOptional()
+  @IsIn(OFFLINE_BACKFILL_BUSINESS_TYPES)
+  businessType?: OfflineBackfillBusinessType;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  keyword?: string;
+}

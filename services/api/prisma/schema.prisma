@@ -5664,8 +5664,9 @@ model EmployeeProjectLoanEntry {
   entryType            String
   amountCents          BigInt
   balanceDeltaCents    BigInt
-  sourceExpenseClaimId String?
-  sourceRepaymentId    String?
+  sourceExpenseClaimId    String?
+  sourceOfflineBackfillId String?
+  sourceRepaymentId       String?
   sourceReservationId  String?
   reversalOfEntryId    String?
   voucherFileId        String?
@@ -5681,11 +5682,91 @@ model EmployeeProjectLoanEntry {
   @@unique([loanAccountId, sequenceNo])
   @@index([loanAccountId, occurredAt])
   @@index([sourceExpenseClaimId])
+  @@index([sourceOfflineBackfillId])
   @@index([sourceRepaymentId])
   @@index([sourceReservationId])
   @@index([reversalOfEntryId])
   @@index([voucherFileId])
   @@index([fundAccountId])
+}
+
+model OfflinePaidBackfillRecord {
+  id                              String                          @id @default(uuid())
+  code                            String                          @unique
+  status                          String
+  businessType                    String
+  accountId                       String
+  scopeKey                        String
+  accountKind                     String
+  accountNameSnapshot             String
+  companyEntityId                 String?
+  openingTreatment                String
+  paidOn                          String
+  paidAmountCents                 BigInt
+  projectId                       String?
+  projectNameSnapshot             String?
+  expenseCategory                 String?
+  costCategoryCode                String?
+  payeeName                       String
+  loanBorrowerUserId              String?
+  loanOffsetStatus                String?
+  loanOffsetAmountCents           BigInt                          @default(0)
+  loanRepaidAmountCents           BigInt                          @default(0)
+  remainingLoanAmountCents        BigInt                          @default(0)
+  summary                         String
+  reason                          String
+  offlineDocumentNo               String?
+  note                            String?
+  combinedApprovalAndPaymentProof Boolean                         @default(false)
+  approvalProofFileId             String
+  paymentVoucherFileId            String?
+  invoiceFileId                   String?
+  repaymentVoucherFileId          String?
+  plannedSourceAllocations        Json?
+  paymentRegistrationId           String?                         @unique
+  loanEntryId                     String?                         @unique
+  createdByUserId                 String
+  createdByNameSnapshot           String
+  createdByRoleKey                String
+  submittedAt                     DateTime                        @default(now())
+  confirmedAt                     DateTime?
+  confirmedByUserId               String?
+  confirmedByNameSnapshot         String?
+  reviewNote                      String?
+  selfReviewReason                String?
+  returnedAt                      DateTime?
+  returnedByUserId                String?
+  returnedByNameSnapshot          String?
+  returnReason                    String?
+  reversedAt                      DateTime?
+  reversedByUserId                String?
+  reversedByNameSnapshot          String?
+  reversalReason                  String?
+  reversalRegistrationId          String?                         @unique
+  reversalLoanEntryId             String?                         @unique
+  reversalIdempotencyKey          String?                         @unique
+  idempotencyKey                  String                          @unique
+  payloadFingerprint              String
+  revision                        Int                             @default(1)
+  createdAt                       DateTime                        @default(now())
+  updatedAt                       DateTime                        @updatedAt
+  allocations                     OfflinePaidBackfillAllocation[]
+
+  @@index([accountId, status, createdAt])
+  @@index([projectId, status, paidOn])
+  @@index([status, updatedAt])
+  @@index([loanBorrowerUserId])
+}
+
+model OfflinePaidBackfillAllocation {
+  id            String                    @id @default(uuid())
+  recordId      String
+  sourceBatchId String
+  amountCents   BigInt
+  record        OfflinePaidBackfillRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
+
+  @@unique([recordId, sourceBatchId])
+  @@index([sourceBatchId])
 }
 
 model ExpenseLoanOffsetReservation {

@@ -283,6 +283,7 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     const cashCard = findNodes(root, (node) => node.tag === "article" && node.props["data-account"] === "public_cash")[0];
     expect(cashCard).toBeDefined();
     expect(findNodes(cashCard, (node) => node.tag === "TButton" && collectText(node).includes("查看本账户明细"))).toHaveLength(1);
+    expect(findNodes(cashCard, (node) => node.tag === "TButton" && collectText(node).includes("补录线下已付单据"))).toHaveLength(1);
     app.unmount();
 
     const panelSource = fs.readFileSync(path.join(srcRoot, "pages/funds/components/FundAccountLedgerPanel.vue"), "utf8");

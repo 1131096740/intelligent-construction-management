@@ -1,0 +1,1007 @@
+<script setup lang="ts">
+import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { MessagePlugin } from "tdesign-vue-next";
+import {
+  createOfflinePaidBackfill,
+  fetchOfflinePaidBackfillDetail,
+  fetchOfflinePaidBackfillOptions,
+  resubmitOfflinePaidBackfill,
+  uploadOfflinePaidBackfillProofFile,
+  type OfflineBackfillBusinessType,
+  type OfflineBackfillFileMeta,
+  type OfflineBackfillLoanOffsetStatus,
+  type OfflineBackfillOpeningTreatment,
+  type OfflineBackfillOptionsReadModel
+} from "../../api/offline-paid-backfill.api";
+import { formatUnknownApiError } from "../../api/error-message";
+import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import { centsTextToYuanText } from "../../lib/money";
+import { formatLedgerMoney } from "./fund-account-ledger.helpers";
+
+const route = useRoute();
+const router = useRouter();
+
+const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
+const isResubmit = computed(() => Boolean(editId.value));
+const loading = ref(true);
+const submitting = ref(false);
+const loadError = ref("");
+const submitError = ref("");
+const options = ref<OfflineBackfillOptionsReadModel | null>(null);
+const editRevision = ref(1);
+const editCode = ref("");
+
+const uploadingSlot = ref<string | null>(null);
+const approvalProofFile = ref<OfflineBackfillFileMeta | null>(null);
+const paymentVoucherFile = ref<OfflineBackfillFileMeta | null>(null);
+const invoiceFile = ref<OfflineBackfillFileMeta | null>(null);
+const repaymentVoucherFile = ref<OfflineBackfillFileMeta | null>(null);
+const allocationInputs = reactive<Record<string, string>>({});
+
+const form = reactive({
+  businessType: "expense_reimbursement" as OfflineBackfillBusinessType,
+  scopeKey: "",
+  openingTreatment: "post_opening_deduct" as OfflineBackfillOpeningTreatment,
+  paidOn: chinaDateOnly(),
+  paidAmountYuan: "",
+  projectId: "",
+  expenseCategory: "",
+  costCategoryCode: "",
+  payeeName: "",
+  loanBorrowerUserId: "",
+  loanOffsetStatus: "none" as OfflineBackfillLoanOffsetStatus,
+  loanOffsetAmountYuan: "",
+  loanRepaidAmountYuan: "",
+  summary: "",
+  reason: "",
+  offlineDocumentNo: "",
+  note: "",
+  combinedApprovalAndPaymentProof: false,
+  confirmationPassword: "",
+  idempotencyKey: crypto.randomUUID()
+});
+
+const businessTypeOptions: Array<{ label: string; value: OfflineBackfillBusinessType; desc: string }> = [
+  { label: "费用报销", value: "expense_reimbursement", desc: "员工垫付后线下审批并已付款的报销单" },
+  { label: "无合同日常直接付款", value: "incidental_expense", desc: "差旅、餐费、水电、工地杂费等无合同支出" },
+  { label: "零星材料采购付款", value: "spot_procurement_payment", desc: "无合同零星材料/配件已付单据" },
+  { label: "员工暂支备用金", value: "employee_loan", desc: "已借出现金/款项，支持未冲抵、部分冲抵与已全额发票冲抵" }
+];
+
+const loanOffsetOptions: Array<{ label: string; value: OfflineBackfillLoanOffsetStatus }> = [
+  { label: "未冲抵（全额挂账员工暂支余额，后续报销自动冲抵）", value: "none" },
+  { label: "部分冲抵 / 部分已退回（仅剩余欠款挂账，已冲抵部分入成本）", value: "partial" },
+  { label: "已全部发票冲抵结清（员工欠款为 ¥0，全额计入项目/公司成本）", value: "full" }
+];
+
+const selectedAccount = computed(
+  () => options.value?.accounts.find(account => account.scopeKey === form.scopeKey) ?? null
+);
+
+const canDeductCurrentBalance = computed(() =>
+  Boolean(selectedAccount.value?.allowedOpeningTreatments.includes("post_opening_deduct"))
+);
+
+const isSameDayAsOpening = computed(() =>
+  Boolean(selectedAccount.value && form.paidOn && form.paidOn === selectedAccount.value.asOfDate)
+);
+
+const isBeforeOpeningDate = computed(() =>
+  Boolean(selectedAccount.value && form.paidOn && form.paidOn < selectedAccount.value.asOfDate)
+);
+
+const eligibleSources = computed(() => {
+  const account = selectedAccount.value;
+  if (!account) return [];
+  const projectId = form.projectId || null;
+  return account.sources.filter(source => {
+    if (Number(source.amountYuan) <= 0) return false;
+    if (source.projectStatus === "project") {
+      return projectId !== null && source.projectId === projectId;
+    }
+    return source.projectStatus === "pending" || source.projectStatus === "company_daily";
+  });
+});
+
+function parseYuanToCentsString(raw: string): bigint | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/u.exec(trimmed);
+  if (!match) return null;
+  const yuan = BigInt(match[1]);
+  const fen = BigInt((match[2] ?? "").padEnd(2, "0"));
+  return yuan * 100n + fen;
+}
+
+const paidAmountCents = computed(() => parseYuanToCentsString(form.paidAmountYuan));
+const loanOffsetCents = computed(() =>
+  form.loanOffsetStatus === "full"
+    ? (paidAmountCents.value ?? 0n)
+    : form.loanOffsetStatus === "partial"
+      ? (parseYuanToCentsString(form.loanOffsetAmountYuan) ?? 0n)
+      : 0n
+);
+const loanRepaidCents = computed(() =>
+  form.loanOffsetStatus === "partial" ? (parseYuanToCentsString(form.loanRepaidAmountYuan) ?? 0n) : 0n
+);
+const remainingLoanCents = computed(() => {
+  const paid = paidAmountCents.value ?? 0n;
+  const rem = paid - loanOffsetCents.value - loanRepaidCents.value;
+  return rem < 0n ? 0n : rem;
+});
+
+const sourceProjectLabel = (source: { projectStatus: string; projectId: string | null }) => {
+  if (source.projectStatus === "project") {
+    return options.value?.projects.find(p => p.id === source.projectId)?.name ?? "项目专款";
+  }
+  return source.projectStatus === "company_daily" ? "公司日常" : "项目归属待核对";
+};
+
+function syncSingleEligibleSource() {
+  if (form.openingTreatment !== "post_opening_deduct") return;
+  const eligible = eligibleSources.value;
+  const eligibleIds = new Set(eligible.map(s => s.id));
+  for (const key of Object.keys(allocationInputs)) {
+    if (!eligibleIds.has(key)) delete allocationInputs[key];
+  }
+  if (eligible.length === 1 && paidAmountCents.value && paidAmountCents.value > 0n) {
+    allocationInputs[eligible[0]!.id] = centsTextToYuanText(paidAmountCents.value.toString());
+  }
+}
+
+watch(
+  () => [form.scopeKey, form.paidOn],
+  () => {
+    const account = selectedAccount.value;
+    if (!account) return;
+    if (!account.allowedOpeningTreatments.includes("post_opening_deduct")) {
+      form.openingTreatment = "included_in_opening";
+      return;
+    }
+    if (form.paidOn && form.paidOn < account.asOfDate) {
+      form.openingTreatment = "included_in_opening";
+    } else if (form.paidOn && form.paidOn > account.asOfDate && !isResubmit.value) {
+      form.openingTreatment = "post_opening_deduct";
+    }
+  }
+);
+
+watch(
+  () => [form.scopeKey, form.projectId, form.openingTreatment, form.paidAmountYuan],
+  () => {
+    syncSingleEligibleSource();
+  }
+);
+
+watch(
+  () => form.expenseCategory,
+  (category) => {
+    const preset = options.value?.expenseCategories.find(item => item.label === category);
+    if (preset) form.costCategoryCode = preset.costCategoryCode;
+  }
+);
+
+const totalAllocatedCents = computed(() => {
+  let sum = 0n;
+  for (const source of eligibleSources.value) {
+    const cents = parseYuanToCentsString(allocationInputs[source.id] ?? "");
+    if (cents && cents > 0n) sum += cents;
+  }
+  return sum;
+});
+
+async function uploadOfflineBackfillProofWithCapability(file: File, idempotencyKey: string) {
+  const capability = await fetchOfflinePaidBackfillOptions();
+  const operationAllowed = capability.canCreate;
+  if (!operationAllowed) throw new Error("当前岗位无权上传线下已付补录凭据");
+  return uploadOfflinePaidBackfillProofFile(file, idempotencyKey);
+}
+
+async function createOfflinePaidBackfillWithCapability(
+  payload: Parameters<typeof createOfflinePaidBackfill>[0]
+) {
+  const capability = await fetchOfflinePaidBackfillOptions();
+  const operationAllowed = capability.canCreate;
+  if (!operationAllowed) throw new Error("当前岗位无权提交线下已付补录单据");
+  return createOfflinePaidBackfill(payload);
+}
+
+async function resubmitOfflinePaidBackfillWithCapability(
+  id: string,
+  payload: Parameters<typeof resubmitOfflinePaidBackfill>[1]
+) {
+  const capability = await fetchOfflinePaidBackfillDetail(id);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许重新提交");
+  return resubmitOfflinePaidBackfill(id, payload);
+}
+
+async function handleFilePicked(
+  slot: "approval" | "payment" | "invoice" | "repayment",
+  event: Event
+) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  uploadingSlot.value = slot;
+  submitError.value = "";
+  try {
+    const uploaded = await uploadOfflineBackfillProofWithCapability(file, crypto.randomUUID());
+    if (slot === "approval") approvalProofFile.value = uploaded;
+    else if (slot === "payment") paymentVoucherFile.value = uploaded;
+    else if (slot === "invoice") invoiceFile.value = uploaded;
+    else repaymentVoucherFile.value = uploaded;
+    MessagePlugin.success(`已上传：${uploaded.originalName}`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "凭据上传失败");
+  } finally {
+    uploadingSlot.value = null;
+  }
+}
+
+function onApprovalFileChange(event: Event) {
+  void handleFilePicked("approval", event);
+}
+function onPaymentFileChange(event: Event) {
+  void handleFilePicked("payment", event);
+}
+function onInvoiceFileChange(event: Event) {
+  void handleFilePicked("invoice", event);
+}
+function onRepaymentFileChange(event: Event) {
+  void handleFilePicked("repayment", event);
+}
+
+async function submit() {
+  submitError.value = "";
+  if (!selectedAccount.value) {
+    submitError.value = "请选择付款账户";
+    return;
+  }
+  if (!paidAmountCents.value || paidAmountCents.value <= 0n) {
+    submitError.value = "请填写有效的实际付款金额（最多两位小数）";
+    return;
+  }
+  if (!approvalProofFile.value) {
+    submitError.value = form.combinedApprovalAndPaymentProof
+      ? "请上传签批与付款合并单据"
+      : "请上传线下已签批依据";
+    return;
+  }
+  if (!form.combinedApprovalAndPaymentProof && !paymentVoucherFile.value) {
+    submitError.value = "请上传实际付款凭证，或勾选「签批与付款/领款在同一张单据上（合并上传）」";
+    return;
+  }
+
+  let sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }> | undefined;
+  if (form.openingTreatment === "post_opening_deduct") {
+    sourceAllocations = eligibleSources.value.flatMap(source => {
+      const cents = parseYuanToCentsString(allocationInputs[source.id] ?? "");
+      return cents && cents > 0n ? [{ sourceBatchId: source.id, amountCents: cents.toString() }] : [];
+    });
+    if (!sourceAllocations.length || totalAllocatedCents.value !== paidAmountCents.value) {
+      submitError.value = "请填写资金来源池扣减金额，且合计必须等于实际付款金额";
+      return;
+    }
+  }
+
+  if (selectedAccount.value.requiresPasswordOnSubmit && !isResubmit.value && !form.confirmationPassword.trim()) {
+    submitError.value = "公共现金保管人直接生效补录须输入本人当前密码二次确认";
+    return;
+  }
+
+  submitting.value = true;
+  try {
+    const payload = {
+      businessType: form.businessType,
+      scopeKey: form.scopeKey,
+      openingTreatment: form.openingTreatment,
+      paidOn: form.paidOn,
+      paidAmountCents: paidAmountCents.value.toString(),
+      projectId: form.projectId || null,
+      expenseCategory: form.expenseCategory || null,
+      costCategoryCode: form.costCategoryCode || null,
+      payeeName: form.businessType === "employee_loan" ? null : form.payeeName.trim(),
+      loanBorrowerUserId: form.businessType === "employee_loan" ? (form.loanBorrowerUserId || null) : null,
+      loanOffsetStatus: form.businessType === "employee_loan" ? form.loanOffsetStatus : null,
+      loanOffsetAmountCents: form.businessType === "employee_loan" ? loanOffsetCents.value.toString() : null,
+      loanRepaidAmountCents: form.businessType === "employee_loan" ? loanRepaidCents.value.toString() : null,
+      summary: form.summary.trim(),
+      reason: form.reason.trim(),
+      offlineDocumentNo: form.offlineDocumentNo.trim() || null,
+      note: form.note.trim() || null,
+      combinedApprovalAndPaymentProof: form.combinedApprovalAndPaymentProof,
+      approvalProofFileId: approvalProofFile.value.id,
+      paymentVoucherFileId: form.combinedApprovalAndPaymentProof ? null : (paymentVoucherFile.value?.id ?? null),
+      invoiceFileId: invoiceFile.value?.id ?? null,
+      repaymentVoucherFileId: repaymentVoucherFile.value?.id ?? null,
+      expectedRegistrationId: selectedAccount.value.currentRegistrationId,
+      sourceAllocations,
+      confirmationPassword: form.confirmationPassword.trim() || undefined,
+      idempotencyKey: form.idempotencyKey
+    };
+
+    const result = isResubmit.value && editId.value
+      ? await resubmitOfflinePaidBackfillWithCapability(editId.value, { ...payload, expectedRevision: editRevision.value })
+      : await createOfflinePaidBackfillWithCapability(payload);
+
+    MessagePlugin.success(
+      result.status === "confirmed"
+        ? `补录单据 ${result.code} 已直接生效入账`
+        : `补录单据 ${result.code} 已提交，等待财务主管复核`
+    );
+    void router.push(`/线下已付补录/${encodeURIComponent(result.id)}`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "补录提交失败，请核对信息后重试");
+  } finally {
+    submitting.value = false;
+  }
+}
+
+function goBack() {
+  if (typeof route.query.account === "string") {
+    void router.push("/资金账户");
+    return;
+  }
+  void router.push("/费用与报销工作台");
+}
+
+onMounted(async () => {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    const loadedOptions = await fetchOfflinePaidBackfillOptions();
+    options.value = loadedOptions;
+
+    if (editId.value) {
+      const detail = await fetchOfflinePaidBackfillDetail(editId.value);
+      editRevision.value = detail.revision;
+      editCode.value = detail.code;
+      form.businessType = detail.businessType;
+      form.scopeKey = detail.scopeKey;
+      form.openingTreatment = detail.openingTreatment;
+      form.paidOn = detail.paidOn;
+      form.paidAmountYuan = detail.paidAmountYuan;
+      form.projectId = detail.projectId ?? "";
+      form.expenseCategory = detail.expenseCategory ?? "";
+      form.costCategoryCode = detail.costCategoryCode ?? "";
+      form.payeeName = detail.payeeName;
+      form.loanBorrowerUserId = detail.loanBorrowerUserId ?? "";
+      form.loanOffsetStatus = detail.loanOffsetStatus ?? "none";
+      form.loanOffsetAmountYuan = detail.loanOffsetAmountCents !== "0" ? detail.loanOffsetAmountYuan : "";
+      form.loanRepaidAmountYuan = detail.loanRepaidAmountCents !== "0" ? detail.loanRepaidAmountYuan : "";
+      form.summary = detail.summary;
+      form.reason = detail.reason;
+      form.offlineDocumentNo = detail.offlineDocumentNo ?? "";
+      form.note = detail.note ?? "";
+      form.combinedApprovalAndPaymentProof = detail.combinedApprovalAndPaymentProof;
+      approvalProofFile.value = detail.approvalProofFile;
+      paymentVoucherFile.value = detail.paymentVoucherFile;
+      invoiceFile.value = detail.invoiceFile;
+      repaymentVoucherFile.value = detail.repaymentVoucherFile;
+      for (const alloc of detail.plannedSourceAllocations ?? []) {
+        allocationInputs[alloc.sourceBatchId] = centsTextToYuanText(alloc.amountCents);
+      }
+    } else {
+      const preferredAccount = typeof route.query.account === "string" ? route.query.account : "";
+      const matched = loadedOptions.accounts.find(a => a.scopeKey === preferredAccount);
+      form.scopeKey = matched?.scopeKey ?? loadedOptions.accounts[0]?.scopeKey ?? "";
+      if (selectedAccount.value && !selectedAccount.value.allowedOpeningTreatments.includes("post_opening_deduct")) {
+        form.openingTreatment = "included_in_opening";
+      }
+      syncSingleEligibleSource();
+    }
+  } catch (failure) {
+    loadError.value = formatUnknownApiError(failure, "加载补录页面失败");
+  } finally {
+    loading.value = false;
+  }
+});
+</script>
+
+<template>
+  <JgActionPageShell
+    :title="isResubmit ? '修改并重新提交线下已付补录单' : '补录线下已审批已付款单据'"
+    subtitle="适用于已完成线下签批并已实际付款的无合同费用报销、零星支出与员工暂支备用金；正式合同付款请仍走合同与结算付款链路。"
+    :business-code="editCode"
+    :back-label="typeof route.query.account === 'string' ? '返回资金账户' : '返回费用与报销'"
+    :busy="submitting"
+    @back="goBack"
+  >
+    <t-alert
+      v-if="loadError"
+      theme="error"
+      :message="loadError"
+    />
+    <t-alert
+      v-else-if="!loading && options && !options.canCreate"
+      theme="warning"
+      message="当前岗位无可办理的已核对资金账户，请先在「资金账户」完成期初余额登记或联系财务确认岗位权限。"
+    />
+
+    <div
+      v-else-if="!loading && options"
+      class="backfill-form"
+    >
+      <section class="jg-surface-panel backfill-section">
+        <h3>1. 业务类型与付款账户</h3>
+        <t-form
+          label-align="top"
+          :disabled="submitting"
+        >
+          <t-form-item
+            label="无合同业务类型"
+            required-mark
+          >
+            <t-radio-group v-model="form.businessType">
+              <t-radio
+                v-for="item in businessTypeOptions"
+                :key="item.value"
+                :value="item.value"
+              >
+                {{ item.label }}
+              </t-radio>
+            </t-radio-group>
+          </t-form-item>
+
+          <div class="backfill-grid">
+            <t-form-item
+              label="实际付款账户"
+              required-mark
+            >
+              <t-select
+                v-model="form.scopeKey"
+                :options="options.accounts.map(a => ({ label: `${a.name}（期初核对日 ${a.asOfDate} · 余额 ${formatLedgerMoney(a.balanceYuan)}）`, value: a.scopeKey }))"
+                placeholder="请选择付款账户"
+              />
+            </t-form-item>
+
+            <t-form-item
+              label="实际付款日期"
+              required-mark
+            >
+              <t-date-picker
+                v-model="form.paidOn"
+                value-type="YYYY-MM-DD"
+                placeholder="选择实际付款日期"
+              />
+            </t-form-item>
+          </div>
+
+          <t-form-item
+            label="余额归属与扣减口径"
+            required-mark
+          >
+            <t-radio-group v-model="form.openingTreatment">
+              <t-radio
+                value="post_opening_deduct"
+                :disabled="!canDeductCurrentBalance || isBeforeOpeningDate"
+              >
+                期初之后实付（扣减当前账户余额，记入变动流水）
+              </t-radio>
+              <t-radio value="included_in_opening">
+                已含在期初余额内（仅补录归档与成本/暂支，绝不重复扣减当前余额）
+              </t-radio>
+            </t-radio-group>
+          </t-form-item>
+
+          <t-alert
+            v-if="selectedAccount && !canDeductCurrentBalance"
+            theme="info"
+            message="出纳可协助补录公共现金「已含期初余额内」的历史单据（提交后由财务主管复核生效）；期初后扣减公共现金实时余额须由当前现金保管人（综合部主管）本人办理。"
+          />
+          <t-alert
+            v-else-if="isSameDayAsOpening"
+            theme="warning"
+            :message="`付款日期与该账户期初核对日期（${selectedAccount?.asOfDate}）为同一天：若期初盘点余额时尚未扣除此笔支出，请选择「期初之后实付」；若已包含在期初余额内，请选择「已含在期初余额内」。`"
+          />
+          <t-alert
+            v-else-if="isBeforeOpeningDate"
+            theme="info"
+            :message="`付款日期早于该账户期初核对日期（${selectedAccount?.asOfDate}），系统已自动锁定为「已含在期初余额内（不重复扣减当前余额）」。`"
+          />
+        </t-form>
+      </section>
+
+      <section class="jg-surface-panel backfill-section">
+        <h3>2. 金额、归属项目与业务事由</h3>
+        <t-form
+          label-align="top"
+          :disabled="submitting"
+        >
+          <div class="backfill-grid">
+            <t-form-item
+              label="实际付款金额（元）"
+              required-mark
+            >
+              <t-input
+                v-model="form.paidAmountYuan"
+                placeholder="例如：5481.00"
+              />
+            </t-form-item>
+
+            <t-form-item label="费用归属项目（不选则归属公司日常）">
+              <t-select
+                v-model="form.projectId"
+                clearable
+                filterable
+                :options="[{ label: '公司日常（不归属具体项目）', value: '' }, ...options.projects.map(p => ({ label: `${p.code} · ${p.name}`, value: p.id }))]"
+                placeholder="选择归属项目或公司日常"
+              />
+            </t-form-item>
+
+            <t-form-item label="费用分类（用于成本归类）">
+              <t-select
+                v-model="form.expenseCategory"
+                clearable
+                :options="options.expenseCategories.map(item => ({ label: item.label, value: item.label }))"
+                placeholder="选择费用分类"
+              />
+            </t-form-item>
+
+            <t-form-item
+              v-if="form.businessType === 'employee_loan'"
+              label="借款员工"
+              required-mark
+            >
+              <t-select
+                v-model="form.loanBorrowerUserId"
+                filterable
+                :options="options.employees.map(u => ({ label: u.name, value: u.id }))"
+                placeholder="请选择借款员工"
+              />
+            </t-form-item>
+            <t-form-item
+              v-else
+              label="收款方（收款人或供应商名称）"
+              required-mark
+            >
+              <t-input
+                v-model="form.payeeName"
+                placeholder="例如：张三 / XX建材店"
+              />
+            </t-form-item>
+          </div>
+
+          <div
+            v-if="form.businessType === 'employee_loan'"
+            class="backfill-loan-box"
+          >
+            <t-form-item
+              label="员工暂支冲抵状态"
+              required-mark
+            >
+              <t-radio-group v-model="form.loanOffsetStatus">
+                <t-radio
+                  v-for="opt in loanOffsetOptions"
+                  :key="opt.value"
+                  :value="opt.value"
+                >
+                  {{ opt.label }}
+                </t-radio>
+              </t-radio-group>
+            </t-form-item>
+
+            <div
+              v-if="form.loanOffsetStatus === 'partial'"
+              class="backfill-grid"
+            >
+              <t-form-item label="已开发票冲抵金额（元，计入成本）">
+                <t-input
+                  v-model="form.loanOffsetAmountYuan"
+                  placeholder="例如：3000.00"
+                />
+              </t-form-item>
+              <t-form-item label="已退回现金金额（元，可选）">
+                <t-input
+                  v-model="form.loanRepaidAmountYuan"
+                  placeholder="例如：500.00"
+                />
+              </t-form-item>
+            </div>
+
+            <p class="backfill-loan-summary">
+              <span>已发票冲抵入成本：<strong>¥{{ centsTextToYuanText(loanOffsetCents.toString()) }}</strong></span>
+              <span>已退回：<strong>¥{{ centsTextToYuanText(loanRepaidCents.toString()) }}</strong></span>
+              <span>挂入员工个人暂支余额：<strong>¥{{ centsTextToYuanText(remainingLoanCents.toString()) }}</strong></span>
+            </p>
+          </div>
+
+          <div class="backfill-grid">
+            <t-form-item
+              label="业务摘要（直接呈现在资金明细账）"
+              required-mark
+            >
+              <t-input
+                v-model="form.summary"
+                placeholder="例如：项目部临时办公与维修费用报销"
+              />
+            </t-form-item>
+
+            <t-form-item label="线下原始单号（选填）">
+              <t-input
+                v-model="form.offlineDocumentNo"
+                placeholder="例如：纸质报销单编号或凭证号"
+              />
+            </t-form-item>
+          </div>
+
+          <t-form-item
+            label="付款原因与详细说明"
+            required-mark
+          >
+            <t-textarea
+              v-model="form.reason"
+              placeholder="说明具体事由、线下签批人及付款情况"
+            />
+          </t-form-item>
+
+          <t-form-item label="补充备注（选填）">
+            <t-textarea
+              v-model="form.note"
+              placeholder="其他需要留痕说明的情况"
+            />
+          </t-form-item>
+        </t-form>
+      </section>
+
+      <section
+        v-if="form.openingTreatment === 'post_opening_deduct' && selectedAccount"
+        class="jg-surface-panel backfill-section"
+      >
+        <h3>3. 扣减资金来源池</h3>
+        <p class="backfill-hint">
+          系统仅展示符合当前项目/公司日常归属规则的可用资金来源池；唯一可用来源池已自动填满，多来源池请逐笔填写扣减金额。
+        </p>
+        <t-alert
+          v-if="eligibleSources.length === 0"
+          theme="warning"
+          message="当前账户下暂无符合该项目归属且有余额的资金来源池，请核对「资金账户」余额与来源归属。"
+        />
+        <div
+          v-else
+          class="backfill-sources"
+        >
+          <div
+            v-for="source in eligibleSources"
+            :key="source.id"
+            class="backfill-source-row"
+          >
+            <div class="backfill-source-info">
+              <strong>{{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }}</strong>
+              <span>{{ sourceProjectLabel(source) }} · 可用 {{ formatLedgerMoney(source.amountYuan) }}</span>
+            </div>
+            <t-input
+              v-model="allocationInputs[source.id]"
+              placeholder="本次扣减金额（元）"
+              class="backfill-source-input"
+            />
+          </div>
+          <p class="backfill-hint">
+            已分配合计：<strong>¥{{ centsTextToYuanText(totalAllocatedCents.toString()) }}</strong> / 实付金额：<strong>¥{{ centsTextToYuanText((paidAmountCents ?? 0n).toString()) }}</strong>
+          </p>
+        </div>
+      </section>
+
+      <section class="jg-surface-panel backfill-section">
+        <h3>{{ form.openingTreatment === 'post_opening_deduct' ? '4' : '3' }}. 线下签批与付款凭据</h3>
+        <t-checkbox v-model="form.combinedApprovalAndPaymentProof">
+          签批与付款/领款在同一张单据上（合并上传 1 份扫描件/照片即可，无需重复传图）
+        </t-checkbox>
+
+        <div class="backfill-upload-grid">
+          <div class="backfill-upload-card">
+            <div class="backfill-upload-head">
+              <strong>{{ form.combinedApprovalAndPaymentProof ? '线下签批与付款/领款合并单据（必填）' : '线下已签批依据（必填）' }}</strong>
+              <span>纸质签批单照片、PDF 或微信审批截图</span>
+            </div>
+            <p
+              v-if="approvalProofFile"
+              class="backfill-file-name"
+            >
+              已上传：{{ approvalProofFile.originalName }}
+            </p>
+            <label class="backfill-file-picker">
+              <!-- ui-rules-ignore: native-file-input -->
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                :disabled="uploadingSlot !== null || submitting"
+                @change="onApprovalFileChange"
+              >
+              <span>{{ uploadingSlot === 'approval' ? '上传中...' : approvalProofFile ? '重新上传' : '选择文件上传' }}</span>
+            </label>
+          </div>
+
+          <div
+            v-if="!form.combinedApprovalAndPaymentProof"
+            class="backfill-upload-card"
+          >
+            <div class="backfill-upload-head">
+              <strong>实际付款凭证（必填）</strong>
+              <span>现金领款签收单或银行/微信转账截图</span>
+            </div>
+            <p
+              v-if="paymentVoucherFile"
+              class="backfill-file-name"
+            >
+              已上传：{{ paymentVoucherFile.originalName }}
+            </p>
+            <label class="backfill-file-picker">
+              <!-- ui-rules-ignore: native-file-input -->
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                :disabled="uploadingSlot !== null || submitting"
+                @change="onPaymentFileChange"
+              >
+              <span>{{ uploadingSlot === 'payment' ? '上传中...' : paymentVoucherFile ? '重新上传' : '选择文件上传' }}</span>
+            </label>
+          </div>
+
+          <div class="backfill-upload-card">
+            <div class="backfill-upload-head">
+              <strong>{{ form.businessType === 'employee_loan' && loanOffsetCents > 0n ? '发票与冲抵凭据（必填）' : '发票附件（选填）' }}</strong>
+              <span>如已开具发票或完成暂支冲抵请一并归档</span>
+            </div>
+            <p
+              v-if="invoiceFile"
+              class="backfill-file-name"
+            >
+              已上传：{{ invoiceFile.originalName }}
+            </p>
+            <label class="backfill-file-picker">
+              <!-- ui-rules-ignore: native-file-input -->
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                :disabled="uploadingSlot !== null || submitting"
+                @change="onInvoiceFileChange"
+              >
+              <span>{{ uploadingSlot === 'invoice' ? '上传中...' : invoiceFile ? '重新上传' : '选择文件上传' }}</span>
+            </label>
+          </div>
+
+          <div
+            v-if="form.businessType === 'employee_loan' && form.loanOffsetStatus === 'partial'"
+            class="backfill-upload-card"
+          >
+            <div class="backfill-upload-head">
+              <strong>退回现金凭据（选填）</strong>
+              <span>如员工已退回部分现金，可一并上传收据或转账截图</span>
+            </div>
+            <p
+              v-if="repaymentVoucherFile"
+              class="backfill-file-name"
+            >
+              已上传：{{ repaymentVoucherFile.originalName }}
+            </p>
+            <label class="backfill-file-picker">
+              <!-- ui-rules-ignore: native-file-input -->
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                :disabled="uploadingSlot !== null || submitting"
+                @change="onRepaymentFileChange"
+              >
+              <span>{{ uploadingSlot === 'repayment' ? '上传中...' : repaymentVoucherFile ? '重新上传' : '选择文件上传' }}</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section
+        v-if="selectedAccount?.requiresPasswordOnSubmit && !isResubmit"
+        class="jg-surface-panel backfill-section"
+      >
+        <h3>{{ form.openingTreatment === 'post_opening_deduct' ? '5' : '4' }}. 公共现金保管人密码二次确认</h3>
+        <t-alert
+          theme="info"
+          message="公共现金补录由当前具名保管人（综合部主管）上传凭据并核验本人密码后直接生效入账，同步写入审计日志供财务事后查账；如发现录错，可在详情页执行「冲销作废」。"
+        />
+        <t-form
+          label-align="top"
+          :disabled="submitting"
+        >
+          <t-form-item
+            label="本人当前密码"
+            required-mark
+          >
+            <t-input
+              v-model="form.confirmationPassword"
+              type="password"
+              placeholder="请输入本人当前登录密码"
+            />
+          </t-form-item>
+        </t-form>
+      </section>
+
+      <t-alert
+        v-else-if="selectedAccount"
+        theme="info"
+        message="提交后该补录单据将进入「待财务主管复核」状态，复核确认后正式生效入账（公司账扣减余额 / 历史单据归档入成本或挂账暂支）。"
+      />
+
+      <t-alert
+        v-if="submitError"
+        theme="error"
+        :message="submitError"
+      />
+
+      <div class="backfill-footer">
+        <t-button
+          variant="outline"
+          :disabled="submitting"
+          @click="goBack"
+        >
+          取消返回
+        </t-button>
+        <t-button
+          theme="primary"
+          :loading="submitting"
+          :disabled="uploadingSlot !== null"
+          @click="submit"
+        >
+          {{ isResubmit ? '保存并重新提交复核' : selectedAccount?.directConfirm ? '密码确认并直接生效入账' : '提交财务主管复核' }}
+        </t-button>
+      </div>
+    </div>
+  </JgActionPageShell>
+</template>
+
+<style scoped>
+.backfill-form {
+  display: grid;
+  gap: var(--jg-space-md);
+  min-width: 0;
+}
+
+.backfill-section {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-lg);
+}
+
+.backfill-section h3 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.backfill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--jg-space-md);
+}
+
+.backfill-hint {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.backfill-loan-box {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.backfill-loan-summary {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.backfill-loan-summary strong {
+  color: var(--jg-color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.backfill-sources {
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.backfill-source-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-subtle);
+}
+
+.backfill-source-info {
+  display: grid;
+  gap: 2px;
+}
+
+.backfill-source-info strong {
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
+}
+
+.backfill-source-info span {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+
+.backfill-source-input {
+  width: 200px;
+}
+
+.backfill-upload-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--jg-space-md);
+}
+
+.backfill-upload-card {
+  display: grid;
+  gap: var(--jg-space-xs);
+  align-content: start;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-subtle);
+}
+
+.backfill-upload-head {
+  display: grid;
+  gap: 2px;
+}
+
+.backfill-upload-head strong {
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
+}
+
+.backfill-upload-head span {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+
+.backfill-file-name {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-success);
+  overflow-wrap: anywhere;
+}
+
+.backfill-file-picker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--jg-space-xs) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-brand);
+  border-radius: var(--jg-radius-control);
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-meta);
+  cursor: pointer;
+  width: fit-content;
+}
+
+.backfill-file-picker input {
+  display: none;
+}
+
+.backfill-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--jg-space-sm);
+}
+</style>

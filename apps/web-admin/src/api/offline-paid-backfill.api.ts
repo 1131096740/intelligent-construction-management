@@ -1,0 +1,313 @@
+import { apiFetch } from "./api-fetch";
+import { formatApiErrorMessage } from "./error-message";
+
+export type OfflineBackfillBusinessType =
+  | "expense_reimbursement"
+  | "incidental_expense"
+  | "spot_procurement_payment"
+  | "employee_loan";
+
+export type OfflineBackfillOpeningTreatment =
+  | "post_opening_deduct"
+  | "included_in_opening";
+
+export type OfflineBackfillLoanOffsetStatus = "none" | "partial" | "full";
+
+export type OfflineBackfillStatus =
+  | "pending_review"
+  | "returned"
+  | "confirmed"
+  | "reversed";
+
+export interface OfflineBackfillFileMeta {
+  id: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface OfflineBackfillAccountOption {
+  scopeKey: string;
+  name: string;
+  kind: "public_cash" | "company";
+  asOfDate: string;
+  currentRegistrationId: string;
+  balanceYuan: string | null;
+  hasPendingCorrection: boolean;
+  allowedOpeningTreatments: OfflineBackfillOpeningTreatment[];
+  directConfirm: boolean;
+  requiresPasswordOnSubmit: boolean;
+  sources: Array<{
+    id: string;
+    sourceStatus: "pending" | "known";
+    sourceName: string | null;
+    projectStatus: "pending" | "project" | "company_daily";
+    projectId: string | null;
+    amountYuan: string;
+  }>;
+}
+
+export interface OfflineBackfillOptionsReadModel {
+  accounts: OfflineBackfillAccountOption[];
+  projects: Array<{ id: string; code: string; name: string }>;
+  employees: Array<{ id: string; name: string }>;
+  expenseCategories: Array<{ label: string; costCategoryCode: string }>;
+  canCreate: boolean;
+}
+
+export interface OfflineBackfillListItem {
+  id: string;
+  code: string;
+  status: OfflineBackfillStatus;
+  statusLabel: string;
+  businessType: OfflineBackfillBusinessType;
+  businessTypeLabel: string;
+  scopeKey: string;
+  accountKind: "public_cash" | "company";
+  accountName: string;
+  openingTreatment: OfflineBackfillOpeningTreatment;
+  paidOn: string;
+  paidAmountCents: string;
+  paidAmountYuan: string;
+  projectId: string | null;
+  projectName: string;
+  expenseCategory: string | null;
+  payeeName: string;
+  loanOffsetStatus: OfflineBackfillLoanOffsetStatus | null;
+  loanOffsetAmountCents: string;
+  loanRepaidAmountCents: string;
+  remainingLoanAmountCents: string;
+  summary: string;
+  reason: string;
+  offlineDocumentNo: string | null;
+  createdByUserId: string;
+  createdByName: string;
+  confirmedByName: string | null;
+  confirmedAt: string | null;
+  reversedAt: string | null;
+  updatedAt: string;
+  revision: number;
+  canConfirm: boolean;
+  canReturn: boolean;
+  canResubmit: boolean;
+  canReverse: boolean;
+}
+
+export interface OfflineBackfillDetail extends OfflineBackfillListItem {
+  companyEntityId: string | null;
+  costCategoryCode: string | null;
+  loanBorrowerUserId: string | null;
+  loanOffsetAmountYuan: string;
+  loanRepaidAmountYuan: string;
+  remainingLoanAmountYuan: string;
+  note: string | null;
+  combinedApprovalAndPaymentProof: boolean;
+  approvalProofFile: OfflineBackfillFileMeta;
+  paymentVoucherFile: OfflineBackfillFileMeta | null;
+  invoiceFile: OfflineBackfillFileMeta | null;
+  repaymentVoucherFile: OfflineBackfillFileMeta | null;
+  plannedSourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
+  allocations: Array<{
+    sourceBatchId: string;
+    amountCents: string;
+    amountYuan: string;
+    sourceName: string;
+    projectName: string;
+  }>;
+  currentAccountRegistrationId: string | null;
+  currentAccountBalanceYuan: string | null;
+  currentAccountSources: Array<{
+    id: string;
+    sourceStatus: "pending" | "known";
+    sourceName: string | null;
+    projectStatus: "pending" | "project" | "company_daily";
+    projectId: string | null;
+    amountYuan: string;
+  }>;
+  paymentRegistrationId: string | null;
+  reversalRegistrationId: string | null;
+  loanEntryId: string | null;
+  reversalLoanEntryId: string | null;
+  createdByRoleKey: string;
+  submittedAt: string;
+  reviewNote: string | null;
+  selfReviewReason: string | null;
+  returnedAt: string | null;
+  returnedByName: string | null;
+  returnReason: string | null;
+  reversedByName: string | null;
+  reversalReason: string | null;
+  requiresSelfReview: boolean;
+}
+
+export interface CreateOfflinePaidBackfillInput {
+  businessType: OfflineBackfillBusinessType;
+  scopeKey: string;
+  openingTreatment: OfflineBackfillOpeningTreatment;
+  paidOn: string;
+  paidAmountCents: string;
+  projectId?: string | null;
+  expenseCategory?: string | null;
+  costCategoryCode?: string | null;
+  payeeName?: string | null;
+  loanBorrowerUserId?: string | null;
+  loanOffsetStatus?: OfflineBackfillLoanOffsetStatus | null;
+  loanOffsetAmountCents?: string | null;
+  loanRepaidAmountCents?: string | null;
+  summary: string;
+  reason: string;
+  offlineDocumentNo?: string | null;
+  note?: string | null;
+  combinedApprovalAndPaymentProof: boolean;
+  approvalProofFileId: string;
+  paymentVoucherFileId?: string | null;
+  invoiceFileId?: string | null;
+  repaymentVoucherFileId?: string | null;
+  expectedRegistrationId?: string | null;
+  sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+  confirmationPassword?: string;
+  idempotencyKey: string;
+}
+
+async function parseJson<T>(response: Response, fallback: string): Promise<T> {
+  if (response.ok) return response.json() as Promise<T>;
+  let message = fallback;
+  try {
+    const body = (await response.json()) as { message?: unknown };
+    if (typeof body?.message === "string" && body.message.trim()) {
+      message = body.message;
+    } else if (Array.isArray(body?.message)) {
+      message = body.message.filter((x): x is string => typeof x === "string").join("；") || fallback;
+    }
+  } catch {
+    // keep fallback
+  }
+  throw new Error(formatApiErrorMessage(message, response.status, fallback));
+}
+
+export async function fetchOfflinePaidBackfillOptions() {
+  return parseJson<OfflineBackfillOptionsReadModel>(
+    await apiFetch("/offline-paid-backfills/options"),
+    "补录选项加载失败，请刷新后重试"
+  );
+}
+
+export async function uploadOfflinePaidBackfillProofFile(file: File, idempotencyKey: string) {
+  const form = new FormData();
+  form.append("idempotencyKey", idempotencyKey);
+  form.append("file", file, file.name);
+  return parseJson<OfflineBackfillFileMeta>(
+    await apiFetch("/offline-paid-backfills/proof-file-uploads", {
+      method: "POST",
+      body: form
+    }),
+    "凭据文件上传失败，请重新选择文件"
+  );
+}
+
+export async function fetchOfflinePaidBackfills(query?: {
+  status?: OfflineBackfillStatus;
+  scopeKey?: string;
+  projectId?: string;
+  businessType?: OfflineBackfillBusinessType;
+  keyword?: string;
+}) {
+  const params = new URLSearchParams();
+  if (query?.status) params.set("status", query.status);
+  if (query?.scopeKey) params.set("scopeKey", query.scopeKey);
+  if (query?.projectId) params.set("projectId", query.projectId);
+  if (query?.businessType) params.set("businessType", query.businessType);
+  if (query?.keyword) params.set("keyword", query.keyword);
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  return parseJson<{ items: OfflineBackfillListItem[]; canCreate: boolean }>(
+    await apiFetch(`/offline-paid-backfills${suffix}`),
+    "线下补录列表读取失败，请刷新后重试"
+  );
+}
+
+export async function fetchOfflinePaidBackfillDetail(id: string) {
+  return parseJson<OfflineBackfillDetail>(
+    await apiFetch(`/offline-paid-backfills/${encodeURIComponent(id)}`),
+    "线下补录单据详情读取失败，请刷新后重试"
+  );
+}
+
+export async function createOfflinePaidBackfill(input: CreateOfflinePaidBackfillInput) {
+  return parseJson<OfflineBackfillDetail>(
+    await apiFetch("/offline-paid-backfills", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "补录单据提交失败，请核对内容后重试"
+  );
+}
+
+export async function resubmitOfflinePaidBackfill(
+  id: string,
+  input: CreateOfflinePaidBackfillInput & { expectedRevision: number }
+) {
+  return parseJson<OfflineBackfillDetail>(
+    await apiFetch(`/offline-paid-backfills/${encodeURIComponent(id)}/resubmissions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "修改重提失败，请核对内容后重试"
+  );
+}
+
+export async function confirmOfflinePaidBackfill(
+  id: string,
+  input: {
+    expectedRevision: number;
+    reviewNote: string;
+    expectedRegistrationId?: string | null;
+    sourceAllocations?: Array<{ sourceBatchId: string; amountCents: string }>;
+    selfReviewReason?: string;
+    confirmationPassword?: string;
+    idempotencyKey: string;
+  }
+) {
+  return parseJson<OfflineBackfillDetail>(
+    await apiFetch(`/offline-paid-backfills/${encodeURIComponent(id)}/confirmations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "财务主管复核确认失败，请核对后重试"
+  );
+}
+
+export async function returnOfflinePaidBackfill(
+  id: string,
+  input: { expectedRevision: number; returnReason: string; idempotencyKey: string }
+) {
+  return parseJson<OfflineBackfillDetail>(
+    await apiFetch(`/offline-paid-backfills/${encodeURIComponent(id)}/returns`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "退回操作失败，请稍后重试"
+  );
+}
+
+export async function reverseOfflinePaidBackfill(
+  id: string,
+  input: {
+    reason: string;
+    confirmationPassword: string;
+    expectedRegistrationId?: string | null;
+    idempotencyKey: string;
+  }
+) {
+  return parseJson<OfflineBackfillDetail>(
+    await apiFetch(`/offline-paid-backfills/${encodeURIComponent(id)}/reversals`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input)
+    }),
+    "冲销作废失败，请核对账户状态与密码后重试"
+  );
+}

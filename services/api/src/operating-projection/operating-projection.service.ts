@@ -49,6 +49,10 @@ import {
   summarizeProjectCashReturnPublicCashInflow
 } from "./project-cash-return-projection";
 import {
+  loadActiveOfflinePaidBackfills,
+  offlinePaidBackfillProjectionFacts
+} from "./offline-paid-backfill-projection";
+import {
   type OperatingProjectionExportKind
 } from "./dto/operating-projection-export.dto";
 import {
@@ -1443,6 +1447,16 @@ export class OperatingProjectionService {
         const project = projectById.get(cashReturn.projectId);
         if (!project) continue;
         for (const fact of projectCashReturnProjectionFacts(cashReturn, project)) {
+          accumulator.startFacts([{ ...fact, impacts: [] }]);
+          accumulator.addImpacts(fact.impacts.map((impact) => ({ ...impact, factId: fact.id })));
+          accumulator.finishFacts();
+        }
+      }
+      const activeOfflineBackfills = await loadActiveOfflinePaidBackfills(tx, projectIds, cutoffAt, readAt);
+      for (const backfill of activeOfflineBackfills) {
+        const project = projectById.get(backfill.projectId);
+        if (!project) continue;
+        for (const fact of offlinePaidBackfillProjectionFacts(backfill, project)) {
           accumulator.startFacts([{ ...fact, impacts: [] }]);
           accumulator.addImpacts(fact.impacts.map((impact) => ({ ...impact, factId: fact.id })));
           accumulator.finishFacts();

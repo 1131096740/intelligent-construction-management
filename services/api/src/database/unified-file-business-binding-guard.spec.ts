@@ -209,7 +209,11 @@ function schemaFileBindings(): string[] {
           binding === "TemporaryContractAdvanceRefund.voucherFileId" ||
           binding === "ProjectCashReturnRegistration.evidenceFileId" ||
           binding === "ProjectOwnerContractSupplement.fileId" ||
-          binding === "ExternalContractApplicationFile.fileId") continue;
+          binding === "ExternalContractApplicationFile.fileId" ||
+          binding === "OfflinePaidBackfillRecord.approvalProofFileId" ||
+          binding === "OfflinePaidBackfillRecord.paymentVoucherFileId" ||
+          binding === "OfflinePaidBackfillRecord.invoiceFileId" ||
+          binding === "OfflinePaidBackfillRecord.repaymentVoucherFileId") continue;
       bindings.push(binding);
     }
   }

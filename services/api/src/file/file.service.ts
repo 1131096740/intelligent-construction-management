@@ -2741,6 +2741,38 @@ export class FileService {
       return;
     }
 
+    const offlineBackfillClient = tx as unknown as {
+      offlinePaidBackfillRecord?: Prisma.TransactionClient["offlinePaidBackfillRecord"];
+    };
+    const offlineBackfillEvidence = typeof offlineBackfillClient.offlinePaidBackfillRecord?.findFirst === "function"
+      ? await offlineBackfillClient.offlinePaidBackfillRecord.findFirst({
+          where: {
+            OR: [
+              { approvalProofFileId: file.id },
+              { paymentVoucherFileId: file.id },
+              { invoiceFileId: file.id },
+              { repaymentVoucherFileId: file.id }
+            ]
+          },
+          select: { id: true }
+        })
+      : null;
+    if (offlineBackfillEvidence) {
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      if (!roles.some((role) => [
+        "comprehensive_director",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role))) {
+        throw new ForbiddenException("当前账号无权读取线下已付补录凭证");
+      }
+      return;
+    }
+
     const approvalFormClients = tx as unknown as {
       pdfDocument?: Prisma.TransactionClient["pdfDocument"];
       approvalFormGenerationClaim?: Prisma.TransactionClient["approvalFormGenerationClaim"];

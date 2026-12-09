@@ -33,7 +33,9 @@ export interface FundBalanceRegistration {
     | "employee_loan_repayment"
     | "employee_loan_repayment_reversal"
     | "cash_return_receipt"
-    | "cash_return_reversal";
+    | "cash_return_reversal"
+    | "offline_backfill_payment"
+    | "offline_backfill_reversal";
   status: "confirmed" | "pending_review" | "returned" | "withdrawn";
   previousRegistrationId: string | null;
   balanceYuan: string | null;
@@ -72,7 +74,9 @@ export type FundAccountLedgerBusinessKind =
   | "advance_receipt"
   | "principal_return"
   | "payment_refund"
-  | "payment_correction";
+  | "payment_correction"
+  | "offline_backfill_payment"
+  | "offline_backfill_reversal";
 export interface FundAccountLedgerSourceChange {
   sourceStatus: "pending" | "known";
   sourceName: string | null;
@@ -84,7 +88,7 @@ export interface FundAccountLedgerSourceChange {
 }
 export interface FundAccountLedgerEntry {
   id: string;
-  entrySource: "registration" | "contract_payment";
+  entrySource: "registration" | "contract_payment" | "offline_backfill";
   registrationId: string | null;
   executionId: string | null;
   scopeKey: string;

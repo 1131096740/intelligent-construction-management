@@ -668,6 +668,41 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { title: "登记实际付款", activeNavigationPath: "/费用与报销工作台" }
       },
       {
+        path: "线下已付补录/新建",
+        component: () => import("../pages/funds/OfflinePaidBackfillCreatePage.vue"),
+        meta: {
+          requiredRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "补录线下已审批已付款单据",
+          activeNavigationPath: "/费用与报销工作台"
+        }
+      },
+      {
+        path: "线下已付补录/:id/修改",
+        component: () => import("../pages/funds/OfflinePaidBackfillCreatePage.vue"),
+        meta: {
+          requiredRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "修改线下已付补录单",
+          activeNavigationPath: "/费用与报销工作台"
+        }
+      },
+      {
+        path: "线下已付补录/:id",
+        component: () => import("../pages/funds/OfflinePaidBackfillDetailPage.vue"),
+        meta: {
+          requiredRoleKeys: [
+            "comprehensive_director",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager"
+          ],
+          title: "线下已付补录详情",
+          activeNavigationPath: "/费用与报销工作台"
+        }
+      },
+      {
         path: "其他项目付款",
         redirect: "/费用与报销工作台?type=incidental_expense"
       },

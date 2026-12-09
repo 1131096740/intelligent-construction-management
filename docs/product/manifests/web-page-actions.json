@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 439,
+    "registeredActionCount": 446,
     "pageActionCount": 95,
-    "backgroundActionCount": 344,
-    "reachableVueFileCount": 240,
-    "routeRootCount": 88,
-    "totalVueFileCount": 246,
-    "parsedVueFileCount": 246,
-    "reachableProductionModuleCount": 414,
-    "templateEventDirectiveCount": 1553,
+    "backgroundActionCount": 351,
+    "reachableVueFileCount": 242,
+    "routeRootCount": 91,
+    "totalVueFileCount": 248,
+    "parsedVueFileCount": 248,
+    "reachableProductionModuleCount": 417,
+    "templateEventDirectiveCount": 1572,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 441,
-    "candidateProductionMutationConsumerCount": 441,
-    "acceptedProductionMutationConsumerCount": 441,
-    "productionMutationConsumerPairCount": 441,
+    "coveredProductionMutationConsumerCount": 448,
+    "candidateProductionMutationConsumerCount": 448,
+    "acceptedProductionMutationConsumerCount": 448,
+    "productionMutationConsumerPairCount": 448,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 427,
-    "reachableProductionModuleCount": 414,
-    "totalVueFileCount": 246,
-    "parsedVueFileCount": 246
+    "totalProductionModuleCount": 430,
+    "reachableProductionModuleCount": 417,
+    "totalVueFileCount": 248,
+    "parsedVueFileCount": 248
   },
   "actions": [
     {
@@ -12525,7 +12525,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 971,
+        "sourceLine": 993,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12590,7 +12590,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 862,
+        "sourceLine": 884,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12659,7 +12659,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 869,
+        "sourceLine": 891,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12728,7 +12728,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 964,
+        "sourceLine": 986,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12794,7 +12794,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 985,
+        "sourceLine": 1007,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -18317,6 +18317,532 @@
             "localCallChain": [
               "submitNecessaryExpenseReserveWithCapability",
               "transitionNecessaryExpenseReserve"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id"
+      ],
+      "ownerRoutePaths": [
+        "/线下已付补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmOfflinePaidBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 105,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "wrapper": "confirmOfflinePaidBackfill",
+          "method": "POST",
+          "path": "/offline-paid-backfills/:param/confirmations",
+          "normalizedKey": "POST /offline-paid-backfills/:param/confirmations",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/offline-paid-backfills/:id/confirmations",
+            "normalizedKey": "POST /offline-paid-backfills/:param/confirmations",
+            "controller": "OfflinePaidBackfillController",
+            "handler": "confirm",
+            "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmOfflinePaidBackfillWithCapability",
+              "confirmOfflinePaidBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.create",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id/修改",
+        "/线下已付补录/新建"
+      ],
+      "ownerRoutePaths": [
+        "/线下已付补录/:id/修改",
+        "/线下已付补录/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createOfflinePaidBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 202,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "wrapper": "createOfflinePaidBackfill",
+          "method": "POST",
+          "path": "/offline-paid-backfills",
+          "normalizedKey": "POST /offline-paid-backfills",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/offline-paid-backfills",
+            "normalizedKey": "POST /offline-paid-backfills",
+            "controller": "OfflinePaidBackfillController",
+            "handler": "create",
+            "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createOfflinePaidBackfillWithCapability",
+              "createOfflinePaidBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id"
+      ],
+      "ownerRoutePaths": [
+        "/线下已付补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadOfflineBackfillFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 95,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadOfflineBackfillFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 124,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadOfflineBackfillFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 124,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.proof.upload",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id/修改",
+        "/线下已付补录/新建"
+      ],
+      "ownerRoutePaths": [
+        "/线下已付补录/:id/修改",
+        "/线下已付补录/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadOfflineBackfillProofWithCapability",
+        "kind": "background_call",
+        "sourceLine": 195,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "wrapper": "uploadOfflinePaidBackfillProofFile",
+          "method": "POST",
+          "path": "/offline-paid-backfills/proof-file-uploads",
+          "normalizedKey": "POST /offline-paid-backfills/proof-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/offline-paid-backfills/proof-file-uploads",
+            "normalizedKey": "POST /offline-paid-backfills/proof-file-uploads",
+            "controller": "OfflinePaidBackfillController",
+            "handler": "uploadProofFile",
+            "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadOfflineBackfillProofWithCapability",
+              "uploadOfflinePaidBackfillProofFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id/修改",
+        "/线下已付补录/新建"
+      ],
+      "ownerRoutePaths": [
+        "/线下已付补录/:id/修改",
+        "/线下已付补录/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitOfflinePaidBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 211,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "wrapper": "resubmitOfflinePaidBackfill",
+          "method": "POST",
+          "path": "/offline-paid-backfills/:param/resubmissions",
+          "normalizedKey": "POST /offline-paid-backfills/:param/resubmissions",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/offline-paid-backfills/:id/resubmissions",
+            "normalizedKey": "POST /offline-paid-backfills/:param/resubmissions",
+            "controller": "OfflinePaidBackfillController",
+            "handler": "resubmit",
+            "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitOfflinePaidBackfillWithCapability",
+              "resubmitOfflinePaidBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.return",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id"
+      ],
+      "ownerRoutePaths": [
+        "/线下已付补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnOfflinePaidBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 115,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "wrapper": "returnOfflinePaidBackfill",
+          "method": "POST",
+          "path": "/offline-paid-backfills/:param/returns",
+          "normalizedKey": "POST /offline-paid-backfills/:param/returns",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/offline-paid-backfills/:id/returns",
+            "normalizedKey": "POST /offline-paid-backfills/:param/returns",
+            "controller": "OfflinePaidBackfillController",
+            "handler": "returnRecord",
+            "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "returnOfflinePaidBackfillWithCapability",
+              "returnOfflinePaidBackfill"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id"
+      ],
+      "ownerRoutePaths": [
+        "/线下已付补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseOfflinePaidBackfillWithCapability",
+        "kind": "background_call",
+        "sourceLine": 125,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "wrapper": "reverseOfflinePaidBackfill",
+          "method": "POST",
+          "path": "/offline-paid-backfills/:param/reversals",
+          "normalizedKey": "POST /offline-paid-backfills/:param/reversals",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/offline-paid-backfills/:id/reversals",
+            "normalizedKey": "POST /offline-paid-backfills/:param/reversals",
+            "controller": "OfflinePaidBackfillController",
+            "handler": "reverse",
+            "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseOfflinePaidBackfillWithCapability",
+              "reverseOfflinePaidBackfill"
             ]
           },
           "ticketFollowups": []

@@ -11,6 +11,10 @@ import {
   type ExpenseClaimLedgerRow,
   type ExpenseClaimWorkbenchView
 } from "../../api/expense-claim.api";
+import {
+  fetchOfflinePaidBackfills,
+  type OfflineBackfillListItem
+} from "../../api/offline-paid-backfill.api";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
@@ -42,6 +46,34 @@ interface ExpenseLedgerPosition {
   filtersExpanded: boolean;
 }
 
+interface UnifiedExpenseWorkbenchRow extends ExpenseClaimLedgerRow {
+  isOfflineBackfill?: boolean;
+  offlineBackfillId?: string;
+  offlineRemainingLoanCents?: string;
+}
+
+const OFFLINE_BACKFILL_CREATE_ROLES = new Set(["comprehensive_director", "finance_staff", "finance_director"]);
+const OFFLINE_BACKFILL_READ_ROLES = new Set([
+  "comprehensive_director",
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "chairman",
+  "general_manager",
+  "deputy_general_manager"
+]);
+
+const userRoleSet = computed(() => new Set([
+  ...(auth.user?.globalRoleKeys ?? []),
+  ...(auth.user?.roleKeys ?? [])
+]));
+const canCreateOfflineBackfill = computed(() =>
+  [...userRoleSet.value].some(role => OFFLINE_BACKFILL_CREATE_ROLES.has(role))
+);
+const canViewOfflineBackfills = computed(() =>
+  [...userRoleSet.value].some(role => OFFLINE_BACKFILL_READ_ROLES.has(role))
+);
+
 const historyPosition = window.history.state?.expenseLedgerPosition as ExpenseLedgerPosition | undefined;
 const returnPosition = historyPosition?.userId === auth.user?.id ? historyPosition : undefined;
 const returnQuery = returnPosition?.query;
@@ -53,18 +85,98 @@ let pendingReturnFocus = returnPosition?.claimId;
 const loading = ref(false);
 const loadError = ref("");
 const rows = ref<ExpenseClaimLedgerRow[]>([]);
+const offlineBackfillItems = ref<OfflineBackfillListItem[]>([]);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const total = ref(0);
 const currentPage = ref(returnQuery?.page ?? 1);
 const pageSize = 20;
 const summary = ref({ total: 0, drafts: 0, inProgress: 0, pendingFunds: 0, ended: 0, knownAmountRows: 0 });
-const summaryItems = computed(() => [
-  { label: "当前记录", value: `${summary.value.total} 条` },
-  { label: "草稿", value: `${summary.value.drafts} 条` },
-  { label: "审批中", value: `${summary.value.inProgress} 条` },
-  { label: "待付款 / 待冲销", value: `${summary.value.pendingFunds} 条`, tone: "primary" as const },
-  { label: "已结束", value: `${summary.value.ended ?? 0} 条` }
-]);
+const filteredOfflineRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
+  return offlineBackfillItems.value
+    .filter((item) => {
+      if (claimType.value === "reimbursement" && item.businessType !== "expense_reimbursement") return false;
+      if (claimType.value === "incidental_expense" && item.businessType !== "incidental_expense" && item.businessType !== "spot_procurement_payment") return false;
+      if (claimType.value === "loan" && item.businessType !== "employee_loan") return false;
+      if (dateFrom.value && item.paidOn < dateFrom.value) return false;
+      if (dateTo.value && item.paidOn > dateTo.value) return false;
+      if (status.value && item.statusLabel !== status.value) return false;
+      if (view.value === "drafts") return item.status === "returned";
+      if (view.value === "in_progress") return item.status === "pending_review";
+      if (view.value === "pending_funds") {
+        return item.status === "confirmed" && item.businessType === "employee_loan" && BigInt(item.remainingLoanAmountCents) > 0n;
+      }
+      if (view.value === "ended") return item.status === "confirmed" || item.status === "reversed";
+      return true;
+    })
+    .map((item): UnifiedExpenseWorkbenchRow => {
+      const mappedClaimType = item.businessType === "employee_loan"
+        ? "loan"
+        : item.businessType === "expense_reimbursement"
+          ? "reimbursement"
+          : "incidental_expense";
+      const mappedStatus = item.status === "confirmed"
+        ? "disbursed"
+        : item.status === "pending_review"
+          ? "approval_pending"
+          : item.status === "returned"
+            ? "rejected"
+            : "voided";
+      const settledCents = item.businessType === "employee_loan"
+        ? (BigInt(item.paidAmountCents) - BigInt(item.remainingLoanAmountCents)).toString()
+        : item.paidAmountCents;
+      return {
+        id: `offline:${item.id}`,
+        offlineBackfillId: item.id,
+        isOfflineBackfill: true,
+        offlineRemainingLoanCents: item.remainingLoanAmountCents,
+        code: item.code,
+        claimType: mappedClaimType,
+        claimTypeLabel: item.businessTypeLabel,
+        categoryLabel: item.expenseCategory || "线下补录",
+        loanFundingChannel: item.accountKind === "public_cash" ? "public_cash" : "company",
+        status: mappedStatus,
+        statusLabel: item.statusLabel,
+        projectId: item.projectId,
+        projectName: item.projectName,
+        companyName: item.accountName,
+        applicantName: item.businessType === "employee_loan" ? item.payeeName : item.createdByName,
+        handledByName: item.createdByName,
+        reason: item.summary ? `${item.summary}（${item.reason}）` : item.reason,
+        payeeName: item.payeeName,
+        requestedAmountCents: item.paidAmountCents,
+        requestedAmountYuan: item.paidAmountYuan,
+        loanOffsetAmountCents: item.loanOffsetAmountCents,
+        companyPayableAmountCents: item.paidAmountCents,
+        fundedAmountCents: settledCents,
+        updatedAt: item.updatedAt,
+        currentNodeName: item.status === "pending_review" ? "财务主管复核" : "—",
+        pendingApproverNames: item.status === "pending_review" ? "财务主管" : "—",
+        returnReason: item.status === "returned" ? "财务主管已退回，请查看详情并修改重提" : ""
+      };
+    });
+});
+const displayRows = computed<UnifiedExpenseWorkbenchRow[]>(() => {
+  if (currentPage.value !== 1 || !filteredOfflineRows.value.length) return rows.value;
+  return [...filteredOfflineRows.value, ...rows.value].sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
+});
+const displayTotal = computed(() => total.value + filteredOfflineRows.value.length);
+const summaryItems = computed(() => {
+  const offlinePendingReview = offlineBackfillItems.value.filter(i => i.status === "pending_review").length;
+  const offlineReturned = offlineBackfillItems.value.filter(i => i.status === "returned").length;
+  const offlinePendingLoan = offlineBackfillItems.value.filter(
+    i => i.status === "confirmed" && i.businessType === "employee_loan" && BigInt(i.remainingLoanAmountCents) > 0n
+  ).length;
+  const offlineEnded = offlineBackfillItems.value.filter(i => i.status === "confirmed" || i.status === "reversed").length;
+  return [
+    { label: "当前记录", value: `${summary.value.total + offlineBackfillItems.value.length} 条` },
+    { label: "草稿", value: `${summary.value.drafts + offlineReturned} 条` },
+    { label: "审批中", value: `${summary.value.inProgress + offlinePendingReview} 条` },
+    { label: "待付款 / 待冲销", value: `${summary.value.pendingFunds + offlinePendingLoan} 条`, tone: "primary" as const },
+    { label: "已结束", value: `${(summary.value.ended ?? 0) + offlineEnded} 条` }
+  ];
+});
 const projectId = ref(returnQuery?.projectId ?? "");
 const dateFrom = ref(returnQuery?.dateFrom ?? "");
 const dateTo = ref(returnQuery?.dateTo ?? "");
@@ -201,14 +313,14 @@ const exportFilters = computed(() => {
   return filters;
 });
 
-const mobileRows = computed(() => rows.value.map((row) => ({
+const mobileRows = computed(() => displayRows.value.map((row) => ({
   id: row.id,
-  title: row.reason || row.claimTypeLabel,
+  title: `${row.isOfflineBackfill ? "[线下补录] " : ""}${row.reason || row.claimTypeLabel}`,
   code: row.code,
   meta: row.projectName,
   status: row.statusLabel,
   tone: statusTone(row.status, Boolean(row.latestRejection)),
-  amount: `申请 ${displayExpenseAmount(row.requestedAmountYuan, row.requestedAmountCents)}`,
+  amount: `${row.isOfflineBackfill ? "实付" : "申请"} ${displayExpenseAmount(row.requestedAmountYuan, row.requestedAmountCents)}`,
   facts: [
     ...(row.latestRejection
       ? [{ label: "驳回意见", value: `${row.latestRejection.actorName}：${row.latestRejection.comment || "已驳回，请核对修改"}` }]
@@ -219,17 +331,19 @@ const mobileRows = computed(() => rows.value.map((row) => ({
     ...(row.pendingApproverNames && row.pendingApproverNames !== "—"
       ? [{ label: "当前处理人", value: row.pendingApproverNames }]
       : []),
-    { label: "报销单位", value: row.companyName },
+    { label: row.isOfflineBackfill ? "付款账户" : "报销单位", value: row.companyName },
     { label: "报销人 / 借款人", value: row.applicantName },
     { label: "收款对象", value: row.payeeName }
   ],
-  nextAction: row.status === "voided" || row.status === "withdrawn"
-    ? "查看已结束留痕"
-    : row.latestRejection
-      ? "查看驳回意见并修改重提"
-      : row.status === "draft"
-        ? "继续填写"
-        : "查看办理进度"
+  nextAction: row.isOfflineBackfill
+    ? "查看线下补录详情"
+    : row.status === "voided" || row.status === "withdrawn"
+      ? "查看已结束留痕"
+      : row.latestRejection
+        ? "查看驳回意见并修改重提"
+        : row.status === "draft"
+          ? "继续填写"
+          : "查看办理进度"
 })));
 
 function claimTypeLabel(value: string) {
@@ -243,11 +357,20 @@ function statusTone(value: string, hasRejection = false) {
   return "default" as const;
 }
 
-function settledAmount(row: ExpenseClaimLedgerRow) {
+function settledAmount(row: UnifiedExpenseWorkbenchRow) {
+  if (row.isOfflineBackfill) {
+    return `¥${centsTextToYuanText(row.fundedAmountCents)}`;
+  }
   return `¥${centsTextToYuanText((BigInt(row.loanOffsetAmountCents) + BigInt(row.fundedAmountCents)).toString())}`;
 }
 
-function outstandingAmount(row: ExpenseClaimLedgerRow) {
+function outstandingAmount(row: UnifiedExpenseWorkbenchRow) {
+  if (row.isOfflineBackfill) {
+    if (row.claimType === "loan") {
+      return `¥${centsTextToYuanText(row.offlineRemainingLoanCents ?? "0")}`;
+    }
+    return "¥0.00";
+  }
   if (row.claimType === "loan") {
     const remaining = BigInt(row.requestedAmountCents) - BigInt(row.fundedAmountCents);
     return `¥${centsTextToYuanText((remaining > 0n ? remaining : 0n).toString())}`;
@@ -272,6 +395,26 @@ function openDetail(claimId: string) {
     window.history.replaceState({ ...window.history.state, expenseLedgerPosition }, "");
   }
   void router.push(`/费用与报销/${encodeURIComponent(claimId)}`);
+}
+
+function openRowDetail(row: UnifiedExpenseWorkbenchRow) {
+  if (row.isOfflineBackfill && row.offlineBackfillId) {
+    void router.push(`/线下已付补录/${encodeURIComponent(row.offlineBackfillId)}`);
+    return;
+  }
+  openDetail(row.id);
+}
+
+function openRowById(id: string) {
+  if (id.startsWith("offline:")) {
+    void router.push(`/线下已付补录/${encodeURIComponent(id.slice("offline:".length))}`);
+    return;
+  }
+  openDetail(id);
+}
+
+function openOfflineBackfillCreate() {
+  void router.push("/线下已付补录/新建");
 }
 
 function openCreate() {
@@ -306,8 +449,17 @@ async function loadWorkbench(page = 1) {
   loading.value = true;
   loadError.value = "";
   try {
-    const result = await fetchExpenseClaimLedger(query);
+    const [result, offlineResult] = await Promise.all([
+      fetchExpenseClaimLedger(query),
+      canViewOfflineBackfills.value
+        ? fetchOfflinePaidBackfills({
+          projectId: query.projectId,
+          keyword: query.keyword
+        }).catch(() => ({ items: [] as OfflineBackfillListItem[], canCreate: false }))
+        : Promise.resolve({ items: [] as OfflineBackfillListItem[], canCreate: false })
+    ]);
     if (request !== latestRequest) return;
+    offlineBackfillItems.value = offlineResult.items;
     const lastPage = Math.max(1, result.pagination.totalPages);
     if (page > lastPage) {
       await loadWorkbench(lastPage);
@@ -477,6 +629,14 @@ onMounted(async () => {
         导出当前筛选
       </t-button>
       <t-button
+        v-if="canCreateOfflineBackfill"
+        variant="outline"
+        size="small"
+        @click="openOfflineBackfillCreate"
+      >
+        补录线下已付单据
+      </t-button>
+      <t-button
         theme="primary"
         size="small"
         @click="openCreate"
@@ -637,10 +797,10 @@ onMounted(async () => {
 
       <JgResultState
         :loading="loading"
-        :has-results="rows.length > 0"
+        :has-results="displayRows.length > 0"
         :error="loadError"
         empty-title="当前条件下暂无费用申请"
-        empty-description="可调整筛选条件；新建费用报销和借款进入本台账。"
+        empty-description="可调整筛选条件；新建费用报销、借款及线下已付补录单据均汇总在本台账。"
         @retry="loadWorkbench(currentPage)"
       >
         <div
@@ -652,26 +812,36 @@ onMounted(async () => {
             size="small"
             table-layout="fixed"
             :columns="visibleTableColumns"
-            :data="rows"
+            :data="displayRows"
             :loading="loading"
             :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
             horizontal-scroll-affixed-bottom
             @sort-change="onSortChange"
           >
             <template #code="{ row }">
-              <t-link
-                class="jg-mono-code"
-                :data-expense-claim-id="row.id"
-                tabindex="0"
-                :href="router.resolve(`/费用与报销/${encodeURIComponent(row.id)}`).href"
-                theme="primary"
-                @click.exact.prevent="openDetail(row.id)"
-              >
-                {{ row.code }}
-              </t-link>
+              <div class="expense-code-cell">
+                <t-link
+                  class="jg-mono-code"
+                  :data-expense-claim-id="row.id"
+                  tabindex="0"
+                  :href="router.resolve(row.isOfflineBackfill && row.offlineBackfillId ? `/线下已付补录/${encodeURIComponent(row.offlineBackfillId)}` : `/费用与报销/${encodeURIComponent(row.id)}`).href"
+                  theme="primary"
+                  @click.exact.prevent="openRowDetail(row)"
+                >
+                  {{ row.code }}
+                </t-link>
+                <t-tag
+                  v-if="row.isOfflineBackfill"
+                  theme="warning"
+                  variant="light"
+                  size="small"
+                >
+                  线下补录
+                </t-tag>
+              </div>
             </template>
             <template #claimTypeLabel="{ row }">
-              {{ claimTypeLabel(row.claimType) }}
+              {{ row.isOfflineBackfill ? row.claimTypeLabel : claimTypeLabel(row.claimType) }}
             </template>
             <template #requestedAmount="{ row }">
               <span class="expense-amount expense-amount--strong">{{ displayExpenseAmount(row.requestedAmountYuan, row.requestedAmountCents) }}</span>
@@ -705,7 +875,7 @@ onMounted(async () => {
                 <t-link
                   theme="primary"
                   hover="color"
-                  @click="openDetail(row.id)"
+                  @click="openRowDetail(row)"
                 >
                   查看详情
                 </t-link>
@@ -720,13 +890,13 @@ onMounted(async () => {
           <BusinessMobileCards
             :items="mobileRows"
             :loading="loading"
-            @open="openDetail"
+            @open="openRowById"
           />
         </div>
       </JgResultState>
 
       <footer class="jg-ledger-card__footer expense-ledger-footer">
-        <span>共 {{ total }} 条 · 第 {{ currentPage }} 页</span>
+        <span>共 {{ displayTotal }} 条 · 第 {{ currentPage }} 页</span>
         <t-pagination
           v-if="total > pageSize"
           size="small"
@@ -906,6 +1076,13 @@ onMounted(async () => {
 
 .expense-ledger-card :deep(.t-table td) {
   font-size: var(--jg-font-size-body);
+}
+
+.expense-code-cell {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
 }
 
 .expense-amount {
