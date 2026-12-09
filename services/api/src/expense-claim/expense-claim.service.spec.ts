@@ -555,7 +555,7 @@ describe("ExpenseClaimService", () => {
     );
   });
 
-  it("requires a project and rejects material classification for incidental expenses", async () => {
+  it("requires payee name and rejects material classification for incidental expenses (allowing company-daily scope)", async () => {
     const { service, tx } = createHarness();
 
     await expect(
@@ -567,7 +567,7 @@ describe("ExpenseClaimService", () => {
         reason: "临时服务",
         requestedAmountCents: "1000"
       } as never)
-    ).rejects.toThrow("零星费用必须选择项目");
+    ).rejects.toThrow("零星费用收款对象必填");
 
     await expect(
       service.create("user-a", {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
+import { chinaDateOnly, type BusinessEntryDraftPayload, type BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import BusinessEntryGrid from "../../../components/BusinessEntryGrid.vue";
 
 export interface ExpenseClaimLineDraft extends Record<string, string> {
@@ -29,16 +29,44 @@ const drafts = computed<BusinessEntryDraftPayload[]>({
 function emptyLine(): ExpenseClaimLineDraft {
   return {
     expenseCategory: "",
-    occurredOn: new Date().toISOString().slice(0, 10),
+    occurredOn: chinaDateOnly(new Date()),
     purpose: "",
     quantity: "",
-    receiptCount: "0",
+    receiptCount: "1",
     amountYuan: "",
     evidenceType: "invoice",
     noEvidenceReason: "",
     remark: ""
   };
 }
+
+function updateLineField(index: number, field: keyof ExpenseClaimLineDraft, value: unknown) {
+  const text = String(value ?? "");
+  const next = props.modelValue.map((line, lineIndex) =>
+    lineIndex === index
+      ? {
+          ...line,
+          [field]:
+            field === "evidenceType"
+              ? text === "none" || text === "receipt_or_other"
+                ? text
+                : "invoice"
+              : text
+        }
+      : line
+  );
+  emit("update:modelValue", next);
+}
+
+function handleLineChange(index: number, field: keyof ExpenseClaimLineDraft) {
+  return (value: unknown) => updateLineField(index, field, value);
+}
+
+const evidenceTypeOptions = [
+  { label: "发票", value: "invoice" },
+  { label: "收据/其他凭证", value: "receipt_or_other" },
+  { label: "暂无凭证（需填原因）", value: "none" }
+];
 
 function addLine() { emit("update:modelValue", [...props.modelValue, emptyLine()]); }
 
@@ -84,14 +112,134 @@ defineExpose({ emptyLine });
         添加费用行
       </t-button>
     </header>
-    <BusinessEntryGrid
-      v-model="drafts"
-      :definition="definition"
-      :readonly="readonly"
-    />
+    <div class="expense-claim-line-editor__desktop">
+      <BusinessEntryGrid
+        v-model="drafts"
+        :definition="definition"
+        :readonly="readonly"
+      />
+    </div>
+    <div
+      class="expense-claim-line-editor__mobile"
+      aria-label="移动端费用明细卡片"
+    >
+      <article
+        v-for="(line, index) in modelValue"
+        :key="index"
+        class="expense-claim-line-editor__card"
+      >
+        <div class="expense-claim-line-editor__card-head">
+          <strong>第 {{ index + 1 }} 项费用</strong>
+          <t-button
+            v-if="!readonly && modelValue.length > 1"
+            size="small"
+            theme="danger"
+            variant="text"
+            @click="removeLine(index)"
+          >
+            删除
+          </t-button>
+        </div>
+        <div class="expense-claim-line-editor__card-grid">
+          <label class="expense-claim-line-editor__field">
+            <span>费用类别 *</span>
+            <t-input
+              :value="line.expenseCategory"
+              :readonly="readonly"
+              placeholder="如：差旅费 / 交通费 / 餐费"
+              @change="handleLineChange(index, 'expenseCategory')"
+            />
+          </label>
+          <label class="expense-claim-line-editor__field">
+            <span>金额（元）*</span>
+            <t-input
+              :value="line.amountYuan"
+              :readonly="readonly"
+              inputmode="decimal"
+              placeholder="如 128.50"
+              suffix="元"
+              @change="handleLineChange(index, 'amountYuan')"
+            />
+          </label>
+          <label class="expense-claim-line-editor__field">
+            <span>用途说明 *</span>
+            <t-input
+              :value="line.purpose"
+              :readonly="readonly"
+              placeholder="简要说明这笔钱花在何处"
+              @change="handleLineChange(index, 'purpose')"
+            />
+          </label>
+          <label class="expense-claim-line-editor__field">
+            <span>发生日期 *</span>
+            <t-input
+              :value="line.occurredOn"
+              :readonly="readonly"
+              type="date"
+              @change="handleLineChange(index, 'occurredOn')"
+            />
+          </label>
+        </div>
+        <details class="expense-claim-line-editor__optional">
+          <summary>更多选填（凭证类型、单据张数、数量、备注）</summary>
+          <div class="expense-claim-line-editor__card-grid">
+            <label class="expense-claim-line-editor__field">
+              <span>凭证类型</span>
+              <t-select
+                :value="line.evidenceType"
+                :disabled="readonly"
+                :options="evidenceTypeOptions"
+                @change="handleLineChange(index, 'evidenceType')"
+              />
+            </label>
+            <label class="expense-claim-line-editor__field">
+              <span>单据张数</span>
+              <t-input
+                :value="line.receiptCount"
+                :readonly="readonly"
+                inputmode="numeric"
+                placeholder="默认 1"
+                @change="handleLineChange(index, 'receiptCount')"
+              />
+            </label>
+            <label
+              v-if="line.evidenceType === 'none'"
+              class="expense-claim-line-editor__field"
+            >
+              <span>无凭证原因 *</span>
+              <t-input
+                :value="line.noEvidenceReason"
+                :readonly="readonly"
+                placeholder="请说明为何没有发票或收据"
+                @change="handleLineChange(index, 'noEvidenceReason')"
+              />
+            </label>
+            <label class="expense-claim-line-editor__field">
+              <span>数量（选填）</span>
+              <t-input
+                :value="line.quantity"
+                :readonly="readonly"
+                inputmode="decimal"
+                placeholder="可留空"
+                @change="handleLineChange(index, 'quantity')"
+              />
+            </label>
+            <label class="expense-claim-line-editor__field">
+              <span>备注（选填）</span>
+              <t-input
+                :value="line.remark"
+                :readonly="readonly"
+                placeholder="选填说明"
+                @change="handleLineChange(index, 'remark')"
+              />
+            </label>
+          </div>
+        </details>
+      </article>
+    </div>
     <div
       v-if="!readonly && modelValue.length > 1"
-      class="expense-claim-line-editor__actions"
+      class="expense-claim-line-editor__actions expense-claim-line-editor__desktop"
       aria-label="费用行操作"
     >
       <t-button
@@ -115,4 +263,46 @@ defineExpose({ emptyLine });
 .expense-claim-line-editor h3 { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-section-title); }
 .expense-claim-line-editor p { margin-top: var(--jg-space-xs); color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .expense-claim-line-editor__actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
+.expense-claim-line-editor__mobile { display: none; gap: var(--jg-space-md); }
+.expense-claim-line-editor__card {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-md);
+  background: var(--jg-color-bg-muted);
+}
+.expense-claim-line-editor__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+}
+.expense-claim-line-editor__card-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+}
+.expense-claim-line-editor__field {
+  display: grid;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.expense-claim-line-editor__optional {
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  padding-top: var(--jg-space-xs);
+}
+.expense-claim-line-editor__optional summary {
+  cursor: pointer;
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  margin-bottom: var(--jg-space-xs);
+}
+@media (max-width: 768px) {
+  .expense-claim-line-editor__desktop { display: none; }
+  .expense-claim-line-editor__mobile { display: grid; }
+}
 </style>

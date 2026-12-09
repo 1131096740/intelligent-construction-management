@@ -4,23 +4,23 @@
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
     "routeCount": 869,
-    "classificationOverrideCount": 219,
-    "derivedProductionPageCount": 650,
-    "classificationOverrideSha256": "2656e0da475d8694173661e6568a840e95aab460a332292fddee73e4c4573bb1",
-    "consumerSurfaceOverrideSha256": "668ab4fb570a926a573ceb0cdb03d79a6f6bda59fe85c8a6261a2884000173e5",
+    "classificationOverrideCount": 222,
+    "derivedProductionPageCount": 647,
+    "classificationOverrideSha256": "dd46bc1514434c994e2d6099303783a3bc55232e5be54279b027d4279c7e63c3",
+    "consumerSurfaceOverrideSha256": "3a1ab565407407174f78b56cd9efaa49f642c9023988a47587f8eda2969426e9",
     "usageCounts": {
-      "page": 669,
+      "page": 666,
       "external_takeover": 73,
       "exit_candidate": 13,
-      "internal_task": 114,
+      "internal_task": 117,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 682,
+      "web_api_wrapper": 679,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 112,
+      "operator_endpoint": 115,
       "none": 66
     }
   },
@@ -920,6 +920,24 @@
       "reason": "issue_403_actual_purchase_batch_detail_and_update_api_not_yet_consumed_by_web_page"
     },
     {
+      "method": "GET",
+      "path": "/other-project-payments",
+      "usage": "internal_task",
+      "reason": "batch2_scheme_a_merged_other_project_payment_into_expense_claim_workbench"
+    },
+    {
+      "method": "GET",
+      "path": "/other-project-payments/entry",
+      "usage": "internal_task",
+      "reason": "batch2_scheme_a_merged_other_project_payment_into_expense_claim_workbench"
+    },
+    {
+      "method": "GET",
+      "path": "/other-project-payments/:claimId",
+      "usage": "internal_task",
+      "reason": "batch2_scheme_a_merged_other_project_payment_into_expense_claim_workbench"
+    },
+    {
       "method": "POST",
       "path": "/other-project-payments",
       "usage": "internal_task",
@@ -1650,6 +1668,24 @@
       "path": "/actual-purchase-batches/:batchId",
       "consumerSurface": "operator_endpoint",
       "reason": "issue_403_actual_purchase_batch_detail_and_update_api_not_yet_consumed_by_web_page"
+    },
+    {
+      "method": "GET",
+      "path": "/other-project-payments",
+      "consumerSurface": "operator_endpoint",
+      "reason": "batch2_scheme_a_merged_other_project_payment_into_expense_claim_workbench"
+    },
+    {
+      "method": "GET",
+      "path": "/other-project-payments/entry",
+      "consumerSurface": "operator_endpoint",
+      "reason": "batch2_scheme_a_merged_other_project_payment_into_expense_claim_workbench"
+    },
+    {
+      "method": "GET",
+      "path": "/other-project-payments/:claimId",
+      "consumerSurface": "operator_endpoint",
+      "reason": "batch2_scheme_a_merged_other_project_payment_into_expense_claim_workbench"
     },
     {
       "method": "POST",

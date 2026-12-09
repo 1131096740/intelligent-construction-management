@@ -123,8 +123,7 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
     label: "综合岗",
     items: [
       { label: "综合采购申请", path: "/综合采购申请", access: "general_procurement_request" },
-      { label: "费用与报销工作台", path: "/费用与报销工作台", access: "expense_claim_workbench" },
-      { label: "其他项目付款", path: "/其他项目付款", access: "other_project_payment" }
+      { label: "费用与报销工作台", path: "/费用与报销工作台", access: "expense_claim_workbench" }
     ]
   },
   {
@@ -661,8 +660,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "其他项目付款",
-        component: () => import("../pages/other-project-payment/OtherProjectPaymentPage.vue"),
-        meta: { title: "其他项目付款", requiredRoleKeys: otherProjectPaymentRoleKeys }
+        redirect: "/费用与报销工作台?type=incidental_expense"
       },
       {
         path: "零星采购收货/:procurementId",

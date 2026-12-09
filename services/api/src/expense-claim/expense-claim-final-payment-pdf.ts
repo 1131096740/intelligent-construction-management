@@ -9,6 +9,7 @@ export type ExpenseClaimFinalPaymentPdfInput = {
   title?: string;
   footerText?: string;
   offsetLabel?: string;
+  offsetValueText?: string;
   payableLabel?: string;
   paidLabel?: string;
   code: string;
@@ -50,7 +51,7 @@ export async function renderExpenseClaimFinalPaymentPdf(input: ExpenseClaimFinal
   y = row(doc, margin, y, [64, width - 64], 32, ["报销人 / 事由", `${input.applicantName}；${input.reason}`]);
   y = row(doc, margin, y, [64, 112, 64, 112, 64, width - 416], 24, [
     "申请金额", `￥${input.requestedAmountYuan ?? formatMoneyCentsAsYuan(input.requestedAmountCents)}`,
-    input.offsetLabel ?? "借款冲销", `￥${formatMoneyCentsAsYuan(input.loanOffsetAmountCents)}`,
+    input.offsetLabel ?? "借款冲销", input.offsetValueText ?? `￥${formatMoneyCentsAsYuan(input.loanOffsetAmountCents)}`,
     input.payableLabel ?? "公司补付", `￥${formatMoneyCentsAsYuan(input.companyPayableAmountCents)}`
   ]);
   y = row(doc, margin, y, [64, 150, 52, width - 266], 24, [
@@ -65,7 +66,7 @@ export async function renderExpenseClaimFinalPaymentPdf(input: ExpenseClaimFinal
   for (const payment of input.payments) {
     y = row(doc, margin, y, paymentWidths, 24, [
       formatDate(payment.paidAt),
-      payment.paymentMethod,
+      formatPaymentMethodLabel(payment.paymentMethod),
       `￥${formatMoneyCentsAsYuan(payment.amountCents)}`,
       ...(hasRegisteredPayers ? [payment.actualPayerName ?? input.paymentSubjectName] : []),
       payment.note ?? ""
@@ -84,6 +85,17 @@ function row(doc: PDFKit.PDFDocument, startX: number, startY: number, widths: nu
     x += cellWidth;
   }
   return startY + height;
+}
+
+function formatPaymentMethodLabel(method: string) {
+  const normalized = method.trim();
+  const labels: Record<string, string> = {
+    bank_transfer: "银行转账",
+    cash: "现金",
+    wechat: "微信",
+    alipay: "支付宝"
+  };
+  return labels[normalized] ?? (normalized || "未填写");
 }
 
 function formatDate(value: Date) {

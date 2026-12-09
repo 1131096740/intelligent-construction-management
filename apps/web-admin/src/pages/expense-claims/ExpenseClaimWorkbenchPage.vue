@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
@@ -30,6 +30,7 @@ import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 
+const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 
@@ -69,6 +70,18 @@ const dateFrom = ref(returnQuery?.dateFrom ?? "");
 const dateTo = ref(returnQuery?.dateTo ?? "");
 const keyword = ref(returnQuery?.keyword ?? "");
 const status = ref(returnQuery?.status ?? "");
+function normalizeClaimTypeParam(value: unknown): "" | "reimbursement" | "incidental_expense" | "loan" {
+  return value === "reimbursement" || value === "incidental_expense" || value === "loan" ? value : "";
+}
+const claimType = ref<"" | "reimbursement" | "incidental_expense" | "loan">(
+  normalizeClaimTypeParam(route.query.type) || (returnQuery?.claimType ?? "")
+);
+const claimTypeOptions = [
+  { label: "全部类型", value: "" },
+  { label: "员工报销", value: "reimbursement" },
+  { label: "无合同直接付款", value: "incidental_expense" },
+  { label: "暂支备用金", value: "loan" }
+];
 const tableSort = ref<PersonalTableSort | null>(returnPosition?.sort ?? null);
 const filtersExpanded = ref(returnPosition?.filtersExpanded ?? false);
 const showColumnSettings = ref(false);
@@ -172,6 +185,12 @@ const exportFilters = computed(() => {
   if (dateFrom.value) filters.push({ label: "开始日期", value: dateFrom.value });
   if (dateTo.value) filters.push({ label: "结束日期", value: dateTo.value });
   if (status.value) filters.push({ label: "状态", value: status.value });
+  if (claimType.value) {
+    filters.push({
+      label: "业务类型",
+      value: claimTypeOptions.find((item) => item.value === claimType.value)?.label ?? claimType.value
+    });
+  }
   if (keyword.value.trim()) filters.push({ label: "关键词", value: keyword.value.trim() });
   if (view.value !== "all") {
     filters.push({
@@ -214,7 +233,7 @@ const mobileRows = computed(() => rows.value.map((row) => ({
 })));
 
 function claimTypeLabel(value: string) {
-  return value === "loan" ? "暂支备用金" : value === "incidental_expense" ? "费用付款" : "费用报销";
+  return value === "loan" ? "暂支备用金" : value === "incidental_expense" ? "无合同直接付款" : "员工报销";
 }
 
 function statusTone(value: string, hasRejection = false) {
@@ -233,7 +252,8 @@ function outstandingAmount(row: ExpenseClaimLedgerRow) {
     const remaining = BigInt(row.requestedAmountCents) - BigInt(row.fundedAmountCents);
     return `¥${centsTextToYuanText((remaining > 0n ? remaining : 0n).toString())}`;
   }
-  return `¥${centsTextToYuanText(row.companyPayableAmountCents)}`;
+  const remaining = BigInt(row.companyPayableAmountCents) - BigInt(row.fundedAmountCents);
+  return `¥${centsTextToYuanText((remaining > 0n ? remaining : 0n).toString())}`;
 }
 
 function dateTime(value: string) {
@@ -255,12 +275,17 @@ function openDetail(claimId: string) {
 }
 
 function openCreate() {
-  void router.push("/费用与报销工作台/新建");
+  void router.push(
+    claimType.value
+      ? { path: "/费用与报销工作台/新建", query: { type: claimType.value } }
+      : "/费用与报销工作台/新建"
+  );
 }
 
 function queryParams(page = currentPage.value): ExpenseClaimLedgerQuery {
   return {
     view: view.value,
+    claimType: claimType.value || undefined,
     page,
     pageSize,
     projectId: projectId.value || undefined,
@@ -321,6 +346,7 @@ function resetFilters() {
   dateTo.value = "";
   keyword.value = "";
   status.value = "";
+  claimType.value = "";
   tableSort.value = null;
   void loadWorkbench(1);
 }
@@ -389,13 +415,23 @@ function getStorage(): Storage | null {
   }
 }
 
+const EXPORT_COLUMN_KEY_MAP: Record<string, string> = {
+  requestedAmount: "requestedAmountYuan",
+  settledAmount: "settledAmountYuan",
+  outstandingAmount: "outstandingAmountYuan",
+  updatedAt: "updatedAtIso"
+};
+
 async function confirmExport() {
   exporting.value = true;
   exportError.value = "";
   try {
+    const mappedColumns = preferences.value.visibleColumnKeys.map(
+      (key) => EXPORT_COLUMN_KEY_MAP[key] ?? key
+    );
     await downloadExpenseClaimLedger({
       ...queryParams(1),
-      columns: preferences.value.visibleColumnKeys.join(",")
+      columns: mappedColumns.join(",")
     });
     showExport.value = false;
   } catch (cause) {
@@ -406,6 +442,16 @@ async function confirmExport() {
 }
 
 watch(view, () => void loadWorkbench(1));
+watch(claimType, () => void loadWorkbench(1));
+watch(
+  () => route.query.type,
+  (nextType) => {
+    const normalized = normalizeClaimTypeParam(nextType);
+    if (normalized !== claimType.value && nextType !== undefined) {
+      claimType.value = normalized;
+    }
+  }
+);
 watch(preferenceKey, loadPreferences, { immediate: true });
 onMounted(async () => {
   void loadWorkbench(currentPage.value);
@@ -477,6 +523,14 @@ onMounted(async () => {
       <div class="jg-ledger-card__toolbar expense-ledger-toolbar">
         <div class="expense-claim-workbench__toolbar-row">
           <div class="expense-claim-workbench__quick-filters">
+            <label class="expense-claim-workbench__filter-field">
+              <span class="sr-only">业务类型</span>
+              <t-select
+                v-model="claimType"
+                aria-label="业务类型"
+                :options="claimTypeOptions"
+              />
+            </label>
             <label class="expense-claim-workbench__filter-field expense-claim-workbench__filter-field--project">
               <span class="sr-only">项目或使用单位</span>
               <t-select
@@ -525,7 +579,7 @@ onMounted(async () => {
               {{ showColumnSettings ? "收起列设置" : "列设置" }}
             </t-button>
             <t-button
-              v-if="filtersExpanded || keyword || projectId || status || dateFrom || dateTo"
+              v-if="filtersExpanded || keyword || projectId || status || claimType || dateFrom || dateTo"
               variant="text"
               size="small"
               @click="resetFilters"

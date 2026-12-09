@@ -27,6 +27,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   updated: [];
+  downloadFile: [fileId: string, reason: string];
 }>();
 
 const error = ref("");
@@ -114,6 +115,15 @@ function formatMoney(cents: string) {
 
 function formatDate(value: string | null | undefined) {
   return value ? formatBeijingDateTime(value, { seconds: true, emptyText: "未记录" }) : "未记录";
+}
+
+function formatPaymentMethod(value: string | null | undefined) {
+  if (!value) return "未记录方式";
+  if (value === "bank_transfer") return "银行转账";
+  if (value === "cash") return "现金";
+  if (value === "wechat") return "微信";
+  if (value === "alipay") return "支付宝";
+  return value;
 }
 
 function eligibleLoanDisbursementSources(account: FundAccount) {
@@ -668,9 +678,18 @@ async function generateFinalDisbursementPdf() {
             class="loan-funds-panel__row"
           >
             <span>
-              {{ formatDate(item.occurredAt) }} · {{ item.fundAccountName || (item.fundingChannel === "public_cash" ? "公共现金" : "公司账户") }} · {{ item.paymentMethod ?? "未记录方式" }} · {{ formatMoney(item.amountCents) }}
+              {{ formatDate(item.occurredAt) }} · {{ item.fundAccountName || (item.fundingChannel === "public_cash" ? "公共现金" : "公司账户") }} · {{ formatPaymentMethod(item.paymentMethod) }} · {{ formatMoney(item.amountCents) }}
               <template v-if="item.note">（{{ item.note }}）</template>
             </span>
+            <t-button
+              v-if="item.voucherFileId"
+              size="small"
+              theme="primary"
+              variant="text"
+              @click="emit('downloadFile', item.voucherFileId, '下载暂支放款凭证')"
+            >
+              下载凭证
+            </t-button>
           </div>
         </div>
         <span v-else>尚未登记实际放款</span>
@@ -686,28 +705,50 @@ async function generateFinalDisbursementPdf() {
             class="loan-funds-panel__row"
           >
             <span>
-              {{ formatDate(repayment.repaidAt) }} · {{ repayment.fundAccountName || (repayment.fundingChannel === "public_cash" ? "公共现金" : "公司账户") }} · {{ repayment.paymentMethod }} · {{ formatMoney(repayment.amountCents) }} ·
+              {{ formatDate(repayment.repaidAt) }} · {{ repayment.fundAccountName || (repayment.fundingChannel === "public_cash" ? "公共现金" : "公司账户") }} · {{ formatPaymentMethod(repayment.paymentMethod) }} · {{ formatMoney(repayment.amountCents) }} ·
               {{ repayment.status === "confirmed" ? "已收款生效" : repayment.status === "reversed" ? "已冲销" : "待确认" }}
               <template v-if="repayment.confirmedByName">（收款人：{{ repayment.confirmedByName }}）</template>
               <template v-if="repayment.reversalReason">（冲销原因：{{ repayment.reversalReason }}）</template>
             </span>
-            <t-button
-              v-if="repayment.status === 'confirmed' && detail.fundsPermissions?.canReverseLoanRepayment"
-              size="small"
-              theme="danger"
-              variant="text"
-              @click="openReverseDialog(repayment)"
-            >
-              冲销
-            </t-button>
+            <div class="loan-funds-panel__row-actions">
+              <t-button
+                v-if="repayment.voucherFileId"
+                size="small"
+                theme="primary"
+                variant="text"
+                @click="emit('downloadFile', repayment.voucherFileId, '下载暂支退还收款凭据')"
+              >
+                下载凭证
+              </t-button>
+              <t-button
+                v-if="repayment.status === 'confirmed' && detail.fundsPermissions?.canReverseLoanRepayment"
+                size="small"
+                theme="danger"
+                variant="text"
+                @click="openReverseDialog(repayment)"
+              >
+                冲销
+              </t-button>
+            </div>
           </div>
         </div>
         <span v-else>尚无余款退回记录</span>
       </t-descriptions-item>
       <t-descriptions-item label="放款归档 PDF">
-        <span v-if="detail.finalPaymentPdf">
-          已归档（{{ formatDate(detail.finalPaymentPdf.createdAt) }}）
-        </span>
+        <div
+          v-if="detail.finalPaymentPdf"
+          class="loan-funds-panel__row"
+        >
+          <span>已归档（{{ formatDate(detail.finalPaymentPdf.createdAt) }}）</span>
+          <t-button
+            size="small"
+            theme="primary"
+            variant="text"
+            @click="emit('downloadFile', detail.finalPaymentPdf.fileId, '下载暂支放款归档 PDF')"
+          >
+            下载归档 PDF
+          </t-button>
+        </div>
         <span v-else>待全部放款完成后自动生成</span>
       </t-descriptions-item>
     </t-descriptions>
