@@ -1232,7 +1232,8 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       ])
     );
 
-    // 2. 历史合同接管：创建专业分包接管 -> 上传扫描件 -> 推财务确认期初（含历史已结）-> 主管归档生效
+    // 2. 历史合同接管：创建专业分包接管（含中文与全角括号合同编号）-> 上传扫描件 -> 推财务确认期初（含历史已结）-> 主管归档生效
+    const proContractNo = `YNTT1（新运粮河分洪）-2025(分)-${suffix}`;
     const proCreate = await api<{
       takeover: { id: string };
       contract: { id: string; contractTypeKey: string };
@@ -1242,7 +1243,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       projectId,
       form: {
         contractName: `历史幕墙专业分包合同-${suffix}`,
-        contractNo: `HT-PRO-${suffix}`,
+        contractNo: proContractNo,
         contractTypeKey: "professional_subcontract",
         contractRelationship: "in_ledger",
         partyB: { name: `云南幕墙专业分包公司-${suffix}` },
@@ -1283,11 +1284,14 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     const proContract = await prisma.contract.findUniqueOrThrow({ where: { id: proContractId } });
     const proVersion = await prisma.contractVersion.findUniqueOrThrow({ where: { id: proVersionId } });
     const proTakeover = await prisma.contractTakeover.findUniqueOrThrow({ where: { id: proId } });
+    const proEvidence = await prisma.contractTakeoverSettlementEvidence.findFirst({ where: { takeoverId: proId } });
+    expect(proContract.code).toBe(proContractNo);
     expect(proContract.contractTypeKey).toBe("professional_subcontract");
     expect(proVersion).toMatchObject({ status: "effective", settlementMode: "settlement_required" });
     expect(proTakeover.historicalSettledCents).toBe(3_000_000n);
     expect(proTakeover.historicalPaidCents).toBe(2_000_000n);
     expect(proTakeover.historicalInitialSettlementId).toBeTruthy();
+    expect(proEvidence).toBeTruthy();
 
     const settleOpts = await api<Array<{ contractId: string; canCreateSettlement: boolean; settlementUnavailableReason: string | null }>>(
       "contract_staff",

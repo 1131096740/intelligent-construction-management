@@ -10,7 +10,9 @@ import {
 } from "@nestjs/common";
 import { Prisma, type Contract, type ContractTakeover, type ContractVersion } from "@prisma/client";
 import { randomUUID } from "node:crypto";
-import { PDFDocument } from "pdf-lib";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import PDFDocument = require("pdfkit");
 import {
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   canPerform,
@@ -272,6 +274,16 @@ function totalHistoricalPaidYuanFromTakeover(takeover: Pick<ContractTakeover, "h
   return Number(takeover.historicalPaidCents + (takeover.historicalAdvancePaidCents ?? 0n)) / 100;
 }
 
+let cachedOpeningEvidenceFontBuffer: Buffer | null = null;
+function getOpeningEvidenceFontBuffer(): Buffer {
+  if (!cachedOpeningEvidenceFontBuffer) {
+    cachedOpeningEvidenceFontBuffer = readFileSync(
+      resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf")
+    );
+  }
+  return cachedOpeningEvidenceFontBuffer;
+}
+
 async function buildOpeningSettlementEvidencePdf(params: {
   takeoverId: string;
   contractCode: string;
@@ -279,15 +291,30 @@ async function buildOpeningSettlementEvidencePdf(params: {
   paidYuan: number;
   approvedAt: Date;
 }): Promise<Buffer> {
-  const pdf = await PDFDocument.create();
-  const page = pdf.addPage([595, 420]);
-  page.drawText("Historical Contract Takeover - Opening Settlement Confirmation", { x: 40, y: 360, size: 14 });
-  page.drawText(`Takeover ID: ${params.takeoverId}`, { x: 40, y: 320, size: 11 });
-  page.drawText(`Contract Code: ${params.contractCode}`, { x: 40, y: 295, size: 11 });
-  page.drawText(`Opening Settled Amount (CNY): ${params.settledYuan.toFixed(2)}`, { x: 40, y: 270, size: 11 });
-  page.drawText(`Opening Paid Amount (CNY): ${params.paidYuan.toFixed(2)}`, { x: 40, y: 245, size: 11 });
-  page.drawText(`Confirmed At (UTC): ${params.approvedAt.toISOString()}`, { x: 40, y: 220, size: 11 });
-  return Buffer.from(await pdf.save());
+  const doc = new PDFDocument({ size: [595, 420], margin: 40 });
+  doc.registerFont("cn", getOpeningEvidenceFontBuffer());
+  doc.font("cn");
+  const chunks: Buffer[] = [];
+  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<Buffer>((resolveDone, rejectDone) => {
+    doc.on("end", () => resolveDone(Buffer.concat(chunks)));
+    doc.on("error", rejectDone);
+  });
+  const contentWidth = doc.page.width - 80;
+  doc.fontSize(15).text("历史合同接管 · 期初结算确认依据", 40, 48, { width: contentWidth });
+  doc.moveDown(0.8);
+  doc.fontSize(11);
+  doc.text(`接管单号：${params.takeoverId}`, { width: contentWidth });
+  doc.moveDown(0.5);
+  doc.text(`合同编号：${params.contractCode}`, { width: contentWidth });
+  doc.moveDown(0.5);
+  doc.text(`接管前历史已结算金额：${params.settledYuan.toFixed(2)} 元`, { width: contentWidth });
+  doc.moveDown(0.5);
+  doc.text(`接管前历史已付金额：${params.paidYuan.toFixed(2)} 元`, { width: contentWidth });
+  doc.moveDown(0.5);
+  doc.text(`确认时间（UTC）：${params.approvedAt.toISOString()}`, { width: contentWidth });
+  doc.end();
+  return done;
 }
 
 function parseInput(input: unknown) {
@@ -1131,7 +1158,8 @@ export class ContractSimpleTakeoverService {
           contractId: true,
           takeoverStatus: true,
           historicalSettledCents: true,
-          historicalPaidCents: true
+          historicalPaidCents: true,
+          historicalAdvancePaidCents: true
         }
       });
       if (preTakeover && preTakeover.takeoverStatus === "pending_review" && preTakeover.historicalSettledCents > 0n) {
@@ -1154,7 +1182,7 @@ export class ContractSimpleTakeoverService {
                 takeoverId,
                 contractCode: preContract.code || preContract.temporaryCode || takeoverId.slice(0, 8),
                 settledYuan: Number(preTakeover.historicalSettledCents) / 100,
-                paidYuan: Number(preTakeover.historicalPaidCents) / 100,
+                paidYuan: totalHistoricalPaidYuanFromTakeover(preTakeover),
                 approvedAt: new Date()
               });
               const uploaded = await this.files.uploadPrivateFile({

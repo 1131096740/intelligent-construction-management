@@ -1751,6 +1751,8 @@ export class ExpenseClaimService {
         data: {
           status: "voided",
           voidedAt: now,
+          voidedByUserId: actorUserId,
+          voidReason: reason,
           approvalInstanceId: null
         }
       });
