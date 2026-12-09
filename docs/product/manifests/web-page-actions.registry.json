@@ -2740,81 +2740,6 @@
       ]
     },
     {
-      "id": "spot-procurement.invoice-append",
-      "usage": "page_action",
-      "routePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
-      "trigger": {
-        "element": "t-button",
-        "event": "click",
-        "handler": "appendInvoice"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "spotReceiptCapability.availableActions",
-        "key": "append_invoice"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "name": "executeSpotProcurementInvoiceAppend"
-        }
-      ]
-    },
-    {
-      "id": "spot-procurement.invoice-invalidate",
-      "usage": "page_action",
-      "routePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
-      "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
-        "handler": "invalidateInvoice"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "spotPaymentCapability.invoice.invoices",
-        "key": "invalidate_invoice"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "name": "invalidateSpotProcurementPaymentInvoice"
-        }
-      ]
-    },
-    {
-      "id": "spot-procurement.receipt-pdf-refresh",
-      "usage": "page_action",
-      "routePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
-      "trigger": {
-        "element": "t-popconfirm",
-        "event": "confirm",
-        "handler": "refreshReceiptPdf"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "spotReceiptCapability.availableActions",
-        "key": "refresh_receipt_pdf"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "name": "refreshSpotProcurementReceiptPdf"
-        }
-      ]
-    },
-    {
       "id": "spot-procurement.submit",
       "usage": "page_action",
       "routePaths": [
@@ -3441,106 +3366,6 @@
         {
           "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
           "name": "uploadSpotProcurementExecutionVoucherFile"
-        }
-      ]
-    },
-    {
-      "id": "spot-procurement-receipt.discrepancy.confirm",
-      "usage": "background",
-      "routePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmSpotProcurementDiscrepancyWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "confirm_discrepancy"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "name": "createSpotProcurementDiscrepancy"
-        }
-      ]
-    },
-    {
-      "id": "spot-procurement-receipt.refund.record",
-      "usage": "background",
-      "routePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "recordSpotProcurementRefundWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "record_refund"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "name": "recordSpotProcurementRefund"
-        }
-      ]
-    },
-    {
-      "id": "spot-procurement-receipt.refund-voucher.upload",
-      "usage": "background",
-      "routePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadSpotProcurementRefundVoucherWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "record_refund"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "name": "uploadSpotProcurementRefundVoucherFile"
-        }
-      ]
-    },
-    {
-      "id": "spot-procurement-receipt.invoice-file.upload",
-      "usage": "background",
-      "routePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadSpotProcurementInvoiceFileWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "append_invoice"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "name": "uploadSpotProcurementInvoiceFile"
         }
       ]
     },
@@ -9165,131 +8990,6 @@
       ]
     },
     {
-      "id": "actual-purchase-batch.create",
-      "usage": "page_action",
-      "routePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue",
-      "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
-        "handler": "createBatch"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "canCreate"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/actual-purchase-batch.api.ts",
-          "name": "createActualPurchaseBatch"
-        }
-      ]
-    },
-    {
-      "id": "actual-purchase-batch.spot-payment",
-      "usage": "page_action",
-      "routePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue",
-      "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
-        "handler": "createPayment"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "canPay"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/actual-purchase-batch.api.ts",
-          "name": "createActualPurchaseBatchSpotPayment"
-        }
-      ]
-    },
-    {
-      "id": "actual-purchase-batch.correction-request",
-      "usage": "page_action",
-      "routePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue",
-      "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
-        "handler": "requestCorrection"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "batch.costVersion > 0"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/actual-purchase-batch.api.ts",
-          "name": "requestActualPurchaseBatchCorrection"
-        }
-      ]
-    },
-    {
-      "id": "actual-purchase-batch.correction-confirm",
-      "usage": "page_action",
-      "routePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue",
-      "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
-        "handler": "confirmCorrection"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "correction.status === 'pending_confirm'"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/actual-purchase-batch.api.ts",
-          "name": "confirmActualPurchaseBatchCorrection"
-        }
-      ]
-    },
-    {
-      "id": "actual-purchase-batch.refund-record",
-      "usage": "page_action",
-      "routePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue",
-      "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
-        "handler": "recordRefund"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "Number(batch.capacity.paidAmountCents) > 0"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/actual-purchase-batch.api.ts",
-          "name": "recordActualPurchaseBatchRefund"
-        }
-      ]
-    },
-    {
       "id": "history-expense.precheck",
       "usage": "page_action",
       "routePaths": [
@@ -11136,6 +10836,227 @@
         {
           "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
+      "id": "spot-procurement.invoice-append",
+      "usage": "background",
+      "routePaths": [
+        "/零星材料付款/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "appendSpotPaymentInvoiceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canAppendInvoice"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "name": "executeSpotProcurementInvoiceAppend"
+        }
+      ]
+    },
+    {
+      "id": "spot-procurement-payment.invoice-file.upload",
+      "usage": "background",
+      "routePaths": [
+        "/零星材料付款/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadSpotPaymentInvoiceFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canAppendInvoice"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "name": "uploadSpotPaymentInvoiceFile"
+        }
+      ]
+    },
+    {
+      "id": "spot-procurement.invoice-invalidate",
+      "usage": "background",
+      "routePaths": [
+        "/零星材料付款/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "invalidateSpotProcurementPaymentInvoiceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canInvalidateInvoice"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "name": "invalidateSpotProcurementPaymentInvoice"
+        }
+      ]
+    },
+    {
+      "id": "spot-procurement-payment.downloadPrivateFileByTicket",
+      "usage": "background",
+      "routePaths": [
+        "/零星材料付款/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadPrivateFileByTicketWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
+      "id": "spot-procurement.close",
+      "usage": "background",
+      "routePaths": [
+        "/零星采购/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "closeSpotProcurementWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "detail_action",
+        "source": "capability.availableActions",
+        "key": "close_procurement"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "name": "closeSpotProcurement"
+        }
+      ]
+    },
+    {
+      "id": "spot-procurement.direct-payment.upload-file",
+      "usage": "background",
+      "routePaths": [
+        "/零星采购/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/components/DirectSpotPaymentDialog.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadSpotProcurementDirectPaymentFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "detail_action",
+        "source": "capability.availableActions",
+        "key": "create_direct_payment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "name": "uploadSpotProcurementDirectPaymentFile"
+        }
+      ]
+    },
+    {
+      "id": "spot-procurement.direct-payment.create",
+      "usage": "background",
+      "routePaths": [
+        "/零星采购/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/components/DirectSpotPaymentDialog.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createDirectSpotPaymentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "detail_action",
+        "source": "capability.availableActions",
+        "key": "create_direct_payment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "name": "createDirectSpotPayment"
+        }
+      ]
+    },
+    {
+      "id": "general-procurement.close",
+      "usage": "background",
+      "routePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "closeProcurementWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canClose"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
+          "name": "closeProcurement"
+        }
+      ]
+    },
+    {
+      "id": "general-procurement.submitExpenseClaim",
+      "usage": "background",
+      "routePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitExpenseClaimWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "submit_expense_claim"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "submitExpenseClaim"
         }
       ]
     }

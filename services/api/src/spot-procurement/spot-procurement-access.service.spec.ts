@@ -1506,60 +1506,95 @@ describe("SpotProcurementAccessService", () => {
       .resolves.toBe("denied");
   });
 
-  it("does not grant final-node access from a stale approval instance", async () => {
+  it("grants company leadership oversight on non-draft payments while keeping drafts isolated from stale approvals", async () => {
     const frozenNodes = [
       { roleKeys: ["comprehensive_director"] },
       { roleKeys: ["chairman", "general_manager"], mode: "or" }
     ];
+    const baseFixture: AccessFixture = {
+      procurements: [
+        {
+          id: "procurement-1",
+          projectId: "project-1",
+          applicantUserId: "applicant-1",
+          handlerUserId: "handler-1"
+        }
+      ],
+      payments: [
+        {
+          id: "payment-1",
+          procurementId: "procurement-1",
+          projectId: "project-1",
+          handlerUserId: "handler-1",
+          status: "returned"
+        },
+        {
+          id: "payment-draft",
+          procurementId: "procurement-1",
+          projectId: "project-1",
+          handlerUserId: "handler-1",
+          status: "draft"
+        }
+      ],
+      approvals: [
+        {
+          id: "approval-new",
+          businessType: "spot_procurement_payment",
+          businessId: "payment-1",
+          status: "approved",
+          currentNodeIndex: 1,
+          frozenNodes,
+          applicantUserId: "handler-1"
+        },
+        {
+          id: "approval-stale",
+          businessType: "spot_procurement_payment",
+          businessId: "payment-draft",
+          status: "approval_pending",
+          currentNodeIndex: 1,
+          frozenNodes,
+          applicantUserId: "handler-1"
+        }
+      ],
+      globalRoleKeys: ["chairman"]
+    };
     const service = new SpotProcurementAccessService(
-      buildPrisma({
-        procurements: [
-          {
-            id: "procurement-1",
-            projectId: "project-1",
-            applicantUserId: "applicant-1",
-            handlerUserId: "handler-1"
-          }
-        ],
-        payments: [
-          {
-            id: "payment-1",
-            procurementId: "procurement-1",
-            projectId: "project-1",
-            handlerUserId: "handler-1",
-            status: "returned"
-          }
-        ],
-        approvals: [
-          {
-            id: "approval-new",
-            businessType: "spot_procurement_payment",
-            businessId: "payment-1",
-            status: "approved",
-            currentNodeIndex: 1,
-            frozenNodes,
-            applicantUserId: "handler-1"
-          },
-          {
-            id: "approval-stale",
-            businessType: "spot_procurement_payment",
-            businessId: "payment-1",
-            status: "approval_pending",
-            currentNodeIndex: 1,
-            frozenNodes,
-            applicantUserId: "handler-1"
-          }
-        ],
-        globalRoleKeys: ["chairman"]
-      }) as never
+      buildPrisma(baseFixture) as never
     );
 
     await expect(
       service.accessiblePaymentIds(["payment-1"], "chairman-1")
+    ).resolves.toEqual(new Set(["payment-1"]));
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma({
+          ...baseFixture,
+          approvals: [
+            {
+              id: "approval-new",
+              businessType: "spot_procurement_payment",
+              businessId: "payment-draft",
+              status: "approved",
+              currentNodeIndex: 1,
+              frozenNodes,
+              applicantUserId: "handler-1"
+            },
+            {
+              id: "approval-stale",
+              businessType: "spot_procurement_payment",
+              businessId: "payment-draft",
+              status: "approval_pending",
+              currentNodeIndex: 1,
+              frozenNodes,
+              applicantUserId: "handler-1"
+            }
+          ]
+        }) as never
+      ).accessiblePaymentIds(["payment-draft"], "chairman-1")
     ).resolves.toEqual(new Set());
   });
 
-  it("lets only project-scoped finance staff see an executable payment before the first execution", async () => {
+  it("lets both project-scoped and global finance staff see an executable payment before the first execution while denying unrelated roles", async () => {
     const base: AccessFixture = {
       procurements: [
         {
@@ -1595,6 +1630,14 @@ describe("SpotProcurementAccessService", () => {
           globalRoleKeys: ["finance_staff"]
         }) as never
       ).accessiblePaymentIds(["payment-1"], "global-finance")
+    ).resolves.toEqual(new Set(["payment-1"]));
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma({
+          ...base,
+          globalRoleKeys: ["employee"]
+        }) as never
+      ).accessiblePaymentIds(["payment-1"], "unrelated-employee")
     ).resolves.toEqual(new Set());
   });
 
@@ -1704,17 +1747,24 @@ describe("SpotProcurementAccessService", () => {
         buildPrisma({ ...base, projectRoleKeys: ["finance_staff"] }) as never
       ).accessiblePaymentIds(["payment-1"], "finance-a")
     ).resolves.toEqual(new Set());
-    for (const role of ["material_director", "employee"]) {
-      await expect(
-        new SpotProcurementAccessService(
-          buildPrisma({
-            ...base,
-            paymentMethods: [],
-            projectRoleKeys: [role]
-          }) as never
-        ).accessiblePaymentIds(["payment-1"], `${role}-1`)
-      ).resolves.toEqual(new Set());
-    }
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma({
+          ...base,
+          paymentMethods: [],
+          projectRoleKeys: ["employee"]
+        }) as never
+      ).accessiblePaymentIds(["payment-1"], "employee-1")
+    ).resolves.toEqual(new Set());
+    await expect(
+      new SpotProcurementAccessService(
+        buildPrisma({
+          ...base,
+          paymentMethods: [],
+          projectRoleKeys: ["material_director"]
+        }) as never
+      ).accessiblePaymentIds(["payment-1"], "material_director-1")
+    ).resolves.toEqual(new Set(["payment-1"]));
     await expect(
       new SpotProcurementAccessService(
         buildPrisma({
@@ -1727,7 +1777,7 @@ describe("SpotProcurementAccessService", () => {
     ).resolves.toEqual(new Set());
   });
 
-  it("grants awaiting-refund visibility only to current-project finance and only for the projected owner payment", async () => {
+  it("grants paid/settled and awaiting-refund visibility to same-project finance while isolating cross-project finance", async () => {
     const base: AccessFixture = {
       procurements: [
         {
@@ -1774,19 +1824,11 @@ describe("SpotProcurementAccessService", () => {
 
     await expect(
       service.accessiblePaymentIds(["payment-old", "payment-owner"], "finance-a")
-    ).resolves.toEqual(new Set(["payment-owner"]));
+    ).resolves.toEqual(new Set(["payment-old", "payment-owner"]));
     await expect(
       service.resolvePaymentViewAccess("payment-owner", "finance-b")
     ).resolves.toBe("allowed");
 
-    await expect(
-      new SpotProcurementAccessService(
-        buildPrisma({
-          ...base,
-          discrepancies: [{ ...base.discrepancies![0]!, status: "refunded" }]
-        }) as never
-      ).accessiblePaymentIds(["payment-owner"], "finance-a")
-    ).resolves.toEqual(new Set());
     await expect(
       new SpotProcurementAccessService(
         buildPrisma({
@@ -1799,6 +1841,12 @@ describe("SpotProcurementAccessService", () => {
       new SpotProcurementAccessService(
         buildPrisma({
           ...base,
+          payments: [
+            {
+              ...base.payments![1]!,
+              status: "returned"
+            }
+          ],
           discrepancies: [
             { ...base.discrepancies![0]!, projectId: "project-other" }
           ]

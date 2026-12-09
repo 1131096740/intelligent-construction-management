@@ -181,6 +181,7 @@ export interface ExecuteSpotProcurementInvoiceAppendInput<
   TContext extends SpotProcurementInvoiceAppendActionContext =
     SpotProcurementInvoiceAppendActionContext
 > {
+  preflightMode?: "receipt" | "payment";
   capture: () => TContext | null;
   upload: (
     file: Blob,
@@ -576,7 +577,11 @@ export interface SpotProcurementDetailReadModel {
   currentVersion: SpotProcurementVersionReadModel;
   versions: SpotProcurementVersionReadModel[];
   entrySnapshots: Array<{
-    sceneKey: "spot_procurement.application" | "spot_procurement.application_line";
+    sceneKey:
+      | "spot_procurement.application"
+      | "spot_procurement.application_line"
+      | "spot_procurement.request_v2"
+      | "spot_procurement.request_line_v2";
     versionNo: number;
     lineNumber: number | null;
     revision: number;
@@ -591,6 +596,16 @@ export interface SpotProcurementDetailReadModel {
   approval: SpotProcurementApprovalSummary;
   approvalTimeline: ApprovalTimelineItemReadModel[];
   payments: SpotProcurementPaymentListItemReadModel[];
+  advanceReimbursements?: Array<{
+    id: string;
+    code: string;
+    status: string;
+    applicantName: string;
+    payeeName: string;
+    requestedAmountCents: string;
+    fundedAmountCents: string;
+    createdAt: string;
+  }>;
   paymentSummary: SpotProcurementPaymentSummaryReadModel | SpotProcurementRealPaymentSummaryReadModel;
   receipt: SpotProcurementFutureUnavailableReadModel | SpotProcurementReceiptSummaryReadModel;
   invoiceCoverage: SpotProcurementInvoiceCoverageReadModel;
@@ -744,12 +759,15 @@ export interface SpotProcurementPaymentDetailReadModel {
   originalDebtorCompanyName?: string | null;
   canRecordCompanyPayment?: boolean;
   canRecordPublicCashPayment?: boolean;
+  canAppendInvoice: boolean;
+  canInvalidateInvoice: boolean;
   needsPublicCashCustodianSetup?: boolean;
   executions: SpotProcurementPaymentExecutionReadModel[];
   evidenceFiles: EvidenceFileReadModel[];
   invoiceCoverage?: SpotProcurementInvoiceCoverageReadModel;
   invoiceLedger?: SpotProcurementInvoiceLedgerReadModel;
   receipt: SpotProcurementFutureUnavailableReadModel | SpotProcurementReceiptSummaryReadModel;
+  actualLines?: DirectSpotPaymentLinePayload[];
   materials?: SpotProcurementPaymentMaterialReadModel[];
   procurementMaterials?: Array<{
     id: string;
@@ -788,6 +806,8 @@ export interface SpotProcurementPaymentDetailReadModel {
     status: string;
     statusLabel: string;
     activeCount: number;
+    canAppend?: boolean;
+    canInvalidate?: boolean;
     invoices: SpotProcurementPaymentInvoiceReadModel[];
   };
   paymentPdf: SpotProcurementApprovalPdfReadModel;
@@ -1397,6 +1417,88 @@ export function uploadSpotProcurementRefundVoucherFile(
   );
 }
 
+export interface DirectSpotPaymentLinePayload {
+  materialName: string;
+  specification?: string | null;
+  unit?: string | null;
+  quantity?: string | null;
+  unitPrice?: string | null;
+  amountCents?: string | null;
+  note?: string | null;
+}
+
+export interface CreateDirectSpotPaymentPayload {
+  requestedAmountCents: string;
+  paymentType: "company_direct" | "handler_reimbursement";
+  merchantName: string;
+  payeeName?: string | null;
+  merchantPayeeMismatchNote?: string | null;
+  payerAccountKind?: SpotPaymentPayerAccountKind;
+  payerCompanyEntityId?: string | null;
+  paymentNote?: string | null;
+  paymentMethods: SpotProcurementPaymentMethod[];
+  channels: Array<{
+    channelType: SpotProcurementPaymentMethod;
+    isPrimary: boolean;
+    accountName?: string | null;
+    bankName?: string | null;
+    accountNumber?: string | null;
+    note?: string | null;
+  }>;
+  attachments?: Array<{
+    fileId: string;
+    category: "merchant_receipt" | "merchant_quote" | "merchant_invoice" | "other";
+    note?: string | null;
+  }>;
+  actualLines?: DirectSpotPaymentLinePayload[];
+  submitImmediately?: boolean;
+}
+
+export function createDirectSpotPayment(
+  procurementId: string,
+  body: CreateDirectSpotPaymentPayload
+) {
+  return postJson<SpotProcurementPaymentWriteReadModel>(
+    `/spot-procurements/${encodeURIComponent(procurementId)}/payments`,
+    body
+  );
+}
+
+export function uploadSpotProcurementDirectPaymentFile(
+  procurementId: string,
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string
+) {
+  return uploadSpotProcurementPrivateFile(
+    `/spot-procurements/${encodeURIComponent(procurementId)}/payment-file-uploads`,
+    file,
+    fileName,
+    idempotencyKey
+  );
+}
+
+export function closeSpotProcurement(procurementId: string, reason?: string) {
+  return postJson<{ procurementId: string; status: string; closedAt: string }>(
+    `/spot-procurements/${encodeURIComponent(procurementId)}/close`,
+    reason?.trim() ? { reason: reason.trim() } : {}
+  );
+}
+
+export function uploadSpotPaymentInvoiceFile(
+  paymentId: string,
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string
+) {
+  return uploadSpotProcurementPrivateFile(
+    `/spot-procurement-payments/${encodeURIComponent(paymentId)}/invoice-file-uploads`,
+    file,
+    fileName,
+    idempotencyKey
+  );
+}
+
 export function uploadSpotProcurementInvoiceFile(
   procurementId: string,
   file: Blob,
@@ -1613,29 +1715,39 @@ export async function executeSpotProcurementInvoiceAppend<
       await input.stale(context);
       return { status: "stale", context };
     }
-    const freshReceipt = await fetchSpotProcurementReceipt(
-      context.procurementId
-    );
-    const appendActions = freshReceipt.availableActions.filter(
-      (action) => action.key === "append_invoice"
-    );
-    if (
-      freshReceipt.receipt.procurementId !== context.procurementId ||
-      appendActions.length !== 1 ||
-      appendActions[0]?.enabled !== true
-    ) {
-      throw new Error(
-        "发票追加权限或采购坐标已变化，请刷新当前收货单后重试"
+    let freshReceipt: SpotProcurementReceiptDetailReadModel | undefined;
+    if (input.preflightMode !== "payment") {
+      freshReceipt = await fetchSpotProcurementReceipt(context.procurementId);
+      const appendActions = freshReceipt.availableActions.filter(
+        (action) => action.key === "append_invoice"
       );
-    }
-    if (!input.current(context, freshReceipt)) {
-      await input.stale(context);
-      return { status: "stale", context };
+      if (
+        freshReceipt.receipt.procurementId !== context.procurementId ||
+        appendActions.length !== 1 ||
+        appendActions[0]?.enabled !== true
+      ) {
+        throw new Error(
+          "发票追加权限或采购坐标已变化，请刷新当前收货单后重试"
+        );
+      }
+      if (!input.current(context, freshReceipt)) {
+        await input.stale(context);
+        return { status: "stale", context };
+      }
     }
     const freshPayment = await fetchSpotProcurementPaymentDetail(
       context.paymentId
     );
-    if (
+    if (input.preflightMode === "payment") {
+      if (
+        freshPayment.payment.id !== context.paymentId ||
+        freshPayment.invoice?.canAppend !== true
+      ) {
+        throw new Error(
+          "发票上传权限或付款状态已变化，请刷新付款详情后重试"
+        );
+      }
+    } else if (
       freshPayment.payment.id !== context.paymentId ||
       freshPayment.payment.procurement.id !== context.procurementId ||
       freshPayment.payment.status === "invalidated" ||

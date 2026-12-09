@@ -1221,8 +1221,17 @@ describe("ExpenseClaimService", () => {
       .mockResolvedValueOnce([]);
     submitHarness.tx.approvalInstance.create.mockResolvedValue({ id: "approval-gp" });
     submitHarness.tx.expenseClaim.update.mockResolvedValue({ id: "claim-gp-1", status: "approval_pending" });
+    submitHarness.tx.generalProcurement = {
+      findUnique: jest.fn().mockResolvedValue({
+        id: "gp-1",
+        requestProtocolVersion: 2,
+        status: "approved_pending_procurement",
+        applicantUserId: "comp-1",
+        projectId: "project-1"
+      })
+    };
     submitHarness.tx.expenseClaim.findUnique
-      .mockResolvedValueOnce({ generalProcurementId: "gp-1", costBearingCompanySpecified: false, costBearingCompanyEntityId: null })
+      .mockResolvedValueOnce({ generalProcurementId: "gp-1", spotProcurementId: null, costBearingCompanySpecified: false, costBearingCompanyEntityId: null })
       .mockResolvedValueOnce({ ...procurementClaim, status: "approval_pending", approvalInstanceId: "approval-gp", loanOffsetAmountCents: 0n, companyPayableAmountCents: 1200n });
 
     await submitHarness.service.submit("claim-gp-1", "comp-1");

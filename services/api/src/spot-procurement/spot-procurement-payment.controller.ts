@@ -26,6 +26,7 @@ import { ReviewSpotProcurementPaymentDto } from "./dto/review-spot-procurement-p
 import { UpdateSpotProcurementPaymentDraftDto } from "./dto/update-spot-procurement-payment-draft.dto";
 import { UpdateSpotPaymentPayerDto } from "./dto/update-spot-payment-payer.dto";
 import { VoidSpotProcurementDto } from "./dto/void-spot-procurement.dto";
+import { SpotProcurementInvoiceService } from "./spot-procurement-invoice.service";
 import { SpotProcurementPaymentService } from "./spot-procurement-payment.service";
 import { SpotProcurementReadService } from "./spot-procurement-read.service";
 
@@ -35,7 +36,8 @@ export class SpotProcurementPaymentController {
     private readonly payments: SpotProcurementPaymentService,
     private readonly reads: SpotProcurementReadService,
     @Optional() private readonly files?: FileService,
-    @Optional() private readonly paymentNotifications?: SpotPaymentExecutionNotificationService
+    @Optional() private readonly paymentNotifications?: SpotPaymentExecutionNotificationService,
+    @Optional() private readonly invoices?: SpotProcurementInvoiceService
   ) {}
 
   @Get()
@@ -116,6 +118,37 @@ export class SpotProcurementPaymentController {
       body?.idempotencyKey,
       "实际付款凭证"
     );
+  }
+
+  @Post(":paymentId/invoice-file-uploads")
+  @RequireProjectRole("spot_procurement.invoice.append")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
+    })
+  )
+  async uploadInvoiceFile(
+    @Param("paymentId") paymentId: string,
+    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: { idempotencyKey?: string }
+  ) {
+    if (!this.invoices) {
+      throw new BadRequestException("零星采购发票服务暂不可用，请稍后重试");
+    }
+    await this.invoices.assertCanUploadInvoiceFile(paymentId, user.id);
+    if (!file) throw new BadRequestException("请选择要上传的付款发票附件");
+    if (!this.files) {
+      throw new BadRequestException("零星采购付款文件服务暂不可用，请稍后重试");
+    }
+    return this.files.uploadPrivateFile({
+      originalName: normalizeUploadedOriginalName(file.originalname),
+      mimeType: file.mimetype,
+      sizeBytes: file.size,
+      uploadedByUserId: user.id,
+      buffer: file.buffer,
+      ...(body?.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey })
+    });
   }
 
   @Patch(":paymentId/payer")

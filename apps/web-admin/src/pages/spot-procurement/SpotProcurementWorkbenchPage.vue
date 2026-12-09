@@ -7,7 +7,8 @@ import { useAuthStore } from "../../auth/auth.store";
 import { localBusinessForm } from "../../lib/local-business-form";
 import { centsTextToYuanText } from "../../lib/money";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
-import { onBeforeRouteLeave, useRouter } from "vue-router";
+import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
+import SpotProcurementPaymentWorkbenchPage from "./SpotProcurementPaymentWorkbenchPage.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { downloadSpotProcurementLedger } from "../../api/spot-procurement.api";
 import { fetchProjects } from "../../api/core-flow-read.api";
@@ -58,7 +59,11 @@ import {
   type PersonalTableSort
 } from "../../app/personal-table-preferences";
 
+const route = useRoute();
 const router = useRouter();
+const activeWorkbenchTab = computed(() =>
+  route.query.tab === "payments" ? "payments" : "requests"
+);
 const auth = useAuthStore();
 const quotationPicker = ref<InstanceType<typeof DurableFilePicker>>();
 const photoPicker = ref<InstanceType<typeof DurableFilePicker>>();
@@ -341,8 +346,11 @@ function statusTheme(status: SpotProcurementStatus) {
 }
 
 function arrivalDateText(row: SpotProcurementListItemReadModel) {
-  if (row.form !== "real_application" || !row.requestedArrivalAt) {
-    return "历史单据，未按新流程采集";
+  if (row.form !== "real_application") {
+    return "历史单据";
+  }
+  if (!row.requestedArrivalAt) {
+    return "未指定";
   }
   const date = new Date(row.requestedArrivalAt);
   return Number.isNaN(date.getTime()) ? row.requestedArrivalAt : date.toLocaleDateString("zh-CN");
@@ -906,6 +914,7 @@ onMounted(() => {
           采购记录
         </h2>
         <ProcurementStatusSummary
+          v-if="activeWorkbenchTab === 'requests'"
           class="spot-procurement-ledger__metrics"
           :total="summary.total"
           :draft="summary.draft"
@@ -916,6 +925,14 @@ onMounted(() => {
         />
       </div>
 
+      <div
+        v-if="activeWorkbenchTab === 'payments'"
+        class="spot-procurement-embedded-payments"
+      >
+        <SpotProcurementPaymentWorkbenchPage embedded />
+      </div>
+
+      <template v-else>
       <BusinessTableToolbar
         title="采购台账筛选"
         appearance="embedded"
@@ -1098,10 +1115,16 @@ onMounted(() => {
             </template>
             <template #fulfillment="{ row }">
               <div class="two-line-cell">
-                <span v-if="row.purchaseTask?.pending">{{ row.purchaseTask.label }}：{{ row.purchaseTask.canHandle ? '请按需求线下采购' : '等待本项目物资员办理' }}</span>
-                <span v-else-if="row.requestProtocolVersion === 2">申请预计金额：{{ row.estimatedTotalAmount ?? '待确定' }}</span>
+                <span v-if="row.requestProtocolVersion === 2 && row.status === 'approved_in_progress'">
+                  {{ row.purchaseTask?.canHandle ? "已批待付款/办理" : "审批已通过，办理中" }}
+                </span>
+                <span v-else-if="row.requestProtocolVersion === 2 && row.status === 'closed'">
+                  已办结
+                </span>
+                <span v-else-if="row.requestProtocolVersion === 2">
+                  申请预计金额：{{ row.estimatedTotalAmount ?? "待确定" }}
+                </span>
                 <span v-else>付款：{{ paymentLabel(row) }}</span>
-                <span v-if="row.requestProtocolVersion !== 2">收货：{{ receiptLabel(row) }}</span>
                 <t-link
                   v-if="canFillPaymentDraft(row)"
                   theme="primary"
@@ -1110,12 +1133,6 @@ onMounted(() => {
                 >
                   填写付款申请
                 </t-link>
-                <span
-                  v-else-if="row.requestProtocolVersion !== 2 && row.status === 'approved_in_progress' && isRealPaymentSummary(row.payment) && row.payment.paymentId === null"
-                  class="payment-draft-hint"
-                >
-                  采购审批完成后将自动生成付款草稿
-                </span>
               </div>
             </template>
             <template #status="{ row }">
@@ -1180,6 +1197,7 @@ onMounted(() => {
             @current-change="changePage"
           />
         </footer>
+      </template>
       </template>
     </section>
 

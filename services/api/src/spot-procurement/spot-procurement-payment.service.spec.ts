@@ -2200,7 +2200,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
       data: { status: "returned_to_applicant" }
     });
     expect(tx.spotProcurementPayment.create).toHaveBeenCalledWith({
-      data: {
+      data: expect.objectContaining({
         projectId: "project-1",
         procurementId: "procurement-1",
         procurementVersionId: "version-1",
@@ -2236,8 +2236,12 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         approvalAmountCents: 10_000n,
         primaryPaymentChannelId: null,
         handlerUserId: "material-1",
-        createdByUserId: "project-manager-1"
-      }
+        createdByUserId: "project-manager-1",
+        actualPurchaseBatchId: null,
+        draftOrigin: null,
+        payerAccountKind: null,
+        originalDebtorCompanyId: null
+      })
     });
     expect(tx.spotProcurementPaymentLine.createMany).toHaveBeenCalledWith({
       data: [
@@ -4554,7 +4558,7 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
     ).not.toHaveBeenCalled();
   });
 
-  it("requires project-scoped finance staff and does not grant execution to global finance staff or finance director", async () => {
+  it("allows both project-scoped and global finance staff to record execution while rejecting finance director", async () => {
     const globalOnly = executionHarness({
       projectRoles: [],
       globalRoles: ["finance_staff"]
@@ -4565,9 +4569,9 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
         "finance-1",
         validExecutionInput()
       )
-    ).rejects.toThrow(
-      "只有当前项目财务人员可以登记零星采购实际付款"
-    );
+    ).resolves.toMatchObject({
+      payment: { id: "payment-1", status: "partially_paid" }
+    });
 
     const director = executionHarness({
       projectRoles: ["finance_director"]

@@ -59,9 +59,10 @@ describe("spot procurement real-form complete-chain contracts", () => {
     expect(readFileSync(join(root, "spot-procurement-invoice.service.ts"), "utf8")).not.toMatch(/InvoiceLedger|noInvoiceConfirmation|invoiceException/u);
   });
 
-  it("has no client-controlled close route", () => {
+  it("routes manual procurement closure through applications.closeProcurement instead of raw status patching", () => {
     const source = readFileSync(join(__dirname, "spot-procurement.controller.ts"), "utf8");
-    expect(source).not.toMatch(/@(?:Post|Patch)\([^)]*clos/iu);
+    expect(source).toContain('@Post(":procurementId/close")');
+    expect(source).toContain("this.applications.closeProcurement(");
     expect(source).not.toContain('status: "closed"');
   });
 });

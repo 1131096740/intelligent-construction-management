@@ -42,10 +42,12 @@ import {
 } from "../project/project-construction-enterprise-fee-operating-source.adapter";
 import {
   SPOT_PROCUREMENT_INVOICE_RECORD_SOURCE_TYPE,
+  SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE,
   SPOT_PROCUREMENT_PAYMENT_EXECUTION_SOURCE_TYPE,
   SPOT_PROCUREMENT_RECEIPT_REVIEW_SOURCE_TYPE,
   SPOT_PROCUREMENT_REFUND_SOURCE_TYPE,
   SpotProcurementInvoiceOperatingSourceAdapter,
+  SpotProcurementPaymentApprovalOperatingSourceAdapter,
   SpotProcurementPaymentExecutionOperatingSourceAdapter,
   SpotProcurementReceiptOperatingSourceAdapter,
   SpotProcurementRefundOperatingSourceAdapter
@@ -117,6 +119,7 @@ export const OPERATING_SOURCE_TYPES = Object.freeze([
   EXPENSE_CLAIM_PAYMENT_EXECUTION_SOURCE_TYPE,
   EMPLOYEE_PROJECT_LOAN_ENTRY_SOURCE_TYPE,
   SPOT_PROCUREMENT_RECEIPT_REVIEW_SOURCE_TYPE,
+  SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE,
   SPOT_PROCUREMENT_PAYMENT_EXECUTION_SOURCE_TYPE,
   SPOT_PROCUREMENT_REFUND_SOURCE_TYPE,
   SPOT_PROCUREMENT_INVOICE_RECORD_SOURCE_TYPE,
@@ -154,6 +157,7 @@ export function createOperatingSourceRegistry(): OperatingSourceAdapterRegistry 
       new ExpenseClaimPaymentExecutionOperatingSourceAdapter(),
       new EmployeeProjectLoanEntryOperatingSourceAdapter(),
       new SpotProcurementReceiptOperatingSourceAdapter(),
+      new SpotProcurementPaymentApprovalOperatingSourceAdapter(),
       new SpotProcurementPaymentExecutionOperatingSourceAdapter(),
       new SpotProcurementRefundOperatingSourceAdapter(),
       new SpotProcurementInvoiceOperatingSourceAdapter(),

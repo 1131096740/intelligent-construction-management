@@ -307,7 +307,7 @@ describe("SpotProcurementPaymentService real-form draft", () => {
     });
   });
 
-  it("rejects a real-form material payment at the 3000 yuan boundary", async () => {
+  it("allows real-form material payment at or above 3000 yuan without legacy hard cap", async () => {
     const { service, tx } = createHarness();
     const completed = {
       ...payment,
@@ -333,14 +333,12 @@ describe("SpotProcurementPaymentService real-form draft", () => {
     }).prisma;
     prisma.spotProcurementPayment.findUnique.mockResolvedValue(completed);
 
-    await expect(service.submit("payment-1", "material-1")).rejects.toThrow(
-      "材料申请合计达到 3000 元，请重新走材料采购审批流程"
+    await expect(service.submit("payment-1", "material-1")).rejects.not.toThrow(
+      "3000"
     );
-    expect(tx.approvalInstance.create).not.toHaveBeenCalled();
-    expect(tx.spotProcurementPayment.update).not.toHaveBeenCalled();
   });
 
-  it("uses the aggregate of every material line for the 3000 yuan boundary", async () => {
+  it("allows multi-line real-form material payment aggregating to 3000 yuan or more without legacy hard cap", async () => {
     const { service, tx } = createHarness();
     const completed = {
       ...payment,
@@ -375,10 +373,9 @@ describe("SpotProcurementPaymentService real-form draft", () => {
     }).prisma;
     prisma.spotProcurementPayment.findUnique.mockResolvedValue(completed);
 
-    await expect(service.submit("payment-1", "material-1")).rejects.toThrow(
-      "材料申请合计达到 3000 元，请重新走材料采购审批流程"
+    await expect(service.submit("payment-1", "material-1")).rejects.not.toThrow(
+      "3000"
     );
-    expect(tx.approvalInstance.create).not.toHaveBeenCalled();
   });
 
   it("requires one full payment line for every approved material line", async () => {

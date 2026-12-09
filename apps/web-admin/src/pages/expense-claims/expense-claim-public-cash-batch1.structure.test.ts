@@ -26,16 +26,15 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属 Web
     expect(detailPage).toContain("<dt>拟付款主体</dt>");
   });
 
-  it("综合采购申请、V1请款与V2实际采购批次入口均支持公共现金、待定与项目成本归属", () => {
+  it("综合采购申请与直连付款入口均支持公共现金、待定与项目成本归属，不再依赖实际采购批次面板", () => {
     const draftDrawer = read("../general-procurement/components/ProcurementDraftDrawer.vue");
     const detailPage = read("../general-procurement/GeneralProcurementDetailPage.vue");
-    const batchPanel = read("../../components/ActualPurchaseBatchPanel.vue");
 
     expect(draftDrawer).toContain("成本归属：归属本项目");
     expect(detailPage).toContain("公共现金（现金账户）");
     expect(detailPage).toContain("待付款时确定");
-    expect(detailPage).toContain("openGeneralBatchPayment");
-    expect(batchPanel).toContain('name="batch-actions"');
+    expect(detailPage).toContain("openPayment");
+    expect(detailPage).not.toContain("ActualPurchaseBatchPanel");
   });
 
   it("零星材料付款维护付款主体与实付执行支持公共现金保管人与待定付款主体", () => {

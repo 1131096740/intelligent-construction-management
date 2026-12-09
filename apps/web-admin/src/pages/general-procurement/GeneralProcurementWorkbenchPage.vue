@@ -42,6 +42,7 @@ const pageSize = 20;
 let loadGeneration = 0;
 
 const statusFilter = ref("all");
+const scopeFilter = ref("all");
 const projectFilter = ref("");
 const dateFrom = ref("");
 const dateTo = ref("");
@@ -54,13 +55,19 @@ const exporting = ref(false);
 const exportError = ref("");
 
 const statusOptions = [
-  { label: "进行中与已归档", value: "all" },
+  { label: "进行中与已办结", value: "all" },
   { label: "草稿／待修改", value: "drafts" },
   { label: "审批中", value: "approval_pending" },
   { label: "待综合部采购", value: "approved_pending_procurement" },
+  { label: "已办结", value: "closed" },
   { label: "历史待归档", value: "approved_pending_archive" },
-  { label: "已归档／付款", value: "archived" },
+  { label: "历史已归档", value: "archived" },
   { label: "已结束（已放弃）", value: "abandoned" }
+];
+const scopeOptions = [
+  { label: "全部范围", value: "all" },
+  { label: "项目采购", value: "project" },
+  { label: "公司日常", value: "company_daily" }
 ];
 
 const quickViewTabs = [
@@ -210,6 +217,7 @@ function queryParams(page = 1) {
     page,
     pageSize,
     status: statusFilter.value,
+    scope: scopeFilter.value !== "all" ? scopeFilter.value : undefined,
     projectId: projectFilter.value || undefined,
     dateFrom: dateFrom.value || undefined,
     dateTo: dateTo.value || undefined,
@@ -246,6 +254,7 @@ async function load(page = 1) {
 
 function resetFilters() {
   statusFilter.value = "all";
+  scopeFilter.value = "all";
   projectFilter.value = "";
   dateFrom.value = "";
   dateTo.value = "";
@@ -355,7 +364,7 @@ async function confirmExport() {
 }
 
 watch(preferenceKey, loadPreferences, { immediate: true });
-watch([statusFilter, projectFilter, dateFrom, dateTo], () => void load(1));
+watch([statusFilter, scopeFilter, projectFilter, dateFrom, dateTo], () => void load(1));
 onMounted(() => void load());
 </script>
 
@@ -457,7 +466,7 @@ onMounted(() => void load());
               {{ showColumnSettings ? "收起列设置" : "列设置" }}
             </t-button>
             <t-button
-              v-if="advancedFiltersOpen || projectFilter || keyword || statusFilter !== 'all' || dateFrom || dateTo"
+              v-if="advancedFiltersOpen || scopeFilter !== 'all' || projectFilter || keyword || statusFilter !== 'all' || dateFrom || dateTo"
               variant="text"
               size="small"
               @click="resetFilters"
@@ -470,6 +479,14 @@ onMounted(() => void load());
             class="procurement-filters__advanced"
             :class="{ 'procurement-filters__advanced--collapsed': !advancedFiltersOpen }"
           >
+            <label>
+              <span>范围</span>
+              <t-select
+                v-model="scopeFilter"
+                :options="scopeOptions"
+                aria-label="采购范围"
+              />
+            </label>
             <label>
               <span>状态</span>
               <t-select

@@ -324,12 +324,20 @@ export class FundsWorkbenchService {
       ...spotPayments.map((payment) => {
         const paid = projectedPaid(payment.id, payment.projectId);
         const pendingRefund = pendingRefundSpotPaymentIds.has(payment.id);
+        const canFinancePay =
+          financeStaffProjectIds.has(payment.projectId) ||
+          executionCapabilities.hasGlobalFinanceStaff;
+        const canExecuteChannel =
+          payment.payerAccountKind === "public_cash"
+            ? executionCapabilities.isPublicCashCustodian
+            : payment.payerAccountKind === "company"
+              ? canFinancePay
+              : canFinancePay || executionCapabilities.isPublicCashCustodian;
         const canRecordPayment =
           !pendingRefund &&
           ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
           (paid === null || payment.companyPaymentAmountCents > paid) &&
-          (financeStaffProjectIds.has(payment.projectId) ||
-            executionCapabilities.isPublicCashCustodian);
+          canExecuteChannel;
         return this.spotPaymentRow(
           payment,
           paid,

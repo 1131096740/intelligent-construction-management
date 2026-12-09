@@ -1,11 +1,20 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
+
 const route = useRoute();
 const router = useRouter();
+
 const items = [
-  { label: "采购台账", path: "/零星采购工作台" },
-  { label: "历史收货台账", path: "/零星采购工作台/历史收货" }
-];
+  { label: "采购申请", tab: "requests", path: "/零星采购工作台" },
+  { label: "付款记录", tab: "payments", path: "/零星采购工作台?tab=payments" }
+] as const;
+
+const activeTab = computed(() => {
+  if (route.path.startsWith("/零星材料付款")) return "payments";
+  if (route.path === "/零星采购工作台" && route.query.tab === "payments") return "payments";
+  return "requests";
+});
 </script>
 <template>
   <nav
@@ -14,11 +23,11 @@ const items = [
   >
     <t-button
       v-for="item in items"
-      :key="item.path"
+      :key="item.tab"
       variant="text"
       size="small"
-      :class="['procurement-nav__tab', { 'procurement-nav__tab--active': route.path === item.path }]"
-      :aria-current="route.path === item.path ? 'page' : undefined"
+      :class="['procurement-nav__tab', { 'procurement-nav__tab--active': activeTab === item.tab }]"
+      :aria-current="activeTab === item.tab ? 'page' : undefined"
       @click="router.push(item.path)"
     >
       {{ item.label }}

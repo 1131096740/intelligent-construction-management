@@ -6,8 +6,8 @@ import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vu
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
-import { abandonProcurement, deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, withdrawProcurement, type ProcurementDetail } from "../../api/general-procurement.api";
-import { createExpenseClaim, type ExpensePaymentSubjectKind } from "../../api/expense-claim.api";
+import { abandonProcurement, closeProcurement, deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, withdrawProcurement, type ProcurementDetail } from "../../api/general-procurement.api";
+import { createExpenseClaim, fetchExpenseClaimActionCapability, submitExpenseClaim, type ExpensePaymentSubjectKind } from "../../api/expense-claim.api";
 import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -16,31 +16,26 @@ import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import YuanMoneyInput from "../../components/YuanMoneyInput.vue";
 import GeneralProcurementRequestGrid from "./components/GeneralProcurementRequestGrid.vue";
-import ActualPurchaseBatchPanel from "../../components/ActualPurchaseBatchPanel.vue";
 import ProcurementDraftDrawer from "./components/ProcurementDraftDrawer.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 const auth = useAuthStore();
 const route = useRoute(); const router = useRouter(); const detail = ref<ProcurementDetail>(); const loading = ref(true); const loadError = ref(""); const error = ref(""); const busy = ref(false);
-const editing = ref(false); const submitVisible = ref(false); const reviewVisible = ref(false); const withdrawVisible = ref(false); const abandonVisible = ref(false); const archiveVisible = ref(false); const paymentVisible = ref(false); const downloadVisible = ref(false);
-const review = ref({ comment: "", selfReviewReason: "", confirmationPassword: "" }); const withdrawReason = ref(""); const abandonReason = ref(""); const archiveNote = ref(""); const archiveFiles = ref<UploadFile[]>([]); const uploadKey = ref(""); const uploadedArchive = ref<{ file: File; id: string }>();
-const download = ref({ confirmationPassword: "", downloadReason: "核对综合采购归档资料" });
+const editing = ref(false); const submitVisible = ref(false); const reviewVisible = ref(false); const withdrawVisible = ref(false); const abandonVisible = ref(false); const closeVisible = ref(false); const archiveVisible = ref(false); const paymentVisible = ref(false);
+const review = ref({ comment: "", selfReviewReason: "", confirmationPassword: "" }); const withdrawReason = ref(""); const abandonReason = ref(""); const closeReason = ref(""); const archiveNote = ref(""); const archiveFiles = ref<UploadFile[]>([]); const uploadKey = ref(""); const uploadedArchive = ref<{ file: File; id: string }>();
 const payment = ref({ amountCents: "", paymentSubjectChoice: "public_cash", payeeName: "", paymentMethod: "银行转账", payeeAccountName: "", payeeBankName: "", payeeBankAccount: "", reason: "" }); const paymentKey = ref("");
 const activeCompanies = ref<CompanyEntityModel[]>([]);
 const paymentSubjectOptions = computed(() => [
   { label: "公共现金（现金账户）", value: "public_cash" },
-  { label: "待付款时确定", value: "pending" },
+  ...(detail.value?.projectId ? [{ label: "待付款时确定", value: "pending" }] : []),
   ...activeCompanies.value.map((company) => ({ label: company.name, value: `company:${company.id}` }))
 ]);
-const canPayGeneralBatch = computed(() => Boolean(
-  detail.value?.projectId && auth.user?.globalRoleKeys?.includes("comprehensive_director")
-));
-function openGeneralBatchPayment(batchId: string) {
+function openEmployeeAdvanceReimbursement() {
   if (!detail.value) return;
   void router.push({
-    path: "/费用与报销/新建",
+    path: "/费用与报销工作台/新建",
     query: {
-      ...(detail.value.projectId ? { projectId: detail.value.projectId } : {}),
-      batchId
+      generalProcurementId: detail.value.id,
+      ...(detail.value.projectId ? { projectId: detail.value.projectId } : {})
     }
   });
 }
@@ -56,11 +51,17 @@ const statusTone = computed<"default" | "primary" | "warning" | "danger" | "succ
   if (status === "voided" || status === "abandoned") return "default";
   return "default";
 });
-const nextStep = computed(() => !detail.value ? "" : detail.value.status === "abandoned" ? "本采购申请已放弃并移出主台账，历史记录保留在「已结束」视图中仅供查阅" : detail.value.status === "approved_pending_procurement" ? "已通过申请审批，等待综合部按实际需要采购；实际金额和付款另行办理" : detail.value.status === "archived" ? "综合部按实际采购情况发起付款审批" : detail.value.status === "approved_pending_archive" ? "综合部上传资料并归档" : detail.value.status === "approval_pending" ? `等待${detail.value.currentNodeName}审批` : "核对内容后提交审批");
+const nextStep = computed(() => !detail.value ? "" : detail.value.status === "abandoned" ? "本采购申请已放弃并移出主台账，历史记录保留在「已结束」视图中仅供查阅" : detail.value.status === "closed" ? "本综合采购已办结，关联付款与报销记录仍可查阅" : detail.value.status === "approved_pending_procurement" ? "已通过申请审批，可直接发起付款审批或由垫付员工关联报销；采购全部完成后可标记办结" : detail.value.status === "archived" ? "综合部按实际采购情况发起付款审批" : detail.value.status === "approved_pending_archive" ? "综合部上传资料并归档" : detail.value.status === "approval_pending" ? `等待${detail.value.currentNodeName}审批` : "核对内容后提交审批");
 const money = (value: string | null) => value == null ? "预计金额待明确" : `${centsTextToYuanText(value)} 元`;
 const date = (value: string) => new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
 const actionLabel = (value: string) => ({ approve: "批准", return_to_applicant: "退回补充", withdraw: "撤回" } as Record<string, string>)[value] ?? "处理记录";
-const paymentStatus = (value: string) => ({ draft: "付款草稿", approval_pending: "付款审批中", approved_pending_payment: "待财务付款", partially_paid: "部分已付", paid: "已付清", rejected: "已驳回或撤销" } as Record<string, string>)[value] ?? "处理中";
+const paymentStatus = (value: string) => ({ draft: "付款草稿", approval_pending: "付款审批中", approved_pending_payment: "待财务付款", partially_paid: "部分已付", paid: "已付清", offset_completed: "已冲账结清", rejected: "已驳回或撤销", voided: "已作废" } as Record<string, string>)[value] ?? "处理中";
+const canShowRequestPaymentButton = computed(() => {
+  const row = detail.value;
+  if (!row?.canRequestPayment) return false;
+  if (row.requestProtocolVersion === 2) return true;
+  return row.paymentSummary.availableAmountCents != null && BigInt(row.paymentSummary.availableAmountCents) > 0n;
+});
 async function load() {
   loading.value = true; loadError.value = "";
   try { detail.value = await fetchProcurementDetail(String(route.params.procurementId)); }
@@ -138,8 +139,21 @@ async function archive() { await run(async () => {
   await archiveProcurementWithCapability(detail.value!.id, detail.value!.revision, uploadedArchive.value!.id, archiveNote.value.trim()); archiveVisible.value = false;
 }); }
 function openPayment() {
-  const defaultChoice = detail.value?.companyEntityId ? `company:${detail.value.companyEntityId}` : "public_cash";
-  payment.value = { amountCents: detail.value!.paymentSummary.availableAmountCents ?? "", paymentSubjectChoice: defaultChoice, payeeName: "", paymentMethod: "银行转账", payeeAccountName: "", payeeBankName: "", payeeBankAccount: "", reason: detail.value!.reason };
+  const defaultChoice = detail.value?.companyEntityId
+    ? `company:${detail.value.companyEntityId}`
+    : detail.value?.projectId
+      ? "pending"
+      : "public_cash";
+  payment.value = {
+    amountCents: detail.value?.requestProtocolVersion === 2 ? "" : (detail.value!.paymentSummary.availableAmountCents ?? ""),
+    paymentSubjectChoice: defaultChoice,
+    payeeName: "",
+    paymentMethod: "银行转账",
+    payeeAccountName: "",
+    payeeBankName: "",
+    payeeBankAccount: "",
+    reason: detail.value!.reason
+  };
   paymentKey.value = crypto.randomUUID(); paymentVisible.value = true;
   if (!activeCompanies.value.length) {
     void fetchActiveCompanyEntities().then((rows) => { activeCompanies.value = rows; }).catch(() => { /* keep public_cash & pending options available */ });
@@ -154,18 +168,46 @@ function parsePaymentSubjectChoice(choice: string): { paymentSubjectKind: Expens
   }
   throw new Error("请选择拟付款主体");
 }
-async function savePayment() { await run(async () => {
+async function savePayment(submitImmediately = false) { await run(async () => {
   const row = await fetchProcurementDetail(detail.value!.id); const form = payment.value;
-  if (!row.canRequestPayment || !row.projectId) throw new Error("当前申请不能继续请款，请刷新后核对");
+  if (!row.canRequestPayment) throw new Error("当前申请不能继续请款，请刷新后核对");
+  if (row.requestProtocolVersion !== 2 && !row.projectId) throw new Error("历史综合采购申请缺少项目，不能请款");
   if (!form.amountCents || BigInt(form.amountCents) <= 0n) throw new Error("请款金额须大于零");
   if (!form.payeeName.trim() || !form.reason.trim()) throw new Error("请填写收款对象和付款事由");
   const subject = parsePaymentSubjectChoice(form.paymentSubjectChoice);
-  const saved = await createExpenseClaimWithCapability({ claimType: "incidental_expense", incidentalExpenseCategory: `procurement_${row.category}`, generalProcurementId: row.id, generalProcurementRequestKey: paymentKey.value,
-    projectId: row.projectId, paymentSubjectKind: subject.paymentSubjectKind, companyEntityId: subject.companyEntityId, requestedAmountCents: form.amountCents, reason: form.reason.trim(), payeeName: form.payeeName.trim(), paymentMethod: form.paymentMethod.trim(),
-    ...(form.payeeAccountName.trim() ? { payeeAccountName: form.payeeAccountName.trim() } : {}), ...(form.payeeBankName.trim() ? { payeeBankName: form.payeeBankName.trim() } : {}), ...(form.payeeBankAccount.trim() ? { payeeBankAccount: form.payeeBankAccount.trim() } : {}) });
-  paymentVisible.value = false; await router.push(`/费用与报销/${encodeURIComponent(saved.id)}`);
+  if (!row.projectId && subject.paymentSubjectKind === "pending") {
+    throw new Error("公司日常综合采购请明确我方付款公司或公共现金");
+  }
+  const saved = await createExpenseClaimWithCapability({
+    claimType: "incidental_expense",
+    incidentalExpenseCategory: `procurement_${row.category}`,
+    generalProcurementId: row.id,
+    generalProcurementRequestKey: paymentKey.value,
+    ...(row.projectId ? { projectId: row.projectId } : {}),
+    paymentSubjectKind: subject.paymentSubjectKind,
+    companyEntityId: subject.companyEntityId,
+    requestedAmountCents: form.amountCents,
+    reason: form.reason.trim(),
+    payeeName: form.payeeName.trim(),
+    paymentMethod: form.paymentMethod.trim(),
+    ...(form.payeeAccountName.trim() ? { payeeAccountName: form.payeeAccountName.trim() } : {}),
+    ...(form.payeeBankName.trim() ? { payeeBankName: form.payeeBankName.trim() } : {}),
+    ...(form.payeeBankAccount.trim() ? { payeeBankAccount: form.payeeBankAccount.trim() } : {})
+  });
+  if (submitImmediately) {
+    await submitExpenseClaimWithCapability(saved.id);
+  }
+  paymentVisible.value = false;
+  await router.push(`/费用与报销/${encodeURIComponent(saved.id)}`);
 }); }
-async function downloadArchive() { await run(async () => { await downloadPrivateFileByTicketWithCapability(detail.value!.archive!.fileId, download.value); download.value.confirmationPassword = ""; downloadVisible.value = false; }); }
+async function confirmClose() {
+  await run(async () => {
+    await closeProcurementWithCapability(detail.value!.id, detail.value!.revision, closeReason.value);
+    closeVisible.value = false;
+    closeReason.value = "";
+  });
+}
+async function downloadArchive() { await run(async () => { await downloadPrivateFileByTicketWithCapability(detail.value!.archive!.fileId, { downloadReason: "核对综合采购归档资料" }); }); }
 async function cancelPayment() { await run(async () => { if (!cancelReason.value.trim()) throw new Error("请填写撤销原因"); await cancelProcurementPaymentWithCapability(detail.value!.id, cancelClaimId.value, cancelReason.value.trim()); cancelVisible.value = false; }); }
 async function submitProcurementWithCapability(id: string, revision: number) {
   const capability = await fetchProcurementDetail(id);
@@ -208,6 +250,18 @@ async function createExpenseClaimWithCapability(body: Parameters<typeof createEx
   const operationAllowed = capability.canRequestPayment;
   if (!operationAllowed) throw new Error("当前申请不能继续请款，请刷新后重试");
   return createExpenseClaim(body);
+}
+async function submitExpenseClaimWithCapability(claimId: string) {
+  const capability = await fetchExpenseClaimActionCapability(claimId);
+  const operationAllowed = capability.availableActions.includes("submit_expense_claim");
+  if (!operationAllowed) throw new Error("当前付款申请不可提交审批，请刷新后重试");
+  return submitExpenseClaim(claimId);
+}
+async function closeProcurementWithCapability(id: string, revision: number, reason?: string) {
+  const capability = await fetchProcurementDetail(id);
+  const operationAllowed = capability.canClose;
+  if (!operationAllowed) throw new Error("当前综合采购单不可标记办结，请刷新后重试");
+  return closeProcurement(id, revision, reason);
 }
 async function downloadPrivateFileByTicketWithCapability(fileId: string, body: Parameters<typeof downloadPrivateFileByTicket>[1]) {
   const capability = await getPrivateFileDownloadTicketCapability(fileId);
@@ -308,11 +362,26 @@ onMounted(load);
               >
                 综合部归档
               </t-button><t-button
-                v-if="detail.canRequestPayment && detail.paymentSummary.availableAmountCents != null && BigInt(detail.paymentSummary.availableAmountCents) > 0n"
+                v-if="canShowRequestPaymentButton"
+                theme="primary"
                 :disabled="busy"
                 @click="openPayment"
               >
-                发起付款申请
+                发起付款审批
+              </t-button><t-button
+                v-if="detail.requestProtocolVersion === 2 && detail.canAdvanceReimburse"
+                variant="outline"
+                :disabled="busy"
+                @click="openEmployeeAdvanceReimbursement"
+              >
+                员工垫付报销
+              </t-button><t-button
+                v-if="detail.requestProtocolVersion === 2 && detail.canClose"
+                variant="outline"
+                :disabled="busy"
+                @click="error = ''; closeReason = ''; closeVisible = true"
+              >
+                标记采购办结
               </t-button>
             </t-space>
           </template>
@@ -363,7 +432,7 @@ onMounted(load);
             <h2>采购需求清单</h2>
           </template>
           <p class="procurement-panel__description">
-            预计内容供核对，未定项可留空。实际采购数量和金额通过采购批次登记。
+            预计内容供核对，未定项可留空。审批通过后可直接发起 1 笔或多笔对公付款审批，或由垫付员工关联本采购单报销。
           </p>
           <dl class="procurement-facts procurement-facts--summary">
             <div><dt>已知行预计小计</dt><dd>{{ detail.lineSummary?.knownLineEstimatedSubtotal == null ? "待明确" : `${detail.lineSummary.knownLineEstimatedSubtotal} 元` }}</dd></div>
@@ -375,9 +444,14 @@ onMounted(load);
             readonly
           />
           <t-alert
-            v-if="detail.canProcure"
+            v-if="detail.status === 'approved_pending_procurement'"
             theme="info"
-            message="该申请已进入综合部采购待办，请按实际需要采购；实际采购记录和付款另行办理。"
+            message="审批已通过：综合部或原发起人可直接点击右上角「发起付款审批」，员工本人垫付可点击「员工垫付报销」（均含副总经理审批节点）；全部买完后可点击「标记采购办结」。"
+          />
+          <t-alert
+            v-else-if="detail.status === 'closed'"
+            theme="success"
+            :message="`本综合采购已办结${detail.closedByName ? `（办理人：${detail.closedByName}）` : ''}；历史关联付款和发票资料仍可查阅。`"
           />
         </t-card>
         <t-card
@@ -389,32 +463,38 @@ onMounted(load);
           </template>
           <p>{{ detail.archive.note }}</p><p>{{ detail.archive.fileName }} · {{ date(detail.archive.archivedAt) }}</p><t-button
             theme="default"
-            @click="downloadVisible = true"
+            :loading="busy"
+            @click="downloadArchive"
           >
             下载归档资料
           </t-button>
         </t-card>
         <t-card
-          v-if="detail.status === 'archived'"
+          v-if="detail.status === 'archived' || (detail.requestProtocolVersion === 2 && ['approved_pending_procurement', 'closed'].includes(detail.status))"
           class="procurement-panel"
         >
           <template #title>
-            <h2>付款进度</h2>
+            <h2>关联付款与报销（{{ detail.payments.length }} 笔）</h2>
           </template>
           <dl class="procurement-facts procurement-facts--summary">
-            <div><dt>已申请付款</dt><dd>{{ money(detail.paymentSummary.reservedAmountCents) }}</dd></div>
-            <div><dt>还可申请</dt><dd>{{ money(detail.paymentSummary.availableAmountCents) }}</dd></div>
+            <div><dt>已发起申请合计</dt><dd>{{ money(detail.paymentSummary.totalRequestedAmountCents ?? detail.paymentSummary.reservedAmountCents) }}</dd></div>
+            <div v-if="detail.requestProtocolVersion === 2"><dt>累计已实付</dt><dd>{{ money(detail.paymentSummary.totalPaidAmountCents ?? "0") }}</dd></div>
+            <div v-else><dt>还可申请</dt><dd>{{ money(detail.paymentSummary.availableAmountCents) }}</dd></div>
           </dl>
-          <p>付款审批通过后，由财务付款并登记凭证。</p><div
+          <p>付款或报销审批通过后（含副总经理节点），由财务登记实付与凭证，后续可在对应单据页补传发票。</p>
+          <p v-if="!detail.payments.length">暂无关联付款或报销记录。</p>
+          <div
             v-for="item in detail.payments"
             :key="item.id"
             class="procurement-payment-row"
           >
-            <span>{{ item.code }} · {{ paymentStatus(item.status) }}</span><span>申请 {{ money(item.requestedAmountCents) }} · 已付 {{ money(item.fundedAmountCents) }}</span><router-link
+            <span>{{ item.code }} · {{ item.claimType === 'reimbursement' ? '员工垫付报销' : '综合采购付款' }}{{ item.payeeName ? ` · ${item.payeeName}` : '' }} · {{ paymentStatus(item.status) }}</span>
+            <span>申请 {{ money(item.requestedAmountCents) }} · 已付 {{ money(item.fundedAmountCents) }}</span>
+            <router-link
               v-if="item.canOpen"
               :to="`/费用与报销/${encodeURIComponent(item.id)}`"
             >
-              查看付款申请
+              查看单据
             </router-link><t-button
               v-if="item.canCancel"
               theme="default"
@@ -602,18 +682,27 @@ onMounted(load);
     </t-dialog>
     <t-dialog
       v-model:visible="paymentVisible"
-      header="综合采购付款申请"
+      header="发起综合采购付款审批"
       width="min(92vw, 640px)"
-      :confirm-btn="{ content: '保存付款草稿', loading: busy }"
+      :footer="false"
       :close-on-overlay-click="false"
-      @confirm="savePayment"
     >
       <div class="procurement-form">
         <t-alert
           v-if="error"
           theme="error"
           :message="error"
-        /><p>还可申请 {{ detail ? money(detail.paymentSummary.availableAmountCents) : '' }}。保存后在付款详情提交付款审批（综合部主管 → 项目经理 → 财务主管 → 董事长/总经理或签）。</p><label>本次付款金额（元）<YuanMoneyInput
+        />
+        <p>
+          {{
+            detail?.requestProtocolVersion === 2
+              ? detail.scope === "company_daily"
+                ? "公司日常综合采购直付：提交后由综合部主管、财务主管、副总经理、董事长/总经理 4 岗并联审批。"
+                : "项目综合采购直付：提交后由综合部主管、项目经理、财务主管、副总经理、董事长/总经理 5 岗并联审批。"
+              : `还可申请 ${detail ? money(detail.paymentSummary.availableAmountCents) : ""}。`
+          }}
+        </p>
+        <label>本次付款金额（元）<YuanMoneyInput
           v-model="payment.amountCents"
           placeholder="填写本次付款金额（元）"
         /></label><label>拟付款主体<t-select
@@ -624,51 +713,53 @@ onMounted(load);
           v-model="payment.payeeName"
           placeholder="填写供应商或收款人名称"
         /></label><label>收款方式<t-input v-model="payment.paymentMethod" /></label><label>收款账户名称<t-input v-model="payment.payeeAccountName" /></label><label>开户银行<t-input v-model="payment.payeeBankName" /></label><label>收款账号<t-input v-model="payment.payeeBankAccount" /></label><label>付款事由<t-textarea v-model="payment.reason" /></label>
+        <t-space>
+          <t-button
+            variant="outline"
+            :disabled="busy"
+            @click="paymentVisible = false"
+          >
+            取消
+          </t-button>
+          <t-button
+            variant="outline"
+            :loading="busy"
+            @click="savePayment(false)"
+          >
+            保存为草稿
+          </t-button>
+          <t-button
+            theme="primary"
+            :loading="busy"
+            @click="savePayment(true)"
+          >
+            直接提交付款审批
+          </t-button>
+        </t-space>
       </div>
     </t-dialog>
     <t-dialog
-      v-model:visible="downloadVisible"
-      header="下载归档资料"
-      width="min(92vw, 640px)"
-      :confirm-btn="{ content: '确认下载', loading: busy }"
+      v-model:visible="closeVisible"
+      header="标记综合采购办结"
+      width="min(92vw, 560px)"
+      :confirm-btn="{ content: '确认办结', loading: busy }"
       :close-on-overlay-click="false"
-      @confirm="downloadArchive"
+      @confirm="confirmClose"
     >
       <div class="procurement-form">
         <t-alert
           v-if="error"
           theme="error"
           :message="error"
-        /><t-input
-          v-model="download.confirmationPassword"
-          type="password"
-          autocomplete="current-password"
-          placeholder="请输入当前密码"
-        /><t-textarea
-          v-model="download.downloadReason"
-          placeholder="填写下载用途"
+        />
+        <p>标记办结后，本综合采购将退出「待综合部采购」待办列表；已生成的关联付款和报销记录继续正常办理与查阅。</p>
+        <t-textarea
+          v-model="closeReason"
+          placeholder="填写办结说明（可选）"
+          :maxlength="500"
         />
       </div>
     </t-dialog>
-    <ActualPurchaseBatchPanel
-      v-if="detail && detail.requestProtocolVersion === 2"
-      kind="general"
-      :procurement-id="detail.id"
-      :project-id="detail.projectId"
-      :company-entity-id="detail.companyEntityId"
-      :can-create="Boolean(detail.canProcure)"
-      :can-pay="false"
-    >
-      <template #batch-actions="{ batch }">
-        <t-button
-          v-if="canPayGeneralBatch && !batch.capacity.suspended"
-          theme="primary"
-          @click="openGeneralBatchPayment(batch.id)"
-        >
-          发起本批付款 / 报销
-        </t-button>
-      </template>
-    </ActualPurchaseBatchPanel>
   </section>
 </template>
 <style scoped>

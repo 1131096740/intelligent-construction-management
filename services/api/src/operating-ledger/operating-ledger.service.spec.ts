@@ -514,7 +514,7 @@ describe("OperatingLedgerService", () => {
       .resolves.toEqual(expect.objectContaining({ created: true }));
     expect(prisma.expenseClaim.findFirst).toHaveBeenCalledWith({ where: expect.objectContaining({
       id: input.sourceBusinessId, projectId: input.projectId, approvedAt: input.occurredAt, requestedAmountCents: 800n,
-      voidedAt: null, actualPurchaseBatchId: null, generalProcurementId: null,
+      voidedAt: null, actualPurchaseBatchId: null,
       costBearingCompanySpecified: true, costBearingCompanyEntityId: null
     }), select: { approvalInstanceId: true } });
     expect(prisma.approvalInstance.findFirst).toHaveBeenCalledWith({ where: {

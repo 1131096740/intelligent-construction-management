@@ -2394,6 +2394,41 @@ export class FileService {
         if (await this.hasGlobalRole(tx, actorUserId, ["chairman", "comprehensive_director"])) return;
         throw new ForbiddenException("当前账号无权下载该入职审批单");
       }
+      if (businessType === "general_procurement") {
+        const gp = await tx.generalProcurement.findUnique({
+          where: { id: businessId },
+          select: { applicantUserId: true, projectId: true }
+        });
+        if (gp?.applicantUserId === actorUserId) return;
+        if (
+          await this.hasGlobalRole(tx, actorUserId, [
+            "chairman",
+            "general_manager",
+            "deputy_general_manager",
+            "comprehensive_director",
+            "comprehensive_staff",
+            "finance_director",
+            "finance_accountant",
+            "finance_staff"
+          ])
+        ) {
+          return;
+        }
+        if (
+          gp?.projectId &&
+          (await this.hasProjectRole(tx, actorUserId, gp.projectId, [
+            "project_manager",
+            "comprehensive_director",
+            "comprehensive_staff",
+            "finance_director",
+            "finance_accountant",
+            "finance_staff"
+          ]))
+        ) {
+          return;
+        }
+        throw new ForbiddenException("当前账号无权下载该综合采购审批单");
+      }
       const evidence = ADDITIONAL_APPROVAL_TITLES[businessType]
         ? await tx.approvalActionLog.findMany({ where: { approvalInstanceId: instance.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }) : [];
       const facts = await additionalApprovalFacts(tx, businessType, businessId, evidence, instance.id);

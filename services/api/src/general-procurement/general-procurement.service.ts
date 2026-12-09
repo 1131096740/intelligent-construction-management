@@ -29,7 +29,7 @@ import { PrismaService } from "../database/prisma.service";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { formatMoneyCentsAsPlainYuan, parseMoneyCentsInput } from "../money/decimal-money";
 import { canReadGeneralProcurement, generalProcurementActor } from "./general-procurement-access";
-import type { AbandonGeneralProcurementDto, ListGeneralProcurementDto, CreateGeneralProcurementDto, ReviewGeneralProcurementDto, UpdateGeneralProcurementDto, WithdrawGeneralProcurementDto, ArchiveGeneralProcurementDto } from "./general-procurement.dto";
+import type { AbandonGeneralProcurementDto, CloseGeneralProcurementDto, ListGeneralProcurementDto, CreateGeneralProcurementDto, ReviewGeneralProcurementDto, UpdateGeneralProcurementDto, WithdrawGeneralProcurementDto, ArchiveGeneralProcurementDto } from "./general-procurement.dto";
 
 @Injectable()
 export class GeneralProcurementService {
@@ -153,11 +153,32 @@ export class GeneralProcurementService {
     const financeProjects = roles.filter((role) => ["finance_director", "finance_staff", "finance_accountant"].includes(role.key) && role.projectId).map((role) => role.projectId!);
     const access: Prisma.GeneralProcurementWhereInput = all ? {} : { OR: [
       { applicantUserId: actorUserId }, { projectId: { in: managedProjects } }, { requestProtocolVersion: 2, projectId: { in: comprehensiveProjects } },
+      ...(financeGlobal ? [{ requestProtocolVersion: 2 }] : financeProjects.length ? [{ requestProtocolVersion: 2, projectId: { in: financeProjects } }] : []),
       { status: "archived", ...(financeGlobal ? {} : { projectId: { in: financeProjects } }) }
     ] };
     const search = normalized.keyword?.trim() ?? query.search?.trim();
-    const matchedProjects = search ? await this.prisma.project.findMany({ where: { name: { contains: search, mode: "insensitive" } }, select: { id: true } }) : [];
+    const [matchedProjects, matchedPayeeClaims] = search
+      ? await Promise.all([
+          this.prisma.project.findMany({ where: { name: { contains: search, mode: "insensitive" } }, select: { id: true } }),
+          typeof this.prisma.expenseClaim?.findMany === "function"
+            ? this.prisma.expenseClaim.findMany({
+                where: {
+                  generalProcurementId: { not: null },
+                  OR: [
+                    { payeeNameSnapshot: { contains: search, mode: "insensitive" } },
+                    { applicantNameSnapshot: { contains: search, mode: "insensitive" } }
+                  ]
+                },
+                select: { generalProcurementId: true }
+              })
+            : Promise.resolve([])
+        ])
+      : [[], []];
+    const matchedClaimProcurementIds = matchedPayeeClaims
+      .map((claim) => claim.generalProcurementId)
+      .filter((id): id is string => Boolean(id));
     const status = query.status && query.status !== "all" ? query.status : undefined;
+    const scopeFilter = query.scope && query.scope !== "all" ? query.scope : undefined;
     const statusClause: Prisma.GeneralProcurementWhereInput[] = !status
       ? [{ status: { not: "abandoned" } }]
       : status === "drafts"
@@ -168,6 +189,7 @@ export class GeneralProcurementService {
     return {
       AND: [
         access,
+        ...(scopeFilter ? [{ scope: scopeFilter }] : []),
         ...(normalized.projectId ? [{ projectId: normalized.projectId }] : []),
         ...statusClause,
         ...(normalized.dateFrom || normalized.dateTo
@@ -189,7 +211,8 @@ export class GeneralProcurementService {
                 { reason: { contains: search, mode: "insensitive" as const } },
                 { applicantNameSnapshot: { contains: search, mode: "insensitive" as const } },
                 { companyNameSnapshot: { contains: search, mode: "insensitive" as const } },
-                { projectId: { in: matchedProjects.map((project) => project.id) } }
+                { projectId: { in: matchedProjects.map((project) => project.id) } },
+                ...(matchedClaimProcurementIds.length ? [{ id: { in: matchedClaimProcurementIds } }] : [])
               ]
             }]
           : [])
@@ -222,7 +245,7 @@ export class GeneralProcurementService {
     const rejectionCandidateIds = rows
       .filter((row) => row.status === "returned" || row.status === "draft")
       .map((row) => row.id);
-    const [projects, batches, activeApprovals, latestRejections] = await Promise.all([
+    const [projects, batches, linkedClaims, activeApprovals, latestRejections] = await Promise.all([
       this.prisma.project.findMany({
         where: { id: { in: projectIds } },
         select: { id: true, name: true }
@@ -236,6 +259,22 @@ export class GeneralProcurementService {
           effectiveTotalAmountCents: true
         }
       }),
+      typeof this.prisma.expenseClaim?.findMany === "function"
+        ? this.prisma.expenseClaim.findMany({
+            where: {
+              generalProcurementId: { in: rows.map((row) => row.id) },
+              status: { notIn: ["rejected", "voided", "withdrawn"] }
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            select: {
+              generalProcurementId: true,
+              payeeNameSnapshot: true,
+              applicantNameSnapshot: true,
+              requestedAmountCents: true,
+              fundedAmountCents: true
+            }
+          })
+        : Promise.resolve([]),
       loadActiveApprovalSummaries(this.prisma, "general_procurement", pendingApprovalIds),
       loadLatestApprovalRejections(this.prisma, "general_procurement", rejectionCandidateIds)
     ]);
@@ -246,8 +285,24 @@ export class GeneralProcurementService {
         batchByProcurementId.set(batch.procurementId, batch);
       }
     }
+    const claimsByProcurementId = new Map<string, typeof linkedClaims>();
+    for (const claim of linkedClaims) {
+      if (!claim.generalProcurementId) continue;
+      const bucket = claimsByProcurementId.get(claim.generalProcurementId) ?? [];
+      bucket.push(claim);
+      claimsByProcurementId.set(claim.generalProcurementId, bucket);
+    }
     return rows.map((row) => {
       const batch = batchByProcurementId.get(row.id);
+      const rowClaims = claimsByProcurementId.get(row.id) ?? [];
+      const linkedTotalCents = rowClaims.reduce(
+        (sum, claim) => sum + claim.requestedAmountCents,
+        0n
+      );
+      const latestClaimPayee =
+        rowClaims.find((claim) => claim.payeeNameSnapshot)?.payeeNameSnapshot ??
+        rowClaims.find((claim) => claim.applicantNameSnapshot)?.applicantNameSnapshot ??
+        null;
       const activeApproval = activeApprovals.get(row.id) ?? null;
       const latestRejection = latestRejections.get(row.id) ?? null;
       const currentNodeName = generalProcurementCurrentNodeLabel(
@@ -266,6 +321,7 @@ export class GeneralProcurementService {
       return {
         id: row.id,
         code: row.code,
+        scope: row.scope,
         projectId: row.projectId,
         projectName: row.projectId
           ? projectNameById.get(row.projectId) ?? "待确定"
@@ -279,8 +335,13 @@ export class GeneralProcurementService {
         requestProtocolVersion: row.requestProtocolVersion,
         estimatedAmount: generalRequestEstimateText(row.estimatedAmount),
         requestedAmountCents: row.requestedAmountCents?.toString() ?? null,
-        supplierName: batch?.supplierName ?? "待确定",
-        actualAmountCents: batch ? batch.effectiveTotalAmountCents.toString() : null,
+        supplierName: latestClaimPayee ?? batch?.supplierName ?? "待确定",
+        actualAmountCents: rowClaims.length
+          ? linkedTotalCents.toString()
+          : batch
+            ? batch.effectiveTotalAmountCents.toString()
+            : null,
+        linkedPaymentCount: rowClaims.length,
         status: row.status,
         statusLabel: GENERAL_PROCUREMENT_STATUS_LABELS[row.status],
         currentNodeName,
@@ -499,6 +560,10 @@ export class GeneralProcurementService {
     });
   }
 
+  async close(id: string, actorUserId: string, input: CloseGeneralProcurementDto) {
+    return this.requests.close(id, actorUserId, input);
+  }
+
   async archive(id: string, actorUserId: string, input: ArchiveGeneralProcurementDto) {
     return this.prisma.$transaction(async (tx) => {
       const row = await this.lock(tx, id, input.revision);
@@ -682,6 +747,7 @@ function generalProcurementCurrentNodeLabel(
   if (status === "returned" || (status === "draft" && hasRejection)) return "已退回修改";
   if (status === "draft") return "草稿填写";
   if (status === "approved_pending_procurement") return "综合部采购";
+  if (status === "closed") return "已办结";
   if (status === "approved_pending_archive") return "待归档";
   if (status === "archived") return "已归档";
   if (status === "abandoned") return "已结束";

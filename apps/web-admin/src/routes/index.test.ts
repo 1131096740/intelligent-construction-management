@@ -121,10 +121,10 @@ describe("web admin routes", () => {
     expect(changePasswordRoute?.meta?.passwordChange).toBe(true);
   });
 
-  it("registers the final receipt detail as a real route", () => {
-    const route = childRoute("零星采购收货/:procurementId");
-    expect(route?.component).toBeDefined();
-    expect(route?.meta?.activeNavigationPath).toBe("/收货确认工作台");
+  it("redirects legacy receipt and spot payment workbench routes into the merged spot procurement workbench", () => {
+    expect(redirectOf("零星采购收货/:procurementId")).toBe("/零星采购工作台");
+    expect(redirectOf("收货确认工作台")).toBe("/零星采购工作台");
+    expect(redirectOf("零星材料付款工作台")).toBe("/零星采购工作台?tab=payments");
   });
 
   it("derives document titles from route metadata or the Chinese path", () => {
@@ -645,9 +645,7 @@ describe("web admin routes", () => {
       { label: "结算工作台", path: "/结算工作台" },
       { label: "历史合同接管", path: "/历史合同接管" },
       { label: "合同模板库", path: "/合同模板库" },
-      { label: "零星采购工作台", path: "/零星采购工作台" },
-      { label: "零星材料付款工作台", path: "/零星材料付款工作台" },
-      { label: "历史收货记录", path: "/收货确认工作台" },
+      { label: "零星材料采购", path: "/零星采购工作台" },
       { label: "建材进销存", path: "#external/jxc-sso" },
       { label: "综合采购申请", path: "/综合采购申请" },
       { label: "费用与报销工作台", path: "/费用与报销工作台" },
@@ -832,12 +830,12 @@ describe("web admin routes", () => {
     }
   });
 
-  it("keeps spot procurement detail routes highlighted under their workbenches", () => {
+  it("keeps spot procurement detail routes highlighted under the merged spot procurement workbench", () => {
     expect(childRoute("零星采购/:procurementId")?.meta).toMatchObject({
       activeNavigationPath: "/零星采购工作台"
     });
     expect(childRoute("零星材料付款/:paymentId")?.meta).toMatchObject({
-      activeNavigationPath: "/零星材料付款工作台"
+      activeNavigationPath: "/零星采购工作台"
     });
   });
 

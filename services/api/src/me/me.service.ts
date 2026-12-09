@@ -10,7 +10,7 @@ import {
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { SpotProcurementPilotService } from "../spot-procurement/spot-procurement-pilot.service";
 import { IndependentApprovalProgressService } from "../approval/independent-approval-progress.service";
-import { isPureExpenseReimbursement, parallelLoanWhere, projectIncidentalExpenseWhere, pureExpenseReimbursementWhere, resolveExpenseParallelDutyIdentity, supportsExpenseParallelApproval } from "../expense-claim/expense-claim-parallel-approval";
+import { parallelLoanWhere, parallelReimbursementWhere, projectIncidentalExpenseWhere, resolveExpenseParallelDutyIdentity, supportsExpenseParallelApproval } from "../expense-claim/expense-claim-parallel-approval";
 import { expenseClaimFundingDuty, expenseFundingFacets } from "../expense-claim/expense-claim-funding-duty";
 import { workItemNoticeAt } from "./work-item-notice-order";
 import { contractParallelDutyIdentity, contractRoundSubmissionSnapshot, hasActiveContractGlobalRole } from "../contract/contract-parallel-duty-access";
@@ -3317,8 +3317,28 @@ export class MeService {
     const generalIds = instances.filter((instance) => instance.businessType === "general_procurement").map((instance) => instance.businessId);
     const generalRows = generalIds.length ? await this.prisma.generalProcurement.findMany({ where: { id: { in: generalIds } } }) : [];
     const procurementProjectNames = await this.projectNames(generalRows.flatMap(row => row.projectId ? [row.projectId] : []));
-    for (const row of generalRows) result.set(`general_procurement:${row.id}`, { requestProtocolVersion: row.requestProtocolVersion, projectId: row.projectId, projectName: row.projectId ? procurementProjectNames.get(row.projectId) ?? "所属项目" : "公司日常",
-      businessCode: row.code, title: `综合采购申请：${row.reason || "详见采购清单"}`, amountCents: row.requestedAmountCents, targetPath: `/综合采购申请/${row.id}` });
+    for (const row of generalRows) {
+      const estimatedCents =
+        row.requestedAmountCents === 0n && row.estimatedAmount !== null && row.estimatedAmount !== undefined
+          ? BigInt(
+              new Prisma.Decimal(row.estimatedAmount.toString())
+                .mul(100)
+                .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+                .toFixed(0)
+            )
+          : row.requestedAmountCents;
+      result.set(`general_procurement:${row.id}`, {
+        requestProtocolVersion: row.requestProtocolVersion,
+        projectId: row.projectId,
+        projectName: row.projectId
+          ? procurementProjectNames.get(row.projectId) ?? "所属项目"
+          : "公司日常",
+        businessCode: row.code,
+        title: `综合采购申请：${row.reason || "详见采购清单"}`,
+        amountCents: estimatedCents,
+        targetPath: `/综合采购申请/${row.id}`
+      });
+    }
     for (const [key, detail] of await this.expenseApprovalDetails(instances)) result.set(key, detail);
     const tempAdvanceIds = instances
       .filter((instance) => instance.businessType === "temporary_contract_advance")
@@ -3472,6 +3492,7 @@ export class MeService {
               id: true,
               procurementId: true,
               totalAmountCents: true,
+              estimatedTotalAmount: true,
               supplierNameSnapshot: true
             }
           })
@@ -3581,12 +3602,23 @@ export class MeService {
     for (const version of spotVersions) {
       const procurement = spotProcurementById.get(version.procurementId);
       if (!procurement) continue;
+      const estimatedCents =
+        (version.totalAmountCents === null || version.totalAmountCents === 0n) &&
+        version.estimatedTotalAmount !== null &&
+        version.estimatedTotalAmount !== undefined
+          ? BigInt(
+              new Prisma.Decimal(version.estimatedTotalAmount.toString())
+                .mul(100)
+                .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+                .toFixed(0)
+            )
+          : (version.totalAmountCents ?? 0n);
       result.set(`spot_procurement_version:${version.id}`, {
         projectId: procurement.projectId,
         projectName: projectNames.get(procurement.projectId) ?? procurement.projectId,
         businessCode: procurement.code,
         title: `零星采购审批：${procurement.code}`,
-        amountCents: version.totalAmountCents ?? 0n,
+        amountCents: estimatedCents,
         targetPath: `/零星采购/${procurement.id}`
       });
     }
@@ -3641,18 +3673,18 @@ export class MeService {
     const claimIds = instances.filter(instance => instance.businessType === "expense_claim").map(instance => instance.businessId);
     if (!claimIds.length) return result;
     const claimRows = await this.prisma.expenseClaim.findMany({
-      where: { id: { in: claimIds }, OR: [pureExpenseReimbursementWhere, parallelLoanWhere, projectIncidentalExpenseWhere,
+      where: { id: { in: claimIds }, OR: [parallelReimbursementWhere, parallelLoanWhere, projectIncidentalExpenseWhere,
         ...(!expenseOnly ? [{ generalProcurementId: { not: null } }] : [])] },
       select: { id: true, projectId: true, code: true, reason: true, requestedAmountCents: true,
         claimType: true, generalProcurementId: true, actualPurchaseBatchId: true, approvalInstanceId: true, status: true }
     });
     const projectNames = await this.projectNames(claimRows.flatMap(row => row.projectId ? [row.projectId] : []));
     for (const row of claimRows) {
-      const pure = isPureExpenseReimbursement(row);
+      const isReimbursement = row.claimType === "reimbursement";
       const isLoan = row.claimType === "loan";
-      if (!pure && !isLoan && !row.projectId) continue;
-      const title = isLoan ? "暂支备用金审批" : pure ? "报销审批" : row.generalProcurementId ? "综合采购付款" : "零星费用审批";
-      const countKey = pure || isLoan ? "reimbursement" : row.generalProcurementId ? "procurementPayment" : "incidentalExpense";
+      if (!isReimbursement && !isLoan && !row.projectId && !row.generalProcurementId) continue;
+      const title = isLoan ? "暂支备用金审批" : isReimbursement ? "报销审批" : row.generalProcurementId ? "综合采购付款" : "零星费用审批";
+      const countKey = isReimbursement || isLoan ? "reimbursement" : row.generalProcurementId ? "procurementPayment" : "incidentalExpense";
       result.set(`expense_claim:${row.id}`, {
         projectId: row.projectId, projectName: row.projectId ? projectNames.get(row.projectId) ?? "所属项目" : "公司日常",
         businessCode: row.code, title: `${title}：${row.reason}`,

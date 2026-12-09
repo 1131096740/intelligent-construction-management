@@ -59,6 +59,8 @@ export class ExpenseClaimLineDto {
 export class CreateExpenseClaimDto {
   @IsOptional() @IsUUID("4", { message: "采购申请编号不正确" })
   generalProcurementId?: string;
+  @IsOptional() @IsUUID("4", { message: "零星材料采购申请编号不正确" })
+  spotProcurementId?: string;
   @IsOptional() @IsUUID("4", { message: "请款提交标识不正确" })
   generalProcurementRequestKey?: string;
   @IsOptional() @IsUUID("4", { message: "实际采购批次编号不正确" })

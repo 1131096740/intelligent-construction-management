@@ -386,7 +386,17 @@ const tabs = computed(() => [
   { value: "history", label: "提交记录" },
   { value: "funds", label: "资金结果" }
 ]);
-const title = computed(() => detail.value?.generalProcurement ? "综合采购付款" : detail.value ? ({ reimbursement: "费用报销", loan: "暂支备用金", incidental_expense: "零星费用" } as const)[detail.value.claimType] : "费用申请");
+const title = computed(() =>
+  detail.value?.generalProcurement
+    ? detail.value.claimType === "reimbursement"
+      ? "综合采购垫付报销"
+      : "综合采购付款"
+    : detail.value?.spotProcurement
+      ? "零星材料垫付报销"
+      : detail.value
+        ? ({ reimbursement: "费用报销", loan: "暂支备用金", incidental_expense: "零星费用" } as const)[detail.value.claimType]
+        : "费用申请"
+);
 function loanChannelLabel(channel: string | null | undefined) {
   return channel === "public_cash" ? "现金（综合部主管放款）" : "公司（财务/出纳放款）";
 }
@@ -785,7 +795,7 @@ async function saveReturnedDraft() {
         payload.companyEntityId = parsedSubject.companyEntityId;
       }
     }
-    if (row.claimType !== "loan" && row.projectId && !row.actualPurchaseBatchId && !row.generalProcurement && costBearingCompany !== "organization") {
+    if (row.claimType !== "loan" && row.projectId && !row.actualPurchaseBatchId && !row.generalProcurement && !row.spotProcurement && costBearingCompany !== "organization") {
       payload.costBearingCompanyEntityId = costBearingCompany === "pending" ? null : costBearingCompany;
     }
     if (row.claimType === "incidental_expense" || row.claimType === "loan") {
@@ -1766,7 +1776,7 @@ watch(
                     />
                   </t-form-item>
                   <t-form-item
-                    v-if="detail.claimType !== 'loan' && detail.projectId && !detail.actualPurchaseBatchId && !detail.generalProcurement"
+                    v-if="detail.claimType !== 'loan' && detail.projectId && !detail.actualPurchaseBatchId && !detail.generalProcurement && !detail.spotProcurement"
                     label="成本归属"
                   >
                     <t-select
@@ -2174,7 +2184,15 @@ watch(
           class="expense-claim-detail__source-link"
         >
           <router-link :to="`/综合采购申请/${encodeURIComponent(detail.generalProcurement.id)}`">
-            查看采购申请 {{ detail.generalProcurement.code }}
+            查看关联综合采购申请 {{ detail.generalProcurement.code }}
+          </router-link>
+        </p>
+        <p
+          v-if="!workbenchAction && !actionPage && detail.spotProcurement"
+          class="expense-claim-detail__source-link"
+        >
+          <router-link :to="`/零星采购/${encodeURIComponent(detail.spotProcurement.id)}`">
+            查看关联零星材料采购 {{ detail.spotProcurement.code }}
           </router-link>
         </p>
         <JgPageHeader

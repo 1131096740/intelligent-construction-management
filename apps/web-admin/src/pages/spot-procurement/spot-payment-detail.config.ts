@@ -14,7 +14,7 @@ export const spotPaymentDetailTabs = [
   { value: "application", label: "付款申请" },
   { value: "approval", label: "审批进度" },
   { value: "executions", label: "实际付款与凭证" },
-  { value: "fulfillment", label: "收货与发票" },
+  { value: "fulfillment", label: "发票资料" },
   { value: "archives", label: "归档资料" }
 ] as const;
 

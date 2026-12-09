@@ -5,7 +5,7 @@ import { FileInterceptor, type MemoryUploadedFile, normalizeUploadedOriginalName
 import { BadRequestException, ForbiddenException, Body, Controller, Get, Query, Param, Post, Res, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { AbandonGeneralProcurementDto, ListGeneralProcurementDto, CancelProcurementPaymentDto, CreateGeneralProcurementDto, GeneralProcurementRevisionDto, ReviewGeneralProcurementDto, UpdateGeneralProcurementDto, WithdrawGeneralProcurementDto, ArchiveGeneralProcurementDto } from "./general-procurement.dto";
+import { AbandonGeneralProcurementDto, CloseGeneralProcurementDto, ListGeneralProcurementDto, CancelProcurementPaymentDto, CreateGeneralProcurementDto, GeneralProcurementRevisionDto, ReviewGeneralProcurementDto, UpdateGeneralProcurementDto, WithdrawGeneralProcurementDto, ArchiveGeneralProcurementDto } from "./general-procurement.dto";
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
 import { GeneralProcurementService } from "./general-procurement.service";
 
@@ -49,6 +49,7 @@ export class GeneralProcurementController {
     return this.procurements.cancelPayment(id, claimId, user.id, body.reason);
   }
 
+  @Post(":id/close") close(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: CloseGeneralProcurementDto) { return this.procurements.close(id, user.id, body); }
   @Post(":id/archive") archive(@Param("id") id: string, @CurrentUser() user: AuthenticatedUser, @Body() body: ArchiveGeneralProcurementDto) { return this.procurements.archive(id, user.id, body); }
   @Post(":id/archive-file-uploads")
   @UseInterceptors(FileInterceptor("file", { limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) } }))

@@ -5,6 +5,7 @@ import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-
 import { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
 import { prepareProcurementPayment } from "../general-procurement/general-procurement-payment";
 import { generalProcurementActor } from "../general-procurement/general-procurement-access";
+import { generalRequestActor } from "../general-procurement/general-procurement-request-access";
 import { GENERAL_PROCUREMENT_CATEGORIES, GENERAL_PROCUREMENT_PAYMENT_CATEGORIES } from "@jiangkong/shared-domain";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
@@ -637,7 +638,13 @@ export class ExpenseClaimService {
       const lineAmountCents = lines.reduce((total, line) => total + positiveCents(line.amountCents, "费用明细金额必须大于零"), 0n);
       if (lineAmountCents !== requestedAmountCents) throw new BadRequestException("费用明细合计必须等于申请金额");
     }
-    if (claimType === "incidental_expense" && !input.projectId?.trim()) {
+    if (input.generalProcurementId && input.spotProcurementId) {
+      throw new BadRequestException("不能同时关联综合采购申请和零星材料采购申请");
+    }
+    if (input.spotProcurementId && claimType !== "reimbursement") {
+      throw new BadRequestException("零星材料采购在此入口仅支持员工垫付报销，公司直付请在零星采购详情页直接发起付款审批");
+    }
+    if (claimType === "incidental_expense" && !input.projectId?.trim() && !input.generalProcurementId) {
       throw new BadRequestException("零星费用必须选择项目");
     }
     if (claimType === "incidental_expense" && !input.payeeName?.trim()) {
@@ -690,22 +697,35 @@ export class ExpenseClaimService {
       if (!actor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
       if (companyLookupId && !company) throw new NotFoundException("使用单位不存在或已停用");
       if (requestedProjectId && !project) throw new NotFoundException("项目不存在或已停用");
-      const employeeAdvance = claimType === "reimbursement" && Boolean(input.actualPurchaseBatchId);
-      const procurementPayment = employeeAdvance
-        ? null
-        : await prepareProcurementPayment(
-            tx,
-            this.prisma,
-            actorUserId,
-            input,
-            requestedAmountCents,
-            this.actualBatches
-              ? async (client, batch) => this.actualBatches!.assertClaimCommitInTransaction(client, batch)
-              : undefined
-          );
-      const advance = employeeAdvance
+      const employeeAdvanceBatch = claimType === "reimbursement" && Boolean(input.actualPurchaseBatchId);
+      const directProcurementReimbursement =
+        claimType === "reimbursement" &&
+        !input.actualPurchaseBatchId &&
+        Boolean(input.generalProcurementId || input.spotProcurementId);
+      const procurementPayment =
+        employeeAdvanceBatch || directProcurementReimbursement
+          ? null
+          : await prepareProcurementPayment(
+              tx,
+              this.prisma,
+              actorUserId,
+              input,
+              requestedAmountCents,
+              this.actualBatches
+                ? async (client, batch) => this.actualBatches!.assertClaimCommitInTransaction(client, batch)
+                : undefined
+            );
+      const advance = employeeAdvanceBatch
         ? await this.resolveEmployeeAdvanceSource(tx, actorUserId, input, requestedAmountCents)
         : null;
+      if (directProcurementReimbursement) {
+        await this.validateDirectProcurementReimbursementSource(
+          tx,
+          actorUserId,
+          input,
+          requestedProjectId
+        );
+      }
       if (procurementPayment?.existing) {
         const existing = procurementPayment.existing;
         return { id: existing.id, code: existing.code, status: existing.status, requestedAmountCents: moneyCentsToApi(existing.requestedAmountCents) };
@@ -731,7 +751,7 @@ export class ExpenseClaimService {
         ? undefined
         : await expenseCostBearingCompanySelection(tx, {
             companyId: effectiveCostBearingInput, projectId: project?.id,
-            linkedPurchase: Boolean(input.actualPurchaseBatchId || input.generalProcurementId)
+            linkedPurchase: Boolean(input.actualPurchaseBatchId || input.generalProcurementId || input.spotProcurementId)
           });
       const factWitness = await this.factWitnessSnapshot(tx, input, project?.id);
       const code = await this.numbering.allocateDaily(
@@ -750,6 +770,7 @@ export class ExpenseClaimService {
         data: {
           actualPurchaseBatchId: advance?.batch.id ?? input.actualPurchaseBatchId ?? null,
           generalProcurementId: input.generalProcurementId ?? null,
+          spotProcurementId: input.spotProcurementId ?? null,
           generalProcurementRequestKey: input.generalProcurementRequestKey ?? null,
           generalProcurementFingerprint: procurementPayment?.fingerprint ?? null,
           code,
@@ -806,6 +827,8 @@ export class ExpenseClaimService {
           incidentalExpenseCategory,
           projectId: project?.id ?? null,
           actualPurchaseBatchId: advance?.batch.id ?? null,
+          generalProcurementId: input.generalProcurementId ?? null,
+          spotProcurementId: input.spotProcurementId ?? null,
           requestedAmountCents: requestedAmountCents.toString(),
           ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan, numericProtocolVersion: 2 })
         }
@@ -818,7 +841,7 @@ export class ExpenseClaimService {
     const claim = await this.prisma.expenseClaim.findFirst({
       where: { id: claimId },
       select: {
-        generalProcurementId: true, actualPurchaseBatchId: true, id: true, code: true, claimType: true, incidentalExpenseCategory: true, status: true, projectId: true, applicantUserId: true, handledByUserId: true, companyEntityId: true, companyEntityNameSnapshot: true,
+        generalProcurementId: true, spotProcurementId: true, actualPurchaseBatchId: true, id: true, code: true, claimType: true, incidentalExpenseCategory: true, status: true, projectId: true, applicantUserId: true, handledByUserId: true, companyEntityId: true, companyEntityNameSnapshot: true,
         costBearingCompanySpecified: true, costBearingCompanyEntityId: true, approvalInstanceId: true,
         paymentSubject: true, paymentSubjectCompanyEntityId: true, paymentSubjectNameSnapshot: true, paymentSubjectAdjustmentReason: true, paymentSubjectAdjustedAt: true, paymentSubjectAdjustedByUserId: true, paymentSubjectAdjustedByRoleKey: true,
         loanFundingChannel: true, loanFundingChannelAdjustmentReason: true, loanFundingChannelAdjustedAt: true, loanFundingChannelAdjustedByUserId: true, loanFundingChannelAdjustedByRoleKey: true,
@@ -874,8 +897,34 @@ export class ExpenseClaimService {
       claim.status === "approved_pending_payment" &&
       claim.fundedAmountCents === 0n &&
       roles.some((role) => PAYMENT_SUBJECT_ADJUSTMENT_ROLES.includes(role));
-    const procurementActor = claim.generalProcurementId && claim.projectId ? await generalProcurementActor(this.prisma, this.visibility ?? new ProjectVisibilityService(this.prisma), actorUserId, claim.projectId) : null;
-    const canReadProcurementPayment = procurementActor && (procurementActor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "finance_staff", "finance_accountant", "finance_director"].includes(role)) || procurementActor.projectRoleKeys.some((role) => ["project_manager", "finance_staff", "finance_accountant", "finance_director"].includes(role)));
+    const procurementActor = claim.generalProcurementId
+      ? await generalRequestActor(
+          this.prisma,
+          this.visibility ?? new ProjectVisibilityService(this.prisma),
+          actorUserId,
+          claim.projectId
+        )
+      : null;
+    const canReadProcurementPayment = procurementActor && (
+      procurementActor.globalRoleKeys.some((role) => [
+        "chairman",
+        "general_manager",
+        "deputy_general_manager",
+        "comprehensive_director",
+        "comprehensive_staff",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director"
+      ].includes(role)) ||
+      procurementActor.projectRoleKeys.some((role) => [
+        "project_manager",
+        "comprehensive_director",
+        "comprehensive_staff",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director"
+      ].includes(role))
+    );
     const isSuperAdmin = await isActiveSuperAdmin(this.prisma, actorUserId);
     const existingDetailAccess = isOwner || isSuperAdmin || duties.length > 0 || canReadExistingExpenseEvidence || Boolean(canReadProcurementPayment);
     if (!existingDetailAccess && !(claim.status !== "draft" && await this.approvalProgress?.canViewBusiness("expense_claim", claim.id, actorUserId))) throw new NotFoundException("费用申请不存在或当前账号无权读取");
@@ -1125,7 +1174,7 @@ export class ExpenseClaimService {
       latestRejection,
       costBearingCompanyName,
       cashCostAllocationOptions,
-      bearingCompanyOptions: canEditReturnedDraft && claim.projectId && !claim.actualPurchaseBatchId && !claim.generalProcurementId && claim.claimType !== "loan"
+      bearingCompanyOptions: canEditReturnedDraft && claim.projectId && !claim.actualPurchaseBatchId && !claim.generalProcurementId && !claim.spotProcurementId && claim.claimType !== "loan"
         ? await expenseBearingCompanyOptions(this.prisma, [claim.projectId]) : [],
       canEditReturnedDraft,
       canAbandonReturnedDraft,
@@ -1137,7 +1186,18 @@ export class ExpenseClaimService {
         originalDebtorCompanyId: claim.companyEntityNameSnapshot?.trim() ? companyEntityId : null
       } : {}),
       canDeleteDraft: claim.status === "draft" && !claim.submittedAt && claim.handledByUserId === actorUserId,
-      generalProcurement: claim.generalProcurementId ? await this.prisma.generalProcurement.findUnique({ where: { id: claim.generalProcurementId }, select: { id: true, code: true } }) : null,
+      generalProcurement: claim.generalProcurementId
+        ? await this.prisma.generalProcurement.findUnique({
+            where: { id: claim.generalProcurementId },
+            select: { id: true, code: true, scope: true, reason: true }
+          })
+        : null,
+      spotProcurement: claim.spotProcurementId
+        ? await this.prisma.spotProcurement.findUnique({
+            where: { id: claim.spotProcurementId },
+            select: { id: true, code: true, projectId: true }
+          })
+        : null,
       project,
       entrySnapshots: await this.prisma.expenseClaimEntrySnapshot.findMany({ where: { expenseClaimId: claim.id }, orderBy: [{ frozenAt: "asc" }, { id: "asc" }] }),
       requestedAmountCents: moneyCentsToApi(claim.requestedAmountCents),
@@ -1885,17 +1945,23 @@ export class ExpenseClaimService {
           });
         } else {
           const procurement = await tx.generalProcurement.findUnique({ where: { id: claim.generalProcurementId } });
-          if (!procurement || procurement.status !== "archived" || procurement.requestProtocolVersion !== 1 ||
-              procurement.requestedAmountCents == null || procurement.projectId !== claim.projectId ||
-              procurement.companyEntityId !== claim.companyEntityId || `procurement_${procurement.category}` !== claim.incidentalExpenseCategory) {
-            throw new ConflictException("原综合采购申请已变化，不能修改请款金额");
-          }
-          const otherClaims = await tx.expenseClaim.aggregate({
-            where: { generalProcurementId: claim.generalProcurementId, id: { not: claimId }, status: { not: "rejected" } },
-            _sum: { requestedAmountCents: true }
-          });
-          if ((otherClaims._sum.requestedAmountCents ?? 0n) + requestedAmountCents > procurement.requestedAmountCents) {
-            throw new ConflictException("累计请款金额超过采购批准金额，请刷新后核对剩余额度");
+          if (procurement?.requestProtocolVersion === 2) {
+            if (procurement.status !== "approved_pending_procurement") {
+              throw new ConflictException("原综合采购申请已办结或状态已变化，不能修改请款金额");
+            }
+          } else {
+            if (!procurement || procurement.status !== "archived" || procurement.requestProtocolVersion !== 1 ||
+                procurement.requestedAmountCents == null || procurement.projectId !== claim.projectId ||
+                procurement.companyEntityId !== claim.companyEntityId || `procurement_${procurement.category}` !== claim.incidentalExpenseCategory) {
+              throw new ConflictException("原综合采购申请已变化，不能修改请款金额");
+            }
+            const otherClaims = await tx.expenseClaim.aggregate({
+              where: { generalProcurementId: claim.generalProcurementId, id: { not: claimId }, status: { not: "rejected" } },
+              _sum: { requestedAmountCents: true }
+            });
+            if ((otherClaims._sum.requestedAmountCents ?? 0n) + requestedAmountCents > procurement.requestedAmountCents) {
+              throw new ConflictException("累计请款金额超过采购批准金额，请刷新后核对剩余额度");
+            }
           }
         }
       }
@@ -1909,7 +1975,7 @@ export class ExpenseClaimService {
         ? undefined
         : await expenseCostBearingCompanySelection(tx, {
             companyId: effectiveCostBearingUpdate, projectId: claim.projectId,
-            linkedPurchase: Boolean(claim.actualPurchaseBatchId || claim.generalProcurementId)
+            linkedPurchase: Boolean(claim.actualPurchaseBatchId || claim.generalProcurementId || claim.spotProcurementId)
           });
       const loanDraftPatch = claim.claimType === "loan"
         ? {
@@ -1975,10 +2041,10 @@ export class ExpenseClaimService {
       if (!claim) throw new NotFoundException("费用申请不存在");
       if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有经办人可以提交费用申请");
       if (claim.status !== "draft") throw new BadRequestException("当前费用申请不可提交");
-      const source = await tx.expenseClaim.findUnique({ where: { id: claim.id }, select: { generalProcurementId: true, costBearingCompanySpecified: true, costBearingCompanyEntityId: true } });
+      const source = await tx.expenseClaim.findUnique({ where: { id: claim.id }, select: { generalProcurementId: true, spotProcurementId: true, costBearingCompanySpecified: true, costBearingCompanyEntityId: true } });
       if (source?.costBearingCompanySpecified) {
         await expenseCostBearingCompanySelection(tx, { companyId: source.costBearingCompanyEntityId, projectId: claim.projectId,
-          linkedPurchase: Boolean(claim.actualPurchaseBatchId || source.generalProcurementId) });
+          linkedPurchase: Boolean(claim.actualPurchaseBatchId || source.generalProcurementId || source.spotProcurementId) });
       }
       const currentActor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
       if (!currentActor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
@@ -1993,8 +2059,50 @@ export class ExpenseClaimService {
         throw new ForbiddenException("原采购批次垫付报销只能由垫付人本人提交");
       }
       if (source?.generalProcurementId) {
-        const actor = await generalProcurementActor(tx, this.visibility ?? new ProjectVisibilityService(this.prisma), actorUserId, claim.projectId!);
-        if (!actor.globalRoleKeys.includes("comprehensive_director")) throw new ForbiddenException("综合采购付款仍须由当前综合部主管提交");
+        const gp = await tx.generalProcurement.findUnique({
+          where: { id: source.generalProcurementId },
+          select: { id: true, requestProtocolVersion: true, status: true, applicantUserId: true, projectId: true }
+        });
+        if (!gp) throw new ConflictException("关联的综合采购申请不存在");
+        if (gp.requestProtocolVersion === 2) {
+          if (gp.status !== "approved_pending_procurement") {
+            throw new ConflictException("原综合采购申请已办结或状态已变化，不能提交审批");
+          }
+          if (claim.claimType === "reimbursement") {
+            if (claim.applicantUserId !== actorUserId) {
+              throw new ForbiddenException("关联综合采购的员工垫付报销只能由垫付人本人提交");
+            }
+          } else {
+            const actor = await generalRequestActor(
+              tx,
+              this.visibility ?? new ProjectVisibilityService(this.prisma),
+              actorUserId,
+              claim.projectId
+            );
+            const canSubmitGpPayment =
+              gp.applicantUserId === actorUserId ||
+              actor.globalRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role)) ||
+              actor.projectRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role));
+            if (!canSubmitGpPayment) {
+              throw new ForbiddenException("综合采购付款须由综合部（综合主管/综合员）或原综合采购发起人提交");
+            }
+          }
+        } else {
+          const actor = await generalProcurementActor(tx, this.visibility ?? new ProjectVisibilityService(this.prisma), actorUserId, claim.projectId!);
+          if (!actor.globalRoleKeys.includes("comprehensive_director")) throw new ForbiddenException("综合采购付款仍须由当前综合部主管提交");
+        }
+      }
+      if (source?.spotProcurementId) {
+        const sp = await tx.spotProcurement.findUnique({
+          where: { id: source.spotProcurementId },
+          select: { id: true, status: true }
+        });
+        if (!sp || sp.status !== "approved_in_progress") {
+          throw new ConflictException("关联的零星材料采购申请已办结或状态已变化，不能提交报销");
+        }
+        if (claim.applicantUserId !== actorUserId) {
+          throw new ForbiddenException("关联零星材料采购的员工垫付报销只能由垫付人本人提交");
+        }
       }
       if (claim.actualPurchaseBatchId && this.actualBatches) {
         await this.actualBatches.assertClaimCommitInTransaction(tx, {
@@ -3501,6 +3609,161 @@ export class ExpenseClaimService {
     return { batches };
   }
 
+  /**
+   * 员工垫付报销直连可选的原采购单（已审批通过并办理中的 V2 零星材料采购与综合采购），
+   * 不再要求先手工建“实际采购批次”。
+   */
+  async selectableAdvanceProcurements(
+    actorUserId: string,
+    filter: { projectId?: string }
+  ) {
+    const actor = await this.prisma.user.findUnique({
+      where: { id: actorUserId },
+      select: { isActive: true }
+    });
+    if (!actor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
+    const projectId = filter.projectId?.trim() || null;
+    let visibleProjectIds: string[];
+    if (projectId) {
+      const allowed = await this.selfApplicationProjectIds(this.prisma, actorUserId);
+      if (!allowed.includes(projectId)) throw new ForbiddenException("当前账号无权选择该项目");
+      visibleProjectIds = [projectId];
+    } else {
+      visibleProjectIds = await this.selfApplicationProjectIds(this.prisma, actorUserId);
+    }
+
+    const [generalRows, spotRows] = await Promise.all([
+      this.prisma.generalProcurement.findMany({
+        where: {
+          requestProtocolVersion: 2,
+          status: "approved_pending_procurement",
+          ...(projectId
+            ? { scope: "project", projectId }
+            : {
+                OR: [
+                  { scope: "company_daily", projectId: null },
+                  ...(visibleProjectIds.length
+                    ? [{ scope: "project", projectId: { in: visibleProjectIds } }]
+                    : [])
+                ]
+              })
+        },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        take: 100,
+        select: {
+          id: true,
+          code: true,
+          scope: true,
+          projectId: true,
+          category: true,
+          reason: true,
+          estimatedAmount: true,
+          applicantNameSnapshot: true,
+          updatedAt: true
+        }
+      }),
+      visibleProjectIds.length
+        ? this.prisma.spotProcurement.findMany({
+            where: {
+              status: "approved_in_progress",
+              projectId: { in: visibleProjectIds }
+            },
+            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              projectId: true,
+              currentVersionId: true,
+              applicantUserId: true,
+              updatedAt: true
+            }
+          })
+        : Promise.resolve([])
+    ]);
+
+    const spotVersionIds = spotRows
+      .map((row) => row.currentVersionId)
+      .filter((id): id is string => Boolean(id));
+    const projectIds = [
+      ...new Set([
+        ...generalRows.map((row) => row.projectId).filter((id): id is string => Boolean(id)),
+        ...spotRows.map((row) => row.projectId)
+      ])
+    ];
+    const [spotVersions, projects, spotUsers] = await Promise.all([
+      spotVersionIds.length
+        ? this.prisma.spotProcurementVersion.findMany({
+            where: { id: { in: spotVersionIds }, requestProtocolVersion: 2 },
+            select: {
+              id: true,
+              procurementId: true,
+              reason: true,
+              estimatedTotalAmount: true,
+              applicationNameSnapshot: true
+            }
+          })
+        : Promise.resolve([]),
+      projectIds.length
+        ? this.prisma.project.findMany({
+            where: { id: { in: projectIds } },
+            select: { id: true, name: true }
+          })
+        : Promise.resolve([]),
+      spotRows.length
+        ? this.prisma.user.findMany({
+            where: { id: { in: [...new Set(spotRows.map((row) => row.applicantUserId))] } },
+            select: { id: true, name: true }
+          })
+        : Promise.resolve([])
+    ]);
+
+    const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+    const spotVersionById = new Map(spotVersions.map((v) => [v.id, v]));
+    const spotUserNameById = new Map(spotUsers.map((u) => [u.id, u.name]));
+
+    const items = [
+      ...generalRows.map((row) => ({
+        kind: "general" as const,
+        id: row.id,
+        code: row.code,
+        scope: row.scope as "project" | "company_daily",
+        projectId: row.projectId,
+        projectName: row.projectId ? projectNameById.get(row.projectId) ?? "所属项目" : "公司日常",
+        category: row.category,
+        categoryLabel:
+          GENERAL_PROCUREMENT_CATEGORIES.find((item) => item.key === row.category)?.label ?? "其他物资或服务",
+        reason: row.reason || "详见采购清单",
+        estimatedAmount: row.estimatedAmount?.toString() ?? null,
+        applicantName: row.applicantNameSnapshot,
+        updatedAt: row.updatedAt.toISOString()
+      })),
+      ...spotRows.flatMap((row) => {
+        const version = row.currentVersionId ? spotVersionById.get(row.currentVersionId) : undefined;
+        if (!version) return [];
+        return [
+          {
+            kind: "spot_material" as const,
+            id: row.id,
+            code: row.code,
+            scope: "project" as const,
+            projectId: row.projectId,
+            projectName: projectNameById.get(row.projectId) ?? "所属项目",
+            category: "spot_material",
+            categoryLabel: "零星材料",
+            reason: version.reason || "零星材料采购",
+            estimatedAmount: version.estimatedTotalAmount?.toString() ?? null,
+            applicantName:
+              version.applicationNameSnapshot ?? spotUserNameById.get(row.applicantUserId) ?? "采购申请人",
+            updatedAt: row.updatedAt.toISOString()
+          }
+        ];
+      })
+    ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+    return { items };
+  }
+
   private async companyExpenseCategories(tx: Prisma.TransactionClient, companyEntityId: string | null): Promise<string[]> {
     const usage = await tx.$queryRaw<Array<{ name: string; count: number }>>(companyEntityId
       ? Prisma.sql`
@@ -3578,7 +3841,10 @@ export class ExpenseClaimService {
       generalProcurementRequestKey: input.generalProcurementRequestKey,
       actualPurchaseBatchId: batch.id,
       projectId: input.projectId?.trim() || undefined,
-      companyEntityId: requiredText(input.companyEntityId, "使用单位不能为空"),
+      companyEntityId:
+        input.paymentSubjectKind === "public_cash" || input.paymentSubjectKind === "pending"
+          ? input.companyEntityId?.trim() || batch.companyEntityId || ""
+          : requiredText(input.companyEntityId, "使用单位不能为空"),
       applicantUserId: input.applicantUserId?.trim(),
       actorUserId
     }, batch, categoryLabel);
@@ -3586,6 +3852,66 @@ export class ExpenseClaimService {
       await this.actualBatches.assertClaimCommitInTransaction(tx, { batchId: batch.id, amountCents });
     }
     return { batch, sourceCategory };
+  }
+
+  private async validateDirectProcurementReimbursementSource(
+    tx: Prisma.TransactionClient,
+    actorUserId: string,
+    input: CreateExpenseClaimDto,
+    requestedProjectId: string | null
+  ) {
+    if (input.generalProcurementRequestKey) {
+      throw new BadRequestException("员工垫付报销不需要请款提交标识");
+    }
+    if (
+      (input.applicantUserId && input.applicantUserId.trim() !== actorUserId) ||
+      input.applicantName ||
+      input.applicantPhone
+    ) {
+      throw new ForbiddenException("关联采购申请的员工垫付报销只能由垫付人本人发起");
+    }
+    if (input.generalProcurementId) {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${input.generalProcurementId} FOR UPDATE`
+      );
+      const gp = await tx.generalProcurement.findUnique({
+        where: { id: input.generalProcurementId },
+        select: { id: true, requestProtocolVersion: true, status: true, scope: true, projectId: true }
+      });
+      if (!gp || gp.requestProtocolVersion !== 2 || gp.status !== "approved_pending_procurement") {
+        throw new ConflictException("只有审批通过并待采购办理的综合采购申请可以关联员工垫付报销");
+      }
+      if (gp.scope === "project") {
+        if (!gp.projectId || requestedProjectId !== gp.projectId) {
+          throw new BadRequestException("关联综合采购报销的项目必须与原综合采购申请一致");
+        }
+      } else if (requestedProjectId !== null) {
+        throw new BadRequestException("关联公司日常综合采购报销不应选择项目");
+      }
+      return;
+    }
+    if (input.spotProcurementId) {
+      await tx.$queryRaw(
+        Prisma.sql`SELECT "id" FROM "SpotProcurement" WHERE "id" = ${input.spotProcurementId} FOR UPDATE`
+      );
+      const sp = await tx.spotProcurement.findUnique({
+        where: { id: input.spotProcurementId },
+        select: { id: true, status: true, projectId: true, currentVersionId: true }
+      });
+      if (!sp || sp.status !== "approved_in_progress" || !sp.currentVersionId) {
+        throw new ConflictException("只有审批通过并办理中的零星材料采购申请可以关联员工垫付报销");
+      }
+      const version = await tx.spotProcurementVersion.findUnique({
+        where: { id: sp.currentVersionId },
+        select: { requestProtocolVersion: true }
+      });
+      if (version?.requestProtocolVersion !== 2) {
+        throw new ConflictException("只有新版零星材料采购申请支持直接关联员工垫付报销");
+      }
+      if (!requestedProjectId || requestedProjectId !== sp.projectId) {
+        throw new BadRequestException("关联零星材料采购报销的项目必须与原零星采购申请一致");
+      }
+    }
   }
 
   // Company business positions apply to every active project; project positions

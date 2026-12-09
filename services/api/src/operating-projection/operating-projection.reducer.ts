@@ -869,6 +869,7 @@ const SOURCE_TYPE_LABELS: Readonly<Record<string, string>> = {
   expense_claim_payment_execution: "费用报销付款执行",
   employee_project_loan_entry: "员工项目借款事实",
   spot_procurement_receipt_review: "零星采购收货复核",
+  spot_procurement_payment_approval: "零星材料付款确认成本",
   spot_procurement_payment_execution: "零星材料付款执行",
   spot_procurement_refund: "零星采购退款",
   spot_procurement_invoice_record: "零星采购发票记录",

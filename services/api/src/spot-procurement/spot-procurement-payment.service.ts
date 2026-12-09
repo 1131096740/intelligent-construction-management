@@ -54,6 +54,7 @@ import {
   isPostgresSerializationFailure,
   postgresSqlState
 } from "../project/project-operating-constraint";
+import type { CreateDirectSpotPaymentDto } from "./dto/create-direct-spot-payment.dto";
 import type { RecordSpotProcurementPaymentDto } from "./dto/record-spot-procurement-payment.dto";
 import type { AbandonSpotProcurementPaymentDraftDto } from "./dto/abandon-spot-procurement-payment-draft.dto";
 import type { ReviewSpotProcurementPaymentDto } from "./dto/review-spot-procurement-payment.dto";
@@ -77,7 +78,10 @@ import { deriveSpotProcurementPaymentExecutionStatus } from "./spot-procurement-
 import { isSpotPaymentPayerTaskComplete } from "./spot-payment-payer-task";
 import { SpotProcurementPilotService } from "./spot-procurement-pilot.service";
 import { SpotProcurementPaymentArchiveService } from "./spot-procurement-payment-archive.service";
-import { SPOT_PROCUREMENT_PAYMENT_EXECUTION_SOURCE_TYPE } from "./spot-procurement-operating-source.adapter";
+import {
+  SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE,
+  SPOT_PROCUREMENT_PAYMENT_EXECUTION_SOURCE_TYPE
+} from "./spot-procurement-operating-source.adapter";
 import { SPOT_PROCUREMENT_BUSINESS_TYPES } from "./spot-procurement.constants";
 import { calculateSpotProcurementLine } from "./spot-procurement-money";
 
@@ -97,7 +101,6 @@ const ACTIVE_CAPACITY_STATUSES = new Set([
   "paid",
   "settled"
 ]);
-const SPOT_MATERIAL_PAYMENT_LIMIT_CENTS = 300_000n;
 const PLANNED_PAYMENT_STATUSES = ACTIVE_CAPACITY_STATUSES;
 const PAYER_TASK_COMPLETED_ERROR = {
   code: "SPOT_PAYMENT_PAYER_TASK_COMPLETED",
@@ -185,6 +188,8 @@ type PaymentLockRow = {
   primaryPaymentChannelId: string | null;
   factsFrozenAt: Date | null;
   draftOrigin: string | null;
+  actualPurchaseBatchId?: string | null;
+  actualLines?: Prisma.JsonValue | null;
   sourcePaymentId: string | null;
   updatedAt: Date;
 };
@@ -459,16 +464,14 @@ export class SpotProcurementPaymentService {
           version.projectId
         );
         const isPublicCashFunding = input.registeredFunding?.scopeKey === "public_cash";
-        const isProjectFinance =
-          actorRoles.effectiveRoleKeys.includes("finance_staff") &&
-          actorRoles.projectRoleKeys.includes("finance_staff");
+        const isFinanceCashier = actorRoles.effectiveRoleKeys.includes("finance_staff");
         if (isPublicCashFunding) {
           if (!actorRoles.effectiveRoleKeys.includes("comprehensive_director")) {
             throw new ForbiddenException(
               "只有当前具名公共现金保管人可以登记公共现金实际付款"
             );
           }
-        } else if (!isProjectFinance) {
+        } else if (!isFinanceCashier) {
           throw new ForbiddenException(
             "只有当前项目财务人员可以登记零星采购实际付款"
           );
@@ -567,8 +570,11 @@ export class SpotProcurementPaymentService {
 
         let approvedChannel: { id: string; channelType: string } | null = null;
         if (isRealFormPayment) {
+          const payerSatisfied =
+            isSpotPaymentPayerTaskComplete(payment, 1) ||
+            Boolean(input.registeredFunding);
           if (
-            !isSpotPaymentPayerTaskComplete(payment, 1) ||
+            !payerSatisfied ||
             !payment.payeeNameSnapshot ||
             !paymentChannelId
           ) {
@@ -943,6 +949,252 @@ export class SpotProcurementPaymentService {
     );
   }
 
+  /**
+   * 零星材料采购审批通过后直接发起付款（无需先建实际采购批次）。
+   * 允许原采购发起人、物资部主管与同项目其他物资员发起一笔或多笔付款审批。
+   */
+  createDirectPayment(
+    procurementId: string,
+    actorUserId: string,
+    input: CreateDirectSpotPaymentDto
+  ) {
+    return this.runWrite(async () => {
+      const created = await this.runSerializable(async (tx) => {
+        const version = await this.requireLockedCurrentApprovedVersion(
+          tx,
+          procurementId
+        );
+        this.pilot.assertEnabled(version.projectId);
+        const procurement = await tx.spotProcurement.findUnique({
+          where: { id: version.procurementId },
+          select: { id: true, projectId: true, applicantUserId: true, handlerUserId: true, status: true, code: true }
+        });
+        if (!procurement || procurement.status !== "approved_in_progress") {
+          throw new ConflictException("只有审批通过并办理中的零星材料采购可以发起付款");
+        }
+        await this.requireActiveUser(tx, actorUserId, "付款发起人不存在或已停用");
+        const roles = await this.loadActorRoleKeys(tx, actorUserId, version.projectId);
+        const canInitiate =
+          actorUserId === procurement.applicantUserId ||
+          actorUserId === procurement.handlerUserId ||
+          actorUserId === version.handlerUserId ||
+          roles.includes("material_director") ||
+          roles.includes("material_staff");
+        if (!canInitiate) {
+          throw new ForbiddenException("只有采购发起人、物资部主管或本项目物资员可以发起零星材料付款");
+        }
+        const requestedAmountCents = parsePositiveExecutionAmount(input.requestedAmountCents);
+        const merchantName = requiredText(input.merchantName, "请填写实际商家名称");
+        const actor = await tx.user.findUnique({
+          where: { id: actorUserId },
+          select: { id: true, name: true, isActive: true }
+        });
+        if (!actor?.isActive) throw new ConflictException("当前经办人不存在或已停用");
+        const payeeName =
+          input.paymentType === "handler_reimbursement"
+            ? optionalText(input.payeeName) ?? actor.name
+            : requiredText(input.payeeName, "请填写收款对象");
+        const merchantPayeeMismatchNote =
+          input.paymentType === "handler_reimbursement"
+            ? optionalText(input.merchantPayeeMismatchNote) ?? "经办人垫付后报回"
+            : merchantName === payeeName
+              ? null
+              : requiredText(
+                  input.merchantPayeeMismatchNote,
+                  "实际商家与收款对象不一致时必须填写说明"
+                );
+        if (
+          !input.paymentMethods?.length ||
+          new Set(input.paymentMethods).size !== input.paymentMethods.length
+        ) {
+          throw new BadRequestException("拟付款方式至少选择一种且不能重复");
+        }
+        if (input.channels.filter((channel) => channel.isPrimary).length !== 1) {
+          throw new BadRequestException("必须且只能选择一个主收款渠道");
+        }
+        const channels = input.channels.map((channel) => this.normalizeRealFormChannel(channel));
+        const primary = channels.find((channel) => channel.isPrimary);
+        if (!primary || !input.paymentMethods.includes(primary.channelType)) {
+          throw new BadRequestException("主收款渠道必须属于已选择的拟付款方式");
+        }
+        const attachments = await this.validateRealFormAttachments(
+          tx,
+          input.attachments ?? [],
+          actorUserId
+        );
+        const actualLines = normalizeDirectActualLines(input.actualLines);
+        const payerKind: "company" | "public_cash" | "pending" =
+          input.payerAccountKind ?? "pending";
+        let payerCompany: { id: string; name: string; unifiedSocialCreditCode: string | null } | null = null;
+        if (payerKind === "company") {
+          const companyId = requiredText(input.payerCompanyEntityId, "请选择付款主体公司");
+          payerCompany = await tx.companyEntity.findFirst({
+            where: { id: companyId, isActive: true },
+            select: { id: true, name: true, unifiedSocialCreditCode: true }
+          });
+          if (!payerCompany) {
+            throw new BadRequestException("所选付款主体公司不存在或已停用");
+          }
+        }
+        const payerCompanyNameSnapshot =
+          payerKind === "public_cash"
+            ? "公共现金"
+            : payerKind === "pending"
+              ? "待付款时确定"
+              : payerCompany!.name;
+        const payments = await this.lockProcurementPayments(tx, version.procurementId);
+        const code = await this.nextPaymentCode(tx, version, payments);
+        const now = new Date();
+        const submitNow = Boolean(input.submitImmediately);
+        const approvalNodes = batchPaymentApprovalNodes();
+        if (submitNow) {
+          await assertProjectApprovalNodesConfigured(tx, version.projectId, approvalNodes, actorUserId);
+        }
+        const payment = await tx.spotProcurementPayment.create({
+          data: {
+            projectId: version.projectId,
+            procurementId: version.procurementId,
+            procurementVersionId: version.id,
+            actualPurchaseBatchId: null,
+            code,
+            status: submitNow ? "approval_pending" : "draft",
+            settlementAmountCents: requestedAmountCents,
+            supplierBalanceAmountCents: 0n,
+            companyPaymentAmountCents: requestedAmountCents,
+            paidAmountCents: 0n,
+            executedSupplierBalanceAmountCents: 0n,
+            canceledAmountCents: 0n,
+            canceledCompanyPaymentAmountCents: 0n,
+            canceledSupplierBalanceAmountCents: 0n,
+            paymentPath:
+              input.paymentType === "company_direct"
+                ? "supplier_direct"
+                : "handler_reimbursement",
+            paymentMethod: primary.channelType,
+            paymentType: input.paymentType,
+            merchantNameSnapshot: merchantName,
+            merchantPayeeMismatchNote,
+            payeePartyId: null,
+            payeeUserId:
+              input.paymentType === "handler_reimbursement" ? actorUserId : null,
+            payeeNameSnapshot: payeeName,
+            payeeAccountNameSnapshot: primary.accountName,
+            payeeBankNameSnapshot: primary.bankName,
+            payeeBankAccountSnapshot: primary.accountNumber,
+            payerAccountKind: payerKind,
+            payerCompanyEntityId: payerCompany?.id ?? null,
+            payerCompanyNameSnapshot,
+            payerUnifiedSocialCreditCodeSnapshot: payerCompany?.unifiedSocialCreditCode ?? null,
+            originalDebtorCompanyId: payerCompany?.id ?? null,
+            originalDebtorCompanyName: payerCompany?.name ?? null,
+            approvalAmountCents: requestedAmountCents,
+            handlerUserId: actorUserId,
+            createdByUserId: actorUserId,
+            draftOrigin: "direct_v2",
+            actualLines: actualLines as Prisma.InputJsonValue,
+            paymentNote: optionalText(input.paymentNote),
+            ...(submitNow
+              ? {
+                  submittedAt: now,
+                  submittedVersionNo: version.versionNo,
+                  factsFrozenAt: now
+                }
+              : {})
+          }
+        });
+        const createdChannels = await Promise.all(
+          channels.map((channel, index) =>
+            tx.spotProcurementPaymentChannel.create({
+              data: {
+                paymentId: payment.id,
+                sortOrder: index + 1,
+                channelType: channel.channelType,
+                accountNameSnapshot: channel.accountName,
+                accountNumberSnapshot: channel.accountNumber,
+                bankNameSnapshot: channel.bankName,
+                channelNote: channel.note,
+                isPrimary: channel.isPrimary
+              }
+            })
+          )
+        );
+        await tx.spotProcurementPaymentMethodOption.createMany({
+          data: input.paymentMethods.map((paymentMethod, index) => ({
+            paymentId: payment.id,
+            paymentMethod,
+            sortOrder: index + 1
+          }))
+        });
+        if (attachments.length) {
+          await tx.spotProcurementPaymentAttachment.createMany({
+            data: attachments.map((attachment) => ({
+              paymentId: payment.id,
+              fileId: attachment.fileId,
+              category: attachment.category,
+              uploadedByUserId: actorUserId
+            }))
+          });
+        }
+        const primaryRow = createdChannels.find((channel) => channel.isPrimary);
+        await tx.spotProcurementPayment.update({
+          where: { id: payment.id },
+          data: { primaryPaymentChannelId: primaryRow?.id ?? null }
+        });
+        let approvalInstanceId: string | undefined;
+        if (submitNow) {
+          const approval = await tx.approvalInstance.create({
+            data: {
+              flowType: "spot_procurement.payment.approve",
+              businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
+              businessId: payment.id,
+              status: "approval_pending",
+              currentNodeIndex: 0,
+              frozenNodes: approvalNodes as unknown as Prisma.InputJsonValue,
+              applicantUserId: actorUserId
+            }
+          });
+          approvalInstanceId = approval.id;
+        }
+        await this.audit.record(tx, {
+          actorUserId,
+          action: submitNow
+            ? "spot_procurement.payment.approval.submit"
+            : "spot_procurement.payment.direct_create",
+          businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
+          businessId: payment.id,
+          metadata: {
+            procurementId: version.procurementId,
+            procurementVersionId: version.id,
+            code,
+            draftOrigin: "direct_v2",
+            paymentType: input.paymentType,
+            merchantName,
+            payeeName,
+            payerAccountKind: payerKind,
+            payerCompanyEntityId: payerCompany?.id ?? null,
+            approvalAmountCents: requestedAmountCents.toString(),
+            lineCount: actualLines.length,
+            attachmentCount: attachments.length,
+            ...(approvalInstanceId ? { approvalInstanceId } : {})
+          }
+        });
+        return {
+          payment: this.paymentReadModel(payment),
+          submitted: submitNow
+        };
+      });
+      if (created.submitted) {
+        await this.approvalForms.tryRefreshLatestForBusiness(
+          SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
+          created.payment.id,
+          actorUserId,
+          "approval.submit"
+        );
+      }
+      return created.payment;
+    });
+  }
+
   recreateDraft(procurementId: string, actorUserId: string) {
     return this.runWrite(() =>
       this.runSerializable(async (tx) => {
@@ -1222,7 +1474,7 @@ export class SpotProcurementPaymentService {
       const payment = await this.lockPaymentForPayerUpdate(tx, paymentId);
       if (!payment) throw new NotFoundException("零星材料付款申请不存在");
       this.pilot.assertEnabled(payment.projectId);
-      if (!["draft", "approval_pending"].includes(payment.status)) {
+      if (!["draft", "approval_pending", "approved_pending_payment"].includes(payment.status)) {
         throw new ConflictException("当前付款申请已锁定付款主体");
       }
       const existingExecution =
@@ -1251,7 +1503,15 @@ export class SpotProcurementPaymentService {
             approval.currentNodeIndex
           )
         : [];
+      const isParallelModernRound = Boolean(
+        approval &&
+          isParallelApprovalRound(approval.frozenNodes) &&
+          !isLegacySerialCutoverRound(approval.frozenNodes)
+      );
+      const isPostApprovalPendingPayer = payment.status === "approved_pending_payment";
       const isFinanceDirectorReapproval =
+        !isParallelModernRound &&
+        !isPostApprovalPendingPayer &&
         pendingRoles.includes("finance_director") &&
         roles.includes("finance_director");
       if (
@@ -1268,10 +1528,20 @@ export class SpotProcurementPaymentService {
         payment,
         existingMethodCount
       );
-      if (payerTaskComplete && !isFinanceDirectorReapproval) {
+      const canAdjustModernPayer =
+        (isParallelModernRound || isPostApprovalPendingPayer) &&
+        roles.some((role) =>
+          ["finance_director", "finance_accountant", "finance_staff", "comprehensive_director"].includes(role)
+        );
+      if (payerTaskComplete && !isFinanceDirectorReapproval && !canAdjustModernPayer) {
         throw new ConflictException(PAYER_TASK_COMPLETED_ERROR);
       }
-      if (approval && !isFinanceDirectorReapproval && approval.currentNodeIndex !== 0) {
+      if (
+        approval &&
+        !isFinanceDirectorReapproval &&
+        !isParallelModernRound &&
+        approval.currentNodeIndex !== 0
+      ) {
         throw new ConflictException("首个审批节点完成后，只有财务主管可在财务审批节点调整付款主体");
       }
       if (isFinanceDirectorReapproval && !optionalText(input.changeReason)) {
@@ -1289,7 +1559,8 @@ export class SpotProcurementPaymentService {
         (existingPayerKind === "public_cash" ||
           existingPayerKind === "pending" ||
           payment.payerCompanyEntityId) &&
-          !isFinanceDirectorReapproval
+          !isFinanceDirectorReapproval &&
+          !canAdjustModernPayer
       );
       if (
         preservesExistingPayer &&
@@ -2170,15 +2441,25 @@ export class SpotProcurementPaymentService {
           where: { id: payment.id },
           data: { status: "withdrawn" }
         });
-        const newDraft = await this.cloneSubmittedPaymentToDraft(
-          tx,
-          version,
-          payments,
-          payment,
-          actorUserId,
-          undefined,
-          "approval_withdrawal_clone"
-        );
+        const newDraft = payment.paymentType
+          ? (
+              await this.cloneSubmittedRealPaymentToDraft(
+                tx,
+                version,
+                payments,
+                payment,
+                actorUserId
+              )
+            ).payment
+          : await this.cloneSubmittedPaymentToDraft(
+              tx,
+              version,
+              payments,
+              payment,
+              actorUserId,
+              undefined,
+              "approval_withdrawal_clone"
+            );
         await this.audit.record(tx, {
           actorUserId,
           action: "spot_procurement.payment.approval.withdraw",
@@ -2806,6 +3087,8 @@ export class SpotProcurementPaymentService {
         "primaryPaymentChannelId",
         "factsFrozenAt",
         "draftOrigin",
+        "actualPurchaseBatchId",
+        "actualLines",
         "sourcePaymentId",
         "updatedAt"
       FROM "SpotProcurementPayment"
@@ -3325,6 +3608,7 @@ export class SpotProcurementPaymentService {
         orderBy: { createdAt: "asc" }
       })
     ]);
+    const isFlexibleV2 = Boolean(source.actualPurchaseBatchId) || source.draftOrigin === "direct_v2";
     const primaryChannels = channels.filter(
       (channel) => channel.isPrimary
     );
@@ -3332,7 +3616,7 @@ export class SpotProcurementPaymentService {
       !source.paymentType ||
       !source.merchantNameSnapshot ||
       !source.payeeNameSnapshot ||
-      !lines.length ||
+      (!isFlexibleV2 && !lines.length) ||
       !channels.length ||
       !methods.length ||
       primaryChannels.length !== 1
@@ -3347,6 +3631,12 @@ export class SpotProcurementPaymentService {
         projectId: version.projectId,
         procurementId: version.procurementId,
         procurementVersionId: version.id,
+        actualPurchaseBatchId: source.actualPurchaseBatchId ?? null,
+        draftOrigin: source.draftOrigin ?? null,
+        actualLines:
+          source.actualLines === undefined || source.actualLines === null
+            ? Prisma.JsonNull
+            : (source.actualLines as Prisma.InputJsonValue),
         code,
         status: "draft",
         settlementAmountCents: source.settlementAmountCents,
@@ -3378,35 +3668,39 @@ export class SpotProcurementPaymentService {
         supportingAttachmentFileId: null,
         merchantPaymentProofFileId: null,
         balanceOverrideReason: null,
+        payerAccountKind: source.payerAccountKind ?? null,
         payerCompanyEntityId: source.payerCompanyEntityId,
         payerCompanyNameSnapshot:
           source.payerCompanyNameSnapshot,
         payerUnifiedSocialCreditCodeSnapshot:
           source.payerUnifiedSocialCreditCodeSnapshot,
+        originalDebtorCompanyId: source.originalDebtorCompanyId ?? null,
         approvalAmountCents: source.approvalAmountCents,
         primaryPaymentChannelId: null,
         handlerUserId: source.handlerUserId,
         createdByUserId: actorUserId
       }
     });
-    await tx.spotProcurementPaymentLine.createMany({
-      data: lines.map((line) => ({
-        paymentId: draft.id,
-        procurementVersionId: line.procurementVersionId,
-        procurementLineId: line.procurementLineId,
-        sortOrder: line.sortOrder,
-        approvedQuantitySnapshot:
-          line.approvedQuantitySnapshot,
-        paymentQuantity: line.paymentQuantity,
-        unitPrice: line.unitPrice,
-        amountCents: line.amountCents,
-        expectedInvoiceCondition:
-          line.expectedInvoiceCondition,
-        vatRateOptionId: line.vatRateOptionId,
-        vatRateValueSnapshot: line.vatRateValueSnapshot,
-        vatRateLabelSnapshot: line.vatRateLabelSnapshot
-      }))
-    });
+    if (lines.length) {
+      await tx.spotProcurementPaymentLine.createMany({
+        data: lines.map((line) => ({
+          paymentId: draft.id,
+          procurementVersionId: line.procurementVersionId,
+          procurementLineId: line.procurementLineId,
+          sortOrder: line.sortOrder,
+          approvedQuantitySnapshot:
+            line.approvedQuantitySnapshot,
+          paymentQuantity: line.paymentQuantity,
+          unitPrice: line.unitPrice,
+          amountCents: line.amountCents,
+          expectedInvoiceCondition:
+            line.expectedInvoiceCondition,
+          vatRateOptionId: line.vatRateOptionId,
+          vatRateValueSnapshot: line.vatRateValueSnapshot,
+          vatRateLabelSnapshot: line.vatRateLabelSnapshot
+        }))
+      });
+    }
     const clonedChannels = await Promise.all(
       channels.map((channel) =>
         tx.spotProcurementPaymentChannel.create({
@@ -3781,12 +4075,24 @@ export class SpotProcurementPaymentService {
       where: { id: payment.id },
       data: { status: "approved_pending_payment", approvedAt: now }
     });
-    await this.actualBatches?.confirmCostForSpotPaymentInTransaction(
-      tx,
-      payment.id,
-      actorUserId,
-      now
-    );
+    if (payment.actualPurchaseBatchId) {
+      await this.actualBatches?.confirmCostForSpotPaymentInTransaction(
+        tx,
+        payment.id,
+        actorUserId,
+        now
+      );
+    } else if (payment.draftOrigin === "direct_v2") {
+      await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
+        tx,
+        {
+          projectId: payment.projectId,
+          sourceType: SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE,
+          sourceBusinessId: payment.id
+        },
+        actorUserId
+      );
+    }
     await this.recordReviewAudit(
       tx,
       actorUserId,
@@ -3897,8 +4203,15 @@ export class SpotProcurementPaymentService {
         if (payment.status !== "draft") {
           throw new ConflictException("当前付款申请不是可编辑草稿");
         }
+        const isFlexibleV2 =
+          Boolean(payment.actualPurchaseBatchId) || payment.draftOrigin === "direct_v2";
         if (payment.handlerUserId !== actorUserId) {
-          throw new ForbiddenException("只有采购经办人可以编辑付款申请");
+          const roles = isFlexibleV2
+            ? await this.loadActorRoleKeys(tx, actorUserId, payment.projectId)
+            : [];
+          if (!isFlexibleV2 || (!roles.includes("material_director") && !roles.includes("material_staff"))) {
+            throw new ForbiddenException("只有采购经办人可以编辑付款申请");
+          }
         }
         const [procurement, version, procurementLines] = await Promise.all([
           tx.spotProcurement.findUnique({ where: { id: payment.procurementId } }),
@@ -3918,6 +4231,168 @@ export class SpotProcurementPaymentService {
           procurement.status !== "approved_in_progress"
         ) {
           throw new ConflictException("付款申请关联的采购批准版本已变化，请刷新后重试");
+        }
+        if (isFlexibleV2 && !input.paymentLines?.length) {
+          const paymentType = input.paymentType ?? (payment.paymentType as "company_direct" | "handler_reimbursement" | null);
+          if (!paymentType || !input.channels?.length || !input.paymentMethods?.length) {
+            throw new BadRequestException("请完整填写付款类型、商家、收款渠道和拟付款方式");
+          }
+          const merchantName = requiredText(input.merchantName ?? payment.merchantNameSnapshot ?? "", "请填写实际商户名称");
+          const actor = await tx.user.findUnique({
+            where: { id: actorUserId },
+            select: { id: true, name: true, isActive: true }
+          });
+          if (!actor?.isActive) throw new ConflictException("当前经办人不存在或已停用");
+          const payeeName =
+            paymentType === "handler_reimbursement"
+              ? optionalText(input.payeeName) ?? payment.payeeNameSnapshot ?? actor.name
+              : requiredText(input.payeeName ?? payment.payeeNameSnapshot ?? "", "请填写收款对象");
+          const merchantPayeeMismatchNote =
+            paymentType === "handler_reimbursement"
+              ? optionalText(input.merchantPayeeMismatchNote) ?? "经办人垫付后报回"
+              : merchantName === payeeName
+                ? null
+                : requiredText(
+                    input.merchantPayeeMismatchNote ?? payment.merchantPayeeMismatchNote ?? "",
+                    "实际商户与收款对象不一致时必须填写说明"
+                  );
+          const approvalAmountCents = input.requestedAmountCents
+            ? parsePositiveExecutionAmount(input.requestedAmountCents)
+            : payment.approvalAmountCents;
+          if (approvalAmountCents <= 0n) {
+            throw new BadRequestException("付款申请金额必须大于 0");
+          }
+          if (new Set(input.paymentMethods).size !== input.paymentMethods.length) {
+            throw new BadRequestException("拟付款方式不能重复");
+          }
+          if (input.channels.filter((channel) => channel.isPrimary).length !== 1) {
+            throw new BadRequestException("必须且只能选择一个主收款渠道");
+          }
+          const channels = input.channels.map((channel) => this.normalizeRealFormChannel(channel));
+          const primary = channels.find((channel) => channel.isPrimary);
+          if (!primary || !input.paymentMethods.includes(primary.channelType)) {
+            throw new BadRequestException("主收款渠道必须属于已选择的拟付款方式");
+          }
+          const attachments = await this.validateRealFormAttachments(
+            tx,
+            input.attachments ?? [],
+            actorUserId
+          );
+          const nextActualLines =
+            input.actualLines !== undefined
+              ? normalizeDirectActualLines(input.actualLines)
+              : undefined;
+          let payerPatch: Record<string, unknown> = {};
+          if (input.payerAccountKind !== undefined) {
+            if (input.payerAccountKind === "company") {
+              const companyId = requiredText(input.payerCompanyEntityId, "请选择付款主体公司");
+              const company = await tx.companyEntity.findFirst({
+                where: { id: companyId, isActive: true },
+                select: { id: true, name: true, unifiedSocialCreditCode: true }
+              });
+              if (!company) throw new BadRequestException("所选付款主体公司不存在或已停用");
+              payerPatch = {
+                payerAccountKind: "company",
+                payerCompanyEntityId: company.id,
+                payerCompanyNameSnapshot: company.name,
+                payerUnifiedSocialCreditCodeSnapshot: company.unifiedSocialCreditCode ?? null,
+                originalDebtorCompanyId: company.id,
+                originalDebtorCompanyName: company.name
+              };
+            } else {
+              payerPatch = {
+                payerAccountKind: input.payerAccountKind,
+                payerCompanyEntityId: null,
+                payerCompanyNameSnapshot: input.payerAccountKind === "public_cash" ? "公共现金" : "待付款时确定",
+                payerUnifiedSocialCreditCodeSnapshot: null,
+                originalDebtorCompanyId: null,
+                originalDebtorCompanyName: null
+              };
+            }
+          }
+          await tx.spotProcurementPaymentChannel.deleteMany({ where: { paymentId: payment.id } });
+          await tx.spotProcurementPaymentMethodOption.deleteMany({ where: { paymentId: payment.id } });
+          if (input.attachments !== undefined) {
+            await tx.spotProcurementPaymentAttachment.deleteMany({ where: { paymentId: payment.id } });
+            if (attachments.length) {
+              await tx.spotProcurementPaymentAttachment.createMany({
+                data: attachments.map((attachment) => ({
+                  paymentId: payment.id,
+                  fileId: attachment.fileId,
+                  category: attachment.category,
+                  uploadedByUserId: actorUserId
+                }))
+              });
+            }
+          }
+          const createdChannels = await Promise.all(
+            channels.map((channel, index) =>
+              tx.spotProcurementPaymentChannel.create({
+                data: {
+                  paymentId: payment.id,
+                  sortOrder: index + 1,
+                  channelType: channel.channelType,
+                  accountNameSnapshot: channel.accountName,
+                  accountNumberSnapshot: channel.accountNumber,
+                  bankNameSnapshot: channel.bankName,
+                  channelNote: channel.note,
+                  isPrimary: channel.isPrimary
+                }
+              })
+            )
+          );
+          await tx.spotProcurementPaymentMethodOption.createMany({
+            data: input.paymentMethods.map((paymentMethod, index) => ({
+              paymentId: payment.id,
+              paymentMethod,
+              sortOrder: index + 1
+            }))
+          });
+          const primaryRow = createdChannels.find((channel) => channel.isPrimary);
+          const updated = await tx.spotProcurementPayment.update({
+            where: { id: payment.id },
+            data: {
+              settlementAmountCents: approvalAmountCents,
+              supplierBalanceAmountCents: 0n,
+              companyPaymentAmountCents: approvalAmountCents,
+              approvalAmountCents,
+              paymentPath:
+                paymentType === "company_direct"
+                  ? "supplier_direct"
+                  : "handler_reimbursement",
+              paymentMethod: primaryRow?.channelType ?? null,
+              paymentType,
+              merchantNameSnapshot: merchantName,
+              merchantPayeeMismatchNote,
+              payeePartyId: null,
+              payeeUserId: paymentType === "handler_reimbursement" ? actorUserId : null,
+              payeeNameSnapshot: payeeName,
+              payeeAccountNameSnapshot: primaryRow?.accountNameSnapshot ?? null,
+              payeeBankNameSnapshot: primaryRow?.bankNameSnapshot ?? null,
+              payeeBankAccountSnapshot: primaryRow?.accountNumberSnapshot ?? null,
+              primaryPaymentChannelId: primaryRow?.id ?? null,
+              ...(input.paymentNote !== undefined ? { paymentNote: optionalText(input.paymentNote) } : {}),
+              ...(nextActualLines !== undefined ? { actualLines: nextActualLines as Prisma.InputJsonValue } : {}),
+              ...payerPatch
+            }
+          });
+          await this.audit.record(tx, {
+            actorUserId,
+            action: "spot_procurement.payment.real_form_draft.update",
+            businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.payment,
+            businessId: payment.id,
+            metadata: {
+              procurementId: payment.procurementId,
+              procurementVersionId: payment.procurementVersionId,
+              draftOrigin: payment.draftOrigin ?? "direct_v2",
+              merchantName,
+              paymentType,
+              payeeName,
+              approvalAmountCents: approvalAmountCents.toString(),
+              channelCount: createdChannels.length
+            }
+          });
+          return this.paymentReadModel(updated);
         }
         const prepared = await this.prepareRealFormPayment(
           tx,
@@ -4055,8 +4530,16 @@ export class SpotProcurementPaymentService {
         if (payment.status !== "draft") {
           throw new ConflictException("当前付款申请不是可提交草稿");
         }
+        const batchLinked = Boolean(payment.actualPurchaseBatchId);
+        const directV2 = payment.draftOrigin === "direct_v2";
+        const flexibleV2 = batchLinked || directV2;
         if (payment.handlerUserId !== actorUserId) {
-          throw new ForbiddenException("只有采购经办人可以提交付款申请");
+          const roles = flexibleV2
+            ? await this.loadActorRoleKeys(tx, actorUserId, payment.projectId)
+            : [];
+          if (!flexibleV2 || (!roles.includes("material_director") && !roles.includes("material_staff"))) {
+            throw new ForbiddenException("只有采购经办人可以提交付款申请");
+          }
         }
         const [lines, procurementLines, channels, methods, siblingPayments] = await Promise.all([
           tx.spotProcurementPaymentLine.findMany({
@@ -4085,27 +4568,28 @@ export class SpotProcurementPaymentService {
             select: { id: true }
           })
         ]);
-        const batchLinked = Boolean(payment.actualPurchaseBatchId);
         if (
           !payment.paymentType ||
           !payment.merchantNameSnapshot ||
           !payment.payeeNameSnapshot ||
-          (!batchLinked && !lines.length) ||
+          (!flexibleV2 && !lines.length) ||
           !channels.length ||
           !methods.length ||
           channels.filter((channel) => channel.isPrimary).length !== 1
         ) {
           throw new BadRequestException("请完整填写付款商户、明细、收款对象、收款渠道和拟付款方式后再提交");
         }
-        if (batchLinked) {
+        if (flexibleV2) {
           if (payment.approvalAmountCents <= 0n) {
-            throw new ConflictException("实际采购批次付款金额必须大于 0，请刷新后重试");
+            throw new ConflictException("付款申请金额必须大于 0，请刷新后重试");
           }
-          await this.actualBatches?.assertSpotPaymentCommitInTransaction(
-            tx,
-            payment.id,
-            payment.approvalAmountCents
-          );
+          if (batchLinked) {
+            await this.actualBatches?.assertSpotPaymentCommitInTransaction(
+              tx,
+              payment.id,
+              payment.approvalAmountCents
+            );
+          }
         } else {
           if (siblingPayments.length) {
             throw new ConflictException("同一材料申请已有活动付款，不能拆分或重复提交");
@@ -4115,13 +4599,8 @@ export class SpotProcurementPaymentService {
           if (total <= 0n || total !== payment.approvalAmountCents) {
             throw new ConflictException("付款申请金额与付款明细不一致，请刷新后重试");
           }
-          if (total >= SPOT_MATERIAL_PAYMENT_LIMIT_CENTS) {
-            throw new BadRequestException(
-              "材料申请合计达到 3000 元，请重新走材料采购审批流程"
-            );
-          }
         }
-        const approvalNodes = batchLinked ? batchPaymentApprovalNodes() : paymentApprovalNodes();
+        const approvalNodes = flexibleV2 ? batchPaymentApprovalNodes() : paymentApprovalNodes();
         await assertProjectApprovalNodesConfigured(tx, payment.projectId, approvalNodes, payment.handlerUserId);
         const now = new Date();
         const approval = await tx.approvalInstance.create({
@@ -4634,10 +5113,38 @@ function hasRealFormPaymentFacts(input: UpdateSpotProcurementPaymentDraftDto) {
     input.merchantName !== undefined ||
     input.payeeName !== undefined ||
     input.paymentLines !== undefined ||
+    input.actualLines !== undefined ||
+    input.requestedAmountCents !== undefined ||
+    input.payerAccountKind !== undefined ||
     input.channels !== undefined ||
     input.paymentMethods !== undefined ||
     input.attachments !== undefined
   );
+}
+
+function normalizeDirectActualLines(
+  lines?: Array<{
+    materialName: string;
+    specification?: string | null;
+    unit?: string | null;
+    quantity?: string | null;
+    unitPrice?: string | null;
+    amountCents?: string | null;
+    note?: string | null;
+  }>
+) {
+  if (!lines?.length) return [];
+  return lines
+    .map((line, index) => ({
+      sortOrder: index + 1,
+      materialName: requiredText(line.materialName, `第 ${index + 1} 行采购材料名称不能为空`),
+      specification: optionalText(line.specification),
+      unit: optionalText(line.unit),
+      quantity: optionalText(line.quantity),
+      unitPrice: optionalText(line.unitPrice),
+      amountCents: optionalText(line.amountCents),
+      note: optionalText(line.note)
+    }));
 }
 
 function resetPaymentApprovalToComprehensive(frozenNodes: Prisma.JsonValue) {

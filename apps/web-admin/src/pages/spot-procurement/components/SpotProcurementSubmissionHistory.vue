@@ -5,7 +5,10 @@ import { formatBusinessEntryReadonlyValue } from "../../../lib/business-entry-ad
 
 type Snapshot = SpotProcurementDetailReadModel["entrySnapshots"][number];
 
-defineProps<{ snapshots: Snapshot[] }>();
+const props = defineProps<{
+  snapshots: Snapshot[];
+  isDraft?: boolean;
+}>();
 
 function displayValue(field: BusinessEntryFieldDefinition, values: Record<string, unknown>) {
   return formatBusinessEntryReadonlyValue(field, values[field.key]);
@@ -14,16 +17,18 @@ function displayValue(field: BusinessEntryFieldDefinition, values: Record<string
 
 <template>
   <section
+    v-if="props.snapshots.length || props.isDraft"
     class="spot-entry-history"
     aria-label="采购申请提交记录"
   >
     <h3>历史提交记录</h3>
     <t-alert
+      v-if="props.snapshots.length"
       theme="info"
       message="以下内容来自提交时冻结的填写定义与业务值，不随当前规则变化。"
     />
-    <p v-if="!snapshots.length">
-      暂无提交记录；保存草稿不等于提交审批。
+    <p v-if="!props.snapshots.length">
+      当前尚处于草稿阶段，提交审批后会自动留存冻结记录。
     </p>
     <article
       v-for="snapshot in snapshots"

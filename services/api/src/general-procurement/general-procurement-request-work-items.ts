@@ -11,7 +11,10 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
   if (!tx.generalProcurement?.findMany) return [];
   const actor = await generalRequestActor(tx, visibility, userId, null);
   const globalDirector = actor.globalRoleKeys.includes("comprehensive_director");
-  if (mode === "procurement" && !globalDirector) return [];
+  const globalComprehensive = actor.globalRoleKeys.some((role) =>
+    ["comprehensive_director", "comprehensive_staff"].includes(role)
+  );
+  if (mode === "procurement" && !globalComprehensive) return [];
   let scopeWhere: Prisma.GeneralProcurementWhereInput[] | undefined;
   if (mode === "delegated" || (mode === "pending" && !globalDirector)) {
     const now = new Date();
@@ -47,7 +50,12 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
         businessType: "general_procurement", businessId: row.id, amountText: row.estimatedAmount == null ? "预计金额待明确" : `整单独立预计 ¥${generalRequestEstimateText(row.estimatedAmount)}`,
         stayedText: "", targetPath: `/综合采购申请/${encodeURIComponent(row.id)}` };
       if (mode === "procurement") {
-        if (round.status !== "approved" || !(await generalRequestActor(tx, visibility, userId, null)).globalRoleKeys.includes("comprehensive_director")) continue;
+        if (
+          round.status !== "approved" ||
+          !(await generalRequestActor(tx, visibility, userId, null)).globalRoleKeys.some(
+            (role) => ["comprehensive_director", "comprehensive_staff"].includes(role)
+          )
+        ) continue;
         updatedAtById.set(row.id, row.updatedAt.getTime());
         result.push({ ...common, id: `general-procurement:${row.id}`, type: "procurement", currentNode: "综合部采购", nextAction: "按实际需要采购", tone: "warning" });
         continue;

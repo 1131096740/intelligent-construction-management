@@ -1,4 +1,5 @@
 import { generalRequestEstimateText } from "../general-procurement/general-procurement-request-facts";
+import { GENERAL_PROCUREMENT_CATEGORIES } from "@jiangkong/shared-domain";
 import type { Prisma } from "@prisma/client";
 import { BadRequestException } from "@nestjs/common";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
@@ -92,8 +93,26 @@ export async function additionalApprovalFacts(
   if (businessType === "general_procurement") {
     const row = await tx.generalProcurement.findUniqueOrThrow({ where: { id: businessId } });
     projectId = row.projectId; code = row.code; companyName = row.companyNameSnapshot ?? "待明确承担公司"; applicantName = row.applicantNameSnapshot;
-    summary.push({ label: "采购内容及原因", value: row.reason || "详见采购清单" }, { label: row.requestProtocolVersion === 2 ? "申请预计金额" : "申请金额", value: row.requestProtocolVersion === 2 ? generalRequestEstimateText(row.estimatedAmount) ?? "待明确" : row.requestedAmountCents == null ? "待明确" : money(row.requestedAmountCents) });
-    if (row.requestProtocolVersion === 2 && row.scope === "company_daily") summary.push({ label: "采购范围", value: "公司日常" });
+    const categoryLabel =
+      GENERAL_PROCUREMENT_CATEGORIES.find((item) => item.key === row.category)?.label ?? "其他物资或服务";
+    summary.push(
+      { label: "费用类别", value: categoryLabel },
+      { label: "采购内容及原因", value: row.reason || "详见采购清单" },
+      { label: row.requestProtocolVersion === 2 ? "申请预计金额" : "申请金额", value: row.requestProtocolVersion === 2 ? generalRequestEstimateText(row.estimatedAmount) ?? "待明确" : row.requestedAmountCents == null ? "待明确" : money(row.requestedAmountCents) }
+    );
+    if (row.requestProtocolVersion === 2 && row.scope === "company_daily") {
+      summary.push({ label: "采购范围", value: "公司日常" });
+    }
+    if (row.requestProtocolVersion === 2 && Array.isArray(row.lines) && row.lines.length) {
+      for (const [index, rawLine] of (row.lines as Array<Record<string, unknown>>).entries()) {
+        const name = typeof rawLine.name === "string" ? rawLine.name : "未命名项";
+        const spec = typeof rawLine.specification === "string" && rawLine.specification ? `（${rawLine.specification}）` : "";
+        const qty = rawLine.quantity != null && String(rawLine.quantity) ? `${rawLine.quantity}${typeof rawLine.unit === "string" ? rawLine.unit : ""}` : "";
+        const est = rawLine.estimatedAmount != null && String(rawLine.estimatedAmount) ? `预计 ${rawLine.estimatedAmount} 元` : "";
+        const parts = [`${name}${spec}`, qty, est].filter(Boolean);
+        summary.push({ label: `采购清单第 ${index + 1} 项`, value: parts.join(" · ") });
+      }
+    }
   } else if (businessType === "project_expense_request") {
     const row = await tx.projectExpenseRequest.findUniqueOrThrow({ where: { id: businessId } });
     projectId = row.projectId; code = row.code;

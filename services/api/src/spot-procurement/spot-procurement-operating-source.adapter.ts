@@ -21,6 +21,8 @@ import type {
 
 export const SPOT_PROCUREMENT_RECEIPT_REVIEW_SOURCE_TYPE =
   "spot_procurement_receipt_review";
+export const SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE =
+  "spot_procurement_payment_approval";
 export const SPOT_PROCUREMENT_PAYMENT_EXECUTION_SOURCE_TYPE =
   "spot_procurement_payment_execution";
 export const SPOT_PROCUREMENT_REFUND_SOURCE_TYPE = "spot_procurement_refund";
@@ -272,6 +274,228 @@ export class SpotProcurementReceiptOperatingSourceAdapter
         reviewedAt: review.createdAt.toISOString(),
         confirmedAt: review.createdAt.toISOString(),
         reviewedByUserId: review.reviewedByUserId,
+        operatingLedgerEffectiveDate: effectiveDate.toISOString(),
+        affiliate
+      })
+    };
+  }
+}
+
+export class SpotProcurementPaymentApprovalOperatingSourceAdapter
+  implements OperatingSourceAdapter
+{
+  readonly sourceType = SPOT_PROCUREMENT_PAYMENT_APPROVAL_SOURCE_TYPE;
+
+  async readProjectSnapshots(
+    tx: Parameters<OperatingSourceAdapter["readProjectSnapshots"]>[0],
+    projectId: string
+  ): Promise<readonly OperatingSourceSnapshot[]> {
+    const payments = await tx.spotProcurementPayment.findMany({
+      where: {
+        projectId,
+        draftOrigin: "direct_v2",
+        actualPurchaseBatchId: null,
+        approvedAt: { not: null },
+        status: { in: ["approved_pending_payment", "partially_paid", "paid", "settled"] },
+        approvalAmountCents: { gt: 0 }
+      },
+      select: {
+        id: true,
+        projectId: true,
+        procurementId: true,
+        procurementVersionId: true,
+        code: true,
+        merchantNameSnapshot: true,
+        approvalAmountCents: true,
+        approvedAt: true,
+        handlerUserId: true
+      },
+      orderBy: [{ approvedAt: "asc" }, { id: "asc" }]
+    });
+    return Promise.all(payments.map((payment) => this.snapshot(tx, payment)));
+  }
+
+  async readSourceSnapshot(
+    tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
+    locator: OperatingSourceLocator
+  ): Promise<OperatingSourceSnapshot | null> {
+    const payment = await tx.spotProcurementPayment.findFirst({
+      where: {
+        id: locator.sourceBusinessId,
+        projectId: locator.projectId,
+        draftOrigin: "direct_v2",
+        actualPurchaseBatchId: null,
+        approvedAt: { not: null },
+        status: { in: ["approved_pending_payment", "partially_paid", "paid", "settled"] },
+        approvalAmountCents: { gt: 0 }
+      },
+      select: {
+        id: true,
+        projectId: true,
+        procurementId: true,
+        procurementVersionId: true,
+        code: true,
+        merchantNameSnapshot: true,
+        approvalAmountCents: true,
+        approvedAt: true,
+        handlerUserId: true
+      }
+    });
+    return payment ? this.snapshot(tx, payment) : null;
+  }
+
+  toOperatingFactInput(
+    snapshot: OperatingSourceSnapshot
+  ): OperatingSourceFactInput {
+    const source = requiredJsonRecord(snapshot.sourceSnapshot, "零星材料付款审批正式来源");
+    const affiliate = frozenAffiliateFromJson(source, "零星材料付款审批");
+    const occurredAt = requiredJsonDate(source, "approvedAt", "零星材料付款审批");
+    const confirmedAt = requiredJsonDate(source, "confirmedAt", "零星材料付款审批");
+    const effectiveDate = requiredJsonDate(
+      source,
+      "operatingLedgerEffectiveDate",
+      "零星材料付款审批"
+    );
+    const amountCents = requiredJsonMoney(
+      source,
+      "approvalAmountCents",
+      "零星材料付款审批"
+    );
+    if (amountCents <= 0n) {
+      throw new BadRequestException("零星材料付款审批金额必须大于 0");
+    }
+    const costBearingCompany = {
+      kind: "construction_enterprise" as const,
+      id: affiliate.businessPartyVersionId
+    };
+    return {
+      entryKind: "original",
+      input: {
+        projectId: snapshot.projectId,
+        sourceType: snapshot.sourceType,
+        sourceBusinessId: snapshot.sourceBusinessId,
+        sourceBusinessCode: snapshot.sourceBusinessCode,
+        sourceVersion: snapshot.sourceVersion,
+        idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}`,
+        occurredAt,
+        confirmedAt,
+        confirmedByUserId: requiredJsonText(
+          source,
+          "confirmedByUserId",
+          "零星材料付款审批"
+        ),
+        factKind: "expense",
+        operatingLevel: "project",
+        evidenceLevel: "A",
+        amountCents,
+        currencyCode: "CNY",
+        direction: "outflow",
+        isBeforeOperatingLedgerEffectiveDate: occurredBeforeEffectiveDate(
+          occurredAt,
+          effectiveDate
+        ),
+        affiliateAssignmentId: affiliate.assignmentId,
+        affiliateBusinessPartyVersionId: affiliate.businessPartyVersionId,
+        affiliateNameSnapshot: affiliate.name,
+        ...(affiliate.creditCode
+          ? { affiliateCreditCodeSnapshot: affiliate.creditCode }
+          : {}),
+        sourceSnapshot: snapshot.sourceSnapshot,
+        basisSnapshot: sourceJson({
+          authority: "spot_procurement_payment_approval",
+          paymentId: requiredJsonText(source, "paymentId", "零星材料付款审批"),
+          procurementId: requiredJsonText(source, "procurementId", "零星材料付款审批")
+        }),
+        subjects: { costBearingCompany },
+        impacts: [
+          {
+            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:confirmed_cost`,
+            sourceImpactKey: "confirmed_cost",
+            impactKind: "confirmed_cost",
+            amountCents,
+            direction: "increase",
+            subjectRole: "cost_bearing_company",
+            subject: costBearingCompany,
+            costCategoryCode: "material",
+            description: "零星材料付款审批确认材料成本"
+          }
+        ]
+      }
+    };
+  }
+
+  private async snapshot(
+    tx: Parameters<OperatingSourceAdapter["readSourceSnapshot"]>[0],
+    payment: {
+      id: string;
+      projectId: string;
+      procurementId: string;
+      procurementVersionId: string;
+      code: string;
+      merchantNameSnapshot: string | null;
+      approvalAmountCents: bigint;
+      approvedAt: Date | null;
+      handlerUserId: string;
+    }
+  ): Promise<OperatingSourceSnapshot> {
+    if (!payment.approvedAt || payment.approvalAmountCents <= 0n) {
+      throw new BadRequestException("零星材料付款审批事实不完整");
+    }
+    const procurement = await tx.spotProcurement.findFirst({
+      where: {
+        id: payment.procurementId,
+        projectId: payment.projectId,
+        voidedAt: null
+      },
+      select: { id: true, code: true }
+    });
+    if (!procurement) {
+      throw new BadRequestException("零星材料付款关联采购不存在或已失效");
+    }
+    const approval = await tx.approvalInstance.findFirst({
+      where: {
+        businessType: "spot_procurement_payment",
+        businessId: payment.id,
+        status: "approved"
+      },
+      select: { id: true },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }]
+    });
+    const lastApproveLog = approval
+      ? await tx.approvalActionLog.findFirst({
+          where: { approvalInstanceId: approval.id, action: "approve" },
+          select: { actorUserId: true, createdAt: true },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+        })
+      : null;
+    const confirmedByUserId = lastApproveLog?.actorUserId ?? payment.handlerUserId;
+    const confirmedAt = lastApproveLog?.createdAt ?? payment.approvedAt;
+    const [effectiveDate, affiliate] = await Promise.all([
+      readOperatingLedgerEffectiveDate(tx, payment.projectId),
+      readAffiliateSnapshot(tx, {
+        projectId: payment.projectId,
+        occurredAt: payment.approvedAt
+      })
+    ]);
+    return {
+      projectId: payment.projectId,
+      sourceType: this.sourceType,
+      sourceBusinessId: payment.id,
+      sourceBusinessCode: `零采付款/${payment.code}`,
+      sourceVersion: 1,
+      status: "confirmed",
+      sourceSnapshot: sourceJson({
+        formalStatus: "confirmed",
+        paymentId: payment.id,
+        paymentCode: payment.code,
+        procurementId: procurement.id,
+        procurementCode: procurement.code,
+        procurementVersionId: payment.procurementVersionId,
+        merchantName: payment.merchantNameSnapshot ?? null,
+        approvalAmountCents: payment.approvalAmountCents.toString(),
+        approvedAt: payment.approvedAt.toISOString(),
+        confirmedAt: confirmedAt.toISOString(),
+        confirmedByUserId,
         operatingLedgerEffectiveDate: effectiveDate.toISOString(),
         affiliate
       })
