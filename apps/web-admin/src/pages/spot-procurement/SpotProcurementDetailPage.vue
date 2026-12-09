@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useAuthStore } from "../../auth/auth.store";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
-import ActualPurchaseBatchPanel from "../../components/ActualPurchaseBatchPanel.vue";
+import DirectSpotPaymentDialog from "./components/DirectSpotPaymentDialog.vue";
 import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
 import {buildApprovalSelfReviewPayload} from "../../components/approval-self-review.config";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
@@ -22,6 +22,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vu
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   abandonSpotProcurementDraft,
+  closeSpotProcurement,
   confirmSpotProcurementAbnormalTermination,
   createSpotProcurementVersion,
   executeSpotProcurementReviewAction,
@@ -76,6 +77,7 @@ type ActionKind =
   | "review_reject"
   | "review_return"
   | "withdraw"
+  | "close"
   | "void"
   | "download";
 
@@ -90,14 +92,12 @@ const loadError = ref("");
 const actionMessage = ref("");
 const actionState = ref<"success" | "error">("success");
 const activeTab = ref("overview");
+const directPaymentVisible = ref(false);
 const detailTabs = computed(() => [
   { value: "overview", label: "采购申请" },
   { value: "materials", label: "材料与附件" },
   { value: "process", label: "审批与动作" },
-  ...(detail.value?.currentVersion.requestProtocolVersion === 2 ? [] : [
-    { value: "payments", label: "关联付款" },
-    { value: "receipt", label: "历史收货与发票" }
-  ])
+  { value: "payments", label: "关联付款与报销" }
 ]);
 const editVisible = ref(false);
 const editMode = ref<"draft" | "version">("draft");
@@ -439,12 +439,6 @@ function paymentSummaryLabel(current: SpotProcurementDetailReadModel) {
   const payment = current.procurement.payment;
   if (!payment || payment.approvalAmountCents === null) return "付款金额待确定";
   return payment.statusLabel;
-}
-
-function receiptSummaryLabel(current: SpotProcurementDetailReadModel) {
-  return "label" in current.receipt
-    ? current.receipt.label
-    : current.receipt.statusLabel;
 }
 
 function actionEnabled(key: string) {
@@ -827,7 +821,7 @@ async function executeDraftAction(request: BusinessDraftActionRequest) {
     ...(request.reason.trim() ? { reason: request.reason.trim() } : {})
   });
   showSuccess(request.action === "delete_pristine_draft" ? "采购草稿已删除，历史审计仍保留。" : "采购申请已放弃，历史事实仍可追溯。");
-  if (request.action === "delete_pristine_draft") await router.replace("/零星材料采购");
+  if (request.action === "delete_pristine_draft") await router.replace("/零星采购工作台");
   else await loadDetail();
 }
 
@@ -962,6 +956,15 @@ function openConfirmation(kind: ActionKind) {
       requireReason: false,
       requirePassword: false,
       reasonLabel: "撤回说明"
+    },
+    close: {
+      title: "标记零星采购办结",
+      description: "标记办结后，本采购申请将退出待采购办理列表；已生成的付款记录和后续补传发票不受影响。",
+      confirmText: "确认办结",
+      confirmTheme: "primary",
+      requireReason: false,
+      requirePassword: false,
+      reasonLabel: "办结说明（可选）"
     },
     void: {
       title: "撤销零星采购",
@@ -1421,7 +1424,10 @@ async function confirmAction(values: { reason: string; password: string }) {
   }
   actionBusy.value = true;
   try {
-    if (confirmation.kind === "void") {
+    if (confirmation.kind === "close") {
+      await closeSpotProcurement(current.procurement.id, values.reason);
+      showSuccess("零星采购已标记办结。");
+    } else if (confirmation.kind === "void") {
       await voidSpotProcurementWithCapability(current.procurement.id, {
         reason: values.reason
       });
@@ -1796,8 +1802,30 @@ function runPrimaryAction() {
   if (key === "submit_approval") void runSubmit();
   else if (key === "review_approval") openConfirmation("review_approve");
   else if (key === "withdraw_approval") openConfirmation("withdraw");
+  else if (key === "create_direct_payment") directPaymentVisible.value = true;
+  else if (key === "close_procurement") openConfirmation("close");
   else if (key === "create_version") openEdit("version");
   else if (key === "create_payment_draft") void recreatePaymentDraft();
+}
+
+function openEmployeeAdvanceReimbursement() {
+  if (!detail.value) return;
+  void router.push({
+    path: "/费用与报销工作台/新建",
+    query: {
+      spotProcurementId: detail.value.procurement.id,
+      projectId: detail.value.procurement.project.id
+    }
+  });
+}
+
+async function onDirectPaymentCreated(created: { id: string; code: string; status: string }) {
+  showSuccess(
+    created.status === "approval_pending"
+      ? `付款申请 ${created.code} 已直接提交审批。`
+      : `付款草稿 ${created.code} 已保存。`
+  );
+  await loadDetail();
 }
 
 function showSuccess(message: string) {
@@ -1953,7 +1981,43 @@ onBeforeUnmount(() => {
         v-if="activeTab === 'overview'"
         class="detail-panel"
       >
-        <t-alert v-if="detail.purchaseTask?.pending" theme="info" :title="detail.purchaseTask.label" :message="detail.purchaseTask.canHandle ? detail.purchaseTask.note ?? '请按需求采购' : '等待本项目物资员采购'" />
+        <t-alert
+          v-if="detail.procurement.status === 'approved_in_progress' && detail.currentVersion.requestProtocolVersion === 2"
+          theme="info"
+          title="审批已通过，可直接发起付款或报销"
+          message="采购完成后可直接发起 1 笔或多笔零星材料付款审批（不限 3000 元），或由垫付员工直接关联本采购单发起报销；全部买完后可点击「标记采购办结」。"
+        />
+        <div
+          v-if="detail.currentVersion.requestProtocolVersion === 2 && detail.procurement.status === 'approved_in_progress'"
+          class="action-buttons"
+        >
+          <t-button
+            v-if="actionEnabled('create_direct_payment')"
+            theme="primary"
+            @click="directPaymentVisible = true"
+          >
+            发起零星材料付款审批
+          </t-button>
+          <t-button
+            variant="outline"
+            @click="openEmployeeAdvanceReimbursement"
+          >
+            员工垫付报销
+          </t-button>
+          <t-button
+            v-if="actionEnabled('close_procurement')"
+            variant="outline"
+            @click="openConfirmation('close')"
+          >
+            标记采购办结
+          </t-button>
+        </div>
+        <t-alert
+          v-if="detail.procurement.status === 'closed'"
+          theme="success"
+          title="采购已办结"
+          message="本零星采购申请已办结；已生成的付款记录仍可查阅，发票资料可在付款详情页继续补传。"
+        />
         <header><h2>零星/小额材料采购申请表</h2><p>填写生产零星材料需求，未知数量、单位、到位日和预计金额可留空。</p></header>
         <dl class="detail-grid">
           <div><dt>项目名称</dt><dd>{{ detail.procurement.project.code }} · {{ detail.procurement.project.name }}</dd></div>
@@ -1978,7 +2042,7 @@ onBeforeUnmount(() => {
         <t-alert
           theme="info"
           title="申请预计与实际采购分开"
-          message="预计数量与价格供采购核对，不限制实际采购；两项职责均同意后，由项目物资员办理采购，物资主管可跨项目办理。无收货登记。"
+          message="预计数量与价格供采购核对，不限制实际采购与实际付款金额；审批通过后可直接发起付款审批或员工垫付报销。"
         />
         <section class="version-list">
           <h3>版本记录</h3>
@@ -2003,7 +2067,10 @@ onBeforeUnmount(() => {
             }))"
           />
         </section>
-        <SpotProcurementSubmissionHistory :snapshots="detail.entrySnapshots ?? []" />
+        <SpotProcurementSubmissionHistory
+          :snapshots="detail.entrySnapshots ?? []"
+          :is-draft="detail.procurement.status === 'draft'"
+        />
       </section>
 
       <section
@@ -2161,88 +2228,121 @@ onBeforeUnmount(() => {
         v-else-if="activeTab === 'payments'"
         class="detail-panel"
       >
-        <header><h2>关联付款</h2><p>采购审批完成后系统生成一个付款草稿；实际商户、付款主体、收款对象、价格和税票条件在付款申请中登记。</p></header>
+        <header>
+          <h2>关联付款与垫付报销</h2>
+          <p>审批通过后可直接发起 1 笔或多笔零星材料付款审批，或由员工垫付后直接关联本采购单报销；发票照片/PDF 可在付款后于付款详情页补传。</p>
+        </header>
+        <div
+          v-if="detail.currentVersion.requestProtocolVersion === 2 && detail.procurement.status === 'approved_in_progress'"
+          class="action-buttons"
+        >
+          <t-button
+            v-if="actionEnabled('create_direct_payment')"
+            theme="primary"
+            @click="directPaymentVisible = true"
+          >
+            发起零星材料付款审批
+          </t-button>
+          <t-button
+            variant="outline"
+            @click="openEmployeeAdvanceReimbursement"
+          >
+            员工垫付报销
+          </t-button>
+          <t-button
+            v-if="actionEnabled('close_procurement')"
+            variant="outline"
+            @click="openConfirmation('close')"
+          >
+            标记采购办结
+          </t-button>
+        </div>
         <t-alert
+          v-if="detail.currentVersion.requestProtocolVersion !== 2"
           theme="info"
           title="付款事实"
           :message="paymentSummaryLabel(detail)"
         />
         <t-button
-          v-if="linkedPayment"
+          v-if="detail.currentVersion.requestProtocolVersion !== 2 && linkedPayment"
           theme="primary"
           @click="openLinkedPayment"
         >
           {{ linkedPaymentActionLabel }}
         </t-button>
-        <t-empty
-          v-if="!linkedPayment"
-          description="采购审批完成后将自动生成付款草稿"
-        />
-        <t-table
-          v-if="detail.payments.length"
-          row-key="id"
-          size="small"
-          :columns="[
-            { colKey: 'code', title: '付款申请编号' },
-            { colKey: 'statusLabel', title: '状态' },
-            { colKey: 'handler', title: '经办人' },
-            { colKey: 'updatedAt', title: '更新时间' },
-            { colKey: 'operation', title: '操作', fixed: 'right', width: 90 }
-          ]"
-          :data="detail.payments.map((payment) => ({ ...payment, handler: payment.handler.name, updatedAt: dateTime(payment.updatedAt) }))"
-        >
-          <template #operation="{ row }">
-            <t-link
-              theme="primary"
-              :href="paymentDetailUrl(row.id)"
-              @click.prevent="router.push(paymentDetailUrl(row.id))"
-            >
-              {{ paymentActionLabel(row) }}
-            </t-link>
-          </template>
-        </t-table>
-        <t-empty
-          v-else
-          description="当前没有活动付款申请；若原付款草稿已放弃，可使用页头唯一主操作重新创建"
-        />
+        <section>
+          <h3>直接付款审批记录（{{ detail.payments.length }} 笔）</h3>
+          <t-table
+            v-if="detail.payments.length"
+            row-key="id"
+            size="small"
+            :columns="[
+              { colKey: 'code', title: '付款申请编号' },
+              { colKey: 'merchantName', title: '商家 / 收款对象' },
+              { colKey: 'statusLabel', title: '状态' },
+              { colKey: 'handler', title: '经办人' },
+              { colKey: 'updatedAt', title: '更新时间' },
+              { colKey: 'operation', title: '操作', fixed: 'right', width: 96 }
+            ]"
+            :data="detail.payments.map((payment) => ({
+              ...payment,
+              merchantName: payment.merchantName ?? payment.payee?.name ?? payment.payeeName ?? '—',
+              handler: payment.handler.name,
+              updatedAt: dateTime(payment.updatedAt)
+            }))"
+          >
+            <template #operation="{ row }">
+              <t-link
+                theme="primary"
+                :href="paymentDetailUrl(row.id)"
+                @click.prevent="router.push(paymentDetailUrl(row.id))"
+              >
+                {{ paymentActionLabel(row) }}
+              </t-link>
+            </template>
+          </t-table>
+          <t-empty
+            v-else
+            description="暂无零星材料直接付款申请；采购审批通过后可点击上方「发起零星材料付款审批」直接创建。"
+          />
+        </section>
+        <section v-if="detail.advanceReimbursements?.length">
+          <h3>关联的员工垫付报销（{{ detail.advanceReimbursements.length }} 笔）</h3>
+          <t-table
+            row-key="id"
+            size="small"
+            :columns="[
+              { colKey: 'code', title: '报销单号' },
+              { colKey: 'applicantName', title: '垫付报销人' },
+              { colKey: 'status', title: '状态' },
+              { colKey: 'createdAt', title: '创建时间' },
+              { colKey: 'operation', title: '操作', fixed: 'right', width: 96 }
+            ]"
+            :data="detail.advanceReimbursements.map((claim) => ({
+              ...claim,
+              createdAt: dateTime(claim.createdAt)
+            }))"
+          >
+            <template #operation="{ row }">
+              <t-link
+                theme="primary"
+                @click.prevent="router.push(`/费用与报销/${encodeURIComponent(row.id)}`)"
+              >
+                查看报销
+              </t-link>
+            </template>
+          </t-table>
+        </section>
       </section>
 
-      <section
-        v-else
-        class="detail-panel"
-      >
-        <header><h2>历史收货与发票</h2><p>历史收货、差异和发票资料供核对。当前采购通过实际采购批次办理。</p></header>
-        <t-alert
-          theme="info"
-          title="历史收货状态"
-          :message="receiptSummaryLabel(detail)"
-        />
-        <t-button
-          v-if="!('label' in detail.receipt) && detail.receipt.available"
-          variant="outline"
-          @click="router.push(`/零星采购收货/${detail.procurement.id}`)"
-        >
-          查看历史收货
-        </t-button>
-        <t-alert
-          theme="info"
-          title="发票资料"
-          :message="detail.invoice?.statusLabel ?? '发票可在付款后追加，关联整张付款申请；暂不做结构化发票系统。'"
-        />
-        <t-alert
-          v-if="detail.procurement.status === 'closed'"
-          theme="success"
-          title="采购已办结"
-          message="采购正式办结后不允许常规更正；发票资料可按规则继续追加归档。"
-        />
-      </section>
-      <ActualPurchaseBatchPanel
+      <DirectSpotPaymentDialog
         v-if="detail.currentVersion.requestProtocolVersion === 2"
-        kind="spot_material"
+        v-model:visible="directPaymentVisible"
         :procurement-id="detail.procurement.id"
-        :project-id="detail.procurement.project?.id ?? null"
-        :can-create="detail.procurement.status === 'approved_in_progress'"
-        :can-pay="detail.procurement.status === 'approved_in_progress'"
+        :procurement-code="detail.procurement.code"
+        :project-name="`${detail.procurement.project.code} · ${detail.procurement.project.name}`"
+        :lines="detail.lines"
+        @created="onDirectPaymentCreated"
       />
     </template>
 

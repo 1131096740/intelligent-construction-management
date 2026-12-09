@@ -20,6 +20,7 @@ import type { SpotProcurementPaymentStatus } from "@jiangkong/shared-domain";
 import PaymentTaskQueue from "./components/PaymentTaskQueue.vue";
 import { spotPaymentTaskPresentation } from "./spot-payment-workbench.config";
 
+const props = defineProps<{ embedded?: boolean }>();
 const router = useRouter();
 const loading = ref(false);
 const loadError = ref("");
@@ -63,7 +64,7 @@ const columns = [
   { colKey: "handlerName", title: "经办人 / 申请人", width: 124 },
   { colKey: "approvalAmount", title: "审批金额", width: 120, align: "right" as const },
   { colKey: "paymentProgress", title: "实付 / 退款 / 剩余", width: 190, align: "right" as const },
-  { colKey: "receiptInvoice", title: "收货 / 发票", width: 180 },
+  { colKey: "receiptInvoice", title: "发票资料", width: 140 },
   { colKey: "statusTask", title: "状态 / 当前办理人", width: 190 },
   { colKey: "updatedAt", title: "更新时间", width: 150 },
   { colKey: "operation", title: "操作", width: 90, fixed: "right" as const }
@@ -101,13 +102,7 @@ function paymentProgress(row: SpotProcurementPaymentListItemReadModel) {
 }
 
 function receiptInvoice(row: SpotProcurementPaymentListItemReadModel) {
-  const receipt = row.receipt;
-  const receiptText = receipt
-    ? "statusLabel" in receipt
-      ? receipt.statusLabel
-      : receipt.label
-    : "收货事实待读取";
-  return `${receiptText} / ${row.invoice?.statusLabel ?? "发票事实待读取"}`;
+  return row.invoice?.statusLabel ?? "待补发票";
 }
 
 function updatedAt(value: string) {
@@ -177,7 +172,7 @@ const mobileRows = computed(() => rows.value.map((row) => ({
     ...(row.payerCompanyName ? [{ label: "付款主体", value: row.payerCompanyName }] : []),
     ...(row.handler?.name ? [{ label: "经办人", value: row.handler.name }] : []),
     { label: "付款进度", value: paymentProgress(row) },
-    { label: "收货发票", value: receiptInvoice(row) },
+    { label: "发票资料", value: receiptInvoice(row) },
     { label: "当前办理", value: row.currentTask.label }
   ],
   nextAction: taskPresentation(row).actionLabel
@@ -188,6 +183,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
 <template>
   <section class="spot-payment-workbench jg-responsive-ledger">
     <BusinessPageHeader
+      v-if="!props.embedded"
       title="零星材料付款工作台"
     >
       <template #actions>
@@ -200,7 +196,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
         </t-button>
       </template>
     </BusinessPageHeader>
-    <ProcurementBusinessNav />
+    <ProcurementBusinessNav v-if="!props.embedded" />
 
     <PaymentTaskQueue
       :rows="rows"

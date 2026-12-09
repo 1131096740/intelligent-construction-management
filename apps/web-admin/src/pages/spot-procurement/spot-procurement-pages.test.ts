@@ -391,7 +391,7 @@ describe("spot procurement web pages", () => {
 
     expect(procurement).toContain('colKey: "arrival", title: "到位日期"');
     expect(procurement).toContain("function arrivalDateText");
-    expect(procurement).toContain("历史单据，未按新流程采集");
+    expect(procurement).toContain('return "未指定";');
   });
 
   it("PUR03 keeps request estimates separate from actual supplier and tax facts", () => {
@@ -963,7 +963,7 @@ describe("spot procurement web pages", () => {
     expect(payment).toContain("付款主体已调整");
     expect(payment).toContain("按本轮冻结岗位重新审批");
     expect(payment).toContain("result.newDraftPaymentId");
-    expect(payment).toContain("router.push('/零星材料付款工作台')");
+    expect(payment).toContain("router.push('/零星采购工作台?tab=payments')");
     expect(payment).not.toContain("router.push('/零星材料付款')");
   });
 
@@ -1009,7 +1009,7 @@ describe("spot procurement web pages", () => {
     expect(payment).toContain('title: "商户 / 收款对象"');
     expect(payment).toContain('title: "审批金额"');
     expect(payment).toContain('title: "实付 / 退款 / 剩余"');
-    expect(payment).toContain('title: "收货 / 发票"');
+    expect(payment).toContain('title: "发票资料"');
     expect(payment).toContain('title: "状态 / 当前办理人"');
     expect(payment).toContain('title: "更新时间"');
     expect(payment).toContain('title: "操作"');
@@ -1017,19 +1017,28 @@ describe("spot procurement web pages", () => {
     expect(payment).toContain("receiptInvoice(row)");
   });
 
-  it("links an approved procurement only to the server-selected payment task", () => {
+  it("supports V2 direct payment, advance reimbursement, manual closure, and invoice upload without batch or receipt panels", () => {
     const workbench = pageSource("SpotProcurementWorkbenchPage.vue");
     const detail = pageSource("SpotProcurementDetailPage.vue");
+    const directDialog = pageSource("components/DirectSpotPaymentDialog.vue");
+    const paymentDetail = pageSource("SpotProcurementPaymentDetailPage.vue");
+    const nav = pageSource("components/ProcurementBusinessNav.vue");
 
-    expect(workbench).toContain("填写付款申请");
+    expect(workbench).toContain("SpotProcurementPaymentWorkbenchPage");
     expect(workbench).toContain("payment.paymentId");
-    expect(detail).toContain("填写付款申请");
-    expect(detail).toContain("处理付款");
-    expect(detail).toContain("查看付款申请");
-    expect(`${workbench}\n${detail}`).toContain("?tab=current");
-    expect(`${workbench}\n${detail}`).toContain("采购审批完成后将自动生成付款草稿");
-    expect(`${workbench}\n${detail}`).not.toMatch(/\bcreateSpotProcurementPaymentDraft/u);
-    expect(`${workbench}\n${detail}`).not.toContain("新建第二张付款申请");
+    expect(nav).toContain("付款记录");
+    expect(nav).not.toContain("历史收货");
+    expect(detail).toContain("DirectSpotPaymentDialog");
+    expect(detail).toContain("发起零星材料付款审批");
+    expect(detail).toContain("员工垫付报销");
+    expect(detail).toContain("标记采购办结");
+    expect(detail).not.toContain("ActualPurchaseBatchPanel");
+    expect(directDialog).toContain("createDirectSpotPayment");
+    expect(directDialog).toContain("submitImmediately");
+    expect(paymentDetail).toContain("uploadSpotPaymentInvoiceFile");
+    expect(paymentDetail).toContain("attachSpotPaymentInvoice");
+    expect(paymentDetail).toContain("submitDirectV2DraftDirectly");
+    expect(paymentDetail).not.toContain("发起少货处理");
   });
 
   it("builds the payment workbench around server tasks and server summaries", () => {

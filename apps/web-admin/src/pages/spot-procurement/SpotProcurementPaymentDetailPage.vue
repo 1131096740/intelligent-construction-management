@@ -16,13 +16,16 @@ import {
 } from "../../lib/registered-operational-funding";
 import {
   abandonSpotProcurementPaymentDraft,
+  attachSpotPaymentInvoice,
   executeSpotProcurementPaymentReviewAction,
   fetchSpotProcurementPaymentDetail,
   fetchSpotProcurementPayments,
+  invalidateSpotProcurementPaymentInvoice,
   prepareSpotProcurementPaymentReviewAction,
   recordSpotProcurementPaymentExecution,
   submitSpotProcurementPayment,
   recordSpotProcurementRefundForPayment,
+  uploadSpotPaymentInvoiceFile,
   uploadSpotProcurementRefundVoucherForPayment,
   uploadSpotProcurementExecutionVoucherFile,
   uploadSpotProcurementPaymentDraftFile,
@@ -44,6 +47,7 @@ import {
 } from "../../api/company-entity.api";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import { downloadApprovalForm } from "../../api/core-flow-read.api";
+import { downloadPrivateFileByTicket } from "../../api/private-file.api";
 import { useAuthStore } from "../../auth/auth.store";
 import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
@@ -255,6 +259,9 @@ const operationalActions = computed(() =>
 );
 const payerManagement = computed(() => payment.value?.payerManagement ?? null);
 const approvalApproveDestination = computed(() => {
+  if (payment.value?.draftOrigin === "direct_v2" || payment.value?.draftOrigin === "batch") {
+    return "全部 4 岗并联审批完成后进入待付款";
+  }
   const node = detail.value?.approval.currentNodeName ?? "";
   if (/(物资|综合部)/u.test(node)) return "项目经理审批";
   if (/项目经理/u.test(node)) return "财务主管审批";
@@ -268,10 +275,91 @@ const nextStepLabel = computed(() => {
   if (payment.value.status === "approved_pending_payment") {
     return payment.value.payerAccountKind === "public_cash" ? "综合部主管（现金保管人）登记实际付款" : "财务 / 综合部登记实际付款";
   }
-  if (payment.value.status === "partially_paid") return "继续登记实际付款或办理收货";
-  if (payment.value.status === "paid") return "办理收货确认";
+  if (payment.value.status === "partially_paid") return "继续登记实际付款或补传发票";
+  if (payment.value.status === "paid") return "已付清，可按需补传发票资料";
   return detail.value.approval.currentNodeName;
 });
+const invoiceUploadFiles = ref<UploadFile[]>([]);
+const invoiceBusy = ref(false);
+const invoiceError = ref("");
+const invoiceInvalidatingId = ref<string | null>(null);
+const invoiceInvalidateReason = ref("");
+
+async function onInvoiceFileChange(files: UploadFile[]) {
+  invoiceUploadFiles.value = files;
+  const raw = files.at(-1)?.raw;
+  const current = detail.value;
+  if (!raw || !current) return;
+  invoiceBusy.value = true;
+  invoiceError.value = "";
+  try {
+    const uploaded = await uploadSpotPaymentInvoiceFile(
+      current.payment.id,
+      raw,
+      raw.name,
+      crypto.randomUUID()
+    );
+    await attachSpotPaymentInvoice(current.payment.id, uploaded.id);
+    invoiceUploadFiles.value = [];
+    showSuccess(`发票资料「${raw.name}」已上传并归档。`);
+    await loadDetail();
+  } catch (error) {
+    invoiceError.value = formatUnknownApiError(error, "补传发票资料失败");
+    invoiceUploadFiles.value = [];
+  } finally {
+    invoiceBusy.value = false;
+  }
+}
+
+async function downloadInvoiceFile(fileId: string) {
+  invoiceError.value = "";
+  try {
+    await downloadPrivateFileByTicket(fileId, {
+      downloadReason: "查阅零星材料付款发票资料"
+    });
+  } catch (error) {
+    invoiceError.value = formatUnknownApiError(error, "下载发票资料失败");
+  }
+}
+
+async function confirmInvalidateInvoice(invoiceId: string) {
+  const current = detail.value;
+  if (!current) return;
+  const reason = invoiceInvalidateReason.value.trim();
+  if (!reason) {
+    invoiceError.value = "请填写作废发票原因";
+    return;
+  }
+  invoiceBusy.value = true;
+  invoiceError.value = "";
+  try {
+    await invalidateSpotProcurementPaymentInvoice(current.payment.id, invoiceId, { reason });
+    invoiceInvalidatingId.value = null;
+    invoiceInvalidateReason.value = "";
+    showSuccess("已作废该发票资料。");
+    await loadDetail();
+  } catch (error) {
+    invoiceError.value = formatUnknownApiError(error, "作废发票资料失败");
+  } finally {
+    invoiceBusy.value = false;
+  }
+}
+
+async function submitDirectV2DraftDirectly() {
+  const current = detail.value;
+  if (!current) return;
+  actionBusy.value = true;
+  actionMessage.value = "";
+  try {
+    await submitSpotProcurementPayment(current.payment.id);
+    showSuccess("零星材料付款已提交 4 岗并联审批。");
+    await loadDetail();
+  } catch (error) {
+    showError(error, "提交付款审批失败");
+  } finally {
+    actionBusy.value = false;
+  }
+}
 const paymentMethodOptions = [
   { label: "银行转账", value: "bank_transfer" },
   { label: "现金", value: "cash" },
@@ -363,10 +451,6 @@ function dateTime(value: string | null | undefined) {
 function refundDateText(value: string | null | undefined) {
   if (!value) return "—";
   try { return chinaDateOnly(value); } catch { return "日期待核对"; }
-}
-
-function readStatusLabel(value: { statusLabel?: string; label?: string }) {
-  return value.statusLabel ?? value.label ?? "状态待读取";
 }
 
 function selectPaymentTab(value: unknown) {
@@ -1275,7 +1359,7 @@ async function confirmAction(values: { reason: string; password: string }) {
       });
       showSuccess("付款草稿已删除，余额预占已释放，审计记录保留。");
       confirmation.visible = false;
-      await router.replace(`/零星材料采购/${encodeURIComponent(current.payment.procurement.id)}`);
+      await router.replace(`/零星采购/${encodeURIComponent(current.payment.procurement.id)}`);
       return;
     } else if (confirmation.kind === "void") {
       await voidSpotProcurementPaymentWithCapability(current.payment.id, { reason: values.reason }); showSuccess("付款申请已作废。");
@@ -1793,6 +1877,10 @@ function handleCurrentTaskAction(
   key: SpotPaymentCurrentTaskAction["key"],
   trigger: HTMLElement | null
 ) {
+  if (key === "submit_approval" && payment.value?.draftOrigin === "direct_v2") {
+    void submitDirectV2DraftDirectly();
+    return;
+  }
   if (key === "edit_draft" || key === "submit_approval") openEdit(trigger);
   else if (key === "review_approval") {
     if (isRealPayment.value) openApproval(trigger);
@@ -2099,6 +2187,15 @@ watch(
   },
   { flush: "post" }
 );
+function canInvalidateInvoiceRow(row: {
+  status?: string;
+  availableActions?: Array<{ key: string; enabled: boolean }>;
+}) {
+  return (
+    row.status === "active" &&
+    Boolean(row.availableActions?.some((action) => action.key === "invalidate_invoice" && action.enabled))
+  );
+}
 </script>
 
 <template>
@@ -2256,7 +2353,7 @@ watch(
           <t-button
             variant="outline"
             size="small"
-            @click="router.push('/零星材料付款工作台')"
+            @click="router.push('/零星采购工作台?tab=payments')"
           >
             返回工作台
           </t-button>
@@ -2377,9 +2474,36 @@ watch(
           <div><dt>付款类型</dt><dd>{{ payment.paymentTypeLabel ?? "—" }}</dd></div><div><dt>实际商户</dt><dd>{{ payment.merchantName ?? "待填写" }}</dd></div><div><dt>收款对象</dt><dd>{{ payment.payee?.name ?? "待填写" }}</dd></div><div><dt>主收款渠道</dt><dd>{{ payment.payee?.primaryChannel?.channelTypeLabel ?? "待填写" }} {{ payment.payee?.primaryChannel?.accountNumberLast4 ? `· 尾号 ${payment.payee.primaryChannel.accountNumberLast4}` : "" }}</dd></div><div><dt>我方付款主体</dt><dd>{{ payment.payerCompanyName ?? "待财务/综合部确定" }}</dd></div><div><dt>商户/收款差异</dt><dd>{{ payment.merchantPayeeMismatchNote ?? "一致或未填写" }}</dd></div>
         </dl>
         <section>
-          <h3>付款材料明细</h3><t-table
+          <h3>付款材料明细</h3>
+          <t-table
             class="jg-table-region jg-table-region--standard"
-            v-if="detail.materials?.length"
+            v-if="detail.actualLines?.length"
+            row-key="materialName"
+            size="small"
+            :columns="[
+              { colKey: 'materialName', title: '材料名称', width: 180 },
+              { colKey: 'specification', title: '规格型号', width: 140 },
+              { colKey: 'unit', title: '单位', width: 80 },
+              { colKey: 'quantity', title: '实际数量', width: 100 },
+              { colKey: 'unitPrice', title: '实际单价(元)', width: 120 },
+              { colKey: 'amountCents', title: '金额', width: 120 },
+              { colKey: 'note', title: '备注', width: 160 }
+            ]"
+            :data="detail.actualLines"
+            :scroll="{ x: 900 }"
+          >
+            <template #specification="{ row }">{{ row.specification ?? "—" }}</template>
+            <template #unit="{ row }">{{ row.unit ?? "—" }}</template>
+            <template #quantity="{ row }">{{ row.quantity ?? "—" }}</template>
+            <template #unitPrice="{ row }">{{ row.unitPrice ?? "—" }}</template>
+            <template #amountCents="{ row }">
+              <strong>{{ row.amountCents ? money(row.amountCents) : "—" }}</strong>
+            </template>
+            <template #note="{ row }">{{ row.note ?? "—" }}</template>
+          </t-table>
+          <t-table
+            class="jg-table-region jg-table-region--standard"
+            v-else-if="detail.materials?.length"
             row-key="id"
             size="small"
             :columns="materialColumns"
@@ -2395,7 +2519,7 @@ watch(
             </template>
           </t-table><t-empty
             v-else
-            description="经办人填写实际付款条件后生成付款材料明细"
+            description="本次付款按整单金额申请，未单独拆分材料明细"
           />
         </section>
         <section>
@@ -2564,33 +2688,119 @@ watch(
         class="detail-panel"
       >
         <section>
-          <header><h2>收货与发票</h2><p>只读展示收货进度、差异、退款衔接和付款级发票。</p></header>
+          <header>
+            <h2>发票资料</h2>
+            <p>付款完成后可随时补传发票照片或 PDF 电子发票，自动关联本张付款申请并归档留痕。</p>
+          </header>
+          <t-alert
+            v-if="invoiceError"
+            theme="error"
+            :message="invoiceError"
+          />
           <dl class="detail-grid">
             <div>
-              <dt>收货确认</dt><dd>
+              <dt>发票状态</dt>
+              <dd>
                 <BusinessStatusText
-                  :text="readStatusLabel(detail.receipt)"
-                  semantic="neutral"
-                />
-              </dd>
-            </div>
-            <div v-if="detail.discrepancy">
-              <dt>少货处理</dt><dd>
-                <BusinessStatusText
-                  :text="detail.discrepancy.nextStep ?? '少货且已付款时仅允许商户补货或财务登记退款凭证。'"
-                  semantic="progress"
+                  :text="detail.invoice?.statusLabel ?? '待补发票'"
+                  :semantic="detail.invoice?.status === 'uploaded' ? 'success' : 'neutral'"
                 />
               </dd>
             </div>
             <div>
-              <dt>付款级发票</dt><dd>
-                <BusinessStatusText
-                  :text="detail.invoice?.statusLabel ?? '发票资料可在付款后追加，关联整张付款申请。'"
-                  semantic="neutral"
-                />
-              </dd>
+              <dt>有效发票附件数</dt>
+              <dd>{{ detail.invoice?.activeCount ?? 0 }} 份</dd>
             </div>
           </dl>
+
+          <div
+            v-if="detail.invoice?.canAppend"
+            class="invoice-upload-box"
+          >
+            <t-upload
+              :files="invoiceUploadFiles"
+              :auto-upload="false"
+              :disabled="invoiceBusy"
+              accept="image/*,.pdf"
+              theme="file"
+              tips="支持上传图片（JPG/PNG）或 PDF 电子发票，付款后可多次补传"
+              @change="onInvoiceFileChange"
+            />
+          </div>
+          <t-alert
+            v-else-if="!detail.executions.some((item) => item.active)"
+            theme="info"
+            message="财务登记实际付款后，经办人、物资主管或财务会计/主管即可在此补传发票照片或 PDF。"
+          />
+
+          <t-table
+            v-if="detail.invoice?.invoices?.length"
+            row-key="id"
+            size="small"
+            :columns="[
+              { colKey: 'fileName', title: '发票文件' },
+              { colKey: 'status', title: '状态', width: 100 },
+              { colKey: 'createdAt', title: '上传时间', width: 160 },
+              { colKey: 'operation', title: '操作', width: 180 }
+            ]"
+            :data="detail.invoice.invoices.map((inv) => ({
+              ...inv,
+              fileName: inv.file?.originalName ?? inv.fileId,
+              createdAt: dateTime(inv.createdAt)
+            }))"
+          >
+            <template #status="{ row }">
+              <BusinessStatusText
+                :text="row.status === 'active' ? '有效' : '已作废'"
+                :semantic="row.status === 'active' ? 'success' : 'danger'"
+              />
+            </template>
+            <template #operation="{ row }">
+              <div class="action-buttons">
+                <t-link
+                  theme="primary"
+                  @click.prevent="downloadInvoiceFile(row.fileId)"
+                >
+                  下载查看
+                </t-link>
+                <template v-if="canInvalidateInvoiceRow(row)">
+                  <t-link
+                    v-if="invoiceInvalidatingId !== row.id"
+                    theme="danger"
+                    @click.prevent="invoiceInvalidatingId = row.id; invoiceInvalidateReason = ''"
+                  >
+                    作废
+                  </t-link>
+                  <template v-else>
+                    <t-input
+                      v-model="invoiceInvalidateReason"
+                      size="small"
+                      placeholder="填写作废原因"
+                    />
+                    <t-button
+                      size="small"
+                      theme="danger"
+                      :loading="invoiceBusy"
+                      @click="confirmInvalidateInvoice(row.id)"
+                    >
+                      确认作废
+                    </t-button>
+                    <t-button
+                      size="small"
+                      variant="text"
+                      @click="invoiceInvalidatingId = null"
+                    >
+                      取消
+                    </t-button>
+                  </template>
+                </template>
+              </div>
+            </template>
+          </t-table>
+          <t-empty
+            v-else
+            description="暂未上传发票资料"
+          />
         </section>
       </section>
 

@@ -3,11 +3,14 @@ import { visibleAdminNavigationGroups } from "../routes/route-records";
 import { visibleBusinessTasks } from "./business-navigation";
 
 describe("core business entry visibility", () => {
-  it("keeps purchasing, payment, and receipt distinct for ordinary employees", () => {
+  it("merges spot purchasing and payment under one workbench and removes receipt for ordinary employees", () => {
     const groups = visibleAdminNavigationGroups(["employee"]);
-    expect(visibleBusinessTasks(groups).map((task) => task.path)).toEqual(expect.arrayContaining([
-      "/零星采购工作台", "/零星材料付款工作台", "/收货确认工作台", "/费用与报销工作台"
+    const paths = visibleBusinessTasks(groups).map((task) => task.path);
+    expect(paths).toEqual(expect.arrayContaining([
+      "/零星采购工作台", "/费用与报销工作台"
     ]));
+    expect(paths).not.toContain("/零星材料付款工作台");
+    expect(paths).not.toContain("/收货确认工作台");
   });
   it("never grants shortcuts outside formal role visibility", () => {
     for (const role of ["employee", "project_manager", "finance_staff", "material_director", "contract_staff", "comprehensive_director", "chairman", "super_admin"] as const) {

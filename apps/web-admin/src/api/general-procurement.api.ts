@@ -2,9 +2,9 @@ import type { BusinessEntrySceneDefinition, GeneralProcurementCategory, GeneralP
 import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
 export interface ProcurementListItem {
-  id: string; code: string; projectId?: string | null; projectName: string; companyName?: string | null; applicantName: string; categoryLabel: string; reason: string;
+  id: string; code: string; scope?: "project" | "company_daily"; projectId?: string | null; projectName: string; companyName?: string | null; applicantName: string; categoryLabel: string; reason: string;
   requestedAmountCents: string | null; estimatedAmount?: string | null; requestProtocolVersion?: number; status: string; statusLabel: string; updatedAt: string; createdAt?: string;
-  supplierName?: string; actualAmountCents?: string | null;
+  supplierName?: string; actualAmountCents?: string | null; linkedPaymentCount?: number;
   currentNodeName?: string | null; pendingApproverNames?: string | null; returnReason?: string | null;
 }
 export interface ProcurementLedgerColumn { key: string; header: string; required: boolean }
@@ -12,14 +12,18 @@ export interface ProcurementDetail extends ProcurementListItem {
   entryDefinition?: BusinessEntrySceneDefinition; requestProtocolVersion?: number; scope?: "project" | "company_daily"; lines?: GeneralProcurementRequestLine[]; lineSummary?: { knownLineEstimatedSubtotal: string | null; unknownLineCount: number }; reviewDuties?: Array<{ nodeIndex: number; name: string }>; canProcure?: boolean;
   projectId: string | null; companyEntityId: string | null; companyName: string | null; category: GeneralProcurementCategory; revision: number;
   currentNodeName: string | null; requiresSelfReviewConfirmation: boolean;
+  closedAt?: string | null;
+  closedByName?: string | null;
   canDeleteDraft?: boolean;
   canAbandon?: boolean;
+  canAdvanceReimburse?: boolean;
+  canClose?: boolean;
   canCancelPayment: boolean; canEdit: boolean; canSubmit: boolean; canReview: boolean; canWithdraw: boolean; canArchive: boolean;
   archive: { fileId: string; fileName: string; note: string; archivedAt: string } | null;
   approvals: Array<{ id: string; status: string; nodes: Array<{ name: string; approved: boolean }>; actions: Array<{ action: string; actorName: string; comment: string | null; createdAt: string }> }>;
   submissions: Array<{ approvalInstanceId: string; submittedAt: string; reason: string; category: string; requestProtocolVersion?: number; estimatedAmount?: string | null; requestedAmountCents: string | null; companyName?: string | null; companyNameSnapshot?: string | null }>;
-  payments: Array<{ canOpen: boolean; canCancel: boolean; id: string; code: string; status: string; requestedAmountCents: string; fundedAmountCents: string }>;
-  paymentSummary: { reservedAmountCents: string | null; availableAmountCents: string | null }; canRequestPayment: boolean;
+  payments: Array<{ canOpen: boolean; canCancel: boolean; id: string; code: string; claimType?: string; payeeName?: string | null; applicantName?: string | null; status: string; requestedAmountCents: string; fundedAmountCents: string; createdAt?: string }>;
+  paymentSummary: { paymentCount?: number; totalRequestedAmountCents?: string; totalPaidAmountCents?: string; reservedAmountCents: string | null; availableAmountCents: string | null }; canRequestPayment: boolean;
 }
 export interface ProcurementOptions {
   entryDefinition: BusinessEntrySceneDefinition; requestEntryDefinition?: BusinessEntrySceneDefinition; canCreate: boolean; canCreateCompanyDaily?: boolean;
@@ -46,7 +50,7 @@ const root = "/general-procurements";
 const detailPath = (id: string) => `${root}/${encodeURIComponent(id)}`;
 const post = <T>(path: string, body: unknown) => read<T>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 export interface ProcurementListQuery {
-  page?: number; pageSize?: number; search?: string; keyword?: string; status?: string;
+  page?: number; pageSize?: number; search?: string; keyword?: string; status?: string; scope?: string;
   projectId?: string; dateFrom?: string; dateTo?: string; sort?: string; columns?: string;
 }
 export const fetchProcurementList = (query: ProcurementListQuery = {}) => {
@@ -75,13 +79,13 @@ export async function downloadProcurementLedger(query: ProcurementListQuery & { 
     throw new Error(
       typeof errorBody.message === "string" && errorBody.message.trim()
         ? errorBody.message
-        : "导出${fallback.replace('.xlsx','')}失败"
+        : "导出综合采购台账失败"
     );
   }
   const blob = await response.blob();
   const disposition = response.headers.get("Content-Disposition") ?? "";
   const match = /filename\*=UTF-8''([^;]+)/u.exec(disposition);
-  const fileName = match ? decodeURIComponent(match[1]) : "${fallback}";
+  const fileName = match ? decodeURIComponent(match[1]) : "综合采购台账.xlsx";
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -99,7 +103,7 @@ export async function createProcurement(body: (ProcurementDraft | ProcurementReq
   if (!capability.canCreate) throw new ProcurementPreflightError("当前账号不能发起综合采购申请，请联系综合部");
   return post<{ id: string }>(root, body);
 }
-async function mutate<T extends { revision: number }>(id: string, action: "canDeleteDraft" | "canAbandon" | "canEdit" | "canSubmit" | "canReview" | "canWithdraw" | "canArchive", endpoint: string, body: T) {
+async function mutate<T extends { revision: number }>(id: string, action: "canDeleteDraft" | "canAbandon" | "canEdit" | "canSubmit" | "canReview" | "canWithdraw" | "canArchive" | "canClose", endpoint: string, body: T) {
   const capability = await fetchProcurementDetail(id);
   if (capability.id !== id || capability.revision !== body.revision || !capability[action]) throw new Error("申请状态或办理权限已变化，请刷新后重试");
   return post<{ id: string }>(`${detailPath(id)}/${endpoint}`, body);
@@ -124,3 +128,4 @@ export async function cancelProcurementPayment(id: string, claimId: string, reas
 
 export const deleteProcurementDraft = (id: string, revision: number) => mutate(id, "canDeleteDraft", "draft-deletion", { revision });
 export const abandonProcurement = (id: string, revision: number, reason: string) => mutate(id, "canAbandon", "abandonment", { revision, reason });
+export const closeProcurement = (id: string, revision: number, reason?: string) => mutate(id, "canClose", "close", { revision, ...(reason?.trim() ? { reason: reason.trim() } : {}) });

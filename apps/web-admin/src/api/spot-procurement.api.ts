@@ -576,7 +576,11 @@ export interface SpotProcurementDetailReadModel {
   currentVersion: SpotProcurementVersionReadModel;
   versions: SpotProcurementVersionReadModel[];
   entrySnapshots: Array<{
-    sceneKey: "spot_procurement.application" | "spot_procurement.application_line";
+    sceneKey:
+      | "spot_procurement.application"
+      | "spot_procurement.application_line"
+      | "spot_procurement.request_v2"
+      | "spot_procurement.request_line_v2";
     versionNo: number;
     lineNumber: number | null;
     revision: number;
@@ -591,6 +595,16 @@ export interface SpotProcurementDetailReadModel {
   approval: SpotProcurementApprovalSummary;
   approvalTimeline: ApprovalTimelineItemReadModel[];
   payments: SpotProcurementPaymentListItemReadModel[];
+  advanceReimbursements?: Array<{
+    id: string;
+    code: string;
+    status: string;
+    applicantName: string;
+    payeeName: string;
+    requestedAmountCents: string;
+    fundedAmountCents: string;
+    createdAt: string;
+  }>;
   paymentSummary: SpotProcurementPaymentSummaryReadModel | SpotProcurementRealPaymentSummaryReadModel;
   receipt: SpotProcurementFutureUnavailableReadModel | SpotProcurementReceiptSummaryReadModel;
   invoiceCoverage: SpotProcurementInvoiceCoverageReadModel;
@@ -750,6 +764,7 @@ export interface SpotProcurementPaymentDetailReadModel {
   invoiceCoverage?: SpotProcurementInvoiceCoverageReadModel;
   invoiceLedger?: SpotProcurementInvoiceLedgerReadModel;
   receipt: SpotProcurementFutureUnavailableReadModel | SpotProcurementReceiptSummaryReadModel;
+  actualLines?: DirectSpotPaymentLinePayload[];
   materials?: SpotProcurementPaymentMaterialReadModel[];
   procurementMaterials?: Array<{
     id: string;
@@ -788,6 +803,7 @@ export interface SpotProcurementPaymentDetailReadModel {
     status: string;
     statusLabel: string;
     activeCount: number;
+    canAppend?: boolean;
     invoices: SpotProcurementPaymentInvoiceReadModel[];
   };
   paymentPdf: SpotProcurementApprovalPdfReadModel;
@@ -1395,6 +1411,92 @@ export function uploadSpotProcurementRefundVoucherFile(
     fileName,
     idempotencyKey
   );
+}
+
+export interface DirectSpotPaymentLinePayload {
+  materialName: string;
+  specification?: string | null;
+  unit?: string | null;
+  quantity?: string | null;
+  unitPrice?: string | null;
+  amountCents?: string | null;
+  note?: string | null;
+}
+
+export interface CreateDirectSpotPaymentPayload {
+  requestedAmountCents: string;
+  paymentType: "company_direct" | "handler_reimbursement";
+  merchantName: string;
+  payeeName?: string | null;
+  merchantPayeeMismatchNote?: string | null;
+  payerAccountKind?: SpotPaymentPayerAccountKind;
+  payerCompanyEntityId?: string | null;
+  paymentNote?: string | null;
+  paymentMethods: SpotProcurementPaymentMethod[];
+  channels: Array<{
+    channelType: SpotProcurementPaymentMethod;
+    isPrimary: boolean;
+    accountName?: string | null;
+    bankName?: string | null;
+    accountNumber?: string | null;
+    note?: string | null;
+  }>;
+  attachments?: Array<{
+    fileId: string;
+    category: "merchant_receipt" | "merchant_quote" | "merchant_invoice" | "other";
+    note?: string | null;
+  }>;
+  actualLines?: DirectSpotPaymentLinePayload[];
+  submitImmediately?: boolean;
+}
+
+export function createDirectSpotPayment(
+  procurementId: string,
+  body: CreateDirectSpotPaymentPayload
+) {
+  return postJson<SpotProcurementPaymentWriteReadModel>(
+    `/spot-procurements/${encodeURIComponent(procurementId)}/payments`,
+    body
+  );
+}
+
+export function uploadSpotProcurementDirectPaymentFile(
+  procurementId: string,
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string
+) {
+  return uploadSpotProcurementPrivateFile(
+    `/spot-procurements/${encodeURIComponent(procurementId)}/payment-file-uploads`,
+    file,
+    fileName,
+    idempotencyKey
+  );
+}
+
+export function closeSpotProcurement(procurementId: string, reason?: string) {
+  return postJson<{ procurementId: string; status: string; closedAt: string }>(
+    `/spot-procurements/${encodeURIComponent(procurementId)}/close`,
+    reason?.trim() ? { reason: reason.trim() } : {}
+  );
+}
+
+export function uploadSpotPaymentInvoiceFile(
+  paymentId: string,
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string
+) {
+  return uploadSpotProcurementPrivateFile(
+    `/spot-procurement-payments/${encodeURIComponent(paymentId)}/invoice-file-uploads`,
+    file,
+    fileName,
+    idempotencyKey
+  );
+}
+
+export function attachSpotPaymentInvoice(paymentId: string, fileId: string) {
+  return postSpotProcurementPaymentInvoice(paymentId, fileId);
 }
 
 export function uploadSpotProcurementInvoiceFile(

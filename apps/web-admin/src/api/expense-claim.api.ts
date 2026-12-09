@@ -56,6 +56,8 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
   costBearingCompanyName?: string | null;
   bearingCompanyOptions?: ExpenseBearingCompanyOption[];
   actualPurchaseBatchId?: string | null;
+  generalProcurementId?: string | null;
+  spotProcurementId?: string | null;
   cashCostAllocationOptions?: Array<{ costImpactId: string; lineNumber?: string; description: string | null; availableAmountCents: string }>;
   canDeleteDraft?: boolean;
   canAbandonReturnedDraft?: boolean;
@@ -64,7 +66,8 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
   canWithdrawApproval?: boolean;
   canEditReturnedDraft?: boolean;
   returnedDraftEntryDefinition?: BusinessEntrySceneDefinition | null;
-  generalProcurement?: { id: string; code: string } | null;
+  generalProcurement?: { id: string; code: string; scope?: string; reason?: string } | null;
+  spotProcurement?: { id: string; code: string; projectId?: string } | null;
   entrySnapshots: ExpenseClaimEntrySnapshotReadModel[];
   applicantPhoneSnapshot: string | null;
   handledByNameSnapshot: string;
@@ -250,6 +253,7 @@ export interface ExpenseClaimActionCapabilityReadModel {
 export type CreateExpenseClaimPayload = {
   actualPurchaseBatchId?: string;
   generalProcurementId?: string;
+  spotProcurementId?: string;
   generalProcurementRequestKey?: string;
   claimType: "reimbursement" | "loan" | "incidental_expense";
   incidentalExpenseCategory?:
@@ -460,6 +464,30 @@ export async function fetchExpenseClaimCreateOptions() {
   const response = await apiFetch("/expense-claims/create-options");
   await ensureOk(response);
   return response.json() as Promise<ExpenseClaimCreateOptions>;
+}
+
+export interface SelectableAdvanceProcurement {
+  kind: "general" | "spot_material";
+  id: string;
+  code: string;
+  scope: "project" | "company_daily";
+  projectId: string | null;
+  projectName: string;
+  category: string;
+  categoryLabel: string;
+  reason: string;
+  estimatedAmount: string | null;
+  applicantName: string;
+  updatedAt: string;
+}
+
+export async function fetchExpenseClaimSelectableProcurements(params: { projectId?: string } = {}) {
+  const query = new URLSearchParams();
+  if (params.projectId) query.set("projectId", params.projectId);
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  const response = await apiFetch(`/expense-claims/selectable-procurements${suffix}`);
+  await ensureOk(response);
+  return response.json() as Promise<{ items: SelectableAdvanceProcurement[] }>;
 }
 
 export async function createExpenseClaim(payload: CreateExpenseClaimPayload) {
