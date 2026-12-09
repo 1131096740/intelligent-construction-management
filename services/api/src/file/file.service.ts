@@ -2959,6 +2959,52 @@ export class FileService {
       throw new ForbiddenException("当前账号无权下载该资料");
     }
 
+    const externalAppFileClient = (tx as unknown as {
+      externalContractApplicationFile?: {
+        findFirst: (args: {
+          where: { fileId: string };
+          select: { application: { select: { id: true; projectId: true; applicantUserId: true } } };
+        }) => Promise<{ application: { id: string; projectId: string; applicantUserId: string } } | null>;
+      };
+    }).externalContractApplicationFile;
+    const externalAppFile = externalAppFileClient
+      ? await externalAppFileClient.findFirst({
+          where: { fileId: file.id },
+          select: { application: { select: { id: true, projectId: true, applicantUserId: true } } }
+        })
+      : null;
+    if (externalAppFile) {
+      const appMeta = externalAppFile.application;
+      const externalAppReadRoles: readonly RoleKey[] = [
+        ...CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES,
+        "material_director",
+        "engineering_director",
+        "budget_director"
+      ];
+      if (
+        appMeta.applicantUserId === actorUserId ||
+        (await this.hasProjectRole(tx, actorUserId, appMeta.projectId, externalAppReadRoles))
+      ) {
+        return;
+      }
+      const approval = await tx.approvalInstance.findFirst({
+        where: { businessType: "external_contract_application", businessId: appMeta.id },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+      });
+      if (approval) {
+        const participated = await tx.approvalActionLog.findFirst({
+          where: {
+            approvalInstanceId: approval.id,
+            actorUserId,
+            action: { in: ["approve", "reject", "reject_previous", "return_to_applicant"] }
+          },
+          select: { id: true }
+        });
+        if (participated) return;
+      }
+      throw new ForbiddenException("当前账号无权下载该表外/对上合同审批资料");
+    }
+
     const settlementTemplateVersionClient = (tx as unknown as {
       settlementTemplateVersion?: {
         findFirst(args: { where: { OR: Array<Record<string, string>> }; select: { id: true } }): Promise<{ id: string } | null>;

@@ -1,0 +1,562 @@
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import type { PrismaService } from "../database/prisma.service";
+import type { ContractApprovalRouteService } from "../contract/contract-approval-route.service";
+import type { AuditService } from "../audit/audit.service";
+import type { AuthService } from "../auth/auth.service";
+import type { OperatingSourceAppendPort } from "../operating-ledger/operating-source-replay.service";
+import { ExternalContractApplicationService } from "./external-contract-application.service";
+
+const VALID_SHA = "a".repeat(64);
+const VALID_SIG_SHA = "b".repeat(64);
+
+function createMockHarness() {
+  const apps = new Map<string, Record<string, unknown>>();
+  const appFiles: Array<Record<string, unknown>> = [];
+  const approvalInstances = new Map<string, Record<string, unknown>>();
+  const approvalLogs: Array<Record<string, unknown>> = [];
+  const affiliateFacts: Array<Record<string, unknown>> = [];
+  const upwardContracts: Array<Record<string, unknown>> = [];
+  const businessParties: Array<Record<string, unknown>> = [];
+  const businessPartyVersions: Array<Record<string, unknown>> = [];
+  const auditRecords: Array<Record<string, unknown>> = [];
+  const operatingAppends: Array<Record<string, unknown>> = [];
+  const userRolesByUserId = new Map<string, { global: string[]; project: string[] }>([
+    ["staff-1", { global: ["contract_staff"], project: ["contract_staff"] }],
+    ["director-1", { global: ["contract_director"], project: ["contract_director"] }],
+    ["chairman-1", { global: ["chairman"], project: ["chairman"] }],
+    ["comp-1", { global: ["comprehensive_director"], project: ["comprehensive_director"] }],
+    ["other-1", { global: ["employee"], project: ["employee"] }]
+  ]);
+
+  let seq = 1;
+  const nextId = (prefix: string) => `${prefix}-${seq++}`;
+
+  const tx = {
+    $queryRaw: jest.fn(async (sql: { strings?: readonly string[] }) => {
+      const text = sql.strings?.join(" ") ?? "";
+      if (text.includes("pg_advisory_xact_lock")) return [];
+      if (text.includes('FROM "User"')) return [{ id: "u-1", name: "审批人", isActive: true }];
+      if (text.includes('FROM "HandwrittenSignatureVersion"')) {
+        return [{ id: "sig-ver-1", fileId: "sig-file-1", contentSha256: VALID_SIG_SHA }];
+      }
+      if (text.includes('FROM "FileObject"')) {
+        return [{ id: "sig-file-1", storageStatus: "active", contentSha256: VALID_SIG_SHA }];
+      }
+      if (text.includes('FROM "ExternalContractApplication"')) return [{ id: "locked" }];
+      if (text.includes('FROM "Project"')) return [{ id: "proj-1" }];
+      return [];
+    }),
+    project: {
+      findFirst: jest.fn(async ({ where }: { where: { id: string } }) =>
+        where.id === "proj-1" ? { id: "proj-1", name: "测试项目A", code: "PRJ-A", isActive: true } : null
+      ),
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+        where.id === "proj-1" ? { id: "proj-1", name: "测试项目A", code: "PRJ-A", isActive: true } : null
+      )
+    },
+    projectAffiliateAssignment: {
+      findMany: jest.fn(async () => [
+        {
+          id: "aff-assign-1",
+          projectId: "proj-1",
+          businessPartyId: "party-aff-1",
+          businessPartyVersionId: "party-aff-v1",
+          affiliateNameSnapshot: "中建测试施工有限公司",
+          endedAt: null,
+          businessPartyVersion: {
+            id: "party-aff-v1",
+            businessPartyId: "party-aff-1",
+            name: "中建测试施工有限公司",
+            unifiedSocialCreditCode: "91110000MA00AFF101"
+          }
+        }
+      ])
+    },
+    projectParticipatingCompany: {
+      findFirst: jest.fn(async ({ where }: { where: { companyEntityId: string } }) =>
+        where.companyEntityId === "comp-entity-1"
+          ? {
+              id: "part-1",
+              projectId: "proj-1",
+              companyEntityId: "comp-entity-1",
+              companyEntityVersionId: "comp-entity-v1",
+              endedAt: null
+            }
+          : null
+      )
+    },
+    companyEntityVersion: {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+        where.id === "comp-entity-v1"
+          ? {
+              id: "comp-entity-v1",
+              companyEntityId: "comp-entity-1",
+              name: "我方建工集团有限公司",
+              unifiedSocialCreditCode: "91110000MA00OUR101",
+              registeredAddress: "北京市朝阳区1号"
+            }
+          : null
+      ),
+      findFirst: jest.fn(async ({ where }: { where: { name?: string } }) =>
+        where.name === "我方建工集团有限公司" ? { id: "comp-entity-v1" } : null
+      )
+    },
+    position: {
+      findMany: jest.fn(async () => [
+        { id: "pos-staff", key: "contract_staff" },
+        { id: "pos-director", key: "contract_director" },
+        { id: "pos-chairman", key: "chairman" },
+        { id: "pos-comp", key: "comprehensive_director" },
+        { id: "pos-emp", key: "employee" }
+      ])
+    },
+    userPosition: {
+      findMany: jest.fn(async ({ where }: { where: { userId: string } }) => {
+        const roles = userRolesByUserId.get(where.userId)?.global ?? [];
+        const map: Record<string, string> = {
+          contract_staff: "pos-staff",
+          contract_director: "pos-director",
+          chairman: "pos-chairman",
+          comprehensive_director: "pos-comp",
+          employee: "pos-emp"
+        };
+        return roles.map((r) => ({ userId: where.userId, projectId: null, positionId: map[r] }));
+      })
+    },
+    projectMember: {
+      findMany: jest.fn(async ({ where }: { where: { userId: string } }) => {
+        const roles = userRolesByUserId.get(where.userId)?.project ?? [];
+        return roles.map((r) => ({ userId: where.userId, projectId: "proj-1", positionKey: r }));
+      })
+    },
+    fileObject: {
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        where.id.in.map((id) => ({
+          id,
+          uploadedByUserId: id.startsWith("dir-") ? "director-1" : "staff-1",
+          storageStatus: "active",
+          contentSha256: VALID_SHA,
+          originalName: `${id}.pdf`,
+          mimeType: "application/pdf",
+          sizeBytes: 1024,
+          createdAt: new Date("2026-12-09T00:00:00Z")
+        }))
+      ),
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
+        id: where.id,
+        storageStatus: "active",
+        contentSha256: VALID_SHA
+      }))
+    },
+    handwrittenSignatureVersion: {
+      findFirst: jest.fn(async ({ where }: { where: { userId: string } }) => ({
+        id: `sig-ver-${where.userId}`,
+        userId: where.userId,
+        fileId: `sig-file-${where.userId}`,
+        contentSha256: VALID_SIG_SHA,
+        source: "canvas"
+      }))
+    },
+    projectOwnerContract: {
+      findMany: jest.fn(async () => [])
+    },
+    projectOwnerContractSupplement: {
+      findMany: jest.fn(async () => [])
+    },
+    contract: {
+      findMany: jest.fn(async () => [])
+    },
+    contractVersion: {
+      findMany: jest.fn(async () => [])
+    },
+    projectAffiliateContractFact: {
+      findMany: jest.fn(async () => []),
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { ...data, id: data.id ?? nextId("fact") };
+        affiliateFacts.push(row);
+        return row;
+      })
+    },
+    projectAffiliateCompanyContract: {
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { ...data, id: nextId("upward") };
+        upwardContracts.push(row);
+        return row;
+      })
+    },
+    businessParty: {
+      findUnique: jest.fn(async () => null),
+      findFirst: jest.fn(async () => null),
+      findMany: jest.fn(async () => []),
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { id: nextId("bp"), ...data };
+        businessParties.push(row);
+        return row;
+      }),
+      update: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => ({
+        id: where.id,
+        ...data
+      }))
+    },
+    businessPartyVersion: {
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+        where.id === "party-aff-v1"
+          ? {
+              id: "party-aff-v1",
+              businessPartyId: "party-aff-1",
+              name: "中建测试施工有限公司",
+              unifiedSocialCreditCode: "91110000MA00AFF101"
+            }
+          : null
+      ),
+      findFirst: jest.fn(async () => null),
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { id: nextId("bpv"), ...data };
+        businessPartyVersions.push(row);
+        return row;
+      })
+    },
+    externalContractApplication: {
+      findMany: jest.fn(async ({ where }: { where?: Record<string, unknown> } = {}) => {
+        if (where?.applicationCode) {
+          const prefix = (where.applicationCode as { startsWith: string }).startsWith;
+          return [...apps.values()]
+            .filter((a) => String(a.applicationCode).startsWith(prefix))
+            .map((a) => ({ applicationCode: a.applicationCode }));
+        }
+        return [...apps.values()].filter((a) => {
+          if (where?.applicationType && a.applicationType !== where.applicationType) return false;
+          if (where?.status && typeof where.status === "object" && "in" in (where.status as object)) {
+            return (where.status as { in: string[] }).in.includes(String(a.status));
+          }
+          return true;
+        });
+      }),
+      findUnique: jest.fn(async ({ where, include }: { where: { id: string }; include?: { files?: unknown } }) => {
+        const row = apps.get(where.id);
+        if (!row) return null;
+        if (!include?.files) return { ...row };
+        const fileFilter =
+          typeof include.files === "object" && include.files && "where" in include.files
+            ? (include.files as { where?: { fileRole?: string } }).where?.fileRole
+            : undefined;
+        return {
+          ...row,
+          files: appFiles.filter(
+            (f) => f.applicationId === row.id && (!fileFilter || f.fileRole === fileFilter)
+          )
+        };
+      }),
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const id = nextId("extapp");
+        const row = {
+          id,
+          createdAt: new Date("2026-12-09T00:00:00Z"),
+          updatedAt: new Date("2026-12-09T00:00:00Z"),
+          approvalInstanceId: null,
+          signedAt: null,
+          sealConfirmedByUserId: null,
+          sealConfirmedAt: null,
+          archiveUploadedByUserId: null,
+          archiveUploadedAt: null,
+          archiveConfirmedByUserId: null,
+          archiveConfirmedAt: null,
+          materializedAffiliateFactId: null,
+          materializedAffiliateCompanyContractId: null,
+          ...data
+        };
+        apps.set(id, row);
+        return row;
+      }),
+      update: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const prev = apps.get(where.id)!;
+        const next = { ...prev, ...data, updatedAt: new Date() };
+        apps.set(where.id, next);
+        return next;
+      })
+    },
+    externalContractApplicationFile: {
+      createMany: jest.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
+        for (const item of data) appFiles.push({ id: nextId("extfile"), ...item });
+        return { count: data.length };
+      }),
+      deleteMany: jest.fn(async ({ where }: { where: { applicationId: string; fileRole: string } }) => {
+        for (let i = appFiles.length - 1; i >= 0; i--) {
+          if (appFiles[i].applicationId === where.applicationId && appFiles[i].fileRole === where.fileRole) {
+            appFiles.splice(i, 1);
+          }
+        }
+        return { count: 1 };
+      })
+    },
+    approvalInstance: {
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const id = nextId("appr");
+        const row = { id, ...data };
+        approvalInstances.set(id, row);
+        return row;
+      }),
+      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => approvalInstances.get(where.id) ?? null),
+      update: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const prev = approvalInstances.get(where.id)!;
+        const next = { ...prev, ...data };
+        approvalInstances.set(where.id, next);
+        return next;
+      })
+    },
+    approvalActionLog: {
+      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { id: nextId("alog"), createdAt: new Date(), ...data };
+        approvalLogs.push(row);
+        return row;
+      })
+    },
+    user: {
+      findMany: jest.fn(async () => [
+        { id: "staff-1", name: "合同专员张" },
+        { id: "director-1", name: "合同主管王" },
+        { id: "chairman-1", name: "董事长李" },
+        { id: "comp-1", name: "综合部陈" }
+      ])
+    }
+  };
+
+  const prisma = {
+    ...tx,
+    $transaction: jest.fn(async <T>(fn: (client: typeof tx) => Promise<T>) => fn(tx))
+  } as unknown as PrismaService;
+
+  const routeService = {
+    freezeNewContractRoute: jest.fn(async () => [
+      {
+        name: "合同部主管审核",
+        mode: "or",
+        roleKeys: ["contract_director"],
+        candidateUserIds: ["director-1"],
+        candidateUserIdsByRole: { contract_director: ["director-1"] },
+        approvedRoleKeys: []
+      },
+      {
+        name: "董事长/总经理终审",
+        mode: "or",
+        roleKeys: ["chairman", "general_manager"],
+        candidateUserIds: ["chairman-1"],
+        candidateUserIdsByRole: { chairman: ["chairman-1"] },
+        approvedRoleKeys: []
+      }
+    ])
+  } as unknown as ContractApprovalRouteService;
+
+  const audit = {
+    record: jest.fn(async (_tx: unknown, payload: Record<string, unknown>) => {
+      auditRecords.push(payload);
+    })
+  } as unknown as AuditService;
+
+  const auth = {
+    confirmPassword: jest.fn(async () => ({ ok: true }))
+  } as unknown as AuthService;
+
+  const operatingSources: OperatingSourceAppendPort = {
+    appendConfirmedSourceIfEnabledInTransaction: jest.fn(async (_tx, payload) => {
+      operatingAppends.push(payload as unknown as Record<string, unknown>);
+      return { appended: true };
+    })
+  };
+
+  const service = new ExternalContractApplicationService(
+    prisma,
+    routeService,
+    audit,
+    auth,
+    undefined,
+    undefined,
+    operatingSources
+  );
+
+  return {
+    service,
+    tx,
+    routeService,
+    auditRecords,
+    affiliateFacts,
+    upwardContracts,
+    businessParties,
+    businessPartyVersions,
+    operatingAppends
+  };
+}
+
+describe("ExternalContractApplicationService", () => {
+  it("runs outside contract end-to-end: BW numbering, no premature party ingest, skips seal, auto-ingests & replays on archive confirm", async () => {
+    const h = createMockHarness();
+
+    // 1. Create draft outside contract (must NOT create BusinessParty yet!)
+    const created = await h.service.create("staff-1", {
+      projectId: "proj-1",
+      applicationType: "outside",
+      contractTypeKey: "material_purchase",
+      contractName: "钢筋采购表外合同",
+      counterpartyName: "华东钢材贸易有限公司",
+      amountNature: "fixed",
+      amountCents: "50000000",
+      summary: "钢筋供应合同",
+      draftFileIds: ["draft-file-1"]
+    });
+    expect(created.applicationCode).toMatch(/^BW-\d{4}-001$/u);
+    expect(created.status).toBe("draft");
+    expect(h.businessParties).toHaveLength(0);
+
+    // 2. Submit freezes route through ContractApprovalRouteService
+    const submitted = await h.service.submit(created.id, "staff-1");
+    expect(submitted.status).toBe("in_approval");
+    expect(h.routeService.freezeNewContractRoute).toHaveBeenCalledTimes(1);
+
+    // 3. Node 1 approve by contract_director
+    const step1 = await h.service.reviewApproval(created.id, "director-1", {
+      decision: "approve",
+      comment: "同意"
+    });
+    expect(step1.status).toBe("in_approval");
+
+    // 4. Node 2 final approve blocked when owner contract missing and risk unconfirmed
+    await expect(
+      h.service.reviewApproval(created.id, "chairman-1", {
+        decision: "approve",
+        comment: "同意"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // 5. Node 2 final approve with risk confirmed -> skips seal, goes straight to seal_approved_pending_archive
+    const step2 = await h.service.reviewApproval(created.id, "chairman-1", {
+      decision: "approve",
+      comment: "已知晓风险，同意签订",
+      ownerContractRiskConfirmed: true
+    });
+    expect(step2.status).toBe("seal_approved_pending_archive");
+    expect(h.businessParties).toHaveLength(0);
+
+    // 6. Upload mutually signed scan
+    const uploaded = await h.service.uploadSignedArchive(created.id, "staff-1", {
+      signedAt: "2026-12-09",
+      paperContractNumber: "SG-2026-888",
+      signedFileIds: ["signed-file-1"]
+    });
+    expect(uploaded.status).toBe("pending_archive_confirm");
+
+    // 7. Contract director confirms archive -> atomically auto-ingests BusinessParty, creates confirmed fact & replays operating ledger!
+    const archived = await h.service.confirmArchive(created.id, "director-1", {
+      confirmationPassword: "Password123!"
+    });
+    expect(archived.status).toBe("effective");
+    expect(archived.materializedAffiliateFactId).toBeTruthy();
+    expect(h.businessParties).toHaveLength(1);
+    expect(h.businessParties[0].categories).toEqual(["material_supplier"]);
+    expect(h.affiliateFacts).toHaveLength(1);
+    expect(h.affiliateFacts[0].sourceMode).toBe("approved_new_contract");
+    expect(h.affiliateFacts[0].approvalApplicationId).toBe(created.id);
+    expect(h.affiliateFacts[0].externalContractReference).toBe("SG-2026-888");
+    expect(h.operatingAppends).toHaveLength(1);
+  });
+
+  it("runs upward contract end-to-end: DS numbering, requires comprehensive_director seal, creates ProjectAffiliateCompanyContract without operating ledger fact", async () => {
+    const h = createMockHarness();
+
+    const created = await h.service.create("director-1", {
+      projectId: "proj-1",
+      applicationType: "upward",
+      contractTypeKey: "professional_subcontract",
+      contractName: "机电安装对上合同",
+      companyEntityId: "comp-entity-1",
+      amountNature: "fixed",
+      amountCents: "120000000",
+      summary: "我方公司承接施工企业专业分包",
+      draftFileIds: ["dir-draft-1"]
+    });
+    expect(created.applicationCode).toMatch(/^DS-\d{4}-001$/u);
+
+    await h.service.submit(created.id, "director-1");
+
+    // Director self-review on contract_director node requires reason + password
+    await expect(
+      h.service.reviewApproval(created.id, "director-1", { decision: "approve" })
+    ).rejects.toThrow(BadRequestException);
+
+    await h.service.reviewApproval(created.id, "director-1", {
+      decision: "approve",
+      selfReviewReason: "主管直接经办审核",
+      confirmationPassword: "Password123!"
+    });
+
+    // Final approval by chairman -> goes to approved_pending_seal (NOT skipping seal!)
+    const finalReviewed = await h.service.reviewApproval(created.id, "chairman-1", {
+      decision: "approve",
+      comment: "同意"
+    });
+    expect(finalReviewed.status).toBe("approved_pending_seal");
+
+    // Non-comprehensive role blocked from sealing
+    await expect(
+      h.service.confirmSeal(created.id, "staff-1", { confirmationPassword: "Password123!" })
+    ).rejects.toThrow(ForbiddenException);
+
+    // Comprehensive director confirms offline seal
+    const sealed = await h.service.confirmSeal(created.id, "comp-1", {
+      confirmationPassword: "Password123!",
+      sealComment: "已加盖公章"
+    });
+    expect(sealed.status).toBe("seal_approved_pending_archive");
+
+    // Director uploads signed scan and confirms immediately in one step
+    const effective = await h.service.uploadSignedArchive(created.id, "director-1", {
+      signedAt: "2026-12-09",
+      signedFileIds: ["dir-signed-1"],
+      confirmImmediately: true,
+      confirmationPassword: "Password123!",
+      selfConfirmReason: "主管亲自核对双签原件"
+    });
+    expect(effective.status).toBe("effective");
+    expect(h.upwardContracts).toHaveLength(1);
+    expect(h.upwardContracts[0].sourceMode).toBe("approved_new_contract");
+    expect(h.upwardContracts[0].approvalApplicationId).toBe(created.id);
+    expect(h.upwardContracts[0].selfConfirmed).toBe(true);
+    expect(h.businessParties).toHaveLength(0);
+    expect(h.operatingAppends).toHaveLength(0);
+    expect(
+      h.auditRecords.some(
+        (r) =>
+          r.action === "external_contract_application.archive.confirm" &&
+          (r.metadata as Record<string, unknown>)?.auditTag === "主管自录自认"
+      )
+    ).toBe(true);
+  });
+
+  it("blocks outside contract when counterparty is our own company or the project construction enterprise", async () => {
+    const h = createMockHarness();
+    await expect(
+      h.service.create("staff-1", {
+        projectId: "proj-1",
+        applicationType: "outside",
+        contractTypeKey: "material_purchase",
+        contractName: "误选我方公司",
+        counterpartyName: "我方建工集团有限公司",
+        amountNature: "fixed",
+        amountCents: "1000000",
+        summary: "测试"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      h.service.create("staff-1", {
+        projectId: "proj-1",
+        applicationType: "outside",
+        contractTypeKey: "material_purchase",
+        contractName: "误选施工企业",
+        counterpartyName: "中建测试施工有限公司",
+        amountNature: "fixed",
+        amountCents: "1000000",
+        summary: "测试"
+      })
+    ).rejects.toThrow(BadRequestException);
+  });
+});

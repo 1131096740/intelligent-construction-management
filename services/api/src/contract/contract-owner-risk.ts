@@ -71,7 +71,7 @@ type ContractOwnerRiskClient = Pick<
     findMany?: Prisma.TransactionClient["projectAffiliateContractFact"]["findMany"];
   };
   externalContractApplication?: {
-    findMany?: (args: unknown) => Promise<Array<{ amountNature: string; amountCents: bigint | null }>>;
+    findMany?: Prisma.TransactionClient["externalContractApplication"]["findMany"];
   };
 };
 

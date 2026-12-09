@@ -285,7 +285,8 @@ const LEGACY_APPROVAL_TYPES = [
   "general_procurement",
   "expense_claim",
   "temporary_contract_advance",
-  "temporary_contract_advance_expense_conversion"
+  "temporary_contract_advance_expense_conversion",
+  "external_contract_application"
 ] as const;
 const SPOT_APPROVAL_TYPES = ["spot_procurement_version", "spot_procurement_payment"] as const;
 const RELEVANT_APPROVAL_TYPES = [...LEGACY_APPROVAL_TYPES, ...SPOT_APPROVAL_TYPES] as const;
@@ -1400,7 +1401,7 @@ export class MeService {
     await addContractRelationshipSummaries(this.prisma,pending);
     return pending.filter((item) =>
       ["company_transfer","contract_bank_verification","upward_receipt_match","contract_proxy_execution"].includes(item.businessType??"") ||
-      item.businessType === "contract_version" || item.businessType === "contract_work_completion");
+      item.businessType === "contract_version" || item.businessType === "contract_work_completion" || item.businessType === "external_contract_application");
   }
 
   async getSettlementPendingWorkItems(userId: string): Promise<WorkItem[]> {
@@ -3144,7 +3145,7 @@ export class MeService {
   ): Promise<WorkItem[]> {
     const instances = (await this.prisma.approvalInstance.findMany({
       where: {
-        ...(scope === "contract" ? { businessType: { in: ["contract_version", "contract_work_completion"] }, status: "in_progress" } : this.activeApprovalWhere()),
+        ...(scope === "contract" ? { businessType: { in: ["contract_version", "contract_work_completion", "external_contract_application"] }, status: "in_progress" } : this.activeApprovalWhere()),
         ...(mode === "started" ? { applicantUserId: userId } : {})
       },
       orderBy: { updatedAt: "desc" },
@@ -3356,6 +3357,35 @@ export class MeService {
           title: `暂付款转无合同费用：${row.advance.payeeNameSnapshot}（原单 ${row.advance.code}）`,
           amountCents: row.amountCents,
           targetPath: `/待补合同暂付款/${row.advance.id}`
+        });
+      }
+    }
+    const externalContractAppIds = instances
+      .filter((instance) => instance.businessType === "external_contract_application")
+      .map((instance) => instance.businessId);
+    if (externalContractAppIds.length && typeof this.prisma.externalContractApplication?.findMany === "function") {
+      const externalApps = await this.prisma.externalContractApplication.findMany({
+        where: { id: { in: externalContractAppIds } },
+        select: {
+          id: true,
+          projectId: true,
+          applicationCode: true,
+          applicationType: true,
+          contractName: true,
+          counterpartyName: true,
+          amountCents: true
+        }
+      });
+      const extProjects = await this.projectNames(externalApps.map((row) => row.projectId));
+      for (const row of externalApps) {
+        const typeLabel = row.applicationType === "outside" ? "表外合同审批" : "对上合同审批";
+        result.set(`external_contract_application:${row.id}`, {
+          projectId: row.projectId,
+          projectName: extProjects.get(row.projectId) ?? "所属项目",
+          businessCode: row.applicationCode,
+          title: `${typeLabel}：${row.contractName}（${row.counterpartyName}）`,
+          amountCents: row.amountCents,
+          targetPath: `/合同工作台/表外对上/${encodeURIComponent(row.id)}`
         });
       }
     }
@@ -3743,7 +3773,11 @@ export class MeService {
         continue;
       }
 
-      if (instance.businessType === "contract_version" || instance.businessType === "contract_work_completion") counts.contract += 1;
+      if (
+        instance.businessType === "contract_version" ||
+        instance.businessType === "contract_work_completion" ||
+        instance.businessType === "external_contract_application"
+      ) counts.contract += 1;
       if (instance.businessType === "settlement") counts.settlement += 1;
       if (instance.businessType === "payment_request") counts.payment += 1;
       if (
@@ -3800,6 +3834,9 @@ export class MeService {
       .map((instance) => instance.businessId);
     const temporaryAdvanceExpenseIds = instances
       .filter((instance) => instance.businessType === "temporary_contract_advance_expense_conversion")
+      .map((instance) => instance.businessId);
+    const externalContractAppIds = instances
+      .filter((instance) => instance.businessType === "external_contract_application")
       .map((instance) => instance.businessId);
     const completions = completionIds.length ? await this.prisma.contractWorkCompletion.findMany({
       where: { id: { in: completionIds } }, select: { id: true, contractVersionId: true }
@@ -3915,6 +3952,19 @@ export class MeService {
       });
       for (const row of conversions) {
         ids.set(`temporary_contract_advance_expense_conversion:${row.id}`, row.advance.projectId);
+      }
+    }
+
+    if (
+      externalContractAppIds.length &&
+      this.prisma.externalContractApplication?.findMany
+    ) {
+      const externalApps = await this.prisma.externalContractApplication.findMany({
+        where: { id: { in: externalContractAppIds } },
+        select: { id: true, projectId: true }
+      });
+      for (const row of externalApps) {
+        ids.set(`external_contract_application:${row.id}`, row.projectId);
       }
     }
 

@@ -26,6 +26,8 @@ describe("non-receipt file binding registry", () => {
         // Dedicated physical retention & exclusive-collision guards protect these files without disturbing sealed central closures.
         if (model === "ContractEconomicReviewFileReference" && fieldMatch[1] === "fileId") continue;
         if (model === "ProjectCashReturnRegistration" && fieldMatch[1] === "evidenceFileId") continue;
+        if (model === "ProjectOwnerContractSupplement" && fieldMatch[1] === "fileId") continue;
+        if (model === "ExternalContractApplicationFile" && fieldMatch[1] === "fileId") continue;
         schemaBindings.push(`${model}.${fieldMatch[1]}`);
       }
     }

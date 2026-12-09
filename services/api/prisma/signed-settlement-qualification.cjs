@@ -55,6 +55,7 @@ function createSignedSettlementQualification(databaseUrl, { existingReadWitness 
     `GRANT SELECT ("id", "projectId", "status", "voidedAt", "amountNature", "amountCents", "estimatedAmountCents") ON public."ProjectOwnerContract" TO ${role}`,
     `GRANT SELECT ("id", "projectId", "ownerContractId", "status", "voidedAt", "changeDirection", "amountDeltaCents") ON public."ProjectOwnerContractSupplement" TO ${role}`,
     `GRANT SELECT ("id", "projectId", "ledgerId", "status", "entryKind", "effectDirection", "amountNature", "amountCents") ON public."ProjectAffiliateContractFact" TO ${role}`,
+    `GRANT SELECT ("id", "projectId", "applicationType", "materializedAffiliateFactId", "status", "amountNature", "amountCents") ON public."ExternalContractApplication" TO ${role}`,
     `GRANT SELECT ("id", "contractId", "projectId", "settlementId", "voidedAt", "amountCents") ON public."ProjectProxyPayment" TO ${role}`,
     `GRANT SELECT ("id", "projectId", "sourceType", "sourceId", "sourceFingerprint") ON public."ProjectCloseImpact" TO ${role}`,
     `GRANT SELECT ("id", "projectId", "stageKey", "revision", "status", "projectionReadAt", "projectionCutoffAt", "projectionFingerprint", "amountSnapshot", "stateSnapshot") ON public."ProjectCloseStageVersion" TO ${role}`,

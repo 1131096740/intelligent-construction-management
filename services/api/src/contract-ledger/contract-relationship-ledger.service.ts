@@ -149,17 +149,30 @@ export class ContractRelationshipLedgerService {
         for (const c of externalByLedger.values()) {
           const facts = externalFactsByLedger.get(c.ledgerId) ?? [];
           const classification = legacyInternal.has(c.ledgerId) ? "unclassified" : "outside";
+          const sourceMode = c.sourceMode === "approved_new_contract" ? "approved_new_contract" as const : "post_sign_record" as const;
           rows.push({ ...base(c.projectId, c.id, classification), reference: c.externalContractReference, name: c.externalContractReference,
             signingParty: c.affiliateNameSnapshot, counterparty: c.counterpartyName,
             amountCents: c.amountCents === null ? null : facts.reduce((sum, f) => sum + (f.effectDirection === "decrease" ? -1n : 1n) * (f.amountCents ?? 0n), 0n).toString(),
-            occurredAt: c.signedAt.toISOString(), accountingEffect: classification === "unclassified" ? "存在旧对上关联，待核对；不并入下游合计" : "仅合同承诺；结算后确认成本" });
+            occurredAt: c.signedAt.toISOString(),
+            detailPath: c.approvalApplicationId ? `/合同工作台/表外对上/${encodeURIComponent(c.approvalApplicationId)}` : `/项目经营?projectId=${encodeURIComponent(c.projectId)}`,
+            sourceMode,
+            approvalApplicationId: c.approvalApplicationId ?? null,
+            accountingEffect: classification === "unclassified" ? "存在旧对上关联，待核对；不并入下游合计" : "仅合同承诺；结算后确认成本" });
         }
         const upwardRevisions=await upwardAmountRevisions(tx,upward.map(c=>c.id),cutoff);
         const upwardRevisionByContractId = new Map<string, (typeof upwardRevisions)[number]>();
         for (const r of upwardRevisions) if (!upwardRevisionByContractId.has(r.contractId)) upwardRevisionByContractId.set(r.contractId, r);
-        for (const c of upward) {const revision=upwardRevisionByContractId.get(c.id);rows.push({ ...base(c.projectId, c.id, "upward"), reference: c.contractReference, name: c.contractName,
-          signingParty: c.affiliateNameSnapshot, counterparty: c.companyEntityNameSnapshot, companyEntityId: c.companyEntityId,
-          amountCents: (revision?revision.amountCents:c.amountCents)?.toString() ?? null,documentAmountCents:c.amountCents?.toString(), occurredAt: c.signedAt.toISOString(), accountingEffect: revision?"按已确认修订后完整金额；原签文书保留，不新增收入成本":"对上往来依据；不并入下游合同额及项目成本" });}
+        for (const c of upward) {
+          const revision=upwardRevisionByContractId.get(c.id);
+          const sourceMode = c.sourceMode === "approved_new_contract" ? "approved_new_contract" as const : "post_sign_record" as const;
+          rows.push({ ...base(c.projectId, c.id, "upward"), reference: c.contractReference, name: c.contractName,
+            signingParty: c.affiliateNameSnapshot, counterparty: c.companyEntityNameSnapshot, companyEntityId: c.companyEntityId,
+            amountCents: (revision?revision.amountCents:c.amountCents)?.toString() ?? null,documentAmountCents:c.amountCents?.toString(), occurredAt: c.signedAt.toISOString(),
+            detailPath: c.approvalApplicationId ? `/合同工作台/表外对上/${encodeURIComponent(c.approvalApplicationId)}` : `/项目经营?projectId=${encodeURIComponent(c.projectId)}`,
+            sourceMode,
+            approvalApplicationId: c.approvalApplicationId ?? null,
+            accountingEffect: revision?"按已确认修订后完整金额；原签文书保留，不新增收入成本":"对上往来依据；不并入下游合同额及项目成本" });
+        }
         const owners = await tx.projectOwnerContract.findMany({ where: { ...scope, status: { in: ["effective", "confirmed"] }, signedAt: { lte: cutoff }, OR: [{ voidedAt: null }, { voidedAt: { gt: cutoff } }] }, take: MAX_ROWS + 1 }); assertBounded(owners);
         const ownerIds = owners.map((c) => c.id);
         const ownerSupplements = ownerIds.length && typeof tx.projectOwnerContractSupplement?.findMany === "function"

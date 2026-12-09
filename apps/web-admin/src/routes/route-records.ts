@@ -278,6 +278,23 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { requiredRoleKeys: contractMaintenanceRoleKeys, title: "合同工作台" }
       },
       {
+        path: "合同工作台/表外对上新建",
+        component: () => import("../pages/contracts/ExternalContractCreatePage.vue"),
+        meta: {
+          requiredRoleKeys: contractMaintenanceRoleKeys,
+          title: "新建表外/对上合同",
+          activeNavigationPath: "/合同工作台"
+        }
+      },
+      {
+        path: "合同工作台/表外对上/:applicationId",
+        component: () => import("../pages/contracts/ExternalContractDetailPage.vue"),
+        meta: {
+          title: "表外/对上合同审批详情",
+          activeNavigationPath: "/合同工作台"
+        }
+      },
+      {
         path: "合同工作台/:contractId",
         component: () => import("../pages/contracts/ContractWorkbenchPage.vue"),
         meta: { requiredRoleKeys: contractMaintenanceRoleKeys, title: "合同工作台" }

@@ -1,0 +1,1837 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+  Optional
+} from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  canPerform,
+  resolveEffectiveRoleKeys,
+  type RoleKey
+} from "@jiangkong/shared-domain";
+import { ApprovalTransitionNotificationService } from "../approval/approval-transition-notification.service";
+import {
+  resolveApprovalReviewIdentity,
+  type FrozenApprovalNode
+} from "../approval/approval-review-identity";
+import {
+  assertOrdinaryApplicantCannotReview,
+  confirmApprovalSelfReview
+} from "../approval/approval-self-review";
+import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
+import { AuditService } from "../audit/audit.service";
+import { AuthService } from "../auth/auth.service";
+import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import { ensureDownstreamBusinessPartyInTransaction } from "../business-party/business-party-auto-ingest";
+import { ContractApprovalRouteService } from "../contract/contract-approval-route.service";
+import { loadContractOwnerRisk } from "../contract/contract-owner-risk";
+import { PrismaService } from "../database/prisma.service";
+import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
+import { formatMoneyCentsAsYuan, moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
+import {
+  missingOperatingSourceReplayService,
+  OperatingSourceReplayService,
+  type OperatingSourceAppendPort
+} from "../operating-ledger/operating-source-replay.service";
+import { resolveCurrentProjectAffiliate } from "../project/project-affiliate-subject";
+import type {
+  ConfirmExternalContractArchiveDto,
+  ConfirmExternalContractSealDto,
+  CreateExternalContractApplicationDto,
+  ExternalContractApplicationType,
+  ExternalContractTypeKey,
+  ReviewExternalContractApplicationDto,
+  UpdateExternalContractApplicationDto,
+  UploadExternalContractSignedArchiveDto
+} from "./dto/external-contract-application.dto";
+
+export const EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE = "external_contract_application";
+
+const OUTSIDE_CONTRACT_TYPES = new Set<string>([
+  "material_purchase",
+  "equipment_rental",
+  "labor_subcontract",
+  "professional_subcontract",
+  "general_settlement",
+  "general_direct_payment"
+]);
+
+const UPWARD_CONTRACT_TYPES = new Set<string>([
+  "material_purchase",
+  "equipment_rental",
+  "labor_subcontract",
+  "professional_subcontract",
+  "generic_contract"
+]);
+
+const EDITABLE_STATUSES = new Set(["draft", "returned_for_revision"]);
+
+@Injectable()
+export class ExternalContractApplicationService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly routeService: ContractApprovalRouteService,
+    @Optional() private readonly audit: AuditService = new AuditService(),
+    @Optional() private readonly auth?: AuthService,
+    @Optional() private readonly visibility?: ProjectVisibilityService,
+    @Optional() private readonly transitionNotices?: ApprovalTransitionNotificationService,
+    @Optional()
+    @Inject(OperatingSourceReplayService)
+    private readonly operatingSources: OperatingSourceAppendPort = missingOperatingSourceReplayService()
+  ) {}
+
+  async list(
+    actorUserId: string,
+    filters?: {
+      projectId?: string;
+      applicationType?: string;
+      status?: string;
+    }
+  ) {
+    const visibleProjectIds = this.visibility
+      ? await this.visibility.visibleProjectIds(actorUserId)
+      : null;
+    const projectIdFilter = filters?.projectId?.trim() || undefined;
+    if (
+      projectIdFilter &&
+      visibleProjectIds !== null &&
+      !visibleProjectIds.includes(projectIdFilter)
+    ) {
+      throw new ForbiddenException("当前账号无权查看该项目的新签表外或对上合同申请");
+    }
+    const where: Prisma.ExternalContractApplicationWhereInput = {
+      ...(projectIdFilter
+        ? { projectId: projectIdFilter }
+        : visibleProjectIds !== null
+          ? { projectId: { in: visibleProjectIds } }
+          : {}),
+      ...(filters?.applicationType && ["outside", "upward"].includes(filters.applicationType)
+        ? { applicationType: filters.applicationType }
+        : {}),
+      ...(filters?.status?.trim() ? { status: filters.status.trim() } : {})
+    };
+
+    const rows = await this.prisma.externalContractApplication.findMany({
+      where,
+      include: { files: { orderBy: [{ fileRole: "asc" }, { displayOrder: "asc" }] } },
+      orderBy: [{ createdAt: "desc" }]
+    });
+
+    const projectIds = [...new Set(rows.map((r) => r.projectId))];
+    const userIds = [
+      ...new Set(
+        rows.flatMap((r) =>
+          [
+            r.applicantUserId,
+            r.sealConfirmedByUserId,
+            r.archiveUploadedByUserId,
+            r.archiveConfirmedByUserId
+          ].filter((id): id is string => Boolean(id))
+        )
+      )
+    ];
+    const [projects, users] = await Promise.all([
+      projectIds.length
+        ? this.prisma.project.findMany({
+            where: { id: { in: projectIds } },
+            select: { id: true, name: true, code: true }
+          })
+        : [],
+      userIds.length
+        ? this.prisma.user.findMany({
+            where: { id: { in: userIds } },
+            select: { id: true, name: true }
+          })
+        : []
+    ]);
+    const projectById = new Map(projects.map((p) => [p.id, p]));
+    const userNameById = new Map(users.map((u) => [u.id, u.name]));
+
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        applicationCode: row.applicationCode,
+        paperContractNumber: row.paperContractNumber,
+        applicationType: row.applicationType as ExternalContractApplicationType,
+        projectId: row.projectId,
+        projectName: projectById.get(row.projectId)?.name ?? "",
+        contractTypeKey: row.contractTypeKey,
+        contractName: row.contractName,
+        partyAName: row.affiliateNameSnapshot,
+        partyBName: row.counterpartyName,
+        amountNature: row.amountNature,
+        amountCents: row.amountCents === null ? null : moneyCentsToApi(row.amountCents),
+        taxRateBps: row.taxRateBps,
+        status: row.status,
+        applicantUserId: row.applicantUserId,
+        applicantName: userNameById.get(row.applicantUserId) ?? "未记录",
+        approvalInstanceId: row.approvalInstanceId,
+        submittedAt: row.submittedAt?.toISOString() ?? null,
+        approvedAt: row.approvedAt?.toISOString() ?? null,
+        sealConfirmedAt: row.sealConfirmedAt?.toISOString() ?? null,
+        signedAt: row.signedAt?.toISOString() ?? null,
+        archiveConfirmedAt: row.archiveConfirmedAt?.toISOString() ?? null,
+        materializedAffiliateFactId: row.materializedAffiliateFactId,
+        materializedAffiliateCompanyContractId: row.materializedAffiliateCompanyContractId,
+        draftFileCount: row.files.filter((f) => f.fileRole === "draft_document").length,
+        signedFileCount: row.files.filter((f) => f.fileRole === "signed_archive").length,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString()
+      }))
+    };
+  }
+
+  async getDetail(applicationId: string, actorUserId: string) {
+    const app = await this.prisma.externalContractApplication.findUnique({
+      where: { id: applicationId },
+      include: { files: { orderBy: [{ fileRole: "asc" }, { displayOrder: "asc" }] } }
+    });
+    if (!app) {
+      throw new NotFoundException("新签表外或对上合同申请不存在");
+    }
+    if (this.visibility) {
+      const visibleIds = await this.visibility.visibleProjectIds(actorUserId);
+      if (!visibleIds.includes(app.projectId)) {
+        throw new ForbiddenException("当前账号无权查看该合同申请");
+      }
+    }
+
+    const fileIds = app.files.map((f) => f.fileId);
+    const [project, fileObjects, approvalInstance, approvalLogs, actorScopes, ownerRisk] = await Promise.all([
+      this.prisma.project.findUnique({
+        where: { id: app.projectId },
+        select: { id: true, name: true, code: true, isActive: true }
+      }),
+      fileIds.length
+        ? this.prisma.fileObject.findMany({
+            where: { id: { in: fileIds } },
+            select: { id: true, originalName: true, mimeType: true, sizeBytes: true, createdAt: true }
+          })
+        : [],
+      app.approvalInstanceId
+        ? this.prisma.approvalInstance.findUnique({
+            where: { id: app.approvalInstanceId }
+          })
+        : null,
+      app.approvalInstanceId
+        ? this.prisma.approvalActionLog.findMany({
+            where: { approvalInstanceId: app.approvalInstanceId },
+            orderBy: { createdAt: "asc" }
+          })
+        : [],
+      loadActorRoleScopes(this.prisma, actorUserId, app.projectId),
+      app.applicationType === "outside"
+        ? loadContractOwnerRisk(this.prisma, app.projectId, {
+            excludeExternalApplicationId: app.id,
+            additionalDownstreamAmountCents:
+              app.materializedAffiliateFactId === null && app.amountNature === "fixed"
+                ? (app.amountCents ?? 0n)
+                : 0n
+          })
+        : loadContractOwnerRisk(this.prisma, app.projectId)
+    ]);
+
+    const userIds = new Set<string>([app.applicantUserId]);
+    if (app.sealConfirmedByUserId) userIds.add(app.sealConfirmedByUserId);
+    if (app.archiveUploadedByUserId) userIds.add(app.archiveUploadedByUserId);
+    if (app.archiveConfirmedByUserId) userIds.add(app.archiveConfirmedByUserId);
+    for (const log of approvalLogs) {
+      userIds.add(log.actorUserId);
+    }
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: Array.from(userIds) } },
+      select: { id: true, name: true }
+    });
+    const userNameById = new Map(users.map((u) => [u.id, u.name]));
+    const fileById = new Map(fileObjects.map((f) => [f.id, f]));
+
+    const actorRoles = resolveEffectiveRoleKeys(
+      actorScopes.globalRoleKeys,
+      actorScopes.projectRoleKeys
+    );
+    const isContractRole =
+      actorRoles.includes("contract_staff") || actorRoles.includes("contract_director");
+    const isDirector = actorRoles.includes("contract_director");
+    const isSealRole = canPerform("contract.seal", actorScopes.globalRoleKeys);
+
+    let canReview = false;
+    let isLastApprovalNode = false;
+    let isSelfReview = false;
+    const frozenNodes = Array.isArray(approvalInstance?.frozenNodes)
+      ? (approvalInstance.frozenNodes as unknown as FrozenApprovalNode[])
+      : [];
+    if (
+      app.status === "in_approval" &&
+      approvalInstance &&
+      approvalInstance.status === "in_progress" &&
+      approvalInstance.currentNodeIndex < frozenNodes.length
+    ) {
+      const currentNode = frozenNodes[approvalInstance.currentNodeIndex];
+      const identity = resolveApprovalReviewIdentity({
+        node: currentNode,
+        actorUserId,
+        actorRoleKeys: actorRoles,
+        actorRoleScopes: actorScopes
+      });
+      if (identity) {
+        let selfReviewAllowed = true;
+        if (approvalInstance.applicantUserId === actorUserId) {
+          try {
+            assertOrdinaryApplicantCannotReview({
+              applicantUserId: approvalInstance.applicantUserId,
+              actorUserId,
+              actorRoleKeys: actorRoles,
+              approvedRoleKey: identity.approvedRoleKey,
+              representedUserId: identity.representedUserId,
+              viaAssignment: identity.viaAssignment,
+              allowContractDirectorSelfReview: true
+            });
+          } catch {
+            selfReviewAllowed = false;
+          }
+        }
+        if (selfReviewAllowed) {
+          canReview = true;
+          isLastApprovalNode = approvalInstance.currentNodeIndex + 1 >= frozenNodes.length;
+          isSelfReview = approvalInstance.applicantUserId === actorUserId;
+        }
+      }
+    }
+
+    const availableActions: string[] = [];
+    if (EDITABLE_STATUSES.has(app.status) && isContractRole) {
+      if (app.applicantUserId === actorUserId || isDirector) {
+        availableActions.push("edit", "submit", "abandon");
+      }
+    }
+    if (app.status === "in_approval") {
+      if (canReview) availableActions.push("review");
+      if (app.applicantUserId === actorUserId) availableActions.push("withdraw");
+    }
+    if (app.status === "approved_pending_seal" && app.applicationType === "upward" && isSealRole) {
+      availableActions.push("confirm_seal");
+    }
+    if (app.status === "seal_approved_pending_archive" && isContractRole) {
+      availableActions.push("upload_signed_archive");
+    }
+    if (app.status === "pending_archive_confirm") {
+      if (isContractRole) availableActions.push("upload_signed_archive");
+      if (isDirector) availableActions.push("confirm_archive");
+    }
+
+    const ownerRiskRequiresConfirm =
+      app.applicationType === "outside" &&
+      isLastApprovalNode &&
+      (ownerRisk.status === "missing_owner_contract" ||
+        ownerRisk.status === "exceeds_owner_contract");
+
+    return {
+      id: app.id,
+      applicationCode: app.applicationCode,
+      paperContractNumber: app.paperContractNumber,
+      applicationType: app.applicationType as ExternalContractApplicationType,
+      projectId: app.projectId,
+      projectName: project?.name ?? "",
+      projectCode: project?.code ?? "",
+      contractTypeKey: app.contractTypeKey,
+      contractName: app.contractName,
+      affiliateAssignmentId: app.affiliateAssignmentId,
+      affiliateNameSnapshot: app.affiliateNameSnapshot,
+      affiliateCreditCodeSnapshot: app.affiliateCreditCodeSnapshot,
+      partyAName: app.affiliateNameSnapshot,
+      partyBName: app.counterpartyName,
+      counterpartyName: app.counterpartyName,
+      counterpartyVersionId: app.counterpartyVersionId,
+      counterpartyContactName: app.counterpartyContactName,
+      counterpartyContactPhone: app.counterpartyContactPhone,
+      counterpartyBankName: app.counterpartyBankName,
+      counterpartyBankAccountName: app.counterpartyBankAccountName,
+      counterpartyBankAccountNo: app.counterpartyBankAccountNo,
+      companyEntityId: app.companyEntityId,
+      companyEntityNameSnapshot: app.companyEntityNameSnapshot,
+      companyEntityCreditCodeSnapshot: app.companyEntityCreditCodeSnapshot,
+      amountNature: app.amountNature,
+      amountCents: app.amountCents === null ? null : moneyCentsToApi(app.amountCents),
+      taxRateBps: app.taxRateBps,
+      summary: app.summary,
+      paymentTermsSummary: app.paymentTermsSummary,
+      advanceAllowed: app.advanceAllowed,
+      advanceLimitCents:
+        app.advanceLimitCents === null ? null : moneyCentsToApi(app.advanceLimitCents),
+      advanceTermsSummary: app.advanceTermsSummary,
+      status: app.status,
+      applicantUserId: app.applicantUserId,
+      applicantName: userNameById.get(app.applicantUserId) ?? "未记录",
+      applicantRoleKey: app.applicantRoleKey,
+      approvalInstanceId: app.approvalInstanceId,
+      submittedAt: app.submittedAt?.toISOString() ?? null,
+      approvedAt: app.approvedAt?.toISOString() ?? null,
+      sealConfirmedByUserId: app.sealConfirmedByUserId,
+      sealConfirmedByName: app.sealConfirmedByUserId
+        ? (userNameById.get(app.sealConfirmedByUserId) ?? "未记录")
+        : null,
+      sealConfirmedAt: app.sealConfirmedAt?.toISOString() ?? null,
+      sealComment: app.sealComment,
+      signedAt: app.signedAt?.toISOString() ?? null,
+      archiveUploadedByUserId: app.archiveUploadedByUserId,
+      archiveUploadedByName: app.archiveUploadedByUserId
+        ? (userNameById.get(app.archiveUploadedByUserId) ?? "未记录")
+        : null,
+      archiveUploadedAt: app.archiveUploadedAt?.toISOString() ?? null,
+      archiveConfirmedByUserId: app.archiveConfirmedByUserId,
+      archiveConfirmedByName: app.archiveConfirmedByUserId
+        ? (userNameById.get(app.archiveConfirmedByUserId) ?? "未记录")
+        : null,
+      archiveConfirmedAt: app.archiveConfirmedAt?.toISOString() ?? null,
+      archiveSelfConfirmed: app.archiveSelfConfirmed,
+      archiveSelfConfirmReason: app.archiveSelfConfirmReason,
+      requiresArchiveSelfConfirmReason:
+        app.archiveUploadedByUserId !== null && app.archiveUploadedByUserId === actorUserId,
+      canDirectArchiveConfirm: isDirector,
+      materializedAffiliateFactId: app.materializedAffiliateFactId,
+      materializedAffiliateCompanyContractId: app.materializedAffiliateCompanyContractId,
+      draftFiles: app.files
+        .filter((f) => f.fileRole === "draft_document")
+        .map((f) => ({
+          id: f.id,
+          fileId: f.fileId,
+          displayOrder: f.displayOrder,
+          originalName: fileById.get(f.fileId)?.originalName ?? "合同草稿文档",
+          mimeType: fileById.get(f.fileId)?.mimeType ?? "",
+          sizeBytes: fileById.get(f.fileId)?.sizeBytes ?? 0,
+          createdAt: f.createdAt.toISOString()
+        })),
+      signedFiles: app.files
+        .filter((f) => f.fileRole === "signed_archive")
+        .map((f) => ({
+          id: f.id,
+          fileId: f.fileId,
+          displayOrder: f.displayOrder,
+          originalName: fileById.get(f.fileId)?.originalName ?? "双方签章扫描件",
+          mimeType: fileById.get(f.fileId)?.mimeType ?? "",
+          sizeBytes: fileById.get(f.fileId)?.sizeBytes ?? 0,
+          createdAt: f.createdAt.toISOString()
+        })),
+      approval: approvalInstance
+        ? {
+            id: approvalInstance.id,
+            status: approvalInstance.status,
+            currentNodeIndex: approvalInstance.currentNodeIndex,
+            nodes: frozenNodes.map((node, index) => ({
+              index,
+              name: node.name,
+              roleKeys: node.roleKeys
+            })),
+            actionLogs: approvalLogs.map((log) => ({
+              id: log.id,
+              action: log.action,
+              actorUserId: log.actorUserId,
+              actorName: userNameById.get(log.actorUserId) ?? "未记录",
+              approvedRoleKey: log.approvedRoleKey,
+              comment: log.comment,
+              createdAt: log.createdAt.toISOString()
+            }))
+          }
+        : null,
+      ownerContractRisk: {
+        status: ownerRisk.status,
+        ownerContractAmountCents: ownerRisk.ownerContractAmountCents.toString(),
+        downstreamContractAmountCents: ownerRisk.downstreamContractAmountCents.toString(),
+        excessAmountCents: ownerRisk.excessAmountCents.toString(),
+        requiresExplicitConfirmation: ownerRiskRequiresConfirm,
+        message:
+          app.applicationType === "upward"
+            ? ownerRisk.ownerContractAmountCents > 0n
+              ? `本项目已生效业主主合同总额 ${formatMoneyCentsAsYuan(ownerRisk.ownerContractAmountCents)} 元（对上合同不占用下游超额额度，仅供审批参考）。`
+              : "对上合同不占用下游合同超额额度，仅作主体往来依据。"
+            : ownerRisk.status === "clear"
+              ? "项目对下合同累计金额（含表内与表外）未超过业主主合同有效金额。"
+              : ownerRisk.status === "uncapped_owner_contract"
+                ? "项目已登记生效业主主合同（未约定固定总额），当前下游合同累计金额供审批参考。"
+                : ownerRisk.status === "missing_owner_contract"
+                  ? "项目尚未登记生效业主主合同，本次表外合同终审必须显式确认风险。"
+                  : `项目对下合同累计金额（含表内与表外）已超过业主主合同有效金额 ${formatMoneyCentsAsYuan(ownerRisk.excessAmountCents)} 元，本次合同终审必须显式确认风险。`
+      },
+      reviewContext: {
+        canReview,
+        isLastApprovalNode,
+        isSelfReview
+      },
+      availableActions,
+      createdAt: app.createdAt.toISOString(),
+      updatedAt: app.updatedAt.toISOString()
+    };
+  }
+
+  async create(actorUserId: string, input: CreateExternalContractApplicationDto) {
+    validateContractTypeForApplicationType(input.applicationType, input.contractTypeKey);
+    const contractName = requiredTrimmed(input.contractName, "请填写合同名称");
+    const summary = requiredTrimmed(input.summary, "请填写合同主要内容与权利义务摘要");
+    const paperContractNumber = optionalTrimmed(input.paperContractNumber) ?? null;
+    const amountNature = input.amountNature;
+    if (amountNature === "uncapped" && input.amountCents !== undefined) {
+      throw new BadRequestException("未约定总额的合同不能同时填写固定金额");
+    }
+    const amountCents =
+      amountNature === "fixed"
+        ? normalizePositiveCents(input.amountCents, "固定金额合同的金额必须大于零")
+        : null;
+    const advanceAllowed = input.advanceAllowed === true;
+    if (advanceAllowed && input.applicationType !== "outside") {
+      throw new BadRequestException("对上合同不设置下游预付款上限约定");
+    }
+    if (advanceAllowed && input.contractTypeKey === "general_direct_payment") {
+      throw new BadRequestException("通用直接付款表外合同不使用结算前预付款例外");
+    }
+    const advanceLimitCents = advanceAllowed
+      ? normalizePositiveCents(input.advanceLimitCents, "预付款上限必须大于零")
+      : null;
+    const advanceTermsSummary = advanceAllowed
+      ? requiredTrimmed(input.advanceTermsSummary, "请填写预付款约定摘要")
+      : null;
+    const draftFileIds = uniqueTrimmedList(input.draftFileIds ?? []);
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      await lockMasterDataRow(tx, "Project", input.projectId);
+      const project = await tx.project.findFirst({
+        where: { id: input.projectId, isActive: true },
+        select: { id: true }
+      });
+      if (!project) {
+        throw new NotFoundException("项目不存在或已停用，请刷新后重试");
+      }
+
+      const scopes = await loadActorRoleScopes(tx, actorUserId, project.id);
+      const actorRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
+      if (!actorRoles.includes("contract_staff") && !actorRoles.includes("contract_director")) {
+        throw new ForbiddenException("只有合同专员或合同部主管可以发起新签表外或对上合同申请");
+      }
+      const applicantRoleKey = actorRoles.includes("contract_director")
+        ? "contract_director"
+        : "contract_staff";
+
+      const affiliate = await resolveCurrentProjectAffiliate(tx, project.id);
+      const partyB = await resolveApplicationPartyB(tx, {
+        projectId: project.id,
+        applicationType: input.applicationType,
+        affiliateName: affiliate.name,
+        affiliateBusinessPartyId: affiliate.businessPartyId,
+        counterpartyName: input.counterpartyName,
+        counterpartyVersionId: input.counterpartyVersionId,
+        companyEntityId: input.companyEntityId
+      });
+
+      await assertUploadedFilesOwnedAndActive(tx, draftFileIds, actorUserId);
+
+      const applicationCode = await allocateExternalContractCode(
+        tx,
+        input.applicationType === "outside" ? "BW" : "DS"
+      );
+
+      const app = await tx.externalContractApplication.create({
+        data: {
+          applicationCode,
+          paperContractNumber,
+          applicationType: input.applicationType,
+          projectId: project.id,
+          contractTypeKey: input.contractTypeKey,
+          contractName,
+          affiliateAssignmentId: affiliate.assignmentId,
+          affiliateBusinessPartyVersionId: affiliate.businessPartyVersionId,
+          affiliateNameSnapshot: affiliate.name,
+          affiliateCreditCodeSnapshot: affiliate.unifiedSocialCreditCode,
+          counterpartyName: partyB.counterpartyName,
+          counterpartyVersionId: partyB.counterpartyVersionId,
+          counterpartyContactName: optionalTrimmed(input.counterpartyContactName) ?? null,
+          counterpartyContactPhone: optionalTrimmed(input.counterpartyContactPhone) ?? null,
+          counterpartyBankName: optionalTrimmed(input.counterpartyBankName) ?? null,
+          counterpartyBankAccountName: optionalTrimmed(input.counterpartyBankAccountName) ?? null,
+          counterpartyBankAccountNo: optionalTrimmed(input.counterpartyBankAccountNo) ?? null,
+          companyEntityId: partyB.companyEntityId,
+          companyEntityVersionId: partyB.companyEntityVersionId,
+          companyEntityNameSnapshot: partyB.companyEntityNameSnapshot,
+          companyEntityCreditCodeSnapshot: partyB.companyEntityCreditCodeSnapshot,
+          companyEntityRegisteredAddressSnapshot: partyB.companyEntityRegisteredAddressSnapshot,
+          amountNature,
+          amountCents,
+          taxRateBps: input.taxRateBps ?? null,
+          summary,
+          paymentTermsSummary: optionalTrimmed(input.paymentTermsSummary) ?? null,
+          advanceAllowed,
+          advanceLimitCents,
+          advanceTermsSummary,
+          status: "draft",
+          applicantUserId: actorUserId,
+          applicantRoleKey
+        }
+      });
+
+      if (draftFileIds.length) {
+        await tx.externalContractApplicationFile.createMany({
+          data: draftFileIds.map((fileId, displayOrder) => ({
+            applicationId: app.id,
+            fileRole: "draft_document",
+            fileId,
+            displayOrder,
+            uploadedByUserId: actorUserId
+          }))
+        });
+      }
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "external_contract_application.create",
+        businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
+        businessId: app.id,
+        metadata: {
+          projectId: project.id,
+          applicationCode: app.applicationCode,
+          applicationType: app.applicationType,
+          contractTypeKey: app.contractTypeKey,
+          contractName: app.contractName,
+          counterpartyName: app.counterpartyName,
+          amountCents: app.amountCents?.toString() ?? null
+        }
+      });
+
+      return app;
+    });
+
+    if (input.submitImmediately) {
+      return this.submit(created.id, actorUserId);
+    }
+
+    return {
+      id: created.id,
+      applicationCode: created.applicationCode,
+      status: created.status
+    };
+  }
+
+  async updateDraft(
+    applicationId: string,
+    actorUserId: string,
+    input: UpdateExternalContractApplicationDto
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const app = await tx.externalContractApplication.findUnique({
+        where: { id: applicationId },
+        include: { files: true }
+      });
+      if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      if (!EDITABLE_STATUSES.has(app.status)) {
+        throw new BadRequestException("当前状态不可编辑，只有草稿或退回修改状态可以修改");
+      }
+      const scopes = await loadActorRoleScopes(tx, actorUserId, app.projectId);
+      const actorRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
+      const isDirector = actorRoles.includes("contract_director");
+      if (app.applicantUserId !== actorUserId && !isDirector) {
+        throw new ForbiddenException("只有原经办人或合同部主管可以修改该草稿");
+      }
+
+      const nextContractTypeKey = (input.contractTypeKey ?? app.contractTypeKey) as ExternalContractTypeKey;
+      validateContractTypeForApplicationType(
+        app.applicationType as ExternalContractApplicationType,
+        nextContractTypeKey
+      );
+      const nextAmountNature = input.amountNature ?? (app.amountNature as "fixed" | "uncapped");
+      const nextAmountCents =
+        nextAmountNature === "uncapped"
+          ? null
+          : input.amountCents !== undefined
+            ? normalizePositiveCents(input.amountCents, "固定金额合同的金额必须大于零")
+            : app.amountCents;
+      if (nextAmountNature === "fixed" && (!nextAmountCents || nextAmountCents <= 0n)) {
+        throw new BadRequestException("固定金额合同的金额必须大于零");
+      }
+      const nextAdvanceAllowed =
+        input.advanceAllowed !== undefined ? input.advanceAllowed : app.advanceAllowed;
+      const nextAdvanceLimitCents = nextAdvanceAllowed
+        ? input.advanceLimitCents !== undefined
+          ? normalizePositiveCents(input.advanceLimitCents, "预付款上限必须大于零")
+          : app.advanceLimitCents
+        : null;
+      const nextAdvanceTermsSummary = nextAdvanceAllowed
+        ? input.advanceTermsSummary !== undefined
+          ? requiredTrimmed(input.advanceTermsSummary, "请填写预付款约定摘要")
+          : app.advanceTermsSummary
+        : null;
+
+      let partyBUpdate: Partial<Prisma.ExternalContractApplicationUncheckedUpdateInput> = {};
+      if (
+        input.counterpartyName !== undefined ||
+        input.counterpartyVersionId !== undefined ||
+        input.companyEntityId !== undefined
+      ) {
+        const affiliate = await resolveCurrentProjectAffiliate(tx, app.projectId);
+        const resolved = await resolveApplicationPartyB(tx, {
+          projectId: app.projectId,
+          applicationType: app.applicationType as ExternalContractApplicationType,
+          affiliateName: affiliate.name,
+          affiliateBusinessPartyId: affiliate.businessPartyId,
+          counterpartyName: input.counterpartyName ?? app.counterpartyName,
+          counterpartyVersionId:
+            input.counterpartyVersionId !== undefined
+              ? input.counterpartyVersionId
+              : (app.counterpartyVersionId ?? undefined),
+          companyEntityId: input.companyEntityId ?? (app.companyEntityId ?? undefined)
+        });
+        partyBUpdate = {
+          counterpartyName: resolved.counterpartyName,
+          counterpartyVersionId: resolved.counterpartyVersionId,
+          companyEntityId: resolved.companyEntityId,
+          companyEntityVersionId: resolved.companyEntityVersionId,
+          companyEntityNameSnapshot: resolved.companyEntityNameSnapshot,
+          companyEntityCreditCodeSnapshot: resolved.companyEntityCreditCodeSnapshot,
+          companyEntityRegisteredAddressSnapshot: resolved.companyEntityRegisteredAddressSnapshot
+        };
+      }
+
+      if (input.draftFileIds !== undefined) {
+        const nextFileIds = uniqueTrimmedList(input.draftFileIds);
+        const existingDraftIds = new Set(
+          app.files.filter((f) => f.fileRole === "draft_document").map((f) => f.fileId)
+        );
+        const newlyAddedIds = nextFileIds.filter((id) => !existingDraftIds.has(id));
+        if (newlyAddedIds.length) {
+          await assertUploadedFilesOwnedAndActive(tx, newlyAddedIds, actorUserId);
+        }
+        await tx.externalContractApplicationFile.deleteMany({
+          where: { applicationId: app.id, fileRole: "draft_document" }
+        });
+        if (nextFileIds.length) {
+          await tx.externalContractApplicationFile.createMany({
+            data: nextFileIds.map((fileId, displayOrder) => ({
+              applicationId: app.id,
+              fileRole: "draft_document",
+              fileId,
+              displayOrder,
+              uploadedByUserId: actorUserId
+            }))
+          });
+        }
+      }
+
+      const updated = await tx.externalContractApplication.update({
+        where: { id: app.id },
+        data: {
+          contractTypeKey: nextContractTypeKey,
+          ...(input.contractName !== undefined
+            ? { contractName: requiredTrimmed(input.contractName, "请填写合同名称") }
+            : {}),
+          ...(input.paperContractNumber !== undefined
+            ? { paperContractNumber: optionalTrimmed(input.paperContractNumber) ?? null }
+            : {}),
+          ...(input.counterpartyContactName !== undefined
+            ? { counterpartyContactName: optionalTrimmed(input.counterpartyContactName) ?? null }
+            : {}),
+          ...(input.counterpartyContactPhone !== undefined
+            ? { counterpartyContactPhone: optionalTrimmed(input.counterpartyContactPhone) ?? null }
+            : {}),
+          ...(input.counterpartyBankName !== undefined
+            ? { counterpartyBankName: optionalTrimmed(input.counterpartyBankName) ?? null }
+            : {}),
+          ...(input.counterpartyBankAccountName !== undefined
+            ? { counterpartyBankAccountName: optionalTrimmed(input.counterpartyBankAccountName) ?? null }
+            : {}),
+          ...(input.counterpartyBankAccountNo !== undefined
+            ? { counterpartyBankAccountNo: optionalTrimmed(input.counterpartyBankAccountNo) ?? null }
+            : {}),
+          amountNature: nextAmountNature,
+          amountCents: nextAmountCents,
+          ...(input.taxRateBps !== undefined ? { taxRateBps: input.taxRateBps } : {}),
+          ...(input.summary !== undefined
+            ? { summary: requiredTrimmed(input.summary, "请填写合同主要内容与权利义务摘要") }
+            : {}),
+          ...(input.paymentTermsSummary !== undefined
+            ? { paymentTermsSummary: optionalTrimmed(input.paymentTermsSummary) ?? null }
+            : {}),
+          advanceAllowed: nextAdvanceAllowed,
+          advanceLimitCents: nextAdvanceLimitCents,
+          advanceTermsSummary: nextAdvanceTermsSummary,
+          ...partyBUpdate
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "external_contract_application.update_draft",
+        businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
+        businessId: updated.id,
+        metadata: { projectId: updated.projectId, applicationCode: updated.applicationCode }
+      });
+
+      return {
+        id: updated.id,
+        applicationCode: updated.applicationCode,
+        status: updated.status
+      };
+    });
+  }
+
+  async submit(applicationId: string, actorUserId: string) {
+    let queuedNotice = false;
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockExternalContractApplication(tx, applicationId);
+      const app = await tx.externalContractApplication.findUnique({
+        where: { id: applicationId },
+        include: { files: { where: { fileRole: "draft_document" } } }
+      });
+      if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      if (!EDITABLE_STATUSES.has(app.status)) {
+        throw new BadRequestException("当前状态不可提交审批");
+      }
+      if (!app.files.length) {
+        throw new BadRequestException("送审前请至少上传 1 份待审合同草稿文档（PDF、Word 或图片）");
+      }
+      const scopes = await loadActorRoleScopes(tx, actorUserId, app.projectId);
+      const actorRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
+      const isDirector = actorRoles.includes("contract_director");
+      if (app.applicantUserId !== actorUserId && !isDirector) {
+        throw new ForbiddenException("只有经办人或合同部主管可以提交该申请");
+      }
+
+      const routeType = mapToRouteContractType(app.contractTypeKey);
+      const frozenNodes = await this.routeService.freezeNewContractRoute(
+        tx,
+        { id: app.id, projectId: app.projectId, contractTypeKey: routeType },
+        actorUserId,
+        false
+      );
+
+      const isResubmit = app.status === "returned_for_revision";
+      const approval = await tx.approvalInstance.create({
+        data: {
+          businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
+          businessId: app.id,
+          flowType:
+            app.applicationType === "outside"
+              ? "external_contract_outside"
+              : "external_contract_upward",
+          applicantUserId: actorUserId,
+          status: "in_progress",
+          currentNodeIndex: 0,
+          frozenNodes: frozenNodes as unknown as Prisma.InputJsonValue
+        }
+      });
+
+      await tx.approvalActionLog.create({
+        data: {
+          approvalInstanceId: approval.id,
+          actorUserId,
+          action: isResubmit ? "resubmit" : "submit",
+          comment: isResubmit ? "修改后重新提交审批" : "发起表外/对上合同盖章前审批"
+        }
+      });
+
+      const now = new Date();
+      const updated = await tx.externalContractApplication.update({
+        where: { id: app.id },
+        data: {
+          status: "in_approval",
+          approvalInstanceId: approval.id,
+          submittedAt: now
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: isResubmit
+          ? "external_contract_application.resubmit"
+          : "external_contract_application.submit",
+        businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
+        businessId: updated.id,
+        metadata: {
+          projectId: updated.projectId,
+          applicationCode: updated.applicationCode,
+          applicationType: updated.applicationType,
+          approvalInstanceId: approval.id,
+          draftFileCount: app.files.length
+        }
+      });
+
+      if (this.transitionNotices) {
+        queuedNotice = await this.transitionNotices.queue(tx, approval.id, actorUserId);
+      }
+
+      return {
+        id: updated.id,
+        applicationCode: updated.applicationCode,
+        status: updated.status,
+        approvalInstanceId: approval.id
+      };
+    });
+
+    if (queuedNotice && this.transitionNotices) {
+      await this.transitionNotices.afterCommit();
+    }
+    return result;
+  }
+
+  async reviewApproval(
+    applicationId: string,
+    actorUserId: string,
+    input: ReviewExternalContractApplicationDto
+  ) {
+    let queuedNotice = false;
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockExternalContractApplication(tx, applicationId);
+      const app = await tx.externalContractApplication.findUnique({
+        where: { id: applicationId }
+      });
+      if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      if (app.status !== "in_approval" || !app.approvalInstanceId) {
+        throw new BadRequestException("当前申请不在审批中");
+      }
+
+      const approval = await tx.approvalInstance.findUnique({
+        where: { id: app.approvalInstanceId }
+      });
+      if (!approval || approval.status !== "in_progress") {
+        throw new BadRequestException("当前审批轮次已结束，请刷新核对");
+      }
+
+      const nodes = Array.isArray(approval.frozenNodes)
+        ? (approval.frozenNodes as unknown as FrozenApprovalNode[])
+        : [];
+      const currentNode = nodes[approval.currentNodeIndex];
+      if (!currentNode) {
+        throw new ConflictException("当前审批节点配置异常，请联系管理员核对");
+      }
+
+      const actorScopes = await loadActorRoleScopes(tx, actorUserId, app.projectId);
+      const actorRoles = resolveEffectiveRoleKeys(
+        actorScopes.globalRoleKeys,
+        actorScopes.projectRoleKeys
+      );
+      const identity = resolveApprovalReviewIdentity({
+        node: currentNode,
+        actorUserId,
+        actorRoleKeys: actorRoles,
+        actorRoleScopes: actorScopes
+      });
+      if (!identity) {
+        throw new ForbiddenException("当前账号无权审批此节点");
+      }
+
+      const selfReview = await confirmApprovalSelfReview({
+        applicantUserId: approval.applicantUserId,
+        actorUserId,
+        actorRoleKeys: actorRoles,
+        approvedRoleKey: identity.approvedRoleKey,
+        representedUserId: identity.representedUserId,
+        viaAssignment: identity.viaAssignment,
+        allowContractDirectorSelfReview: true,
+        selfReviewReason: input.selfReviewReason,
+        confirmationPassword: input.confirmationPassword,
+        confirmPassword: this.auth
+          ? (pwd) => this.auth!.confirmPassword(actorUserId, pwd, tx)
+          : undefined
+      });
+
+      const signature = await snapshotApprovalSignature(tx, actorUserId, {
+        required: input.decision === "approve"
+      });
+
+      const comment = optionalTrimmed(input.comment);
+      if (input.decision !== "approve" && !comment) {
+        throw new BadRequestException("退回或驳回时请填写审批意见");
+      }
+
+      const isLastNode = approval.currentNodeIndex + 1 >= nodes.length;
+      let ownerRiskMeta: Record<string, unknown> | undefined;
+      if (input.decision === "approve" && isLastNode && app.applicationType === "outside") {
+        const risk = await loadContractOwnerRisk(tx, app.projectId, {
+          excludeExternalApplicationId: app.id,
+          additionalDownstreamAmountCents:
+            app.amountNature === "fixed" ? (app.amountCents ?? 0n) : 0n
+        });
+        if (
+          (risk.status === "missing_owner_contract" || risk.status === "exceeds_owner_contract") &&
+          !input.ownerContractRiskConfirmed
+        ) {
+          throw new BadRequestException(
+            risk.status === "missing_owner_contract"
+              ? "项目尚未登记生效业主主合同，终审通过前必须显式确认风险"
+              : "项目下游合同累计总额已超过有效业主主合同金额，终审通过前必须显式确认风险"
+          );
+        }
+        ownerRiskMeta = {
+          ownerContractRisk: {
+            status: risk.status,
+            ownerContractAmountCents: risk.ownerContractAmountCents.toString(),
+            downstreamContractAmountCents: risk.downstreamContractAmountCents.toString(),
+            excessAmountCents: risk.excessAmountCents.toString()
+          }
+        };
+      }
+
+      let nextAppStatus = app.status;
+      let nextApprovalStatus = "in_progress";
+      let nextNodeIndex = approval.currentNodeIndex;
+      let approvedAt: Date | null = app.approvedAt;
+
+      if (input.decision === "approve") {
+        if (isLastNode) {
+          nextApprovalStatus = "approved";
+          nextNodeIndex = nodes.length;
+          approvedAt = new Date();
+          // Upward requires comprehensive_director offline seal; outside skips our-company seal!
+          nextAppStatus =
+            app.applicationType === "upward"
+              ? "approved_pending_seal"
+              : "seal_approved_pending_archive";
+        } else {
+          nextNodeIndex = approval.currentNodeIndex + 1;
+        }
+      } else if (input.decision === "return_to_applicant") {
+        nextApprovalStatus = "returned";
+        nextAppStatus = "returned_for_revision";
+      } else {
+        nextApprovalStatus = "rejected";
+        nextAppStatus = "rejected";
+      }
+
+      const updatedNodes = nodes.map((node, idx) => {
+        if (input.decision !== "approve" || idx !== approval.currentNodeIndex) return node;
+        const existingApproved = Array.isArray(node.approvedRoleKeys)
+          ? node.approvedRoleKeys.filter((r): r is string => typeof r === "string")
+          : [];
+        return {
+          ...node,
+          approvedRoleKeys: [...new Set([...existingApproved, identity.approvedRoleKey])]
+        };
+      });
+
+      await tx.approvalActionLog.create({
+        data: {
+          approvalInstanceId: approval.id,
+          actorUserId,
+          approvedRoleKey: identity.approvedRoleKey,
+          representedUserId: identity.representedUserId,
+          action: input.decision,
+          comment: comment ?? null,
+          signatureFileIdSnapshot: signature.fileId,
+          signatureSha256Snapshot: signature.sha256,
+          signatureVersionIdSnapshot: signature.versionId,
+          metadata: {
+            nodeIndex: approval.currentNodeIndex,
+            ...(signature.actorName ? { approverName: signature.actorName } : {}),
+            ...selfReview.metadata,
+            ...(ownerRiskMeta ?? {})
+          } as Prisma.InputJsonValue
+        }
+      });
+
+      await tx.approvalInstance.update({
+        where: { id: approval.id },
+        data: {
+          status: nextApprovalStatus,
+          currentNodeIndex: nextNodeIndex,
+          frozenNodes: updatedNodes as unknown as Prisma.InputJsonValue
+        }
+      });
+
+      const updated = await tx.externalContractApplication.update({
+        where: { id: app.id },
+        data: {
+          status: nextAppStatus,
+          ...(approvedAt ? { approvedAt } : {})
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: `external_contract_application.approval.${input.decision}`,
+        businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
+        businessId: updated.id,
+        metadata: {
+          projectId: updated.projectId,
+          applicationCode: updated.applicationCode,
+          applicationType: updated.applicationType,
+          approvalInstanceId: approval.id,
+          nodeIndex: approval.currentNodeIndex,
+          roleKey: identity.approvedRoleKey,
+          nextStatus: nextAppStatus
+        }
+      });
+
+      if (nextApprovalStatus === "in_progress" && this.transitionNotices) {
+        queuedNotice = await this.transitionNotices.queue(tx, approval.id, actorUserId);
+      }
+
+      return {
+        id: updated.id,
+        applicationCode: updated.applicationCode,
+        status: updated.status
+      };
+    });
+
+    if (queuedNotice && this.transitionNotices) {
+      await this.transitionNotices.afterCommit();
+    }
+    return result;
+  }
+
+  async withdraw(applicationId: string, actorUserId: string, reason?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockExternalContractApplication(tx, applicationId);
+      const app = await tx.externalContractApplication.findUnique({ where: { id: applicationId } });
+      if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      if (app.status !== "in_approval" || !app.approvalInstanceId) {
+        throw new BadRequestException("只有审批中的申请可以撤回");
+      }
+      if (app.applicantUserId !== actorUserId) {
+        throw new ForbiddenException("只有原申请人可以撤回审批中的申请");
+      }
+      await tx.approvalInstance.update({
+        where: { id: app.approvalInstanceId },
+        data: { status: "withdrawn" }
+      });
+      await tx.approvalActionLog.create({
+        data: {
+          approvalInstanceId: app.approvalInstanceId,
+          actorUserId,
+          action: "withdraw",
+          comment: optionalTrimmed(reason) ?? "申请人主动撤回修改"
+        }
+      });
+      const updated = await tx.externalContractApplication.update({
+        where: { id: app.id },
+        data: { status: "returned_for_revision" }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "external_contract_application.withdraw",
+        businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
+        businessId: updated.id,
+        metadata: { projectId: updated.projectId, applicationCode: updated.applicationCode }
+      });
+      return { id: updated.id, applicationCode: updated.applicationCode, status: updated.status };
+    });
+  }
+
+  async abandon(applicationId: string, actorUserId: string, reason?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockExternalContractApplication(tx, applicationId);
+      const app = await tx.externalContractApplication.findUnique({ where: { id: applicationId } });
+      if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      if (!EDITABLE_STATUSES.has(app.status)) {
+        throw new BadRequestException("只有草稿或退回修改状态可以放弃");
+      }
+      const scopes = await loadActorRoleScopes(tx, actorUserId, app.projectId);
+      const actorRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
+      if (app.applicantUserId !== actorUserId && !actorRoles.includes("contract_director")) {
+        throw new ForbiddenException("只有原申请人或合同部主管可以放弃该申请");
+      }
+      const updated = await tx.externalContractApplication.update({
+        where: { id: app.id },
+        data: { status: "abandoned" }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "external_contract_application.abandon",
+        businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
+        businessId: updated.id,
+        metadata: {
+          projectId: updated.projectId,
+          applicationCode: updated.applicationCode,
+          reason: optionalTrimmed(reason) ?? "申请人放弃"
+        }
+      });
+      return { id: updated.id, applicationCode: updated.applicationCode, status: updated.status };
+    });
+  }
+
+  async confirmSeal(
+    applicationId: string,
+    actorUserId: string,
+    input: ConfirmExternalContractSealDto
+  ) {
+    const confirmationPassword = requiredTrimmed(input.confirmationPassword, "请输入当前登录密码");
+    if (!this.auth) {
+      throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+    }
+    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+
+    return this.prisma.$transaction(async (tx) => {
+      await lockExternalContractApplication(tx, applicationId);
+      const app = await tx.externalContractApplication.findUnique({ where: { id: applicationId } });
+      if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      if (app.applicationType !== "upward") {
+        throw new BadRequestException("表外合同由施工企业对外盖章，无需我方综合部用章确认");
+      }
+      if (app.status !== "approved_pending_seal") {
+        throw new BadRequestException("当前对上合同状态不可进行用章确认");
+      }
+
+      const scopes = await loadActorRoleScopes(tx, actorUserId, app.projectId);
+      if (!canPerform("contract.seal", scopes.globalRoleKeys)) {
+        throw new ForbiddenException("只有综合部主管可以确认对上合同我方用章完成");
+      }
+
+      const now = new Date();
+      const updated = await tx.externalContractApplication.update({
+        where: { id: app.id },
+        data: {
+          status: "seal_approved_pending_archive",
+          sealConfirmedByUserId: actorUserId,
+          sealConfirmedAt: now,
+          sealComment: optionalTrimmed(input.sealComment) ?? "综合部已确认线下用章完成"
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "external_contract_application.seal.confirm",
+        businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
+        businessId: updated.id,
+        metadata: {
+          projectId: updated.projectId,
+          applicationCode: updated.applicationCode,
+          sealConfirmedAt: now.toISOString(),
+          sealComment: updated.sealComment
+        }
+      });
+
+      return {
+        id: updated.id,
+        applicationCode: updated.applicationCode,
+        status: updated.status
+      };
+    });
+  }
+
+  async uploadSignedArchive(
+    applicationId: string,
+    actorUserId: string,
+    input: UploadExternalContractSignedArchiveDto
+  ) {
+    const signedFileIds = uniqueTrimmedList(input.signedFileIds);
+    if (!signedFileIds.length) {
+      throw new BadRequestException("请至少上传 1 份双方签章原件扫描件");
+    }
+    const signedAt = parseStrictDate(input.signedAt, "实际签订日期格式不正确");
+    const confirmImmediately = input.confirmImmediately === true;
+    const immediatePassword = confirmImmediately
+      ? requiredTrimmed(input.confirmationPassword, "立即归档生效必须输入当前登录密码")
+      : undefined;
+    if (confirmImmediately) {
+      if (!this.auth) {
+        throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+      }
+      await this.auth.confirmPassword(actorUserId, immediatePassword!);
+    }
+
+    const uploaded = await this.prisma.$transaction(async (tx) => {
+      await lockExternalContractApplication(tx, applicationId);
+      const app = await tx.externalContractApplication.findUnique({
+        where: { id: applicationId },
+        include: { files: true }
+      });
+      if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      if (
+        app.status !== "seal_approved_pending_archive" &&
+        app.status !== "pending_archive_confirm"
+      ) {
+        throw new BadRequestException("当前状态不可上传双方签章归档原件");
+      }
+
+      const scopes = await loadActorRoleScopes(tx, actorUserId, app.projectId);
+      const actorRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
+      if (!actorRoles.includes("contract_staff") && !actorRoles.includes("contract_director")) {
+        throw new ForbiddenException("只有合同专员或合同部主管可以上传双方签章归档原件");
+      }
+      if (confirmImmediately && !actorRoles.includes("contract_director")) {
+        throw new ForbiddenException("只有合同部主管可以上传并立即确认归档生效");
+      }
+
+      const existingSignedIds = new Set(
+        app.files.filter((f) => f.fileRole === "signed_archive").map((f) => f.fileId)
+      );
+      const draftIds = new Set(
+        app.files.filter((f) => f.fileRole === "draft_document").map((f) => f.fileId)
+      );
+      if (signedFileIds.some((id) => draftIds.has(id))) {
+        throw new BadRequestException("双方签章扫描件须独立上传，不能直接复用送审前草稿文档");
+      }
+      const newIds = signedFileIds.filter((id) => !existingSignedIds.has(id));
+      if (newIds.length) {
+        await assertUploadedFilesOwnedAndActive(tx, newIds, actorUserId);
+      }
+
+      await tx.externalContractApplicationFile.deleteMany({
+        where: { applicationId: app.id, fileRole: "signed_archive" }
+      });
+      await tx.externalContractApplicationFile.createMany({
+        data: signedFileIds.map((fileId, displayOrder) => ({
+          applicationId: app.id,
+          fileRole: "signed_archive",
+          fileId,
+          displayOrder,
+          uploadedByUserId: actorUserId
+        }))
+      });
+
+      const now = new Date();
+      const paperNumber =
+        input.paperContractNumber !== undefined
+          ? optionalTrimmed(input.paperContractNumber) ?? null
+          : app.paperContractNumber;
+
+      const updated = await tx.externalContractApplication.update({
+        where: { id: app.id },
+        data: {
+          status: "pending_archive_confirm",
+          signedAt,
+          paperContractNumber: paperNumber,
+          archiveUploadedByUserId: actorUserId,
+          archiveUploadedAt: now
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "external_contract_application.archive.upload",
+        businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
+        businessId: updated.id,
+        metadata: {
+          projectId: updated.projectId,
+          applicationCode: updated.applicationCode,
+          signedFileIds,
+          signedAt: signedAt.toISOString(),
+          paperContractNumber: paperNumber
+        }
+      });
+
+      return updated;
+    });
+
+    if (confirmImmediately) {
+      return this.confirmArchive(uploaded.id, actorUserId, {
+        confirmationPassword: immediatePassword!,
+        selfConfirmReason: input.selfConfirmReason,
+        paperContractNumber: input.paperContractNumber
+      });
+    }
+
+    return {
+      id: uploaded.id,
+      applicationCode: uploaded.applicationCode,
+      status: uploaded.status
+    };
+  }
+
+  async confirmArchive(
+    applicationId: string,
+    actorUserId: string,
+    input: ConfirmExternalContractArchiveDto
+  ) {
+    const confirmationPassword = requiredTrimmed(input.confirmationPassword, "请输入当前登录密码");
+    if (!this.auth) {
+      throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+    }
+    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+
+    return this.prisma.$transaction(async (tx) => {
+      await lockExternalContractApplication(tx, applicationId);
+      const app = await tx.externalContractApplication.findUnique({
+        where: { id: applicationId },
+        include: {
+          files: {
+            where: { fileRole: "signed_archive" },
+            orderBy: { displayOrder: "asc" }
+          }
+        }
+      });
+      if (!app) throw new NotFoundException("新签表外或对上合同申请不存在");
+      if (app.status !== "pending_archive_confirm") {
+        throw new BadRequestException("当前申请尚未上传双方签章原件或已完成归档");
+      }
+      if (!app.files.length || !app.signedAt) {
+        throw new BadRequestException("缺少双方签章原件或签订日期，不能确认归档生效");
+      }
+
+      const scopes = await loadActorRoleScopes(tx, actorUserId, app.projectId);
+      const actorRoles = resolveEffectiveRoleKeys(scopes.globalRoleKeys, scopes.projectRoleKeys);
+      if (!actorRoles.includes("contract_director")) {
+        throw new ForbiddenException("只有合同部主管可以确认归档生效");
+      }
+
+      const isSelfConfirm = app.archiveUploadedByUserId === actorUserId;
+      const selfConfirmReason = isSelfConfirm
+        ? (optionalTrimmed(input.selfConfirmReason) ?? "合同部主管经办上传并确认双方签章原件")
+        : null;
+
+      const primaryFile = await tx.fileObject.findUnique({
+        where: { id: app.files[0].fileId },
+        select: { id: true, storageStatus: true, contentSha256: true }
+      });
+      if (
+        !primaryFile ||
+        primaryFile.storageStatus !== "active" ||
+        !primaryFile.contentSha256 ||
+        !/^[0-9a-f]{64}$/u.test(primaryFile.contentSha256)
+      ) {
+        throw new BadRequestException("双方签章原件尚未完成完整性校验，不能归档生效");
+      }
+
+      const signature = await snapshotApprovalSignature(tx, actorUserId, { required: true });
+      const now = new Date();
+      const finalReference =
+        optionalTrimmed(input.paperContractNumber) ??
+        optionalTrimmed(app.paperContractNumber) ??
+        app.applicationCode;
+      const fingerprintHex = createHash("sha256")
+        .update(
+          JSON.stringify({
+            source: "external_contract_application",
+            applicationId: app.id,
+            applicationCode: app.applicationCode,
+            finalReference,
+            fileId: primaryFile.id
+          })
+        )
+        .digest("hex");
+
+      let materializedAffiliateFactId: string | null = null;
+      let materializedAffiliateCompanyContractId: string | null = null;
+      let resolvedCounterpartyVersionId = app.counterpartyVersionId;
+      let resolvedCounterpartyName = app.counterpartyName;
+
+      if (app.applicationType === "outside") {
+        // 1. Auto-ingest & auto-classify downstream counterparty ONLY at formal ledger entry!
+        const partyResult = await ensureDownstreamBusinessPartyInTransaction(
+          tx,
+          {
+            projectId: app.projectId,
+            actorUserId,
+            partyName: app.counterpartyName,
+            contractTypeKey: app.contractTypeKey,
+            businessPartyVersionId: app.counterpartyVersionId,
+            contactName: app.counterpartyContactName,
+            contactPhone: app.counterpartyContactPhone,
+            bankName: app.counterpartyBankName,
+            bankAccountName: app.counterpartyBankAccountName,
+            bankAccountNo: app.counterpartyBankAccountNo,
+            sourceLabel: "合同业务自动建档（表外新签审批归档）",
+            sourceBusinessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
+            sourceBusinessId: app.id
+          },
+          this.audit
+        );
+        if (!partyResult) {
+          throw new InternalServerErrorException("下游合作单位自动建档服务不可用，归档已中止");
+        }
+        resolvedCounterpartyVersionId = partyResult.businessPartyVersionId;
+        resolvedCounterpartyName = partyResult.name;
+
+        // 2. Atomically materialize confirmed ProjectAffiliateContractFact
+        const factId = randomUUID();
+        const createdFact = await tx.projectAffiliateContractFact.create({
+          data: {
+            id: factId,
+            ledgerId: factId,
+            projectId: app.projectId,
+            entryKind: "original",
+            adjustsFactId: null,
+            effectDirection: "increase",
+            contractType: toAffiliateFactContractType(app.contractTypeKey),
+            externalContractReference: finalReference,
+            counterpartyName: resolvedCounterpartyName,
+            counterpartyVersionId: resolvedCounterpartyVersionId,
+            signedAt: app.signedAt,
+            amountNature: app.amountNature,
+            amountCents: app.amountCents,
+            advanceAllowed: app.advanceAllowed,
+            advanceLimitCents: app.advanceLimitCents,
+            advanceTermsSummary: app.advanceTermsSummary,
+            affiliateAssignmentId: app.affiliateAssignmentId,
+            affiliateBusinessPartyVersionId: app.affiliateBusinessPartyVersionId,
+            affiliateNameSnapshot: app.affiliateNameSnapshot,
+            basisType: "written",
+            description: app.summary,
+            evidenceFileId: primaryFile.id,
+            documentVersion: 1,
+            fileContentSha256Snapshot: primaryFile.contentSha256,
+            idempotencyKey: `ext-app:${app.id}`,
+            requestFingerprint: fingerprintHex,
+            recordedByUserId: app.applicantUserId,
+            recordedByRoleKey: app.applicantRoleKey,
+            status: "confirmed",
+            confirmedByUserId: actorUserId,
+            confirmedAt: now,
+            confirmationActionId: `ext-app-confirm:${app.id}`,
+            confirmationSignatureVersionId: signature.versionId,
+            confirmationSignatureFileId: signature.fileId,
+            confirmationSignatureSha256: signature.sha256,
+            selfConfirmed: isSelfConfirm,
+            selfConfirmReason,
+            sourceMode: "approved_new_contract",
+            approvalApplicationId: app.id
+          }
+        });
+        materializedAffiliateFactId = createdFact.id;
+
+        // 3. Project into Project Operating Ledger in the same transaction
+        await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
+          tx,
+          {
+            projectId: app.projectId,
+            sourceType: "project_affiliate_contract_fact",
+            sourceBusinessId: createdFact.id
+          },
+          actorUserId
+        );
+      } else {
+        if (
+          !app.companyEntityId ||
+          !app.companyEntityVersionId ||
+          !app.companyEntityNameSnapshot ||
+          !app.companyEntityCreditCodeSnapshot
+        ) {
+          throw new BadRequestException("对上合同缺少我方签约主体快照，不能归档生效");
+        }
+        // Atomically materialize confirmed ProjectAffiliateCompanyContract (no consolidated operating fact)
+        const createdUpward = await tx.projectAffiliateCompanyContract.create({
+          data: {
+            projectId: app.projectId,
+            contractReference: finalReference,
+            contractName: app.contractName,
+            signedAt: app.signedAt,
+            rightsObligationsSummary: app.summary?.trim() || app.contractName,
+            amountNature: app.amountNature,
+            amountCents: app.amountCents,
+            affiliateAssignmentId: app.affiliateAssignmentId,
+            affiliateBusinessPartyVersionId: app.affiliateBusinessPartyVersionId,
+            affiliateNameSnapshot: app.affiliateNameSnapshot,
+            affiliateCreditCodeSnapshot: app.affiliateCreditCodeSnapshot,
+            companyEntityId: app.companyEntityId,
+            companyEntityVersionId: app.companyEntityVersionId,
+            companyEntityNameSnapshot: app.companyEntityNameSnapshot,
+            companyEntityCreditCodeSnapshot: app.companyEntityCreditCodeSnapshot,
+            companyEntityRegisteredAddressSnapshot: app.companyEntityRegisteredAddressSnapshot,
+            fileId: primaryFile.id,
+            documentVersion: 1,
+            fileContentSha256Snapshot: primaryFile.contentSha256,
+            idempotencyKey: `ext-app:${app.id}`,
+            requestFingerprint: fingerprintHex,
+            recordedByUserId: app.applicantUserId,
+            recordedByRoleKey: app.applicantRoleKey,
+            status: "confirmed",
+            confirmedByUserId: actorUserId,
+            confirmedAt: now,
+            confirmationActionId: `ext-app-confirm:${app.id}`,
+            confirmationSignatureVersionId: signature.versionId,
+            confirmationSignatureFileId: signature.fileId,
+            confirmationSignatureSha256: signature.sha256,
+            selfConfirmed: isSelfConfirm,
+            selfConfirmReason,
+            sourceMode: "approved_new_contract",
+            approvalApplicationId: app.id
+          }
+        });
+        materializedAffiliateCompanyContractId = createdUpward.id;
+      }
+
+      const finalized = await tx.externalContractApplication.update({
+        where: { id: app.id },
+        data: {
+          status: "effective",
+          paperContractNumber:
+            optionalTrimmed(input.paperContractNumber) ?? app.paperContractNumber,
+          counterpartyName: resolvedCounterpartyName,
+          counterpartyVersionId: resolvedCounterpartyVersionId,
+          archiveConfirmedByUserId: actorUserId,
+          archiveConfirmedAt: now,
+          archiveSelfConfirmed: isSelfConfirm,
+          archiveSelfConfirmReason: selfConfirmReason,
+          materializedAffiliateFactId,
+          materializedAffiliateCompanyContractId
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "external_contract_application.archive.confirm",
+        businessType: EXTERNAL_CONTRACT_APPLICATION_BUSINESS_TYPE,
+        businessId: finalized.id,
+        metadata: {
+          projectId: finalized.projectId,
+          applicationCode: finalized.applicationCode,
+          applicationType: finalized.applicationType,
+          finalReference,
+          materializedAffiliateFactId,
+          materializedAffiliateCompanyContractId,
+          confirmedAt: now.toISOString(),
+          ...(isSelfConfirm ? { selfConfirmed: true, selfConfirmReason, auditTag: "主管自录自认" } : {})
+        }
+      });
+
+      return {
+        id: finalized.id,
+        applicationCode: finalized.applicationCode,
+        status: finalized.status,
+        materializedAffiliateFactId,
+        materializedAffiliateCompanyContractId
+      };
+    });
+  }
+}
+
+function validateContractTypeForApplicationType(
+  applicationType: ExternalContractApplicationType,
+  contractTypeKey: string
+) {
+  if (applicationType === "outside" && !OUTSIDE_CONTRACT_TYPES.has(contractTypeKey)) {
+    throw new BadRequestException("表外合同类型不正确，请选择材料采购、设备租赁、劳务分包、专业分包或通用合同");
+  }
+  if (applicationType === "upward" && !UPWARD_CONTRACT_TYPES.has(contractTypeKey)) {
+    throw new BadRequestException("对上合同类型不正确，请选择材料采购、设备租赁、劳务分包、专业分包或通用合同");
+  }
+}
+
+function mapToRouteContractType(contractTypeKey: string): string {
+  if (
+    contractTypeKey === "material_purchase" ||
+    contractTypeKey === "equipment_rental" ||
+    contractTypeKey === "labor_subcontract" ||
+    contractTypeKey === "professional_subcontract"
+  ) {
+    return contractTypeKey;
+  }
+  return "generic_contract";
+}
+
+function toAffiliateFactContractType(contractTypeKey: string): string {
+  if (OUTSIDE_CONTRACT_TYPES.has(contractTypeKey)) return contractTypeKey;
+  return "general_settlement";
+}
+
+async function allocateExternalContractCode(
+  tx: Prisma.TransactionClient,
+  prefix: "BW" | "DS"
+): Promise<string> {
+  const year = String(new Date().getUTCFullYear());
+  if (typeof tx.$queryRaw === "function") {
+    const rows = await tx.$queryRaw<Array<{ nextSequence: number }>>(Prisma.sql`
+      INSERT INTO "BusinessDailySequence" ("prefix", "businessDate", "nextSequence", "updatedAt")
+      VALUES (${prefix}, ${year}, 1, NOW())
+      ON CONFLICT ("prefix", "businessDate")
+      DO UPDATE SET
+        "nextSequence" = "BusinessDailySequence"."nextSequence" + 1,
+        "updatedAt" = NOW()
+      RETURNING "nextSequence"
+    `);
+    const seq = Number(rows[0]?.nextSequence ?? 1);
+    return `${prefix}-${year}-${String(seq).padStart(3, "0")}`;
+  }
+  const existing = await tx.businessDailySequence.findUnique({
+    where: { prefix_businessDate: { prefix, businessDate: year } }
+  });
+  const seq = (existing?.nextSequence ?? 0) + 1;
+  await tx.businessDailySequence.upsert({
+    where: { prefix_businessDate: { prefix, businessDate: year } },
+    create: { prefix, businessDate: year, nextSequence: seq },
+    update: { nextSequence: seq }
+  });
+  return `${prefix}-${year}-${String(seq).padStart(3, "0")}`;
+}
+
+async function resolveApplicationPartyB(
+  tx: Prisma.TransactionClient,
+  input: {
+    projectId: string;
+    applicationType: ExternalContractApplicationType;
+    affiliateName: string;
+    affiliateBusinessPartyId: string;
+    counterpartyName?: string;
+    counterpartyVersionId?: string;
+    companyEntityId?: string;
+  }
+) {
+  if (input.applicationType === "upward") {
+    const companyEntityId = requiredTrimmed(input.companyEntityId, "请选择我方参与公司（乙方）");
+    const participation = await tx.projectParticipatingCompany.findFirst({
+      where: {
+        projectId: input.projectId,
+        companyEntityId,
+        endedAt: null
+      }
+    });
+    if (!participation) {
+      throw new BadRequestException("所选我方公司不是当前项目的有效参与公司，请先在项目资料中维护参与公司");
+    }
+    const version = await tx.companyEntityVersion.findUnique({
+      where: { id: participation.companyEntityVersionId }
+    });
+    if (!version) {
+      throw new BadRequestException("我方公司主体版本信息缺失，请刷新后重试");
+    }
+    return {
+      counterpartyName: version.name,
+      counterpartyVersionId: null,
+      companyEntityId: version.companyEntityId,
+      companyEntityVersionId: version.id,
+      companyEntityNameSnapshot: version.name,
+      companyEntityCreditCodeSnapshot: version.unifiedSocialCreditCode,
+      companyEntityRegisteredAddressSnapshot: version.registeredAddress
+    };
+  }
+
+  const normalizedName = requiredTrimmed(input.counterpartyName, "请填写下游合作单位名称")
+    .normalize("NFC")
+    .replace(/\s+/gu, " ");
+  const ownCompany = await tx.companyEntityVersion.findFirst({
+    where: { name: normalizedName },
+    select: { id: true }
+  });
+  if (ownCompany) {
+    throw new BadRequestException("该单位属于我方公司主体，请改选「对上合同」入口发起审批");
+  }
+  const normalizedAffiliate = input.affiliateName.normalize("NFC").trim().replace(/\s+/gu, " ");
+  if (normalizedName === normalizedAffiliate) {
+    throw new BadRequestException("下游合作单位不能与本项目施工企业相同");
+  }
+
+  const versionId = optionalTrimmed(input.counterpartyVersionId) ?? null;
+  if (versionId) {
+    const version = await tx.businessPartyVersion.findUnique({ where: { id: versionId } });
+    const party = version
+      ? await tx.businessParty.findUnique({ where: { id: version.businessPartyId } })
+      : null;
+    if (!version || !party || party.status !== "active") {
+      throw new BadRequestException("所选合作单位档案不存在或已停用，请重新选择或直接输入单位名称");
+    }
+    if (party.id === input.affiliateBusinessPartyId) {
+      throw new BadRequestException("下游合作单位不能选择本项目施工企业");
+    }
+    return {
+      counterpartyName: party.name,
+      counterpartyVersionId: version.id,
+      companyEntityId: null,
+      companyEntityVersionId: null,
+      companyEntityNameSnapshot: null,
+      companyEntityCreditCodeSnapshot: null,
+      companyEntityRegisteredAddressSnapshot: null
+    };
+  }
+
+  return {
+    counterpartyName: normalizedName,
+    counterpartyVersionId: null,
+    companyEntityId: null,
+    companyEntityVersionId: null,
+    companyEntityNameSnapshot: null,
+    companyEntityCreditCodeSnapshot: null,
+    companyEntityRegisteredAddressSnapshot: null
+  };
+}
+
+async function assertUploadedFilesOwnedAndActive(
+  tx: Prisma.TransactionClient,
+  fileIds: string[],
+  actorUserId: string
+) {
+  if (!fileIds.length) return;
+  const files = await tx.fileObject.findMany({
+    where: { id: { in: fileIds } },
+    select: { id: true, uploadedByUserId: true, storageStatus: true, contentSha256: true }
+  });
+  if (files.length !== fileIds.length) {
+    throw new NotFoundException("部分上传文件不存在，请重新上传");
+  }
+  for (const file of files) {
+    if (file.uploadedByUserId !== actorUserId) {
+      throw new BadRequestException("只能绑定本人上传的合同文档或扫描件");
+    }
+    if (file.storageStatus !== "active" || !file.contentSha256) {
+      throw new BadRequestException("部分文件尚未完成完整性校验，请重新上传");
+    }
+  }
+}
+
+async function lockExternalContractApplication(tx: Prisma.TransactionClient, id: string) {
+  if (typeof tx.$queryRaw === "function") {
+    await tx.$queryRaw(Prisma.sql`
+      SELECT "id" FROM "ExternalContractApplication" WHERE "id" = ${id} FOR UPDATE
+    `);
+  }
+}
+
+async function loadActorRoleScopes(
+  tx: Pick<Prisma.TransactionClient, "userPosition" | "projectMember" | "position">,
+  actorUserId: string,
+  projectId: string
+): Promise<{ globalRoleKeys: RoleKey[]; projectRoleKeys: RoleKey[] }> {
+  const [globalPositions, projectPositions, projectMembers] = await Promise.all([
+    tx.userPosition.findMany({ where: { userId: actorUserId, projectId: null } }),
+    tx.userPosition.findMany({ where: { userId: actorUserId, projectId } }),
+    tx.projectMember.findMany({ where: { userId: actorUserId, projectId } })
+  ]);
+  const positionIds = [
+    ...new Set([...globalPositions, ...projectPositions].map((item) => item.positionId))
+  ];
+  const positions = positionIds.length
+    ? await tx.position.findMany({ where: { id: { in: positionIds } } })
+    : [];
+  const keyById = new Map(positions.map((p) => [p.id, p.key as RoleKey]));
+  const globalRoleKeys = [
+    ...new Set(
+      globalPositions
+        .map((p) => keyById.get(p.positionId))
+        .filter((key): key is RoleKey => Boolean(key))
+    )
+  ];
+  const projectRoleKeys = [
+    ...new Set([
+      ...projectPositions
+        .map((p) => keyById.get(p.positionId))
+        .filter((key): key is RoleKey => Boolean(key)),
+      ...projectMembers.map((m) => m.positionKey as RoleKey)
+    ])
+  ];
+  return { globalRoleKeys, projectRoleKeys };
+}
+
+function requiredTrimmed(value: unknown, message: string): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) throw new BadRequestException(message);
+  return text;
+}
+
+function optionalTrimmed(value: unknown): string | undefined {
+  return typeof value === "string" ? value.trim() || undefined : undefined;
+}
+
+function uniqueTrimmedList(values: readonly string[]): string[] {
+  return [...new Set(values.map((v) => v.trim()).filter(Boolean))];
+}
+
+function normalizePositiveCents(value: unknown, message: string): bigint {
+  const cents = parseMoneyCentsInput(value as string, "金额", message);
+  if (cents <= 0n) throw new BadRequestException(message);
+  return cents;
+}
+
+function parseStrictDate(value: unknown, message: string): Date {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) {
+    throw new BadRequestException(message);
+  }
+  const [y, m, d] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (
+    date.getUTCFullYear() !== y ||
+    date.getUTCMonth() !== m - 1 ||
+    date.getUTCDate() !== d
+  ) {
+    throw new BadRequestException(message);
+  }
+  return date;
+}

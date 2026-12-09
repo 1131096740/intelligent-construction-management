@@ -1,0 +1,656 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import {
+  createExternalContractApplication,
+  getExternalContractApplicationDetail,
+  submitExternalContractApplication,
+  updateExternalContractApplication,
+  uploadExternalContractApplicationFile,
+  type ExternalContractApplicationType,
+  type ExternalContractTypeKey
+} from "../../api/external-contract-application.api";
+import { fetchContractCreateProjects } from "../../api/project-operating.api";
+import { fetchProjectOwnerContracts } from "../../api/project-owner-contract.api";
+import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
+import { fetchContractCounterparties } from "../../api/contract-economic-review.api";
+import type { ProjectOptionReadModel } from "../../api/core-flow-read.types";
+import { formatUnknownApiError } from "../../api/error-message";
+import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+
+const route = useRoute();
+const router = useRouter();
+
+const editId = computed(() =>
+  typeof route.query.editId === "string" && route.query.editId.trim()
+    ? route.query.editId.trim()
+    : ""
+);
+
+const applicationType = ref<ExternalContractApplicationType>(
+  route.query.type === "upward" ? "upward" : "outside"
+);
+const projectId = ref(typeof route.query.projectId === "string" ? route.query.projectId : "");
+const contractTypeKey = ref<ExternalContractTypeKey>("material_purchase");
+const contractName = ref("");
+const paperContractNumber = ref("");
+const counterpartyName = ref("");
+const counterpartyVersionId = ref("");
+const counterpartyContactName = ref("");
+const counterpartyContactPhone = ref("");
+const counterpartyBankName = ref("");
+const counterpartyBankAccountName = ref("");
+const counterpartyBankAccountNo = ref("");
+const companyEntityId = ref("");
+const amountNature = ref<"fixed" | "uncapped">("fixed");
+const amountYuan = ref("");
+const taxRatePercent = ref("");
+const summary = ref("");
+const paymentTermsSummary = ref("");
+const advanceAllowed = ref(false);
+const advanceLimitYuan = ref("");
+const advanceTermsSummary = ref("");
+
+interface UploadedDraftFile {
+  id: string;
+  originalName: string;
+  sizeBytes: number;
+}
+const draftFiles = ref<UploadedDraftFile[]>([]);
+const pendingUploadFiles = ref<UploadFile[]>([]);
+const uploadingFile = ref(false);
+
+const projects = ref<ProjectOptionReadModel[]>([]);
+const companyEntities = ref<CompanyEntityModel[]>([]);
+const counterparties = ref<Array<{ name: string; versionId?: string }>>([]);
+const constructionEnterpriseName = ref("");
+const constructionEnterpriseLoading = ref(false);
+const loading = ref(false);
+const saving = ref(false);
+const errorText = ref("");
+
+const contractTypeOptions = computed(() =>
+  applicationType.value === "outside"
+    ? [
+        { label: "材料采购合同", value: "material_purchase" },
+        { label: "设备租赁合同", value: "equipment_rental" },
+        { label: "劳务分包合同", value: "labor_subcontract" },
+        { label: "专业分包合同", value: "professional_subcontract" },
+        { label: "通用结算类合同", value: "general_settlement" },
+        { label: "通用直接付款合同", value: "general_direct_payment" }
+      ]
+    : [
+        { label: "材料采购合同", value: "material_purchase" },
+        { label: "设备租赁合同", value: "equipment_rental" },
+        { label: "劳务分包合同", value: "labor_subcontract" },
+        { label: "专业分包合同", value: "professional_subcontract" },
+        { label: "通用合同", value: "generic_contract" }
+      ]
+);
+
+watch(applicationType, (next) => {
+  const validValues = contractTypeOptions.value.map((o) => o.value);
+  if (!validValues.includes(contractTypeKey.value)) {
+    contractTypeKey.value = next === "outside" ? "material_purchase" : "generic_contract";
+  }
+  if (next === "upward") {
+    advanceAllowed.value = false;
+  }
+});
+
+watch(projectId, async (nextProjectId) => {
+  constructionEnterpriseName.value = "";
+  counterparties.value = [];
+  if (!nextProjectId) return;
+  constructionEnterpriseLoading.value = true;
+  try {
+    const [ownerRes, partyRes] = await Promise.all([
+      fetchProjectOwnerContracts(nextProjectId).catch(() => null),
+      fetchContractCounterparties(nextProjectId).catch(() => [])
+    ]);
+    constructionEnterpriseName.value = ownerRes?.constructionEnterprise?.name ?? "";
+    counterparties.value = (Array.isArray(partyRes) ? partyRes : []).map((p) => ({
+      name: p.label,
+      versionId: undefined
+    }));
+  } finally {
+    constructionEnterpriseLoading.value = false;
+  }
+});
+
+async function loadInitialData() {
+  loading.value = true;
+  errorText.value = "";
+  try {
+    const [projectList, companyList] = await Promise.all([
+      fetchContractCreateProjects(),
+      fetchActiveCompanyEntities().catch(() => [] as CompanyEntityModel[])
+    ]);
+    projects.value = projectList;
+    companyEntities.value = companyList;
+
+    if (editId.value) {
+      const detail = await getExternalContractApplicationDetail(editId.value);
+      applicationType.value = detail.applicationType;
+      projectId.value = detail.project.id;
+      contractTypeKey.value = detail.contractTypeKey;
+      contractName.value = detail.contractName;
+      paperContractNumber.value = detail.paperContractNumber ?? "";
+      counterpartyName.value = detail.counterpartyName;
+      counterpartyVersionId.value = detail.counterpartyVersionId ?? "";
+      counterpartyContactName.value = detail.counterpartyContactName ?? "";
+      counterpartyContactPhone.value = detail.counterpartyContactPhone ?? "";
+      counterpartyBankName.value = detail.counterpartyBankName ?? "";
+      counterpartyBankAccountName.value = detail.counterpartyBankAccountName ?? "";
+      counterpartyBankAccountNo.value = detail.counterpartyBankAccountNo ?? "";
+      companyEntityId.value = detail.companyEntityId ?? "";
+      amountNature.value = detail.amountNature;
+      amountYuan.value = detail.amountCents ? centsTextToYuanText(detail.amountCents) : "";
+      taxRatePercent.value =
+        detail.taxRateBps !== null && detail.taxRateBps !== undefined
+          ? String(detail.taxRateBps / 100)
+          : "";
+      summary.value = detail.summary;
+      paymentTermsSummary.value = detail.paymentTermsSummary ?? "";
+      advanceAllowed.value = detail.advanceAllowed;
+      advanceLimitYuan.value = detail.advanceLimitCents
+        ? centsTextToYuanText(detail.advanceLimitCents)
+        : "";
+      advanceTermsSummary.value = detail.advanceTermsSummary ?? "";
+      draftFiles.value = detail.draftFiles.map((f) => ({
+        id: f.fileId,
+        originalName: f.originalName,
+        sizeBytes: f.sizeBytes
+      }));
+      constructionEnterpriseName.value = detail.affiliateNameSnapshot;
+    } else if (!projectId.value && projectList.length === 1) {
+      projectId.value = projectList[0].id;
+    }
+  } catch (err) {
+    errorText.value = formatUnknownApiError(err, "加载页面基础资料失败");
+  } finally {
+    loading.value = false;
+  }
+}
+
+function handleCounterpartyPick(name: string) {
+  counterpartyName.value = name;
+  const matched = counterparties.value.find((p) => p.name === name);
+  counterpartyVersionId.value = matched?.versionId ?? "";
+}
+
+async function handleUploadFilesChange(files: UploadFile[]) {
+  const rawFiles = files
+    .map((item) => item.raw)
+    .filter((raw): raw is File => raw instanceof File);
+  pendingUploadFiles.value = [];
+  if (!rawFiles.length) return;
+  uploadingFile.value = true;
+  errorText.value = "";
+  try {
+    for (const file of rawFiles) {
+      const uploaded = await uploadExternalContractApplicationFile(file);
+      draftFiles.value.push({
+        id: uploaded.id,
+        originalName: uploaded.originalName,
+        sizeBytes: uploaded.sizeBytes
+      });
+    }
+    MessagePlugin.success(`已上传 ${rawFiles.length} 份待审合同文档`);
+  } catch (err) {
+    errorText.value = formatUnknownApiError(err, "上传待审合同文档失败");
+  } finally {
+    uploadingFile.value = false;
+  }
+}
+
+function removeDraftFile(fileId: string) {
+  draftFiles.value = draftFiles.value.filter((f) => f.id !== fileId);
+}
+
+function buildPayload() {
+  if (!projectId.value) throw new Error("请选择所属项目");
+  if (!contractName.value.trim()) throw new Error("请填写合同名称");
+  if (!summary.value.trim()) throw new Error("请填写合同主要内容与权利义务摘要");
+
+  let amountCents: string | undefined;
+  if (amountNature.value === "fixed") {
+    const parsed = yuanTextToCentsText(amountYuan.value.trim());
+    if (!parsed || BigInt(parsed) <= 0n) {
+      throw new Error("固定金额合同请填写大于 0 的合同金额（元）");
+    }
+    amountCents = parsed;
+  }
+
+  let advanceLimitCents: string | undefined;
+  if (applicationType.value === "outside" && advanceAllowed.value) {
+    const parsedAdv = yuanTextToCentsText(advanceLimitYuan.value.trim());
+    if (!parsedAdv || BigInt(parsedAdv) <= 0n) {
+      throw new Error("请填写大于 0 的预付款上限金额（元）");
+    }
+    advanceLimitCents = parsedAdv;
+  }
+
+  const taxRateTrimmed = taxRatePercent.value.trim();
+  const taxRateBps =
+    taxRateTrimmed !== "" && Number.isFinite(Number(taxRateTrimmed))
+      ? Math.round(Number(taxRateTrimmed) * 100)
+      : undefined;
+
+  if (applicationType.value === "outside" && !counterpartyName.value.trim()) {
+    throw new Error("请填写或选择下游合作单位名称");
+  }
+  if (applicationType.value === "upward" && !companyEntityId.value) {
+    throw new Error("请选择我方参与公司（乙方）");
+  }
+
+  return {
+    applicationType: applicationType.value,
+    projectId: projectId.value,
+    contractTypeKey: contractTypeKey.value,
+    contractName: contractName.value.trim(),
+    paperContractNumber: paperContractNumber.value.trim() || undefined,
+    counterpartyName:
+      applicationType.value === "outside" ? counterpartyName.value.trim() : undefined,
+    counterpartyVersionId:
+      applicationType.value === "outside" && counterpartyVersionId.value
+        ? counterpartyVersionId.value
+        : undefined,
+    counterpartyContactName: counterpartyContactName.value.trim() || undefined,
+    counterpartyContactPhone: counterpartyContactPhone.value.trim() || undefined,
+    counterpartyBankName: counterpartyBankName.value.trim() || undefined,
+    counterpartyBankAccountName: counterpartyBankAccountName.value.trim() || undefined,
+    counterpartyBankAccountNo: counterpartyBankAccountNo.value.trim() || undefined,
+    companyEntityId:
+      applicationType.value === "upward" ? companyEntityId.value : undefined,
+    amountNature: amountNature.value,
+    amountCents,
+    taxRateBps,
+    summary: summary.value.trim(),
+    paymentTermsSummary: paymentTermsSummary.value.trim() || undefined,
+    advanceAllowed: applicationType.value === "outside" ? advanceAllowed.value : false,
+    advanceLimitCents,
+    advanceTermsSummary:
+      applicationType.value === "outside" && advanceAllowed.value
+        ? advanceTermsSummary.value.trim()
+        : undefined,
+    draftFileIds: draftFiles.value.map((f) => f.id)
+  };
+}
+
+async function handleSave(andSubmit: boolean) {
+  errorText.value = "";
+  if (andSubmit && !draftFiles.value.length) {
+    errorText.value = "送审前请至少上传 1 份待审合同草稿文档（PDF、Word 或图片）";
+    return;
+  }
+  saving.value = true;
+  try {
+    const payload = buildPayload();
+    let appId = editId.value;
+    if (appId) {
+      const updateBody = { ...payload } as Record<string, unknown>;
+      delete updateBody.applicationType;
+      delete updateBody.projectId;
+      await updateExternalContractApplication(
+        appId,
+        updateBody as Omit<typeof payload, "applicationType" | "projectId">
+      );
+    } else {
+      const created = await createExternalContractApplication(payload);
+      appId = created.id;
+    }
+
+    if (andSubmit) {
+      await submitExternalContractApplication(appId);
+      MessagePlugin.success("已提交我方审批，审批人将在审批中心收到待办");
+    } else {
+      MessagePlugin.success("合同申请草稿已保存");
+    }
+    await router.push(`/合同工作台/表外对上/${encodeURIComponent(appId)}`);
+  } catch (err) {
+    errorText.value = formatUnknownApiError(err, andSubmit ? "保存并提交审批失败" : "保存草稿失败");
+  } finally {
+    saving.value = false;
+  }
+}
+
+onMounted(() => {
+  void loadInitialData();
+});
+</script>
+
+<template>
+  <section class="ext-create-page">
+    <t-card :bordered="true" class="ext-create-card">
+      <div class="ext-create-header">
+        <div>
+          <h2 class="ext-create-title">
+            {{ editId ? "编辑表外 / 对上合同审批申请" : "新建表外 / 对上合同（盖章前送审）" }}
+          </h2>
+          <p class="ext-create-subtitle">
+            直接上传待审合同草稿文档，沿用标准合同审批链走完我方审批后再盖章归档；无需使用在线合同模板生成。
+          </p>
+        </div>
+        <t-button variant="outline" @click="router.push('/合同工作台')">返回合同工作台</t-button>
+      </div>
+
+      <t-alert
+        v-if="errorText"
+        theme="error"
+        :message="errorText"
+        class="ext-alert"
+      />
+
+      <t-alert
+        theme="info"
+        class="ext-alert"
+        :message="
+          applicationType === 'outside'
+            ? '表外合同说明：甲方为本项目绑定的施工企业，乙方为下游合作单位。终审通过后无需走我方综合部用章，待双方线下签章后上传扫描件由合同部主管确认归档生效（归档时自动入合作单位档案并按合同类型分类）。'
+            : '对上合同说明：甲方为本项目绑定的施工企业，乙方为我方参与公司。终审通过后需经综合部确认我方用章，双方签章归档后进入对上往来台账，不重复计入项目下游成本。'
+        "
+      />
+
+      <t-form label-align="top" :disabled="loading || saving">
+        <div class="ext-grid-2">
+          <t-form-item label="合同签约分类" required-mark>
+            <t-radio-group
+              v-model="applicationType"
+              variant="default-filled"
+              :disabled="Boolean(editId)"
+            >
+              <t-radio-button value="outside">表外合同（施工企业 ↔ 下游）</t-radio-button>
+              <t-radio-button value="upward">对上合同（施工企业 ↔ 我方公司）</t-radio-button>
+            </t-radio-group>
+          </t-form-item>
+
+          <t-form-item label="所属项目" required-mark>
+            <t-select
+              v-model="projectId"
+              filterable
+              :disabled="Boolean(editId)"
+              placeholder="请选择所属项目"
+            >
+              <t-option
+                v-for="item in projects"
+                :key="item.id"
+                :value="item.id"
+                :label="`${item.name}（${item.code}）`"
+              />
+            </t-select>
+          </t-form-item>
+        </div>
+
+        <div class="ext-grid-2">
+          <t-form-item label="甲方（施工企业，按项目自动锁定）">
+            <t-input
+              :model-value="
+                constructionEnterpriseLoading
+                  ? '正在读取项目绑定的施工企业...'
+                  : constructionEnterpriseName || '请先选择已绑定施工企业的项目'
+              "
+              readonly
+            />
+          </t-form-item>
+
+          <t-form-item
+            v-if="applicationType === 'outside'"
+            label="乙方（下游合作单位，可搜索已有档案或直接输入新单位）"
+            required-mark
+          >
+            <t-input
+              v-model="counterpartyName"
+              placeholder="请输入下游合作单位全称"
+              @change="(val: unknown) => handleCounterpartyPick(String(val ?? ''))"
+            />
+            <div v-if="counterparties.length" class="ext-party-picker">
+              <t-select
+                :model-value="counterpartyName"
+                filterable
+                clearable
+                placeholder="或从既有合作单位档案中快捷选择"
+                @change="(val: unknown) => val && handleCounterpartyPick(String(val))"
+              >
+                <t-option
+                  v-for="party in counterparties"
+                  :key="party.name"
+                  :value="party.name"
+                  :label="party.name"
+                />
+              </t-select>
+            </div>
+          </t-form-item>
+
+          <t-form-item v-else label="乙方（我方参与公司）" required-mark>
+            <t-select v-model="companyEntityId" filterable placeholder="请选择我方参与公司">
+              <t-option
+                v-for="company in companyEntities"
+                :key="company.id"
+                :value="company.id"
+                :label="company.name"
+              />
+            </t-select>
+          </t-form-item>
+        </div>
+
+        <div class="ext-grid-3">
+          <t-form-item label="合同类型（决定审批路线与合作单位分类）" required-mark>
+            <t-select v-model="contractTypeKey" placeholder="请选择合同类型">
+              <t-option
+                v-for="opt in contractTypeOptions"
+                :key="opt.value"
+                :value="opt.value"
+                :label="opt.label"
+              />
+            </t-select>
+          </t-form-item>
+
+          <t-form-item label="合同名称" required-mark>
+            <t-input v-model="contractName" placeholder="例如：XX项目钢筋采购合同" />
+          </t-form-item>
+
+          <t-form-item label="纸面/对方合同编号（选填，归档时也可补录）">
+            <t-input v-model="paperContractNumber" placeholder="送审阶段可留空" />
+          </t-form-item>
+        </div>
+
+        <div class="ext-grid-3">
+          <t-form-item label="金额约定方式" required-mark>
+            <t-radio-group v-model="amountNature">
+              <t-radio value="fixed">固定总额合同</t-radio>
+              <t-radio value="uncapped">无固定总额上限（按实结算）</t-radio>
+            </t-radio-group>
+          </t-form-item>
+
+          <t-form-item v-if="amountNature === 'fixed'" label="合同金额（元）" required-mark>
+            <t-input v-model="amountYuan" placeholder="例如：500000.00" />
+          </t-form-item>
+
+          <t-form-item label="参考税率（%，选填）">
+            <t-input v-model="taxRatePercent" placeholder="例如：13 或 9 或 3" />
+          </t-form-item>
+        </div>
+
+        <div v-if="applicationType === 'outside'" class="ext-subsection">
+          <div class="ext-subsection-title">下游合作单位补充资料（选填，归档入库时自动带入单位档案）</div>
+          <div class="ext-grid-3">
+            <t-form-item label="联系人">
+              <t-input v-model="counterpartyContactName" placeholder="选填" />
+            </t-form-item>
+            <t-form-item label="联系电话">
+              <t-input v-model="counterpartyContactPhone" placeholder="选填" />
+            </t-form-item>
+            <t-form-item label="开户银行">
+              <t-input v-model="counterpartyBankName" placeholder="选填" />
+            </t-form-item>
+            <t-form-item label="银行户名">
+              <t-input v-model="counterpartyBankAccountName" placeholder="选填" />
+            </t-form-item>
+            <t-form-item label="银行账号">
+              <t-input v-model="counterpartyBankAccountNo" placeholder="选填" />
+            </t-form-item>
+          </div>
+        </div>
+
+        <t-form-item label="合同主要内容与权利义务摘要" required-mark>
+          <t-textarea
+            v-model="summary"
+            :autosize="{ minRows: 3, maxRows: 6 }"
+            placeholder="请简述标的物/分包范围、工期、质量及关键权利义务"
+          />
+        </t-form-item>
+
+        <t-form-item label="付款及结算条款摘要（选填）">
+          <t-textarea
+            v-model="paymentTermsSummary"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="例如：按月进度结算80%，竣工验收合格后付至95%，质保金5%"
+          />
+        </t-form-item>
+
+        <div
+          v-if="applicationType === 'outside' && contractTypeKey !== 'general_direct_payment'"
+          class="ext-subsection"
+        >
+          <t-space align="center">
+            <t-switch v-model="advanceAllowed" />
+            <span>本表外合同允许合同约定预付款（需同步填写预付款上限与条件）</span>
+          </t-space>
+          <div v-if="advanceAllowed" class="ext-grid-2 ext-mt">
+            <t-form-item label="预付款上限（元）" required-mark>
+              <t-input v-model="advanceLimitYuan" placeholder="例如：50000.00" />
+            </t-form-item>
+            <t-form-item label="预付款约定摘要" required-mark>
+              <t-input v-model="advanceTermsSummary" placeholder="例如：合同签订后3日内支付10%备料款" />
+            </t-form-item>
+          </div>
+        </div>
+
+        <div class="ext-subsection">
+          <div class="ext-subsection-title">待审合同文档附件（送审必填，支持上传未签草稿 PDF / Word / 图片）</div>
+          <div class="ext-upload-row">
+            <t-upload
+              v-model="pendingUploadFiles"
+              theme="file-input"
+              :auto-upload="false"
+              multiple
+              accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp"
+              :disabled="uploadingFile || saving"
+              :placeholder="uploadingFile ? '正在上传...' : '选择并上传待审合同文档（PDF / Word / 图片）'"
+              @change="handleUploadFilesChange"
+            />
+          </div>
+          <div v-if="draftFiles.length" class="ext-file-list">
+            <div v-for="file in draftFiles" :key="file.id" class="ext-file-item">
+              <span>{{ file.originalName }}（{{ Math.max(1, Math.round(file.sizeBytes / 1024)) }} KB）</span>
+              <t-button size="small" variant="text" theme="danger" @click="removeDraftFile(file.id)">
+                移除
+              </t-button>
+            </div>
+          </div>
+        </div>
+
+        <div class="ext-actions">
+          <t-space>
+            <t-button variant="outline" :loading="saving" @click="handleSave(false)">
+              仅保存草稿
+            </t-button>
+            <t-button theme="primary" :loading="saving" @click="handleSave(true)">
+              保存并提交审批
+            </t-button>
+          </t-space>
+        </div>
+      </t-form>
+    </t-card>
+  </section>
+</template>
+
+<style scoped>
+.ext-create-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-md);
+}
+.ext-create-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+}
+.ext-create-title {
+  margin: 0;
+  font-size: 20px;
+  color: var(--jg-color-text-primary);
+}
+.ext-create-subtitle {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-text-secondary);
+  font-size: 13px;
+}
+.ext-alert {
+  margin-bottom: var(--jg-space-md);
+}
+.ext-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--jg-space-md);
+}
+.ext-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--jg-space-md);
+}
+.ext-party-picker {
+  margin-top: var(--jg-space-xs);
+}
+.ext-subsection {
+  margin: var(--jg-space-md) 0;
+  padding: var(--jg-space-md);
+  background: var(--jg-bg-panel);
+  border: 1px solid var(--jg-border);
+  border-radius: 6px;
+}
+.ext-subsection-title {
+  font-weight: 600;
+  margin-bottom: var(--jg-space-sm);
+  color: var(--jg-color-text-primary);
+}
+.ext-mt {
+  margin-top: var(--jg-space-sm);
+}
+.ext-upload-trigger {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--jg-space-xs) var(--jg-space-md);
+  border: 1px dashed var(--td-brand-color);
+  border-radius: 4px;
+  color: var(--td-brand-color);
+  cursor: pointer;
+}
+.ext-file-input {
+  display: none;
+}
+.ext-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+  margin-top: var(--jg-space-sm);
+}
+.ext-file-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  background: var(--td-bg-color-container);
+  border: 1px solid var(--jg-border);
+  border-radius: 4px;
+}
+.ext-actions {
+  margin-top: var(--jg-space-lg);
+  display: flex;
+  justify-content: flex-end;
+}
+</style>

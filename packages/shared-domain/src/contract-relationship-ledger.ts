@@ -10,6 +10,8 @@ export interface ContractRelationshipLedgerRow {
   amountYuan?: string;
   amountCents: string | null; amountLabel: string; occurredAt: string;
   statusLabel: string; accountingEffect: string; detailPath: string;
+  sourceMode?: "approved_new_contract" | "post_sign_record" | "legacy_takeover";
+  approvalApplicationId?: string | null;
 }
 export interface ContractRelationshipLedger {
   readAt: string;

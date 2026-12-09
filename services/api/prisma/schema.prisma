@@ -5839,6 +5839,8 @@ model ProjectAffiliateContractFact {
   confirmationSignatureSha256     String?
   selfConfirmed                   Boolean   @default(false)
   selfConfirmReason               String?
+  sourceMode                      String    @default("post_sign_record")
+  approvalApplicationId           String?   @unique
   createdAt                       DateTime  @default(now())
   updatedAt                       DateTime  @updatedAt
 
@@ -5987,6 +5989,8 @@ model ProjectAffiliateCompanyContract {
   confirmationSignatureSha256            String?
   selfConfirmed                          Boolean   @default(false)
   selfConfirmReason                      String?
+  sourceMode                             String    @default("post_sign_record")
+  approvalApplicationId                  String?   @unique
   createdAt                              DateTime  @default(now())
   updatedAt                              DateTime  @updatedAt
 
@@ -6274,6 +6278,79 @@ model ProjectOwnerContractSupplement {
 
   @@index([ownerContractId, signedAt])
   @@index([projectId, status])
+  @@index([fileId])
+}
+
+model ExternalContractApplication {
+  id                                     String                            @id @default(uuid())
+  applicationCode                        String                            @unique
+  paperContractNumber                    String?
+  applicationType                        String
+  projectId                              String
+  contractTypeKey                        String
+  contractName                           String
+  affiliateAssignmentId                  String
+  affiliateBusinessPartyVersionId        String
+  affiliateNameSnapshot                  String
+  affiliateCreditCodeSnapshot            String?
+  counterpartyName                       String
+  counterpartyVersionId                  String?
+  counterpartyContactName                String?
+  counterpartyContactPhone               String?
+  counterpartyBankName                   String?
+  counterpartyBankAccountName            String?
+  counterpartyBankAccountNo              String?
+  companyEntityId                        String?
+  companyEntityVersionId                 String?
+  companyEntityNameSnapshot              String?
+  companyEntityCreditCodeSnapshot        String?
+  companyEntityRegisteredAddressSnapshot String?
+  amountNature                           String
+  amountCents                            BigInt?
+  taxRateBps                             Int?
+  summary                                String
+  paymentTermsSummary                    String?
+  advanceAllowed                         Boolean                           @default(false)
+  advanceLimitCents                      BigInt?
+  advanceTermsSummary                    String?
+  status                                 String                            @default("draft")
+  applicantUserId                        String
+  applicantRoleKey                       String
+  approvalInstanceId                     String?
+  submittedAt                            DateTime?
+  approvedAt                             DateTime?
+  sealConfirmedByUserId                  String?
+  sealConfirmedAt                        DateTime?
+  sealComment                            String?
+  signedAt                               DateTime?
+  archiveUploadedByUserId                String?
+  archiveUploadedAt                      DateTime?
+  archiveConfirmedByUserId               String?
+  archiveConfirmedAt                     DateTime?
+  archiveSelfConfirmed                   Boolean                           @default(false)
+  archiveSelfConfirmReason               String?
+  materializedAffiliateFactId            String?                           @unique
+  materializedAffiliateCompanyContractId String?                           @unique
+  createdAt                              DateTime                          @default(now())
+  updatedAt                              DateTime                          @updatedAt
+  files                                  ExternalContractApplicationFile[]
+
+  @@index([projectId, status, createdAt])
+  @@index([applicationType, status, createdAt])
+  @@index([applicantUserId, createdAt])
+}
+
+model ExternalContractApplicationFile {
+  id               String                      @id @default(uuid())
+  applicationId    String
+  fileRole         String
+  fileId           String
+  displayOrder     Int                         @default(0)
+  uploadedByUserId String
+  createdAt        DateTime                    @default(now())
+  application      ExternalContractApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+
+  @@unique([applicationId, fileRole, fileId])
   @@index([fileId])
 }
 
