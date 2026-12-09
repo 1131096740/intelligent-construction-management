@@ -131,6 +131,8 @@ export interface ExternalContractApplicationDetail {
   archiveConfirmedAt: string | null;
   archiveSelfConfirmed: boolean;
   archiveSelfConfirmReason: string | null;
+  requiresArchiveSelfConfirmReason?: boolean;
+  canDirectArchiveConfirm?: boolean;
   materializedAffiliateFactId: string | null;
   materializedAffiliateCompanyContractId: string | null;
   draftFiles: ExternalContractApplicationFileItem[];
@@ -203,6 +205,136 @@ export type UpdateExternalContractApplicationPayload = Omit<
   "applicationType" | "projectId"
 >;
 
+interface RawExternalContractListItem extends Partial<ExternalContractApplicationListItem> {
+  partyAName?: string | null;
+  partyBName?: string | null;
+}
+
+interface RawExternalContractFileItem extends Partial<ExternalContractApplicationFileItem> {
+  createdAt?: string;
+}
+
+interface RawExternalContractApproval {
+  id: string;
+  status: string;
+  currentNodeIndex: number;
+  nodes?: Array<{
+    index?: number;
+    name?: string;
+    mode?: string;
+    roleKeys?: string[];
+    approvedRoleKeys?: string[];
+  }>;
+  frozenNodes?: Array<{
+    name?: string;
+    mode?: string;
+    roleKeys?: string[];
+    approvedRoleKeys?: string[];
+  }>;
+  actionLogs?: Array<{
+    id: string;
+    actorUserId: string;
+    actorName: string;
+    approvedRoleKey: string | null;
+    action: string;
+    comment: string | null;
+    createdAt: string;
+  }>;
+}
+
+interface RawExternalContractDetail
+  extends Omit<
+    Partial<ExternalContractApplicationDetail>,
+    "draftFiles" | "signedFiles" | "approvalInstance"
+  > {
+  projectId?: string;
+  projectName?: string;
+  projectCode?: string;
+  partyAName?: string | null;
+  partyBName?: string | null;
+  approval?: RawExternalContractApproval | null;
+  approvalInstance?: RawExternalContractApproval | null;
+  draftFiles?: RawExternalContractFileItem[];
+  signedFiles?: RawExternalContractFileItem[];
+}
+
+function normalizeListItem(raw: RawExternalContractListItem): ExternalContractApplicationListItem {
+  const applicationType = (raw.applicationType ?? "outside") as ExternalContractApplicationType;
+  const partyA = raw.affiliateNameSnapshot ?? raw.partyAName ?? "";
+  const partyB = raw.counterpartyName ?? raw.partyBName ?? "";
+  return {
+    id: raw.id ?? "",
+    applicationCode: raw.applicationCode ?? "",
+    paperContractNumber: raw.paperContractNumber ?? null,
+    applicationType,
+    projectId: raw.projectId ?? "",
+    projectName: raw.projectName ?? "",
+    contractTypeKey: (raw.contractTypeKey ?? "generic_contract") as ExternalContractTypeKey,
+    contractName: raw.contractName ?? "",
+    affiliateNameSnapshot: partyA,
+    counterpartyName: partyB,
+    companyEntityId: raw.companyEntityId ?? null,
+    companyEntityNameSnapshot:
+      raw.companyEntityNameSnapshot ?? (applicationType === "upward" ? (partyB || null) : null),
+    amountNature: raw.amountNature === "uncapped" ? "uncapped" : "fixed",
+    amountCents: raw.amountCents ?? null,
+    status: (raw.status ?? "draft") as ExternalContractApplicationStatus,
+    applicantUserId: raw.applicantUserId ?? "",
+    applicantName: raw.applicantName ?? "",
+    signedAt: raw.signedAt ?? null,
+    materializedAffiliateFactId: raw.materializedAffiliateFactId ?? null,
+    materializedAffiliateCompanyContractId: raw.materializedAffiliateCompanyContractId ?? null,
+    draftFileCount: raw.draftFileCount ?? 0,
+    signedFileCount: raw.signedFileCount ?? 0,
+    createdAt: raw.createdAt ?? "",
+    updatedAt: raw.updatedAt ?? ""
+  };
+}
+
+function normalizeFileItem(
+  raw: RawExternalContractFileItem,
+  fallbackRole: "draft_document" | "signed_archive"
+): ExternalContractApplicationFileItem {
+  return {
+    id: raw.id ?? "",
+    fileId: raw.fileId ?? "",
+    fileRole: raw.fileRole ?? fallbackRole,
+    displayOrder: raw.displayOrder ?? 0,
+    originalName: raw.originalName ?? "",
+    mimeType: raw.mimeType ?? "",
+    sizeBytes: raw.sizeBytes ?? 0,
+    uploadedAt: raw.uploadedAt ?? raw.createdAt ?? ""
+  };
+}
+
+function normalizeDetail(raw: RawExternalContractDetail): ExternalContractApplicationDetail {
+  const rawApproval = raw.approvalInstance ?? raw.approval ?? null;
+  const project = raw.project ?? {
+    id: raw.projectId ?? "",
+    name: raw.projectName ?? "",
+    code: raw.projectCode ?? "",
+    isActive: true
+  };
+  return {
+    ...(raw as ExternalContractApplicationDetail),
+    project,
+    affiliateNameSnapshot: raw.affiliateNameSnapshot ?? raw.partyAName ?? "",
+    counterpartyName: raw.counterpartyName ?? raw.partyBName ?? "",
+    draftFiles: (raw.draftFiles ?? []).map((item) => normalizeFileItem(item, "draft_document")),
+    signedFiles: (raw.signedFiles ?? []).map((item) => normalizeFileItem(item, "signed_archive")),
+    approvalInstance: rawApproval
+      ? {
+          id: rawApproval.id,
+          status: rawApproval.status,
+          currentNodeIndex: rawApproval.currentNodeIndex,
+          frozenNodes: rawApproval.frozenNodes ?? rawApproval.nodes ?? [],
+          actionLogs: rawApproval.actionLogs ?? []
+        }
+      : null,
+    availableActions: Array.isArray(raw.availableActions) ? raw.availableActions : []
+  };
+}
+
 export async function listExternalContractApplications(params?: {
   projectId?: string;
   applicationType?: ExternalContractApplicationType;
@@ -215,7 +347,15 @@ export async function listExternalContractApplications(params?: {
   const suffix = query.toString() ? `?${query.toString()}` : "";
   const response = await apiFetch(`/external-contract-applications${suffix}`);
   await ensureOk(response, "读取新签表外与对上合同申请列表失败");
-  return (await response.json()) as ExternalContractApplicationListItem[];
+  const payload = (await response.json()) as
+    | RawExternalContractListItem[]
+    | { items?: RawExternalContractListItem[] };
+  const items = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.items)
+      ? payload.items
+      : [];
+  return items.map(normalizeListItem);
 }
 
 export async function getExternalContractApplicationDetail(
@@ -225,7 +365,8 @@ export async function getExternalContractApplicationDetail(
     `/external-contract-applications/${encodeURIComponent(applicationId)}`
   );
   await ensureOk(response, "读取合同审批申请详情失败");
-  return (await response.json()) as ExternalContractApplicationDetail;
+  const payload = (await response.json()) as RawExternalContractDetail;
+  return normalizeDetail(payload);
 }
 
 export async function uploadExternalContractApplicationFile(
