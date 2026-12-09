@@ -671,8 +671,8 @@ it("Stage 1B (#458): 所有极简新签合同类型均不合成 dummy PaymentTer
   expect((await legacy.workbench.get(versionId, actor)).form.paymentTermsText).toBe("旧条款表付款约定");
 });
 
-it("支持无固定总价（敞口合同）表内新签，不写 0 元总价、支持无清单或仅填单价清单并输出统一文案 (#627)", async () => {
-  const { workbench, documents, version } = fixture();
+it("支持无固定总价（敞口合同）表内新签，不写 0 元总价、支持无清单或仅填单价清单、可正常发起审批并输出统一文案 (#627)", async () => {
+  const { workbench, documents, submissions, version } = fixture();
   const created = await workbench.create(actor, {
     ...minimal,
     partyB: { name: "钢筋框架供应商" },
@@ -698,4 +698,38 @@ it("支持无固定总价（敞口合同）表内新签，不写 0 元总价、�
   expect(generated.document.html).toContain("无固定总价");
   expect(generated.document.html).toContain("50,000.00");
   expect(generated.document.html).not.toContain("合同总金额（含税）：人民币（小写）¥0.00");
+
+  await workbench.upload(versionId, actor, "counterparty_scan", upload(pdf, "盖章.pdf"));
+  const bodyPdf = await documents.generatePdf(versionId, actor);
+  const submitted = await submissions.submit(versionId, actor, {
+    richBody: true,
+    submissionProtocolVersion: 2,
+    idempotencyKey: randomUUID(),
+    expectedRevision: version.draftRevision,
+    documentContentRevision: bodyPdf.revision,
+    documentContentFingerprint: bodyPdf.contentSha256
+  });
+  expect(submitted.status).toBe("in_approval");
+
+  // Fixed-price contract with zero amount must still be blocked on submit.
+  const zeroFixed = fixture();
+  await zeroFixed.workbench.create(actor, {
+    ...minimal,
+    partyB: { name: "零元固定供应商" },
+    amountNature: "fixed",
+    amountYuan: 0
+  });
+  await zeroFixed.documents.generate(versionId, actor, {});
+  await zeroFixed.workbench.upload(versionId, actor, "counterparty_scan", upload(pdf, "盖章.pdf"));
+  const zeroPdf = await zeroFixed.documents.generatePdf(versionId, actor);
+  await expect(
+    zeroFixed.submissions.submit(versionId, actor, {
+      richBody: true,
+      submissionProtocolVersion: 2,
+      idempotencyKey: randomUUID(),
+      expectedRevision: zeroFixed.version.draftRevision,
+      documentContentRevision: zeroPdf.revision,
+      documentContentFingerprint: zeroPdf.contentSha256
+    })
+  ).rejects.toThrow("无固定总价");
 });

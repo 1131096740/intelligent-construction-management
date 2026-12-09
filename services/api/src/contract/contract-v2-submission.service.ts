@@ -288,11 +288,20 @@ export class ContractV2SubmissionService {
           const isUnchangedSupplement =
             form.contractTypeKey === "change_supplement" &&
             resolveSimpleChangeDirection(form) === "unchanged";
-          if (!form.contractName || !contract.projectId || !form.partyA.name || !form.partyB.name || (!isUnchangedSupplement && version.amountCents <= 0n)) {
+          const isUncappedContract =
+            form.contractTypeKey !== "change_supplement" &&
+            (version.amountLimitType === "unlimited" || form.amountNature === "uncapped");
+          if (
+            !form.contractName ||
+            !contract.projectId ||
+            !form.partyA.name ||
+            !form.partyB.name ||
+            (!isUnchangedSupplement && !isUncappedContract && version.amountCents <= 0n)
+          ) {
             conflict(
               form.contractTypeKey === "change_supplement"
                 ? "请填写补充协议名称、所属项目、甲乙方名称及有效变更金额（或选择「金额不变」）"
-                : "请填写合同名称、所属项目、甲乙方名称及大于零的合同金额"
+                : "请填写合同名称、所属项目、甲乙方名称及大于零的合同金额（或选择「无固定总价」）"
             );
           }
           if (form.contractTypeKey === "change_supplement" && resolveSimpleChangeDirection(form) === "decrease") {
