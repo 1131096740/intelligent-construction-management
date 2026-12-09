@@ -28,7 +28,7 @@ import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.v
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
 
-const props = defineProps<{ projectId: string }>();
+const props = defineProps<{ projectId: string; autoOpenCreate?: boolean }>();
 
 type ConfirmContext = {
   projectId: string;
@@ -123,7 +123,12 @@ const columns: PrimaryTableCol[] = [
   { colKey: "operation", title: "操作", fixed: "right", width: 100 }
 ];
 
-onMounted(load);
+onMounted(async () => {
+  await load();
+  if (props.autoOpenCreate && recordActionEnabled("record_affiliate_company_contract")) {
+    openRecord();
+  }
+});
 onBeforeUnmount(() => {
   componentAlive = false;
   projectGeneration += 1;
