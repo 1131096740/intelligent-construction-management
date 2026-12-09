@@ -2,6 +2,7 @@ import {
   calculateContractOwnerRisk,
   DOWNSTREAM_CONTRACT_OCCUPANCY_STATUSES,
   DOWNSTREAM_CONTRACT_SIGNING_SUBJECT_TYPES,
+  formatContractOwnerRiskMessage,
   loadContractOwnerRisk
 } from "./contract-owner-risk";
 
@@ -109,8 +110,35 @@ describe("contract owner master risk", () => {
       select: {
         contractId: true,
         amountCents: true,
-        signingSubjectType: true
+        signingSubjectType: true,
+        amountLimitType: true
       }
     });
+  });
+
+  it("counts uncapped downstream contracts separately from fixed totals and appends approval risk notice (#627)", () => {
+    const risk = calculateContractOwnerRisk({
+      ownerContracts: [{ id: "oc-1", amountNature: "fixed", amountCents: 100_000n }],
+      downstreamVersions: [
+        { contractId: "c-fixed", amountCents: 40_000n, signingSubjectType: "our_company", amountLimitType: "capped" },
+        { contractId: "c-open", amountCents: 0n, signingSubjectType: "our_company", amountLimitType: "unlimited" },
+        { contractId: "c-upward-open", amountCents: 0n, signingSubjectType: "upward", amountLimitType: "unlimited" }
+      ],
+      affiliateContractFacts: [
+        { ledgerId: "af-open", effectDirection: "increase", amountNature: "uncapped", amountCents: null }
+      ],
+      additionalUncappedDownstreamCount: 1
+    });
+
+    expect(risk).toEqual({
+      status: "clear",
+      ownerContractAmountCents: 100_000n,
+      downstreamContractAmountCents: 40_000n,
+      excessAmountCents: 0n,
+      uncappedDownstreamContractCount: 3
+    });
+    expect(formatContractOwnerRiskMessage(risk)).toContain(
+      "本合同/本项目含 3 份无固定总价敞口合同，请审批人重点核对单价及后续实际结算规模。"
+    );
   });
 });

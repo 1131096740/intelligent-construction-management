@@ -445,18 +445,29 @@ export class ExternalContractApplicationService {
         downstreamContractAmountCents: ownerRisk.downstreamContractAmountCents.toString(),
         excessAmountCents: ownerRisk.excessAmountCents.toString(),
         requiresExplicitConfirmation: ownerRiskRequiresConfirm,
-        message:
-          app.applicationType === "upward"
-            ? ownerRisk.ownerContractAmountCents > 0n
-              ? `本项目已生效业主主合同总额 ${formatMoneyCentsAsYuan(ownerRisk.ownerContractAmountCents)} 元（对上合同不占用下游超额额度，仅供审批参考）。`
-              : "对上合同不占用下游合同超额额度，仅作主体往来依据。"
-            : ownerRisk.status === "clear"
-              ? "项目对下合同累计金额（含表内与表外）未超过业主主合同有效金额。"
-              : ownerRisk.status === "uncapped_owner_contract"
-                ? "项目已登记生效业主主合同（未约定固定总额），当前下游合同累计金额供审批参考。"
-                : ownerRisk.status === "missing_owner_contract"
-                  ? "项目尚未登记生效业主主合同，本次表外合同终审必须显式确认风险。"
-                  : `项目对下合同累计金额（含表内与表外）已超过业主主合同有效金额 ${formatMoneyCentsAsYuan(ownerRisk.excessAmountCents)} 元，本次合同终审必须显式确认风险。`
+        message: (() => {
+          const base =
+            app.applicationType === "upward"
+              ? ownerRisk.ownerContractAmountCents > 0n
+                ? `本项目已生效业主主合同总额 ${formatMoneyCentsAsYuan(ownerRisk.ownerContractAmountCents)} 元（对上合同不占用下游超额额度，仅供审批参考）。`
+                : "对上合同不占用下游合同超额额度，仅作主体往来依据。"
+              : ownerRisk.status === "clear"
+                ? "项目对下合同累计金额（含表内与表外）未超过业主主合同有效金额。"
+                : ownerRisk.status === "uncapped_owner_contract"
+                  ? "项目已登记生效业主主合同（无固定总价），当前下游合同累计金额供审批参考。"
+                  : ownerRisk.status === "missing_owner_contract"
+                    ? "项目尚未登记生效业主主合同，本次表外合同终审必须显式确认风险。"
+                    : `项目对下合同累计金额（含表内与表外）已超过业主主合同有效金额 ${formatMoneyCentsAsYuan(ownerRisk.excessAmountCents)} 元，本次合同终审必须显式确认风险。`;
+          const uncappedCount = ownerRisk.uncappedDownstreamContractCount ?? 0;
+          if (app.applicationType === "upward" && app.amountNature === "uncapped") {
+            return `${base}本合同为无固定总价敞口合同，请审批人重点核对计价方式及后续实际结算规模。`;
+          }
+          if (app.applicationType === "outside" && (uncappedCount > 0 || app.amountNature === "uncapped")) {
+            const countText = uncappedCount > 0 ? `${uncappedCount} 份` : "";
+            return `${base}本合同/本项目含${countText}无固定总价敞口合同，请审批人重点核对单价及后续实际结算规模。`;
+          }
+          return base;
+        })()
       },
       reviewContext: {
         canReview,

@@ -20,6 +20,46 @@ export interface ContractAdvanceVersionLimitRow {
   amountYuan?: Prisma.Decimal | null;
   amountLimitType?: string | null;
   numericProtocolVersion?: number | null;
+  draftData?: unknown;
+}
+
+/**
+ * 读取无固定总价合同（unlimited / uncapped / V2 空总价）上明确约定的固定预付款上限（分）。
+ * - 非敞口合同返回 null；
+ * - 敞口合同明确填写了正数 advanceLimitYuan 时返回对应分值；
+ * - 敞口合同未填写固定预付款上限时返回 0n（默认禁止发起合同预付款申请）。
+ */
+export function readUncappedContractAdvanceLimitCents(
+  version: Pick<
+    ContractAdvanceVersionLimitRow,
+    "amountLimitType" | "amountYuan" | "numericProtocolVersion" | "draftData"
+  >
+): bigint | null {
+  const isUncapped =
+    version.amountLimitType === "unlimited" ||
+    version.amountLimitType === "uncapped" ||
+    (version.numericProtocolVersion === 2 && version.amountYuan === null);
+  if (!isUncapped) {
+    return null;
+  }
+  const draft =
+    version.draftData && typeof version.draftData === "object" && !Array.isArray(version.draftData)
+      ? (version.draftData as Record<string, unknown>)
+      : null;
+  const simpleForm =
+    draft?.simpleForm && typeof draft.simpleForm === "object" && !Array.isArray(draft.simpleForm)
+      ? (draft.simpleForm as Record<string, unknown>)
+      : null;
+  const rawLimit =
+    simpleForm && typeof simpleForm.advanceLimitYuan === "number"
+      ? simpleForm.advanceLimitYuan
+      : draft && typeof draft.advanceLimitYuan === "number"
+        ? draft.advanceLimitYuan
+        : null;
+  if (rawLimit !== null && Number.isFinite(rawLimit) && rawLimit > 0) {
+    return BigInt(Math.round(rawLimit * 100));
+  }
+  return 0n;
 }
 
 export interface ContractAdvanceCapacityRequestRow {
@@ -496,7 +536,25 @@ export async function assertContractAdvanceTotalCapacity(
     excludePaymentRequestId: input.excludePaymentRequestId
   });
 
-  if (
+  if (summary.unlimitedTotal) {
+    const uncappedAdvanceCapCents =
+      readUncappedContractAdvanceLimitCents({
+        amountLimitType: "unlimited",
+        draftData: input.contractVersion.draftData
+      }) ?? 0n;
+    if (uncappedAdvanceCapCents <= 0n) {
+      throw new BadRequestException("无固定总价合同未约定固定预付款上限，禁止发起合同预付款申请");
+    }
+    const remainingAdvanceCents = uncappedAdvanceCapCents - summary.existingAdvanceOccupiedCents;
+    if (input.proposedAmountCents > remainingAdvanceCents) {
+      const prefix = input.errorPrefix ?? "无固定总价合同预付款超过合同约定的固定预付款上限";
+      const verb = input.actionVerb ?? "申请";
+      const remainingText = formatMoneyCentsAsYuan(
+        remainingAdvanceCents > 0n ? remainingAdvanceCents : 0n
+      );
+      throw new BadRequestException(`${prefix}，当前最多可${verb} ${remainingText} 元`);
+    }
+  } else if (
     summary.contractAmountCents !== null &&
     summary.rawContractRemainingCents !== null &&
     input.proposedAmountCents > summary.rawContractRemainingCents
@@ -542,6 +600,7 @@ export async function assertContractAdvanceCapacityForExistingPayment(
           amountYuan: true;
           amountLimitType: true;
           numericProtocolVersion: true;
+          draftData: true;
         };
       }) => Promise<ContractAdvanceVersionLimitRow | null>;
     };
@@ -572,7 +631,8 @@ export async function assertContractAdvanceCapacityForExistingPayment(
       amountCents: true,
       amountYuan: true,
       amountLimitType: true,
-      numericProtocolVersion: true
+      numericProtocolVersion: true,
+      draftData: true
     }
   });
   if (!version || version.contractId !== payment.contractId) {

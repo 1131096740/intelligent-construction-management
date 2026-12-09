@@ -184,7 +184,52 @@
             </t-radio-group>
           </label>
         </div>
-        <div class="full amount-field">
+        <div
+          v-if="!isChangeSupplement"
+          class="full supplement-direction-field"
+        >
+          <label><span class="field-label">金额性质<span class="required-mark" aria-hidden="true">*</span></span>
+            <t-radio-group
+              :model-value="effectiveAmountNature"
+              variant="default-filled"
+              :disabled="disabled"
+              @change="onAmountNatureSelect"
+            >
+              <t-radio-button value="fixed">固定总价</t-radio-button>
+              <t-radio-button value="uncapped">无固定总价</t-radio-button>
+            </t-radio-group>
+          </label>
+        </div>
+        <div
+          v-if="isUncapped"
+          class="full amount-field"
+        >
+          <t-alert
+            theme="info"
+            message="无固定总价（按实结算）：不填写固定合同总额，系统不写入 ¥0.00、不计入固定合同总额小计；下方合同清单可选填单价（数量可留空）或直接留空。"
+          />
+          <label
+            v-if="isInLedger"
+          >预付款固定上限（元，选填）
+            <t-input-number
+              :model-value="form.advanceLimitYuan ?? undefined"
+              :disabled="disabled"
+              :min="0"
+              :decimal-places="2"
+              theme="normal"
+              placeholder="不填则禁止发起合同预付款；如需预付请填写固定金额上限"
+              @change="onAdvanceLimitChange"
+            />
+          </label>
+          <span
+            v-if="isInLedger"
+            class="supporting"
+          >无固定总价合同默认禁止发起合同预付款；若合同明确约定固定预付款上限，填写后将按该上限控制累计预付款。</span>
+        </div>
+        <div
+          v-else
+          class="full amount-field"
+        >
           <label><span class="field-label">{{ isChangeSupplement ? "本次增减金额（元）" : "合同总金额（含税）" }}<span class="required-mark" aria-hidden="true">*</span></span>
             <t-input-number
               :model-value="isUnchangedSupplement ? 0 : (form.amountYuan ?? undefined)"
@@ -486,6 +531,11 @@ const partyBWarning = computed(() => {
 });
 const billPriced = computed(() => bill.value.rows.some(hasBillPrice));
 const isChangeSupplement = computed(() => form.value.contractTypeKey === "change_supplement");
+const isInLedger = computed(() => (form.value.contractRelationship ?? "in_ledger") === "in_ledger");
+const effectiveAmountNature = computed<"fixed" | "uncapped">(() =>
+  !isChangeSupplement.value && form.value.amountNature === "uncapped" ? "uncapped" : "fixed"
+);
+const isUncapped = computed(() => effectiveAmountNature.value === "uncapped");
 const effectiveChangeDirection = computed<SimpleContractChangeDirection>(() => {
   if (form.value.changeDirection === "increase" || form.value.changeDirection === "decrease" || form.value.changeDirection === "unchanged") {
     return form.value.changeDirection;
@@ -501,7 +551,7 @@ const originalAmountNum = computed(() => {
 });
 const originalAmountDisplay = computed(() => {
   if (!props.originalContract) return "—";
-  if (props.originalContract.isUnlimited) return "开口合同（不设上限）";
+  if (props.originalContract.isUnlimited) return "无固定总价";
   return originalAmountNum.value !== null ? `¥ ${formatNotionBillMoney(originalAmountNum.value)}` : "待核对";
 });
 const signedDeltaDisplay = computed(() => {
@@ -536,8 +586,27 @@ function onChangeDirectionSelect(value: unknown) {
   }
 }
 
+function onAmountNatureSelect(value: unknown) {
+  if (props.disabled) return;
+  if (value !== "fixed" && value !== "uncapped") return;
+  form.value.amountNature = value;
+  if (value === "uncapped") {
+    form.value.amountYuan = null;
+  } else {
+    form.value.advanceLimitYuan = null;
+    if (billPriced.value) {
+      form.value.amountYuan = bill.value.totalAmountInclTaxYuan;
+    }
+  }
+}
+
+function onAdvanceLimitChange(value: unknown) {
+  if (props.disabled) return;
+  form.value.advanceLimitYuan = typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+}
+
 function onAmountChange(value: unknown) {
-  if (isUnchangedSupplement.value || billPriced.value) return;
+  if (isUnchangedSupplement.value || isUncapped.value || billPriced.value) return;
   form.value.amountYuan = typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 const billRates = computed(() => notionBillTaxRates(bill.value));

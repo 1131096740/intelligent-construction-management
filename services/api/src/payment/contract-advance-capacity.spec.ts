@@ -229,5 +229,73 @@ describe("contract-advance-capacity (#559)", () => {
         )
       ).rejects.toThrow("合同预付款超过有效合同可批准总额，当前最多可批准 200,000.00 元");
     });
+
+    it("blocks contract advance on uncapped contracts without a fixed advanceLimitYuan and enforces cap when configured (#627)", async () => {
+      const tx = {
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "adv-paid-1",
+              sourceType: "contract_advance",
+              status: "paid",
+              requestedAmountCents: 30_000_00n,
+              approvedAmountCents: 30_000_00n,
+              paidAmountCents: 30_000_00n
+            }
+          ])
+        }
+      };
+
+      await expect(
+        assertContractAdvanceTotalCapacity(tx as never, {
+          contractId: "c-open",
+          projectId: "p-1",
+          contractVersion: {
+            id: "cv-open",
+            contractId: "c-open",
+            amountCents: 0n,
+            amountYuan: null,
+            amountLimitType: "unlimited",
+            numericProtocolVersion: 2,
+            draftData: { simpleForm: { amountNature: "uncapped", amountYuan: null } }
+          },
+          proposedAmountCents: 10_000_00n
+        })
+      ).rejects.toThrow("无固定总价合同未约定固定预付款上限，禁止发起合同预付款申请");
+
+      const allowed = await assertContractAdvanceTotalCapacity(tx as never, {
+        contractId: "c-open",
+        projectId: "p-1",
+        contractVersion: {
+          id: "cv-open",
+          contractId: "c-open",
+          amountCents: 0n,
+          amountYuan: null,
+          amountLimitType: "unlimited",
+          numericProtocolVersion: 2,
+          draftData: { simpleForm: { amountNature: "uncapped", amountYuan: null, advanceLimitYuan: 100000 } }
+        },
+        proposedAmountCents: 70_000_00n
+      });
+      expect(allowed.summary.unlimitedTotal).toBe(true);
+      expect(allowed.warning.unlimitedContractTotal).toBe(true);
+
+      await expect(
+        assertContractAdvanceTotalCapacity(tx as never, {
+          contractId: "c-open",
+          projectId: "p-1",
+          contractVersion: {
+            id: "cv-open",
+            contractId: "c-open",
+            amountCents: 0n,
+            amountYuan: null,
+            amountLimitType: "unlimited",
+            numericProtocolVersion: 2,
+            draftData: { simpleForm: { amountNature: "uncapped", amountYuan: null, advanceLimitYuan: 100000 } }
+          },
+          proposedAmountCents: 70_000_01n
+        })
+      ).rejects.toThrow("无固定总价合同预付款超过合同约定的固定预付款上限，当前最多可申请 70,000.00 元");
+    });
   });
 });

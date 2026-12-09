@@ -73,7 +73,7 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
       v-for="row in data?.revisions ?? []"
       :key="row.id"
     >
-      <p>{{ data?.contracts.find(c=>c.id===row.contractId)?.label }} · {{ row.amountCents===null?'未约定总额':`${centsTextToYuanText(row.amountCents)} 元` }} · {{ row.status==='confirmed'?'已确认':row.status==='returned'?'已退回':'待合同主管确认' }} · 生效日期 {{ row.effectiveAt.slice(0,10) }}</p>
+      <p>{{ data?.contracts.find(c=>c.id===row.contractId)?.label }} · {{ row.amountCents===null?'无固定总价':`${centsTextToYuanText(row.amountCents)} 元` }} · {{ row.status==='confirmed'?'已确认':row.status==='returned'?'已退回':'待合同主管确认' }} · 生效日期 {{ row.effectiveAt.slice(0,10) }}</p>
       <p>{{ row.reason }}</p>
       <template v-if="row.canConfirm">
         <t-button @click="decide(row.id,'confirm')">
@@ -120,7 +120,7 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
             <t-form-item label="修订后金额性质">
               <t-select
                 v-model="nature"
-                :options="[{value:'fixed',label:'确定金额'},{value:'uncapped',label:'未约定总额'}]"
+                :options="[{value:'fixed',label:'固定总价'},{value:'uncapped',label:'无固定总价'}]"
               />
             </t-form-item>
             <t-form-item

@@ -18,12 +18,15 @@ export interface SimpleContractParty {
   bankAccountNo?: string;
 }
 export type SimpleContractChangeDirection = "increase" | "decrease" | "unchanged";
+export type SimpleContractAmountNature = "fixed" | "uncapped";
 
 export interface SimpleContractForm {
   contractName: string;
   contractNo: string;
   contractTypeKey: ContractHtmlTemplateKey;
   contractRelationship?: "in_ledger" | "upward" | "affiliate";
+  amountNature?: SimpleContractAmountNature;
+  advanceLimitYuan?: number | null;
   changeDirection?: SimpleContractChangeDirection;
   changeAmountDeltaYuan?: string | null;
   partyA: SimpleContractParty;

@@ -10870,6 +10870,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       amountYuan?: Prisma.Decimal | null;
       amountLimitType?: string;
       numericProtocolVersion?: number;
+      draftData?: unknown;
       existingPayments?: Array<{
         id: string;
         sourceType: string;
@@ -10910,6 +10911,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
                 : overrides.amountYuan,
             amountLimitType: overrides.amountLimitType ?? "capped",
             numericProtocolVersion: overrides.numericProtocolVersion ?? 2,
+            draftData: overrides.draftData ?? null,
             effectiveAt: new Date("2026-12-01T00:00:00.000Z"),
             settlementMode: overrides.settlementMode ?? "settlement_required",
             signingSubjectType: "our_company"
@@ -11042,26 +11044,47 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
       expect(tx.paymentRequest.create).not.toHaveBeenCalled();
     });
 
-    it("allows open-ended V2 contract (null amountYuan) without hard total cap", async () => {
-      const tx = buildStageLessAdvanceTx({
+    it("blocks open-ended V2 contract (null amountYuan) without fixed advanceLimitYuan and allows within fixed cap (#627)", async () => {
+      const txNoCap = buildStageLessAdvanceTx({
         amountCents: 0n,
         amountYuan: null,
         amountLimitType: "unlimited"
       });
-      const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
-      const paymentService = new PaymentRequestService(new PaymentAmountService(), prisma as never);
+      const prismaNoCap = { $transaction: jest.fn(async (callback) => callback(txNoCap)) };
+      const serviceNoCap = new PaymentRequestService(new PaymentAmountService(), prismaNoCap as never);
 
-      const created = await paymentService.create({
+      await expect(
+        serviceNoCap.create({
+          sourceType: "contract_advance",
+          contractVersionId: "contract-version-v2",
+          code: "FK-YF-V2-OPEN-BLK",
+          requestedAmountCents: "80000000",
+          paymentMatter: "敞口框架合同备料预付款",
+          amountCalculationExplanation: "未约定固定预付款上限拦截验证"
+        } as never)
+      ).rejects.toThrow("无固定总价合同未约定固定预付款上限，禁止发起合同预付款申请");
+      expect(txNoCap.paymentRequest.create).not.toHaveBeenCalled();
+
+      const txWithCap = buildStageLessAdvanceTx({
+        amountCents: 0n,
+        amountYuan: null,
+        amountLimitType: "unlimited",
+        draftData: { simpleForm: { amountNature: "uncapped", amountYuan: null, advanceLimitYuan: 1000000 } }
+      });
+      const prismaWithCap = { $transaction: jest.fn(async (callback) => callback(txWithCap)) };
+      const serviceWithCap = new PaymentRequestService(new PaymentAmountService(), prismaWithCap as never);
+
+      const created = await serviceWithCap.create({
         sourceType: "contract_advance",
         contractVersionId: "contract-version-v2",
         code: "FK-YF-V2-OPEN",
         requestedAmountCents: "80000000",
         paymentMatter: "敞口框架合同备料预付款",
-        amountCalculationExplanation: "按首批发货清单估价预付 80 万元"
+        amountCalculationExplanation: "约定固定预付款上限 100 万元内预付 80 万元"
       } as never);
 
       expect(created.code).toBe("FK-YF-V2-OPEN");
-      expect(tx.paymentRequest.create).toHaveBeenCalledTimes(1);
+      expect(txWithCap.paymentRequest.create).toHaveBeenCalledTimes(1);
     });
   });
 });

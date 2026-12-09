@@ -340,7 +340,9 @@ function parseInput(input: unknown) {
 }
 
 function syncBillTerms(form: SimpleContractForm, bill: NotionBillDocument) {
-  if (billHasCalculatedAmount(bill)) {
+  if (form.amountNature === "uncapped") {
+    form.amountYuan = null;
+  } else if (billHasCalculatedAmount(bill)) {
     const amount = bill.totalAmountInclTaxYuan;
     form.amountYuan = amount >= 0 && Number.isSafeInteger(Math.round(amount * 100)) ? amount : null;
   }
@@ -491,6 +493,10 @@ export class ContractSimpleTakeoverService {
         ((isReturnedOrSubmittedDraft && (isCreator || isSuperAdmin)) ||
           (isSuperAdmin && pristine && !isCreator));
 
+      const isUncappedVersion =
+        version.amountLimitType === "unlimited" ||
+        version.amountLimitType === "uncapped" ||
+        form.amountNature === "uncapped";
       results.push({
         takeoverId: takeover.id,
         contractId: contract.id,
@@ -501,6 +507,7 @@ export class ContractSimpleTakeoverService {
         contractName: contract.name,
         contractTypeKey: contract.contractTypeKey ?? "other",
         contractRelationship: form.contractRelationship ?? "in_ledger",
+        amountNature: isUncappedVersion ? ("uncapped" as const) : ("fixed" as const),
         partyAName:
           form.partyA.name ||
           (form.contractRelationship === "affiliate" || form.contractRelationship === "upward"
@@ -508,7 +515,9 @@ export class ContractSimpleTakeoverService {
             : contract.companyEntityName || version.companyEntityNameSnapshot) ||
           "",
         counterparty: contract.counterparty,
-        amountYuan: version.amountYuan ? Number(version.amountYuan) : Number(version.amountCents) / 100,
+        amountYuan: isUncappedVersion
+          ? null
+          : (version.amountYuan ? Number(version.amountYuan) : Number(version.amountCents) / 100),
         historicalSettledYuan: Number(takeover.historicalSettledCents) / 100,
         historicalPaidYuan: totalHistoricalPaidYuanFromTakeover(takeover),
         signedScanCount: normalizedMeta.signedScanIds.length,
@@ -1333,8 +1342,9 @@ export class ContractSimpleTakeoverService {
             if (meta.signedScanIds.length < 1 || meta.signedScanIds.length > SIMPLE_TAKEOVER_SIGNED_SCAN_LIMIT) {
               throw new BadRequestException("请至少保留一份已签合同扫描件后再复核通过");
             }
-            const amountCents = yuanToExactCentsBigInt(form.amountYuan ?? 0);
-            if (amountCents <= 0n) {
+            const isUncappedContract = form.amountNature === "uncapped";
+            const amountCents = isUncappedContract ? 0n : yuanToExactCentsBigInt(form.amountYuan ?? 0);
+            if (!isUncappedContract && amountCents <= 0n) {
               throw new BadRequestException("合同总金额必须大于 0");
             }
 
@@ -2053,14 +2063,17 @@ export class ContractSimpleTakeoverService {
       inferredRelationship === "affiliate" || inferredRelationship === "upward"
         ? (version.affiliateNameSnapshot ?? contract.companyEntityName ?? "")
         : (contract.companyEntityName ?? version.companyEntityNameSnapshot ?? "");
+    const isUncappedVersion =
+      version.amountLimitType === "unlimited" || version.amountLimitType === "uncapped";
     return normalizeSimpleForm(draft[SIMPLE_FORM_KEY], normalizeSimpleForm({
       contractName: contract.name,
       contractNo: contract.code ?? "",
       contractTypeKey: mappedTypeKey,
       contractRelationship: inferredRelationship,
+      ...(isUncappedVersion ? { amountNature: "uncapped" as const } : {}),
       partyA: { name: fallbackPartyAName },
       partyB: { name: contract.counterparty },
-      amountYuan: version.amountYuan ? Number(version.amountYuan) : Number(version.amountCents) / 100,
+      amountYuan: isUncappedVersion ? null : (version.amountYuan ? Number(version.amountYuan) : Number(version.amountCents) / 100),
       invoiceType: version.invoiceType ? (invoiceByCode[version.invoiceType] ?? "") : "",
       taxRatePercent: version.defaultTaxRatePercent?.toString() ?? "",
       paymentTermsText: normalizePaymentAgreementText(version.paymentAgreementText) ?? ""
@@ -2154,7 +2167,8 @@ export class ContractSimpleTakeoverService {
       : null;
 
     const parsedRate = parseStrictTaxRate(form.taxRatePercent, "合同税率");
-    const cents = form.amountYuan == null ? 0 : Math.round(form.amountYuan * 100);
+    const isUncapped = form.amountNature === "uncapped";
+    const cents = isUncapped || form.amountYuan == null ? 0 : Math.round(form.amountYuan * 100);
     return {
       contractValues: {
         name: form.contractName,
@@ -2171,8 +2185,10 @@ export class ContractSimpleTakeoverService {
       },
       versionValues: {
         numericProtocolVersion: 2,
+        amountLimitType: isUncapped ? "unlimited" : "capped",
+        pricingNature: isUncapped ? "framework" : "fixed_total",
         amountCents: BigInt(cents),
-        amountYuan: form.amountYuan === null ? null : new Prisma.Decimal(cents).div(100),
+        amountYuan: isUncapped || form.amountYuan === null ? null : new Prisma.Decimal(cents).div(100),
         defaultTaxRatePercent: parsedRate !== undefined ? new Prisma.Decimal(parsedRate) : null,
         invoiceType: mapInvoiceType(form.invoiceType),
         paymentAgreementText: normalizePaymentAgreementText(form.paymentTermsText) ?? "按合同约定付款"
@@ -2448,7 +2464,7 @@ export class ContractSimpleTakeoverService {
       [takeover.projectId, "请选择所属项目"],
       [form.partyA.name, "请填写甲方单位名称"],
       [form.partyB.name, "请填写乙方单位名称"],
-      [Math.round((form.amountYuan ?? 0) * 100) > 0, "请填写大于零的合同金额"]
+      [form.amountNature === "uncapped" || Math.round((form.amountYuan ?? 0) * 100) > 0, "请填写大于零的合同金额，或选择「无固定总价」"]
     ].filter(([ok]) => !ok).map(([, msg]) => String(msg));
 
     const hasSignedScans = signedScans.length >= 1;

@@ -1,3 +1,4 @@
+import { normalizeNotionBill } from "@jiangkong/shared-domain";
 import { effectScope, nextTick, reactive } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContractRichBodyDocument } from "../../api/contract-workbench.api";
@@ -343,5 +344,41 @@ describe("ContractWorkbenchPage state", () => {
       form: expect.objectContaining({ contractTypeKey: "professional_subcontract" })
     }));
     expect(mocks.generate).toHaveBeenCalledWith("v1", { templateKey: "professional_subcontract", expectedRevision: 0 });
+  });
+
+  it("supports uncapped contracts with null amountYuan, optional unit-price bill, and fixed advance limit (#627)", async () => {
+    route.query = { projectId: "p1", contractTypeKey: "material_purchase" };
+    mocks.create.mockImplementation(async (payload: { form: SimpleContractForm }) =>
+      workbench({
+        richBody: null,
+        form: { ...form, ...payload.form, amountNature: "uncapped", amountYuan: null }
+      })
+    );
+    const page = await mount();
+    page.form.value.contractName = "钢筋单价框架敞口合同";
+    page.form.value.partyA = { companyId: "a", name: "我方公司" };
+    page.form.value.partyB = { name: "乙供应商" };
+    page.form.value.amountNature = "uncapped";
+    page.form.value.amountYuan = null;
+    page.form.value.advanceLimitYuan = 50000;
+    expect(page.hasCore.value).toBe(true);
+
+    // Updating a bill on an uncapped contract must NOT invent or overwrite amountYuan
+    page.notionBill.value = normalizeNotionBill({
+      version: 1,
+      columns: [],
+      rows: [{ id: "r1", cells: { name: "螺纹钢", unitPrice: 4200, taxRate: 13 } }]
+    }, "13");
+    expect(page.form.value.amountYuan).toBeNull();
+    expect(page.form.value.taxRatePercent).toBe("13");
+
+    await page.saveDraft();
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
+      form: expect.objectContaining({
+        amountNature: "uncapped",
+        amountYuan: null,
+        advanceLimitYuan: 50000
+      })
+    }));
   });
 });

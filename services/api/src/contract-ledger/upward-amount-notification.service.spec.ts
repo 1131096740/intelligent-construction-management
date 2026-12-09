@@ -73,7 +73,7 @@ it.each(["eligible","revoked","wrong-project","closed","unknown","uncapped","ret
     const sent=["eligible","unknown","uncapped"].includes(scenario);
     expect(sms.sendDutyIntent).toHaveBeenCalledTimes(sent?1:0);
     if(sent)expect(sms.sendDutyIntent).toHaveBeenCalledWith("13800000000",expect.objectContaining({
-      businessCode:"CON-1",participants:["合成施工企业","合成参与公司"],amountText:scenario==="uncapped"?"未约定总额":"修订为 1.25 元",
+      businessCode:"CON-1",participants:["合成施工企业","合成参与公司"],amountText:scenario==="uncapped"?"无固定总价":"修订为 1.25 元",
       targetPath:"/审批中心?review=independent%3Aupward_contract_amount_revision%3Arevision"
     }));
     expect([...events.values()].map(row=>row.action)).toEqual(sent?["queued","dispatch_claimed",scenario==="unknown"?"unknown":"accepted"]:

@@ -170,7 +170,7 @@ export async function additionalApprovalFacts(
         label: "合同金额",
         value:
           row.amountNature === "uncapped" || row.amountCents === null
-            ? "无固定总额上限"
+            ? "无固定总价"
             : money(row.amountCents)
       },
       { label: "合同摘要", value: row.summary || "详见合同附件" }

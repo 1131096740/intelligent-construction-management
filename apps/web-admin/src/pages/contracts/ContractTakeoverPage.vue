@@ -110,7 +110,14 @@
               {{ row.updatedAt ? dateFormat.format(new Date(row.updatedAt)) : "—" }}
             </template>
             <template #amountYuan="{ row }">
-              <span class="amount-num">¥ {{ formatMoney(row.amountYuan) }}</span>
+              <span
+                v-if="row.amountNature === 'uncapped' || row.amountYuan === null"
+                class="amount-num"
+              >无固定总价</span>
+              <span
+                v-else
+                class="amount-num"
+              >¥ {{ formatMoney(row.amountYuan) }}</span>
             </template>
             <template #opening="{ row }">
               <span class="amount-num">已结 {{ formatMoney(row.historicalSettledYuan) }} / {{ row.contractRelationship === "upward" ? "已收" : "已付" }} {{ formatMoney(row.historicalPaidYuan) }}</span>
@@ -571,7 +578,14 @@
             </div>
             <div>
               <dt>合同总金额（含税）</dt>
-              <dd class="amount-num">¥ {{ formatMoney(form.amountYuan ?? 0) }}</dd>
+              <dd class="amount-num">
+                <template v-if="form.amountNature === 'uncapped'">
+                  无固定总价<span v-if="form.advanceLimitYuan && form.advanceLimitYuan > 0">（约定预付款上限 ¥{{ formatMoney(form.advanceLimitYuan) }}）</span>
+                </template>
+                <template v-else>
+                  ¥ {{ formatMoney(form.amountYuan ?? 0) }}
+                </template>
+              </dd>
             </div>
             <div>
               <dt>发票与税率</dt>
@@ -1055,7 +1069,7 @@ const hasCore = computed(() => Boolean(
   form.value.contractName.trim() &&
   form.value.partyA.name.trim() &&
   form.value.partyB.name.trim() &&
-  Math.round((form.value.amountYuan ?? 0) * 100) > 0
+  (form.value.amountNature === "uncapped" || Math.round((form.value.amountYuan ?? 0) * 100) > 0)
 ));
 const hasScans = computed(() => signedScans.value.length > 0 || pendingScans.value.length > 0);
 const canSubmitReview = computed(() => editable.value && hasCore.value && signedScans.value.length > 0 && pendingScans.value.length === 0);
@@ -1065,7 +1079,7 @@ const projectName = computed(() =>
   "—"
 );
 const checks = computed(() => [
-  { label: "核心信息完整（项目、合同名称、甲乙方单位、合同金额）", ready: hasCore.value },
+  { label: "核心信息完整（项目、合同名称、甲乙方单位、合同金额或无固定总价）", ready: hasCore.value },
   { label: `已签合同扫描件已上传（当前 ${signedScans.value.length} 份，需 1~20 份）`, ready: hasScans.value && pendingScans.value.length === 0 },
   {
     label: `接管前历史期初金额（已结 ¥${formatMoney(historicalSettledYuan.value)} / ${isUpwardContract.value ? "已收" : "已付"} ¥${formatMoney(historicalPaidYuan.value)}，合同员可不填，由财务填写或核对确认）`,
@@ -1327,7 +1341,7 @@ function handleScopeChange(nextProjectId: string, nextRelationship: SimpleContra
 
 watch(notionBill, bill => {
   if (!editable.value) return;
-  if (bill.rows.some(hasBillPrice)) {
+  if (form.value.amountNature !== "uncapped" && bill.rows.some(hasBillPrice)) {
     form.value.amountYuan = bill.totalAmountInclTaxYuan;
   }
   const rates = notionBillTaxRates(bill);

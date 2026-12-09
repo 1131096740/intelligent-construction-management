@@ -99,6 +99,7 @@ import {
   type ContractTakeoverBalanceRow,
   toHistoricalContractPaymentBalance
 } from "../payment/contract-takeover-balance";
+import { readUncappedContractAdvanceLimitCents } from "../payment/contract-advance-capacity";
 import type { HistoricalContractPaymentBalance } from "../payment/settlement-payment-capacity";
 import { contractChangeVersionsReadModel } from "./contract-change-read-model";
 import {
@@ -109,7 +110,7 @@ import {
   type ContractDraftLifecycleFacts
 } from "./contract-draft-lifecycle";
 import { resolveContractOriginators } from "./contract-originators";
-import { loadContractOwnerRisk } from "./contract-owner-risk";
+import { formatContractOwnerRiskMessage, loadContractOwnerRisk } from "./contract-owner-risk";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
 import { settlementContractTypeBlockReason } from "../settlement/contract-settlement-capacity";
 
@@ -1386,6 +1387,14 @@ export class ContractReadService {
         ? "该合同已完成最终结算，不能再发起新的结算"
         : null;
       const canApplyContractDirectPayment = effectiveVersion && isConfirmedTextAgreementContract(contract, effectiveVersion);
+      const uncappedAdvanceCap = effectiveVersion
+        ? readUncappedContractAdvanceLimitCents({
+            amountLimitType: effectiveVersion.amountLimitType,
+            amountYuan: effectiveVersion.amountYuan,
+            numericProtocolVersion: effectiveVersion.numericProtocolVersion,
+            draftData: effectiveVersion.draftData
+          })
+        : null;
       const canApplyContractAdvance = Boolean(
         effectiveVersion &&
           effectiveVersion.signingSubjectType === "our_company" &&
@@ -1393,7 +1402,8 @@ export class ContractReadService {
           !canApplyContractDirectPayment &&
           contract.contractTypeKey !== "generic_contract" &&
           !settlementTypeBlockReason &&
-          effectiveVersion.settlementMode !== "direct_payment"
+          effectiveVersion.settlementMode !== "direct_payment" &&
+          (uncappedAdvanceCap === null || uncappedAdvanceCap > 0n)
       );
       const paymentSubjectBlockReason =
         effectiveVersion?.signingSubjectType === "upward"
@@ -2030,6 +2040,10 @@ export class ContractReadService {
     const directNumbers = directPending ? await directPendingNumbers(this.prisma, [version]) : null;
     const contractCode = directNumbers ? directPendingNumberLabel(directNumbers.get(version.id)) : contract.code ?? contract.temporaryCode ?? contract.id;
     const latestSettlement = settlements.at(-1);
+    const draftIncludesSelfUncapped =
+      version.status === "draft" &&
+      version.signingSubjectType !== "upward" &&
+      (version.amountLimitType === "unlimited" || version.amountLimitType === "uncapped");
     const ownerContractRiskReadModel = ownerContractRisk
       ? {
           status: ownerContractRisk.status,
@@ -2038,15 +2052,15 @@ export class ContractReadService {
           downstreamContractAmountCents:
             ownerContractRisk.downstreamContractAmountCents.toString(),
           excessAmountCents: ownerContractRisk.excessAmountCents.toString(),
-          message: ownerContractRisk.status === "clear"
-            ? "我方对下合同累计金额未超过业主主合同有效金额。"
-            : ownerContractRisk.status === "uncapped_owner_contract"
-              ? "项目已登记生效业主主合同（未约定固定总额），当前下游合同累计金额供审批参考。"
-              : ownerContractRisk.status === "missing_owner_contract"
-                ? "项目尚未登记生效业主主合同，本次合同终审必须显式确认风险。"
-                : `我方对下合同累计金额已超过业主主合同有效金额 ${formatMoneyCentsAsYuan(
-                    ownerContractRisk.excessAmountCents
-                  )} 元，本次合同终审必须显式确认风险。`,
+          message: formatContractOwnerRiskMessage(
+            draftIncludesSelfUncapped
+              ? {
+                  ...ownerContractRisk,
+                  uncappedDownstreamContractCount:
+                    (ownerContractRisk.uncappedDownstreamContractCount ?? 0) + 1
+                }
+              : ownerContractRisk
+          ),
           requiresExplicitConfirmation: Boolean(
             (ownerContractRisk.status === "missing_owner_contract" ||
               ownerContractRisk.status === "exceeds_owner_contract") &&
@@ -3722,10 +3736,11 @@ export class ContractReadService {
     amountYuan?: { toFixed(scale: number): string } | null;
   }, numericProtocol?: string, effectiveChangeAmount?: { effectiveAmountYuan: { toFixed(scale: number): string } | null }): string {
     assertContractDraftNumericProtocol(version, numericProtocol);
-    if (version.amountLimitType === "unlimited" &&
-      version.pricingNature === "framework"
+    if (
+      version.amountLimitType === "unlimited" ||
+      version.amountLimitType === "uncapped"
     ) {
-      return "不设合同总价";
+      return "无固定总价";
     }
     const amount = effectiveChangeAmount !== undefined
       ? effectiveChangeAmount.effectiveAmountYuan == null
@@ -4480,7 +4495,7 @@ export class ContractReadService {
 }
 
 /**
- * 导出金额值：已知金额用原始数值，未知金额保留「待确定/不设合同总价」
+ * 导出金额值：已知金额用原始数值，未知金额保留「待确定/无固定总价/不设合同总价」
  * 业务文案或空白，绝不补 0（A01/NUM-05）。
  */
 function contractExportAmountValue(
@@ -4492,7 +4507,7 @@ function contractExportAmountValue(
   }
   if (amountYuan === null) {
     return typeof amountDisplay === "string" &&
-      /待确定|不设合同总价/u.test(amountDisplay)
+      /待确定|不设合同总价|无固定总价/u.test(amountDisplay)
       ? amountDisplay
       : null;
   }

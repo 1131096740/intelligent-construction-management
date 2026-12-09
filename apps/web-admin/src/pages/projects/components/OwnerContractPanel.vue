@@ -528,7 +528,7 @@ function directionLabel(direction: string) {
 }
 
 function formatMoney(cents: string | null) {
-  return cents === null ? "未约定总额" : `${centsTextToYuanText(cents)} 元`;
+  return cents === null ? "无固定总价" : `${centsTextToYuanText(cents)} 元`;
 }
 
 function createContractForm() {
@@ -617,7 +617,7 @@ defineExpose({ openRecord, reload: load });
         <span>有效主合同总额（含补充协议）</span>
         <strong>
           {{ centsTextToYuanText(data.summary.effectiveFixedTotalCents) }} 元
-          <small v-if="data.summary.hasUncappedEffective">（另有未约定总额合同）</small>
+          <small v-if="data.summary.hasUncappedEffective">（另有无固定总价合同）</small>
         </strong>
       </div>
     </div>
@@ -779,8 +779,8 @@ defineExpose({ openRecord, reload: load });
           v-model="contractForm.amountNature"
           label="金额性质"
           :options="[
-            { label: '固定金额', value: 'fixed' },
-            { label: '未约定固定总额（按费率/据实结算）', value: 'uncapped' }
+            { label: '固定总价', value: 'fixed' },
+            { label: '无固定总价（按费率/据实结算）', value: 'uncapped' }
           ]"
         />
         <t-input
@@ -793,7 +793,7 @@ defineExpose({ openRecord, reload: load });
           v-else
           v-model="contractForm.estimatedAmountYuan"
           label="预估参考总额（元，选填）"
-          placeholder="如已有概算或暂估金额可填写，留空则显示未约定总额"
+          placeholder="如已有概算或暂估金额可填写，留空则显示无固定总价"
         />
         <t-input v-model="contractForm.taxRatePercent" label="约定税率（%）" placeholder="例如 9" />
         <t-select v-model="contractForm.pricingMethod" label="计价方式" :options="pricingMethodOptions" />

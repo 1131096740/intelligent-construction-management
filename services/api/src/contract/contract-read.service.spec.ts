@@ -4201,7 +4201,7 @@ describe("ContractReadService", () => {
         "HT-DEC-001": { amount: "¥180000.2500", amountYuan: "180000.2500" },
         "HT-PND-001": { amount: "¥150,000.00", amountYuan: "150000.00" },
         "HT-BASE-001": { amount: "¥50,000.00", amountYuan: "50000.00" },
-        "HT-FW-001": { amount: "不设合同总价", amountYuan: null }
+        "HT-FW-001": { amount: "无固定总价", amountYuan: null }
       };
 
       const recent = await service.listRecent(20, ["p1"], { actorUserId: "u-staff", numericProtocol: "2" });
@@ -4240,7 +4240,7 @@ describe("ContractReadService", () => {
       expect(exportedByCode.get("HT-DEC-001")).toEqual({ amountYuan: 180000.25, amountDisplay: "¥180000.2500" });
       expect(exportedByCode.get("HT-PND-001")).toEqual({ amountYuan: 150000, amountDisplay: "¥150,000.00" });
       expect(exportedByCode.get("HT-BASE-001")).toEqual({ amountYuan: 50000, amountDisplay: "¥50,000.00" });
-      expect(exportedByCode.get("HT-FW-001")).toEqual({ amountYuan: "不设合同总价", amountDisplay: "不设合同总价" });
+      expect(exportedByCode.get("HT-FW-001")).toEqual({ amountYuan: "无固定总价", amountDisplay: "无固定总价" });
 
       // Also verify injected ContractEffectiveTaxService batch path takes precedence over direct table read
       const readEffectiveContractChangeAmounts = jest.fn().mockResolvedValue(

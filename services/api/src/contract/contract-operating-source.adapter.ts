@@ -142,8 +142,8 @@ export class ContractOperatingSourceAdapter implements OperatingSourceAdapter {
     }
     if (!counterparty?.businessPartyVersionId) throw new BadRequestException("合同承诺缺少受控相对方快照，请先核对签约主体");
     const numeric2 = version.numericProtocolVersion === 2;
-    const knownAmount = version.amountLimitType !== "uncapped";
-    const priorAmount = predecessor && predecessor.amountLimitType !== "uncapped" ? predecessor.amountCents : 0n;
+    const knownAmount = version.amountLimitType !== "uncapped" && version.amountLimitType !== "unlimited";
+    const priorAmount = predecessor && predecessor.amountLimitType !== "uncapped" && predecessor.amountLimitType !== "unlimited" ? predecessor.amountCents : 0n;
     const economicRef = `contract:${contract.id}`;
     const economicExcludedCents = numeric2?null:await economicExcludedAt(tx, projectId, economicRef, version.effectiveAt, `${version.id}:${version.documentContentRevision}`);
     const Decimal=Prisma.Decimal.clone({precision:60});

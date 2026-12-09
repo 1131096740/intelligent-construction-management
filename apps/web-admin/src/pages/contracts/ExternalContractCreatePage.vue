@@ -459,8 +459,8 @@ onMounted(() => {
         <div class="ext-grid-3">
           <t-form-item label="金额约定方式" required-mark>
             <t-radio-group v-model="amountNature">
-              <t-radio value="fixed">固定总额合同</t-radio>
-              <t-radio value="uncapped">无固定总额上限（按实结算）</t-radio>
+              <t-radio value="fixed">固定总价</t-radio>
+              <t-radio value="uncapped">无固定总价（按实结算）</t-radio>
             </t-radio-group>
           </t-form-item>
 
@@ -472,6 +472,14 @@ onMounted(() => {
             <t-input v-model="taxRatePercent" placeholder="例如：13 或 9 或 3" />
           </t-form-item>
         </div>
+
+        <t-alert
+          v-if="amountNature === 'uncapped'"
+          theme="warning"
+          title="无固定总价敞口合同送审提示"
+          message="本合同为无固定总价敞口合同，不计入项目固定下游合同总额数值；送审后系统将显著提醒审批人重点核对单价及后续实际结算规模。"
+          class="ext-section"
+        />
 
         <div v-if="applicationType === 'outside'" class="ext-subsection">
           <div class="ext-subsection-title">下游合作单位补充资料（选填，归档入库时自动带入单位档案）</div>

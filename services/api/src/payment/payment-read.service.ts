@@ -2,7 +2,8 @@ import {
   CONTRACT_ADVANCE_WARNING_THRESHOLD_BPS,
   CONTRACT_ADVANCE_WARNING_THRESHOLD_TEXT,
   evaluateContractAdvanceWarning,
-  loadContractAdvanceCapacitySnapshot
+  loadContractAdvanceCapacitySnapshot,
+  readUncappedContractAdvanceLimitCents
 } from "./contract-advance-capacity";
 import {
   loadAffiliateContractPaymentCapacity,
@@ -2707,11 +2708,32 @@ export class PaymentReadService {
         contractVersion
       }
     );
-    const currentWarning = evaluateContractAdvanceWarning({
+    const uncappedAdvanceCapCents = snapshot.unlimitedTotal
+      ? (readUncappedContractAdvanceLimitCents({
+          amountLimitType: "unlimited",
+          draftData: contractVersion.draftData
+        }) ?? 0n)
+      : null;
+    const rawWarning = evaluateContractAdvanceWarning({
       contractAmountCents: snapshot.contractAmountCents,
       existingAdvanceOccupiedCents: snapshot.existingAdvanceOccupiedCents,
       currentRequestAmountCents: 0n
     });
+    const uncappedRemainingAdvanceCents =
+      uncappedAdvanceCapCents !== null && uncappedAdvanceCapCents > 0n
+        ? uncappedAdvanceCapCents > snapshot.existingAdvanceOccupiedCents
+          ? uncappedAdvanceCapCents - snapshot.existingAdvanceOccupiedCents
+          : 0n
+        : null;
+    const currentWarning = snapshot.unlimitedTotal
+      ? {
+          ...rawWarning,
+          message:
+            uncappedAdvanceCapCents !== null && uncappedAdvanceCapCents > 0n
+              ? `当前合同为无固定总价合同，合同约定固定预付款上限为 ¥${formatMoneyCentsAsYuan(uncappedAdvanceCapCents)}，当前剩余可申请预付款 ¥${formatMoneyCentsAsYuan(uncappedRemainingAdvanceCents ?? 0n)}。`
+              : "当前合同为无固定总价合同且未约定固定预付款上限，默认禁止发起合同预付款申请。"
+        }
+      : rawWarning;
     const advanceSummary: ContractAdvanceSummaryReadModel = {
       unlimitedTotal: snapshot.unlimitedTotal,
       contractAmountCents:
@@ -2721,7 +2743,9 @@ export class PaymentReadService {
       contractOccupiedCents: moneyCentsToApi(snapshot.contractOccupiedCents),
       contractRemainingCents:
         snapshot.contractRemainingCents === null
-          ? null
+          ? uncappedRemainingAdvanceCents === null
+            ? null
+            : moneyCentsToApi(uncappedRemainingAdvanceCents)
           : moneyCentsToApi(snapshot.contractRemainingCents),
       advancePaidCents: moneyCentsToApi(snapshot.advancePaidCents),
       advanceInFlightCents: moneyCentsToApi(snapshot.advanceInFlightCents),
@@ -2742,6 +2766,17 @@ export class PaymentReadService {
 
     const capacityExplanation = snapshot.unlimitedTotal
       ? [
+          ...(uncappedAdvanceCapCents !== null && uncappedAdvanceCapCents > 0n
+            ? [
+                {
+                  label: "约定固定预付款上限",
+                  amountCents: moneyCentsToApi(uncappedAdvanceCapCents),
+                  operator: "add" as const,
+                  note: "无固定总价合同仅可在约定固定预付款上限内申请预付款",
+                  tone: "primary" as const
+                }
+              ]
+            : []),
           {
             label: "已付合同预付款",
             amountCents: moneyCentsToApi(snapshot.advancePaidCents),
@@ -2760,7 +2795,10 @@ export class PaymentReadService {
             label: "累计已占用预付款",
             amountCents: moneyCentsToApi(snapshot.existingAdvanceOccupiedCents),
             operator: "result" as const,
-            note: "无固定总价合同不设合同总额硬上限，请审批把关",
+            note:
+              uncappedAdvanceCapCents !== null && uncappedAdvanceCapCents > 0n
+                ? `剩余可申请固定预付款额度 ¥${formatMoneyCentsAsYuan(uncappedRemainingAdvanceCents ?? 0n)}`
+                : "无固定总价合同未约定固定预付款上限，默认禁止发起预付款申请",
             tone: "warning" as const
           }
         ]

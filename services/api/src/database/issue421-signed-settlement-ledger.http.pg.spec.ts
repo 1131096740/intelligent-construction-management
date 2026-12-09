@@ -406,7 +406,7 @@ run("issue 421a signed settlement ledger and exports on real PostgreSQL and HTTP
     expect(framework.status).toBe(200);
     const frameworkHeaders = headersOf(framework.sheet!);
     const frameworkMoney = frameworkHeaders.indexOf("合同金额（元）") + 1;
-    expect(framework.sheet!.getRow(2).getCell(frameworkMoney).value).toBe("不设合同总价");
+    expect(framework.sheet!.getRow(2).getCell(frameworkMoney).value).toBe("无固定总价");
     // 全部金额未知时合计保持空白，不写 0。
     expect(framework.sheet!.getRow(3).getCell(frameworkMoney).value).toBeNull();
 

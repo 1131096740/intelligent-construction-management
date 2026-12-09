@@ -451,7 +451,7 @@ onMounted(() => {
         <t-descriptions-item label="合同金额">
           {{
             detail.amountNature === "uncapped" || !detail.amountCents
-              ? "无固定总额上限（按实结算）"
+              ? "无固定总价（按实结算）"
               : `${centsTextToYuanText(detail.amountCents)} 元`
           }}
         </t-descriptions-item>

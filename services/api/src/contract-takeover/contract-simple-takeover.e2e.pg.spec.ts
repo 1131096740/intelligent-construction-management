@@ -1560,4 +1560,163 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       projectConsolidation: "exclude_internal"
     });
   }, 60_000);
+
+  it("supports uncapped historical contract takeover without 0-yuan total, allows settlement, and enforces fixed advance limit (#627)", async () => {
+    const suffix = randomUUID().slice(0, 8);
+    // 1. 无固定总价（未设固定预付款上限）表内历史接管，仅填单价不填数量
+    const createNoCap = await api<{
+      takeover: { id: string; contractId: string; contractVersionId: string };
+      form: { amountNature?: string; amountYuan: number | null };
+      readiness: { hasCoreFields: boolean };
+    }>("contract_staff", "/contract-takeovers/simple", "POST", {
+      projectId,
+      form: {
+        contractName: `无固定总价材料框架接管-${suffix}`,
+        contractTypeKey: "material_purchase",
+        contractRelationship: "in_ledger",
+        amountNature: "uncapped",
+        amountYuan: null,
+        partyA: { companyId: companyEntityId, name: "云南建工合成签约主体" },
+        partyB: { name: `无总价供应商-${suffix}` },
+        taxRatePercent: "13",
+        invoiceType: "增值税专用发票",
+        paymentTermsText: "按月对账据实结算"
+      },
+      notionBill: {
+        version: 1,
+        columns: [],
+        rows: [
+          {
+            id: "unit-row-1",
+            cells: { name: "商品混凝土 C30", unit: "m³", unitPrice: 380, taxRate: 13 }
+          }
+        ]
+      }
+    });
+    expect(createNoCap.status).toBe(201);
+    expect(createNoCap.body.form.amountNature).toBe("uncapped");
+    expect(createNoCap.body.form.amountYuan).toBeNull();
+    expect(createNoCap.body.readiness.hasCoreFields).toBe(true);
+
+    const noCapId = createNoCap.body.takeover.id;
+    const noCapContractId = createNoCap.body.takeover.contractId;
+    const noCapVersionId = createNoCap.body.takeover.contractVersionId;
+
+    const scanForm1 = new FormData();
+    scanForm1.append("file", new Blob([await makeSamplePdfBytes(`OPEN1-${suffix}`)], { type: "application/pdf" }), `open1-${suffix}.pdf`);
+    expect(
+      (await fetch(`${baseUrl}/contract-takeovers/simple/${noCapId}/files`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${actors.contract_staff.token}` },
+        body: scanForm1
+      })).status
+    ).toBe(201);
+    expect((await api("contract_staff", `/contract-takeovers/simple/${noCapId}/submit-review`, "POST")).status).toBe(201);
+    expect(
+      (await api("finance_accountant", `/contract-takeovers/simple/${noCapId}/finance-confirm`, "POST", {
+        historicalSettledYuan: 0,
+        historicalPaidYuan: 0
+      })).status
+    ).toBe(201);
+    const approvedNoCap = await api("contract_director", `/contract-takeovers/simple/${noCapId}/approve-review`, "POST");
+    expect(approvedNoCap.status).toBe(201);
+
+    const noCapVersion = await prisma.contractVersion.findUniqueOrThrow({ where: { id: noCapVersionId } });
+    expect(noCapVersion.status).toBe("effective");
+    expect(noCapVersion.amountLimitType).toBe("unlimited");
+    expect(noCapVersion.amountYuan).toBeNull();
+
+    // 列表接口返回无固定总价且不伪造 0
+    const listRes = await api<Array<{ takeoverId: string; amountNature?: string; amountYuan: number | null }>>(
+      "contract_staff",
+      `/contract-takeovers/simple?projectId=${encodeURIComponent(projectId)}`
+    );
+    expect(listRes.status).toBe(200);
+    const listRow = listRes.body.find(item => item.takeoverId === noCapId);
+    expect(listRow).toMatchObject({ amountNature: "uncapped", amountYuan: null });
+
+    // 未填固定预付款上限的无固定总价合同严禁发起合同预付款
+    const blockedAdv = await api<{ message?: string }>("contract_staff", "/payments", "POST", {
+      sourceType: "contract_advance",
+      contractVersionId: noCapVersionId,
+      code: `FK-OPEN-BLK-${suffix}`,
+      requestedAmountCents: "1000000",
+      paymentMatter: "无上限敞口合同预付款拦截验证",
+      amountCalculationExplanation: "验证未约定固定预付款上限必须拦截"
+    });
+    expect(blockedAdv.status).toBe(400);
+    expect(blockedAdv.body.message).toContain("无固定总价合同未约定固定预付款上限");
+
+    // 合同台账详情统一展示「无固定总价」
+    const detailRes = await api<{ baseInfo: Array<{ label: string; value: string }> }>(
+      "contract_staff",
+      `/contracts/${noCapContractId}`
+    );
+    expect(detailRes.status).toBe(200);
+    expect(detailRes.body.baseInfo.find(item => item.label === "合同金额")?.value).toBe("无固定总价");
+
+    // 2. 约定了固定预付款上限（50,000 元）的无固定总价合同：允许上限内预付，超限拦截
+    const createWithCap = await api<{
+      takeover: { id: string; contractVersionId: string };
+    }>("contract_staff", "/contract-takeovers/simple", "POST", {
+      projectId,
+      form: {
+        contractName: `无固定总价含预付上限接管-${suffix}`,
+        contractTypeKey: "material_purchase",
+        contractRelationship: "in_ledger",
+        amountNature: "uncapped",
+        amountYuan: null,
+        advanceLimitYuan: 50000,
+        partyA: { companyId: companyEntityId, name: "云南建工合成签约主体" },
+        partyB: { name: `含上限供应商-${suffix}` },
+        taxRatePercent: "13",
+        invoiceType: "增值税专用发票",
+        paymentTermsText: "最高预付5万元，按月结算抵扣"
+      }
+    });
+    expect(createWithCap.status).toBe(201);
+    const capId = createWithCap.body.takeover.id;
+    const capVersionId = createWithCap.body.takeover.contractVersionId;
+
+    const scanForm2 = new FormData();
+    scanForm2.append("file", new Blob([await makeSamplePdfBytes(`OPEN2-${suffix}`)], { type: "application/pdf" }), `open2-${suffix}.pdf`);
+    expect(
+      (await fetch(`${baseUrl}/contract-takeovers/simple/${capId}/files`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${actors.contract_staff.token}` },
+        body: scanForm2
+      })).status
+    ).toBe(201);
+    expect((await api("contract_staff", `/contract-takeovers/simple/${capId}/submit-review`, "POST")).status).toBe(201);
+    expect(
+      (await api("finance_accountant", `/contract-takeovers/simple/${capId}/finance-confirm`, "POST", {
+        historicalSettledYuan: 0,
+        historicalPaidYuan: 0
+      })).status
+    ).toBe(201);
+    expect((await api("contract_director", `/contract-takeovers/simple/${capId}/approve-review`, "POST")).status).toBe(201);
+
+    // 超过固定上限 50,000 元 -> 拒绝
+    const overCapAdv = await api<{ message?: string }>("contract_staff", "/payments", "POST", {
+      sourceType: "contract_advance",
+      contractVersionId: capVersionId,
+      code: `FK-OPEN-OVER-${suffix}`,
+      requestedAmountCents: "5000100",
+      paymentMatter: "超固定预付款上限验证",
+      amountCalculationExplanation: "验证超过 50,000 元必须拦截"
+    });
+    expect(overCapAdv.status).toBe(400);
+    expect(overCapAdv.body.message).toContain("50,000.00");
+
+    // 固定上限内 30,000 元 -> 允许提交审批
+    const okCapAdv = await api<{ id: string }>("contract_staff", "/payments", "POST", {
+      sourceType: "contract_advance",
+      contractVersionId: capVersionId,
+      code: `FK-OPEN-OK-${suffix}`,
+      requestedAmountCents: "3000000",
+      paymentMatter: "固定预付款上限内预付",
+      amountCalculationExplanation: "约定预付上限 5 万元内首笔预付 3 万元"
+    });
+    expect(okCapAdv.status).toBe(201);
+  }, 60_000);
 });

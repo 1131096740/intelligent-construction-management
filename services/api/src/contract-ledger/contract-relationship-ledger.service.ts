@@ -209,7 +209,7 @@ export class ContractRelationshipLedgerService {
               : null;
           rows.push({ ...base(c.projectId, c.id, "owner"), reference: c.contractCode, name: c.contractName,
             signingParty: c.ownerName, counterparty: c.affiliateNameSnapshot ?? "施工企业", amountCents, occurredAt: c.signedAt.toISOString(),
-            accountingEffect: c.amountCents === null ? "业主合同依据（未约定固定总额）；结算确认项目收入" : delta !== 0n ? "业主合同依据（含已确认补充协议）；结算确认项目收入" : "业主合同依据；结算确认项目收入" });
+            accountingEffect: c.amountCents === null ? "业主合同依据（无固定总价）；结算确认项目收入" : delta !== 0n ? "业主合同依据（含已确认补充协议）；结算确认项目收入" : "业主合同依据；结算确认项目收入" });
         }
       } else if (section === "settlements") {
         const [settlements, externalSettlements, ownerSettlements, signedSettlements] = await Promise.all([

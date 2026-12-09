@@ -80,4 +80,13 @@ describe("historical takeover two-step workbench structure", () => {
     expect(step1).toContain('{ label: "对上合同（施工企业 ↔ 我方）", value: "upward" }');
     expect(step1).toContain("usePartyBSelect");
   });
+
+  it("supports uncapped contracts across takeover and step-1 workbench with unified 无固定总价 wording (#627)", () => {
+    const step1 = readFileSync(new URL("./workbench/SimpleContractStep1Form.vue", import.meta.url), "utf8");
+    expect(step1).toContain('<t-radio-button value="uncapped">无固定总价</t-radio-button>');
+    expect(step1).toContain("预付款固定上限（元，选填）");
+    expect(step1).not.toContain("开口合同（不设上限）");
+    expect(page).toContain('row.amountNature === \'uncapped\' || row.amountYuan === null');
+    expect(page).toContain('form.value.amountNature === "uncapped"');
+  });
 });

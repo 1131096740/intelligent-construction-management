@@ -197,6 +197,12 @@
         @next="showStep(3)"
       />
 
+      <t-alert
+        v-if="step === 3 && form.contractTypeKey !== 'change_supplement' && form.amountNature === 'uncapped'"
+        theme="warning"
+        title="无固定总价敞口合同送审提示"
+        message="本合同为无固定总价敞口合同，不计入项目固定下游合同总额数值；请审批人重点核对单价及后续实际结算规模。"
+      />
       <SimpleContractStep3Submit
         v-if="step === 3"
         ref="submitStep"

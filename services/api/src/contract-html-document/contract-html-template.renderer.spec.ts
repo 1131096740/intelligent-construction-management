@@ -68,7 +68,7 @@ describe("合同正文模板", () => {
     form.version.amountLimitType = "unlimited";
     const uncapped = renderContractHtmlTemplate(form);
     expect(uncapped.sourceFormSha256).not.toBe(original.sourceFormSha256);
-    expect(uncapped.html).toContain("金额待确定（开口合同）");
+    expect(uncapped.html).toContain("无固定总价（按实结算）。");
     expect(uncapped.html).not.toContain("小写");
   });
 

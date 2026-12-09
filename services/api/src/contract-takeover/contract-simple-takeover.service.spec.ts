@@ -1203,4 +1203,36 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       })
     );
   });
+
+  it("approves an uncapped historical contract takeover with amountLimitType=unlimited and null amountYuan (#627)", async () => {
+    const tx = makeApproveTx({
+      contractNo: "HT-OPEN-2026-001",
+      amountYuan: 0,
+      historicalSettledYuan: 0,
+      historicalPaidYuan: 0
+    });
+    const baseVersion = await tx.contractVersion.findUnique();
+    tx.contractVersion.findUnique = jest.fn().mockResolvedValue({
+      ...baseVersion,
+      amountCents: 0n,
+      amountYuan: null,
+      amountLimitType: "unlimited",
+      pricingNature: "framework",
+      draftData: {
+        ...baseVersion.draftData,
+        simpleForm: {
+          ...baseVersion.draftData.simpleForm,
+          amountNature: "uncapped",
+          amountYuan: null
+        }
+      }
+    });
+    const { service } = await buildService(tx);
+    const snap = await service.approveReview("takeover-1", "director-1");
+
+    expect(snap.takeover.takeoverStatus).toBe("confirmed");
+    expect(snap.form.amountNature).toBe("uncapped");
+    expect(snap.form.amountYuan).toBeNull();
+    expect(snap.version.amountYuan).toBeNull();
+  });
 });

@@ -23,7 +23,8 @@ export interface SimpleTakeoverListItem {
   contractRelationship?: "in_ledger" | "affiliate" | "upward";
   partyAName?: string;
   counterparty: string;
-  amountYuan: number;
+  amountNature?: "fixed" | "uncapped";
+  amountYuan: number | null;
   historicalSettledYuan: number;
   historicalPaidYuan: number;
   signedScanCount: number;

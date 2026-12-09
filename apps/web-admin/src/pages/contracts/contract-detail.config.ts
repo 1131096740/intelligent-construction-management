@@ -265,7 +265,8 @@ function uppercaseContractAmount(cents: number) {
 }
 
 export function simpleContractSummary(form: SimpleContractForm) {
-  const amountCents = form.amountYuan === null ? null : Math.round(form.amountYuan * 100);
+  const isUncapped = form.contractTypeKey !== "change_supplement" && form.amountNature === "uncapped";
+  const amountCents = isUncapped || form.amountYuan === null ? null : Math.round(form.amountYuan * 100);
   const partyFacts = (party: SimpleContractParty) => [
     { label: "名称", value: party.name || "—" },
     { label: "联系人", value: party.contactName },
@@ -277,8 +278,11 @@ export function simpleContractSummary(form: SimpleContractForm) {
   return {
     parties: [{ label: "甲方", facts: partyFacts(form.partyA) }, { label: "乙方", facts: partyFacts(form.partyB) }],
     terms: [
-      { label: "合同金额", value: amountCents === null ? "待确定" : formatContractDetailYuan(amountCents / 100) },
-      { label: "金额大写", value: amountCents === null ? "—" : uppercaseContractAmount(amountCents) },
+      { label: "合同金额", value: isUncapped ? "无固定总价" : amountCents === null ? "待确定" : formatContractDetailYuan(amountCents / 100) },
+      { label: "金额大写", value: isUncapped || amountCents === null ? "—" : uppercaseContractAmount(amountCents) },
+      ...(isUncapped && form.advanceLimitYuan && form.advanceLimitYuan > 0
+        ? [{ label: "约定预付款上限", value: formatContractDetailYuan(form.advanceLimitYuan) }]
+        : []),
       { label: "税率", value: form.taxRatePercent ? `${form.taxRatePercent}%` : "—" },
       { label: "发票类型", value: form.invoiceType || "—" },
       { label: "计价方式", value: ({ tax_inclusive: "含税", tax_exclusive: "不含税" } as Record<string, string>)[form.pricingMode] ?? (form.pricingMode || "—") },
