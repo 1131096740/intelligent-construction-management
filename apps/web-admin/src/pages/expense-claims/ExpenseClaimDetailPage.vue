@@ -49,6 +49,8 @@ import JgResultState from "../../components/JgResultState.vue";
 import { displayExpenseAmount, parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
 import ExpenseClaimSubmissionHistory from "./components/ExpenseClaimSubmissionHistory.vue";
 import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.vue";
+import ExpenseClaimLinesCards from "./components/ExpenseClaimLinesCards.vue";
+import ExpenseClaimNonLoanFundsCard from "./components/ExpenseClaimNonLoanFundsCard.vue";
 import ExpenseClaimAttachmentGallery from "./components/ExpenseClaimAttachmentGallery.vue";
 import ExpenseClaimAttachmentUploader from "./components/ExpenseClaimAttachmentUploader.vue";
 import ExpenseClaimLoanFundsPanel from "./components/ExpenseClaimLoanFundsPanel.vue";
@@ -355,17 +357,6 @@ const tabs = computed(() => [
   { value: "history", label: "提交记录" },
   { value: "funds", label: "资金结果" }
 ]);
-const columns = [
-  { colKey: "sortOrder", title: "序号", width: 70 },
-  { colKey: "expenseCategory", title: "费用类别", width: 120 },
-  { colKey: "occurredOn", title: "发生日期", width: 120 },
-  { colKey: "purpose", title: "用途说明", minWidth: 200 },
-  { colKey: "quantity", title: "数量", width: 90, align: "right" as const },
-  { colKey: "receiptCount", title: "单据张数", width: 100, align: "right" as const },
-  { colKey: "amount", title: "金额", width: 120, align: "right" as const },
-  { colKey: "evidenceType", title: "证据类型", width: 130 },
-  { colKey: "remark", title: "备注", minWidth: 160 }
-];
 const title = computed(() => detail.value?.generalProcurement ? "综合采购付款" : detail.value ? ({ reimbursement: "费用报销", loan: "暂支备用金", incidental_expense: "零星费用" } as const)[detail.value.claimType] : "费用申请");
 function loanChannelLabel(channel: string | null | undefined) {
   return channel === "public_cash" ? "现金（综合部主管放款）" : "公司（财务/出纳放款）";
@@ -380,7 +371,6 @@ function statusLabel(value: string, hasRejection = false) {
   return ({ draft: "草稿", approval_pending: "审批中", approved_pending_payment: "待公司付款", partially_paid: "部分公司付款", paid: "公司补付完成", approved_pending_disbursement: "待放款", partially_disbursed: "部分放款", disbursed: "已放款", offset_completed: "借款冲销完成", rejected: "已驳回", voided: "已放弃", withdrawn: "已放弃" } as Record<string, string>)[value] ?? value;
 }
 function tone(value: string, hasRejection = false) { return ["offset_completed", "disbursed", "paid"].includes(value) ? "success" as const : value === "rejected" || (value === "draft" && hasRejection) ? "danger" as const : ["draft", "voided", "withdrawn"].includes(value) ? "default" as const : "warning" as const; }
-function evidenceType(value: string) { return ({ invoice: "发票", receipt_or_other: "收据或其他凭证", none: "无凭证" } as Record<string, string>)[value] ?? value; }
 function date(value: string | null) { return value ? formatBeijingDateTime(value, { seconds: true, emptyText: "未记录" }) : "未记录"; }
 function matchesRecordedCashPayment(
   detail: ExpenseClaimDetailReadModel,
@@ -1650,45 +1640,11 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               <h2 class="expense-review-evidence__heading">
                 费用明细（{{ detail.lines.length }} 项）
               </h2>
-              <t-table
-                class="jg-desktop-record-list"
-                row-key="id"
-                size="small"
-                :columns="columns"
-                :data="detail.lines"
-                :scroll="{ x: 960 }"
-                horizontal-scroll-affixed-bottom
-              >
-                <template #amount="{ row }">
-                  {{ displayExpenseAmount(row.amountYuan, row.amountCents) }}
-                </template>
-                <template #evidenceType="{ row }">
-                  {{ evidenceType(row.evidenceType) }}
-                </template>
-              </t-table>
-              <div
-                class="jg-mobile-record-list"
-                aria-label="审批费用明细"
-              >
-                <t-card
-                  v-for="line in detail.lines"
-                  :key="line.id"
-                  class="expense-claim-detail__line-card"
-                  size="small"
-                  :bordered="true"
-                >
-                  <div class="expense-claim-detail__line-heading">
-                    <strong>第 {{ line.sortOrder }} 行 · {{ line.expenseCategory }}</strong>
-                    <strong>{{ displayExpenseAmount(line.amountYuan, line.amountCents) }}</strong>
-                  </div>
-                  <p>{{ line.purpose }}</p>
-                  <dl class="expense-claim-detail__business-fields">
-                    <div><dt>发生日期</dt><dd>{{ line.occurredOn }}</dd></div>
-                    <div><dt>单据张数</dt><dd>{{ line.receiptCount }}</dd></div>
-                    <div><dt>证据类型</dt><dd>{{ evidenceType(line.evidenceType) }}</dd></div>
-                  </dl>
-                </t-card>
-              </div>
+              <ExpenseClaimLinesCards
+                :lines="detail.lines"
+                :scroll-x="960"
+                mobile-aria-label="审批费用明细"
+              />
             </div>
 
             <div class="expense-review-evidence__block">
@@ -2520,45 +2476,10 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
             class="jg-table-region jg-table-region--wide"
             :bordered="true"
           >
-            <t-table
-              class="jg-desktop-record-list"
-              row-key="id"
-              size="small"
-              :columns="columns"
-              :data="detail.lines"
-              :scroll="{ x: 1000 }"
-              horizontal-scroll-affixed-bottom
-            >
-              <template #amount="{ row }">
-                {{ displayExpenseAmount(row.amountYuan, row.amountCents) }}
-              </template>
-              <template #evidenceType="{ row }">
-                {{ evidenceType(row.evidenceType) }}
-              </template>
-            </t-table>
-            <div
-              class="jg-mobile-record-list"
-              aria-label="费用明细概览"
-            >
-              <t-card
-                v-for="line in detail.lines"
-                :key="line.id"
-                class="expense-claim-detail__line-card"
-                size="small"
-                :bordered="true"
-              >
-                <div class="expense-claim-detail__line-heading">
-                  <strong>第 {{ line.sortOrder }} 行 · {{ line.expenseCategory }}</strong>
-                  <strong>{{ displayExpenseAmount(line.amountYuan, line.amountCents) }}</strong>
-                </div>
-                <p>{{ line.purpose }}</p>
-                <dl class="expense-claim-detail__business-fields">
-                  <div><dt>发生日期</dt><dd>{{ line.occurredOn }}</dd></div>
-                  <div><dt>单据张数</dt><dd>{{ line.receiptCount }}</dd></div>
-                  <div><dt>证据类型</dt><dd>{{ evidenceType(line.evidenceType) }}</dd></div>
-                </dl>
-              </t-card>
-            </div>
+            <ExpenseClaimLinesCards
+              :lines="detail.lines"
+              mobile-aria-label="费用明细概览"
+            />
           </t-card>
 
           <t-card
@@ -2594,54 +2515,11 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
           class="jg-table-region jg-table-region--wide"
           :bordered="true"
         >
-          <t-table
-            class="jg-desktop-record-list"
-            row-key="id"
-            size="small"
-            :columns="columns"
-            :data="detail.lines"
-            :scroll="{ x: 1000 }"
-            horizontal-scroll-affixed-bottom
-          >
-            <template #amount="{ row }">
-              {{ displayExpenseAmount(row.amountYuan, row.amountCents) }}
-            </template>
-            <template #evidenceType="{ row }">
-              {{ evidenceType(row.evidenceType) }}
-            </template>
-          </t-table>
-          <div
-            class="jg-mobile-record-list"
-            aria-label="费用明细"
-          >
-            <t-empty
-              v-if="!detail.lines.length"
-              description="暂无费用明细"
-            />
-            <t-card
-              v-for="line in detail.lines"
-              :key="line.id"
-              class="expense-claim-detail__line-card"
-              size="small"
-              :bordered="true"
-            >
-              <div class="expense-claim-detail__line-heading">
-                <strong>第 {{ line.sortOrder }} 行 · {{ line.expenseCategory }}</strong>
-                <strong>{{ displayExpenseAmount(line.amountYuan, line.amountCents) }}</strong>
-              </div>
-              <p>{{ line.purpose }}</p>
-              <dl class="expense-claim-detail__business-fields">
-                <div><dt>发生日期</dt><dd>{{ line.occurredOn }}</dd></div>
-                <div><dt>数量</dt><dd>{{ line.quantity ?? "—" }}</dd></div>
-                <div><dt>单据张数</dt><dd>{{ line.receiptCount }}</dd></div>
-                <div><dt>证据类型</dt><dd>{{ evidenceType(line.evidenceType) }}</dd></div>
-                <div
-                  v-if="line.remark"
-                  class="expense-claim-detail__wide-field"
-                ><dt>备注</dt><dd>{{ line.remark }}</dd></div>
-              </dl>
-            </t-card>
-          </div>
+          <ExpenseClaimLinesCards
+            :lines="detail.lines"
+            mobile-aria-label="费用明细"
+            :detailed-mobile="true"
+          />
         </t-card>
         <t-card
           v-else-if="!workbenchAction && !actionPage && tab === 'attachments'"
@@ -2688,59 +2566,10 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
             mode="ledger"
             @updated="loadDetail"
           />
-          <t-descriptions
+          <ExpenseClaimNonLoanFundsCard
             v-else
-            :column="1"
-            bordered
-          >
-            <t-descriptions-item label="借款冲销">
-              {{ amount(detail.loanOffsetAmountCents) }}
-            </t-descriptions-item>
-            <t-descriptions-item label="公司待付">
-              {{ amount(detail.companyPayableAmountCents) }}
-            </t-descriptions-item>
-            <t-descriptions-item label="实际放款">
-              {{ amount(detail.fundedAmountCents) }}
-            </t-descriptions-item>
-            <t-descriptions-item
-              :label="detail.claimType === 'reimbursement' ? '公司补付明细' : '实际付款明细'"
-            >
-              <div
-                v-if="detail.paymentExecutions.length"
-                class="expense-claim-detail__payment-list"
-              >
-                <span
-                  v-for="payment in detail.paymentExecutions"
-                  :key="payment.id"
-                >
-                  {{ date(payment.paidAt) }} · {{ payment.paymentMethod }} · {{ amount(payment.amountCents) }}
-                  <template v-if="payment.registeredFunding">
-                    · 实际付款账户 {{ payment.registeredFunding.actualPayerName }}
-                    <router-link
-                      v-if="payment.registeredFunding.relationshipEntryId"
-                      :to="{ path: '/公司互转台账', query: { projectId: detail.projectId ?? undefined, originalOperationalPaymentId: payment.registeredFunding.relationshipEntryId, view: 'history' } }"
-                    >
-                      查看公司代付归还
-                    </router-link>
-                  </template>
-                </span>
-              </div>
-              <span v-else>{{ detail.claimType === 'reimbursement' ? '尚未登记实际补付' : '尚未登记实际付款' }}</span>
-            </t-descriptions-item>
-            <t-descriptions-item label="付讫归档 PDF">
-              <span
-                v-if="detail.finalPaymentPdf"
-              >
-                已归档（{{ date(detail.finalPaymentPdf.createdAt) }}）
-              </span>
-              <span v-else>
-                待公司补付全部完成后生成
-              </span>
-            </t-descriptions-item>
-            <t-descriptions-item label="付款方式">
-              {{ detail.paymentMethod ?? '待办理' }}
-            </t-descriptions-item>
-          </t-descriptions>
+            :detail="detail"
+          />
         </t-card>
       </template>
     </JgResultState>
@@ -3044,24 +2873,6 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
   white-space: pre-wrap;
 }
 
-.expense-claim-detail__line-card + .expense-claim-detail__line-card {
-  margin-top: var(--jg-space-md);
-}
-
-.expense-claim-detail__line-card p {
-  margin: var(--jg-space-xs) 0 var(--jg-space-md);
-  overflow-wrap: anywhere;
-}
-
-.expense-claim-detail__line-heading {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--jg-space-sm);
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-
 @container jg-page (max-width: 840px) {
   .expense-claim-detail__business-fields,
   .expense-claim-detail__header :deep(.business-detail-header__facts) {
@@ -3126,6 +2937,5 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
 .expense-claim-detail__source-purchase { display: grid; gap: var(--jg-space-xs); }
 .expense-claim-detail__source-purchase small { color: var(--jg-color-text-tertiary); }
 .expense-claim-detail__payment-subject { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); }
-.expense-claim-detail__payment-list { display: grid; gap: var(--jg-space-xs); }
 .expense-claim-detail__repayment-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); }
 </style>

@@ -133,104 +133,14 @@
         </t-tabs>
       </nav>
 
-      <section
+      <PaymentDetailOverviewTab
         v-if="!paymentReviewEnabled && activeTab === 'overview'"
-        class="tab-content"
-        aria-label="付款概览"
-      >
-        <section
-          v-if="paymentDetail.businessEntryHistory?.length"
-          class="content-panel"
-          aria-label="付款申请提交记录"
-        >
-          <header class="section-heading">
-            <div>
-              <h2>提交记录</h2>
-              <p>按付款申请创建时冻结的字段定义和值展示。</p>
-            </div>
-          </header>
-          <BusinessEntryGrid
-            v-for="snapshot in paymentDetail.businessEntryHistory"
-            :key="`${snapshot.sceneKey}:${snapshot.revision}:${snapshot.frozenAt}`"
-            :definition="snapshot.definition"
-            :model-value="[frozenSnapshotDraft(snapshot)]"
-            :readonly="true"
-          />
-        </section>
-
-        <section class="content-panel content-panel--plain">
-          <header class="section-heading">
-            <div>
-              <h2>审批与合同信息</h2>
-              <p>审批状态与实际付款状态分开呈现，避免把审批通过误解为已付款。</p>
-            </div>
-          </header>
-          <dl class="meta-grid">
-            <div
-              v-for="item in paymentOverviewMetaView"
-              :key="item.label"
-            >
-              <dt>{{ item.label }}</dt>
-              <dd>
-                <t-tag
-                  v-if="item.tone"
-                  size="small"
-                  :theme="tagTheme(item.tone)"
-                  variant="light"
-                >
-                  {{ item.value }}
-                </t-tag>
-                <span v-else>{{ item.value }}</span>
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        <section class="content-panel overview-grid">
-          <div class="overview-section">
-            <header class="section-heading">
-              <div>
-                <h2>基础信息</h2>
-                <p>展示本次申请的来源、金额和经办信息。</p>
-              </div>
-            </header>
-            <dl class="info-list">
-              <template
-                v-for="item in paymentBaseInfoUniqueView"
-                :key="item.label"
-              >
-                <dt>{{ item.label }}</dt>
-                <dd :class="{ 'payment-agreement-text': item.label.includes('付款约定') }">
-                  {{ item.value }}
-                </dd>
-              </template>
-            </dl>
-          </div>
-
-          <div class="overview-section">
-            <header class="section-heading">
-              <div>
-                <h2>追溯规则</h2>
-                <p>用于解释这笔付款为什么能办、如何继续办理。</p>
-              </div>
-            </header>
-            <ul class="rule-list">
-              <li
-                v-for="rule in paymentTraceRulesView"
-                :key="rule"
-              >
-                {{ rule }}
-              </li>
-            </ul>
-          </div>
-        </section>
-
-        <div class="execution-boundary">
-          <span aria-hidden="true" />
-          <strong>实付办理说明</strong>
-          <p>{{ paymentExecutionBlockMessageView }}</p>
-        </div>
-      </section>
+        :business-entry-history="paymentDetail.businessEntryHistory ?? []"
+        :overview-meta="paymentOverviewMetaView"
+        :base-info="paymentBaseInfoUniqueView"
+        :trace-rules="paymentTraceRulesView"
+        :execution-block-message="paymentExecutionBlockMessageView"
+      />
 
       <section
         v-else-if="activeTab === 'process'"
@@ -724,57 +634,13 @@
         </section>
       </section>
 
-      <section
-        v-else-if="activeTab === 'related'"
-        class="tab-content"
-        aria-label="付款关联记录"
-      >
-        <section class="content-panel">
-          <header class="section-heading">
-            <div>
-              <h2>业务链路</h2>
-              <p>查看当前付款关联的合同、结算及其他业务记录。</p>
-            </div>
-          </header>
-          <div class="chain-links">
-            <t-link
-              v-for="link in paymentDetailChainLinksView"
-              :key="link.to"
-              theme="primary"
-              @click="openChainLink(link.to)"
-            >
-              {{ link.label }}
-            </t-link>
-            <EmptyBusinessState
-              v-if="!paymentDetailChainLinksView.length"
-              title="暂无关联记录"
-              description="当前付款暂无可跳转的关联业务记录。"
-            />
-          </div>
-        </section>
-      </section>
-
-      <section
-        v-else-if="activeTab === 'audit'"
-        class="tab-content"
-        aria-label="付款审计"
-      >
-        <section class="content-panel">
-          <header class="section-heading">
-            <div>
-              <h2>审批与办理时间线</h2>
-              <p>这里展示当前付款详情返回的时间线；全量安全审计请进入审计台账。</p>
-            </div>
-            <t-button
-              variant="outline"
-              @click="openChainLink('/audit')"
-            >
-              打开审计台账
-            </t-button>
-          </header>
-          <ApprovalTimeline :items="paymentApprovalTimelineView" />
-        </section>
-      </section>
+      <PaymentDetailRelatedAuditSection
+        v-else-if="activeTab === 'related' || activeTab === 'audit'"
+        :mode="activeTab === 'audit' ? 'audit' : 'related'"
+        :chain-links="paymentDetailChainLinksView"
+        :approval-timeline="paymentApprovalTimelineView"
+        @open-chain-link="openChainLink"
+      />
     </template>
 
     <section
@@ -911,7 +777,6 @@
 <script setup lang="ts">
 import { chinaDateTimeInput, requiredPastChinaDate } from "@jiangkong/shared-domain";
 import CompanyBankEventSelect from "../../components/CompanyBankEventSelect.vue";
-import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot, CoreFlowTone } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
@@ -954,7 +819,6 @@ import {
   type PaymentLifecycleDetailReadModel,
   type PreparePaymentApprovalReviewActionResult
 } from "../../api/core-flow-read.api";
-import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
 import BusinessDraftAction, {
   type BusinessDraftActionRequest
@@ -963,11 +827,11 @@ import BusinessDetailHeader from "../../components/BusinessDetailHeader.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import { useAuthStore } from "../../auth/auth.store";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
 import MoneyInput from "../../components/MoneyInput.vue";
 import BusinessEntryReadonlySnapshot from "../../components/BusinessEntryReadonlySnapshot.vue";
-import BusinessEntryGrid from "../../components/BusinessEntryGrid.vue";
+import PaymentDetailOverviewTab from "./components/PaymentDetailOverviewTab.vue";
+import PaymentDetailRelatedAuditSection from "./components/PaymentDetailRelatedAuditSection.vue";
 import PaymentFinanceEntryForm from "./PaymentFinanceEntryForm.vue";
 import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -980,7 +844,6 @@ import {
 import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import type {
-  PaymentDetailTone,
   PaymentExecutionAllocationRow,
   PaymentExecutionCoverageRow
 } from "./payment-detail.config";
@@ -2644,10 +2507,6 @@ function performPaymentFileDownload(values: { reason: string; password: string }
   });
 }
 
-function tagTheme(tone: PaymentDetailTone | CoreFlowTone) {
-  return tone;
-}
-
 onMounted(async () => {
   const [, users] = await Promise.all([
     reloadPaymentDetail(),
@@ -2660,15 +2519,6 @@ onBeforeUnmount(() => {
   paymentExecutionComponentActive = false;
   clearPaymentDetailTransientState();
 });
-function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEntryDraftPayload {
-  return {
-    sceneKey: snapshot.sceneKey,
-    definitionVersion: snapshot.definitionVersion,
-    target: snapshot.target,
-    expectedRevision: snapshot.revision,
-    values: snapshot.values
-  };
-}
 </script>
 
 <style scoped>
@@ -2767,90 +2617,6 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
   overflow: hidden;
 }
 
-.overview-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr);
-  gap: 0;
-  padding: 0;
-}
-
-.overview-section {
-  min-width: 0;
-  padding: var(--jg-space-lg-plus) var(--jg-space-xl);
-}
-
-.overview-section + .overview-section {
-  border-left: var(--jg-border-width-base) solid var(--jg-border);
-  background: var(--jg-bg-muted);
-}
-
-.execution-boundary {
-  display: grid;
-  grid-template-columns: var(--jg-layout-dot-sm) auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--jg-space-sm-plus);
-  padding: var(--jg-space-md) var(--jg-space-lg);
-  border: var(--jg-border-width-base) solid var(--jg-border);
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-warning-soft);
-  color: var(--jg-text-main);
-  font-size: 13px;
-}
-
-.execution-boundary > span {
-  width: var(--jg-layout-dot-sm);
-  height: var(--jg-layout-dot-sm);
-  margin-top: var(--jg-space-xs);
-  border-radius: 50%;
-  background: var(--jg-color-warning);
-}
-
-.execution-boundary strong {
-  color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-body);
-}
-
-.execution-boundary p {
-  margin: 0;
-  line-height: var(--jg-line-height-body);
-}
-
-.info-list {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
-  gap: var(--jg-space-md) var(--jg-space-lg-plus);
-  margin: 0;
-  align-items: baseline;
-}
-
-.info-list dt {
-  color: var(--jg-text-muted);
-  font-size: var(--jg-font-size-meta);
-  font-weight: var(--jg-font-weight-regular);
-}
-
-.info-list dd {
-  margin: 0;
-  color: var(--jg-text-strong);
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-medium);
-  overflow-wrap: anywhere;
-}
-
-.payment-agreement-text {
-  white-space: pre-wrap;
-}
-
-.rule-list {
-  display: grid;
-  gap: var(--jg-space-sm);
-  margin: 0;
-  padding-left: var(--jg-space-lg);
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
-  line-height: var(--jg-line-height-body);
-}
-
 .action-grid {
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: var(--jg-space-md);
@@ -2881,21 +2647,6 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
   padding: var(--jg-space-lg);
   margin: 0;
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-.chain-links {
-  gap: var(--jg-space-md);
-}
-
-@media (max-width: 1100px) {
-  .overview-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .overview-section + .overview-section {
-    border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-    border-left: 0;
-  }
 }
 
 @media (max-width: 760px) {
