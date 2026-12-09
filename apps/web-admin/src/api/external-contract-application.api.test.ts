@@ -3,6 +3,7 @@ import {
   getExternalContractApplicationDetail,
   listExternalContractApplications
 } from "./external-contract-application.api";
+import { normalizeExternalContractDetail } from "../pages/contracts/external-contract-detail.normalize";
 
 vi.mock("./api-fetch", () => ({ apiFetch: vi.fn() }));
 import { apiFetch } from "./api-fetch";
@@ -195,7 +196,9 @@ describe("external contract application API normalizers", () => {
       )
     );
 
-    const detail = await getExternalContractApplicationDetail("app-upward-1");
+    const rawDetail = await getExternalContractApplicationDetail("app-upward-1");
+    expect(rawDetail.availableActions).toEqual(["upload_signed_archive"]);
+    const detail = normalizeExternalContractDetail(rawDetail);
     expect(detail.project).toEqual({
       id: "proj-1",
       name: "星海科创园综合楼施工项目",

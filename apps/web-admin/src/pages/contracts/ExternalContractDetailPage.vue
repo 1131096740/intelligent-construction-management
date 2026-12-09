@@ -23,6 +23,7 @@ import {
 } from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { normalizeExternalContractDetail } from "./external-contract-detail.normalize";
 
 const route = useRoute();
 const router = useRouter();
@@ -107,11 +108,12 @@ async function loadDetail() {
   errorText.value = "";
   try {
     const res = await getExternalContractApplicationDetail(applicationId.value);
-    detail.value = res;
-    archivePaperNumber.value = res.paperContractNumber ?? "";
-    confirmArchivePaperNumber.value = res.paperContractNumber ?? "";
-    signedAt.value = res.signedAt ? res.signedAt.slice(0, 10) : new Date().toISOString().slice(0, 10);
-    signedUploadedFiles.value = res.signedFiles.map((f) => ({
+    const normalized = normalizeExternalContractDetail(res);
+    detail.value = normalized;
+    archivePaperNumber.value = normalized.paperContractNumber ?? "";
+    confirmArchivePaperNumber.value = normalized.paperContractNumber ?? "";
+    signedAt.value = normalized.signedAt ? normalized.signedAt.slice(0, 10) : new Date().toISOString().slice(0, 10);
+    signedUploadedFiles.value = normalized.signedFiles.map((f) => ({
       id: f.fileId,
       originalName: f.originalName,
       sizeBytes: f.sizeBytes

@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 430,
-    "reachableProductionModuleCount": 417
+    "productionModuleCount": 431,
+    "reachableProductionModuleCount": 418
   },
   "wrappers": [
     {
@@ -9073,7 +9073,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 362,
+          "sourceLine": 410,
           "method": "POST",
           "path": "/external-contract-applications/:param/abandon",
           "normalizedPath": "/external-contract-applications/:param/abandon",
@@ -9100,7 +9100,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 447,
+          "sourceLine": 495,
           "method": "POST",
           "path": "/external-contract-applications/:param/archive-confirm",
           "normalizedPath": "/external-contract-applications/:param/archive-confirm",
@@ -9127,7 +9127,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 382,
+          "sourceLine": 430,
           "method": "POST",
           "path": "/external-contract-applications/:param/confirm-seal",
           "normalizedPath": "/external-contract-applications/:param/confirm-seal",
@@ -9154,7 +9154,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 254,
+          "sourceLine": 302,
           "method": "POST",
           "path": "/external-contract-applications",
           "normalizedPath": "/external-contract-applications",
@@ -9181,7 +9181,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 224,
+          "sourceLine": 272,
           "method": "GET",
           "path": "/external-contract-applications/:param",
           "normalizedPath": "/external-contract-applications/:param",
@@ -9194,22 +9194,24 @@
           ]
         }
       ],
+      "testConsumers": [
+        "apps/web-admin/src/api/external-contract-application.api.test.ts"
+      ],
       "productionConsumers": [
         "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
         "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
       ],
-      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
       "name": "listExternalContractApplications",
       "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
       "kind": "transport",
-      "returnProvenance": "transparent_main_response",
+      "returnProvenance": "unverified",
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 216,
+          "sourceLine": 256,
           "method": "GET",
           "path": "/external-contract-applications",
           "normalizedPath": "/external-contract-applications",
@@ -9222,11 +9224,13 @@
           ]
         }
       ],
+      "testConsumers": [
+        "apps/web-admin/src/api/external-contract-application.api.test.ts"
+      ],
       "productionConsumers": [
         "apps/web-admin/src/pages/contracts/components/ContractWorkbenchClassificationHub.vue",
         "apps/web-admin/src/pages/projects/components/ProjectContractsTabPanel.vue"
       ],
-      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -9237,7 +9241,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 322,
+          "sourceLine": 370,
           "method": "POST",
           "path": "/external-contract-applications/:param/review",
           "normalizedPath": "/external-contract-applications/:param/review",
@@ -9264,7 +9268,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 295,
+          "sourceLine": 343,
           "method": "POST",
           "path": "/external-contract-applications/:param/submit",
           "normalizedPath": "/external-contract-applications/:param/submit",
@@ -9292,7 +9296,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 271,
+          "sourceLine": 319,
           "method": "PATCH",
           "path": "/external-contract-applications/:param",
           "normalizedPath": "/external-contract-applications/:param",
@@ -9319,7 +9323,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 238,
+          "sourceLine": 286,
           "method": "POST",
           "path": "/external-contract-applications/file-uploads",
           "normalizedPath": "/external-contract-applications/file-uploads",
@@ -9347,7 +9351,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 415,
+          "sourceLine": 463,
           "method": "POST",
           "path": "/external-contract-applications/:param/archive-upload",
           "normalizedPath": "/external-contract-applications/:param/archive-upload",
@@ -9374,7 +9378,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 342,
+          "sourceLine": 390,
           "method": "POST",
           "path": "/external-contract-applications/:param/withdraw",
           "normalizedPath": "/external-contract-applications/:param/withdraw",
