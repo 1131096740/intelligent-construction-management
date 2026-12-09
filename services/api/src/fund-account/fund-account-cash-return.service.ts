@@ -117,6 +117,7 @@ export class FundAccountCashReturnService {
         }
       });
       const isCustodian = Boolean(account && account.publicCashCustody?.currentCustodianId === actorId);
+      const needsCustodianSetup = Boolean(account && !account.publicCashCustody?.currentCustodianId);
       const latestConfirmed = account?.registrations.find(row => row.status === "confirmed") ?? null;
       const pendingReview = Boolean(account?.registrations.some(row => row.status === "pending_review"));
 
@@ -201,6 +202,7 @@ export class FundAccountCashReturnService {
           balanceYuan: latestConfirmed?.balanceYuan?.toFixed(4) ?? null,
           pendingReview,
           isCustodian,
+          needsCustodianSetup,
           canRegister
         },
         insideContracts,
@@ -237,6 +239,11 @@ export class FundAccountCashReturnService {
       const isCustodian = Boolean(
         roles.includes("comprehensive_director") &&
         account?.publicCashCustody?.currentCustodianId === actorId
+      );
+      const needsCustodianSetup = Boolean(
+        roles.includes("comprehensive_director") &&
+        account &&
+        !account.publicCashCustody?.currentCustodianId
       );
       const currentConfirmed = account?.registrations[0] ?? null;
       const pendingReview = account
@@ -289,6 +296,7 @@ export class FundAccountCashReturnService {
           currentRegistrationId: currentConfirmed?.id ?? null,
           balanceYuan: available?.balanceYuan?.toFixed(4) ?? null,
           pendingReview,
+          needsCustodianSetup,
           canRegister: Boolean(isCustodian && currentConfirmed?.balanceYuan != null && !pendingReview)
         },
         items: rows.map(row => {

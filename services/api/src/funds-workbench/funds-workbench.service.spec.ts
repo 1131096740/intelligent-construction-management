@@ -591,4 +591,79 @@ describe("FundsWorkbenchService", () => {
     expect(countCall.values).toContainEqual(["pay-1", "pay-2"]);
     expect(countCall.values).toContainEqual([1500n, 2500n]);
   });
+
+  it("includes public-cash pending expense claims in pending_action and exposes direct execution capability and custody setup notice", async () => {
+    for (const model of [
+      prisma.project,
+      prisma.paymentRequest,
+      prisma.spotProcurementPayment,
+      prisma.spotProcurementDiscrepancy,
+      prisma.spotProcurementPaymentExecution,
+      prisma.spotProcurementPaymentExecutionVoucher,
+      prisma.fileObject
+    ]) {
+      model.findMany.mockResolvedValue([]);
+    }
+    prisma.project.findMany.mockResolvedValue([{ id: "project-1", code: "JGXM-002", name: "一标段" }]);
+    me.getFundsPendingBusinessIdsInTransaction.mockResolvedValue({
+      contractPaymentIds: [],
+      spotPaymentIds: [],
+      expenseClaimIds: ["bx-cash-1"],
+      executionCapabilities: {
+        isPublicCashCustodian: true,
+        needsPublicCashCustodianSetup: false,
+        hasGlobalFinanceStaff: false,
+        financeStaffProjectIds: [],
+        executableContractPaymentProjectIds: []
+      }
+    });
+    prisma.expenseClaim.findMany.mockResolvedValue([
+      {
+        id: "bx-cash-1",
+        code: "BX-20261208-004",
+        claimType: "reimbursement",
+        loanFundingChannel: null,
+        paymentSubject: "public_cash",
+        status: "approved_pending_payment",
+        projectId: "project-1",
+        reason: "一标零星材料",
+        companyEntityNameSnapshot: null,
+        paymentSubjectNameSnapshot: "公共现金",
+        payeeNameSnapshot: "杨帅",
+        applicantNameSnapshot: "杨帅",
+        requestedAmountCents: 548100n,
+        companyPayableAmountCents: 548100n,
+        fundedAmountCents: 0n,
+        updatedAt: new Date("2026-12-08T07:45:44.000Z")
+      }
+    ]);
+
+    const result = await service.list("custodian-1", { view: "pending_action" });
+    expect(result.publicCashCustodySetupRequired).toBe(false);
+    expect(result.items).toEqual([
+      expect.objectContaining({
+        id: "bx-cash-1",
+        code: "BX-20261208-004",
+        payerName: "公共现金",
+        pendingMyAction: true,
+        canRecordPayment: true
+      })
+    ]);
+
+    me.getFundsPendingBusinessIdsInTransaction.mockResolvedValue({
+      contractPaymentIds: [],
+      spotPaymentIds: [],
+      expenseClaimIds: [],
+      executionCapabilities: {
+        isPublicCashCustodian: false,
+        needsPublicCashCustodianSetup: true,
+        hasGlobalFinanceStaff: false,
+        financeStaffProjectIds: [],
+        executableContractPaymentProjectIds: []
+      }
+    });
+    const setupNeeded = await service.list("custodian-1", { view: "pending_funds" });
+    expect(setupNeeded.publicCashCustodySetupRequired).toBe(true);
+    expect(setupNeeded.items[0]?.canRecordPayment).toBe(false);
+  });
 });

@@ -92,7 +92,10 @@ export class FundAccountService {
               roles.includes("finance_staff") || roles.includes("finance_director")),
           canRegisterCashReturn: scope.kind === "public_cash" && scope.active && current?.balanceYuan != null && !pendingReview &&
             roles.includes("comprehensive_director") &&
-            (!account?.publicCashCustody || account.publicCashCustody.currentCustodianId === actorUserId),
+            account?.publicCashCustody?.currentCustodianId === actorUserId,
+          needsCustodianSetup: scope.kind === "public_cash" && Boolean(account) &&
+            !account?.publicCashCustody?.currentCustodianId &&
+            roles.includes("comprehensive_director"),
           canRecoverAdvance: scope.kind === "public_cash" ? roles.includes("comprehensive_director") :
             roles.includes("finance_staff") || roles.includes("finance_director"),
           canRecoverCompanyOwned: scope.kind === "company" && roles.includes("finance_director"),
@@ -133,9 +136,14 @@ export class FundAccountService {
   }
   async registerOpening(actorUserId: string, input: RegisterFundBalanceDto) {
     const normalized = this.normalize(input);
-    const fingerprint = this.fingerprint({ ...normalized, kind: "opening" });
+    const claimInitialCustody = input.claimInitialCustody === true;
+    const fingerprint = this.fingerprint({
+      ...normalized,
+      kind: "opening",
+      ...(claimInitialCustody ? { claimInitialCustody: true } : {})
+    });
     return this.command(async tx => {
-      await this.authorize(tx, actorUserId, normalized.scopeKey === "public_cash" ? ["comprehensive_director", "finance_director"] : ["finance_staff", "finance_director"]);
+      const roles = await this.authorize(tx, actorUserId, normalized.scopeKey === "public_cash" ? ["comprehensive_director", "finance_director"] : ["finance_staff", "finance_director"]);
       const companyEntityId = await this.companyId(tx, normalized.scopeKey);
       const prior = await tx.fundAccountBalanceRegistration.findUnique({ where: { idempotencyKey: normalized.idempotencyKey }, include: { sources: true } });
       if (prior) return this.replay(prior, actorUserId, fingerprint);
@@ -147,6 +155,41 @@ export class FundAccountService {
       const registration = await tx.fundAccountBalanceRegistration.create({ data: { ...this.registrationData(normalized), accountId: account.id, version: 1, kind: "opening", status: "confirmed", previousRegistrationId: null, payloadFingerprint: fingerprint, createdByUserId: actorUserId, confirmedByUserId: actorUserId, confirmedAt: new Date() } });
       const sources = await this.writeSources(tx, registration.id, normalized.sources);
       await this.audit(tx, actorUserId, "fund_account.opening.register", registration.id, { reason: normalized.reason, evidenceReference: normalized.evidenceReference, balanceYuan: normalized.balanceYuan, asOfDate: normalized.asOfDate });
+      if (
+        normalized.scopeKey === "public_cash" &&
+        claimInitialCustody &&
+        roles.includes("comprehensive_director") &&
+        tx.publicCashCustody?.findUnique &&
+        tx.publicCashCustody?.create &&
+        tx.registeredFundAccount?.updateMany
+      ) {
+        const existingCustody = await tx.publicCashCustody.findUnique({ where: { accountId: account.id } });
+        if (!existingCustody) {
+          const startedRevision = account.writeRevision + 1;
+          const updated = await tx.registeredFundAccount.updateMany({
+            where: { id: account.id, writeRevision: account.writeRevision },
+            data: { writeRevision: { increment: 1 } }
+          });
+          if (updated.count === 1) {
+            await tx.publicCashCustody.create({
+              data: {
+                accountId: account.id,
+                currentCustodianId: actorUserId,
+                initialCustodianId: actorUserId,
+                initialIdempotencyKey: `opening:${normalized.idempotencyKey}`,
+                initialRevision: startedRevision
+              }
+            });
+            await this.auditLog.record(tx, {
+              actorUserId,
+              action: "fund_account.cash_custody.claim_initial",
+              businessType: "public_cash_custody",
+              businessId: account.id,
+              metadata: { custodianId: actorUserId, startedRevision, autoClaimedOnOpening: true }
+            });
+          }
+        }
+      }
       return this.registrationView({ ...registration, sources });
     });
   }

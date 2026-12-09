@@ -12,6 +12,7 @@ export interface ProjectCashReturnOptions {
     balanceYuan: string | null;
     pendingReview: boolean;
     isCustodian: boolean;
+    needsCustodianSetup?: boolean;
     canRegister: boolean;
   };
   insideContracts: Array<{
@@ -77,6 +78,7 @@ export interface ProjectCashReturnListResponse {
     currentRegistrationId: string | null;
     balanceYuan: string | null;
     pendingReview: boolean;
+    needsCustodianSetup?: boolean;
     canRegister: boolean;
   };
   items: ProjectCashReturnRecord[];

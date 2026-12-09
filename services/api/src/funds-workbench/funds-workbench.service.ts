@@ -46,6 +46,7 @@ type FundRow = {
   pendingRefund: boolean;
   pendingEvidence: boolean;
   pendingMyAction: boolean;
+  canRecordPayment: boolean;
   updatedAt: string;
 };
 
@@ -77,6 +78,16 @@ export class FundsWorkbenchService {
           const pendingSpotPaymentIds = new Set(
             pendingBusinessIds.spotPaymentIds
           );
+          const pendingExpenseClaimIds = new Set(
+            pendingBusinessIds.expenseClaimIds ?? []
+          );
+          const executionCapabilities = pendingBusinessIds.executionCapabilities ?? {
+            isPublicCashCustodian: false,
+            needsPublicCashCustodianSetup: false,
+            hasGlobalFinanceStaff: false,
+            financeStaffProjectIds: [],
+            executableContractPaymentProjectIds: []
+          };
           const narrowSpotPaymentIds = fundSourceEnabled(
             "spot_procurement_payment",
             source,
@@ -95,6 +106,7 @@ export class FundsWorkbenchService {
             source,
             pendingContractPaymentIds,
             pendingSpotPaymentIds,
+            pendingExpenseClaimIds,
             context.moneyComplete,
             context.sourceReferenceTotals,
             queryBudget
@@ -133,12 +145,13 @@ export class FundsWorkbenchService {
               select: {
                 id: true, code: true, projectId: true, procurementId: true, procurementVersionId: true, status: true, createdAt: true,
                 companyPaymentAmountCents: true, paymentNote: true,
-                payeeNameSnapshot: true, payerCompanyNameSnapshot: true, updatedAt: true
+                payeeNameSnapshot: true, payerCompanyNameSnapshot: true, payerAccountKind: true, updatedAt: true
               },
               take: remaining + 1
             }))
               : [];
-          const expenses = expenseClaimTypes(source, view).length
+          const expenses = expenseClaimTypes(source, view).length &&
+              (view !== "pending_action" || pendingExpenseClaimIds.size > 0)
               ? await collectFundsInBatches(visibleProjectIds.length ? visibleProjectIds : [null], queryBudget,
               (ids, index, remaining) => tx.expenseClaim.findMany({
                 where: {
@@ -149,10 +162,13 @@ export class FundsWorkbenchService {
                     ...(index === 0 ? [{ projectId: null }] : [])
                   ],
                   claimType: { in: expenseClaimTypes(source, view) },
-                  status
+                  status,
+                  ...(view === "pending_action"
+                    ? { id: { in: [...pendingExpenseClaimIds] } }
+                    : {})
                 },
                 select: {
-                  id: true, code: true, claimType: true, loanFundingChannel: true, status: true, projectId: true, reason: true,
+                  id: true, code: true, claimType: true, loanFundingChannel: true, paymentSubject: true, status: true, projectId: true, reason: true,
                   companyEntityNameSnapshot: true, paymentSubjectNameSnapshot: true, payeeNameSnapshot: true, applicantNameSnapshot: true, requestedAmountCents: true,
                   companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true
                 },
@@ -229,6 +245,8 @@ export class FundsWorkbenchService {
             activeVoucherFileIds,
             pendingContractPaymentIds,
             pendingSpotPaymentIds,
+            pendingExpenseClaimIds,
+            executionCapabilities,
             narrowRefundPaymentIds: narrowSpotPaymentIds?.refundPaymentIds ?? new Set<string>(),
             narrowEvidencePaymentIds: narrowSpotPaymentIds?.evidencePaymentIds ?? new Set<string>(),
             databaseCounts
@@ -247,6 +265,8 @@ export class FundsWorkbenchService {
       activeVoucherFileIds,
       pendingContractPaymentIds,
       pendingSpotPaymentIds,
+      pendingExpenseClaimIds,
+      executionCapabilities,
       narrowRefundPaymentIds,
       narrowEvidencePaymentIds,
       databaseCounts
@@ -281,29 +301,72 @@ export class FundsWorkbenchService {
       !projection.integrity.moneyComplete || !projectId
         ? null
         : projectedPaidBySourceId.get(sourceId) ?? 0n;
+    const financeStaffProjectIds = new Set(executionCapabilities.financeStaffProjectIds);
+    const executableContractPaymentProjectIds = new Set(
+      executionCapabilities.executableContractPaymentProjectIds
+    );
     const rows: FundRow[] = [
-      ...payments.map((payment) => this.contractPaymentRow(
-        payment,
-        projectedPaid(payment.id, payment.projectId),
-        projectById,
-        pendingContractPaymentIds.has(payment.id)
-      )),
-      ...spotPayments.map((payment) => this.spotPaymentRow(
-        payment,
-        projectedPaid(payment.id, payment.projectId),
-        projectById,
-        pendingRefundSpotPaymentIds.has(payment.id),
-        pendingEvidenceSpotPaymentIds.has(payment.id),
-        pendingSpotPaymentIds.has(payment.id)
-      )),
-      ...expenses.flatMap((expense) => this.expenseRows(
-        expense,
-        (expense.projectId === null && (expense.claimType === "reimbursement" || expense.claimType === "loan")) ||
-        (expense.claimType === "loan" && expense.loanFundingChannel === "public_cash")
-          ? expense.fundedAmountCents
-          : projectedPaid(expense.id, expense.projectId),
-        projectById
-      ))
+      ...payments.map((payment) => {
+        const paid = projectedPaid(payment.id, payment.projectId);
+        const canRecordPayment =
+          ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
+          (paid === null || payment.requestedAmountCents > paid) &&
+          (executableContractPaymentProjectIds.has(payment.projectId) ||
+            executionCapabilities.isPublicCashCustodian);
+        return this.contractPaymentRow(
+          payment,
+          paid,
+          projectById,
+          pendingContractPaymentIds.has(payment.id),
+          canRecordPayment
+        );
+      }),
+      ...spotPayments.map((payment) => {
+        const paid = projectedPaid(payment.id, payment.projectId);
+        const pendingRefund = pendingRefundSpotPaymentIds.has(payment.id);
+        const canRecordPayment =
+          !pendingRefund &&
+          ["approved_pending_payment", "partially_paid"].includes(payment.status) &&
+          (paid === null || payment.companyPaymentAmountCents > paid) &&
+          (financeStaffProjectIds.has(payment.projectId) ||
+            executionCapabilities.isPublicCashCustodian);
+        return this.spotPaymentRow(
+          payment,
+          paid,
+          projectById,
+          pendingRefund,
+          pendingEvidenceSpotPaymentIds.has(payment.id),
+          pendingSpotPaymentIds.has(payment.id),
+          canRecordPayment
+        );
+      }),
+      ...expenses.flatMap((expense) => {
+        const paid =
+          (expense.projectId === null && (expense.claimType === "reimbursement" || expense.claimType === "loan")) ||
+          (expense.claimType === "loan" && expense.loanFundingChannel === "public_cash")
+            ? expense.fundedAmountCents
+            : projectedPaid(expense.id, expense.projectId);
+        const canFinancePay = expense.projectId
+          ? financeStaffProjectIds.has(expense.projectId)
+          : executionCapabilities.hasGlobalFinanceStaff;
+        const canRecordPayment =
+          expense.claimType === "loan"
+            ? ["approved_pending_disbursement", "partially_disbursed"].includes(expense.status) &&
+              (paid === null || expense.requestedAmountCents > paid) &&
+              (expense.loanFundingChannel === "public_cash"
+                ? executionCapabilities.isPublicCashCustodian
+                : canFinancePay)
+            : ["approved_pending_payment", "partially_paid"].includes(expense.status) &&
+              (paid === null || expense.companyPayableAmountCents > paid) &&
+              (executionCapabilities.isPublicCashCustodian || canFinancePay);
+        return this.expenseRows(
+          expense,
+          paid,
+          projectById,
+          pendingExpenseClaimIds.has(expense.id),
+          canRecordPayment
+        );
+      })
     ];
     const formalRows = rows.filter((row) => this.isFormal(row));
     const sourceRows = formalRows.filter((row) => !source || row.source === source);
@@ -314,6 +377,7 @@ export class FundsWorkbenchService {
     const response = {
       view,
       source: source ?? "all",
+      publicCashCustodySetupRequired: executionCapabilities.needsPublicCashCustodianSetup,
       items: selected,
       viewCounts: databaseCounts?.viewCounts ?? Object.fromEntries(
         FUND_VIEWS.map((candidate) => [candidate, sourceRows.filter((row) => this.inView(row, candidate)).length])
@@ -331,7 +395,7 @@ export class FundsWorkbenchService {
   private contractPaymentRow(payment: {
     id: string; code: string; projectId: string; settlementId: string | null; sourceType: string; status: string;
     requestedAmountCents: bigint; updatedAt: Date;
-  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, pendingMyAction: boolean): FundRow {
+  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, pendingMyAction: boolean, canRecordPayment: boolean): FundRow {
     return this.row({
       id: payment.id,
       code: payment.code,
@@ -345,6 +409,7 @@ export class FundsWorkbenchService {
       paid: paidAmountCents,
       status: payment.status,
       pendingMyAction,
+      canRecordPayment,
       updatedAt: payment.updatedAt
     });
   }
@@ -352,8 +417,15 @@ export class FundsWorkbenchService {
   private spotPaymentRow(payment: {
     id: string; code: string; projectId: string; procurementId: string; procurementVersionId: string; status: string; createdAt: Date;
     companyPaymentAmountCents: bigint; paymentNote: string | null;
-    payeeNameSnapshot: string | null; payerCompanyNameSnapshot: string | null; updatedAt: Date;
-  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, pendingRefund: boolean, pendingEvidence: boolean, pendingMyAction: boolean): FundRow {
+    payeeNameSnapshot: string | null; payerCompanyNameSnapshot: string | null; payerAccountKind?: string | null; updatedAt: Date;
+  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, pendingRefund: boolean, pendingEvidence: boolean, pendingMyAction: boolean, canRecordPayment: boolean): FundRow {
+    const payerName =
+      payment.payerCompanyNameSnapshot ??
+      (payment.payerAccountKind === "public_cash"
+        ? "公共现金"
+        : payment.payerAccountKind === "pending"
+          ? "待付款时确定"
+          : null);
     return this.row({
       id: payment.id,
       code: payment.code,
@@ -362,23 +434,31 @@ export class FundsWorkbenchService {
       sourceDocument: "零星材料付款",
       reason: payment.paymentNote || "零星材料采购付款",
       payeeName: payment.payeeNameSnapshot,
-      payerName: payment.payerCompanyNameSnapshot,
+      payerName,
       requested: payment.companyPaymentAmountCents,
       paid: paidAmountCents,
       status: payment.status,
       pendingRefund,
       pendingEvidence,
       pendingMyAction,
+      canRecordPayment,
       updatedAt: payment.updatedAt
     });
   }
 
   private expenseRows(expense: {
-    id: string; code: string; claimType: string; loanFundingChannel?: string | null; status: string; projectId: string | null; reason: string;
+    id: string; code: string; claimType: string; loanFundingChannel?: string | null; paymentSubject?: string | null; status: string; projectId: string | null; reason: string;
     companyEntityNameSnapshot: string | null; paymentSubjectNameSnapshot: string | null; payeeNameSnapshot: string | null; applicantNameSnapshot?: string; requestedAmountCents: bigint;
     companyPayableAmountCents: bigint; updatedAt: Date;
-  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>): FundRow[] {
+  }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, pendingMyAction: boolean, canRecordPayment: boolean): FundRow[] {
     const project = expense.projectId ? projectById.get(expense.projectId) ?? null : null;
+    const expensePayerName =
+      expense.paymentSubjectNameSnapshot ??
+      (expense.paymentSubject === "public_cash"
+        ? "公共现金"
+        : expense.paymentSubject === "pending"
+          ? "待付款时确定"
+          : expense.companyEntityNameSnapshot);
     if (expense.claimType === "reimbursement" && expense.companyPayableAmountCents > 0n) {
       return [this.row({
         id: expense.id,
@@ -388,10 +468,12 @@ export class FundsWorkbenchService {
         sourceDocument: "费用报销补付",
         reason: expense.reason,
         payeeName: expense.payeeNameSnapshot,
-        payerName: expense.paymentSubjectNameSnapshot ?? expense.companyEntityNameSnapshot,
+        payerName: expensePayerName,
         requested: expense.companyPayableAmountCents,
         paid: paidAmountCents,
         status: expense.status,
+        pendingMyAction,
+        canRecordPayment,
         updatedAt: expense.updatedAt
       })];
     }
@@ -407,10 +489,12 @@ export class FundsWorkbenchService {
         sourceDocument: "零星费用实际付款",
         reason: expense.reason,
         payeeName: expense.payeeNameSnapshot,
-        payerName: expense.paymentSubjectNameSnapshot ?? expense.companyEntityNameSnapshot,
+        payerName: expensePayerName,
         requested: expense.companyPayableAmountCents,
         paid: paidAmountCents,
         status: expense.status,
+        pendingMyAction,
+        canRecordPayment,
         updatedAt: expense.updatedAt
       })];
     }
@@ -428,6 +512,8 @@ export class FundsWorkbenchService {
         requested: expense.requestedAmountCents,
         paid: paidAmountCents,
         status: expense.status,
+        pendingMyAction,
+        canRecordPayment,
         updatedAt: expense.updatedAt
       })];
     }
@@ -437,7 +523,7 @@ export class FundsWorkbenchService {
   private row(input: {
     id: string; code: string; source: FundSource; project: { id: string; code: string; name: string } | null;
     sourceDocument: string; reason: string; payeeName: string | null; payerName: string | null;
-    requested: bigint; paid: bigint | null; status: string; pendingRefund?: boolean; pendingEvidence?: boolean; pendingMyAction?: boolean; updatedAt: Date;
+    requested: bigint; paid: bigint | null; status: string; pendingRefund?: boolean; pendingEvidence?: boolean; pendingMyAction?: boolean; canRecordPayment?: boolean; updatedAt: Date;
   }): FundRow {
     const remaining = input.paid === null
       ? null
@@ -459,6 +545,7 @@ export class FundsWorkbenchService {
       pendingRefund: input.pendingRefund ?? false,
       pendingEvidence: input.pendingEvidence ?? false,
       pendingMyAction: input.pendingMyAction ?? false,
+      canRecordPayment: input.canRecordPayment ?? false,
       updatedAt: input.updatedAt.toISOString()
     };
   }
@@ -524,7 +611,7 @@ function expenseClaimTypes(
   source: FundSource | undefined,
   view: FundView
 ): string[] {
-  if (view === "pending_action" || view === "pending_refund" || view === "pending_evidence") {
+  if (view === "pending_refund" || view === "pending_evidence") {
     return [];
   }
   if (source === "expense_reimbursement") return ["reimbursement"];
@@ -559,6 +646,7 @@ async function countFundsViewsInTransaction(
   source: FundSource | undefined,
   pendingContractPaymentIds: ReadonlySet<string>,
   pendingSpotPaymentIds: ReadonlySet<string>,
+  pendingExpenseClaimIds: ReadonlySet<string>,
   moneyComplete: boolean,
   sourceReferenceTotals: Array<{
     sourceReferenceId: string;
@@ -593,6 +681,9 @@ async function countFundsViewsInTransaction(
     : Prisma.sql`FALSE`;
   const pendingSpotSql = pendingSpotPaymentIds.size
     ? Prisma.sql`payment.id IN (${Prisma.join([...pendingSpotPaymentIds])})`
+    : Prisma.sql`FALSE`;
+  const pendingExpenseSql = pendingExpenseClaimIds.size
+    ? Prisma.sql`claim.id IN (${Prisma.join([...pendingExpenseClaimIds])})`
     : Prisma.sql`FALSE`;
   const selectedSourceSql = source
     ? Prisma.sql`source = ${source}`
@@ -708,7 +799,7 @@ async function countFundsViewsInTransaction(
           ELSE NULL END AS remaining,
         FALSE,
         FALSE,
-        FALSE
+        (${pendingExpenseSql})
       FROM "ExpenseClaim" AS claim
       LEFT JOIN projected_outflows AS projected ON projected.id = claim.id
       WHERE (claim."projectId" IS NULL OR claim."projectId" IN (${Prisma.join(projectIds.length ? projectIds : [""])}))

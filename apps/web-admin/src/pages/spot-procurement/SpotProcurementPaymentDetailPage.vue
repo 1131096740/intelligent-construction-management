@@ -4,6 +4,7 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -2039,6 +2040,21 @@ watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => paymen
     openedWorkbenchExecutionScope = scope;
     openExecution();
   }, { flush: "post" });
+let openedQueryExecutionPaymentId = "";
+watch(
+  [() => route.query.openPayment, paymentId, () => payment.value?.id, () => actionEnabled("record_execution")],
+  ([openFlag, id, loadedPaymentId, allowed]) => {
+    if (props.workbenchAction) return;
+    if (openFlag !== "1") {
+      openedQueryExecutionPaymentId = "";
+      return;
+    }
+    if (!loadedPaymentId || loadedPaymentId !== id || !allowed || openedQueryExecutionPaymentId === id) return;
+    openedQueryExecutionPaymentId = id;
+    openExecution();
+  },
+  { flush: "post" }
+);
 </script>
 
 <template>
@@ -2243,6 +2259,10 @@ watch([() => props.workbenchAction, paymentId, () => auth.user?.id, () => paymen
         v-if="!workbenchAction && activeTab === 'current'"
         class="detail-panel"
       >
+        <PublicCashCustodianSetupAlert
+          :visible="Boolean(detail.needsPublicCashCustodianSetup)"
+          action-context="登记公共现金实付"
+        />
         <PaymentCurrentTaskPanel
           :current-task="detail.currentTask"
           :available-actions="operationalActions"

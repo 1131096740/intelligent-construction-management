@@ -14,6 +14,7 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
@@ -1313,6 +1314,22 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
   openedWorkbenchPaymentScope = scope;
   initPayment();
 }, { flush: "post" });
+let openedQueryPaymentClaimId = "";
+watch(
+  [() => route.query.openPayment, () => detail.value?.id, canOpenPayment, () => detail.value?.claimType],
+  ([openFlag, loadedClaimId, allowed, claimType]) => {
+    if (props.workbenchAction || props.actionPage) return;
+    if (openFlag !== "1") {
+      openedQueryPaymentClaimId = "";
+      return;
+    }
+    if (!loadedClaimId || loadedClaimId !== route.params.claimId || claimType === "loan") return;
+    if (!allowed || openedQueryPaymentClaimId === loadedClaimId) return;
+    openedQueryPaymentClaimId = loadedClaimId;
+    openPayment();
+  },
+  { flush: "post" }
+);
 </script>
 
 <template>
@@ -2142,6 +2159,7 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
               v-if="detail.claimType === 'loan'"
               :detail="detail"
               mode="actions"
+              :auto-open-disburse="route.query.openPayment === '1'"
               @updated="loadDetail"
             />
             <ApprovalDocumentDownload
@@ -2225,6 +2243,10 @@ watch([() => props.workbenchAction, paymentScope, () => detail.value?.id, canOpe
             </t-button>
           </template>
         </JgPageHeader>
+        <PublicCashCustodianSetupAlert
+          :visible="!workbenchAction && !actionPage && Boolean(detail.fundsPermissions?.needsPublicCashCustodianSetup)"
+          :action-context="detail.claimType === 'loan' ? '登记公共现金放款' : '登记公共现金实付'"
+        />
         <t-alert
           v-if="!workbenchAction && !actionPage && (detail.status === 'voided' || detail.status === 'withdrawn')"
           theme="info"

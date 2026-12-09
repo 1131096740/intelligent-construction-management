@@ -2218,7 +2218,7 @@ describe("MeService", () => {
         type: "payment_execution", currentNode: "登记实际付款", amountText: "¥2.00" })
     ]);
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { voidedAt: null, OR: [
-      { projectId: { in: ["project-1"] }, claimType: { in: ["reimbursement", "incidental_expense"] }, status: { in: ["approved_pending_payment", "partially_paid"] } },
+      { projectId: { in: ["project-1"] }, claimType: { in: ["reimbursement", "incidental_expense"] }, status: { in: ["approved_pending_payment", "partially_paid"] }, OR: [{ paymentSubject: null }, { paymentSubject: { not: "public_cash" } }] },
       { projectId: { in: ["project-1"] }, claimType: "loan", status: { in: ["approved_pending_disbursement", "partially_disbursed"] }, OR: [{ loanFundingChannel: "company" }, { loanFundingChannel: null }] }
     ] } }));
     await expect(service.expenseFundingWorkItems([{ projectId: "project-1", roleKeys: ["finance_director"] }], names)).resolves.toEqual([]);
@@ -2315,7 +2315,15 @@ describe("MeService", () => {
       budget
     )).resolves.toEqual({
       contractPaymentIds: ["payment-1"],
-      spotPaymentIds: []
+      spotPaymentIds: [],
+      expenseClaimIds: [],
+      executionCapabilities: {
+        isPublicCashCustodian: false,
+        needsPublicCashCustodianSetup: false,
+        hasGlobalFinanceStaff: true,
+        financeStaffProjectIds: ["project-1"],
+        executableContractPaymentProjectIds: ["project-1"]
+      }
     });
     expect(tx.paymentRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
@@ -2326,6 +2334,109 @@ describe("MeService", () => {
     }));
     expect(tx.approvalDelegation.findMany).not.toHaveBeenCalled();
     expect(used).toBeGreaterThan(0);
+  });
+
+  it("按拟付款主体将公共现金费用与零星材料实付待办精准分流给在任综合部主管，并识别未设保管人状态", async () => {
+    const approvedAt = new Date("2026-12-09T02:00:00.000Z");
+    const prismaMock = {
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-cd", projectId: null }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-cd", key: "comprehensive_director" }]) },
+      registeredFundAccount: {
+        findUnique: jest.fn().mockResolvedValue({ publicCashCustody: { currentCustodianId: "custodian-1" } })
+      },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "bx-cash",
+            code: "BX-20261208-004",
+            claimType: "reimbursement",
+            loanFundingChannel: null,
+            paymentSubject: "public_cash",
+            status: "approved_pending_payment",
+            projectId: "project-1",
+            approvedAt,
+            updatedAt: approvedAt,
+            requestedAmountCents: 548100n,
+            companyPayableAmountCents: 548100n,
+            fundedAmountCents: 0n
+          },
+          {
+            id: "bx-company",
+            code: "BX-20261208-005",
+            claimType: "reimbursement",
+            loanFundingChannel: null,
+            paymentSubject: "company",
+            status: "approved_pending_payment",
+            projectId: "project-1",
+            approvedAt,
+            updatedAt: approvedAt,
+            requestedAmountCents: 10000n,
+            companyPayableAmountCents: 10000n,
+            fundedAmountCents: 0n
+          }
+        ])
+      }
+    };
+    const service = new MeService(prismaMock as never, {} as never) as unknown as {
+      expenseFundingWorkItems(
+        scopes: Array<{ projectId: string; roleKeys: string[] }>,
+        names: Map<string, string>,
+        userId?: string
+      ): Promise<WorkItem[]>;
+      getFundsPendingBusinessIdsInTransaction: MeService["getFundsPendingBusinessIdsInTransaction"];
+    };
+    const items = await service.expenseFundingWorkItems(
+      [{ projectId: "project-1", roleKeys: ["comprehensive_director"] }],
+      new Map([["project-1", "一标段"]]),
+      "custodian-1"
+    );
+    expect(items).toEqual([
+      expect.objectContaining({
+        id: "expense-funding:payment_public_cash:bx-cash",
+        businessCode: "BX-20261208-004",
+        title: "待登记报销现金实付",
+        currentNode: "登记公共现金实付",
+        targetPath: "/费用与报销/bx-cash?openPayment=1",
+        amountText: "¥5,481.00"
+      })
+    ]);
+
+    const tx = {
+      userPosition: {
+        findMany: jest.fn().mockImplementation(({ where }: { where: { projectId: unknown } }) =>
+          where.projectId === null ? Promise.resolve([{ positionId: "pos-cd", projectId: null }]) : Promise.resolve([])
+        )
+      },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-cd", key: "comprehensive_director" }]) },
+      registeredFundAccount: {
+        findUnique: jest.fn().mockResolvedValue({ publicCashCustody: null })
+      },
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const budget = { remaining: () => 100, consume: jest.fn() };
+    await expect(
+      service.getFundsPendingBusinessIdsInTransaction(
+        tx as never,
+        "custodian-1",
+        ["project-1"],
+        approvedAt,
+        budget
+      )
+    ).resolves.toMatchObject({
+      contractPaymentIds: [],
+      spotPaymentIds: [],
+      expenseClaimIds: [],
+      executionCapabilities: {
+        isPublicCashCustodian: false,
+        needsPublicCashCustodianSetup: true
+      }
+    });
   });
 
   it("derives the untruncated contract queue only from canonical contract pending sources", async () => {

@@ -116,6 +116,7 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
   fundsPermissions: {
     canRecordPayment: boolean;
     canRecordPublicCashPayment?: boolean;
+    needsPublicCashCustodianSetup?: boolean;
     canRecordReimbursementPayment: boolean;
     canGenerateFinalPaymentPdf: boolean;
     canGenerateLoanFinalDisbursementPdf: boolean;

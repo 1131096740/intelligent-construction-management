@@ -55,8 +55,12 @@ export function createFundAccountSyntheticDb() {
         });
       }
       return rows.map(row => {
-        if (table === "registeredFundAccount" && args.include?.registrations) {
-          return { ...row, registrations: tables.fundAccountBalanceRegistration.filter(r => r.accountId === row.id).map(r => ({ ...r, sources: tables.fundAccountSourceBatch.filter(s => s.registrationId === r.id) })) };
+        if (table === "registeredFundAccount" && (args.include?.registrations || args.include?.publicCashCustody)) {
+          return {
+            ...row,
+            ...(args.include?.registrations ? { registrations: tables.fundAccountBalanceRegistration.filter(r => r.accountId === row.id).map(r => ({ ...r, sources: tables.fundAccountSourceBatch.filter(s => s.registrationId === r.id) })) } : {}),
+            ...(args.include?.publicCashCustody ? { publicCashCustody: tables.publicCashCustody.find(c => c.accountId === row.id) ?? null } : {})
+          };
         }
         if (table === "fundAccountBalanceRegistration" && args.include?.sources) return { ...row, sources: tables.fundAccountSourceBatch.filter(s => s.registrationId === row.id) };
         return { ...row };
@@ -106,7 +110,19 @@ export function createFundAccountSyntheticDb() {
     },
     updateMany: async (args: Args) => {
       let count = 0;
-      tables[table] = tables[table].map(row => matches(row, args.where) ? (count++, { ...row, ...args.data }) : row);
+      tables[table] = tables[table].map(row => {
+        if (!matches(row, args.where)) return row;
+        count++;
+        const next = { ...row };
+        for (const [key, value] of Object.entries(args.data ?? {})) {
+          if (value && typeof value === "object" && "increment" in value) {
+            next[key] = Number(next[key] ?? 0) + Number((value as { increment: number }).increment);
+          } else {
+            next[key] = value;
+          }
+        }
+        return next;
+      });
       return { count };
     }
   });

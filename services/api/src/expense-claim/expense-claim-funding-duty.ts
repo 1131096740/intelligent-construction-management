@@ -3,7 +3,7 @@ import type { ExpenseClaim } from "@prisma/client";
 type FundingClaim = Pick<
   ExpenseClaim,
   "claimType" | "status" | "requestedAmountCents" | "companyPayableAmountCents" | "fundedAmountCents"
-> & { loanFundingChannel?: string | null };
+> & { loanFundingChannel?: string | null; paymentSubject?: string | null };
 
 export const expenseFundingFacets = [
   {
@@ -13,7 +13,16 @@ export const expenseFundingFacets = [
     partial: "partially_paid",
     action: "expense_claim.payment.execute",
     label: "登记实际付款",
-    loanChannel: null
+    channel: "company"
+  },
+  {
+    duty: "payment_public_cash",
+    claimTypes: ["reimbursement", "incidental_expense"],
+    initial: "approved_pending_payment",
+    partial: "partially_paid",
+    action: "expense_claim.public_cash_payment.execute",
+    label: "登记公共现金实付",
+    channel: "public_cash"
   },
   {
     duty: "loan_disbursement",
@@ -22,7 +31,7 @@ export const expenseFundingFacets = [
     partial: "partially_disbursed",
     action: "expense_claim.disburse",
     label: "登记公司放款",
-    loanChannel: "company"
+    channel: "company"
   },
   {
     duty: "loan_public_cash_disbursement",
@@ -31,18 +40,24 @@ export const expenseFundingFacets = [
     partial: "partially_disbursed",
     action: "expense_claim.public_cash_disburse",
     label: "登记现金放款",
-    loanChannel: "public_cash"
+    channel: "public_cash"
   }
 ] as const;
 
 export function expenseClaimFundingDuty(claim: FundingClaim, includePartial: boolean) {
   const effectiveChannel =
-    claim.claimType === "loan" ? (claim.loanFundingChannel === "public_cash" ? "public_cash" : "company") : null;
+    claim.claimType === "loan"
+      ? claim.loanFundingChannel === "public_cash"
+        ? "public_cash"
+        : "company"
+      : claim.paymentSubject === "public_cash"
+        ? "public_cash"
+        : "company";
   const facet = expenseFundingFacets.find(
-    ({ claimTypes, initial, partial, loanChannel }) =>
+    ({ claimTypes, initial, partial, channel }) =>
       claimTypes.some((type) => type === claim.claimType) &&
       (claim.status === initial || (includePartial && claim.status === partial)) &&
-      (loanChannel === null || loanChannel === effectiveChannel)
+      channel === effectiveChannel
   );
   if (!facet) return null;
   const targetAmount =

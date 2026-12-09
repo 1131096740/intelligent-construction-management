@@ -168,9 +168,19 @@ export interface FundsPendingReadBudget {
   consume(rowCount: number): void;
 }
 
+export interface FundsExecutionCapabilities {
+  isPublicCashCustodian: boolean;
+  needsPublicCashCustodianSetup: boolean;
+  hasGlobalFinanceStaff: boolean;
+  financeStaffProjectIds: string[];
+  executableContractPaymentProjectIds: string[];
+}
+
 export interface FundsPendingBusinessIds {
   contractPaymentIds: string[];
   spotPaymentIds: string[];
+  expenseClaimIds?: string[];
+  executionCapabilities?: FundsExecutionCapabilities;
 }
 
 interface FundsDelegatorRoleIndex {
@@ -1019,9 +1029,6 @@ export class MeService {
     evaluatedAt: Date,
     budget: FundsPendingReadBudget
   ): Promise<FundsPendingBusinessIds> {
-    if (!visibleProjectIds.length) {
-      return { contractPaymentIds: [], spotPaymentIds: [] };
-    }
     const read = async <T>(reader: (take: number) => Promise<T[]>): Promise<T[]> => {
       const rows = await reader(budget.remaining() + 1);
       budget.consume(rows.length);
@@ -1032,16 +1039,20 @@ export class MeService {
         select: { positionId: true, projectId: true },
         take
       }));
-    const projectPositions = await read((take) => tx.userPosition.findMany({
-        where: { userId, projectId: { in: visibleProjectIds } },
-        select: { positionId: true, projectId: true },
-        take
-      }));
-    const projectMembers = await read((take) => tx.projectMember.findMany({
-        where: { userId, projectId: { in: visibleProjectIds } },
-        select: { projectId: true, positionKey: true },
-        take
-      }));
+    const projectPositions = visibleProjectIds.length
+      ? await read((take) => tx.userPosition.findMany({
+          where: { userId, projectId: { in: visibleProjectIds } },
+          select: { positionId: true, projectId: true },
+          take
+        }))
+      : [];
+    const projectMembers = visibleProjectIds.length
+      ? await read((take) => tx.projectMember.findMany({
+          where: { userId, projectId: { in: visibleProjectIds } },
+          select: { projectId: true, positionKey: true },
+          take
+        }))
+      : [];
     const positionIds = Array.from(new Set(
       [...globalPositions, ...projectPositions].map((position) => position.positionId)
     ));
@@ -1058,6 +1069,24 @@ export class MeService {
     const globalRoleKeys = globalPositions
       .map((position) => positionKeyById.get(position.positionId))
       .filter((role): role is RoleKey => Boolean(role));
+    const hasGlobalFinanceStaff = globalRoleKeys.includes("finance_staff");
+    const hasGlobalComprehensiveDirector = globalRoleKeys.includes("comprehensive_director");
+    const publicCashAccount = hasGlobalComprehensiveDirector &&
+      typeof tx.registeredFundAccount?.findUnique === "function"
+      ? await tx.registeredFundAccount.findUnique({
+          where: { scopeKey: "public_cash" },
+          select: { publicCashCustody: { select: { currentCustodianId: true } } }
+        })
+      : null;
+    const isPublicCashCustodian = Boolean(
+      hasGlobalComprehensiveDirector &&
+      publicCashAccount?.publicCashCustody?.currentCustodianId === userId
+    );
+    const needsPublicCashCustodianSetup = Boolean(
+      hasGlobalComprehensiveDirector &&
+      publicCashAccount &&
+      !publicCashAccount.publicCashCustody?.currentCustodianId
+    );
     const localPositionKeysByProject = new Map<string, RoleKey[]>();
     for (const position of projectPositions) {
       if (!position.projectId) continue;
@@ -1085,7 +1114,9 @@ export class MeService {
       canPerform(action, roleKeysByProject.get(projectId) ?? [])
     );
     const executablePaymentProjectIds = projectIdsFor("payment.execution");
-    const executableSpotProjectIds = projectIdsFor("spot_procurement.payment.execute");
+    const financeStaffProjectIds = visibleProjectIds.filter((projectId) =>
+      (roleKeysByProject.get(projectId) ?? []).includes("finance_staff")
+    );
     const contractExecutionRows = executablePaymentProjectIds.length
       ? await read((take) => tx.paymentRequest.findMany({
           where: {
@@ -1098,35 +1129,125 @@ export class MeService {
           take
         }))
       : [];
-    const spotExecutionRows = executableSpotProjectIds.length
+    const spotExecutionFilters: Prisma.SpotProcurementPaymentWhereInput[] = [];
+    if (financeStaffProjectIds.length) {
+      spotExecutionFilters.push({
+        projectId: { in: financeStaffProjectIds },
+        OR: [{ payerAccountKind: null }, { payerAccountKind: { not: "public_cash" } }]
+      });
+    }
+    if (isPublicCashCustodian && visibleProjectIds.length) {
+      spotExecutionFilters.push({
+        projectId: { in: visibleProjectIds },
+        payerAccountKind: "public_cash"
+      });
+    }
+    const spotExecutionRows = spotExecutionFilters.length
       ? await read((take) => tx.spotProcurementPayment.findMany({
           where: {
-            projectId: { in: executableSpotProjectIds },
-            status: { in: ["approved_pending_payment", "partially_paid"] }
+            status: { in: ["approved_pending_payment", "partially_paid"] },
+            OR: spotExecutionFilters
           },
           select: { id: true },
           orderBy: { id: "asc" },
           take
         }))
       : [];
-    const approvalPayments = await read((take) => tx.paymentRequest.findMany({
-        where: {
-          projectId: { in: visibleProjectIds },
-          status: "approval_pending"
+    const expenseExecutionFilters: Prisma.ExpenseClaimWhereInput[] = [];
+    if (financeStaffProjectIds.length) {
+      expenseExecutionFilters.push(
+        {
+          projectId: { in: financeStaffProjectIds },
+          claimType: { in: ["reimbursement", "incidental_expense"] },
+          status: { in: ["approved_pending_payment", "partially_paid"] },
+          OR: [{ paymentSubject: null }, { paymentSubject: { not: "public_cash" } }]
         },
-        select: { id: true, projectId: true },
-        orderBy: { id: "asc" },
-        take
-      }));
-    const approvalSpotPayments = await read((take) => tx.spotProcurementPayment.findMany({
-        where: {
-          projectId: { in: visibleProjectIds },
-          status: "approval_pending"
+        {
+          projectId: { in: financeStaffProjectIds },
+          claimType: "loan",
+          status: { in: ["approved_pending_disbursement", "partially_disbursed"] },
+          OR: [{ loanFundingChannel: "company" }, { loanFundingChannel: null }]
+        }
+      );
+    }
+    if (hasGlobalFinanceStaff) {
+      expenseExecutionFilters.push(
+        {
+          projectId: null,
+          claimType: { in: ["reimbursement", "incidental_expense"] },
+          status: { in: ["approved_pending_payment", "partially_paid"] },
+          OR: [{ paymentSubject: null }, { paymentSubject: { not: "public_cash" } }]
         },
-        select: { id: true, projectId: true },
-        orderBy: { id: "asc" },
-        take
-      }));
+        {
+          projectId: null,
+          claimType: "loan",
+          status: { in: ["approved_pending_disbursement", "partially_disbursed"] },
+          OR: [{ loanFundingChannel: "company" }, { loanFundingChannel: null }]
+        }
+      );
+    }
+    if (isPublicCashCustodian) {
+      const projectScopeWhere: Prisma.ExpenseClaimWhereInput = visibleProjectIds.length
+        ? { OR: [{ projectId: { in: visibleProjectIds } }, { projectId: null }] }
+        : { projectId: null };
+      expenseExecutionFilters.push(
+        {
+          ...projectScopeWhere,
+          claimType: { in: ["reimbursement", "incidental_expense"] },
+          status: { in: ["approved_pending_payment", "partially_paid"] },
+          paymentSubject: "public_cash"
+        },
+        {
+          ...projectScopeWhere,
+          claimType: "loan",
+          status: { in: ["approved_pending_disbursement", "partially_disbursed"] },
+          loanFundingChannel: "public_cash"
+        }
+      );
+    }
+    const expenseExecutionRows = expenseExecutionFilters.length &&
+      typeof tx.expenseClaim?.findMany === "function"
+      ? await read((take) => tx.expenseClaim.findMany({
+          where: { voidedAt: null, OR: expenseExecutionFilters },
+          select: {
+            id: true,
+            claimType: true,
+            status: true,
+            loanFundingChannel: true,
+            paymentSubject: true,
+            requestedAmountCents: true,
+            companyPayableAmountCents: true,
+            fundedAmountCents: true
+          },
+          orderBy: { id: "asc" },
+          take
+        }))
+      : [];
+    const pendingExpenseClaimIds = expenseExecutionRows
+      .filter((row) => Boolean(expenseClaimFundingDuty(row, true)))
+      .map((row) => row.id);
+    const approvalPayments = visibleProjectIds.length
+      ? await read((take) => tx.paymentRequest.findMany({
+          where: {
+            projectId: { in: visibleProjectIds },
+            status: "approval_pending"
+          },
+          select: { id: true, projectId: true },
+          orderBy: { id: "asc" },
+          take
+        }))
+      : [];
+    const approvalSpotPayments = visibleProjectIds.length
+      ? await read((take) => tx.spotProcurementPayment.findMany({
+          where: {
+            projectId: { in: visibleProjectIds },
+            status: "approval_pending"
+          },
+          select: { id: true, projectId: true },
+          orderBy: { id: "asc" },
+          take
+        }))
+      : [];
     const approvalInstances = approvalPayments.length || approvalSpotPayments.length
       ? await read((take) => tx.approvalInstance.findMany({
           where: {
@@ -1245,7 +1366,15 @@ export class MeService {
     }
     return {
       contractPaymentIds: [...contractPaymentIds],
-      spotPaymentIds: [...spotPaymentIds]
+      spotPaymentIds: [...spotPaymentIds],
+      expenseClaimIds: pendingExpenseClaimIds,
+      executionCapabilities: {
+        isPublicCashCustodian,
+        needsPublicCashCustodianSetup,
+        hasGlobalFinanceStaff,
+        financeStaffProjectIds,
+        executableContractPaymentProjectIds: executablePaymentProjectIds
+      }
     };
   }
 
@@ -2228,7 +2357,24 @@ export class MeService {
           filters.push({
             projectId: { in: [...facet.projectIds] },
             claimType: { in: [...facet.claimTypes] },
-            status: { in: [facet.initial, facet.partial] }
+            status: { in: [facet.initial, facet.partial] },
+            OR: [{ paymentSubject: null }, { paymentSubject: { not: "public_cash" } }]
+          });
+        }
+        if (hasGlobalFinance) {
+          filters.push({
+            projectId: null,
+            claimType: { in: [...facet.claimTypes] },
+            status: { in: [facet.initial, facet.partial] },
+            OR: [{ paymentSubject: null }, { paymentSubject: { not: "public_cash" } }]
+          });
+        }
+      } else if (facet.duty === "payment_public_cash") {
+        if (isPublicCashCustodian) {
+          filters.push({
+            claimType: { in: [...facet.claimTypes] },
+            status: { in: [facet.initial, facet.partial] },
+            paymentSubject: "public_cash"
           });
         }
       } else if (facet.duty === "loan_disbursement") {
@@ -2262,7 +2408,7 @@ export class MeService {
     const claims = await this.prisma.expenseClaim.findMany({
       where: { voidedAt: null, OR: filters },
       orderBy: [{ approvedAt: "desc" }, { id: "asc" }],
-      select: { id: true, projectId: true, code: true, claimType: true, loanFundingChannel: true, status: true,
+      select: { id: true, projectId: true, code: true, claimType: true, loanFundingChannel: true, paymentSubject: true, status: true,
         requestedAmountCents: true, companyPayableAmountCents: true, fundedAmountCents: true, approvedAt: true, updatedAt: true }
     });
     return claims.flatMap(claim => {
@@ -2270,7 +2416,13 @@ export class MeService {
       if (!duty) return [];
       const projectId = claim.projectId;
       if (duty.duty === "payment") {
-        if (!projectId || !allowed.some(facet => facet.duty === duty.duty && facet.projectIds.has(projectId))) return [];
+        if (projectId) {
+          if (!allowed.some(facet => facet.duty === duty.duty && facet.projectIds.has(projectId))) return [];
+        } else if (!hasGlobalFinance) {
+          return [];
+        }
+      } else if (duty.duty === "payment_public_cash") {
+        if (!isPublicCashCustodian) return [];
       } else if (duty.duty === "loan_disbursement") {
         if (projectId) {
           if (!allowed.some(facet => facet.duty === duty.duty && facet.projectIds.has(projectId))) return [];
@@ -2286,9 +2438,17 @@ export class MeService {
           ? duty.duty === "loan_public_cash_disbursement"
             ? "待登记现金放款"
             : "待登记暂支放款"
-          : claim.claimType === "reimbursement"
-            ? "待登记报销实付"
-            : "待登记费用实付";
+          : duty.duty === "payment_public_cash"
+            ? claim.claimType === "reimbursement"
+              ? "待登记报销现金实付"
+              : "待登记费用现金实付"
+            : claim.claimType === "reimbursement"
+              ? "待登记报销实付"
+              : "待登记费用实付";
+      const targetPath =
+        duty.duty === "payment_public_cash" || duty.duty === "loan_public_cash_disbursement"
+          ? `/费用与报销/${encodeURIComponent(claim.id)}?openPayment=1`
+          : `/费用与报销/${encodeURIComponent(claim.id)}`;
       return [{
         id: `expense-funding:${duty.duty}:${claim.id}`,
         type: "payment_execution" as const,
@@ -2297,7 +2457,7 @@ export class MeService {
         projectName: projectId ? names.get(projectId) ?? "所属项目" : "公司日常（无项目）",
         amountText: this.amountText(duty.remaining), currentNode: duty.label,
         stayedText: this.stayedText(started), nextAction: duty.label,
-        [workItemNoticeAt]: started, targetPath: `/费用与报销/${encodeURIComponent(claim.id)}`, tone: "warning" as const
+        [workItemNoticeAt]: started, targetPath, tone: "warning" as const
       }];
     });
   }
@@ -2361,36 +2521,70 @@ export class MeService {
   ): Promise<WorkItem[]> {
     const pilot=this.spotPilot;
     if (!pilot || !projectIds.length || !supportsSpotPaymentExecutionAggregation(this.prisma)) return [];
-    const eligible:string[]=[];
-    for (const projectId of projectIds) {
-      if (pilot.isEnabled(projectId) && (await spotPaymentDutyAssignments(this.prisma,projectId,userId))
-        .some(row=>row.userIsActive && row.projectId===projectId && row.roleKey==="finance_staff" && row.userId===userId)) eligible.push(projectId);
+    let isPublicCashCustodian = false;
+    if (this.prisma.userPosition?.findMany && this.prisma.position?.findMany && this.prisma.registeredFundAccount?.findUnique) {
+      const globalPositions = await this.prisma.userPosition.findMany({
+        where: { userId, projectId: null },
+        select: { positionId: true }
+      });
+      if (globalPositions.length) {
+        const positions = await this.prisma.position.findMany({
+          where: { id: { in: globalPositions.map((row) => row.positionId) } },
+          select: { key: true }
+        });
+        if (positions.some((row) => row.key === "comprehensive_director")) {
+          const cashAccount = await this.prisma.registeredFundAccount.findUnique({
+            where: { scopeKey: "public_cash" },
+            select: { publicCashCustody: { select: { currentCustodianId: true } } }
+          });
+          isPublicCashCustodian = cashAccount?.publicCashCustody?.currentCustodianId === userId;
+        }
+      }
     }
+    const financeEligible = new Set<string>();
+    const publicCashEligible = new Set<string>();
+    for (const projectId of projectIds) {
+      if (!pilot.isEnabled(projectId)) continue;
+      if (isPublicCashCustodian) publicCashEligible.add(projectId);
+      if ((await spotPaymentDutyAssignments(this.prisma,projectId,userId))
+        .some(row=>row.userIsActive && row.projectId===projectId && row.roleKey==="finance_staff" && row.userId===userId)) {
+        financeEligible.add(projectId);
+      }
+    }
+    const eligible = [...new Set([...financeEligible, ...publicCashEligible])];
     if (!eligible.length) return [];
     const payments = await this.prisma.spotProcurementPayment.findMany({
       where: {projectId:{in:eligible},status:{in:["approved_pending_payment","partially_paid"]}},
       orderBy: {updatedAt:"desc"},
-      select: spotPaymentDutySelect
+      select: { ...spotPaymentDutySelect, payerAccountKind: true }
     });
     const items:WorkItem[]=[];
     for(const payment of payments) {
+      const isPublicCashPayment = payment.payerAccountKind === "public_cash";
+      if (isPublicCashPayment) {
+        if (!publicCashEligible.has(payment.projectId)) continue;
+      } else if (!financeEligible.has(payment.projectId)) {
+        continue;
+      }
       const remaining=await currentSpotPaymentDuty(this.prisma,pilot,payment);
       if (remaining===null) continue;
       items.push({
         id: `spot-payment-execution:${payment.id}`,
         type: "payment_execution",
-        title: "登记零星材料实付与凭证",
+        title: isPublicCashPayment ? "登记零星材料现金实付" : "登记零星材料实付与凭证",
         projectName: projectNameById.get(payment.projectId) ?? "所属项目",
         projectId: payment.projectId,
         businessCode: payment.code,
         businessType: "spot_payment",
         businessId: payment.id,
         amountText: this.amountText(remaining),
-        currentNode: "财务登记实际付款",
+        currentNode: isPublicCashPayment ? "综合部主管（公共现金）登记实付" : "财务登记实际付款",
         [workItemNoticeAt]: payment.updatedAt,
         stayedText: this.stayedText(payment.updatedAt),
-        nextAction: "登记实付并上传凭证",
-        targetPath: `/零星材料付款/${encodeURIComponent(payment.id)}?tab=current`,
+        nextAction: isPublicCashPayment ? "登记公共现金实付并上传凭证" : "登记实付并上传凭证",
+        targetPath: isPublicCashPayment
+          ? `/零星材料付款/${encodeURIComponent(payment.id)}?tab=current&openPayment=1`
+          : `/零星材料付款/${encodeURIComponent(payment.id)}?tab=current`,
         tone: "warning"
       });
       if (items.length===limit) break;

@@ -17,6 +17,7 @@ import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } f
 import type { FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
+import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 
 const props = defineProps<{
   accounts: FundAccount[];
@@ -40,6 +41,7 @@ const status = ref("");
 const listError = ref("");
 const records = ref<ProjectCashReturnRecord[]>([]);
 const latestPublicCashRegistrationId = ref<string | null>(null);
+const listNeedsCustodianSetup = ref(false);
 const filterProjectId = ref("");
 const includeReversed = ref(true);
 
@@ -378,6 +380,7 @@ async function loadList() {
     });
     records.value = response.items;
     latestPublicCashRegistrationId.value = response.publicCash.currentRegistrationId;
+    listNeedsCustodianSetup.value = Boolean(response.publicCash.needsCustodianSetup);
   } catch (failure) {
     listError.value = formatUnknownApiError(failure, "项目现金回流列表读取失败");
   } finally {
@@ -500,6 +503,10 @@ watch(
         </t-button>
       </header>
 
+      <PublicCashCustodianSetupAlert
+        :visible="Boolean(publicCashAccount?.needsCustodianSetup || listNeedsCustodianSetup)"
+        action-context="登记项目现金回流"
+      />
       <t-alert
         v-if="status"
         theme="success"

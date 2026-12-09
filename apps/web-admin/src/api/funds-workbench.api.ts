@@ -21,12 +21,14 @@ export interface FundsWorkbenchItem {
   pendingRefund: boolean;
   pendingEvidence: boolean;
   pendingMyAction: boolean;
+  canRecordPayment?: boolean;
   updatedAt: string;
 }
 
 export interface FundsWorkbenchReadModel {
   view: FundsWorkbenchView;
   source: FundsWorkbenchSource;
+  publicCashCustodySetupRequired?: boolean;
   items: FundsWorkbenchItem[];
   viewCounts: Record<FundsWorkbenchView, number>;
   sourceCounts: Record<Exclude<FundsWorkbenchSource, "all">, number>;

@@ -896,6 +896,12 @@ export class ExpenseClaimService {
       : null;
     const isPublicCashCustodian = cashAccount?.publicCashCustody?.currentCustodianId === actorUserId;
     const canRecordPublicCashPayment = Boolean(canPayClaim && isPublicCashCustodian);
+    const needsPublicCashCustodianSetup = Boolean(
+      (canPayClaim || canDisburseLoan) &&
+      roles.includes("comprehensive_director") &&
+      !isPublicCashCustodian &&
+      !cashAccount?.publicCashCustody?.currentCustodianId
+    );
     const cashCostImpacts = canRecordPublicCashPayment && claim.projectId
       ? await this.prisma.operatingImpactEntry.findMany({
           where: {
@@ -1153,6 +1159,7 @@ export class ExpenseClaimService {
       fundsPermissions: {
         canRecordPayment: canPayClaim && roles.includes("finance_staff"),
         canRecordPublicCashPayment,
+        needsPublicCashCustodianSetup,
         canRecordReimbursementPayment: claim.claimType === "reimbursement" && ["approved_pending_payment", "partially_paid"].includes(claim.status) && roles.includes("finance_staff"),
         canGenerateFinalPaymentPdf: claim.claimType === "reimbursement" && claim.status === "paid" && roles.includes("finance_staff"),
         canGenerateLoanFinalDisbursementPdf: claim.claimType === "loan" && claim.status === "disbursed" && (
