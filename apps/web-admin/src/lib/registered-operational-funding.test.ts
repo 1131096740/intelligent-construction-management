@@ -119,7 +119,7 @@ describe("registered-operational-funding", () => {
     ]);
   });
 
-  it("blocks project-earmarked batches for non-project daily expenses on both company and public_cash accounts", () => {
+  it("allows public_cash company_daily pool for both project and non-project payments while blocking mismatched project earmarks", () => {
     const cashAccount = makeAccount({
       scopeKey: "public_cash",
       name: "公共现金",
@@ -127,16 +127,25 @@ describe("registered-operational-funding", () => {
       companyEntityId: null,
       sources: [
         { id: "cash-pending", amountYuan: "1000.0000", sourceStatus: "pending", sourceName: null, projectStatus: "pending", projectId: null },
-        { id: "cash-proj", amountYuan: "3000.0000", sourceStatus: "known", sourceName: "一标段项目现金", projectStatus: "project", projectId: "proj-1" }
+        { id: "cash-daily", amountYuan: "10738.2600", sourceStatus: "known", sourceName: "杨颖个卡", projectStatus: "company_daily", projectId: null },
+        { id: "cash-proj-1", amountYuan: "3000.0000", sourceStatus: "known", sourceName: "一标段项目现金", projectStatus: "project", projectId: "proj-1" },
+        { id: "cash-proj-2", amountYuan: "2000.0000", sourceStatus: "known", sourceName: "二标段项目现金", projectStatus: "project", projectId: "proj-2" }
       ]
     });
+
+    expect(
+      eligibleOperationalFundingSources(cashAccount, {
+        projectId: "proj-1",
+        originalDebtorCompanyId: null
+      }).map(source => source.id)
+    ).toEqual(["cash-pending", "cash-daily", "cash-proj-1"]);
 
     expect(
       eligibleOperationalFundingSources(cashAccount, {
         projectId: null,
         originalDebtorCompanyId: null
       }).map(source => source.id)
-    ).toEqual(["cash-pending"]);
+    ).toEqual(["cash-pending", "cash-daily"]);
 
     const companyAccount = makeAccount({
       sources: [

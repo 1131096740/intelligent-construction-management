@@ -275,13 +275,19 @@ const canReadFunding = computed(() => Boolean(detail.value && auth.user?.globalR
 const cashOnly = computed(() =>
   Boolean(detail.value?.fundsPermissions?.canRecordPublicCashPayment && !detail.value.fundsPermissions.canRecordPayment)
 );
+const isPublicCashPaymentSubject = computed(() => detail.value?.paymentSubject === "public_cash");
+const isPublicCashPaymentContext = computed(() => Boolean(cashOnly.value || isPublicCashPaymentSubject.value));
+const preferPublicCashPayment = computed(() => Boolean(
+  cashOnly.value ||
+  (detail.value?.paymentSubject === "public_cash" && detail.value.fundsPermissions?.canRecordPublicCashPayment)
+));
 const canOpenPayment = computed(() => Boolean(
   frozenPayment.value || detail.value?.fundsPermissions?.canRecordPublicCashPayment ||
   detail.value?.fundsPermissions?.canRecordReimbursementPayment ||
   (canReadFunding.value && detail.value?.claimType === "incidental_expense" && detail.value.fundsPermissions?.canRecordPayment)
 ));
 const paymentActionLabel = computed(() => frozenPayment.value ? "核对原实际付款"
-  : detail.value?.claimType === "incidental_expense" ? "登记实际付款" : cashOnly.value ? "登记公共现金补付" : "登记公司补付");
+  : detail.value?.claimType === "incidental_expense" ? "登记实际付款" : isPublicCashPaymentContext.value ? "登记公共现金实付" : "登记公司补付");
 const workbenchRemaining = computed(() => {
   const claim = detail.value;
   if (!claim) return "0";
@@ -319,14 +325,36 @@ const emptyFundingAccountsHint = computed(() => {
       ? detail.value?.fundsPermissions?.canRecordPublicCashPayment
       : account.kind === "company" && account.companyEntityId && detail.value?.fundsPermissions?.canRecordPayment
   );
+  const fallbackSuffix = cashOnly.value ? "。" : "，或取消勾选改用项目收款/垫资额度付款。";
   if (!scoped.some(account => account.active && account.currentRegistrationId && account.balanceYuan !== null)) {
-    return "当前尚未在「资金账户」完成公司或公共现金期初余额登记；请先登记期初（核对日期须早于本次付款日期），或取消勾选改用项目收款/垫资额度付款。";
+    return `当前尚未在「资金账户」完成公司或公共现金期初余额登记；请先登记期初（核对日期须早于本次付款日期）${fallbackSuffix}`;
   }
   if (!scoped.some(account => account.active && account.currentRegistrationId && account.balanceYuan !== null &&
     account.asOfDate && account.asOfDate.slice(0, 10) < paymentForm.value.paidAt)) {
-    return "当前付款日期不晚于已登记资金账户的核对日期（期初已含的历史支出不再重复扣减）；请核对付款日期与期初核对日期，或取消勾选改用项目收款/垫资额度付款。";
+    return `当前付款日期不晚于已登记资金账户的核对日期（期初已含的历史支出不再重复扣减）；请核对付款日期与期初核对日期${fallbackSuffix}`;
   }
-  return "已登记资金账户中暂无适用于当前项目的可用资金来源；请前往「资金账户」核对来源归属，或取消勾选改用项目收款/垫资额度付款。";
+  return `已登记资金账户中暂无适用于当前项目的可用资金来源；请前往「资金账户」核对来源归属${fallbackSuffix}`;
+});
+watch(payerAccounts, (accounts) => {
+  const wasClean = Boolean(
+    props.actionPage === "record-payment" &&
+    !props.workbenchAction &&
+    initialActionDigest &&
+    currentActionDigest() === initialActionDigest
+  );
+  if (fundingScopeKey.value && !accounts.some(account => account.scopeKey === fundingScopeKey.value)) {
+    fundingScopeKey.value = "";
+  }
+  if (!fundingScopeKey.value && registeredFundingMode.value && !frozenPayment.value) {
+    if (preferPublicCashPayment.value && accounts.some(account => account.scopeKey === "public_cash")) {
+      fundingScopeKey.value = "public_cash";
+    } else if (accounts.length === 1) {
+      fundingScopeKey.value = accounts[0]!.scopeKey;
+    }
+  }
+  if (wasClean) {
+    initialActionDigest = currentActionDigest();
+  }
 });
 watch(fundingScopeKey, () => { fundingAllocations.value = {}; cashCostAllocations.value = {}; });
 watch(paymentScope, (scope) => {
@@ -369,6 +397,11 @@ function incidentalExpenseCategoryLabel(value: ExpenseClaimDetailReadModel["inci
 function amount(value: string) { return `¥${centsTextToYuanText(value)}`; }
 function statusLabel(value: string, hasRejection = false) {
   if (value === "draft" && hasRejection) return "已驳回（待修改）";
+  if (isPublicCashPaymentSubject.value) {
+    if (value === "approved_pending_payment") return "待公共现金付款";
+    if (value === "partially_paid") return "部分公共现金付款";
+    if (value === "paid") return "公共现金付款完成";
+  }
   return ({ draft: "草稿", approval_pending: "审批中", approved_pending_payment: "待公司付款", partially_paid: "部分公司付款", paid: "公司补付完成", approved_pending_disbursement: "待放款", partially_disbursed: "部分放款", disbursed: "已放款", offset_completed: "借款冲销完成", rejected: "已驳回", voided: "已放弃", withdrawn: "已放弃" } as Record<string, string>)[value] ?? value;
 }
 function tone(value: string, hasRejection = false) { return ["offset_completed", "disbursed", "paid"].includes(value) ? "success" as const : value === "rejected" || (value === "draft" && hasRejection) ? "danger" as const : ["draft", "voided", "withdrawn"].includes(value) ? "default" as const : "warning" as const; }
@@ -861,7 +894,7 @@ function initPayment() {
     note: pending?.note ?? "",
   };
   paymentVoucherFiles.value = [];
-  fundingScopeKey.value = preferPublicCash ? "public_cash" : "";
+  fundingScopeKey.value = "";
   fundingAllocations.value = {};
   cashCostAllocations.value = {};
   registeredFundingMode.value = Boolean(pending) || preferPublicCash || !detail.value.projectId;
@@ -993,7 +1026,7 @@ async function recordPayment() {
         }
       }
     }
-    actionError.value = formatUnknownApiError(failure, "登记公司补付失败");
+    actionError.value = formatUnknownApiError(failure, isPublicCashPaymentContext.value ? "登记公共现金实付失败" : "登记公司补付失败");
   } finally {
     paymentSubmitting.value = false;
   }
@@ -1188,8 +1221,16 @@ const actionPageHeader = computed(() => {
   if (props.actionPage === "adjust-payment-subject") return { title: "调整实际付款主体", subtitle: "仅在已批待公司付款阶段调整；系统会冻结调整前后主体、原因、岗位与时间。" };
   if (props.actionPage === "record-payment") {
     return {
-      title: frozenPayment.value ? "核对原实际付款" : detail.value?.claimType === "incidental_expense" ? "登记实际付款" : "登记费用报销公司补付",
-      subtitle: "真实登记本次公司付款金额、资金来源与付款凭证。"
+      title: frozenPayment.value
+        ? "核对原实际付款"
+        : detail.value?.claimType === "incidental_expense"
+          ? "登记实际付款"
+          : isPublicCashPaymentContext.value
+            ? "登记费用报销公共现金实付"
+            : "登记费用报销公司补付",
+      subtitle: isPublicCashPaymentContext.value
+        ? "真实登记本次公共现金实付金额、资金来源与付款凭证。"
+        : "真实登记本次公司付款金额、资金来源与付款凭证。"
     };
   }
   return { title: "", subtitle: "" };
@@ -1498,9 +1539,11 @@ watch(
                       <YuanMoneyInput v-model="fundingAllocations[source.id!]" />
                     </label>
                   </div>
-                  <p v-if="!fundingLoading && !payerAccounts.length" class="expense-payment-workbench__muted-note">
-                    {{ emptyFundingAccountsHint }}
-                  </p>
+                  <t-alert
+                    v-if="!fundingLoading && !payerAccounts.length"
+                    theme="warning"
+                    :message="emptyFundingAccountsHint"
+                  />
                   <template v-if="payer?.kind === 'public_cash' && detail.cashCostAllocationOptions?.length">
                     <p class="expense-payment-workbench__muted-note">可填写本次实际支付对应的原费用，有待核对的金额可以留空。</p>
                     <div class="expense-payment-workbench__form-row jg-form-grid--2">
@@ -1930,7 +1973,7 @@ watch(
               />
               <t-alert
                 theme="warning"
-                :message="`仅登记本次真实公司补付；当前剩余待付 ${amount(String(BigInt(detail.companyPayableAmountCents) - BigInt(detail.fundedAmountCents)))}`"
+                :message="`${isPublicCashPaymentContext ? '仅登记本次真实公共现金实付' : '仅登记本次真实公司补付'}；当前剩余待付 ${amount(String(BigInt(detail.companyPayableAmountCents) - BigInt(detail.fundedAmountCents)))}`"
               />
               <t-alert
                 v-if="frozenPayment"
@@ -2007,12 +2050,11 @@ watch(
                     <YuanMoneyInput v-model="fundingAllocations[source.id!]" />
                   </label>
                 </div>
-                <p
+                <t-alert
                   v-if="!fundingLoading && !payerAccounts.length"
-                  class="expense-payment-workbench__muted-note"
-                >
-                  {{ emptyFundingAccountsHint }}
-                </p>
+                  theme="warning"
+                  :message="emptyFundingAccountsHint"
+                />
                 <template v-if="payer?.kind === 'public_cash' && detail.cashCostAllocationOptions?.length">
                   <p class="expense-payment-workbench__muted-note">可填写本次实际支付对应的原费用，有待核对的金额可以留空。</p>
                   <div class="expense-payment-workbench__form-row jg-form-grid--2">
@@ -2332,7 +2374,7 @@ watch(
         <t-dialog
           v-if="workbenchAction !== 'record'"
           v-model:visible="paymentConfirmVisible"
-          :header="frozenPayment ? '确认核对原付款' : detail.claimType === 'reimbursement' ? '确认登记公司补付' : '确认登记实际付款'"
+          :header="frozenPayment ? '确认核对原付款' : detail.claimType === 'reimbursement' ? (isPublicCashPaymentContext ? '确认登记公共现金实付' : '确认登记公司补付') : '确认登记实际付款'"
           :close-on-overlay-click="false"
           :confirm-btn="{ content: '确认写入', loading: paymentSubmitting }"
           @confirm="recordPayment"

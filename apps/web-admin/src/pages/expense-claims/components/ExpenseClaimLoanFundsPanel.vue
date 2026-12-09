@@ -190,6 +190,12 @@ const selectedRepayAccount = computed(() =>
   eligibleRepayAccounts.value.find((account) => account.scopeKey === repayForm.value.accountScopeKey) ?? null
 );
 
+watch(eligibleDisburseAccounts, (list) => {
+  if (disburseForm.value.scopeKey && !list.some((account) => account.scopeKey === disburseForm.value.scopeKey)) {
+    disburseForm.value.scopeKey = "";
+  }
+});
+
 watch(
   () => disburseForm.value.scopeKey,
   () => {
@@ -359,7 +365,7 @@ async function openDisburseDialog() {
   error.value = "";
   const remainingYuan = centsTextToYuanText(remainingDisburseCents.value).replaceAll(",", "");
   disburseForm.value = {
-    scopeKey: effectiveChannel.value === "public_cash" ? "public_cash" : "",
+    scopeKey: "",
     amountYuan: remainingDisburseCents.value === "0" ? "" : remainingYuan,
     paidAt: chinaDateOnly(new Date()),
     paymentMethod: effectiveChannel.value === "public_cash" ? "现金" : "银行转账",
