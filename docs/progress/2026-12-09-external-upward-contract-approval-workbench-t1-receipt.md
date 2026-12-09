@@ -5,7 +5,7 @@
 - **分支 / 基线 / 候选 SHA**：
   - 分支：`feat/external-upward-contract-approval-and-workbench`
   - 已合并最新 `origin/main`：`010c05be2`（线上 `6f61ac10a` / 373 迁移基线，含 `finance_accountant` 会计/出纳职责拆分）
-  - 经完整验证的候选代码 SHA：`3c346fe9778df2e2e05cfad84c1864e552ad74de`（含提交 `42fe487e0` → `abfc2093c` → `9f5486342` → `a4240313e` → `fdc19698c` → `79342a7bd` → `3c346fe97`）
+  - 经完整验证的候选代码 SHA：`bc60cb8604571c1a84c9e5dd0de916035e84edeb`（含提交 `42fe487e0` → `abfc2093c` → `9f5486342` → `a4240313e` → `fdc19698c` → `79342a7bd` → `3c346fe97` → `bc60cb860`）
   - 数据库迁移基线推进：`373 → 376`（全部为向前增补型 DDL，未改动任何 SHA-256 锁定旧表或 `jg_file_business_binding_columns()`）：
     - `#374` `20261209180000_batch1_party_categories_owner_contracts_director_record`
     - `#375` `20261209181000_batch2_external_contract_approval_applications`
@@ -35,15 +35,18 @@
 1. **PostgreSQL 63 字节标识符截断冲突**：真库回放 `#375` 迁移时拦截到 `ExternalContractApplication_materializedAffiliateCompanyContractId_key` 与 `_fkey` 同被截断为 63 字节同名冲突；已统一缩短全部超长约束与索引名至 56 字节以内，并同步 `schema.prisma` `map` 与迁移哈希。
 2. **写冻结边界未登记导致 503**：真实 HTTP 穿过全局 `OperationalWriteFreezeGuard` 时拦截到 `ExternalContractApplicationController` 返回 `503 OPERATIONAL_WRITE_FREEZE_ROUTE_UNCLASSIFIED`；已补登至 `operational-write-freeze.registry.ts` 并通过全部 20 项写冻结守卫单测。
 3. **表外付款详情 `baseInfo` 展示瑕疵**：真实接口返回排查发现 `affiliate_settlement_fact` 付款单多余带出 `关联结算: null · 结算单`；已在 `payment-read.service.ts` 补齐分支隔离并加入真库负向断言。
+4. **全仓 CI 提前捕获的 2 项边界问题**：
+   - `ContractV2ArchiveService` 自动入合作单位档案时，改为跳过对上合同（`relationship === "upward"`），并在表外/表内合同中按 `signingIdentity` 精确排除施工企业/我方公司角色定位下游相对方；
+   - `RecordProjectOwnerContractDto.estimatedAmountCents` 改为 `@ValidateIf((_object, value) => value !== undefined)`，确保传入 `null` 时按 Task 3 规范返回精确中文格式校验错误。
 
-## 3. 本地验证结果（绑定候选 SHA `3c346fe9778df2e2e05cfad84c1864e552ad74de`）
+## 3. 本地验证结果（绑定候选 SHA `bc60cb8604571c1a84c9e5dd0de916035e84edeb`）
 
 | 检查项 | 命令 | 结果 |
 | --- | --- | --- |
 | 共享领域单测 | `pnpm --filter @jiangkong/shared-domain test` | **39/39 文件，305/305 用例通过** |
 | 后端核心回归单测 | `pnpm --filter @jiangkong/api exec jest --runInBand src/payment/payment-read.service.spec.ts src/payment/payment-request.service.spec.ts src/payment/affiliate-contract-payment-capacity.spec.ts src/operational-write-freeze/ src/external-contract-application/ src/project/project-owner-contract.service.spec.ts src/project/project-affiliate-business.service.spec.ts src/contract/contract-read.service.spec.ts src/approval/approval-form.service.spec.ts` | **11/11 套件，570 通过（9 项需外部库开关跳过），0 失败** |
 | 前端核心 Vitest 单测 | `pnpm --filter @jiangkong/web-admin exec vitest run src/api/core-flow-read.api.test.ts src/pages/contracts/ src/pages/payments/ src/pages/projects/components/OwnerContractPanel.test.ts src/pages/projects/components/AffiliateBusinessLedgerPanel.test.ts` | **41/41 文件，531/531 用例通过** |
-| **隔离 PostgreSQL 16 全链路 HTTP E2E（受限非超级用户 `jiangkong_runtime`）** | `node .../scratch/run-external-upward-pg16.cjs` → 运行 [external-upward-contract-and-payment.http.pg.spec.ts](../../services/api/src/database/external-upward-contract-and-payment.http.pg.spec.ts)（完整回放至 `#376`，覆盖 Batch 1 业主主合同/补充协议/主管自确认/合作单位多标签自动合并、Batch 2 `BW-` 跳过用印归档成账与 `DS-` 综合部用印后归档成账、Batch 3 付款工作台三类表外来源/超额拦截/6 节点审批/出纳 400 拦截/会计登记实付同步付款单 `paid`/表外直付限额拦截） | **PASSED（23.1s，`candidateSha: 3c346fe9778df2e2e05cfad84c1864e552ad74de`，`tailAppliedCount: 54`，`terminalMigration: 20261209182000_batch3_offbook_affiliate_payment_requests`，`runtimeRole: jiangkong_runtime`，`runtimeSuperuser: false`，`cleanupVerified: true`，零残留容器/匿名卷）** |
+| **隔离 PostgreSQL 16 全链路 HTTP E2E（受限非超级用户 `jiangkong_runtime`）** | `node .../scratch/run-external-upward-pg16.cjs` → 运行 [external-upward-contract-and-payment.http.pg.spec.ts](../../services/api/src/database/external-upward-contract-and-payment.http.pg.spec.ts)（完整回放至 `#376`，覆盖 Batch 1 业主主合同/补充协议/主管自确认/合作单位多标签自动合并、Batch 2 `BW-` 跳过用印归档成账与 `DS-` 综合部用印后归档成账、Batch 3 付款工作台三类表外来源/超额拦截/6 节点审批/出纳 400 拦截/会计登记实付同步付款单 `paid`/表外直付限额拦截） | **PASSED（22.9s，`candidateSha: bc60cb8604571c1a84c9e5dd0de916035e84edeb`，`tailAppliedCount: 54`，`terminalMigration: 20261209182000_batch3_offbook_affiliate_payment_requests`，`runtimeRole: jiangkong_runtime`，`runtimeSuperuser: false`，`cleanupVerified: true`，零残留容器/匿名卷）** |
 | 数据库迁移基线校验 | `pnpm check:migration-baseline` | **clean（376 迁移，终点 `20261209182000_batch3_offbook_affiliate_payment_requests`，`drift: []`）** |
 | 全仓类型检查与代码规范 | `pnpm typecheck && pnpm lint` | **3 个工作区 0 错误** |
 | 前端 UI 治理与规范 | `pnpm --filter @jiangkong/web-admin check:ui` | **通过** |
@@ -56,5 +59,5 @@
 ## 4. 未覆盖边界与上线前确认说明
 
 - **浏览器人工视觉走查未在本次执行**：本次已通过全站页面动作/权限静态证明、41 组前端单测与生产 Vite 构建验证；上线前或合并后建议在浏览器中快速点验合同工作台双下拉入口、新签表外/对上详情页及付款工作台表外付款提示条。
-- **尚未推送、未提 PR、未触碰生产**：所有提交均停留在本地分支 `feat/external-upward-contract-approval-and-workbench`，尚未执行 `git push`、未创建/合并 PR，也未对 `jgzg-prod`、生产数据库或腾讯云 COS 执行任何写入、迁移或重启操作。
+- **当前已推送并创建 PR #620 等待全量 CI**：分支 `feat/external-upward-contract-approval-and-workbench` 已推送并创建 PR #620（`验证分档: T1`）；尚未合并 PR，也未对 `jgzg-prod`、生产数据库或腾讯云 COS 执行任何写入、迁移或重启操作。
 - **生产发布迁移与回滚边界**：若获所有者确认合并上线，生产数据库将顺序执行 `#374`、`#375`、`#376` 三份增补型迁移（含新表与 `PaymentRequest` 可空列扩展）；上线前需按《单人极简运维手册》先做生产数据库快照备份，若需回滚则按同机隔离部署→回滚快照流程恢复至当前线上 `6f61ac10a`（373 迁移基线）。
