@@ -67,6 +67,21 @@ export class SpotProcurementInvoiceService {
     private readonly archives?: SpotProcurementPaymentArchiveService
   ) {}
 
+  async assertCanUploadInvoiceFile(paymentIdInput: string, actorUserId: string) {
+    const paymentId = requiredText(paymentIdInput, "请选择付款申请");
+    await this.prisma.$transaction(async (tx) => {
+      const { procurement, payment } = await this.lockContext(tx, paymentId);
+      await this.requireAppendAccess(tx, procurement, payment, actorUserId);
+      const activeExecution = await tx.spotProcurementPaymentExecution.findFirst({
+        where: { paymentId: payment.id, voidedAt: null },
+        select: { id: true }
+      });
+      if (!activeExecution) {
+        throw new ConflictException("付款申请尚无有效实际付款，不能追加发票附件");
+      }
+    });
+  }
+
   append(
     paymentIdInput: string,
     actorUserId: string,
@@ -319,9 +334,10 @@ export class SpotProcurementInvoiceService {
     if (
       !roles.some((role) => INVOICE_APPEND_ROLES.has(role)) ||
       (actorUserId !== payment.handlerUserId &&
+        !roles.includes("material_director") &&
         !roles.some((role) => FINANCE_APPEND_ROLES.has(role)))
     ) {
-      throw new ForbiddenException("只有采购经办人或本项目财务人员可以追加发票附件");
+      throw new ForbiddenException("只有采购经办人、物资主管或财务会计/主管可以追加发票附件");
     }
   }
 

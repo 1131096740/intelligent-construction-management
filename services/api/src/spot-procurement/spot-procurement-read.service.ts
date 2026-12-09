@@ -247,6 +247,7 @@ export function deriveSpotPaymentCurrentTask(input: {
   actorUserId: string;
   roleKeys: readonly RoleKey[];
   projectScopedRoleKeys: readonly RoleKey[];
+  canRecordPublicCashPayment?: boolean;
   paymentMethodCount: number;
   availableActions: Array<
     Pick<DetailActionReadModel, "key" | "label" | "enabled" | "disabledReason">
@@ -254,7 +255,11 @@ export function deriveSpotPaymentCurrentTask(input: {
 }): SpotPaymentCurrentTask {
   const action = (key: string) =>
     input.availableActions.find((candidate) => candidate.key === key);
-  const projectFinance = input.projectScopedRoleKeys.includes("finance_staff");
+  const canFinanceExecute =
+    input.projectScopedRoleKeys.includes("finance_staff") ||
+    input.roleKeys.includes("finance_staff");
+  const canExecuteActor =
+    canFinanceExecute || Boolean(input.canRecordPublicCashPayment);
   const executionAction = action("record_execution");
   const payerRoles = [
     "finance_staff",
@@ -282,14 +287,14 @@ export function deriveSpotPaymentCurrentTask(input: {
   );
 
   if (
-    projectFinance &&
+    canFinanceExecute &&
     input.discrepancy?.status === "awaiting_refund" &&
     input.discrepancy.resolutionType === "full_refund"
   ) {
     return {
       key: "record_refund",
       label: "登记供应商退款",
-      hint: "收货差异已确认整笔退款，等待项目财务登记到账",
+      hint: "收货差异已确认整笔退款，等待财务登记到账",
       priority: 400,
       scope: "personal",
       enabled: true,
@@ -297,7 +302,7 @@ export function deriveSpotPaymentCurrentTask(input: {
     };
   }
   if (
-    projectFinance &&
+    canExecuteActor &&
     executionAction?.enabled === false &&
     executionAction.disabledReason?.includes("凭证")
   ) {
@@ -313,16 +318,15 @@ export function deriveSpotPaymentCurrentTask(input: {
   }
   if (
     input.payment.status === "draft" &&
-    input.payment.handlerUserId === input.actorUserId &&
-    input.roleKeys.includes("material_staff") &&
     action("edit_draft")?.enabled
   ) {
     return {
       key: "complete_payment_draft",
       label: "完善付款草稿",
-      hint: "补齐付款构成、收款信息与支撑附件后提交审批",
+      hint: "补齐付款信息与附件后提交审批",
       priority: 300,
-      scope: "personal",
+      scope:
+        input.payment.handlerUserId === input.actorUserId ? "personal" : "shared",
       enabled: true,
       disabledReason: null
     };
@@ -359,14 +363,16 @@ export function deriveSpotPaymentCurrentTask(input: {
     };
   }
   if (
-    projectFinance &&
+    canExecuteActor &&
     PAYMENT_EXECUTABLE_STATUSES.has(input.payment.status) &&
     executionAction?.enabled
   ) {
     return {
       key: "record_execution",
-      label: "登记公司实际付款",
-      hint: "当前付款已批，等待项目财务登记实付与凭证",
+      label: input.canRecordPublicCashPayment && !canFinanceExecute
+        ? "登记公共现金付款"
+        : "登记公司实际付款",
+      hint: "当前付款已批，等待财务登记实付与凭证",
       priority: 300,
       scope: "personal",
       enabled: true,
@@ -416,13 +422,7 @@ export class SpotProcurementReadService {
     const canCreate =
       enabled && roleKeys.some((role) => PROCUREMENT_CREATE_ROLES.has(role));
     const canExecutePayment =
-      enabled &&
-      roleKeys.includes("finance_staff") &&
-      (await this.hasProjectScopedRole(
-        actorUserId,
-        normalizedProjectId,
-        "finance_staff"
-      ));
+      enabled && roleKeys.includes("finance_staff");
     const unavailableReason = !enabled
       ? "零星采购未对当前项目开放"
       : !canCreate
@@ -816,12 +816,19 @@ export class SpotProcurementReadService {
         projectId: procurement.projectId,
         OR: [
           {
-            sceneKey: "spot_procurement.application",
+            sceneKey: {
+              in: ["spot_procurement.application", "spot_procurement.request_v2"]
+            },
             entityType: "spot_procurement_version",
             entityId: { in: versions.map((version) => version.id) }
           },
           {
-            sceneKey: "spot_procurement.application_line",
+            sceneKey: {
+              in: [
+                "spot_procurement.application_line",
+                "spot_procurement.request_line_v2"
+              ]
+            },
             entityType: "spot_procurement_line",
             entityId: { in: allVersionLines.map((line) => line.id) }
           }
@@ -1078,11 +1085,17 @@ export class SpotProcurementReadService {
         versionReadModel(version, isRealProcurementForm(version))
       ),
       entrySnapshots: entrySnapshots.flatMap((snapshot) => {
-        const version = snapshot.sceneKey === "spot_procurement.application"
+        const isHeaderSnapshot =
+          snapshot.sceneKey === "spot_procurement.application" ||
+          snapshot.sceneKey === "spot_procurement.request_v2";
+        const isLineSnapshot =
+          snapshot.sceneKey === "spot_procurement.application_line" ||
+          snapshot.sceneKey === "spot_procurement.request_line_v2";
+        const version = isHeaderSnapshot
           ? versionById.get(snapshot.entityId)
           : versionById.get(lineById.get(snapshot.entityId)?.versionId ?? "");
         if (!version) return [];
-        const line = snapshot.sceneKey === "spot_procurement.application_line"
+        const line = isLineSnapshot
           ? lineById.get(snapshot.entityId)
           : undefined;
         return [{
@@ -1555,12 +1568,14 @@ export class SpotProcurementReadService {
     const remainingCompanyPaymentAmountCents = nonNegative(
       effectiveCompanyPaymentAmountCents - actualPaidAmountCents
     );
-    const isProjectFinanceStaff =
-      roleKeys.includes("finance_staff") &&
+    const canFinanceExecute = roleKeys.includes("finance_staff");
+    const isProjectFinanceStaff = canFinanceExecute;
+    const isProjectMaterialStaff =
+      roleKeys.includes("material_staff") &&
       (await this.hasProjectScopedRole(
         actorUserId,
         payment.projectId,
-        "finance_staff"
+        "material_staff"
       ));
     const cashAccount =
       PAYMENT_EXECUTABLE_STATUSES.has(payment.status) &&
@@ -1580,10 +1595,12 @@ export class SpotProcurementReadService {
       !cashAccount?.publicCashCustody?.currentCustodianId
     );
     const availableActions = this.paymentActions({
+      procurement,
       payment,
       approval,
       roleKeys,
       actorUserId,
+      isProjectMaterialStaff,
       canManagePayer:
         isRealPaymentForm(payment, version) &&
         payerManagementReadModel({
@@ -1608,6 +1625,7 @@ export class SpotProcurementReadService {
       projectScopedRoleKeys: isProjectFinanceStaff
         ? ["finance_staff"]
         : [],
+      canRecordPublicCashPayment,
       paymentMethodCount: paymentMethods.length,
       availableActions
     });
@@ -1627,9 +1645,34 @@ export class SpotProcurementReadService {
       usesRealPaymentForm && this.paymentInvoices
         ? await this.paymentInvoices.summary(payment.id)
         : null;
+    const canAppendInvoice = Boolean(
+      usesRealPaymentForm &&
+      this.pilot.isEnabled(payment.projectId) &&
+      ["approved_in_progress", "closed", "abnormally_terminated"].includes(
+        procurement.status
+      ) &&
+      payment.status !== "invalidated" &&
+      payment.invalidatedAt === null &&
+      Boolean(payment.paymentType) &&
+      Boolean(payment.factsFrozenAt) &&
+      activeExecutions.length > 0 &&
+      roleKeys.some((role) =>
+        [
+          "material_staff",
+          "material_director",
+          "finance_accountant",
+          "finance_director"
+        ].includes(role)
+      ) &&
+      (actorUserId === payment.handlerUserId ||
+        roleKeys.includes("material_director") ||
+        roleKeys.includes("finance_accountant") ||
+        roleKeys.includes("finance_director"))
+    );
     const paymentInvoice = paymentInvoiceSummary
       ? {
           ...paymentInvoiceSummary,
+          canAppend: canAppendInvoice,
           invoices: paymentInvoiceSummary.invoices.map((invoice) => ({
             ...invoice,
             availableActions: this.paymentInvoiceActions({
@@ -1781,6 +1824,7 @@ export class SpotProcurementReadService {
       approvalTimeline: timeline,
       ...(usesRealPaymentForm
         ? {
+            actualLines: Array.isArray(payment.actualLines) ? payment.actualLines : [],
             materials: paymentLines.map((line) => ({
               id: line.id,
               procurementLineId: line.procurementLineId,
@@ -2639,6 +2683,20 @@ export class SpotProcurementReadService {
         )
       : new Map();
 
+    const hasAnyComprehensiveDirector = [...roleContextByProjectId.values()].some(
+      (context) => context.effectiveRoleKeys.includes("comprehensive_director")
+    );
+    const listCashAccount =
+      hasAnyComprehensiveDirector &&
+      typeof this.prisma.registeredFundAccount?.findUnique === "function"
+        ? await this.prisma.registeredFundAccount.findUnique({
+            where: { scopeKey: "public_cash" },
+            select: { publicCashCustody: { select: { currentCustodianId: true } } }
+          })
+        : null;
+    const listCanRecordPublicCashPayment =
+      listCashAccount?.publicCashCustody?.currentCustodianId === actorUserId;
+
     return rows.flatMap((row) => {
       const project = projectById.get(row.projectId);
       const procurement = procurementById.get(row.procurementId);
@@ -2696,10 +2754,13 @@ export class SpotProcurementReadService {
         effectiveCompany - actualPaidAmountCents
       );
       const availableActions = this.paymentActions({
+        procurement,
         payment: row,
         approval,
         roleKeys: roleContext.effectiveRoleKeys,
         actorUserId,
+        isProjectMaterialStaff:
+          roleContext.projectScopedRoleKeys.includes("material_staff"),
         canManagePayer:
           realPayment &&
           payerManagementReadModel({
@@ -2710,7 +2771,8 @@ export class SpotProcurementReadService {
           }).enabled,
         remainingCompanyPaymentAmountCents,
         isProjectFinanceStaff:
-          roleContext.projectScopedRoleKeys.includes("finance_staff"),
+          roleContext.effectiveRoleKeys.includes("finance_staff"),
+        canRecordPublicCashPayment: listCanRecordPublicCashPayment,
         paymentFactConsistent: row.paidAmountCents === actualPaidAmountCents,
         voucherFactConsistent: voucher.status !== "anomaly"
       });
@@ -2721,6 +2783,7 @@ export class SpotProcurementReadService {
         actorUserId,
         roleKeys: roleContext.effectiveRoleKeys,
         projectScopedRoleKeys: roleContext.projectScopedRoleKeys,
+        canRecordPublicCashPayment: listCanRecordPublicCashPayment,
         paymentMethodCount:
           paymentMethodsByPaymentId.get(row.id)?.length ?? 0,
         availableActions
@@ -2929,6 +2992,21 @@ export class SpotProcurementReadService {
         payment.status === "invalidated" &&
         payment.submittedAt === null
     );
+    const canCreateDirectPayment =
+      input.pilotEnabled &&
+      input.procurement.status === "approved_in_progress" &&
+      input.currentVersion.status === "approved" &&
+      input.currentVersion.requestProtocolVersion === 2 &&
+      (isOwner || canCreate);
+    const hasPendingApprovalPayment = input.allPayments.some(
+      (payment) => payment.status === "approval_pending"
+    );
+    const canCloseProcurement =
+      input.pilotEnabled &&
+      input.procurement.status === "approved_in_progress" &&
+      input.currentVersion.status === "approved" &&
+      !hasPendingApprovalPayment &&
+      (isOwner || canCreate || input.roleKeys.includes("project_manager"));
     const canCreatePayment =
       input.canonicalRealRevisionSource &&
       input.procurement.status === "approved_in_progress" &&
@@ -3067,6 +3145,29 @@ export class SpotProcurementReadService {
               : "只有采购申请人可撤回唯一审批中的当前版本"
       }),
       detailAction({
+        key: "create_direct_payment",
+        label: "发起付款审批",
+        kind: "primary",
+        roleKeys: input.roleKeys,
+        skipRoleCheck: true,
+        enabled: canCreateDirectPayment,
+        disabledReason:
+          input.procurement.status !== "approved_in_progress"
+            ? "采购审批通过后才能发起付款审批"
+            : "只有原采购发起人、物资主管或同项目物资员可以发起零星材料付款审批"
+      }),
+      detailAction({
+        key: "close_procurement",
+        label: "标记采购办结",
+        kind: "normal",
+        roleKeys: input.roleKeys,
+        skipRoleCheck: true,
+        enabled: canCloseProcurement,
+        disabledReason: hasPendingApprovalPayment
+          ? "存在审批中的付款申请，请待审批结束后再办结"
+          : "只有办理中的采购可由发起人、物资岗或项目经理标记办结"
+      }),
+      detailAction({
         key: "create_payment_draft",
         label: "重新创建付款草稿",
         kind: "primary",
@@ -3145,10 +3246,12 @@ export class SpotProcurementReadService {
   }
 
   private paymentActions(input: {
+    procurement?: Pick<SpotProcurement, "applicantUserId" | "handlerUserId">;
     payment: SpotProcurementPayment;
     approval: ApprovalInstance | null;
     roleKeys: RoleKey[];
     actorUserId: string;
+    isProjectMaterialStaff?: boolean;
     canManagePayer: boolean;
     remainingCompanyPaymentAmountCents: bigint;
     isProjectFinanceStaff: boolean;
@@ -3157,6 +3260,19 @@ export class SpotProcurementReadService {
     voucherFactConsistent: boolean;
   }): DetailActionReadModel[] {
     const isHandler = input.actorUserId === input.payment.handlerUserId;
+    const isDirectV2Collaborator =
+      input.payment.draftOrigin === "direct_v2" &&
+      (isHandler ||
+        input.actorUserId === input.procurement?.applicantUserId ||
+        input.actorUserId === input.procurement?.handlerUserId ||
+        input.roleKeys.includes("material_director") ||
+        Boolean(input.isProjectMaterialStaff));
+    const canManageDraft = isHandler || isDirectV2Collaborator;
+    const skipDraftRoleCheck =
+      input.payment.draftOrigin === "direct_v2" &&
+      (isHandler ||
+        input.actorUserId === input.procurement?.applicantUserId ||
+        input.actorUserId === input.procurement?.handlerUserId);
     const reviewAccess =
       input.approval?.status === "approval_pending"
         ? approvalReviewAccessOnFrozenNode(
@@ -3175,10 +3291,17 @@ export class SpotProcurementReadService {
       PAYMENT_VOIDABLE_STATUSES.has(input.payment.status) &&
       (input.roleKeys.some((role) => PROCUREMENT_VOID_ROLES.has(role)) ||
         canVoidAsAdminDraft);
+    const canExecuteByChannel =
+      input.payment.payerAccountKind === "public_cash"
+        ? Boolean(input.canRecordPublicCashPayment)
+        : input.payment.payerAccountKind === "company"
+          ? input.isProjectFinanceStaff
+          : input.isProjectFinanceStaff ||
+            Boolean(input.canRecordPublicCashPayment);
     const canExecute =
       PAYMENT_EXECUTABLE_STATUSES.has(input.payment.status) &&
       input.remainingCompanyPaymentAmountCents > 0n &&
-      (input.isProjectFinanceStaff || Boolean(input.canRecordPublicCashPayment)) &&
+      canExecuteByChannel &&
       input.paymentFactConsistent &&
       input.voucherFactConsistent;
 
@@ -3189,8 +3312,9 @@ export class SpotProcurementReadService {
         kind: "danger",
         roleKeys: input.roleKeys,
         requiredAction: "spot_procurement.payment.submit",
-        enabled: input.payment.status === "draft" && isHandler,
-        disabledReason: "只有当前采购经办人可删除尚未提交的付款草稿",
+        skipRoleCheck: skipDraftRoleCheck,
+        enabled: input.payment.status === "draft" && canManageDraft,
+        disabledReason: "只有当前采购经办人或有权物资岗可删除尚未提交的付款草稿",
         requiresComment: true
       }),
       detailAction({
@@ -3199,8 +3323,9 @@ export class SpotProcurementReadService {
         kind: "normal",
         roleKeys: input.roleKeys,
         requiredAction: "spot_procurement.payment.submit",
-        enabled: input.payment.status === "draft" && isHandler,
-        disabledReason: "只有采购经办人可以编辑付款草稿"
+        skipRoleCheck: skipDraftRoleCheck,
+        enabled: input.payment.status === "draft" && canManageDraft,
+        disabledReason: "只有采购经办人或有权物资岗可以编辑付款草稿"
       }),
       detailAction({
         key: "manage_payer",
@@ -3217,9 +3342,10 @@ export class SpotProcurementReadService {
         kind: "primary",
         roleKeys: input.roleKeys,
         requiredAction: "spot_procurement.payment.submit",
-        enabled: input.payment.status === "draft" && isHandler,
+        skipRoleCheck: skipDraftRoleCheck,
+        enabled: input.payment.status === "draft" && canManageDraft,
         disabledReason:
-          "付款构成与支撑附件完整后由采购经办人提交"
+          "付款信息与支撑附件完整后由经办人或有权物资岗提交"
       }),
       detailAction({
         key: "review_approval",
@@ -3241,9 +3367,10 @@ export class SpotProcurementReadService {
         kind: "normal",
         roleKeys: input.roleKeys,
         requiredAction: "spot_procurement.payment.submit",
+        skipRoleCheck: skipDraftRoleCheck,
         enabled:
-          input.payment.status === "approval_pending" && isHandler,
-        disabledReason: "只有采购经办人可以撤回审批中的付款申请"
+          input.payment.status === "approval_pending" && canManageDraft,
+        disabledReason: "只有发起经办人或有权物资岗可以撤回审批中的付款申请"
       }),
       detailAction({
         key: "record_execution",
@@ -3301,6 +3428,7 @@ export class SpotProcurementReadService {
   }): DetailActionReadModel[] {
     const actorCanAppend =
       input.actorUserId === input.payment.handlerUserId ||
+      input.roleKeys.includes("material_director") ||
       input.roleKeys.includes("finance_accountant") ||
       input.roleKeys.includes("finance_director");
     const canInvalidate =
@@ -4318,15 +4446,31 @@ function payerManagementReadModel(input: {
       requiresReapproval: false
     };
   }
-  if (!["draft", "approval_pending"].includes(input.payment.status)) {
+  if (!["draft", "approval_pending", "approved_pending_payment"].includes(input.payment.status)) {
     return {
       visible: true,
       enabled: false,
-      disabledReason: "付款审批完成后不能再调整付款主体",
+      disabledReason: "当前付款状态不能再调整付款主体",
+      requiresReapproval: false
+    };
+  }
+  if (input.payment.status === "approved_pending_payment") {
+    return {
+      visible: true,
+      enabled: true,
+      disabledReason: null,
       requiresReapproval: false
     };
   }
   if (!input.approval) {
+    return {
+      visible: true,
+      enabled: true,
+      disabledReason: null,
+      requiresReapproval: false
+    };
+  }
+  if (isParallelApprovalRound(input.approval.frozenNodes)) {
     return {
       visible: true,
       enabled: true,
@@ -4389,15 +4533,16 @@ function paymentInvoiceListSummary(
   const activeCount = invoices.filter(
     (invoice) => invoice.status === "active"
   ).length;
-  const expectsInvoice = lines.some(
-    (line) => line.expectedInvoiceCondition !== "no_invoice"
-  );
+  if (activeCount > 0) {
+    return { status: "uploaded", statusLabel: "已上传发票", activeCount };
+  }
+  const expectsInvoice =
+    lines.length === 0 ||
+    lines.some((line) => line.expectedInvoiceCondition !== "no_invoice");
   if (!expectsInvoice) {
     return { status: "not_required", statusLabel: "无需发票", activeCount };
   }
-  return activeCount
-    ? { status: "uploaded", statusLabel: "已上传发票", activeCount }
-    : { status: "pending", statusLabel: "待补发票", activeCount };
+  return { status: "pending", statusLabel: "待补发票", activeCount };
 }
 
 function invoiceComposition(lines: SpotProcurementLine[]) {

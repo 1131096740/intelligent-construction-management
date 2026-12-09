@@ -25,6 +25,8 @@ import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
 import { FileService } from "../file/file.service";
 import { FileInterceptor, type MemoryUploadedFile, normalizeUploadedOriginalName } from "../file/uploaded-file";
 import { AbandonSpotProcurementDraftDto } from "./dto/abandon-spot-procurement-draft.dto";
+import { CloseSpotProcurementDto } from "./dto/close-spot-procurement.dto";
+import { CreateDirectSpotPaymentDto } from "./dto/create-direct-spot-payment.dto";
 import { CreateProcurementDiscrepancyDto } from "./dto/create-procurement-discrepancy.dto";
 import { ConfirmAbnormalTerminationDto } from "./dto/confirm-abnormal-termination.dto";
 import { CreateSpotProcurementDto } from "./dto/create-spot-procurement.dto";
@@ -225,6 +227,52 @@ export class SpotProcurementController {
     @CurrentUser() user: AuthenticatedUser
   ) {
     return this.payments.recreateDraft(procurementId, user.id);
+  }
+
+  @Post(":procurementId/payment-file-uploads")
+  @RequireProjectRole("spot_procurement.payment.submit")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
+    })
+  )
+  uploadDirectPaymentFile(
+    @Param("procurementId") procurementId: string,
+    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: { idempotencyKey?: string } = {}
+  ) {
+    return this.uploadPrivateFile(
+      () =>
+        this.reads.assertProcurementActionAvailable(
+          procurementId,
+          user.id,
+          "create_direct_payment"
+        ),
+      user.id,
+      file,
+      body.idempotencyKey,
+      "付款依据附件"
+    );
+  }
+
+  @Post(":procurementId/payments")
+  @RequireProjectRole("spot_procurement.payment.submit")
+  createDirectPayment(
+    @Param("procurementId") procurementId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: CreateDirectSpotPaymentDto
+  ) {
+    return this.payments.createDirectPayment(procurementId, user.id, body);
+  }
+
+  @Post(":procurementId/close")
+  closeProcurement(
+    @Param("procurementId") procurementId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: CloseSpotProcurementDto = {}
+  ) {
+    return this.applications.closeProcurement(procurementId, user.id, body.reason);
   }
 
   @Post(":procurementId/approval")

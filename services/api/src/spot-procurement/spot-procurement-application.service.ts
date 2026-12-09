@@ -1021,6 +1021,63 @@ export class SpotProcurementApplicationService {
     );
   }
 
+  closeProcurement(procurementId: string, actorUserId: string, reasonInput?: string) {
+    const reason = reasonInput?.trim() || null;
+    return this.runWrite(() =>
+      this.prisma.$transaction(async (tx) => {
+        const procurement = await this.requireLockedProcurement(tx, procurementId);
+        this.pilot.assertEnabled(procurement.projectId);
+        if (procurement.status === "closed") {
+          return {
+            procurementId: procurement.id,
+            status: "closed",
+            closedAt: procurement.closedAt
+          };
+        }
+        if (procurement.status !== "approved_in_progress") {
+          throw new ConflictException("只有审批通过并办理中的零星材料采购可以标记办结");
+        }
+        const roles = await this.loadActorRoleKeys(tx, actorUserId, procurement.projectId);
+        const isAllowed =
+          actorUserId === procurement.applicantUserId ||
+          actorUserId === procurement.handlerUserId ||
+          roles.includes("material_director") ||
+          roles.includes("material_staff") ||
+          roles.includes("project_manager");
+        if (!isAllowed) {
+          throw new ForbiddenException("只有采购发起人、项目物资员、物资部主管或项目经理可以标记采购办结");
+        }
+        const pendingApprovalPayments = await tx.spotProcurementPayment.count({
+          where: { procurementId: procurement.id, status: "approval_pending" }
+        });
+        if (pendingApprovalPayments > 0) {
+          throw new ConflictException("当前仍有审批中的零星材料付款，请等待审批结束后再标记办结");
+        }
+        const now = new Date();
+        await tx.spotProcurement.update({
+          where: { id: procurement.id },
+          data: { status: "closed", closedAt: now }
+        });
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "spot_procurement.application.close",
+          businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.application,
+          businessId: procurement.id,
+          metadata: {
+            projectId: procurement.projectId,
+            currentVersionId: procurement.currentVersionId,
+            reason
+          }
+        });
+        return {
+          procurementId: procurement.id,
+          status: "closed",
+          closedAt: now
+        };
+      })
+    );
+  }
+
   voidProcurement(procurementId: string, actorUserId: string, reasonInput: string) {
     return this.runWrite(() =>
       this.prisma.$transaction(async (tx) => {

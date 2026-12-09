@@ -31,6 +31,25 @@ const APPLICATION_PROJECT_ROLES = new Set<RoleKey>([
   "material_director",
   "project_manager"
 ]);
+const PROCUREMENT_GLOBAL_OVERSIGHT_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_accountant",
+  "finance_staff",
+  "comprehensive_director",
+  "material_director"
+]);
+const PAYMENT_GLOBAL_OVERSIGHT_ROLES = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_accountant",
+  "comprehensive_director",
+  "material_director"
+]);
 const PAYMENT_PROJECT_ROLES = new Set<RoleKey>([
   "material_director",
   "comprehensive_director",
@@ -47,7 +66,9 @@ const INVOICE_EVIDENCE_PROJECT_ROLES = new Set<RoleKey>([
 ]);
 const PAYMENT_EXECUTOR_VISIBLE_STATUSES = new Set([
   "approved_pending_payment",
-  "partially_paid"
+  "partially_paid",
+  "paid",
+  "settled"
 ]);
 const FINAL_OR_ROLES = new Set<RoleKey>(["chairman", "general_manager", "deputy_general_manager"]);
 const REVIEW_ACTIONS = [
@@ -226,20 +247,41 @@ export class SpotProcurementAccessService {
       requiredRolesByProcurementId.set(procurementId, requiredRoles);
     }
 
+    const globalRoleKeys = await this.loadPositionRoleKeys(client, actorUserId, null);
+    const hasGlobalProcurementOversight = globalRoleKeys.some((roleKey) =>
+      PROCUREMENT_GLOBAL_OVERSIGHT_ROLES.has(roleKey)
+    );
+    const projectRolesByProjectId = new Map<string, RoleKey[]>();
     const effectiveRolesByProjectId = await this.loadEffectiveRoleKeysByProject(
       client,
       actorUserId,
-      procurements.map((procurement) => procurement.projectId)
+      procurements.map((procurement) => procurement.projectId),
+      globalRoleKeys,
+      projectRolesByProjectId
     );
     for (const [projectId, roles] of effectiveRolesByProjectId) effectiveRolesByProjectId.set(projectId, await currentSpotMaterialRoleKeys(client, actorUserId, roles));
     for (const procurement of procurements) {
+      const isNonDraft = Boolean(procurement.status) && procurement.status !== "draft";
+      const effectiveRoles = effectiveRolesByProjectId.get(procurement.projectId) ?? [];
+      const projectScopedRoles = projectRolesByProjectId.get(procurement.projectId) ?? [];
+      if (isNonDraft && hasGlobalProcurementOversight) {
+        allowedIds.add(procurement.id);
+      }
+      if (
+        isNonDraft &&
+        (projectScopedRoles.includes("project_manager") ||
+          projectScopedRoles.includes("material_staff") ||
+          effectiveRoles.includes("material_director"))
+      ) {
+        allowedIds.add(procurement.id);
+      }
       const current = versions.find(version => version.id === procurement.currentVersionId);
       if (procurement.status === "approved_in_progress" && current?.requestProtocolVersion === 2 &&
-        (effectiveRolesByProjectId.get(procurement.projectId) ?? []).some(role => role === "material_staff" || role === "material_director")) allowedIds.add(procurement.id);
+        effectiveRoles.some(role => role === "material_staff" || role === "material_director")) allowedIds.add(procurement.id);
       const requiredRoles = requiredRolesByProcurementId.get(procurement.id);
       if (
         requiredRoles?.size &&
-        (effectiveRolesByProjectId.get(procurement.projectId) ?? []).some((roleKey) =>
+        effectiveRoles.some((roleKey) =>
           requiredRoles.has(roleKey)
         )
       ) {
@@ -273,6 +315,7 @@ export class SpotProcurementAccessService {
         handlerUserId: true,
         invalidatedByUserId: true,
         status: true,
+        draftOrigin: true,
         procurementVersionId: true,
         payerAccountKind: true,
         payerCompanyEntityId: true,
@@ -502,28 +545,49 @@ export class SpotProcurementAccessService {
         return ownerId ? [ownerId] : [];
       })
     );
+    const hasGlobalPaymentOversight = globalRoleKeys.some((roleKey) =>
+      PAYMENT_GLOBAL_OVERSIGHT_ROLES.has(roleKey)
+    );
+    const hasGlobalFinanceStaff = globalRoleKeys.includes("finance_staff");
     for (const payment of validPayments) {
+      const isNonDraft = Boolean(payment.status) && payment.status !== "draft";
+      const effectiveRoles = effectiveRolesByProjectId.get(payment.projectId) ?? [];
+      const projectScopedRoles = projectRolesByProjectId.get(payment.projectId) ?? [];
+      if (isNonDraft && hasGlobalPaymentOversight) {
+        allowedIds.add(payment.id);
+      }
+      if (
+        isNonDraft &&
+        (projectScopedRoles.includes("project_manager") ||
+          projectScopedRoles.includes("material_staff") ||
+          effectiveRoles.includes("material_director"))
+      ) {
+        allowedIds.add(payment.id);
+      }
+      if (
+        payment.draftOrigin === "direct_v2" &&
+        (effectiveRoles.includes("material_director") ||
+          projectScopedRoles.includes("material_staff"))
+      ) {
+        allowedIds.add(payment.id);
+      }
       const requiredRoles = requiredRolesByPaymentId.get(payment.id);
       if (
         requiredRoles?.size &&
-        (effectiveRolesByProjectId.get(payment.projectId) ?? []).some((roleKey) =>
+        effectiveRoles.some((roleKey) =>
           requiredRoles.has(roleKey)
         )
       ) {
         allowedIds.add(payment.id);
       }
+      const canFinanceStaffAct =
+        hasGlobalFinanceStaff || projectScopedRoles.includes("finance_staff");
       if (
         PAYMENT_EXECUTOR_VISIBLE_STATUSES.has(payment.status) &&
-        ((projectRolesByProjectId.get(payment.projectId) ?? []).includes(
-          "finance_staff"
-        ) ||
-          globalRoleKeys.includes("comprehensive_director"))
+        (canFinanceStaffAct || globalRoleKeys.includes("comprehensive_director"))
       ) {
         allowedIds.add(payment.id);
       }
-      const projectFinance = (
-        projectRolesByProjectId.get(payment.projectId) ?? []
-      ).includes("finance_staff");
       const latestApproval = latestApprovalByBusinessId.get(payment.id);
       const payerTaskStageIsOpen =
         payment.status === "draft" ||
@@ -531,7 +595,7 @@ export class SpotProcurementAccessService {
           latestApproval?.status === "approval_pending" &&
           latestApproval.currentNodeIndex === 0);
       if (
-        projectFinance &&
+        canFinanceStaffAct &&
         payerTaskStageIsOpen &&
         !isSpotPaymentPayerTaskComplete(
           payment,
@@ -540,15 +604,8 @@ export class SpotProcurementAccessService {
       ) {
         allowedIds.add(payment.id);
       }
-      if (projectFinance && refundOwnerPaymentIds.has(payment.id)) {
+      if (canFinanceStaffAct && refundOwnerPaymentIds.has(payment.id)) {
         allowedIds.add(payment.id);
-      }
-    }
-    if (globalRoleKeys.includes("deputy_general_manager")) {
-      for (const payment of validPayments) {
-        if (payment.status !== "draft") {
-          allowedIds.add(payment.id);
-        }
       }
     }
     const actorFinalRoles = globalRoleKeys.filter((roleKey) => FINAL_OR_ROLES.has(roleKey));
@@ -1349,7 +1406,8 @@ export class SpotProcurementAccessService {
               id: true,
               procurementId: true,
               projectId: true,
-              handlerUserId: true
+              handlerUserId: true,
+              status: true
             }
           })
         : Promise.resolve([])
@@ -1527,6 +1585,43 @@ export class SpotProcurementAccessService {
 
     const projectIds = [...new Set(procurements.map((procurement) => procurement.projectId))];
     const globalRoleKeys = await this.loadPositionRoleKeys(client, actorUserId, null);
+    const allProcurementsNonDraft =
+      procurements.length > 0 &&
+      procurements.every(
+        (procurement) =>
+          Boolean(procurement.status) && procurement.status !== "draft"
+      );
+    const allPaymentsNonDraft =
+      payments.length > 0 &&
+      payments.every(
+        (payment) => Boolean(payment.status) && payment.status !== "draft"
+      );
+    const allPaymentsExecutorVisible =
+      payments.length > 0 &&
+      payments.every((payment) =>
+        PAYMENT_EXECUTOR_VISIBLE_STATUSES.has(payment.status)
+      );
+    if (
+      payments.length === 0 &&
+      allProcurementsNonDraft &&
+      globalRoleKeys.some((role) => PROCUREMENT_GLOBAL_OVERSIGHT_ROLES.has(role))
+    ) {
+      return "allowed";
+    }
+    if (
+      payments.length > 0 &&
+      allPaymentsNonDraft &&
+      globalRoleKeys.some((role) => PAYMENT_GLOBAL_OVERSIGHT_ROLES.has(role))
+    ) {
+      return "allowed";
+    }
+    if (
+      payments.length > 0 &&
+      allPaymentsExecutorVisible &&
+      globalRoleKeys.includes("finance_staff")
+    ) {
+      return "allowed";
+    }
     for (const projectId of projectIds) {
       const projectRoleKeys = [
         ...(await this.loadPositionRoleKeys(client, actorUserId, projectId)),
@@ -1539,6 +1634,29 @@ export class SpotProcurementAccessService {
         globalRoleKeys,
         projectRoleKeys
       );
+      if (
+        payments.length > 0 &&
+        allPaymentsExecutorVisible &&
+        projectRoleKeys.includes("finance_staff")
+      ) {
+        return "allowed";
+      }
+      if (
+        payments.length === 0 &&
+        allProcurementsNonDraft &&
+        (projectRoleKeys.includes("material_staff") ||
+          projectRoleKeys.includes("project_manager"))
+      ) {
+        return "allowed";
+      }
+      if (
+        payments.length > 0 &&
+        allPaymentsNonDraft &&
+        (projectRoleKeys.includes("material_staff") ||
+          projectRoleKeys.includes("project_manager"))
+      ) {
+        return "allowed";
+      }
       const requiredRoles = workflowProjectRoles.get(projectId) ?? new Set<RoleKey>();
       if (effectiveRoleKeys.some((role) => requiredRoles.has(role))) {
         return "allowed";

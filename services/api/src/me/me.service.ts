@@ -3317,8 +3317,28 @@ export class MeService {
     const generalIds = instances.filter((instance) => instance.businessType === "general_procurement").map((instance) => instance.businessId);
     const generalRows = generalIds.length ? await this.prisma.generalProcurement.findMany({ where: { id: { in: generalIds } } }) : [];
     const procurementProjectNames = await this.projectNames(generalRows.flatMap(row => row.projectId ? [row.projectId] : []));
-    for (const row of generalRows) result.set(`general_procurement:${row.id}`, { requestProtocolVersion: row.requestProtocolVersion, projectId: row.projectId, projectName: row.projectId ? procurementProjectNames.get(row.projectId) ?? "所属项目" : "公司日常",
-      businessCode: row.code, title: `综合采购申请：${row.reason || "详见采购清单"}`, amountCents: row.requestedAmountCents, targetPath: `/综合采购申请/${row.id}` });
+    for (const row of generalRows) {
+      const estimatedCents =
+        row.requestedAmountCents === 0n && row.estimatedAmount !== null && row.estimatedAmount !== undefined
+          ? BigInt(
+              new Prisma.Decimal(row.estimatedAmount.toString())
+                .mul(100)
+                .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+                .toFixed(0)
+            )
+          : row.requestedAmountCents;
+      result.set(`general_procurement:${row.id}`, {
+        requestProtocolVersion: row.requestProtocolVersion,
+        projectId: row.projectId,
+        projectName: row.projectId
+          ? procurementProjectNames.get(row.projectId) ?? "所属项目"
+          : "公司日常",
+        businessCode: row.code,
+        title: `综合采购申请：${row.reason || "详见采购清单"}`,
+        amountCents: estimatedCents,
+        targetPath: `/综合采购申请/${row.id}`
+      });
+    }
     for (const [key, detail] of await this.expenseApprovalDetails(instances)) result.set(key, detail);
     const tempAdvanceIds = instances
       .filter((instance) => instance.businessType === "temporary_contract_advance")
@@ -3472,6 +3492,7 @@ export class MeService {
               id: true,
               procurementId: true,
               totalAmountCents: true,
+              estimatedTotalAmount: true,
               supplierNameSnapshot: true
             }
           })
@@ -3581,12 +3602,23 @@ export class MeService {
     for (const version of spotVersions) {
       const procurement = spotProcurementById.get(version.procurementId);
       if (!procurement) continue;
+      const estimatedCents =
+        (version.totalAmountCents === null || version.totalAmountCents === 0n) &&
+        version.estimatedTotalAmount !== null &&
+        version.estimatedTotalAmount !== undefined
+          ? BigInt(
+              new Prisma.Decimal(version.estimatedTotalAmount.toString())
+                .mul(100)
+                .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+                .toFixed(0)
+            )
+          : (version.totalAmountCents ?? 0n);
       result.set(`spot_procurement_version:${version.id}`, {
         projectId: procurement.projectId,
         projectName: projectNames.get(procurement.projectId) ?? procurement.projectId,
         businessCode: procurement.code,
         title: `零星采购审批：${procurement.code}`,
-        amountCents: version.totalAmountCents ?? 0n,
+        amountCents: estimatedCents,
         targetPath: `/零星采购/${procurement.id}`
       });
     }

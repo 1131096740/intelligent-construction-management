@@ -1709,6 +1709,7 @@ describe("SpotProcurementReadService", () => {
       status: "uploaded",
       statusLabel: "已上传发票",
       activeCount: 1,
+      canAppend: true,
       invoices: [
         {
           id: "spot-invoice-1",
@@ -3419,7 +3420,7 @@ describe("SpotProcurementReadService", () => {
     }
   );
 
-  it("does not assign a handler draft task to a material director without material staff", () => {
+  it("assigns a handler draft task to a material director when edit_draft is enabled and none when disabled", () => {
     expect(
       deriveSpotPaymentCurrentTask({
         payment: paymentRow({ status: "draft", handlerUserId: "director-1" }) as never,
@@ -3431,6 +3432,20 @@ describe("SpotProcurementReadService", () => {
         paymentMethodCount: 0,
         availableActions: [
           { key: "edit_draft", label: "编辑付款草稿", enabled: true }
+        ] as never
+      })
+    ).toMatchObject({ key: "complete_payment_draft", scope: "personal", priority: 300 });
+    expect(
+      deriveSpotPaymentCurrentTask({
+        payment: paymentRow({ status: "draft", handlerUserId: "handler-1" }) as never,
+        approval: null,
+        discrepancy: null,
+        actorUserId: "director-1",
+        roleKeys: ["material_director"],
+        projectScopedRoleKeys: ["material_director"],
+        paymentMethodCount: 0,
+        availableActions: [
+          { key: "edit_draft", label: "编辑付款草稿", enabled: false }
         ] as never
       })
     ).toMatchObject({ key: "none", scope: "none", priority: 0 });

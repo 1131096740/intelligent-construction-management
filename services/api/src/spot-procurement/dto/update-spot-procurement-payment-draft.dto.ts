@@ -179,6 +179,32 @@ export class UpdateSpotProcurementPaymentDraftDto {
 
   @IsOptional()
   @IsCanonicalMoneyText({
+    typeMessage: "本次付款申请金额格式不正确",
+    formatMessage: "本次付款申请金额必须按分填写为正整数"
+  })
+  requestedAmountCents?: string;
+
+  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @IsIn(["company", "public_cash", "pending"], { message: "付款主体类型不正确" })
+  payerAccountKind?: "company" | "public_cash" | "pending";
+
+  @IsOptional()
+  payerCompanyEntityId?: string | null;
+
+  @IsOptional()
+  @IsArray({ message: "实际采购明细必须是数组" })
+  actualLines?: Array<{
+    materialName: string;
+    specification?: string | null;
+    unit?: string | null;
+    quantity?: string | null;
+    unitPrice?: string | null;
+    amountCents?: string | null;
+    note?: string | null;
+  }>;
+
+  @IsOptional()
+  @IsCanonicalMoneyText({
     typeMessage: "本次结算金额格式不正确",
     formatMessage: "本次结算金额必须按分填写为 0 或更大的整数"
   })
