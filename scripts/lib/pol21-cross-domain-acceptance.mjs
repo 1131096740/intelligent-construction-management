@@ -168,8 +168,10 @@ export function inspectPol21CrossDomainAcceptance({
     blockers.push("POL21_DYNAMIC_INVENTORY_INCOMPLETE");
   }
   const migrationCount = dynamicGateManifest?.migrationBaseline?.expectedDirectoryCount;
-  if (migrationCount === 346 || migrationCount === 349 || migrationCount === 352 || migrationCount === 353 || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 || migrationCount === 358 || migrationCount === 359 || migrationCount === 360 || migrationCount === 361 || migrationCount === 362 || migrationCount === 363 || migrationCount === 364 || migrationCount === 365 || migrationCount === 366 || migrationCount === 367 || migrationCount === 368 || migrationCount === 369 || migrationCount === 370) {
-    const { matchesBaseline, unadmittedGroups } = migrationCount === 370
+  if (migrationCount === 346 || migrationCount === 349 || migrationCount === 352 || migrationCount === 353 || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 || migrationCount === 358 || migrationCount === 359 || migrationCount === 360 || migrationCount === 361 || migrationCount === 362 || migrationCount === 363 || migrationCount === 364 || migrationCount === 365 || migrationCount === 366 || migrationCount === 367 || migrationCount === 368 || migrationCount === 369 || migrationCount === 370 || migrationCount === 371) {
+    const { matchesBaseline, unadmittedGroups } = migrationCount === 371
+      ? { matchesBaseline: gate353.matchesBaseline371, unadmittedGroups: gate353.unadmittedGroups371 }
+      : migrationCount === 370
       ? { matchesBaseline: gate353.matchesBaseline370, unadmittedGroups: gate353.unadmittedGroups370 }
       : migrationCount === 369
       ? { matchesBaseline: gate353.matchesBaseline369, unadmittedGroups: gate353.unadmittedGroups369 }
