@@ -1,9 +1,7 @@
 import {
-  EVIDENCE_LEVEL_LABELS,
   OPERATING_FACT_KIND_LABELS,
   PRIMARY_COST_CATEGORY_CODES,
   PRIMARY_COST_CATEGORY_LABELS,
-  type EvidenceLevel,
   type OperatingFactKind
 } from "./project-operating-contracts";
 import type {
@@ -57,11 +55,6 @@ const professionRoles: Readonly<Record<OperatingTakeoverProfession, readonly Rol
 };
 
 const options = <const T extends readonly { value: string; label: string }[]>(items: T) => items;
-const selectOptions = options([
-  { value: "A", label: EVIDENCE_LEVEL_LABELS.A },
-  { value: "B", label: EVIDENCE_LEVEL_LABELS.B },
-  { value: "C", label: EVIDENCE_LEVEL_LABELS.C }
-]);
 const paymentStatusOptions = options([
   { value: "paid", label: "已付款" },
   { value: "unpaid", label: "未付款" },
@@ -133,7 +126,6 @@ const commonFields: readonly BusinessEntryFieldDefinition[] = [
     options: costCategoryOptions,
     visibleWhen: { fieldKey: "amountYuan", operator: "neq", value: 0 }
   }),
-  field("evidenceLevel", "证据等级", "single_select", { required: true, options: selectOptions }),
   field("sourceDescription", "资料来源", "long_text", { required: true, format: { maxLength: 500 } }),
   field("note", "补充说明", "long_text", { format: { maxLength: 1000 } })
 ];
@@ -263,15 +255,7 @@ function sceneDefinition(key: OperatingTakeoverSceneKey): OperatingTakeoverScene
         export: sceneRoles
       }
     })),
-    rules: [
-      {
-        key: "c_level_is_gap_only",
-        kind: "forbidden_if",
-        when: { fieldKey: "evidenceLevel", operator: "eq", value: "C" },
-        fieldKey: "paymentStatus",
-        message: "C级资料只能列入历史缺口，不能形成正式经营事实"
-      }
-    ],
+    rules: [],
     permissions: { view: sceneRoles, edit: sceneRoles, import: sceneRoles, export: sceneRoles }
   };
 }
@@ -289,10 +273,6 @@ export function getOperatingTakeoverSceneDefinition(
   sceneKey: string
 ): OperatingTakeoverSceneDefinition | undefined {
   return OPERATING_TAKEOVER_SCENE_DEFINITIONS.find((scene) => scene.key === sceneKey);
-}
-
-export function operatingTakeoverEvidenceLabel(level: EvidenceLevel): string {
-  return EVIDENCE_LEVEL_LABELS[level];
 }
 
 export function operatingTakeoverFactKindLabel(kind: OperatingFactKind): string {

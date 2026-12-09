@@ -38,6 +38,61 @@ describe("OperatingTakeoverService", () => {
     expect(prisma.operatingTakeoverRow.findMany).toHaveBeenCalledTimes(1);
   });
 
+  it("defaults omitted evidenceLevel to A during precheck and blocks legacy C-grade gap rows", async () => {
+    const prisma = {
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", operatingLedgerEffectiveDate: new Date("2026-08-16T00:00:00.000Z") }) },
+      operatingTakeoverRow: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const visibility = { effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_accountant"]) };
+    const definitions = { validateDraft: jest.fn().mockResolvedValue({ valid: true, definitionVersion: 1, errors: [] }) };
+    const service = new OperatingTakeoverService(
+      prisma as never,
+      definitions as never,
+      visibility as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+    const result = await service.precheck("project-1", "user-1", {
+      sceneKey: "historical_expense",
+      rows: [
+        {
+          definitionVersion: 1,
+          values: {
+            businessRef: "历史-无等级-001",
+            occurredAt: "2026-08-01",
+            amountYuan: "100.05",
+            counterpartyName: "供应商甲",
+            costCategoryCode: "material",
+            sourceDescription: "原始付款凭据"
+          }
+        },
+        {
+          definitionVersion: 1,
+          values: {
+            businessRef: "历史-缺口-002",
+            occurredAt: "2026-08-01",
+            amountYuan: "100.05",
+            counterpartyName: "供应商乙",
+            costCategoryCode: "material",
+            evidenceLevel: "C",
+            sourceDescription: "缺少凭证"
+          }
+        }
+      ]
+    });
+
+    expect(result.summary).toMatchObject({ totalRows: 2, readyRows: 1, blockedRows: 1 });
+    expect(result.rows[0]?.evidenceLevel).toBe("A");
+    expect(result.rows[1]?.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        code: "invalid_value",
+        message: "老项目期初补录不再支持缺口暂存，请凑齐业务凭证后再正式录入"
+      })
+    ]));
+  });
+
   it("blocks employee and deduction rows when their business subtype is missing", async () => {
     const prisma = {
       project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", operatingLedgerEffectiveDate: new Date("2026-08-16T00:00:00.000Z") }) },

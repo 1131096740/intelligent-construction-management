@@ -71,7 +71,7 @@ export function contractOptionLabel(contract: ContractBusinessOptionReadModel): 
 
 export function contractOptionHint(contract: ContractBusinessOptionReadModel): string {
   const takeover = contract.takeoverStatusLabel
-    ? ` · ${contract.takeoverLevel ?? "-"}级${contract.takeoverStatusLabel}`
+    ? ` · ${contract.takeoverStatusLabel}`
     : "";
   const amountText = contract.amountCents ? centsToYuanText(contract.amountCents) : "无固定总价";
   return `${contract.sourceLabel}${takeover} · ${contract.contractStatusLabel} · ${amountText}`;

@@ -30,7 +30,7 @@ describe("POL-19D presentation-only entry definitions", () => {
     }
   });
 
-  it("uses yuan-facing exact fields for clearing while preserving A/B evidence choices", () => {
+  it("uses yuan-facing exact fields for clearing without exposing manual evidenceLevel choices", () => {
     expect(CLEARING_CASE_ENTRY_DEFINITION.fields.find(
       (field) => field.key === "authoritativeGrossCapYuan"
     )).toMatchObject({ type: "money", unit: "元", precision: 2, required: true });
@@ -39,14 +39,10 @@ describe("POL-19D presentation-only entry definitions", () => {
     )).toMatchObject({ type: "money", unit: "元", precision: 2, required: true });
     expect(CLEARING_EVENT_ENTRY_DEFINITION.fields.find(
       (field) => field.key === "evidenceLevel"
-    )?.options).toEqual([
-      { value: "A", label: "A 级" },
-      { value: "B", label: "B 级" }
-    ]);
+    )).toBeUndefined();
     expect(CLEARING_EVENT_ENTRY_DEFINITION.fields.map((field) => field.key)).toEqual([
       "kind",
       "amountYuan",
-      "evidenceLevel",
       "businessReason",
       "evidenceRef"
     ]);

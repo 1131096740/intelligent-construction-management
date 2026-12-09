@@ -57,6 +57,13 @@ export class OperatingTakeoverExcelService {
         let hasValue = false;
         for (const [column, key] of headers.entries()) {
           const value = this.cellValue(row.getCell(column).value);
+          if (key === "evidenceLevel") {
+            if (value !== undefined && value !== "") {
+              values[key] = value;
+              hasValue = true;
+            }
+            continue;
+          }
           if (value !== undefined && value !== "") hasValue = true;
           values[key] = value;
         }
@@ -77,7 +84,8 @@ export class OperatingTakeoverExcelService {
   private headers(worksheet: ExcelJS.Worksheet, definition: (typeof OPERATING_TAKEOVER_SCENE_DEFINITIONS)[number]) {
     const headerRow = worksheet.getRow(1);
     const map = new Map<number, string>();
-    const fieldByLabel = new Map(definition.fields.map((field) => [field.label, field.key]));
+    const fieldByLabel = new Map<string, string>(definition.fields.map((field) => [field.label, field.key]));
+    fieldByLabel.set("证据等级", "evidenceLevel");
     for (let column = 1; column <= headerRow.cellCount; column += 1) {
       const label = String(headerRow.getCell(column).text ?? "").trim();
       const key = fieldByLabel.get(label);

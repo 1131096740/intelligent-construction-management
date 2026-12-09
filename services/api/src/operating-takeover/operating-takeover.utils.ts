@@ -106,10 +106,14 @@ export function normalizeTakeoverRow(
   const values = jsonValue(rawValues);
   const occurredAt = parseDateOnly(values.occurredAt);
   const amountCents = parseAmountCents(values.amountYuan);
-  const evidenceLevel = values.evidenceLevel;
-  if (evidenceLevel !== "A" && evidenceLevel !== "B" && evidenceLevel !== "C") {
-    throw new Error("证据等级必须是 A、B 或 C");
+  const rawEvidenceLevel = textValue(values.evidenceLevel);
+  if (rawEvidenceLevel === "C") {
+    throw new Error("老项目期初补录不再支持缺口暂存，请凑齐业务凭证后再正式录入");
   }
+  if (rawEvidenceLevel !== undefined && rawEvidenceLevel !== "A" && rawEvidenceLevel !== "B") {
+    throw new Error("老项目期初补录仅接受完整业务依据");
+  }
+  const evidenceLevel: EvidenceLevel = rawEvidenceLevel ?? "A";
   return {
     sceneKey: definition.key,
     values,

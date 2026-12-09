@@ -73,7 +73,7 @@ export interface NecessaryExpenseReserveDraftCommand {
   adjustsEntryId?: string;
   amountCents: string;
   occurredAt: string;
-  evidenceLevel: "A" | "B" | "C";
+  evidenceLevel?: "A" | "B" | "C";
   evidenceFileId: string;
   evidenceSha256: string;
   reason: string;
@@ -116,8 +116,9 @@ export function assertNecessaryExpenseReserveDraft(
     throw new BadRequestException("必要准备首笔分录必须先建立准备");
   }
   const amountCents = parsePositiveMoney(input.amountCents);
-  if (input.evidenceLevel !== "A" && input.evidenceLevel !== "B") {
-    throw new BadRequestException("必要费用准备只有 A 级或 B 级证据可以产生金额");
+  const evidenceLevel = input.evidenceLevel ?? "A";
+  if (evidenceLevel !== "A" && evidenceLevel !== "B") {
+    throw new BadRequestException("必要费用准备必须具备真实有效依据方可产生金额");
   }
   if (!UUID_V4.test(input.idempotencyKey)) {
     throw new BadRequestException("幂等键必须使用 UUIDv4");
@@ -168,7 +169,7 @@ export function assertNecessaryExpenseReserveDraft(
     adjustsEntryId,
     replacementImpacts,
     amountCents,
-    evidenceLevel: input.evidenceLevel,
+    evidenceLevel,
     occurredAtDate
   };
 }

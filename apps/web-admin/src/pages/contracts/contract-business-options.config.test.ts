@@ -19,7 +19,7 @@ describe("contract business options configuration", () => {
       label: "HT-001 · 材料采购合同 · 供应商",
       value: "version-1",
       disabled: false,
-      hint: "历史接管 · 财务台账 · B级已接管 · 已生效 · ¥1,000,000.00"
+      hint: "历史接管 · 财务台账 · 已接管 · 已生效 · ¥1,000,000.00"
     });
     expect(disabled).toMatchObject({
       label: "HT-002 · 待确认历史合同 · 供应商",
@@ -29,8 +29,9 @@ describe("contract business options configuration", () => {
     });
     expect(contractOptionLabel(enabled.record)).toBe("HT-001 · 材料采购合同 · 供应商");
     expect(contractOptionHint(enabled.record)).toBe(
-      "历史接管 · 财务台账 · B级已接管 · 已生效 · ¥1,000,000.00"
+      "历史接管 · 财务台账 · 已接管 · 已生效 · ¥1,000,000.00"
     );
+    expect(contractOptionHint(enabled.record)).not.toMatch(/[ABC]\s*级/u);
   });
 
   it("resolves a preselected payment contract by contractId, contractVersionId, or contractNo", () => {

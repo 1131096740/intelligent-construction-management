@@ -810,7 +810,11 @@ export class ClearingService {
       );
       const current = await this.currentVersion(tx, event);
       const clearingCase = await this.lockCase(tx, event.clearingCaseId);
-      const effectiveEventInput = authorityEventInput(clearingCase, input);
+      const effectiveEventInput = authorityEventInput(
+        clearingCase,
+        input,
+        current.evidenceLevel === "B" ? "B" : "A"
+      );
       const nextVersionNo = event.currentVersionNo + 1;
       const versionId = randomUUID();
       const frozenReconciliationIntent = input.reconciliationIntent
@@ -2673,7 +2677,8 @@ function assertRequiredReconciliationIntent(
 
 function authorityEventInput(
   clearingCase: ClearingCase,
-  input: CreateClearingEventDto
+  input: CreateClearingEventDto,
+  defaultEvidenceLevel: "A" | "B" = "A"
 ): {
   amountCents: string;
   payableRef: string | null;
@@ -2683,15 +2688,14 @@ function authorityEventInput(
   if (!clearingCase.sourceDiscriminator) {
     if (
       input.amountCents === undefined ||
-      input.evidenceLevel === undefined ||
       (input.payload === undefined && input.reconciliationIntent === undefined)
     ) {
-      throw new BadRequestException("清分事件必须提供金额、证据等级和业务快照");
+      throw new BadRequestException("清分事件必须提供金额和业务快照");
     }
     return {
       amountCents: input.amountCents,
       payableRef: optionalText(input.payableRef),
-      evidenceLevel: input.evidenceLevel,
+      evidenceLevel: input.evidenceLevel ?? defaultEvidenceLevel,
       payload: input.payload ?? {}
     };
   }

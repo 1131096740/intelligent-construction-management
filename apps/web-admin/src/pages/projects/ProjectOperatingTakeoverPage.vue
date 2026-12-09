@@ -66,7 +66,7 @@
       >
         <div class="takeover-section-head">
           <h2>历史应付与资金资料</h2>
-          <span class="helper-text">历史应付与资金资料在本页只供查询；激活后 A、B 级资料进入正式经营账，C 级资料保留为缺口。</span>
+          <span class="helper-text">历史应付与资金资料在本页只供查询；完成复核并激活后正式进入项目经营账。</span>
         </div>
         <p v-if="mobile && loading" class="helper-text takeover-mobile-status" role="status">正在读取历史应付与资金资料…</p>
         <div v-else-if="mobile && financialBatches.length" class="financial-cards" aria-label="历史应付与资金资料">
@@ -78,9 +78,6 @@
             <dl>
               <div><dt>总行数</dt><dd>{{ row.totalRows }}</dd></div>
               <div><dt>修订</dt><dd>{{ row.revision }}</dd></div>
-              <div><dt>A 级</dt><dd>{{ row.levelARows }}</dd></div>
-              <div><dt>B 级</dt><dd>{{ row.levelBRows }}</dd></div>
-              <div><dt>C 级缺口</dt><dd>{{ row.gapRows }}</dd></div>
               <div><dt>冲突阻断</dt><dd>{{ row.blockedRows }}</dd></div>
             </dl>
           </article>
@@ -331,9 +328,6 @@
             <template #issues="{ row }">
               {{ issueMessages(row) }}
             </template>
-            <template #evidenceLevel="{ row }">
-              {{ evidenceLabel(row.evidenceLevel) }}
-            </template>
             <template #reviewStatus="{ row }">
               {{ reviewStatusLabel(row.reviewStatus) }}
             </template>
@@ -499,7 +493,7 @@
       theme="warning"
       :close="false"
     >
-      激活后 A/B 级行将写入正式经营账，C 级行只保留为历史缺口；已激活原始行不能直接修改。
+      激活后全部业务行将写入正式经营账；已激活原始行不能直接修改。
     </t-alert>
   </t-dialog>
 </template>
@@ -645,9 +639,6 @@ const financialBatchColumns = [
   { colKey: "asOfDate", title: "截止日", width: 120 },
   { colKey: "status", title: "状态", width: 120 },
   { colKey: "totalRows", title: "总行数", width: 90 },
-  { colKey: "levelARows", title: "A 级", width: 80 },
-  { colKey: "levelBRows", title: "B 级", width: 80 },
-  { colKey: "gapRows", title: "C 级缺口", width: 100 },
   { colKey: "blockedRows", title: "冲突阻断", width: 100 },
   { colKey: "revision", title: "修订", width: 80 }
 ];
@@ -657,7 +648,6 @@ const rowColumns = [
   { colKey: "values", title: "业务编号", minWidth: 150 },
   { colKey: "occurredAt", title: "发生日期", width: 120 },
   { colKey: "amountYuan", title: "金额（元）", width: 120 },
-  { colKey: "evidenceLevel", title: "证据", width: 80 },
   { colKey: "reviewStatus", title: "复核", width: 90 },
   { colKey: "issues", title: "问题", minWidth: 260 },
   { colKey: "actions", title: "操作", width: 100 }
@@ -1131,10 +1121,6 @@ function financialBatchStatusLabel(status: HistoricalFinancialTakeoverBatchReadM
 
 function reviewStatusLabel(status: string) {
   return { pending: "待复核", accepted: "已接受", blocked: "已阻断", activated: "已激活" }[status as "pending" | "accepted" | "blocked" | "activated"] ?? "待识别状态";
-}
-
-function evidenceLabel(level: string | null) {
-  return { A: "A 级", B: "B 级", C: "C 级" }[level ?? ""] ?? "未评级";
 }
 
 function professionLabel(profession: OperatingTakeoverProfession) {

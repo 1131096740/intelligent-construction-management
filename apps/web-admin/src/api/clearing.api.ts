@@ -215,7 +215,7 @@ export function submitClearingEvent(eventId: string, body: Record<string, unknow
 }
 
 export function attestClearingEvent(eventId: string, body: Record<string, unknown>) {
-  return command(eventId, "attest", body, "实名确认 B 级证据失败");
+  return command(eventId, "attest", body, "实名核验汇总依据失败");
 }
 
 export function confirmClearingEvent(eventId: string, body: Record<string, unknown>) {

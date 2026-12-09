@@ -2253,13 +2253,18 @@ const profitAndLossItems = computed(() => {
 const evidenceItems = computed(() => {
   const projection = overview.value?.operatingProjection;
   const evidence = projection?.evidence;
+  const parseCents = (value: string | undefined) => (value && /^-?\d+$/u.test(value) ? BigInt(value) : 0n);
+  const formalFactCount = (evidence?.A.factCount ?? 0) + (evidence?.B.factCount ?? 0);
+  const formalAmountCents = (parseCents(evidence?.A.amountCents) + parseCents(evidence?.B.amountCents)).toString();
+  const gapFactCount = evidence?.C.factCount ?? 0;
   return [
     { label: "统计截止日", value: projection?.asOf.businessDate ?? "—" },
     { label: "完整性", value: projection?.integrity.statusLabel ?? "—" },
     { label: "对账关系", value: projection?.restrictions.relationshipCompletenessLabel ?? "—" },
-    { label: "A 级事实", value: `${evidence?.A.factCount ?? 0} 笔 · ${formatCents(evidence?.A.amountCents ?? "0")}` },
-    { label: "B 级事实", value: `${evidence?.B.factCount ?? 0} 笔 · ${formatCents(evidence?.B.amountCents ?? "0")}` },
-    { label: "C 级缺口", value: `${evidence?.C.factCount ?? 0} 笔 · ${formatCents(evidence?.C.amountCents ?? "0")}` }
+    { label: "已入账经营事实", value: `${formalFactCount} 笔 · ${formatCents(formalAmountCents)}` },
+    ...(gapFactCount > 0
+      ? [{ label: "历史待补齐事项", value: `${gapFactCount} 笔 · ${formatCents(evidence?.C.amountCents ?? "0")}` }]
+      : [])
   ];
 });
 

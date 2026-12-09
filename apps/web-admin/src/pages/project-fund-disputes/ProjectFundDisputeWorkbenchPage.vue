@@ -73,7 +73,6 @@ const draft = reactive({
   adjustsEntryId: "",
   amountYuan: "",
   occurredAt: "",
-  evidenceLevel: "A",
   evidenceFileId: "",
   evidenceSha256: "",
   disputeSummary: "",
@@ -240,7 +239,6 @@ function resetDraft() {
     adjustsEntryId: "",
     amountYuan: "",
     occurredAt: new Date().toISOString().slice(0, 10),
-    evidenceLevel: "A",
     evidenceFileId: "",
     evidenceSha256: "",
     disputeSummary: "",
@@ -297,7 +295,6 @@ function openEdit(entry: ProjectFundDisputeEntryReadModel) {
     adjustsEntryId: entry.adjustsEntryId ?? "",
     amountYuan: centsTextToYuanText(entry.amountCents).replaceAll(",", ""),
     occurredAt: entry.occurredAt,
-    evidenceLevel: entry.evidenceLevel,
     evidenceFileId: entry.evidenceFileId,
     evidenceSha256: entry.evidenceSha256,
     disputeSummary: entry.disputeSummary,
@@ -367,7 +364,6 @@ async function saveDraft() {
       ...(draft.adjustsEntryId ? { adjustsEntryId: draft.adjustsEntryId } : {}),
       amountCents: yuanTextToCentsText(draft.amountYuan.trim()),
       occurredAt: draft.occurredAt,
-      evidenceLevel: draft.evidenceLevel,
       evidenceFileId: draft.evidenceFileId,
       evidenceSha256: draft.evidenceSha256,
       disputeSummary: draft.disputeSummary,
@@ -516,7 +512,7 @@ async function sha256File(file: File) {
           <summary>办理与附件说明</summary>
           <div class="restriction-rules-body">
             <p>按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。</p>
-            <p>A级或B级真实依据方可登记金额；财务准备、项目经理或合同总监独立见证、财务总监确认。</p>
+            <p>须提供真实有效业务依据方可登记金额；财务准备、项目经理或合同总监独立见证、财务总监确认。</p>
           </div>
         </details>
         <t-button v-if="capabilities.prepare" theme="primary" @click="openCreate">建立争议资金</t-button>
@@ -611,7 +607,6 @@ async function sha256File(file: File) {
             <div><dt>变化类型</dt><dd>{{ projectFundDisputeEntryKindLabels[selectedRow.entryKind] }}</dd></div>
             <div><dt>业务发生日</dt><dd>{{ selectedRow.occurredAt }}</dd></div>
             <div><dt>证据</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>
-            <div><dt>证据等级</dt><dd>{{ selectedRow.evidenceLevel }} 级</dd></div>
             <div><dt>确认时间</dt><dd>{{ selectedRow.confirmedAt ? new Date(selectedRow.confirmedAt).toLocaleString("zh-CN", { hour12: false }) : "—" }}</dd></div>
           </dl>
           <CashRestrictionEntryActions
@@ -697,15 +692,6 @@ async function sha256File(file: File) {
         </t-form-item>
         <t-form-item label="业务发生日">
           <t-date-picker v-model="draft.occurredAt" />
-        </t-form-item>
-        <t-form-item label="证据等级">
-          <t-select
-            v-model="draft.evidenceLevel"
-            :options="[
-              { value: 'A', label: 'A级逐笔可靠事实' },
-              { value: 'B', label: 'B级受控汇总事实' }
-            ]"
-          />
         </t-form-item>
         <t-form-item label="依据类型">
           <t-input v-model="draft.basisKind" />

@@ -75,7 +75,7 @@ export interface ProjectFundDisputeDraftCommand {
   adjustsEntryId?: string;
   amountCents: string;
   occurredAt: string;
-  evidenceLevel: "A" | "B" | "C";
+  evidenceLevel?: "A" | "B" | "C";
   evidenceFileId: string;
   evidenceSha256: string;
   disputeSummary: string;
@@ -119,8 +119,9 @@ export function assertProjectFundDisputeDraft(
     throw new BadRequestException("争议资金首笔分录必须先建立争议");
   }
   const amountCents = parsePositiveMoney(input.amountCents);
-  if (input.evidenceLevel !== "A" && input.evidenceLevel !== "B") {
-    throw new BadRequestException("一般争议资金只有 A 级或 B 级证据可以产生金额");
+  const evidenceLevel = input.evidenceLevel ?? "A";
+  if (evidenceLevel !== "A" && evidenceLevel !== "B") {
+    throw new BadRequestException("一般争议资金必须具备真实有效依据方可产生金额");
   }
   if (!UUID_V4.test(input.idempotencyKey)) {
     throw new BadRequestException("幂等键必须使用 UUIDv4");
@@ -184,7 +185,7 @@ export function assertProjectFundDisputeDraft(
     adjustsEntryId,
     replacementImpacts,
     amountCents,
-    evidenceLevel: input.evidenceLevel,
+    evidenceLevel,
     occurredAtDate
   };
 }
