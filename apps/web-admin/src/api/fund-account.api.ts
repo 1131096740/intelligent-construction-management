@@ -54,6 +54,88 @@ export interface FundBalanceRegistration {
   closedAt?: string | null;
   sources: FundAccountSource[];
 }
+export type FundAccountLedgerDirection = "inflow" | "outflow" | "baseline" | "none";
+export type FundAccountLedgerBusinessKind =
+  | "opening"
+  | "correction"
+  | "expense_reimbursement"
+  | "incidental_expense"
+  | "spot_procurement_payment"
+  | "contract_payment"
+  | "employee_loan_disbursement"
+  | "employee_loan_repayment"
+  | "employee_loan_repayment_reversal"
+  | "cash_return_receipt"
+  | "cash_return_reversal"
+  | "transfer_in"
+  | "transfer_out"
+  | "advance_receipt"
+  | "principal_return"
+  | "payment_refund"
+  | "payment_correction";
+export interface FundAccountLedgerSourceChange {
+  sourceStatus: "pending" | "known";
+  sourceName: string | null;
+  projectStatus: "pending" | "project" | "company_daily";
+  projectId: string | null;
+  projectName: string;
+  changeYuan: string;
+  balanceAfterYuan: string | null;
+}
+export interface FundAccountLedgerEntry {
+  id: string;
+  entrySource: "registration" | "contract_payment";
+  registrationId: string | null;
+  executionId: string | null;
+  scopeKey: string;
+  accountName: string;
+  accountKind: "company" | "public_cash";
+  kind: string;
+  businessKind: FundAccountLedgerBusinessKind;
+  businessKindLabel: string;
+  status: "confirmed" | "pending_review" | "returned" | "withdrawn";
+  statusLabel: string;
+  affectsBalance: boolean;
+  includedInOpening: boolean;
+  direction: FundAccountLedgerDirection;
+  changeYuan: string | null;
+  originalAmountYuan: string | null;
+  balanceAfterYuan: string | null;
+  occurredDate: string;
+  recordedAt: string;
+  sequenceOrder: number;
+  businessCode: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  summary: string;
+  payerName: string;
+  payeeName: string;
+  reason: string;
+  evidenceReference: string | null;
+  reconciliationNote: string | null;
+  actorName: string;
+  confirmedByName: string | null;
+  confirmedAt: string | null;
+  reviewNote: string | null;
+  closeReason: string | null;
+  closedByName: string | null;
+  detailPath: string | null;
+  detailActionLabel: string | null;
+  sourceChanges: FundAccountLedgerSourceChange[];
+  coveredPaymentCount: number;
+  approvalEvidence: Array<{
+    actorUserId: string;
+    representedUserId: string | null;
+    action: string;
+    signed: boolean;
+    signatureVersionId: string | null;
+    signedAt: string;
+    metadata: Record<string, unknown> | null;
+  }>;
+  canConfirm: boolean;
+  canWithdraw: boolean;
+  pendingConfiguration: boolean;
+}
 export interface FundAccount {
   scopeKey: string;
   name: string;
@@ -66,6 +148,8 @@ export interface FundAccount {
   custodianLabel: string;
   registeredPayments?: FundRegisteredPayment[];
   unallocatedPaymentAmountYuan?: string;
+  heldTransferAmountYuan?: string;
+  ledgerEntries?: FundAccountLedgerEntry[];
   sources: FundAvailableSource[];
   projectBalances: Array<Pick<FundAvailableSource, "projectStatus" | "projectId" | "amountYuan">>;
   history: FundBalanceRegistration[];

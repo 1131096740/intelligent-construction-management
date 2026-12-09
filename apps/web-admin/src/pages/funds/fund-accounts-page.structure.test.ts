@@ -58,7 +58,7 @@ function compileFundAccountsPage(mocks: {
   const exports = {} as { default: Vue.Component };
   new Function("require", "exports", compiled)((name: string) => {
     if (name === "vue") return Vue;
-    if (name === "vue-router") return { useRoute: () => ({ params: {}, query: mocks.routeQuery ?? {} }) };
+    if (name === "vue-router") return { useRoute: () => ({ params: {}, query: mocks.routeQuery ?? {} }), useRouter: () => ({ push: vi.fn() }) };
     if (name === "@jiangkong/shared-domain") return { chinaDateOnly: () => "2026-12-09", chinaDateTimeInput: () => "2026-12-09 10:00" };
     if (name === "../../api/fund-account.api") {
       return {
@@ -265,6 +265,30 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     expect(collectText(cashierCard)).toContain("待财务主管复核");
     expect(findNodes(cashierCard, (node) => node.tag === "TButton" && collectText(node).includes("处理复核"))).toHaveLength(0);
     expect(findNodes(cashierCard, (node) => node.tag === "TButton" && collectText(node).includes("查看核对记录"))).toHaveLength(1);
+    expect(findNodes(cashierCard, (node) => node.tag === "TButton" && collectText(node).includes("查看本账户明细"))).toHaveLength(1);
     cashApp.unmount();
+  });
+
+  it("公共现金与公司账户卡片提供「查看本账户明细」入口，且明细面板使用表格展开行（无抽屉）", async () => {
+    const Page = compileFundAccountsPage({
+      fetchFundAccounts: vi.fn().mockResolvedValue(makeReadModel()),
+      fetchFundReview: vi.fn()
+    });
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Page);
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    const cashCard = findNodes(root, (node) => node.tag === "article" && node.props["data-account"] === "public_cash")[0];
+    expect(cashCard).toBeDefined();
+    expect(findNodes(cashCard, (node) => node.tag === "TButton" && collectText(node).includes("查看本账户明细"))).toHaveLength(1);
+    app.unmount();
+
+    const panelSource = fs.readFileSync(path.join(srcRoot, "pages/funds/components/FundAccountLedgerPanel.vue"), "utf8");
+    expect(panelSource).toContain("<t-table");
+    expect(panelSource).toContain("#expandedRow");
+    expect(panelSource).not.toContain("<t-drawer");
+    expect(panelSource).toContain("导出对账单");
   });
 });

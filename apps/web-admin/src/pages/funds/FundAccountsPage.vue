@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { fetchFundReview, fetchFundAccount, fetchFundBalanceRegistration, fetchFundAccounts, registerFundOpening, requestFundCorrection, confirmFundCorrection, returnFundCorrection, withdrawFundCorrection, type FundAccount, type FundAccountSource, type FundRegisteredPayment, type FundAccountsReadModel, type FundBalanceRegistration } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
@@ -14,8 +14,10 @@ import FundProjectCashReturns from "./FundProjectCashReturns.vue";
 import FundPrincipalReturns from "./FundPrincipalReturns.vue";
 import FundAccountTransfers from "./FundAccountTransfers.vue";
 import PublicCashHandoverPanel from "./PublicCashHandoverPanel.vue";
+import FundAccountLedgerPanel from "./components/FundAccountLedgerPanel.vue";
 const auth = useAuthStore();
 const route = useRoute();
+const router = useRouter();
 const isTargetReview = computed(() => typeof route.params.registrationId === "string");
 const processedTarget = ref(false);
 const targetReview = ref<FundBalanceRegistration | null>(null);
@@ -25,6 +27,8 @@ const error = ref("");
 const VALID_FUND_TABS = new Set(["cash", "cash-returns", "company", "transfers", "principal-returns", "handover", "history"]);
 const initialTab = typeof route.query.tab === "string" && VALID_FUND_TABS.has(route.query.tab) ? route.query.tab : "cash";
 const activeView = ref(initialTab);
+const ledgerScopeKey = ref(typeof route.query.account === "string" ? route.query.account : "");
+const ledgerIncludeNonEffective = ref(route.query.includeNonEffective === "1");
 const publicCashNeedsCustodianSetup = computed(() =>
   Boolean(data.value.accounts.find(account => account.kind === "public_cash")?.needsCustodianSetup)
 );
@@ -210,6 +214,36 @@ async function openEvidence(row: FundBalanceRegistration) {
   try { evidence.value = await fetchFundBalanceRegistration(row.id); }
   catch (failure) { error.value = formatUnknownApiError(failure, "签批凭据读取失败"); }
 }
+function findHistoryRowById(registrationId: string): FundBalanceRegistration | null {
+  return history.value.find(entry => entry.row.id === registrationId)?.row ?? null;
+}
+function openAccountLedger(scopeKey: string, includeNonEffective = false) {
+  ledgerScopeKey.value = scopeKey;
+  ledgerIncludeNonEffective.value = includeNonEffective;
+  activeView.value = "history";
+}
+function openEvidenceById(registrationId: string) {
+  const row = findHistoryRowById(registrationId);
+  if (row) void openEvidence(row);
+}
+function openReviewById(registrationId: string) {
+  const row = findHistoryRowById(registrationId);
+  if (row) void openReview(row);
+}
+function openWithdrawalById(registrationId: string) {
+  const row = findHistoryRowById(registrationId);
+  if (row) void openWithdrawal(row);
+}
+function openLedgerDetail(detailPath: string) {
+  if (detailPath.startsWith("/资金账户?tab=")) {
+    const tab = detailPath.slice("/资金账户?tab=".length).split("&")[0];
+    if (VALID_FUND_TABS.has(tab)) {
+      activeView.value = tab;
+      return;
+    }
+  }
+  void router.push(detailPath);
+}
 function closeEvidence() { evidence.value = null; }
 async function refreshAfterReview() {
   if (isTargetReview.value) { processedTarget.value = true; data.value = { accounts: [], projects: [], notice: "本次已办理。已保存的签批和余额结果不会因重复点击再次生效。" }; }
@@ -218,9 +252,15 @@ async function refreshAfterReview() {
 function closeWithdrawal() { if (!saving.value) { reviewRevision++; withdrawal.value = null; } }
 function closeEditing() { if (!saving.value) { selectionRevision++; editing.value = null; } }
 function closeReview() { if (!saving.value) { reviewRevision++; review.value = null; } }
-watch(() => route.query.tab, (tab) => {
+watch(() => [route.query.tab, route.query.account, route.query.includeNonEffective], ([tab, account, includeNonEffective]) => {
   if (!isTargetReview.value && typeof tab === "string" && VALID_FUND_TABS.has(tab)) {
     activeView.value = tab;
+  }
+  if (!isTargetReview.value && typeof account === "string") {
+    ledgerScopeKey.value = account;
+  }
+  if (!isTargetReview.value && includeNonEffective === "1") {
+    ledgerIncludeNonEffective.value = true;
   }
 });
 watch(() => route.params.registrationId, () => { selectionRevision++; reviewRevision++; editing.value = null; review.value = null; withdrawal.value = null; processedTarget.value = false; targetReview.value = null; data.value = { accounts: [], projects: [], notice: "" }; void load(); });
@@ -304,7 +344,7 @@ onMounted(load);
             <t-button
               variant="outline"
               size="small"
-              @click="activeView = 'history'"
+              @click="openAccountLedger(entry.account.scopeKey, true)"
             >
               查看核对记录
             </t-button>
@@ -406,6 +446,13 @@ onMounted(load);
               </div>
               <div class="fund-accounts__actions">
                 <t-button
+                  variant="outline"
+                  size="small"
+                  @click="openAccountLedger(account.scopeKey)"
+                >
+                  查看本账户明细
+                </t-button>
+                <t-button
                   v-if="account.canRegisterOpening"
                   theme="primary"
                   size="small"
@@ -462,7 +509,7 @@ onMounted(load);
                   v-else
                   variant="outline"
                   size="small"
-                  @click="activeView = 'history'"
+                  @click="openAccountLedger(account.scopeKey, true)"
                 >
                   查看核对记录
                 </t-button>
@@ -519,87 +566,19 @@ onMounted(load);
             </p>
           </article>
         </div>
-        <section
+        <FundAccountLedgerPanel
           v-else-if="activeView === 'history'"
-          class="fund-accounts__history"
-          aria-label="登记流水与核对记录"
-        >
-          <p
-            v-if="history.length === 0"
-            class="fund-account-row__muted"
-          >
-            尚无期初或余额核对登记；这不代表真实账户没有资金。
-          </p>
-          <article
-            v-for="entry in history"
-            :key="entry.row.id"
-            class="fund-account-row"
-          >
-            <header class="fund-account-row__head">
-              <div class="fund-account-row__title">
-                <h3>{{ entry.account.name }}</h3>
-                <span>{{ ({ opening: '期初余额登记', correction: '余额核对更正', transfer: '资金转款到账', advance_receipt: '垫资到账登记', principal_return: '本金归还扣减', operational_payment: '业务实付扣减', payment_refund: '退款回补入账', payment_correction: '付款更正变动', employee_loan_disbursement: '暂支放款扣减', employee_loan_repayment: '暂支退回入账', employee_loan_repayment_reversal: '暂支退回冲销', cash_return_receipt: '项目现金回流登记', cash_return_reversal: '项目现金回流冲销' } as Record<string, string>)[entry.row.kind] ?? entry.row.kind }} · {{ ({ confirmed: '已核对登记', pending_review: '待财务主管复核', returned: '已退回待重新登记', withdrawn: '已撤回' })[entry.row.status] }}</span>
-              </div>
-              <strong class="fund-account-history__amount">{{ amount(entry.row.balanceYuan) }}</strong>
-            </header>
-            <p class="fund-account-row__muted">
-              核对日期 {{ entry.row.asOfDate }} · 依据：{{ entry.row.evidenceReference }}
-            </p>
-            <p v-if="entry.row.reconciliationNote">核对说明：{{ entry.row.reconciliationNote }}</p>
-            <p v-if="entry.row.reason">原因：{{ entry.row.reason }}</p>
-            <p class="fund-account-row__muted">
-              登记人：{{ entry.row.createdByName || '原登记人员' }} · {{ entry.row.confirmedByName ? `核对人：${entry.row.confirmedByName}` : entry.row.status === 'pending_review' ? entry.row.pendingConfiguration ? '财务主管待配置，保留原登记等待补岗复核' : '等待复核' : entry.row.status === 'returned' ? '本次已退回' : '本次已撤回' }}
-            </p>
-            <p
-              v-if="entry.row.confirmedAt"
-              class="fund-account-row__muted"
-            >
-              核对登记时间（北京）：{{ chinaDateTimeInput(new Date(entry.row.confirmedAt)) }}
-            </p>
-            <p
-              v-if="entry.row.closeReason"
-              class="fund-account-row__warn"
-            >
-              {{ entry.row.status === 'returned' ? '退回' : '撤回' }}原因：{{ entry.row.closeReason }} · 处理人：{{ entry.row.closedByName }}
-            </p>
-            <p v-if="entry.row.reviewNote">
-              复核结论：{{ entry.row.reviewNote }}
-            </p>
-            <div class="fund-accounts__actions">
-              <t-button
-                variant="text"
-                size="small"
-                @click="openEvidence(entry.row)"
-              >
-                查看核对及签批凭据
-              </t-button>
-              <t-button
-                v-if="entry.row.canConfirm"
-                variant="text"
-                size="small"
-                @click="$router.push('/委托台账')"
-              >
-                临时委托复核
-              </t-button>
-              <t-button
-                v-if="entry.row.canConfirm"
-                theme="primary"
-                size="small"
-                @click="openReview(entry.row)"
-              >
-                复核余额更正
-              </t-button>
-              <t-button
-                v-if="entry.row.canWithdraw"
-                variant="outline"
-                size="small"
-                @click="openWithdrawal(entry.row)"
-              >
-                撤回本次更正
-              </t-button>
-            </div>
-          </article>
-        </section>
+          v-model:selected-scope-key="ledgerScopeKey"
+          v-model:include-non-effective="ledgerIncludeNonEffective"
+          :accounts="data.accounts"
+          :projects="data.projects"
+          @open-evidence="openEvidenceById"
+          @open-review="openReviewById"
+          @open-withdrawal="openWithdrawalById"
+          @open-delegations="router.push('/委托台账')"
+          @open-detail="openLedgerDetail"
+          @open-transfers="activeView = 'transfers'"
+        />
       </div>
     </section>
     <t-card

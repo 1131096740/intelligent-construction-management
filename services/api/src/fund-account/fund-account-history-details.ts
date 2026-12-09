@@ -1,0 +1,1468 @@
+import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { Prisma } from "@prisma/client";
+import type { availableRegisteredBalance } from "../payment/registered-payment-funding";
+
+const Decimal = Prisma.Decimal.clone({ precision: 30 });
+
+export type FundAccountLedgerDirection = "inflow" | "outflow" | "baseline" | "none";
+
+export type FundAccountLedgerBusinessKind =
+  | "opening"
+  | "correction"
+  | "expense_reimbursement"
+  | "incidental_expense"
+  | "spot_procurement_payment"
+  | "contract_payment"
+  | "employee_loan_disbursement"
+  | "employee_loan_repayment"
+  | "employee_loan_repayment_reversal"
+  | "cash_return_receipt"
+  | "cash_return_reversal"
+  | "transfer_in"
+  | "transfer_out"
+  | "advance_receipt"
+  | "principal_return"
+  | "payment_refund"
+  | "payment_correction";
+
+export interface FundAccountLedgerSourceChange {
+  sourceStatus: "pending" | "known";
+  sourceName: string | null;
+  projectStatus: "pending" | "project" | "company_daily";
+  projectId: string | null;
+  projectName: string;
+  changeYuan: string;
+  balanceAfterYuan: string | null;
+}
+
+export interface FundAccountLedgerApprovalEvidence {
+  actorUserId: string;
+  representedUserId: string | null;
+  action: string;
+  signed: boolean;
+  signatureVersionId: string | null;
+  signedAt: string;
+  metadata: Record<string, unknown> | null;
+}
+
+export interface FundAccountLedgerEntry {
+  id: string;
+  entrySource: "registration" | "contract_payment";
+  registrationId: string | null;
+  executionId: string | null;
+  scopeKey: string;
+  accountName: string;
+  accountKind: "company" | "public_cash";
+  kind: string;
+  businessKind: FundAccountLedgerBusinessKind;
+  businessKindLabel: string;
+  status: "confirmed" | "pending_review" | "returned" | "withdrawn";
+  statusLabel: string;
+  affectsBalance: boolean;
+  includedInOpening: boolean;
+  direction: FundAccountLedgerDirection;
+  changeYuan: string | null;
+  originalAmountYuan: string | null;
+  balanceAfterYuan: string | null;
+  occurredDate: string;
+  recordedAt: string;
+  sequenceOrder: number;
+  businessCode: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  summary: string;
+  payerName: string;
+  payeeName: string;
+  reason: string;
+  evidenceReference: string | null;
+  reconciliationNote: string | null;
+  actorName: string;
+  confirmedByName: string | null;
+  confirmedAt: string | null;
+  reviewNote: string | null;
+  closeReason: string | null;
+  closedByName: string | null;
+  detailPath: string | null;
+  detailActionLabel: string | null;
+  sourceChanges: FundAccountLedgerSourceChange[];
+  coveredPaymentCount: number;
+  approvalEvidence: FundAccountLedgerApprovalEvidence[];
+  canConfirm: boolean;
+  canWithdraw: boolean;
+  pendingConfiguration: boolean;
+}
+
+type PersistedRegistration = Prisma.FundAccountBalanceRegistrationGetPayload<{ include: { sources: true } }>;
+type PersistedAccount = {
+  id: string;
+  scopeKey: string;
+  kind: string;
+  companyEntityId: string | null;
+  registrations: PersistedRegistration[];
+};
+type AccountScope = {
+  scopeKey: string;
+  name: string;
+  companyEntityId: string | null;
+  kind: "company" | "public_cash";
+  active: boolean;
+};
+
+type ApprovalLogLike = {
+  approvalInstanceId: string;
+  actorUserId: string;
+  representedUserId: string | null;
+  action: string;
+  signatureVersionIdSnapshot: string | null;
+  signatureSha256Snapshot: string | null;
+  signatureFileIdSnapshot: string | null;
+  createdAt: Date;
+  metadata: Prisma.JsonValue;
+};
+
+export interface BuildFundAccountHistoryDetailsInput {
+  tx: Prisma.TransactionClient;
+  persisted: PersistedAccount[];
+  scopes: AccountScope[];
+  companies: Array<{ id: string; name: string }>;
+  availableByAccount: Map<string, Awaited<ReturnType<typeof availableRegisteredBalance>>>;
+  approvalLogs: ApprovalLogLike[];
+  actorName: (id: string | null) => string;
+  validPending: Set<string>;
+  reviewable: Set<string>;
+  reviewerAvailable: boolean;
+  roles: readonly string[];
+  actorUserId: string;
+}
+
+export interface FundAccountHistoryDetailsResult {
+  ledgerEntriesByScope: Map<string, FundAccountLedgerEntry[]>;
+  heldTransferAmountByScope: Map<string, string>;
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  confirmed: "已生效",
+  pending_review: "待财务主管复核",
+  returned: "已退回待重登",
+  withdrawn: "已撤回"
+};
+
+const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
+  opening: "期初余额登记",
+  correction: "余额核对更正",
+  expense_reimbursement: "费用报销",
+  incidental_expense: "无合同直接付款",
+  spot_procurement_payment: "零星材料付款",
+  contract_payment: "合同付款",
+  employee_loan_disbursement: "员工暂支放款",
+  employee_loan_repayment: "暂支余款退回",
+  employee_loan_repayment_reversal: "暂支退回冲销",
+  cash_return_receipt: "项目现金回流",
+  cash_return_reversal: "现金回流冲销",
+  transfer_in: "资金转入",
+  transfer_out: "资金转出",
+  advance_receipt: "垫资/本金到账",
+  principal_return: "本金归还",
+  payment_refund: "付款退款回补",
+  payment_correction: "付款更正变动"
+};
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+function isUuidLike(value: string | null | undefined): boolean {
+  if (!value) return false;
+  return UUID_PATTERN.test(value.trim());
+}
+
+function centsToDecimal(cents: bigint): Prisma.Decimal {
+  return new Decimal(cents.toString()).div(100);
+}
+
+function signedYuan(value: Prisma.Decimal): string {
+  if (value.gt(0)) return `+${value.toFixed(4)}`;
+  return value.toFixed(4);
+}
+
+function formatDateOnly(value: Date | string | null | undefined, fallback: string): string {
+  if (!value) return fallback;
+  if (typeof value === "string") {
+    return /^\d{4}-\d{2}-\d{2}$/u.test(value) ? value : chinaDateOnly(new Date(value));
+  }
+  return chinaDateOnly(value);
+}
+
+function toIso(value: Date | string | null | undefined): string {
+  if (!value) return new Date(0).toISOString();
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+function uniq(values: Array<string | null | undefined>): string[] {
+  return [...new Set(values.filter((value): value is string => Boolean(value)))];
+}
+
+async function safeFindMany<T>(
+  delegate: { findMany?: (args: Record<string, unknown>) => Promise<T[]> } | undefined,
+  args: Record<string, unknown>
+): Promise<T[]> {
+  if (!delegate?.findMany) return [];
+  return delegate.findMany(args);
+}
+
+function formatPayerWithDebtor(
+  accountName: string,
+  actualPayerCompanyId: string | null,
+  originalDebtorCompanyId: string | null,
+  companyNameById: Map<string, string>
+): string {
+  if (!originalDebtorCompanyId) return accountName;
+  if (actualPayerCompanyId && actualPayerCompanyId === originalDebtorCompanyId) return accountName;
+  const debtorName = companyNameById.get(originalDebtorCompanyId);
+  if (!debtorName || debtorName === accountName) return accountName;
+  return `${accountName}（原承担：${debtorName}）`;
+}
+
+function cleanEvidenceReference(raw: string | null | undefined, fallbackCode: string | null): string | null {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) return fallbackCode;
+  if (isUuidLike(trimmed)) return fallbackCode;
+  if (/^(payment_refund|payment_correction):[0-9a-f-]{36}$/iu.test(trimmed)) return fallbackCode;
+  return trimmed;
+}
+
+function resolveProjectLabel(
+  projectStatus: string,
+  projectId: string | null,
+  projectNameById: Map<string, string>
+): string {
+  if (projectStatus === "project") {
+    return (projectId ? projectNameById.get(projectId) : null) ?? "原登记项目";
+  }
+  if (projectStatus === "company_daily") return "公司日常";
+  return "项目归属待核对";
+}
+
+function computeRegistrationSourceChanges(
+  row: PersistedRegistration,
+  previousConfirmed: PersistedRegistration | null,
+  projectNameById: Map<string, string>
+): FundAccountLedgerSourceChange[] {
+  if (row.kind === "opening" || row.kind === "correction" || !previousConfirmed) {
+    return row.sources.map(source => ({
+      sourceStatus: source.sourceStatus === "known" ? "known" : "pending",
+      sourceName: source.sourceName,
+      projectStatus: source.projectStatus === "project" ? "project" : source.projectStatus === "company_daily" ? "company_daily" : "pending",
+      projectId: source.projectId,
+      projectName: resolveProjectLabel(source.projectStatus, source.projectId, projectNameById),
+      changeYuan: new Decimal(source.amountYuan.toFixed(4)).toFixed(4),
+      balanceAfterYuan: new Decimal(source.amountYuan.toFixed(4)).toFixed(4)
+    }));
+  }
+  const prevById = new Map(previousConfirmed.sources.map(source => [source.id, source]));
+  const matchedPrevIds = new Set<string>();
+  const changes: FundAccountLedgerSourceChange[] = [];
+
+  for (const source of row.sources) {
+    const currentAmount = new Decimal(source.amountYuan.toFixed(4));
+    if (source.previousSourceBatchId && prevById.has(source.previousSourceBatchId)) {
+      const prev = prevById.get(source.previousSourceBatchId)!;
+      matchedPrevIds.add(prev.id);
+      const delta = currentAmount.minus(new Decimal(prev.amountYuan.toFixed(4)));
+      if (!delta.isZero()) {
+        changes.push({
+          sourceStatus: source.sourceStatus === "known" ? "known" : "pending",
+          sourceName: source.sourceName,
+          projectStatus: source.projectStatus === "project" ? "project" : source.projectStatus === "company_daily" ? "company_daily" : "pending",
+          projectId: source.projectId,
+          projectName: resolveProjectLabel(source.projectStatus, source.projectId, projectNameById),
+          changeYuan: signedYuan(delta),
+          balanceAfterYuan: currentAmount.toFixed(4)
+        });
+      }
+    } else if (!currentAmount.isZero()) {
+      changes.push({
+        sourceStatus: source.sourceStatus === "known" ? "known" : "pending",
+        sourceName: source.sourceName,
+        projectStatus: source.projectStatus === "project" ? "project" : source.projectStatus === "company_daily" ? "company_daily" : "pending",
+        projectId: source.projectId,
+        projectName: resolveProjectLabel(source.projectStatus, source.projectId, projectNameById),
+        changeYuan: signedYuan(currentAmount),
+        balanceAfterYuan: currentAmount.toFixed(4)
+      });
+    }
+  }
+
+  for (const prev of previousConfirmed.sources) {
+    if (matchedPrevIds.has(prev.id)) continue;
+    const prevAmount = new Decimal(prev.amountYuan.toFixed(4));
+    if (!prevAmount.isZero()) {
+      changes.push({
+        sourceStatus: prev.sourceStatus === "known" ? "known" : "pending",
+        sourceName: prev.sourceName,
+        projectStatus: prev.projectStatus === "project" ? "project" : prev.projectStatus === "company_daily" ? "company_daily" : "pending",
+        projectId: prev.projectId,
+        projectName: resolveProjectLabel(prev.projectStatus, prev.projectId, projectNameById),
+        changeYuan: signedYuan(prevAmount.neg()),
+        balanceAfterYuan: "0.0000"
+      });
+    }
+  }
+
+  return changes;
+}
+
+export async function buildFundAccountHistoryDetails(
+  input: BuildFundAccountHistoryDetailsInput
+): Promise<FundAccountHistoryDetailsResult> {
+  const {
+    tx, persisted, scopes, companies, availableByAccount,
+    approvalLogs, actorName, validPending, reviewable, reviewerAvailable, roles, actorUserId
+  } = input;
+
+  const accountIds = persisted.map(account => account.id);
+  const scopeByKey = new Map(scopes.map(scope => [scope.scopeKey, scope]));
+  const accountNameById = new Map(
+    persisted.map(account => [account.id, scopeByKey.get(account.scopeKey)?.name ?? (account.kind === "public_cash" ? "公共现金" : "资金账户")])
+  );
+  const companyNameById = new Map(companies.map(company => [company.id, company.name]));
+
+  const allRegs = persisted.flatMap(account => account.registrations);
+  const sourceBatchById = new Map(allRegs.flatMap(reg => reg.sources.map(source => [source.id, source])));
+
+  const operationalRegIds = allRegs.filter(reg => reg.kind === "operational_payment").map(reg => reg.id);
+  const employeeLoanRegIds = allRegs
+    .filter(reg => ["employee_loan_disbursement", "employee_loan_repayment", "employee_loan_repayment_reversal"].includes(reg.kind))
+    .map(reg => reg.id);
+  const cashReturnRegIds = allRegs
+    .filter(reg => reg.kind === "cash_return_receipt" || reg.kind === "cash_return_reversal")
+    .map(reg => reg.id);
+  const transferIds = uniq(allRegs.map(reg => reg.transferId));
+  const advanceRegIds = allRegs.filter(reg => reg.kind === "advance_receipt").map(reg => reg.id);
+  const principalReturnRegIds = allRegs.filter(reg => reg.kind === "principal_return").map(reg => reg.id);
+  const refundRegIds = allRegs.filter(reg => reg.kind === "payment_refund").map(reg => reg.id);
+  const paymentCorrectionRegIds = allRegs.filter(reg => reg.kind === "payment_correction").map(reg => reg.id);
+
+  const [
+    operationalPayments,
+    contractFundings,
+    loanEntries,
+    loanRepayments,
+    cashReturns,
+    transfers,
+    advanceReceipts,
+    principalReturnPayments,
+    refunds,
+    paymentCorrections
+  ] = await Promise.all([
+    operationalRegIds.length
+      ? safeFindMany<{
+        id: string; registrationId: string; expenseExecutionId: string | null; spotExecutionId: string | null;
+        projectId: string | null; originalDebtorCompanyId: string | null; actualPayerCompanyId: string | null;
+        actualPayerName: string; actorUserId: string; amountCents: bigint; paidAt: Date;
+      }>(tx.registeredOperationalPayment as never, {
+        where: { registrationId: { in: operationalRegIds } },
+        select: {
+          id: true, registrationId: true, expenseExecutionId: true, spotExecutionId: true,
+          projectId: true, originalDebtorCompanyId: true, actualPayerCompanyId: true,
+          actualPayerName: true, actorUserId: true, amountCents: true, paidAt: true
+        }
+      })
+      : Promise.resolve([]),
+    accountIds.length
+      ? safeFindMany<{
+        executionId: string; accountId: string; balanceRegistrationId: string;
+        actualPayerKind: string; actualPayerId: string;
+        openingTreatment: string; openingReason: string; openingEvidence: string;
+      }>(tx.registeredPaymentFunding as never, {
+        where: { accountId: { in: accountIds } },
+        select: {
+          executionId: true, accountId: true, balanceRegistrationId: true,
+          actualPayerKind: true, actualPayerId: true,
+          openingTreatment: true, openingReason: true, openingEvidence: true
+        }
+      })
+      : Promise.resolve([]),
+    employeeLoanRegIds.length
+      ? safeFindMany<{
+        id: string; loanAccountId: string; entryType: string; amountCents: bigint;
+        sourceExpenseClaimId: string | null; sourceRepaymentId: string | null;
+        fundRegistrationId: string | null; occurredAt: Date; createdByUserId: string; note: string | null;
+      }>(tx.employeeProjectLoanEntry as never, {
+        where: { fundRegistrationId: { in: employeeLoanRegIds } },
+        select: {
+          id: true, loanAccountId: true, entryType: true, amountCents: true,
+          sourceExpenseClaimId: true, sourceRepaymentId: true,
+          fundRegistrationId: true, occurredAt: true, createdByUserId: true, note: true
+        }
+      })
+      : Promise.resolve([]),
+    employeeLoanRegIds.length
+      ? safeFindMany<{
+        id: string; loanAccountId: string; amountCents: bigint; repaidAt: Date;
+        confirmationNote: string | null; reversedAt: Date | null; reversalReason: string | null;
+        fundRegistrationId: string | null; reversalFundRegistrationId: string | null;
+      }>(tx.employeeLoanRepayment as never, {
+        where: {
+          OR: [
+            { fundRegistrationId: { in: employeeLoanRegIds } },
+            { reversalFundRegistrationId: { in: employeeLoanRegIds } }
+          ]
+        },
+        select: {
+          id: true, loanAccountId: true, amountCents: true, repaidAt: true,
+          confirmationNote: true, reversedAt: true, reversalReason: true,
+          fundRegistrationId: true, reversalFundRegistrationId: true
+        }
+      })
+      : Promise.resolve([]),
+    cashReturnRegIds.length
+      ? safeFindMany<{
+        id: string; code: string; projectId: string; registrationId: string; reversalRegistrationId: string | null;
+        sourceKind: string; linkedCompanyNameSnapshot: string | null; contractCodeSnapshot: string | null;
+        contractNameSnapshot: string | null; counterpartyName: string | null;
+        receivedOn: string; evidenceReference: string; note: string | null;
+        reversedAt: Date | null; reversalReason: string | null;
+      }>(tx.projectCashReturnRegistration as never, {
+        where: {
+          OR: [
+            { registrationId: { in: cashReturnRegIds } },
+            { reversalRegistrationId: { in: cashReturnRegIds } }
+          ]
+        },
+        select: {
+          id: true, code: true, projectId: true, registrationId: true, reversalRegistrationId: true,
+          sourceKind: true, linkedCompanyNameSnapshot: true, contractCodeSnapshot: true,
+          contractNameSnapshot: true, counterpartyName: true,
+          receivedOn: true, evidenceReference: true, note: true,
+          reversedAt: true, reversalReason: true
+        }
+      })
+      : Promise.resolve([]),
+    transferIds.length
+      ? safeFindMany<{
+        id: string; sourceAccountId: string; destinationAccountId: string;
+        amountYuan: Prisma.Decimal; transferredOn: string; evidenceReference: string;
+      }>(tx.registeredFundTransfer as never, {
+        where: { id: { in: transferIds } },
+        select: {
+          id: true, sourceAccountId: true, destinationAccountId: true,
+          amountYuan: true, transferredOn: true, evidenceReference: true
+        }
+      })
+      : Promise.resolve([]),
+    advanceRegIds.length
+      ? safeFindMany<{
+        id: string; registrationId: string; contributorKind: string; contributorNameSnapshot: string | null;
+        projectId: string | null; amountYuan: Prisma.Decimal; receivedOn: string; evidenceReference: string;
+      }>(tx.registeredFundAdvanceReceipt as never, {
+        where: { registrationId: { in: advanceRegIds } },
+        select: {
+          id: true, registrationId: true, contributorKind: true, contributorNameSnapshot: true,
+          projectId: true, amountYuan: true, receivedOn: true, evidenceReference: true
+        }
+      })
+      : Promise.resolve([]),
+    principalReturnRegIds.length
+      ? safeFindMany<{
+        id: string; applicationId: string; registrationId: string; amountYuan: Prisma.Decimal;
+        paidOn: string; evidenceReference: string; paidByUserId: string;
+      }>(tx.registeredPrincipalReturnPayment as never, {
+        where: { registrationId: { in: principalReturnRegIds } },
+        select: {
+          id: true, applicationId: true, registrationId: true, amountYuan: true,
+          paidOn: true, evidenceReference: true, paidByUserId: true
+        }
+      })
+      : Promise.resolve([]),
+    refundRegIds.length
+      ? safeFindMany<{
+        id: string; fundRegistrationId: string | null; executionType: string;
+        paymentExecutionId: string | null; spotProcurementPaymentExecutionId: string | null;
+        expenseClaimPaymentExecutionId: string | null; paymentRequestId: string | null;
+        projectId: string | null; amountCents: bigint; receivedAt: Date;
+        reason: string; evidenceReference: string | null;
+      }>(tx.paymentExecutionRefund as never, {
+        where: { fundRegistrationId: { in: refundRegIds } },
+        select: {
+          id: true, fundRegistrationId: true, executionType: true,
+          paymentExecutionId: true, spotProcurementPaymentExecutionId: true,
+          expenseClaimPaymentExecutionId: true, paymentRequestId: true,
+          projectId: true, amountCents: true, receivedAt: true,
+          reason: true, evidenceReference: true
+        }
+      })
+      : Promise.resolve([]),
+    paymentCorrectionRegIds.length
+      ? safeFindMany<{
+        id: string; fundRegistrationId: string | null; paymentExecutionId: string; paymentRequestId: string;
+        projectId: string; correctionReason: string; amountDeltaCents: bigint; correctedPaidAt: Date;
+      }>(tx.paymentExecutionCorrection as never, {
+        where: { fundRegistrationId: { in: paymentCorrectionRegIds } },
+        select: {
+          id: true, fundRegistrationId: true, paymentExecutionId: true, paymentRequestId: true,
+          projectId: true, correctionReason: true, amountDeltaCents: true, correctedPaidAt: true
+        }
+      })
+      : Promise.resolve([])
+  ]);
+
+  // Second-level batched lookups for business headers, counterparties, projects & users
+  const expenseExecutionIds = uniq([
+    ...operationalPayments.map(row => row.expenseExecutionId),
+    ...refunds.map(row => row.expenseClaimPaymentExecutionId)
+  ]);
+  const spotExecutionIds = uniq([
+    ...operationalPayments.map(row => row.spotExecutionId),
+    ...refunds.map(row => row.spotProcurementPaymentExecutionId)
+  ]);
+  const contractExecutionIds = uniq([
+    ...contractFundings.map(row => row.executionId),
+    ...refunds.map(row => row.paymentExecutionId)
+  ]);
+  const loanAccountIds = uniq([
+    ...loanEntries.map(row => row.loanAccountId),
+    ...loanRepayments.map(row => row.loanAccountId)
+  ]);
+  const advanceReceiptIds = advanceReceipts.map(row => row.id);
+  const principalReturnAppIds = uniq(principalReturnPayments.map(row => row.applicationId));
+
+  const [
+    expenseExecutions,
+    spotExecutions,
+    contractExecutions,
+    contractAllocations,
+    loanAccounts,
+    companyOwnedReceipts,
+    principalReturnApps
+  ] = await Promise.all([
+    expenseExecutionIds.length
+      ? safeFindMany<{
+        id: string; expenseClaimId: string; amountCents: bigint; paidAt: Date; note: string | null; recordedByUserId: string;
+      }>(tx.expenseClaimPaymentExecution as never, {
+        where: { id: { in: expenseExecutionIds } },
+        select: { id: true, expenseClaimId: true, amountCents: true, paidAt: true, note: true, recordedByUserId: true }
+      })
+      : Promise.resolve([]),
+    spotExecutionIds.length
+      ? safeFindMany<{
+        id: string; paymentId: string; amountCents: bigint; paidAt: Date; executedByUserId: string;
+      }>(tx.spotProcurementPaymentExecution as never, {
+        where: { id: { in: spotExecutionIds } },
+        select: { id: true, paymentId: true, amountCents: true, paidAt: true, executedByUserId: true }
+      })
+      : Promise.resolve([]),
+    contractExecutionIds.length
+      ? safeFindMany<{
+        id: string; paymentRequestId: string; companyEntityIdSnapshot: string; companyEntityNameSnapshot: string;
+        amountCents: bigint; paidAt: Date; executedByUserId: string; createdAt: Date;
+      }>(tx.paymentExecution as never, {
+        where: { id: { in: contractExecutionIds } },
+        select: {
+          id: true, paymentRequestId: true, companyEntityIdSnapshot: true, companyEntityNameSnapshot: true,
+          amountCents: true, paidAt: true, executedByUserId: true, createdAt: true
+        }
+      })
+      : Promise.resolve([]),
+    contractExecutionIds.length
+      ? safeFindMany<{
+        executionId: string; accountId: string; sourceBatchId: string; amountCents: bigint;
+      }>(tx.registeredFundPaymentAllocation as never, {
+        where: { executionId: { in: contractExecutionIds } },
+        select: { executionId: true, accountId: true, sourceBatchId: true, amountCents: true }
+      })
+      : Promise.resolve([]),
+    loanAccountIds.length
+      ? safeFindMany<{
+        id: string; userId: string; projectId: string | null; companyEntityId: string | null;
+      }>(tx.employeeProjectLoanAccount as never, {
+        where: { id: { in: loanAccountIds } },
+        select: { id: true, userId: true, projectId: true, companyEntityId: true }
+      })
+      : Promise.resolve([]),
+    advanceReceiptIds.length
+      ? safeFindMany<{ receiptId: string; companyId: string; ownershipEvidence: string }>(tx.registeredFundCompanyOwnedReceipt as never, {
+        where: { receiptId: { in: advanceReceiptIds } },
+        select: { receiptId: true, companyId: true, ownershipEvidence: true }
+      })
+      : Promise.resolve([]),
+    principalReturnAppIds.length
+      ? safeFindMany<{
+        id: string; projectId: string | null; contributorName: string; reason: string;
+      }>(tx.registeredPrincipalReturnApplication as never, {
+        where: { id: { in: principalReturnAppIds } },
+        select: { id: true, projectId: true, contributorName: true, reason: true }
+      })
+      : Promise.resolve([])
+  ]);
+
+  const expenseClaimIds = uniq([
+    ...expenseExecutions.map(row => row.expenseClaimId),
+    ...loanEntries.map(row => row.sourceExpenseClaimId)
+  ]);
+  const spotPaymentIds = uniq(spotExecutions.map(row => row.paymentId));
+  const paymentRequestIds = uniq([
+    ...contractExecutions.map(row => row.paymentRequestId),
+    ...refunds.map(row => row.paymentRequestId),
+    ...paymentCorrections.map(row => row.paymentRequestId)
+  ]);
+
+  const [expenseClaims, spotPayments, paymentRequests] = await Promise.all([
+    expenseClaimIds.length
+      ? safeFindMany<{
+        id: string; code: string; claimType: string; projectId: string | null;
+        applicantNameSnapshot: string; payeeNameSnapshot: string | null;
+        reason: string; companyEntityId: string | null; companyEntityNameSnapshot: string | null;
+      }>(tx.expenseClaim as never, {
+        where: { id: { in: expenseClaimIds } },
+        select: {
+          id: true, code: true, claimType: true, projectId: true,
+          applicantNameSnapshot: true, payeeNameSnapshot: true,
+          reason: true, companyEntityId: true, companyEntityNameSnapshot: true
+        }
+      })
+      : Promise.resolve([]),
+    spotPaymentIds.length
+      ? safeFindMany<{
+        id: string; code: string; projectId: string; procurementId: string;
+        merchantNameSnapshot: string | null; payeeNameSnapshot: string | null;
+        paymentNote: string | null; originalDebtorCompanyId: string | null;
+      }>(tx.spotProcurementPayment as never, {
+        where: { id: { in: spotPaymentIds } },
+        select: {
+          id: true, code: true, projectId: true, procurementId: true,
+          merchantNameSnapshot: true, payeeNameSnapshot: true,
+          paymentNote: true, originalDebtorCompanyId: true
+        }
+      })
+      : Promise.resolve([]),
+    paymentRequestIds.length
+      ? safeFindMany<{
+        id: string; code: string; projectId: string; contractId: string | null;
+        affiliateContractFactId: string | null; paymentMatter: string | null;
+        amountCalculationExplanation: string | null;
+      }>(tx.paymentRequest as never, {
+        where: { id: { in: paymentRequestIds } },
+        select: {
+          id: true, code: true, projectId: true, contractId: true,
+          affiliateContractFactId: true, paymentMatter: true,
+          amountCalculationExplanation: true
+        }
+      })
+      : Promise.resolve([])
+  ]);
+
+  const spotProcurementIds = uniq(spotPayments.map(row => row.procurementId));
+  const contractIds = uniq(paymentRequests.map(row => row.contractId));
+  const affiliateContractIds = uniq(paymentRequests.map(row => row.affiliateContractFactId));
+
+  const extraUserIds = uniq([
+    ...contractExecutions.map(row => row.executedByUserId),
+    ...loanAccounts.map(row => row.userId)
+  ]);
+
+  const allProjectIds = uniq([
+    ...allRegs.flatMap(reg => reg.sources.map(source => source.projectId)),
+    ...operationalPayments.map(row => row.projectId),
+    ...expenseClaims.map(row => row.projectId),
+    ...spotPayments.map(row => row.projectId),
+    ...paymentRequests.map(row => row.projectId),
+    ...loanAccounts.map(row => row.projectId),
+    ...cashReturns.map(row => row.projectId),
+    ...advanceReceipts.map(row => row.projectId),
+    ...principalReturnApps.map(row => row.projectId),
+    ...refunds.map(row => row.projectId),
+    ...paymentCorrections.map(row => row.projectId)
+  ]);
+
+  const [spotProcurements, contracts, affiliateContracts, extraUsers, allProjects] = await Promise.all([
+    spotProcurementIds.length
+      ? safeFindMany<{ id: string; code: string }>(tx.spotProcurement as never, {
+        where: { id: { in: spotProcurementIds } },
+        select: { id: true, code: true }
+      })
+      : Promise.resolve([]),
+    contractIds.length
+      ? safeFindMany<{ id: string; code: string | null; name: string; counterparty: string }>(tx.contract as never, {
+        where: { id: { in: contractIds } },
+        select: { id: true, code: true, name: true, counterparty: true }
+      })
+      : Promise.resolve([]),
+    affiliateContractIds.length
+      ? safeFindMany<{ id: string; externalContractReference: string; counterpartyName: string }>(tx.projectAffiliateContractFact as never, {
+        where: { id: { in: affiliateContractIds } },
+        select: { id: true, externalContractReference: true, counterpartyName: true }
+      })
+      : Promise.resolve([]),
+    extraUserIds.length
+      ? safeFindMany<{ id: string; name: string }>(tx.user as never, {
+        where: { id: { in: extraUserIds } },
+        select: { id: true, name: true }
+      })
+      : Promise.resolve([]),
+    allProjectIds.length
+      ? safeFindMany<{ id: string; name: string }>(tx.project as never, {
+        where: { id: { in: allProjectIds } },
+        select: { id: true, name: true }
+      })
+      : Promise.resolve([])
+  ]);
+
+  // Index maps for O(1) lookup
+  const opByRegId = new Map(operationalPayments.map(row => [row.registrationId, row]));
+  const expExecById = new Map(expenseExecutions.map(row => [row.id, row]));
+  const expClaimById = new Map(expenseClaims.map(row => [row.id, row]));
+  const spotExecById = new Map(spotExecutions.map(row => [row.id, row]));
+  const spotPaymentById = new Map(spotPayments.map(row => [row.id, row]));
+  const spotProcById = new Map(spotProcurements.map(row => [row.id, row]));
+  const contractExecById = new Map(contractExecutions.map(row => [row.id, row]));
+  const paymentReqById = new Map(paymentRequests.map(row => [row.id, row]));
+  const contractById = new Map(contracts.map(row => [row.id, row]));
+  const affiliateById = new Map(affiliateContracts.map(row => [row.id, row]));
+  const loanEntryByRegId = new Map(loanEntries.filter(row => row.fundRegistrationId).map(row => [row.fundRegistrationId!, row]));
+  const loanRepayByRegId = new Map<string, (typeof loanRepayments)[number]>();
+  for (const row of loanRepayments) {
+    if (row.fundRegistrationId) loanRepayByRegId.set(row.fundRegistrationId, row);
+    if (row.reversalFundRegistrationId) loanRepayByRegId.set(row.reversalFundRegistrationId, row);
+  }
+  const loanAccountById = new Map(loanAccounts.map(row => [row.id, row]));
+  const cashReturnByRegId = new Map<string, (typeof cashReturns)[number]>();
+  for (const row of cashReturns) {
+    cashReturnByRegId.set(row.registrationId, row);
+    if (row.reversalRegistrationId) cashReturnByRegId.set(row.reversalRegistrationId, row);
+  }
+  const transferById = new Map(transfers.map(row => [row.id, row]));
+  const advanceByRegId = new Map(advanceReceipts.map(row => [row.registrationId, row]));
+  const companyOwnedByReceiptId = new Map(companyOwnedReceipts.map(row => [row.receiptId, row]));
+  const principalPayByRegId = new Map(principalReturnPayments.map(row => [row.registrationId, row]));
+  const principalAppById = new Map(principalReturnApps.map(row => [row.id, row]));
+  const refundByRegId = new Map(refunds.filter(row => row.fundRegistrationId).map(row => [row.fundRegistrationId!, row]));
+  const paymentCorrByRegId = new Map(paymentCorrections.filter(row => row.fundRegistrationId).map(row => [row.fundRegistrationId!, row]));
+  const allocationsByExecId = new Map<string, Array<(typeof contractAllocations)[number]>>();
+  for (const alloc of contractAllocations) {
+    const list = allocationsByExecId.get(alloc.executionId) ?? [];
+    list.push(alloc);
+    allocationsByExecId.set(alloc.executionId, list);
+  }
+
+  const projectNameById = new Map(allProjects.map(row => [row.id, row.name]));
+  const extraUserNameById = new Map(extraUsers.map(row => [row.id, row.name]));
+  const resolveUserName = (id: string | null) => {
+    if (!id) return "原登记人员";
+    return extraUserNameById.get(id) ?? actorName(id);
+  };
+
+  const approvalLogsByInstanceId = new Map<string, FundAccountLedgerApprovalEvidence[]>();
+  for (const log of approvalLogs) {
+    const list = approvalLogsByInstanceId.get(log.approvalInstanceId) ?? [];
+    list.push({
+      actorUserId: log.actorUserId,
+      representedUserId: log.representedUserId,
+      action: log.action,
+      signed: Boolean(log.signatureVersionIdSnapshot && log.signatureSha256Snapshot && log.signatureFileIdSnapshot),
+      signatureVersionId: log.signatureVersionIdSnapshot,
+      signedAt: log.createdAt.toISOString(),
+      metadata: (log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata))
+        ? log.metadata as Record<string, unknown>
+        : null
+    });
+    approvalLogsByInstanceId.set(log.approvalInstanceId, list);
+  }
+
+  const ledgerEntriesByScope = new Map<string, FundAccountLedgerEntry[]>();
+  const heldTransferAmountByScope = new Map<string, string>();
+
+  const buildRegistrationMetadata = (
+    account: PersistedAccount,
+    scope: AccountScope,
+    row: PersistedRegistration,
+    delta: Prisma.Decimal | null
+  ): {
+    businessKind: FundAccountLedgerBusinessKind;
+    occurredDate: string;
+    businessCode: string | null;
+    projectId: string | null;
+    projectName: string | null;
+    summary: string;
+    payerName: string;
+    payeeName: string;
+    reason: string;
+    evidenceReference: string | null;
+    detailPath: string | null;
+    detailActionLabel: string | null;
+  } => {
+    const accountName = scope.name;
+    const defaultDate = row.asOfDate;
+
+    if (row.kind === "opening") {
+      return {
+        businessKind: "opening",
+        occurredDate: row.asOfDate,
+        businessCode: null,
+        projectId: null,
+        projectName: null,
+        summary: "期初余额登记",
+        payerName: "—",
+        payeeName: accountName,
+        reason: row.reason,
+        evidenceReference: row.evidenceReference,
+        detailPath: null,
+        detailActionLabel: null
+      };
+    }
+
+    if (row.kind === "correction") {
+      return {
+        businessKind: "correction",
+        occurredDate: row.asOfDate,
+        businessCode: null,
+        projectId: null,
+        projectName: null,
+        summary: "余额核对更正",
+        payerName: "—",
+        payeeName: accountName,
+        reason: row.reason,
+        evidenceReference: row.evidenceReference,
+        detailPath: null,
+        detailActionLabel: null
+      };
+    }
+
+    if (row.kind === "operational_payment") {
+      const op = opByRegId.get(row.id);
+      if (op?.expenseExecutionId) {
+        const exec = expExecById.get(op.expenseExecutionId);
+        const claim = exec ? expClaimById.get(exec.expenseClaimId) : undefined;
+        const isIncidental = claim?.claimType === "incidental_expense";
+        const businessKind: FundAccountLedgerBusinessKind = isIncidental ? "incidental_expense" : "expense_reimbursement";
+        const projectId = claim?.projectId ?? op.projectId ?? null;
+        const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
+        const code = claim?.code ?? null;
+        const payee = claim?.payeeNameSnapshot?.trim() || claim?.applicantNameSnapshot?.trim() || "收款人";
+        const payer = formatPayerWithDebtor(accountName, op.actualPayerCompanyId, op.originalDebtorCompanyId, companyNameById);
+        const reasonParts = [claim?.reason?.trim(), exec?.note?.trim()].filter((item): item is string => Boolean(item));
+        const reason = [...new Set(reasonParts)].join("；") || row.reason;
+        return {
+          businessKind,
+          occurredDate: formatDateOnly(exec?.paidAt ?? op.paidAt, defaultDate),
+          businessCode: code,
+          projectId,
+          projectName,
+          summary: `${BUSINESS_KIND_LABELS[businessKind]}${code ? ` · ${code}` : ""}`,
+          payerName: payer,
+          payeeName: payee,
+          reason,
+          evidenceReference: cleanEvidenceReference(row.evidenceReference, code),
+          detailPath: claim ? `/费用与报销/${encodeURIComponent(claim.id)}` : null,
+          detailActionLabel: claim ? "查看原单" : null
+        };
+      }
+      if (op?.spotExecutionId) {
+        const exec = spotExecById.get(op.spotExecutionId);
+        const payment = exec ? spotPaymentById.get(exec.paymentId) : undefined;
+        const proc = payment ? spotProcById.get(payment.procurementId) : undefined;
+        const projectId = payment?.projectId ?? op.projectId ?? null;
+        const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
+        const code = payment?.code ?? null;
+        const payee = payment?.payeeNameSnapshot?.trim() || payment?.merchantNameSnapshot?.trim() || "零星供应商";
+        const payer = formatPayerWithDebtor(accountName, op.actualPayerCompanyId, op.originalDebtorCompanyId ?? payment?.originalDebtorCompanyId ?? null, companyNameById);
+        const reason = payment?.paymentNote?.trim() || (proc ? `关联零星采购 ${proc.code}` : "零星材料实际付款");
+        return {
+          businessKind: "spot_procurement_payment",
+          occurredDate: formatDateOnly(exec?.paidAt ?? op.paidAt, defaultDate),
+          businessCode: code,
+          projectId,
+          projectName,
+          summary: `零星材料付款${code ? ` · ${code}` : ""}`,
+          payerName: payer,
+          payeeName: payee,
+          reason,
+          evidenceReference: cleanEvidenceReference(row.evidenceReference, code),
+          detailPath: payment ? `/零星材料付款/${encodeURIComponent(payment.id)}` : null,
+          detailActionLabel: payment ? "查看原单" : null
+        };
+      }
+      return {
+        businessKind: "expense_reimbursement",
+        occurredDate: formatDateOnly(op?.paidAt, defaultDate),
+        businessCode: null,
+        projectId: op?.projectId ?? null,
+        projectName: op?.projectId ? (projectNameById.get(op.projectId) ?? "原登记项目") : null,
+        summary: "业务实付扣减",
+        payerName: accountName,
+        payeeName: "原业务收款方",
+        reason: row.reason,
+        evidenceReference: cleanEvidenceReference(row.evidenceReference, null),
+        detailPath: null,
+        detailActionLabel: null
+      };
+    }
+
+    if (row.kind === "employee_loan_disbursement") {
+      const entry = loanEntryByRegId.get(row.id);
+      const loanAccount = entry ? loanAccountById.get(entry.loanAccountId) : undefined;
+      const claim = entry?.sourceExpenseClaimId ? expClaimById.get(entry.sourceExpenseClaimId) : undefined;
+      const projectId = claim?.projectId ?? loanAccount?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
+      const code = claim?.code ?? cleanEvidenceReference(row.evidenceReference, null);
+      const borrower = (loanAccount ? resolveUserName(loanAccount.userId) : null) || claim?.applicantNameSnapshot || "暂支员工";
+      return {
+        businessKind: "employee_loan_disbursement",
+        occurredDate: formatDateOnly(entry?.occurredAt, defaultDate),
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: `员工暂支放款${code ? ` · ${code}` : ""}`,
+        payerName: accountName,
+        payeeName: borrower,
+        reason: claim?.reason?.trim() || entry?.note?.trim() || row.reason,
+        evidenceReference: code,
+        detailPath: claim ? `/费用与报销/${encodeURIComponent(claim.id)}` : null,
+        detailActionLabel: claim ? "查看原单" : null
+      };
+    }
+
+    if (row.kind === "employee_loan_repayment" || row.kind === "employee_loan_repayment_reversal") {
+      const isReversal = row.kind === "employee_loan_repayment_reversal";
+      const entry = loanEntryByRegId.get(row.id);
+      const repayment = loanRepayByRegId.get(row.id);
+      const loanAccount = (repayment ? loanAccountById.get(repayment.loanAccountId) : undefined)
+        ?? (entry ? loanAccountById.get(entry.loanAccountId) : undefined);
+      const claim = entry?.sourceExpenseClaimId ? expClaimById.get(entry.sourceExpenseClaimId) : undefined;
+      const projectId = claim?.projectId ?? loanAccount?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
+      const code = claim?.code ?? cleanEvidenceReference(row.evidenceReference, null);
+      const borrower = (loanAccount ? resolveUserName(loanAccount.userId) : null) || claim?.applicantNameSnapshot || "暂支员工";
+      return {
+        businessKind: isReversal ? "employee_loan_repayment_reversal" : "employee_loan_repayment",
+        occurredDate: formatDateOnly(isReversal ? (repayment?.reversedAt ?? entry?.occurredAt) : (repayment?.repaidAt ?? entry?.occurredAt), defaultDate),
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: `${isReversal ? "暂支退回冲销" : "暂支余款退回"}${code ? ` · ${code}` : ""}`,
+        payerName: isReversal ? accountName : borrower,
+        payeeName: isReversal ? borrower : accountName,
+        reason: (isReversal ? repayment?.reversalReason : repayment?.confirmationNote)?.trim() || entry?.note?.trim() || row.reason,
+        evidenceReference: code,
+        detailPath: claim ? `/费用与报销/${encodeURIComponent(claim.id)}` : null,
+        detailActionLabel: claim ? "查看原单" : null
+      };
+    }
+
+    if (row.kind === "cash_return_receipt" || row.kind === "cash_return_reversal") {
+      const isReversal = row.kind === "cash_return_reversal";
+      const cashReturn = cashReturnByRegId.get(row.id);
+      const projectId = cashReturn?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
+      const counterparty = cashReturn?.counterpartyName?.trim()
+        || cashReturn?.linkedCompanyNameSnapshot?.trim()
+        || projectName
+        || "项目回流方";
+      const code = cashReturn?.code ?? null;
+      const reason = isReversal
+        ? (cashReturn?.reversalReason?.trim() || row.reason)
+        : [cashReturn?.contractNameSnapshot?.trim(), cashReturn?.note?.trim()].filter(Boolean).join("；") || row.reconciliationNote || row.reason;
+      return {
+        businessKind: isReversal ? "cash_return_reversal" : "cash_return_receipt",
+        occurredDate: isReversal
+          ? formatDateOnly(cashReturn?.reversedAt, defaultDate)
+          : formatDateOnly(cashReturn?.receivedOn, defaultDate),
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: `${isReversal ? "现金回流冲销" : "项目现金回流"}${code ? ` · ${code}` : ""}`,
+        payerName: isReversal ? accountName : counterparty,
+        payeeName: isReversal ? counterparty : accountName,
+        reason,
+        evidenceReference: cashReturn?.evidenceReference ?? row.evidenceReference,
+        detailPath: "/资金账户?tab=cash-returns",
+        detailActionLabel: "查看现金回流"
+      };
+    }
+
+    if (row.kind === "transfer") {
+      const transfer = row.transferId ? transferById.get(row.transferId) : undefined;
+      const isOutflow = transfer
+        ? transfer.sourceAccountId === account.id
+        : Boolean(delta?.lt(0));
+      const srcName = transfer ? (accountNameById.get(transfer.sourceAccountId) ?? "转出账户") : (isOutflow ? accountName : "原转出账户");
+      const dstName = transfer ? (accountNameById.get(transfer.destinationAccountId) ?? "转入账户") : (isOutflow ? "目标账户" : accountName);
+      return {
+        businessKind: isOutflow ? "transfer_out" : "transfer_in",
+        occurredDate: formatDateOnly(transfer?.transferredOn, defaultDate),
+        businessCode: null,
+        projectId: null,
+        projectName: null,
+        summary: isOutflow ? `资金转出至 ${dstName}` : `资金转入自 ${srcName}`,
+        payerName: srcName,
+        payeeName: dstName,
+        reason: transfer?.evidenceReference?.trim() || row.evidenceReference || row.reason,
+        evidenceReference: transfer?.evidenceReference ?? row.evidenceReference,
+        detailPath: "/资金账户?tab=transfers",
+        detailActionLabel: "查看转款"
+      };
+    }
+
+    if (row.kind === "advance_receipt") {
+      const receipt = advanceByRegId.get(row.id);
+      const companyOwned = receipt ? companyOwnedByReceiptId.get(receipt.id) : undefined;
+      const projectId = receipt?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
+      const contributor = receipt?.contributorNameSnapshot?.trim() || (companyOwned ? accountName : "出资方待核对");
+      return {
+        businessKind: "advance_receipt",
+        occurredDate: formatDateOnly(receipt?.receivedOn, defaultDate),
+        businessCode: null,
+        projectId,
+        projectName,
+        summary: companyOwned ? "公司自有本金到账" : "项目垫资到账",
+        payerName: contributor,
+        payeeName: accountName,
+        reason: receipt?.evidenceReference?.trim() || row.evidenceReference || row.reason,
+        evidenceReference: receipt?.evidenceReference ?? row.evidenceReference,
+        detailPath: null,
+        detailActionLabel: null
+      };
+    }
+
+    if (row.kind === "principal_return") {
+      const returnPay = principalPayByRegId.get(row.id);
+      const app = returnPay ? principalAppById.get(returnPay.applicationId) : undefined;
+      const projectId = app?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
+      const contributor = app?.contributorName?.trim() || "原出资方";
+      return {
+        businessKind: "principal_return",
+        occurredDate: formatDateOnly(returnPay?.paidOn, defaultDate),
+        businessCode: null,
+        projectId,
+        projectName,
+        summary: `本金归还 · ${contributor}`,
+        payerName: accountName,
+        payeeName: contributor,
+        reason: app?.reason?.trim() || returnPay?.evidenceReference?.trim() || row.reason,
+        evidenceReference: returnPay?.evidenceReference ?? row.evidenceReference,
+        detailPath: app ? `/垫资本金归还/${encodeURIComponent(app.id)}` : "/资金账户?tab=principal-returns",
+        detailActionLabel: "查看归还申请"
+      };
+    }
+
+    if (row.kind === "payment_refund") {
+      const refund = refundByRegId.get(row.id);
+      let code: string | null = null;
+      let counterparty = "原收款方退款";
+      let detailPath: string | null = null;
+      let projectId = refund?.projectId ?? null;
+
+      if (refund?.expenseClaimPaymentExecutionId) {
+        const exec = expExecById.get(refund.expenseClaimPaymentExecutionId);
+        const claim = exec ? expClaimById.get(exec.expenseClaimId) : undefined;
+        code = claim?.code ?? null;
+        counterparty = claim?.payeeNameSnapshot?.trim() || claim?.applicantNameSnapshot?.trim() || counterparty;
+        projectId = claim?.projectId ?? projectId;
+        detailPath = claim ? `/费用与报销/${encodeURIComponent(claim.id)}` : null;
+      } else if (refund?.spotProcurementPaymentExecutionId) {
+        const exec = spotExecById.get(refund.spotProcurementPaymentExecutionId);
+        const payment = exec ? spotPaymentById.get(exec.paymentId) : undefined;
+        code = payment?.code ?? null;
+        counterparty = payment?.payeeNameSnapshot?.trim() || payment?.merchantNameSnapshot?.trim() || counterparty;
+        projectId = payment?.projectId ?? projectId;
+        detailPath = payment ? `/零星材料付款/${encodeURIComponent(payment.id)}` : null;
+      } else if (refund?.paymentRequestId || refund?.paymentExecutionId) {
+        const reqId = refund.paymentRequestId ?? (refund.paymentExecutionId ? contractExecById.get(refund.paymentExecutionId)?.paymentRequestId ?? null : null);
+        const req = reqId ? paymentReqById.get(reqId) : undefined;
+        const contract = req?.contractId ? contractById.get(req.contractId) : undefined;
+        const affiliate = req?.affiliateContractFactId ? affiliateById.get(req.affiliateContractFactId) : undefined;
+        code = req?.code ?? null;
+        counterparty = contract?.counterparty || affiliate?.counterpartyName || counterparty;
+        projectId = req?.projectId ?? projectId;
+        detailPath = req ? `/付款管理/${encodeURIComponent(req.id)}` : null;
+      }
+
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
+      return {
+        businessKind: "payment_refund",
+        occurredDate: formatDateOnly(refund?.receivedAt, defaultDate),
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: `付款退款回补${code ? ` · ${code}` : ""}`,
+        payerName: counterparty,
+        payeeName: accountName,
+        reason: refund?.reason?.trim() || row.reason,
+        evidenceReference: cleanEvidenceReference(refund?.evidenceReference ?? row.evidenceReference, code),
+        detailPath,
+        detailActionLabel: detailPath ? "查看原单" : null
+      };
+    }
+
+    if (row.kind === "payment_correction") {
+      const corr = paymentCorrByRegId.get(row.id);
+      const req = corr ? paymentReqById.get(corr.paymentRequestId) : undefined;
+      const contract = req?.contractId ? contractById.get(req.contractId) : undefined;
+      const affiliate = req?.affiliateContractFactId ? affiliateById.get(req.affiliateContractFactId) : undefined;
+      const counterparty = contract?.counterparty || affiliate?.counterpartyName || "合同相对方";
+      const code = req?.code ?? null;
+      const projectId = corr?.projectId ?? req?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
+      const isDebit = delta ? delta.lt(0) : (corr ? corr.amountDeltaCents > 0n : false);
+      return {
+        businessKind: "payment_correction",
+        occurredDate: formatDateOnly(corr?.correctedPaidAt, defaultDate),
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: `付款更正变动${code ? ` · ${code}` : ""}`,
+        payerName: isDebit ? accountName : counterparty,
+        payeeName: isDebit ? counterparty : accountName,
+        reason: corr?.correctionReason?.trim() || row.reason,
+        evidenceReference: cleanEvidenceReference(row.evidenceReference, code),
+        detailPath: req ? `/付款管理/${encodeURIComponent(req.id)}` : null,
+        detailActionLabel: req ? "查看原单" : null
+      };
+    }
+
+    return {
+      businessKind: "correction",
+      occurredDate: defaultDate,
+      businessCode: null,
+      projectId: null,
+      projectName: null,
+      summary: row.reason || row.kind,
+      payerName: "—",
+      payeeName: accountName,
+      reason: row.reason,
+      evidenceReference: cleanEvidenceReference(row.evidenceReference, null),
+      detailPath: null,
+      detailActionLabel: null
+    };
+  };
+
+  for (const scope of scopes) {
+    const account = persisted.find(item => item.scopeKey === scope.scopeKey);
+    if (!account) {
+      ledgerEntriesByScope.set(scope.scopeKey, []);
+      heldTransferAmountByScope.set(scope.scopeKey, "0.0000");
+      continue;
+    }
+
+    const available = availableByAccount.get(account.id);
+    const heldYuan = (available?.heldTransferAllocations ?? []).reduce(
+      (sum, hold) => sum.plus(hold.amountYuan),
+      new Decimal(0)
+    );
+    heldTransferAmountByScope.set(scope.scopeKey, heldYuan.toFixed(4));
+
+    const regsAsc = [...account.registrations].sort((a, b) => a.version - b.version);
+    const confirmedRegsAsc = regsAsc.filter(row => row.status === "confirmed");
+    const nonConfirmedRegs = regsAsc.filter(row => row.status !== "confirmed");
+
+    const accountFundings = contractFundings.filter(row => row.accountId === account.id);
+    const notIncludedByBaseRegId = new Map<string, Array<(typeof accountFundings)[number]>>();
+    const includedInOpeningFundings: Array<(typeof accountFundings)[number]> = [];
+
+    for (const funding of accountFundings) {
+      if (funding.openingTreatment === "included_in_opening") {
+        includedInOpeningFundings.push(funding);
+      } else {
+        const list = notIncludedByBaseRegId.get(funding.balanceRegistrationId) ?? [];
+        list.push(funding);
+        notIncludedByBaseRegId.set(funding.balanceRegistrationId, list);
+      }
+    }
+
+    const sortFundingsAsc = (items: Array<(typeof accountFundings)[number]>) =>
+      [...items].sort((a, b) => {
+        const execA = contractExecById.get(a.executionId);
+        const execB = contractExecById.get(b.executionId);
+        const timeDiff = (execA?.createdAt?.getTime() ?? execA?.paidAt?.getTime() ?? 0)
+          - (execB?.createdAt?.getTime() ?? execB?.paidAt?.getTime() ?? 0);
+        return timeDiff !== 0 ? timeDiff : a.executionId.localeCompare(b.executionId);
+      });
+
+    const buildContractPaymentEntry = (
+      funding: (typeof accountFundings)[number],
+      affectsBalance: boolean,
+      runningBalance: Prisma.Decimal | null,
+      sequenceOrder: number
+    ): FundAccountLedgerEntry | null => {
+      const exec = contractExecById.get(funding.executionId);
+      if (!exec) return null;
+      const req = paymentReqById.get(exec.paymentRequestId);
+      const contract = req?.contractId ? contractById.get(req.contractId) : undefined;
+      const affiliate = req?.affiliateContractFactId ? affiliateById.get(req.affiliateContractFactId) : undefined;
+      const projectId = req?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
+      const amountDecimal = centsToDecimal(exec.amountCents);
+      const negAmount = amountDecimal.neg();
+      const code = req?.code ?? null;
+      const contractTitle = contract?.name || affiliate?.externalContractReference || null;
+      const counterparty = contract?.counterparty || affiliate?.counterpartyName || "合同相对方";
+      const payer = formatPayerWithDebtor(
+        scope.name,
+        scope.companyEntityId,
+        exec.companyEntityIdSnapshot,
+        companyNameById
+      );
+      const reason = req?.paymentMatter?.trim()
+        || req?.amountCalculationExplanation?.trim()
+        || funding.openingReason?.trim()
+        || "合同结算实际付款";
+      const allocations = allocationsByExecId.get(funding.executionId) ?? [];
+      const sourceChanges: FundAccountLedgerSourceChange[] = allocations.map(alloc => {
+        const batch = sourceBatchById.get(alloc.sourceBatchId);
+        return {
+          sourceStatus: batch?.sourceStatus === "known" ? "known" : "pending",
+          sourceName: batch?.sourceName ?? null,
+          projectStatus: batch?.projectStatus === "project" ? "project" : batch?.projectStatus === "company_daily" ? "company_daily" : "pending",
+          projectId: batch?.projectId ?? null,
+          projectName: batch ? resolveProjectLabel(batch.projectStatus, batch.projectId, projectNameById) : "原资金来源",
+          changeYuan: signedYuan(centsToDecimal(alloc.amountCents).neg()),
+          balanceAfterYuan: null
+        };
+      });
+      return {
+        id: `pay:${funding.executionId}`,
+        entrySource: "contract_payment",
+        registrationId: null,
+        executionId: funding.executionId,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: "contract_payment",
+        businessKind: "contract_payment",
+        businessKindLabel: BUSINESS_KIND_LABELS.contract_payment,
+        status: "confirmed",
+        statusLabel: affectsBalance ? "已生效" : "已含期初（不扣余额）",
+        affectsBalance,
+        includedInOpening: !affectsBalance,
+        direction: affectsBalance ? "outflow" : "none",
+        changeYuan: affectsBalance ? signedYuan(negAmount) : null,
+        originalAmountYuan: amountDecimal.toFixed(4),
+        balanceAfterYuan: affectsBalance && runningBalance !== null ? runningBalance.toFixed(4) : null,
+        occurredDate: formatDateOnly(exec.paidAt, chinaDateOnly(exec.createdAt)),
+        recordedAt: toIso(exec.createdAt),
+        sequenceOrder,
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: `合同付款${contractTitle ? ` · ${contractTitle}` : code ? ` · ${code}` : ""}`,
+        payerName: payer,
+        payeeName: counterparty,
+        reason,
+        evidenceReference: cleanEvidenceReference(funding.openingEvidence, code),
+        reconciliationNote: affectsBalance ? null : `已含在期初余额内：${funding.openingReason}`,
+        actorName: resolveUserName(exec.executedByUserId),
+        confirmedByName: resolveUserName(exec.executedByUserId),
+        confirmedAt: toIso(exec.createdAt),
+        reviewNote: null,
+        closeReason: null,
+        closedByName: null,
+        detailPath: req ? `/付款管理/${encodeURIComponent(req.id)}` : null,
+        detailActionLabel: req ? "查看原单" : null,
+        sourceChanges,
+        coveredPaymentCount: 0,
+        approvalEvidence: [],
+        canConfirm: false,
+        canWithdraw: false,
+        pendingConfiguration: false
+      };
+    };
+
+    // Replay balance-affecting events chronologically to guarantee running balance continuity.
+    const entriesAsc: FundAccountLedgerEntry[] = [];
+    let sequence = 0;
+    let runningBalance: Prisma.Decimal | null = null;
+    let prevConfirmedReg: PersistedRegistration | null = null;
+    const activeUncoveredPayments = new Map<string, Prisma.Decimal>();
+    const consumedFundingExecIds = new Set<string>();
+
+    for (const reg of confirmedRegsAsc) {
+      let delta: Prisma.Decimal | null = null;
+      if (reg.kind === "opening") {
+        runningBalance = reg.balanceYuan === null ? null : new Decimal(reg.balanceYuan.toFixed(4));
+        delta = null;
+      } else if (reg.kind === "correction") {
+        for (const coveredId of reg.coveredExecutionIds ?? []) {
+          activeUncoveredPayments.delete(coveredId);
+        }
+        const uncoveredSum = [...activeUncoveredPayments.values()].reduce((sum, item) => sum.plus(item), new Decimal(0));
+        const newBalance = reg.balanceYuan === null
+          ? null
+          : new Decimal(reg.balanceYuan.toFixed(4)).minus(uncoveredSum);
+        delta = runningBalance !== null && newBalance !== null ? newBalance.minus(runningBalance) : null;
+        runningBalance = newBalance;
+      } else {
+        const regBalance = reg.balanceYuan === null ? null : new Decimal(reg.balanceYuan.toFixed(4));
+        const prevBalance = prevConfirmedReg?.balanceYuan == null ? null : new Decimal(prevConfirmedReg.balanceYuan.toFixed(4));
+        if (regBalance !== null && prevBalance !== null) {
+          delta = regBalance.minus(prevBalance);
+        }
+        const uncoveredSum = [...activeUncoveredPayments.values()].reduce((sum, item) => sum.plus(item), new Decimal(0));
+        runningBalance = regBalance !== null
+          ? regBalance.minus(uncoveredSum)
+          : (runningBalance !== null && delta !== null ? runningBalance.plus(delta) : null);
+      }
+
+      const meta = buildRegistrationMetadata(account, scope, reg, delta);
+      const direction: FundAccountLedgerDirection =
+        reg.kind === "opening" || reg.kind === "correction"
+          ? "baseline"
+          : delta === null || delta.isZero()
+            ? "none"
+            : delta.gt(0)
+              ? "inflow"
+              : "outflow";
+
+      entriesAsc.push({
+        id: `reg:${reg.id}`,
+        entrySource: "registration",
+        registrationId: reg.id,
+        executionId: null,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: reg.kind,
+        businessKind: meta.businessKind,
+        businessKindLabel: BUSINESS_KIND_LABELS[meta.businessKind],
+        status: "confirmed",
+        statusLabel: STATUS_LABELS.confirmed,
+        affectsBalance: true,
+        includedInOpening: false,
+        direction,
+        changeYuan: delta !== null ? signedYuan(delta) : null,
+        originalAmountYuan: delta !== null ? delta.abs().toFixed(4) : null,
+        balanceAfterYuan: runningBalance !== null ? runningBalance.toFixed(4) : null,
+        occurredDate: meta.occurredDate,
+        recordedAt: toIso(reg.confirmedAt ?? reg.createdAt),
+        sequenceOrder: ++sequence,
+        businessCode: meta.businessCode,
+        projectId: meta.projectId,
+        projectName: meta.projectName,
+        summary: meta.summary,
+        payerName: meta.payerName,
+        payeeName: meta.payeeName,
+        reason: meta.reason,
+        evidenceReference: meta.evidenceReference,
+        reconciliationNote: reg.reconciliationNote || null,
+        actorName: actorName(reg.createdByUserId),
+        confirmedByName: reg.confirmedByUserId ? actorName(reg.confirmedByUserId) : null,
+        confirmedAt: reg.confirmedAt ? toIso(reg.confirmedAt) : null,
+        reviewNote: reg.reviewNote ?? null,
+        closeReason: reg.closeReason ?? null,
+        closedByName: reg.closedByUserId ? actorName(reg.closedByUserId) : null,
+        detailPath: meta.detailPath,
+        detailActionLabel: meta.detailActionLabel,
+        sourceChanges: computeRegistrationSourceChanges(reg, prevConfirmedReg, projectNameById),
+        coveredPaymentCount: (reg.coveredExecutionIds ?? []).length,
+        approvalEvidence: reg.approvalInstanceId ? (approvalLogsByInstanceId.get(reg.approvalInstanceId) ?? []) : [],
+        canConfirm: false,
+        canWithdraw: false,
+        pendingConfiguration: false
+      });
+
+      prevConfirmedReg = reg;
+
+      const attachedFundings = sortFundingsAsc(notIncludedByBaseRegId.get(reg.id) ?? []);
+      for (const funding of attachedFundings) {
+        consumedFundingExecIds.add(funding.executionId);
+        const exec = contractExecById.get(funding.executionId);
+        if (!exec) continue;
+        const amountDecimal = centsToDecimal(exec.amountCents);
+        activeUncoveredPayments.set(funding.executionId, amountDecimal);
+        if (runningBalance !== null) {
+          runningBalance = runningBalance.minus(amountDecimal);
+        }
+        const entry = buildContractPaymentEntry(funding, true, runningBalance, ++sequence);
+        if (entry) entriesAsc.push(entry);
+      }
+    }
+
+    // Any remaining not_included contract payments whose base registration wasn't matched (defensive fallback)
+    const orphanFundings = sortFundingsAsc(
+      accountFundings.filter(row => row.openingTreatment !== "included_in_opening" && !consumedFundingExecIds.has(row.executionId))
+    );
+    for (const funding of orphanFundings) {
+      const exec = contractExecById.get(funding.executionId);
+      if (!exec) continue;
+      const amountDecimal = centsToDecimal(exec.amountCents);
+      activeUncoveredPayments.set(funding.executionId, amountDecimal);
+      if (runningBalance !== null) {
+        runningBalance = runningBalance.minus(amountDecimal);
+      }
+      const entry = buildContractPaymentEntry(funding, true, runningBalance, ++sequence);
+      if (entry) entriesAsc.push(entry);
+    }
+
+    // Add non-effective records (pending_review / returned / withdrawn corrections)
+    for (const reg of nonConfirmedRegs) {
+      const meta = buildRegistrationMetadata(account, scope, reg, null);
+      const status = (reg.status === "pending_review" || reg.status === "returned" || reg.status === "withdrawn")
+        ? reg.status
+        : "pending_review";
+      entriesAsc.push({
+        id: `reg:${reg.id}`,
+        entrySource: "registration",
+        registrationId: reg.id,
+        executionId: null,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: reg.kind,
+        businessKind: meta.businessKind,
+        businessKindLabel: BUSINESS_KIND_LABELS[meta.businessKind],
+        status,
+        statusLabel: STATUS_LABELS[status] ?? status,
+        affectsBalance: false,
+        includedInOpening: false,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: reg.balanceYuan !== null ? new Decimal(reg.balanceYuan.toFixed(4)).toFixed(4) : null,
+        balanceAfterYuan: reg.balanceYuan !== null ? new Decimal(reg.balanceYuan.toFixed(4)).toFixed(4) : null,
+        occurredDate: meta.occurredDate,
+        recordedAt: toIso(reg.createdAt),
+        sequenceOrder: ++sequence,
+        businessCode: meta.businessCode,
+        projectId: meta.projectId,
+        projectName: meta.projectName,
+        summary: `${meta.summary}（拟核对余额 ${reg.balanceYuan !== null ? `¥${new Decimal(reg.balanceYuan.toFixed(4)).toFixed(2)}` : "未知"}）`,
+        payerName: meta.payerName,
+        payeeName: meta.payeeName,
+        reason: meta.reason,
+        evidenceReference: meta.evidenceReference,
+        reconciliationNote: reg.reconciliationNote || null,
+        actorName: actorName(reg.createdByUserId),
+        confirmedByName: reg.confirmedByUserId ? actorName(reg.confirmedByUserId) : null,
+        confirmedAt: reg.confirmedAt ? toIso(reg.confirmedAt) : null,
+        reviewNote: reg.reviewNote ?? null,
+        closeReason: reg.closeReason ?? null,
+        closedByName: reg.closedByUserId ? actorName(reg.closedByUserId) : null,
+        detailPath: null,
+        detailActionLabel: null,
+        sourceChanges: computeRegistrationSourceChanges(reg, null, projectNameById),
+        coveredPaymentCount: (reg.coveredExecutionIds ?? []).length,
+        approvalEvidence: reg.approvalInstanceId ? (approvalLogsByInstanceId.get(reg.approvalInstanceId) ?? []) : [],
+        canConfirm: reviewable.has(reg.id),
+        canWithdraw: validPending.has(reg.id) && reg.createdByUserId === actorUserId && roles.some(role => role === "finance_staff" || role === "finance_director"),
+        pendingConfiguration: status === "pending_review" && !reviewerAvailable
+      });
+    }
+
+    // Add included_in_opening historical contract payments (opt-in toggle on frontend, affectsBalance = false)
+    for (const funding of sortFundingsAsc(includedInOpeningFundings)) {
+      const entry = buildContractPaymentEntry(funding, false, null, ++sequence);
+      if (entry) entriesAsc.push(entry);
+    }
+
+    // Return newest-first per account (for effective entries, strictly reverse sequenceOrder)
+    const sortedDesc = [...entriesAsc].sort((a, b) => {
+      if (a.affectsBalance && b.affectsBalance) {
+        return b.sequenceOrder - a.sequenceOrder;
+      }
+      const timeDiff = new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime();
+      return timeDiff !== 0 ? timeDiff : b.sequenceOrder - a.sequenceOrder;
+    });
+
+    ledgerEntriesByScope.set(scope.scopeKey, sortedDesc);
+  }
+
+  return { ledgerEntriesByScope, heldTransferAmountByScope };
+}

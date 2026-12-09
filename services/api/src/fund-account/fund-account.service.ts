@@ -5,6 +5,7 @@ import { FundBalanceReviewNotificationService } from "./fund-balance-review-noti
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { readRegisteredFundAdvanceOrigins } from "./registered-fund-advance-origin";
 import { availableRegisteredBalance, registeredPaymentSummaries } from "../payment/registered-payment-funding";
+import { buildFundAccountHistoryDetails } from "./fund-account-history-details";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { normalizeBusinessAmount, sumBusinessAmounts, requiredPastChinaDate, type RoleKey } from "@jiangkong/shared-domain";
 import { Prisma } from "@prisma/client";
@@ -63,7 +64,24 @@ export class FundAccountService {
       const actorIds = [...new Set(persisted.flatMap(account => account.registrations.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.closedByUserId].filter((id): id is string => Boolean(id)))))];
       const actors = actorIds.length ? await tx.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } }) : [];
       const actorName = (id: string | null) => actors.find(actor => actor.id === id)?.name ?? "原登记人员";
-      const scopes = [...companies.map(company => ({ scopeKey: `company:${company.id}`, name: company.name, companyEntityId: company.id as string | null, kind: "company", active: company.isActive })), { scopeKey: "public_cash", name: "公共现金", companyEntityId: null, kind: "public_cash", active: true }];
+      const scopes = [
+        ...companies.map(company => ({ scopeKey: `company:${company.id}`, name: company.name, companyEntityId: company.id as string | null, kind: "company" as const, active: company.isActive })),
+        { scopeKey: "public_cash", name: "公共现金", companyEntityId: null, kind: "public_cash" as const, active: true }
+      ];
+      const historyDetails = await buildFundAccountHistoryDetails({
+        tx,
+        persisted,
+        scopes,
+        companies,
+        availableByAccount,
+        approvalLogs,
+        actorName,
+        validPending,
+        reviewable,
+        reviewerAvailable,
+        roles,
+        actorUserId
+      });
       return { accounts: scopes.map(scope => {
         const account = persisted.find(account => account.scopeKey === scope.scopeKey);
         const history = [...(account?.registrations ?? [])].sort((a, b) => b.version - a.version);
@@ -75,6 +93,8 @@ export class FundAccountService {
           custodianLabel: scope.kind === "public_cash" ? "当前综合部主管" : "财务",
           registeredPayments: payments.filter(row=>row.accountId===account?.id),
           unallocatedPaymentAmountYuan: new Prisma.Decimal((available?.pendingAllocations.reduce((sum,row)=>sum+row.amountCents,0n)??0n).toString()).div(100).toFixed(4),
+          heldTransferAmountYuan: historyDetails.heldTransferAmountByScope.get(scope.scopeKey) ?? "0.0000",
+          ledgerEntries: historyDetails.ledgerEntriesByScope.get(scope.scopeKey) ?? [],
           sources: current && available ? this.availableSources(current,available).map(source => {
             const origin = origins?.get(source.id);
             return {

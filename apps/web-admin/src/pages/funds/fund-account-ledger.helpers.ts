@@ -1,0 +1,411 @@
+import { chinaDateTimeInput } from "@jiangkong/shared-domain";
+import type {
+  FundAccount,
+  FundAccountLedgerBusinessKind,
+  FundAccountLedgerDirection,
+  FundAccountLedgerEntry
+} from "../../api/fund-account.api";
+
+export type LedgerBusinessKindFilter =
+  | ""
+  | "expense_reimbursement"
+  | "incidental_expense"
+  | "spot_procurement_payment"
+  | "contract_payment"
+  | "employee_loan"
+  | "cash_return"
+  | "transfer"
+  | "advance_and_return"
+  | "refund_and_correction"
+  | "opening_and_correction";
+
+export interface FundAccountLedgerFilters {
+  scopeKey: string;
+  dateFrom: string;
+  dateTo: string;
+  direction: "" | "inflow" | "outflow";
+  businessKindGroup: LedgerBusinessKindFilter;
+  keyword: string;
+  includeNonEffective: boolean;
+  includeOpeningIncluded: boolean;
+}
+
+export interface FundAccountLedgerSummary {
+  totalCount: number;
+  businessCount: number;
+  inflowYuan: string;
+  outflowYuan: string;
+  netYuan: string;
+  netSign: "positive" | "negative" | "zero";
+}
+
+export const LEDGER_BUSINESS_KIND_OPTIONS: Array<{ label: string; value: LedgerBusinessKindFilter }> = [
+  { label: "全部业务类型", value: "" },
+  { label: "费用报销", value: "expense_reimbursement" },
+  { label: "无合同直接付款", value: "incidental_expense" },
+  { label: "零星材料付款", value: "spot_procurement_payment" },
+  { label: "合同付款", value: "contract_payment" },
+  { label: "员工暂支（放款/退回/冲销）", value: "employee_loan" },
+  { label: "项目现金回流（登记/冲销）", value: "cash_return" },
+  { label: "资金转款（转入/转出）", value: "transfer" },
+  { label: "垫资到账 / 本金归还", value: "advance_and_return" },
+  { label: "付款退款 / 付款更正", value: "refund_and_correction" },
+  { label: "期初登记 / 余额更正", value: "opening_and_correction" }
+];
+
+export const LEDGER_DIRECTION_OPTIONS: Array<{ label: string; value: "" | "inflow" | "outflow" }> = [
+  { label: "全部收支方向", value: "" },
+  { label: "仅入账（+）", value: "inflow" },
+  { label: "仅出账（-）", value: "outflow" }
+];
+
+const LEGACY_KIND_LABELS: Record<string, string> = {
+  opening: "期初余额登记",
+  correction: "余额核对更正",
+  transfer: "资金转款",
+  advance_receipt: "垫资/本金到账",
+  principal_return: "本金归还",
+  operational_payment: "业务实付扣减",
+  payment_refund: "付款退款回补",
+  payment_correction: "付款更正变动",
+  employee_loan_disbursement: "员工暂支放款",
+  employee_loan_repayment: "暂支余款退回",
+  employee_loan_repayment_reversal: "暂支退回冲销",
+  cash_return_receipt: "项目现金回流",
+  cash_return_reversal: "现金回流冲销"
+};
+
+const LEGACY_STATUS_LABELS: Record<string, string> = {
+  confirmed: "已生效",
+  pending_review: "待财务主管复核",
+  returned: "已退回待重登",
+  withdrawn: "已撤回"
+};
+
+/**
+ * 解析带正负号的十进制金额字符串为「万分之一元」（1e-4）BigInt，避免浮点精度误差。
+ */
+export function parseYuanToTenThousandths(value: string | null | undefined): bigint | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const match = /^([+-]?)(\d+)(?:\.(\d+))?$/u.exec(trimmed);
+  if (!match) return null;
+  const sign = match[1] === "-" ? -1n : 1n;
+  const intPart = BigInt(match[2]);
+  const fracRaw = (match[3] ?? "").slice(0, 4).padEnd(4, "0");
+  return sign * (intPart * 10000n + BigInt(fracRaw));
+}
+
+/**
+ * 将「万分之一元」BigInt 格式化为精确 4 位小数字符串（带正负号可选）。
+ */
+export function formatTenThousandthsToDecimal(units: bigint, showPlus = false): string {
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  const intPart = abs / 10000n;
+  const fracPart = (abs % 10000n).toString().padStart(4, "0");
+  const prefix = negative ? "-" : (showPlus && units > 0n ? "+" : "");
+  return `${prefix}${intPart.toString()}.${fracPart}`;
+}
+
+/**
+ * 按业务规则格式化金额显示：
+ * - 默认显示两位小数（如 ¥5,481.00）；
+ * - 仅当第三、四位小数非零时保留四位小数（如 ¥12.3450）；
+ * - 可选输出正负符号（+¥ / -¥）。
+ */
+export function formatLedgerMoney(
+  value: string | null | undefined,
+  options?: { signed?: boolean; unknownText?: string }
+): string {
+  const units = parseYuanToTenThousandths(value);
+  if (units === null) return options?.unknownText ?? "余额待核对";
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  const intPart = (abs / 10000n).toString().replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
+  const frac4 = (abs % 10000n).toString().padStart(4, "0");
+  const hasSubFen = frac4.slice(2) !== "00";
+  const frac = hasSubFen ? frac4 : frac4.slice(0, 2);
+  const sign = negative ? "-" : (options?.signed && units > 0n ? "+" : "");
+  return `${sign}¥${intPart}.${frac}`;
+}
+
+function mapLegacyKindToBusinessKind(kind: string, changeUnits: bigint | null): FundAccountLedgerBusinessKind {
+  if (kind === "opening") return "opening";
+  if (kind === "correction") return "correction";
+  if (kind === "transfer") return changeUnits !== null && changeUnits < 0n ? "transfer_out" : "transfer_in";
+  if (kind === "advance_receipt") return "advance_receipt";
+  if (kind === "principal_return") return "principal_return";
+  if (kind === "payment_refund") return "payment_refund";
+  if (kind === "payment_correction") return "payment_correction";
+  if (kind === "employee_loan_disbursement") return "employee_loan_disbursement";
+  if (kind === "employee_loan_repayment") return "employee_loan_repayment";
+  if (kind === "employee_loan_repayment_reversal") return "employee_loan_repayment_reversal";
+  if (kind === "cash_return_receipt") return "cash_return_receipt";
+  if (kind === "cash_return_reversal") return "cash_return_reversal";
+  return "expense_reimbursement";
+}
+
+/**
+ * 收集所有账户的明细条目；若接口响应中缺少 ledgerEntries（如老夹具），自动从 history 回退推导。
+ */
+export function collectAccountLedgerEntries(
+  accounts: FundAccount[],
+  projects: Array<{ id: string; name: string }>
+): FundAccountLedgerEntry[] {
+  const projectMap = new Map(projects.map(project => [project.id, project.name]));
+  const result: FundAccountLedgerEntry[] = [];
+
+  for (const account of accounts) {
+    if (Array.isArray(account.ledgerEntries)) {
+      result.push(...account.ledgerEntries);
+      continue;
+    }
+    const asc = [...account.history].sort((a, b) => a.version - b.version);
+    let prevBalance: bigint | null = null;
+    let seq = 0;
+    for (const row of asc) {
+      const affectsBalance = row.status === "confirmed";
+      const currentBalance = parseYuanToTenThousandths(row.balanceYuan);
+      let delta: bigint | null = null;
+      if (affectsBalance && row.kind !== "opening" && currentBalance !== null && prevBalance !== null) {
+        delta = currentBalance - prevBalance;
+      }
+      if (affectsBalance) prevBalance = currentBalance;
+      const businessKind = mapLegacyKindToBusinessKind(row.kind, delta);
+      const direction: FundAccountLedgerDirection = !affectsBalance
+        ? "none"
+        : row.kind === "opening" || row.kind === "correction"
+          ? "baseline"
+          : delta === null || delta === 0n
+            ? "none"
+            : delta > 0n
+              ? "inflow"
+              : "outflow";
+
+      result.push({
+        id: `reg:${row.id}`,
+        entrySource: "registration",
+        registrationId: row.id,
+        executionId: null,
+        scopeKey: account.scopeKey,
+        accountName: account.name,
+        accountKind: account.kind,
+        kind: row.kind,
+        businessKind,
+        businessKindLabel: LEGACY_KIND_LABELS[row.kind] ?? row.kind,
+        status: row.status,
+        statusLabel: LEGACY_STATUS_LABELS[row.status] ?? row.status,
+        affectsBalance,
+        includedInOpening: false,
+        direction,
+        changeYuan: delta !== null ? formatTenThousandthsToDecimal(delta, true) : null,
+        originalAmountYuan: delta !== null ? formatTenThousandthsToDecimal(delta < 0n ? -delta : delta, false) : row.balanceYuan,
+        balanceAfterYuan: row.balanceYuan,
+        occurredDate: row.asOfDate,
+        recordedAt: row.confirmedAt ?? `${row.asOfDate}T00:00:00.000Z`,
+        sequenceOrder: ++seq,
+        businessCode: null,
+        projectId: null,
+        projectName: null,
+        summary: LEGACY_KIND_LABELS[row.kind] ?? row.kind,
+        payerName: direction === "outflow" ? account.name : "—",
+        payeeName: direction === "outflow" ? "业务收款方" : account.name,
+        reason: row.reason || row.reconciliationNote || "—",
+        evidenceReference: row.evidenceReference || null,
+        reconciliationNote: row.reconciliationNote || null,
+        actorName: row.createdByName || "原登记人员",
+        confirmedByName: row.confirmedByName ?? null,
+        confirmedAt: row.confirmedAt ?? null,
+        reviewNote: row.reviewNote ?? null,
+        closeReason: row.closeReason ?? null,
+        closedByName: row.closedByName ?? null,
+        detailPath: null,
+        detailActionLabel: null,
+        sourceChanges: row.sources.map(source => ({
+          sourceStatus: source.sourceStatus,
+          sourceName: source.sourceName,
+          projectStatus: source.projectStatus,
+          projectId: source.projectId,
+          projectName: source.projectStatus === "project"
+            ? (source.projectId ? projectMap.get(source.projectId) ?? "原登记项目" : "原登记项目")
+            : source.projectStatus === "company_daily"
+              ? "公司日常"
+              : "项目归属待核对",
+          changeYuan: source.amountYuan,
+          balanceAfterYuan: source.amountYuan
+        })),
+        coveredPaymentCount: (row.coveredExecutionIds ?? []).length,
+        approvalEvidence: row.approvalEvidence ?? [],
+        canConfirm: Boolean(row.canConfirm),
+        canWithdraw: Boolean(row.canWithdraw),
+        pendingConfiguration: Boolean(row.pendingConfiguration)
+      });
+    }
+  }
+
+  return result;
+}
+
+function matchesBusinessKindGroup(kind: FundAccountLedgerBusinessKind, group: LedgerBusinessKindFilter): boolean {
+  if (!group) return true;
+  if (group === "employee_loan") {
+    return kind === "employee_loan_disbursement" || kind === "employee_loan_repayment" || kind === "employee_loan_repayment_reversal";
+  }
+  if (group === "cash_return") {
+    return kind === "cash_return_receipt" || kind === "cash_return_reversal";
+  }
+  if (group === "transfer") {
+    return kind === "transfer_in" || kind === "transfer_out";
+  }
+  if (group === "advance_and_return") {
+    return kind === "advance_receipt" || kind === "principal_return";
+  }
+  if (group === "refund_and_correction") {
+    return kind === "payment_refund" || kind === "payment_correction";
+  }
+  if (group === "opening_and_correction") {
+    return kind === "opening" || kind === "correction";
+  }
+  return kind === group;
+}
+
+export function filterLedgerEntries(
+  entries: FundAccountLedgerEntry[],
+  filters: FundAccountLedgerFilters
+): FundAccountLedgerEntry[] {
+  const keyword = filters.keyword.trim().toLowerCase();
+  const filtered = entries.filter(entry => {
+    if (filters.scopeKey && entry.scopeKey !== filters.scopeKey) return false;
+    if (entry.includedInOpening && !filters.includeOpeningIncluded) return false;
+    if (!entry.affectsBalance && !entry.includedInOpening && !filters.includeNonEffective) return false;
+    if (filters.dateFrom && entry.occurredDate < filters.dateFrom) return false;
+    if (filters.dateTo && entry.occurredDate > filters.dateTo) return false;
+    if (filters.direction && entry.direction !== filters.direction) return false;
+    if (!matchesBusinessKindGroup(entry.businessKind, filters.businessKindGroup)) return false;
+    if (keyword) {
+      const haystack = [
+        entry.accountName,
+        entry.businessKindLabel,
+        entry.businessCode,
+        entry.projectName,
+        entry.summary,
+        entry.payerName,
+        entry.payeeName,
+        entry.reason,
+        entry.evidenceReference,
+        entry.actorName
+      ].filter(Boolean).join(" ").toLowerCase();
+      if (!haystack.includes(keyword)) return false;
+    }
+    return true;
+  });
+
+  if (filters.scopeKey) {
+    return [...filtered].sort((a, b) => {
+      if (a.affectsBalance && b.affectsBalance) {
+        return b.sequenceOrder - a.sequenceOrder;
+      }
+      const timeDiff = new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime();
+      return timeDiff !== 0 ? timeDiff : b.sequenceOrder - a.sequenceOrder;
+    });
+  }
+
+  return [...filtered].sort((a, b) => {
+    const timeDiff = new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime();
+    if (timeDiff !== 0) return timeDiff;
+    if (a.scopeKey !== b.scopeKey) return a.scopeKey.localeCompare(b.scopeKey);
+    return b.sequenceOrder - a.sequenceOrder;
+  });
+}
+
+/**
+ * 计算顶部业务收支汇总小计：
+ * 严格剔除「期初登记」「余额核对更正」「未生效记录」「已含期初历史实付」，防止将期初余额错算为业务收入。
+ */
+export function summarizeLedgerEntries(entries: FundAccountLedgerEntry[]): FundAccountLedgerSummary {
+  let inflowUnits = 0n;
+  let outflowUnits = 0n;
+  let businessCount = 0;
+
+  for (const entry of entries) {
+    if (!entry.affectsBalance) continue;
+    if (entry.businessKind === "opening" || entry.businessKind === "correction") continue;
+    const units = parseYuanToTenThousandths(entry.changeYuan);
+    if (units === null || units === 0n) continue;
+    businessCount += 1;
+    if (units > 0n) inflowUnits += units;
+    else outflowUnits += -units;
+  }
+
+  const netUnits = inflowUnits - outflowUnits;
+  return {
+    totalCount: entries.length,
+    businessCount,
+    inflowYuan: formatTenThousandthsToDecimal(inflowUnits, false),
+    outflowYuan: formatTenThousandthsToDecimal(outflowUnits, false),
+    netYuan: formatTenThousandthsToDecimal(netUnits, true),
+    netSign: netUnits > 0n ? "positive" : netUnits < 0n ? "negative" : "zero"
+  };
+}
+
+function escapeCsvCell(value: string, guardFormula = true): string {
+  const normalized = value.replace(/\r?\n/gu, " ");
+  const safe = guardFormula && /^[=+\-@\t\r]/u.test(normalized) ? `'${normalized}` : normalized;
+  if (/[",]/u.test(safe)) {
+    return `"${safe.replace(/"/gu, "\"\"")}"`;
+  }
+  return safe;
+}
+
+export function buildLedgerCsv(entries: FundAccountLedgerEntry[]): string {
+  const headers = [
+    "业务日期",
+    "资金账户",
+    "业务类型",
+    "状态",
+    "业务单号",
+    "关联项目",
+    "业务摘要",
+    "付款方",
+    "收款方",
+    "付款/变动原因",
+    "本次变动金额（元）",
+    "变动后余额（元）",
+    "经办人",
+    "核对/复核人",
+    "登记时间（北京）",
+    "核对依据"
+  ];
+  const rows = entries.map(entry => {
+    const changeDisplay = entry.includedInOpening
+      ? "0.00"
+      : entry.changeYuan !== null
+        ? formatLedgerMoney(entry.changeYuan, { signed: true }).replace(/¥/gu, "")
+        : "";
+    const balanceDisplay = entry.affectsBalance && entry.balanceAfterYuan !== null
+      ? formatLedgerMoney(entry.balanceAfterYuan).replace(/¥/gu, "")
+      : "";
+    const recordedBeijing = entry.recordedAt ? chinaDateTimeInput(new Date(entry.recordedAt)) : "";
+    return [
+      escapeCsvCell(entry.occurredDate),
+      escapeCsvCell(entry.accountName),
+      escapeCsvCell(entry.businessKindLabel),
+      escapeCsvCell(entry.statusLabel),
+      escapeCsvCell(entry.businessCode ?? ""),
+      escapeCsvCell(entry.projectName ?? ""),
+      escapeCsvCell(entry.summary),
+      escapeCsvCell(entry.payerName),
+      escapeCsvCell(entry.payeeName),
+      escapeCsvCell(entry.reason),
+      escapeCsvCell(changeDisplay, false),
+      escapeCsvCell(balanceDisplay, false),
+      escapeCsvCell(entry.actorName),
+      escapeCsvCell(entry.confirmedByName ?? ""),
+      escapeCsvCell(recordedBeijing),
+      escapeCsvCell(entry.evidenceReference ?? "")
+    ].join(",");
+  });
+  return `\uFEFF${[headers.map(item => escapeCsvCell(item)).join(","), ...rows].join("\r\n")}`;
+}
