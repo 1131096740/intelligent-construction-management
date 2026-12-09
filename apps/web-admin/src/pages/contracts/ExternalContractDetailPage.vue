@@ -601,7 +601,11 @@ onMounted(() => {
           </t-form-item>
 
           <div
-            v-if="detail.availableActions.includes('confirm_archive') || detail.applicantRoleKey === 'contract_director'"
+            v-if="
+              detail.canDirectArchiveConfirm ||
+              detail.availableActions.includes('confirm_archive') ||
+              detail.applicantRoleKey === 'contract_director'
+            "
             class="ext-mb"
           >
             <t-checkbox v-model="confirmImmediately">
