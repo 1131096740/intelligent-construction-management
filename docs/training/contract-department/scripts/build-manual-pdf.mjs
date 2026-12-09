@@ -206,11 +206,11 @@ const SVG_DIAGRAMS = {
       <rect x="14" y="22" width="150" height="174" rx="8" fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.4"/>
       <rect x="14" y="22" width="150" height="28" rx="8" fill="#EFF6FF"/>
       <text x="89" y="40" text-anchor="middle" fill="#1D4ED8" font-size="11.5" font-weight="700">① 合同员三步起草</text>
-      <text x="26" y="72" fill="#0F172A" font-size="11" font-weight="600">Step 1 填核心与清单</text>
+      <text x="26" y="72" fill="#0F172A" font-size="11" font-weight="600">第 1 步 填核心与清单</text>
       <text x="26" y="88" fill="#64748B" font-size="10">存草稿即分 HT- 编号</text>
-      <text x="26" y="114" fill="#0F172A" font-size="11" font-weight="600">Step 2 一键生成正文</text>
+      <text x="26" y="114" fill="#0F172A" font-size="11" font-weight="600">第 2 步 一键生成正文</text>
       <text x="26" y="130" fill="#64748B" font-size="10">下载 PDF 给乙方先盖章</text>
-      <text x="26" y="156" fill="#0F172A" font-size="11" font-weight="600">Step 3 传乙方盖章件</text>
+      <text x="26" y="156" fill="#0F172A" font-size="11" font-weight="600">第 3 步 传乙方盖章件</text>
       <text x="26" y="172" fill="#64748B" font-size="10">3 项变绿 → 发起审批</text>
 
       <line x1="164" y1="109" x2="188" y2="109" stroke="#0052D9" stroke-width="2" marker-end="url(#arrow2)"/>
@@ -272,7 +272,7 @@ const SVG_DIAGRAMS = {
   <figure class="diagram-card">
     <div class="diagram-card__head">
       <span class="diagram-badge">对比图 3-1</span>
-      <span class="diagram-title">表外新签（BW-，4 步免我方用印）vs 对上新签（DS-，5 步须综合部用印）关键分叉</span>
+      <span class="diagram-title">表外新签（BW-，4 步免我方用印）与对上新签（DS-，5 步须综合部用印）关键分叉</span>
     </div>
     <svg viewBox="0 0 860 198" width="100%" xmlns="http://www.w3.org/2000/svg" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
       <defs>
@@ -406,19 +406,19 @@ const SVG_DIAGRAMS = {
 
 // Map section heading prefixes -> screenshots & SVG diagrams to weave right underneath!
 const SECTION_ATTACHMENTS = {
-  "### 1.2 左侧「合同岗」5 项菜单地图": [
-    { type: "img", key: "ch01_sidebar_and_workbench", fig: "图 1-1", caption: "合同工作台全景（合同员视角）：左侧「合同岗」5 项入口、顶部三大对称按钮与四类隔离小计卡" },
+  "### 1.1 左侧「合同岗」5 项菜单地图": [
+    { type: "img", key: "ch01_sidebar_and_workbench", fig: "图 1-1", caption: "合同工作台全景：左侧「合同岗」5 项入口、顶部三大对称按钮与四类隔离小计卡" },
     { type: "img", key: "ch01_top_three_dropdowns", fig: "图 1-2", caption: "顶部「已签合同补录」下拉分隔线：用签字双方把「表外 / 对上」与「业主主合同」彻底区隔" }
   ],
-  "### 1.2.1 合同部主管每日待办寻路图": [
+  "### 1.2 合同部主管每日待办寻路图": [
     { type: "img", key: "ch01_director_daily_inbox", fig: "图 1-3", caption: "合同部主管每日待办入口一：「审批中心 → 待我审批」集中处理合同审批与付款第 4 节点审批" },
     { type: "img", key: "ch01_director_home_todo", fig: "图 1-4", caption: "合同部主管每日待办入口二：「首页 → 待我处理」额外汇总双签归档确认与历史接管复核" }
   ],
   "### 1.3 四类合同与三大入口：一张表彻底分清": [
     { type: "svg", key: "four_contracts_map" }
   ],
-  "### 1.5 合作单位档案：只读与自动建档机制": [
-    { type: "img", key: "ch01_business_parties", fig: "图 1-5", caption: "「合作单位档案」合同部只读视角：下游合同生效后系统自动建档并按业务类型打标签，无手工新建按钮" }
+  "### 1.5 合作单位档案：查询与自动建档": [
+    { type: "img", key: "ch01_business_parties", fig: "图 1-5", caption: "「合作单位档案」：下游合同生效后系统自动建档并按业务类型打标签，支持随时查询" }
   ],
   "### 2.1 进入路径与三步在线起草": [
     { type: "img", key: "ch02_step1_basic_and_amount", fig: "图 2-1", caption: "表内新签步骤 1：切换「无固定总价」模式后自动隐藏总额，并可设置「预付款固定上限」" },
@@ -435,7 +435,7 @@ const SECTION_ATTACHMENTS = {
   "### 3.1 起草与提交审批": [
     { type: "img", key: "ch03_external_upward_create", fig: "图 3-1", caption: "表外 / 对上新签送审页：选定项目后「甲方（施工企业）」自动锁定，支持固定总价与无固定总价" }
   ],
-  "### 3.2 审批链与关键分叉：表外免我方用印 vs 对上须综合部用印": [
+  "### 3.2 审批链与关键分叉：表外免我方用印与对上须综合部用印": [
     { type: "svg", key: "outside_vs_upward_fork" },
     { type: "img", key: "ch03_outside_detail", fig: "图 3-2", caption: "表外新签 BW-2026-001 详情：顶部 4 步进度条自动跳过我方用印，已归档生效并支持下载审批单 PDF" }
   ],
@@ -497,7 +497,7 @@ function renderAttachment(item) {
     <div class="shot-frame">
       <div class="shot-chrome">
         <span class="dot dot--r"></span><span class="dot dot--y"></span><span class="dot dot--g"></span>
-        <span class="shot-chrome__title">建工智管 · 脱敏示范工程真实界面</span>
+        <span class="shot-chrome__title">建工智管 · 系统界面示例</span>
       </div>
       <img src="${src}" alt="${escapeHtml(item.caption)}" />
     </div>
@@ -690,24 +690,24 @@ function renderMarkdownBody(lines, { attachScreenshots = true } = {}) {
 
 function buildSectionBanner(section, index) {
   const h = section.heading;
-  let badge = "OVERVIEW";
+  let badge = "总览";
   let title = h;
   let accent = "#0052D9";
   let id = `sec-${index}`;
 
   const chMatch = h.match(/^第\s*(\d+)\s*章\s*·\s*(.+)$/);
   if (chMatch) {
-    const num = chMatch[1].padStart(2, "0");
-    badge = `CHAPTER ${num}`;
+    const num = chMatch[1];
+    badge = `第 ${num} 章`;
     title = chMatch[2];
-    id = `ch${num}`;
+    id = `ch${num.padStart(2, "0")}`;
   } else if (h.startsWith("附录 A")) {
-    badge = "APPENDIX A";
+    badge = "附录 A";
     title = h.replace(/^附录 A\s*·\s*/, "");
     accent = "#DC2626";
     id = "appendix-a";
   } else if (h.startsWith("附录 B")) {
-    badge = "APPENDIX B · DESK CARD";
+    badge = "附录 B · 工位速查卡";
     title = h.replace(/^附录 B\s*·\s*/, "");
     accent = "#059669";
     id = "appendix-b";
@@ -722,7 +722,7 @@ function renderCheatSheetPage() {
   <section class="chapter-section page-break cheat-page" id="appendix-b">
     <div class="cheat-header">
       <div>
-        <div class="cheat-header__badge">APPENDIX B · 建议单页打印贴工位</div>
+        <div class="cheat-header__badge">附录 B · 建议单页打印贴工位</div>
         <h2>合同部实战一页速查卡</h2>
       </div>
       <div class="cheat-header__meta">建工智管 · 合同部专用<br/>2026.12 统一工作台版</div>
@@ -954,7 +954,7 @@ function buildHtml(mdText) {
     .cover-hero {
       position: relative;
       z-index: 2;
-      margin-top: 26mm;
+      margin-top: 42mm;
     }
     .cover-kicker {
       display: inline-block;
@@ -1555,52 +1555,21 @@ function buildHtml(mdText) {
           <div class="cover-logo">建</div>
           <div>
             <div class="cover-brand-name">建工智管</div>
-            <div class="cover-brand-sub">ENTERPRISE CONSTRUCTION PROJECT MANAGEMENT</div>
+            <div class="cover-brand-sub">工程项目管理平台</div>
           </div>
         </div>
-        <div class="cover-edition">2026.12 统一工作台最新版</div>
+        <div class="cover-edition">2026.12 统一工作台版</div>
       </div>
 
       <div class="cover-hero">
-        <div class="cover-kicker">实战操作指南 · CONTRACT DEPARTMENT</div>
+        <div class="cover-kicker">合同部标准操作手册</div>
         <h1 class="cover-title">合同部实战操作指南</h1>
         <p class="cover-subtitle">
-          面向合同员与合同部主管的标准化作业手册：完整覆盖四类合同隔离口径、新签审批与双签归档、已签补录、历史接管、结算复核与付款第 4 节点把关。
+          完整覆盖四类合同隔离口径、新签审批与双签归档、已签补录、历史接管、结算复核与付款第 4 节点把关。
         </p>
         <div class="cover-roles">
-          <span class="cover-role-chip">适用岗位 ① 合同员（起草 · 录入 · 传件 · 跟踪）</span>
-          <span class="cover-role-chip">适用岗位 ② 合同部主管（审核 · 归档生效 · 模板库）</span>
+          <span class="cover-role-chip">适用岗位：合同员 · 合同部主管</span>
         </div>
-      </div>
-
-      <div class="cover-metrics">
-        <div class="cover-metric">
-          <div class="cover-metric__num">8 章</div>
-          <div class="cover-metric__lbl">覆盖合同部全业务闭环</div>
-        </div>
-        <div class="cover-metric">
-          <div class="cover-metric__num">26 张</div>
-          <div class="cover-metric__lbl">真实系统超清界面图解</div>
-        </div>
-        <div class="cover-metric">
-          <div class="cover-metric__num">4 张</div>
-          <div class="cover-metric__lbl">矢量流程与资金红线图</div>
-        </div>
-        <div class="cover-metric">
-          <div class="cover-metric__num">TOP 9</div>
-          <div class="cover-metric__lbl">高频踩坑补救 + 工位卡</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="cover-footer">
-      <div>
-        <div><strong>全脱敏教学示范工程</strong>：星海科创园综合楼施工项目（<code>JGXM-2026-01</code>）</div>
-        <div>文中涉及公司主体、人员姓名、合同编号与金额均为虚构教学案例，与真实生产数据完全隔离。</div>
-      </div>
-      <div style="text-align:right;">
-        <div><strong>内部培训标准版</strong></div>
-        <div>A4 竖版 · 矢量高清可打印</div>
       </div>
     </div>
   </section>
@@ -1609,7 +1578,7 @@ function buildHtml(mdText) {
   <section class="toc-page">
     <div class="toc-header">
       <h2>全书目录与核心铁律</h2>
-      <span>TABLE OF CONTENTS &amp; CORE RULES</span>
+      <span>目录与总览</span>
     </div>
 
     <div class="toc-grid">
@@ -1629,29 +1598,25 @@ function buildHtml(mdText) {
     <h3 class="iron-title" style="border:none;padding:0;">进入系统前必背：合同部四条不可逾越铁律</h3>
     <div class="iron-grid">
       <div class="iron-card">
-        <div class="iron-card__num">IRON RULE 01</div>
+        <div class="iron-card__num">铁律一</div>
         <h4>四类合同严密隔离，绝不混为一谈</h4>
         <p>表内（<code>HT-</code>）、表外（<code>BW-</code>）、对上（<code>DS-</code>）、业主主合同（纸面号如 <code>YZ-2026-001</code>）各有签字双方与财务归口；<strong>业主主合同绝不是对上合同</strong>。</p>
       </div>
       <div class="iron-card iron-card--2">
-        <div class="iron-card__num">IRON RULE 02</div>
+        <div class="iron-card__num">铁律二</div>
         <h4>先归档生效，再结算，后付款</h4>
         <p>未完成双方签章归档确认的合同不能登记结算；未经合同部主管复核确认的结算单，在付款工作台绝对无法发起付款申请。</p>
       </div>
       <div class="iron-card iron-card--3">
-        <div class="iron-card__num">IRON RULE 03</div>
+        <div class="iron-card__num">铁律三</div>
         <h4>付款审批通过 ≠ 已付款</h4>
         <p>审批通过仅进入「已批待付」，须出纳另行实付并传凭证；<strong>表外合同拦截我方出纳出款，对上合同严禁发起任何对外付款</strong>。</p>
       </div>
       <div class="iron-card iron-card--4">
-        <div class="iron-card__num">IRON RULE 04</div>
+        <div class="iron-card__num">铁律四</div>
         <h4>合同生效后不可原地篡改</h4>
         <p>未签正式变更须走 5 节点变更审批与用印归档；线下已双签的补充协议须走「补充/变更」通道并由合同部主管复核留痕。</p>
       </div>
-    </div>
-
-    <div class="demo-disclaimer">
-      <strong>教学示范项目导读：</strong>本书所有实操截图均在 100% 隔离的演示环境中按真实业务闭环实跑生成，以「星海科创园综合楼施工项目（<code>JGXM-2026-01</code>）」为主线，由合同员 <strong>林小晴</strong> 与合同部主管 <strong>陈明远</strong> 协同串起中恒建设（我方）、华筑建工（施工企业）、星海高新开发建设（业主）及 5 家下游合作单位的完整作业流程。
     </div>
   </section>
 
@@ -1711,13 +1676,9 @@ async function main() {
       headerTemplate: `
         <div style="width:100%;font-size:7.5pt;color:#64748B;font-family:'PingFang SC','Microsoft YaHei',sans-serif;padding:0 15mm;display:flex;justify-content:space-between;align-items:center;border-bottom:0.5px solid #E2E8F0;padding-bottom:3px;">
           <span>建工智管 · 合同部实战操作指南</span>
-          <span>合同员 &amp; 合同部主管标准化作业手册</span>
+          <span>第 <span class="pageNumber"></span> / <span class="totalPages"></span> 页</span>
         </div>`,
-      footerTemplate: `
-        <div style="width:100%;font-size:7.5pt;color:#64748B;font-family:'PingFang SC','Microsoft YaHei',sans-serif;padding:0 15mm;display:flex;justify-content:space-between;align-items:center;">
-          <span>全脱敏教学版 · 仅作内部实操培训使用</span>
-          <span>正文第 <span class="pageNumber"></span> / <span class="totalPages"></span> 页</span>
-        </div>`
+      footerTemplate: `<div></div>`
     });
     await bodyPage.close();
 
