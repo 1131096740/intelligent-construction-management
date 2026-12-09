@@ -11,7 +11,6 @@ import { CoreFlowApiError } from "./core-flow-http.helpers";
 import type {
   AssignProjectAffiliatePayload,
   ConfirmProjectAffiliateBusinessFactPayload,
-  ConfirmProjectOwnerContractPayload,
   ConfirmProjectUpstreamFundFactPayload,
   ConfirmProjectUpstreamSettlementPayload,
   CreateProjectPayload,
@@ -44,7 +43,6 @@ import type {
   RecordProjectAffiliateContractFactPayload,
   RecordProjectAffiliatePaymentFactPayload,
   RecordProjectAffiliateSettlementFactPayload,
-  RecordProjectOwnerContractPayload,
   RecordProjectUpstreamFundFactPayload,
   RecordProjectUpstreamSettlementPayload,
   SupplementProjectAffiliateBusinessEvidencePayload,
@@ -663,21 +661,6 @@ export function confirmProjectUpstreamSettlement(
 ) {
   return postJson<unknown>(
     `/projects/${encodeURIComponent(projectId)}/upstream-settlements/${encodeURIComponent(upstreamSettlementId)}/confirmation`,
-    body
-  );
-}
-
-export function recordProjectOwnerContract(projectId: string, body: RecordProjectOwnerContractPayload) {
-  return postJson<unknown>(`/projects/${encodeURIComponent(projectId)}/owner-contracts`, body);
-}
-
-export function confirmProjectOwnerContract(
-  projectId: string,
-  ownerContractId: string,
-  body: ConfirmProjectOwnerContractPayload
-) {
-  return postJson<unknown>(
-    `/projects/${encodeURIComponent(projectId)}/owner-contracts/${encodeURIComponent(ownerContractId)}/confirmation`,
     body
   );
 }

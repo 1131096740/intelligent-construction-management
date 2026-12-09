@@ -10696,6 +10696,448 @@
           "name": "downloadPrivateFileByTicket"
         }
       ]
+    },
+    {
+      "id": "external-contract.draft-file.upload",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleUploadFilesChange"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "hasAuthorizedProjects"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "name": "uploadExternalContractApplicationFile"
+        }
+      ]
+    },
+    {
+      "id": "external-contract.create-and-submit",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleSave"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "hasAuthorizedProjects"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "name": "createExternalContractApplication"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "name": "updateExternalContractApplication"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "name": "submitExternalContractApplication"
+        }
+      ]
+    },
+    {
+      "id": "external-contract.submit",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleSubmit"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "submit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "name": "submitExternalContractApplication"
+        }
+      ]
+    },
+    {
+      "id": "external-contract.review",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleReview"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "review"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "name": "reviewExternalContractApplication"
+        }
+      ]
+    },
+    {
+      "id": "external-contract.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleWithdraw"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "withdraw"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "name": "withdrawExternalContractApplication"
+        }
+      ]
+    },
+    {
+      "id": "external-contract.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleAbandon"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "abandon"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "name": "abandonExternalContractApplication"
+        }
+      ]
+    },
+    {
+      "id": "external-contract.confirm-seal",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleConfirmSeal"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "confirm_seal"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "name": "confirmExternalContractSeal"
+        }
+      ]
+    },
+    {
+      "id": "external-contract.signed-file.upload",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleSignedFileChange"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "upload_signed_archive"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "name": "uploadExternalContractApplicationFile"
+        }
+      ]
+    },
+    {
+      "id": "external-contract.signed-archive.submit",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleSubmitSignedArchive"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "upload_signed_archive"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "name": "uploadExternalContractSignedArchive"
+        }
+      ]
+    },
+    {
+      "id": "external-contract.archive.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleConfirmArchive"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "confirm_archive"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "name": "confirmExternalContractArchive"
+        }
+      ]
+    },
+    {
+      "id": "external-contract.approval-form.download",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleDownloadApprovalPdf"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "download_approval_form"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadApprovalForm"
+        }
+      ]
+    },
+    {
+      "id": "external-contract.private-file.download",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleDownloadFile"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
+      "id": "owner-contract.record",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitRecord"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "data.availableActions",
+        "key": "record_owner_contract"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "uploadProjectOwnerContractFile"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "recordProjectOwnerContract"
+        }
+      ]
+    },
+    {
+      "id": "owner-contract.supplement.record",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitSupplement"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "data.availableActions",
+        "key": "record_owner_contract"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "uploadProjectOwnerContractFile"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "recordProjectOwnerContractSupplement"
+        }
+      ]
+    },
+    {
+      "id": "owner-contract.lifecycle.action",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitAction"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "data.availableActions",
+        "key": "confirm_owner_contract"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "confirmProjectOwnerContract"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "returnProjectOwnerContract"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "withdrawProjectOwnerContract"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "voidProjectOwnerContract"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "confirmProjectOwnerContractSupplement"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "returnProjectOwnerContractSupplement"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "withdrawProjectOwnerContractSupplement"
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "name": "voidProjectOwnerContractSupplement"
+        }
+      ]
+    },
+    {
+      "id": "owner-contract.private-file.download",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "openProtectedFile"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
     }
   ]
 }

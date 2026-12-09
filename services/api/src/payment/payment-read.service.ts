@@ -1818,7 +1818,11 @@ export class PaymentReadService {
               { label: "付款来源", value: "已签结算最近确认一期" },
               {
                 label: "关联合同",
-                value: `${contract?.code ?? payment.contractId} · ${contract?.name ?? payment.contractId}`
+                value: contract
+                  ? `${contract.code} · ${contract.name}`
+                  : affiliateContractFact
+                    ? `${affiliateContractFact.externalContractReference} · ${affiliateContractFact.counterpartyName}`
+                    : `${payment.contractId ?? "-"}`
               },
               {
                 label: "已签结算依据",
@@ -1902,6 +1906,13 @@ export class PaymentReadService {
                 value: `${contract?.code ?? payment.contractId} · ${contract?.name ?? payment.contractId}`
               }
             ]
+          : affiliateContractFact
+          ? [
+              {
+                label: "付款来源",
+                value: this.paymentSourceLabel(payment.sourceType)
+              }
+            ]
           : [
               {
                 label: "关联结算",
@@ -1932,10 +1943,10 @@ export class PaymentReadService {
         ...(payment.approvedAmountCents === null
           ? []
           : [{ label: "批准金额", value: this.formatMoney(payment.approvedAmountCents) }]),
-        ...(isContractAdvance && payment.paymentMatter
+        ...((isContractAdvance || Boolean(affiliateContractFact)) && payment.paymentMatter
           ? [{ label: "本次付款事项", value: payment.paymentMatter }]
           : []),
-        ...(isContractAdvance && payment.amountCalculationExplanation
+        ...((isContractAdvance || Boolean(affiliateContractFact)) && payment.amountCalculationExplanation
           ? [{ label: "金额计算说明", value: payment.amountCalculationExplanation }]
           : []),
         ...(isContractAdvance && paymentAdvanceWarning?.message

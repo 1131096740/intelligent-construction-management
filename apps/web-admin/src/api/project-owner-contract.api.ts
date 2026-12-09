@@ -142,6 +142,17 @@ export async function fetchProjectOwnerContracts(
   return response.json();
 }
 
+export async function fetchProjectOwnerContractDetail(
+  projectId: string,
+  ownerContractId: string
+): Promise<ProjectOwnerContractItemReadModel> {
+  const response = await apiFetch(
+    `/projects/${encodeURIComponent(projectId)}/owner-contracts/${encodeURIComponent(ownerContractId)}`
+  );
+  await ensureOk(response, "读取业主主合同详情失败");
+  return response.json();
+}
+
 export async function fetchVisibleOwnerContractsLedger(
   projectId?: string
 ): Promise<VisibleOwnerContractsLedgerResponse> {
@@ -172,7 +183,7 @@ export async function recordProjectOwnerContract(
     contractName: string;
     contractCode: string;
     signedAt: string;
-    amountNature: "fixed" | "uncapped";
+    amountNature?: "fixed" | "uncapped";
     amountCents?: string;
     estimatedAmountCents?: string;
     taxRateBps: number;

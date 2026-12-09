@@ -87,11 +87,9 @@
       "reason": "No production consumer; retained only by API unit tests.",
       "wrappers": [
         "assignProjectAffiliate",
-        "confirmProjectOwnerContract",
         "confirmProjectUpstreamSettlement",
         "fetchProjectAffiliateMappingReport",
         "recordProjectAffiliateCompanyContract",
-        "recordProjectOwnerContract",
         "recordProjectUpstreamSettlement"
       ]
     },
@@ -222,14 +220,6 @@
         "takeOverContractDraftEditLease",
         "transferContractDraft",
         "uploadContractWorkbenchPrivateFile"
-      ]
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
-      "classification": "test_only",
-      "reason": "The three-step contract workbench replaced the production Web callers. Existing tests still cover these legacy adapters.",
-      "wrappers": [
-        "fetchContractCreateProjects"
       ]
     },
     {

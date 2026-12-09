@@ -14,7 +14,7 @@ import {
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
-import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
+import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
 import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
 import { FileService } from "../file/file.service";
 import {
@@ -40,7 +40,7 @@ export class ExternalContractApplicationController {
   ) {}
 
   @Get()
-  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query("projectId") projectId?: string,
@@ -77,7 +77,6 @@ export class ExternalContractApplicationController {
   }
 
   @Get(":applicationId")
-  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
   getDetail(
     @Param("applicationId") applicationId: string,
     @CurrentUser() user: AuthenticatedUser

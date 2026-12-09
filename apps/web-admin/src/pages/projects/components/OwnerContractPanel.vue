@@ -4,6 +4,7 @@ import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
 import {
   confirmProjectOwnerContract,
   confirmProjectOwnerContractSupplement,
+  fetchProjectOwnerContractDetail,
   fetchProjectOwnerContracts,
   recordProjectOwnerContract,
   recordProjectOwnerContractSupplement,
@@ -18,7 +19,10 @@ import {
   type ProjectOwnerContractsListResponse,
   type ProjectOwnerContractSupplementReadModel
 } from "../../../api/project-owner-contract.api";
-import { downloadPrivateFileByTicket } from "../../../api/private-file.api";
+import {
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../../api/private-file.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
@@ -238,12 +242,17 @@ function openRecord() {
   recordVisible.value = true;
 }
 
-function openSupplement(contract: ProjectOwnerContractItemReadModel) {
+async function openSupplement(contract: ProjectOwnerContractItemReadModel) {
   supplementTarget.value = contract;
   supplementForm.value = createSupplementForm();
   supplementFiles.value = [];
   supplementError.value = "";
   supplementVisible.value = true;
+  try {
+    supplementTarget.value = await fetchProjectOwnerContractDetail(props.projectId, contract.id);
+  } catch {
+    // 保留列表项快照，不阻断补充协议录入窗口
+  }
 }
 
 function openAction(modal: ActionModalState) {
@@ -477,6 +486,10 @@ async function submitAction(values: { reason: string; password: string }) {
 
 async function openProtectedFile(fileId: string, label: string) {
   try {
+    const capability = await getPrivateFileDownloadTicketCapability(fileId);
+    if (!capability.availableActions.includes("create_private_file_download_ticket")) {
+      throw new Error("当前账号无权查看该业主主合同文件");
+    }
     const result = await downloadPrivateFileByTicket(
       fileId,
       { downloadReason: `查看${label}` },

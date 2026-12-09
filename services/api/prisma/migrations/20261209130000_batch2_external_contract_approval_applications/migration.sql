@@ -90,12 +90,12 @@ CREATE TABLE public."ExternalContractApplication" (
   CONSTRAINT "ExternalContractApplication_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "ExternalContractApplication_applicationCode_key" UNIQUE ("applicationCode"),
   CONSTRAINT "ExternalContractApplication_materializedAffiliateFactId_key" UNIQUE ("materializedAffiliateFactId"),
-  CONSTRAINT "ExternalContractApplication_materializedAffiliateCompanyContractId_key" UNIQUE ("materializedAffiliateCompanyContractId"),
+  CONSTRAINT "ExternalContractApp_matAffiliateCompanyContractId_key" UNIQUE ("materializedAffiliateCompanyContractId"),
   CONSTRAINT "ExternalContractApplication_projectId_fkey"
     FOREIGN KEY ("projectId") REFERENCES public."Project"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "ExternalContractApplication_materializedAffiliateFactId_fkey"
     FOREIGN KEY ("materializedAffiliateFactId") REFERENCES public."ProjectAffiliateContractFact"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT "ExternalContractApplication_materializedAffiliateCompanyContractId_fkey"
+  CONSTRAINT "ExternalContractApp_matAffiliateCompanyContractId_fkey"
     FOREIGN KEY ("materializedAffiliateCompanyContractId") REFERENCES public."ProjectAffiliateCompanyContract"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "ExternalContractApplication_business_check" CHECK (
     length(btrim("applicationCode")) > 0
@@ -170,7 +170,7 @@ CREATE TABLE public."ExternalContractApplication" (
 
 CREATE INDEX "ExternalContractApplication_projectId_status_createdAt_idx"
   ON public."ExternalContractApplication"("projectId", "status", "createdAt");
-CREATE INDEX "ExternalContractApplication_applicationType_status_createdAt_idx"
+CREATE INDEX "ExternalContractApp_applicationType_status_createdAt_idx"
   ON public."ExternalContractApplication"("applicationType", "status", "createdAt");
 CREATE INDEX "ExternalContractApplication_applicantUserId_createdAt_idx"
   ON public."ExternalContractApplication"("applicantUserId", "createdAt");
@@ -196,7 +196,7 @@ CREATE TABLE public."ExternalContractApplicationFile" (
   )
 );
 
-CREATE UNIQUE INDEX "ExternalContractApplicationFile_applicationId_fileRole_fileId_key"
+CREATE UNIQUE INDEX "ExternalContractAppFile_appId_fileRole_fileId_key"
   ON public."ExternalContractApplicationFile"("applicationId", "fileRole", "fileId");
 CREATE INDEX "ExternalContractApplicationFile_fileId_idx"
   ON public."ExternalContractApplicationFile"("fileId");

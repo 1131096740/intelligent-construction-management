@@ -18,7 +18,10 @@ import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { PROJECT_OVERVIEW_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
+import {
+  LEDGER_READ_POSITION_KEYS,
+  PROJECT_OVERVIEW_READ_POSITION_KEYS
+} from "../auth/ledger-read-positions";
 import { FileService } from "../file/file.service";
 import {
   FileInterceptor,
@@ -201,7 +204,7 @@ export class ProjectController {
   }
 
   @Get("owner-contracts/ledger")
-  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
   listVisibleOwnerContracts(
     @CurrentUser() user: AuthenticatedUser,
     @Query("projectId") projectId?: string
@@ -872,7 +875,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/owner-contracts")
-  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
   listOwnerContracts(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser
@@ -881,7 +884,7 @@ export class ProjectController {
   }
 
   @Get(":projectId/owner-contracts/:ownerContractId")
-  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  @RequirePositions(...LEDGER_READ_POSITION_KEYS)
   getOwnerContract(
     @Param("projectId") projectId: string,
     @Param("ownerContractId") ownerContractId: string,

@@ -43,6 +43,7 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   ContractWorkbenchController: "contract",
   DraftRetentionController: "operations",
   ExpenseClaimController: "expense",
+  ExternalContractApplicationController: "contract",
   GeneralProcurementController: "procurement",
   FileController: "files",
   FundAccountAdvanceController: "finance",

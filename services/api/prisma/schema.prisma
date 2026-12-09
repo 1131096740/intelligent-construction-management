@@ -6336,13 +6336,13 @@ model ExternalContractApplication {
   archiveSelfConfirmed                   Boolean                           @default(false)
   archiveSelfConfirmReason               String?
   materializedAffiliateFactId            String?                           @unique
-  materializedAffiliateCompanyContractId String?                           @unique
+  materializedAffiliateCompanyContractId String?                           @unique(map: "ExternalContractApp_matAffiliateCompanyContractId_key")
   createdAt                              DateTime                          @default(now())
   updatedAt                              DateTime                          @updatedAt
   files                                  ExternalContractApplicationFile[]
 
   @@index([projectId, status, createdAt])
-  @@index([applicationType, status, createdAt])
+  @@index([applicationType, status, createdAt], map: "ExternalContractApp_applicationType_status_createdAt_idx")
   @@index([applicantUserId, createdAt])
 }
 
@@ -6356,7 +6356,7 @@ model ExternalContractApplicationFile {
   createdAt        DateTime                    @default(now())
   application      ExternalContractApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
 
-  @@unique([applicationId, fileRole, fileId])
+  @@unique([applicationId, fileRole, fileId], map: "ExternalContractAppFile_appId_fileRole_fileId_key")
   @@index([fileId])
 }
 

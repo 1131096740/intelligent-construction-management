@@ -531,7 +531,7 @@ function submitConfirm(values: { password: string; reason?: string }) {
     {
       confirmationPassword: requireConfirmationPassword(values.password),
       confirmationActionId: context.confirmationActionId,
-      ...(values.reason?.trim() ? { selfConfirmReason: values.reason.trim() } : {})
+      selfConfirmReason: values.reason
     }
   );
   confirmOperationSequence = context.operationId;

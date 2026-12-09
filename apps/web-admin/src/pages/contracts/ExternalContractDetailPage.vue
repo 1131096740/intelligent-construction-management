@@ -18,7 +18,8 @@ import {
 } from "../../api/external-contract-application.api";
 import {
   downloadApprovalForm,
-  downloadPrivateFileByTicket
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
@@ -124,6 +125,10 @@ async function loadDetail() {
 
 async function handleDownloadFile(fileId: string, originalName: string) {
   try {
+    const capability = await getPrivateFileDownloadTicketCapability(fileId);
+    if (!capability.availableActions.includes("create_private_file_download_ticket")) {
+      throw new Error("当前账号无权下载该合同文件");
+    }
     await downloadPrivateFileByTicket(fileId, {
       downloadReason: `查阅合同资料 ${originalName}`
     });
