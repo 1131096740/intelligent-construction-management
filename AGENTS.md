@@ -11,9 +11,10 @@
 ## Project Truth
 
 - This is an enterprise construction project management system, not merely a WeChat mini program.
-- Current source of truth: Obsidian `Ai-Obsidian/建工智管/建工智管_第一阶段MVP_产品与架构设计.md`.
+- Authoritative runtime and engineering truth lives in this repository: `AGENTS.md`, `PROGRESS.md`, `CONTEXT-MAP.md`, `docs/adr/`, active `docs/specs/`, Prisma schema/migrations, backend/frontend code, and production read-only evidence.
 - For project operating ledger, construction-enterprise business, historical operating takeover, multi-company subledgers, unified business entry, and the approved direct-go-live mode, read `docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md`; within that domain it supersedes conflicting older trial-run or takeover rules.
-- Upstream reference: Obsidian `建工智管_完整方案_20260608.md`.
+- For the 193-rule simplification baseline and subsequent targeted business rules, see `docs/specs/2026-11-05-enterprise-simplification-spec.md` and newer dated specs in `docs/specs/` (where later owner decisions recorded in `AGENTS.md` or newer specs take precedence over older clauses).
+- The owner's Obsidian vault (`Ai-Obsidian/建工智管/`) is maintained independently as a human-readable business knowledge base and upstream vision reference; stale repository mirrors (`obsidian-current/`) were archived under Git tag `archive/pre-docs-governance-20261209`.
 - Older notes/code describing 6 approval types, 8 roles, WeChat cloud database, or 41 cloud functions are historical references only.
 
 ## Phase 1 Scope
@@ -43,7 +44,7 @@ Do not dilute Phase 1 with full material issuing, attendance, HR onboarding/offb
 
 ## Current Phase
 
-- The project is in stable production operation (362-migration baseline live on `jgzg-prod`, see `PROGRESS.md`).
+- The project is in stable production operation on `jgzg-prod` (current live SHA and migration baseline are tracked in `PROGRESS.md`).
 - The accepted rollback scope is same-host isolated deploy -> rollback -> redeploy. Whole-host failure and cross-host takeover remain known residual risks, not completed evidence.
 - Current priority: real business observation, usability & UI/UX polish, targeted bug fixes, and low-friction safe operations under the solo-maintainer workflow.
 - Mobile and desktop target the same responsive Web system; OCR, full OA, attendance, HR, safety, and large dashboards stay out of scope unless explicitly requested by the owner.
@@ -51,7 +52,7 @@ Do not dilute Phase 1 with full material issuing, attendance, HR onboarding/offb
 ## Architecture Decisions
 
 - Web admin is the primary system: `Vue 3 + TypeScript + TDesign Web + Vite`.
-- The legacy native WeChat mini-program skeleton (`apps/miniprogram`) and `POST /auth/wx-login` were permanently retired in Stage 1 (owner decision `#523`, 2026-12-08, zero production hits/bindings); the system is one responsive Web system for desktop and mobile. The empty `User.wxOpenid` column remains until Stage 2 post-deploy cleanup.
+- The legacy native WeChat mini-program skeleton (`apps/miniprogram`), `POST /auth/wx-login`, and empty `User.wxOpenid` column were permanently retired across Stage 1 (`#523`, 2026-12-08) and Stage 2 (`#610`, migration `#371`, 2026-12-09); the system is one responsive Web system for desktop and mobile.
 - Backend is the business center: `Node.js + NestJS + PostgreSQL`.
 - Deploy target: Tencent Cloud Lighthouse, HTTPS, PostgreSQL not public, Tencent COS private bucket.
 - Do not use fixed IP allowlists; use strong identity, permissions, private files, audit logs, and backups.
@@ -95,13 +96,17 @@ Use real business positions, not old generic roles:
 - `budget_director`
 - `budget_staff`
 - `finance_director`
-- `finance_staff`
+- `finance_accountant`（会计）
+- `finance_staff`（出纳）
 - `material_director`
 - `material_staff`
+- `engineering_department_director`
+- `engineering_department_member`
 - `engineering_director`
 - `engineering_foreman`
 - `engineering_tech`
 - `comprehensive_director`
+- `comprehensive_staff`
 - `employee`
 - `super_admin` only for technical administration, not business approval.
 
