@@ -7,20 +7,20 @@ describe("project fund dispute permissions", () => {
     expect(ACTION_REQUIRED_ROLES["project_fund_dispute.read"]).toEqual([
       "contract_staff",
       "contract_director",
-      "finance_staff",
+      "finance_accountant",
       "finance_director",
       "project_manager"
     ]);
     expect(ACTION_REQUIRED_ROLES["project_fund_dispute.prepare"]).toEqual([
       "contract_staff",
       "contract_director",
-      "finance_staff",
+      "finance_accountant",
       "finance_director"
     ]);
     expect(ACTION_REQUIRED_ROLES["project_fund_dispute.submit"]).toEqual([
       "contract_staff",
       "contract_director",
-      "finance_staff",
+      "finance_accountant",
       "finance_director"
     ]);
     expect(ACTION_REQUIRED_ROLES["project_fund_dispute.attest"]).toEqual([
@@ -33,6 +33,9 @@ describe("project fund dispute permissions", () => {
     expect(ACTION_REQUIRED_ROLES["project_fund_dispute.return"]).toEqual([
       "finance_director"
     ]);
+    expect(canPerform("project_fund_dispute.prepare", ["finance_accountant"])).toBe(true);
+    expect(canPerform("project_fund_dispute.prepare", ["finance_staff"])).toBe(false);
+    expect(canPerform("project_fund_dispute.confirm", ["finance_accountant"])).toBe(false);
     expect(canPerform("project_fund_dispute.confirm", ["finance_staff"])).toBe(false);
     expect(canPerform("project_fund_dispute.attest", ["finance_director"])).toBe(false);
     expect(canPerform("project_fund_dispute.prepare", ["super_admin"])).toBe(false);

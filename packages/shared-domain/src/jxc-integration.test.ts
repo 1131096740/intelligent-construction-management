@@ -13,6 +13,7 @@ const EXPECTED_ALLOWED_ROLES: readonly RoleKey[] = [
   "deputy_general_manager",
   "finance_director",
   "finance_staff",
+  "finance_accountant",
   "material_director",
   "material_staff"
 ];
@@ -20,10 +21,10 @@ const EXPECTED_ALLOWED_ROLES: readonly RoleKey[] = [
 describe("JXC integration access matrix", () => {
   it("pins the exact allowed role list for 建材进销存 integration", () => {
     expect(JXC_INTEGRATION_ALLOWED_ROLE_KEYS).toEqual(EXPECTED_ALLOWED_ROLES);
-    expect(ROLE_KEYS).toHaveLength(21);
+    expect(ROLE_KEYS).toHaveLength(22);
   });
 
-  it("evaluates every single one of the 21 ROLE_KEYS accurately", () => {
+  it("evaluates every single one of the 22 ROLE_KEYS accurately", () => {
     const allowedSet = new Set<RoleKey>(EXPECTED_ALLOWED_ROLES);
     const allowedResults: RoleKey[] = [];
     const deniedResults: RoleKey[] = [];
@@ -38,7 +39,7 @@ describe("JXC integration access matrix", () => {
       }
     }
 
-    expect(allowedResults).toHaveLength(8);
+    expect(allowedResults).toHaveLength(9);
     expect(deniedResults).toHaveLength(13);
     expect(new Set(allowedResults)).toEqual(allowedSet);
   });

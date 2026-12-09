@@ -74,23 +74,59 @@ describe("navigation entry access matrix", () => {
     }
   });
 
-  it("财务岗看到资金、工资与应付核销，但不获得审计与组织管理入口", () => {
-    const finance = visible("finance_staff");
+  it("出纳看到资金账户、资金办理与台账，会计看到工资、清账与应付核销，均不获得审计与组织管理入口", () => {
+    const cashier = visible("finance_staff");
     for (const allowed of [
       "fund_account",
       "fund_handling_workbench",
-      "wage_assumption",
-      "payable_settlement_workbench",
+      "fund_execution_cases",
       "project_workbench",
       "archives",
-      "ledger_payment"
+      "ledger_payment",
+      "company_entity"
     ] as NavigationEntryKey[]) {
-      expect(finance.has(allowed)).toBe(true);
+      expect(cashier.has(allowed)).toBe(true);
     }
-    for (const denied of ["audit_logs", "employee_management"] as NavigationEntryKey[]) {
-      expect(finance.has(denied)).toBe(false);
+    for (const denied of [
+      "wage_assumption",
+      "payable_settlement_workbench",
+      "clearing_workbench",
+      "necessary_expense_reserve",
+      "audit_logs",
+      "employee_management"
+    ] as NavigationEntryKey[]) {
+      expect(cashier.has(denied)).toBe(false);
     }
-    expect(finance.has("company_entity")).toBe(true);
+
+    const accountant = visible("finance_accountant");
+    for (const allowed of [
+      "wage_assumption",
+      "payable_settlement_workbench",
+      "clearing_workbench",
+      "global_invoice_allocation",
+      "necessary_expense_reserve",
+      "project_fund_dispute",
+      "historical_operating_takeover",
+      "historical_expense",
+      "fund_movement_workbench",
+      "fund_flow",
+      "company_transfer_ledger",
+      "project_workbench",
+      "archives",
+      "ledger_payment",
+      "company_entity"
+    ] as NavigationEntryKey[]) {
+      expect(accountant.has(allowed)).toBe(true);
+    }
+    for (const denied of [
+      "fund_account",
+      "fund_handling_workbench",
+      "fund_execution_cases",
+      "audit_logs",
+      "employee_management"
+    ] as NavigationEntryKey[]) {
+      expect(accountant.has(denied)).toBe(false);
+    }
   });
 
   it("董事长看到审计、档案与组织管理，但技术管理员不因技术身份获得业务动作入口", () => {

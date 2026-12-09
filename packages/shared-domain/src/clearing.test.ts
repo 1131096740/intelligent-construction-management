@@ -33,9 +33,9 @@ describe("clearing shared contract", () => {
     expect(isClearingWorkflowStatus("withheld")).toBe(false);
   });
 
-  it("allows finance staff to prepare while reserving confirmation for finance directors", () => {
+  it("allows finance accountants to prepare while reserving confirmation for finance directors", () => {
     expect(clearingActionRoles("prepare")).toEqual([
-      "finance_staff",
+      "finance_accountant",
       "finance_director"
     ]);
     expect(clearingActionRoles("confirm")).toEqual(["finance_director"]);
@@ -44,7 +44,7 @@ describe("clearing shared contract", () => {
       "finance_director"
     ]);
     expect(clearingActionRoles("read")).toEqual([
-      "finance_staff",
+      "finance_accountant",
       "finance_director"
     ]);
   });

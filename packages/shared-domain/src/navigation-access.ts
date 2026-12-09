@@ -48,6 +48,7 @@ export const ARCHIVE_READ_ROLE_KEYS = [
   "contract_staff",
   "finance_director",
   "finance_staff",
+  "finance_accountant",
   "super_admin"
 ] as const satisfies readonly RoleKey[];
 
