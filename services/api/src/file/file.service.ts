@@ -2429,11 +2429,20 @@ export class FileService {
         }
         throw new ForbiddenException("当前账号无权下载该综合采购审批单");
       }
+      if (businessType === "expense_claim") {
+        const claim = await tx.expenseClaim.findUnique({
+          where: { id: businessId },
+          select: { projectId: true, applicantUserId: true, handledByUserId: true, approvalInstanceId: true }
+        });
+        if (claim && (await this.canActorReadExpenseClaimFile(tx, claim, actorUserId))) {
+          return;
+        }
+      }
       const evidence = ADDITIONAL_APPROVAL_TITLES[businessType]
         ? await tx.approvalActionLog.findMany({ where: { approvalInstanceId: instance.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }) : [];
       const facts = await additionalApprovalFacts(tx, businessType, businessId, evidence, instance.id);
       const projectId = facts?.projectId ?? await this.resolveApprovalProjectId(tx, businessType, businessId);
-      if (!projectId && await this.hasGlobalRole(tx, actorUserId, ["finance_director", "finance_staff", "finance_accountant", "chairman", "general_manager", "deputy_general_manager"])) return;
+      if (!projectId && await this.hasGlobalRole(tx, actorUserId, ["finance_director", "finance_staff", "finance_accountant", "comprehensive_director", "chairman", "general_manager", "deputy_general_manager"])) return;
       if (
         projectId &&
         (await this.hasProjectRole(
@@ -3130,6 +3139,16 @@ export class FileService {
       throw new ForbiddenException("当前账号无权下载该费用附件");
     }
 
+    const expenseBusinessFileAccess = await this.resolveExpenseClaimBusinessFileAccess(
+      tx,
+      file.id,
+      actorUserId
+    );
+    if (expenseBusinessFileAccess === true) return;
+    if (expenseBusinessFileAccess === false) {
+      throw new ForbiddenException("当前账号无权下载该费用付款或暂支凭证");
+    }
+
     const transferEvidence = await tx.companyTransfer?.findFirst({ where: { evidenceFileId: file.id }, select: {
       id: true, sourceProjectId: true, destinationProjectId: true,
       status: true, applicantUserId: true, approvalInstanceId: true,
@@ -3735,13 +3754,56 @@ export class FileService {
           in: [
             "approval_form",
             SPOT_PROCUREMENT_APPROVAL_ORIGINAL_TEMPLATE_KEY,
-            "settlement_approval_latest"
+            "settlement_approval_latest",
+            "expense_claim_final_payment_a5",
+            "expense_claim_loan_final_disbursement_a5"
           ]
         }
       }
     }) ?? null;
     if (approvalForm) {
       matchedBusinessBinding = true;
+      if (approvalForm.businessType === "expense_claim") {
+        const claimClient = (tx as unknown as {
+          expenseClaim?: {
+            findUnique?: (args: {
+              where: { id: string };
+              select: {
+                projectId: true;
+                applicantUserId: true;
+                handledByUserId: true;
+                approvalInstanceId: true;
+              };
+            }) => Promise<{
+              projectId: string | null;
+              applicantUserId: string | null;
+              handledByUserId: string;
+              approvalInstanceId: string | null;
+            } | null>;
+          };
+        }).expenseClaim;
+        const claim = typeof claimClient?.findUnique === "function"
+          ? await claimClient.findUnique({
+              where: { id: approvalForm.businessId },
+              select: {
+                projectId: true,
+                applicantUserId: true,
+                handledByUserId: true,
+                approvalInstanceId: true
+              }
+            })
+          : null;
+        if (claim && (await this.canActorReadExpenseClaimFile(tx, claim, actorUserId))) {
+          return;
+        }
+      }
+      if (
+        ["expense_claim_final_payment_a5", "expense_claim_loan_final_disbursement_a5"].includes(
+          approvalForm.templateKey
+        )
+      ) {
+        throw new ForbiddenException("当前账号无权下载该费用归档 PDF");
+      }
       const instance = await tx.approvalInstance.findFirst({
         where: {
           businessType: approvalForm.businessType,
@@ -3915,7 +3977,7 @@ export class FileService {
     if (!attachment || attachment.removedAt) return attachment ? false : null;
     const claimClient = (tx as unknown as {
       expenseClaim?: {
-        findUnique: (args: {
+        findUnique?: (args: {
           where: { id: string };
           select: {
             projectId: true;
@@ -3931,7 +3993,7 @@ export class FileService {
         } | null>;
       };
     }).expenseClaim;
-    const claim = claimClient
+    const claim = typeof claimClient?.findUnique === "function"
       ? await claimClient.findUnique({
           where: { id: attachment.expenseClaimId },
           select: {
@@ -3943,10 +4005,158 @@ export class FileService {
         })
       : null;
     if (!claim) return false;
+    return this.canActorReadExpenseClaimFile(tx, claim, actorUserId, attachment.attachedByUserId);
+  }
+
+  private async resolveExpenseClaimBusinessFileAccess(
+    tx: Prisma.TransactionClient,
+    fileId: string,
+    actorUserId: string
+  ): Promise<boolean | null> {
+    const typedTx = tx as unknown as {
+      expenseClaimPaymentExecution?: {
+        findFirst?: (args: {
+          where: { voucherFileId: string };
+          select: { expenseClaimId: true; recordedByUserId: true };
+        }) => Promise<{ expenseClaimId: string; recordedByUserId: string } | null>;
+      };
+      employeeProjectLoanEntry?: {
+        findFirst?: (args: {
+          where: { voucherFileId: string };
+          select: { sourceExpenseClaimId: true; createdByUserId: true; loanAccountId: true };
+        }) => Promise<{ sourceExpenseClaimId: string | null; createdByUserId: string; loanAccountId: string } | null>;
+      };
+      employeeLoanRepayment?: {
+        findFirst?: (args: {
+          where: { voucherFileId: string };
+          select: { loanAccountId: true; recordedByUserId: true };
+        }) => Promise<{ loanAccountId: string; recordedByUserId: string } | null>;
+      };
+      employeeProjectLoanAccount?: {
+        findUnique?: (args: {
+          where: { id: string };
+          select: { userId: true; projectId: true };
+        }) => Promise<{ userId: string; projectId: string | null } | null>;
+      };
+      expenseClaim?: {
+        findUnique?: (args: {
+          where: { id: string };
+          select: {
+            projectId: true;
+            applicantUserId: true;
+            handledByUserId: true;
+            approvalInstanceId: true;
+          };
+        }) => Promise<{
+          projectId: string | null;
+          applicantUserId: string | null;
+          handledByUserId: string;
+          approvalInstanceId: string | null;
+        } | null>;
+      };
+    };
+
+    const paymentExecution = typeof typedTx.expenseClaimPaymentExecution?.findFirst === "function"
+      ? await typedTx.expenseClaimPaymentExecution.findFirst({
+          where: { voucherFileId: fileId },
+          select: { expenseClaimId: true, recordedByUserId: true }
+        })
+      : null;
+    if (paymentExecution) {
+      const claim = typeof typedTx.expenseClaim?.findUnique === "function"
+        ? await typedTx.expenseClaim.findUnique({
+            where: { id: paymentExecution.expenseClaimId },
+            select: { projectId: true, applicantUserId: true, handledByUserId: true, approvalInstanceId: true }
+          })
+        : null;
+      if (!claim) return paymentExecution.recordedByUserId === actorUserId;
+      return this.canActorReadExpenseClaimFile(tx, claim, actorUserId, paymentExecution.recordedByUserId);
+    }
+
+    const loanEntry = typeof typedTx.employeeProjectLoanEntry?.findFirst === "function"
+      ? await typedTx.employeeProjectLoanEntry.findFirst({
+          where: { voucherFileId: fileId },
+          select: { sourceExpenseClaimId: true, createdByUserId: true, loanAccountId: true }
+        })
+      : null;
+    if (loanEntry) {
+      if (loanEntry.sourceExpenseClaimId && typeof typedTx.expenseClaim?.findUnique === "function") {
+        const claim = await typedTx.expenseClaim.findUnique({
+          where: { id: loanEntry.sourceExpenseClaimId },
+          select: { projectId: true, applicantUserId: true, handledByUserId: true, approvalInstanceId: true }
+        });
+        if (claim) {
+          return this.canActorReadExpenseClaimFile(tx, claim, actorUserId, loanEntry.createdByUserId);
+        }
+      }
+      const account = typeof typedTx.employeeProjectLoanAccount?.findUnique === "function"
+        ? await typedTx.employeeProjectLoanAccount.findUnique({
+            where: { id: loanEntry.loanAccountId },
+            select: { userId: true, projectId: true }
+          })
+        : null;
+      return this.canActorReadLoanAccountFile(tx, account, actorUserId, loanEntry.createdByUserId);
+    }
+
+    const loanRepayment = typeof typedTx.employeeLoanRepayment?.findFirst === "function"
+      ? await typedTx.employeeLoanRepayment.findFirst({
+          where: { voucherFileId: fileId },
+          select: { loanAccountId: true, recordedByUserId: true }
+        })
+      : null;
+    if (loanRepayment) {
+      const account = typeof typedTx.employeeProjectLoanAccount?.findUnique === "function"
+        ? await typedTx.employeeProjectLoanAccount.findUnique({
+            where: { id: loanRepayment.loanAccountId },
+            select: { userId: true, projectId: true }
+          })
+        : null;
+      return this.canActorReadLoanAccountFile(tx, account, actorUserId, loanRepayment.recordedByUserId);
+    }
+
+    return null;
+  }
+
+  private async canActorReadLoanAccountFile(
+    tx: Prisma.TransactionClient,
+    account: { userId: string; projectId: string | null } | null,
+    actorUserId: string,
+    recorderUserId?: string
+  ): Promise<boolean> {
+    if (recorderUserId === actorUserId || account?.userId === actorUserId) {
+      return true;
+    }
+    const readerRoles: readonly RoleKey[] = [
+      "comprehensive_director",
+      "finance_staff",
+      "finance_accountant",
+      "finance_director",
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      ...(account?.projectId ? ["project_manager" as const] : [])
+    ];
+    const roles = account?.projectId
+      ? await this.loadActorRoleKeys(tx, actorUserId, account.projectId)
+      : await this.loadActorRoleKeys(tx, actorUserId, "__company_scope__");
+    return roles.some((role) => readerRoles.includes(role));
+  }
+
+  private async canActorReadExpenseClaimFile(
+    tx: Prisma.TransactionClient,
+    claim: {
+      projectId: string | null;
+      applicantUserId: string | null;
+      handledByUserId: string;
+      approvalInstanceId: string | null;
+    },
+    actorUserId: string,
+    uploaderUserId?: string
+  ): Promise<boolean> {
     if (
       claim.applicantUserId === actorUserId ||
       claim.handledByUserId === actorUserId ||
-      attachment.attachedByUserId === actorUserId
+      (uploaderUserId && uploaderUserId === actorUserId)
     ) {
       return true;
     }

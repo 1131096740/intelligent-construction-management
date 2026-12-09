@@ -62,6 +62,10 @@ export class EditReturnedExpenseClaimDto {
   @IsOptionalNonBlankText({ typeMessage: "收款账号必须是文字", blankMessage: "收款账号不能为空白" })
   payeeBankAccount?: string | null;
 
+  @ValidateIf((_input, value) => value !== undefined && value !== null)
+  @IsOptionalNonBlankText({ typeMessage: "费用分类必须是文字", blankMessage: "费用分类不能为空白" })
+  incidentalExpenseCategory?: string | null;
+
   @ValidateIf((_input, value) => value !== undefined)
   @IsArray({ message: "费用明细必须是数组" })
   @ArrayMinSize(1, { message: "报销至少需要一条费用明细" })

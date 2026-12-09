@@ -119,8 +119,7 @@ export const parallelReimbursementWhere = {
 } satisfies Prisma.ExpenseClaimWhereInput;
 
 export const projectIncidentalExpenseWhere = {
-  claimType: "incidental_expense",
-  OR: [{ projectId: { not: null } }, { generalProcurementId: { not: null } }]
+  claimType: "incidental_expense"
 } satisfies Prisma.ExpenseClaimWhereInput;
 
 export const parallelLoanWhere = {
@@ -132,7 +131,7 @@ export function supportsExpenseParallelApproval(claim: Parameters<typeof isPureE
 }): boolean {
   return isParallelReimbursement(claim) ||
     claim.claimType === "loan" ||
-    (claim.claimType === "incidental_expense" && (claim.projectId != null || claim.generalProcurementId != null));
+    claim.claimType === "incidental_expense";
 }
 
 export async function loadExpenseApprovalRoleScopes(

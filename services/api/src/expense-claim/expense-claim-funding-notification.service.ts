@@ -35,7 +35,6 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
     if (!duty || claim.voidedAt) return false;
     if (claim.projectId && !(await tx.project.findUnique({ where: { id: claim.projectId }, select: { isActive: true } }))?.isActive) return false;
     const isPublicCashDuty = duty === "loan_public_cash_disbursement" || duty === "payment_public_cash";
-    if (!claim.projectId && claim.claimType !== "loan" && !isPublicCashDuty) return false;
     const targetRoles = isPublicCashDuty ? ["comprehensive_director"] : roles;
     let recipients: Set<string>;
     if (isPublicCashDuty) {
@@ -256,7 +255,7 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
       projectId: claim.projectId, projectName: project?.name, dutyName: node.name,
       businessLabel: claim.claimType === "reimbursement" ? "费用报销"
         : claim.claimType === "loan" ? "暂支备用金"
-          : claim.generalProcurementId ? "综合采购付款" : "零星费用"
+          : claim.generalProcurementId ? "综合采购付款" : "无合同直接付款"
     });
     return message ? { phone: user.phone ?? "", intent: message } : null;
   }
@@ -271,7 +270,6 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
     const duty = expenseClaimFundingDuty(claim, true);
     if (!duty || duty.duty !== data?.duty) return null;
     const isPublicCashDuty = duty.duty === "loan_public_cash_disbursement" || duty.duty === "payment_public_cash";
-    if (!claim.projectId && claim.claimType !== "loan" && !isPublicCashDuty) return null;
     const project = claim.projectId
       ? await tx.project.findUnique({ where: { id: claim.projectId }, select: { isActive: true, name: true } })
       : null;

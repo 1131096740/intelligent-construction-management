@@ -16,7 +16,12 @@ it("普通费用及暂支备用金终审后按放款渠道分别入队对应放�
   const tx = {
     project: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
     registeredFundAccount: { findUnique: jest.fn().mockResolvedValue({ publicCashCustody: { currentCustodianId: "comp-dir" } }) },
-    user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+    position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-fin" }]) },
+    userPosition: { findMany: jest.fn().mockResolvedValue([{ userId: "global-cashier" }]) },
+    user: {
+      findUnique: jest.fn().mockResolvedValue({ isActive: true }),
+      findMany: jest.fn().mockResolvedValue([{ id: "global-cashier" }])
+    },
     auditLog: { createMany }
   };
   const sms = { available: () => true, sendDutyIntent: jest.fn() } as unknown as ApprovalSmsService;
@@ -35,9 +40,9 @@ it("普通费用及暂支备用金终审后按放款渠道分别入队对应放�
   await expect(queue(cashLoan)).resolves.toBe(true);
   await queue(reimbursement);
   await queue({ ...reimbursement, status: "offset_completed" });
-  await queue({ ...reimbursement, projectId: null });
+  await expect(queue({ ...reimbursement, id: "company-daily-expense", projectId: null })).resolves.toBe(true);
   await queue({ ...reimbursement, status: "partially_paid" });
-  expect(createMany).toHaveBeenCalledTimes(3);
+  expect(createMany).toHaveBeenCalledTimes(4);
   expect(createMany.mock.calls[0][0]).toMatchObject({ skipDuplicates: true, data: [
     { businessId: "loan-company", metadata: { recipientId: "one", duty: "loan_disbursement" } },
     { businessId: "loan-company", metadata: { recipientId: "two", duty: "loan_disbursement" } }
@@ -48,6 +53,9 @@ it("普通费用及暂支备用金终审后按放款渠道分别入队对应放�
   expect(createMany.mock.calls[2][0]).toMatchObject({ skipDuplicates: true, data: [
     { businessId: "expense", metadata: { recipientId: "one", duty: "payment" } },
     { businessId: "expense", metadata: { recipientId: "two", duty: "payment" } }
+  ] });
+  expect(createMany.mock.calls[3][0]).toMatchObject({ skipDuplicates: true, data: [
+    { businessId: "company-daily-expense", metadata: { recipientId: "global-cashier", duty: "payment" } }
   ] });
   expect(loadEffectiveProjectApprovalAssignments).toHaveBeenCalledWith(tx, "project", ["finance_staff"]);
   expect(sms.sendDutyIntent).not.toHaveBeenCalled();
