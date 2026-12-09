@@ -191,7 +191,7 @@ describe("ContractTakeoverCorrectionService", () => {
   it("submits a one-cent abnormal-overpay delta with frozen before/delta/after and an exclusive file", async () => {
     const { service, tx } = createContext({
       correction: null,
-      positionKey: "finance_staff"
+      positionKey: "finance_accountant"
     });
 
     await expect(
@@ -365,7 +365,7 @@ describe("ContractTakeoverCorrectionService", () => {
   it("rejects a stale balance revision before accepting the correction", async () => {
     const { service, tx } = createContext({
       correction: null,
-      positionKey: "finance_staff",
+      positionKey: "finance_accountant",
       balanceRevision: 3
     });
 

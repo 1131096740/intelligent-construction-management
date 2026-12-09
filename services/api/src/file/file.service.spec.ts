@@ -169,7 +169,7 @@ describe("FileService", () => {
         findMany: jest.fn().mockResolvedValue([{ positionId: "position-finance" }])
       },
       position: {
-        findMany: jest.fn().mockResolvedValue([{ id: "position-finance", key: "finance_staff" }])
+        findMany: jest.fn().mockResolvedValue([{ id: "position-finance", key: "finance_accountant" }])
       }
     };
 
@@ -2254,7 +2254,7 @@ describe("FileService", () => {
     }));
   });
 
-  it.each(["finance_staff", "finance_director"])(
+  it.each(["finance_accountant", "finance_director"])(
     "allows a current active global %s to download an exactly bound global invoice file",
     async (roleKey) => {
       const file = {
@@ -8681,7 +8681,7 @@ describe("FileService", () => {
       wageApprovedSourceVersion: { findMany: jest.fn().mockResolvedValue([{ id: "source-1" }]) },
       user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "finance-position" }]) },
-      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-position", key: "finance_staff" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-position", key: "finance_accountant" }]) },
       contractArchiveFile: { findFirst: jest.fn() },
       settlementArchiveFile: { findFirst: jest.fn() },
       paymentExecution: { findFirst: jest.fn() }
@@ -8738,7 +8738,7 @@ describe("FileService", () => {
       wageApprovedSourceVersion: { findMany: jest.fn().mockResolvedValue([{ id: "source-1" }]) },
       user: { findUnique: jest.fn().mockImplementation(() => Promise.resolve({ isActive: actorActive })) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "finance-position" }]) },
-      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-position", key: "finance_staff" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-position", key: "finance_accountant" }]) },
       contractArchiveFile: { findFirst: jest.fn() },
       settlementArchiveFile: { findFirst: jest.fn() },
       paymentExecution: { findFirst: jest.fn() }

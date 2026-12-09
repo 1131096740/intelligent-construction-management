@@ -37,7 +37,7 @@ describe("WageStatementController wage workbench governance", () => {
     expect(wages.capabilities).toHaveBeenCalledWith("finance-user");
 
     expect(Reflect.getMetadata(REQUIRED_POSITIONS_KEY, WageStatementController.prototype.capabilities)).toEqual([
-      "finance_staff",
+      "finance_accountant",
       "finance_director"
     ]);
     for (const method of ["workbench", "summary", "importPreview", "createSensitiveExportTicket"] as const) {

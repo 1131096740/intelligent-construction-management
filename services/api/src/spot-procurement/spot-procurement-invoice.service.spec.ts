@@ -129,8 +129,8 @@ describe("SpotProcurementInvoiceService", () => {
     );
   });
 
-  it("allows project finance staff but rejects another material user", async () => {
-    const finance = context("finance_staff");
+  it("allows project finance accountant but rejects cashier and another material user", async () => {
+    const finance = context("finance_accountant");
     finance.tx.$queryRaw
       .mockResolvedValueOnce([payment()])
       .mockResolvedValueOnce([procurement()]);
@@ -143,6 +143,14 @@ describe("SpotProcurementInvoiceService", () => {
     await expect(
       finance.service.append("payment-1", "finance-1", { fileId: "file-2" })
     ).resolves.toMatchObject({ uploadedByUserId: "finance-1" });
+
+    const cashier = context("finance_staff");
+    cashier.tx.$queryRaw
+      .mockResolvedValueOnce([payment()])
+      .mockResolvedValueOnce([procurement()]);
+    await expect(
+      cashier.service.append("payment-1", "cashier-1", { fileId: "file-2" })
+    ).rejects.toBeInstanceOf(ForbiddenException);
 
     const otherMaterial = context("material_staff");
     otherMaterial.tx.$queryRaw

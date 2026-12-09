@@ -31,13 +31,13 @@ export class CompanyHistoryExpenseController {
   constructor(private readonly historyExpenses: CompanyHistoryExpenseService) {}
 
   @Get("capability")
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequirePositions("comprehensive_director", "finance_accountant", "finance_director")
   capability(@Param("companyEntityId") companyEntityId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.capability(companyEntityId, user.id);
   }
 
   @Get("ledger")
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequirePositions("comprehensive_director", "finance_accountant", "finance_director")
   ledger(@Param("companyEntityId") companyEntityId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.ledger(companyEntityId, user.id);
   }
@@ -85,13 +85,13 @@ export class CompanyHistoryExpenseController {
   }
 
   @Get("batches")
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequirePositions("comprehensive_director", "finance_accountant", "finance_director")
   list(@Param("companyEntityId") companyEntityId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.historyExpenses.list(companyEntityId, user.id);
   }
 
   @Get("batches/:batchId")
-  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @RequirePositions("comprehensive_director", "finance_accountant", "finance_director")
   detail(
     @Param("companyEntityId") companyEntityId: string,
     @Param("batchId") batchId: string,
@@ -101,7 +101,7 @@ export class CompanyHistoryExpenseController {
   }
 
   @Patch("batches/:batchId/rows/:rowId")
-  @RequirePositions("finance_staff", "finance_director")
+  @RequirePositions("finance_accountant", "finance_director")
   verifyRow(
     @Param("companyEntityId") companyEntityId: string,
     @Param("batchId") batchId: string,

@@ -3,7 +3,7 @@ import { CompanyRoleResolverService } from "../auth/company-role-resolver.servic
 import { PrismaService } from "../database/prisma.service";
 import { PaymentReadService } from "./payment-read.service";
 
-const FINANCE_ROLES = ["finance_staff", "finance_director", "comprehensive_director"] as const;
+const FINANCE_ROLES = ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director"] as const;
 
 export interface EntryAction {
   key: string;

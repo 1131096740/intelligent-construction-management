@@ -14,7 +14,7 @@ describe("PayableRegistryService", () => {
       $queryRaw: jest.fn().mockResolvedValue([{ delta: received }])
     };
     const service = new PayableRegistryService(
-      prisma as never, { resolveActiveRoleScopes: async () => ["finance_staff"] } as never, { record: jest.fn() } as never
+      prisma as never, { resolveActiveRoleScopes: async () => ["finance_accountant"] } as never, { record: jest.fn() } as never
     );
 
     await expect(service.listInterEntityRelationships("finance-user")).resolves.toEqual([
@@ -38,7 +38,7 @@ describe("PayableRegistryService", () => {
     const tx = {
       user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "finance-position" }]) },
-      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-position", key: "finance_staff" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-position", key: "finance_accountant" }]) },
       payableSettlementCommandReceipt: {
         findUnique: jest.fn(async ({ where }: { where: { idempotencyKey: string } }) =>
           where.idempotencyKey === historicalUuid ? { payloadFingerprint, responseSnapshot: snapshot } : null),
@@ -50,7 +50,7 @@ describe("PayableRegistryService", () => {
     };
     const prisma = { $transaction: async (run: (client: typeof tx) => Promise<unknown>) => run(tx) };
     const service = new PayableRegistryService(
-      prisma as never, { resolveActiveRoleScopes: async () => ["finance_staff"] } as never, { record: jest.fn() } as never
+      prisma as never, { resolveActiveRoleScopes: async () => ["finance_accountant"] } as never, { record: jest.fn() } as never
     );
     const module = await Test.createTestingModule({
       controllers: [PayableRegistryController],
@@ -83,7 +83,7 @@ describe("PayableRegistryService", () => {
   });
 
   it.each([
-    ["submit", "finance_staff", "submitted"],
+    ["submit", "finance_accountant", "submitted"],
     ["confirm", "finance_director", "confirmed"],
     ["returnForReview", "finance_director", "review_returned"]
   ] as const)("only replays an existing authorized %s receipt", async (method, role, status) => {
@@ -126,7 +126,7 @@ describe("PayableRegistryService", () => {
     await expect(service[method]("finance-user", input)).rejects.toMatchObject({ status: 403 });
   });
 
-  it.each([["finance_staff", false], ["finance_director", true]] as const)(
+  it.each([["finance_accountant", false], ["finance_director", true]] as const)(
     "keeps historical reads and existing relationship returns separate from wage writes for %s",
     async (role, returnRelationship) => {
       const service = new PayableRegistryService({} as never, { resolveActiveRoleScopes: async () => [role] } as never, {} as never);
@@ -202,7 +202,7 @@ describe("PayableRegistryService", () => {
     };
     const service = new PayableRegistryService(
       prisma as never,
-      { resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_staff"]) } as never,
+      { resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_accountant"]) } as never,
       { record: jest.fn() } as never
     );
 
@@ -277,7 +277,7 @@ describe("PayableRegistryService", () => {
     };
     const service = new PayableRegistryService(
       prisma as never,
-      { resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_staff"]) } as never,
+      { resolveActiveRoleScopes: jest.fn().mockResolvedValue(["finance_accountant"]) } as never,
       { record: jest.fn() } as never
     );
 

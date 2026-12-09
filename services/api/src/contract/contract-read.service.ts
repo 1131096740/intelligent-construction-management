@@ -145,6 +145,7 @@ const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES = new Set<RoleKey>([
   "contract_staff",
   "contract_director",
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "chairman",
   "general_manager",
@@ -3896,7 +3897,7 @@ export class ContractReadService {
   private getContractVisibilityLevel(
     roleKeys: readonly RoleKey[]
   ): ContractVisibilityLevel {
-    const fullRoles = ["chairman", "general_manager", "deputy_general_manager", "contract_director", "contract_staff", "finance_director", "finance_staff", "comprehensive_director", "comprehensive_staff", "project_manager", "super_admin"];
+    const fullRoles = ["chairman", "general_manager", "deputy_general_manager", "contract_director", "contract_staff", "finance_director", "finance_staff", "finance_accountant", "comprehensive_director", "comprehensive_staff", "project_manager", "super_admin"];
     if (roleKeys.some(role => fullRoles.includes(role))) return "full";
     if (roleKeys.some(role => [...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS, ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS, ...CONTRACT_SUMMARY_VIEW_ROLE_KEYS].some(candidate => candidate === role))) return "summary";
     return "none";

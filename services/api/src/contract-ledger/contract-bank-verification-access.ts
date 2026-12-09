@@ -9,7 +9,7 @@ export async function assertBankVerificationProjectFinance(tx: Prisma.Transactio
     throw new ForbiddenException("无权核验本项目银行流水");
   }
   const roles=(await visibility.effectiveRoleKeysByProjectInTransaction(tx,actor,[projectId])).get(projectId)??[];
-  if (!roles.some(role=>role==="finance_staff" || role==="finance_director")) {
+  if (!roles.some(role=>role==="finance_staff" || role==="finance_accountant" || role==="finance_director")) {
     throw new ForbiddenException("银行流水由所属项目财务岗位办理");
   }
 }

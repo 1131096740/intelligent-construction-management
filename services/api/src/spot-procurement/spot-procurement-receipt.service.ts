@@ -692,7 +692,7 @@ export class SpotProcurementReceiptService {
         INVOICE_APPEND_ROLES.has(role)
       ) &&
       (isHandler ||
-        actorScope.effectiveRoleKeys.includes("finance_staff") ||
+        actorScope.effectiveRoleKeys.includes("finance_accountant") ||
         actorScope.effectiveRoleKeys.includes("finance_director"));
     const hasSubmissionCoordinates =
       Boolean(input.receipt.firstSubmittedAt) &&

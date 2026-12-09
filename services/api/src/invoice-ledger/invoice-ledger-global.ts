@@ -28,7 +28,7 @@ export async function globalInvoiceCapabilities(
   actorUserId: string
 ) {
   const roles = await loadGlobalInvoiceRoles(deps.prisma, actorUserId);
-  const create = roles.some((role) => role.key === "finance_staff" || role.key === "finance_director");
+  const create = roles.some((role) => role.key === "finance_accountant" || role.key === "finance_director");
   const correct = roles.some((role) => role.key === "finance_director");
   return { create, correct };
 }

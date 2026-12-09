@@ -34,7 +34,7 @@ function fundFact(overrides: Record<string, unknown> = {}) {
     idempotencyKey: "5a516b76-2822-4f52-a4ca-963d48221637",
     requestFingerprint: "b".repeat(64),
     recordedByUserId: "finance-1",
-    recordedByRoleKey: "finance_staff",
+    recordedByRoleKey: "finance_accountant",
     status: "pending_confirm",
     confirmedByUserId: null,
     confirmedAt: null,
@@ -47,7 +47,7 @@ function fundFact(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function roleTables(roleKey: "finance_staff" | "finance_director") {
+function roleTables(roleKey: "finance_staff" | "finance_accountant" | "finance_director") {
   return {
     userPosition: { findMany: jest.fn().mockResolvedValue([]) },
     projectMember: {
@@ -197,9 +197,10 @@ describe("ProjectService upstream fund facts", () => {
   });
 
   it.each([
-    ["finance_staff", "oral", []],
+    ["finance_staff", "written", []],
+    ["finance_accountant", "oral", []],
     ["finance_director", "oral", ["confirm_upstream_fund_fact"]],
-    ["finance_staff", "written", ["confirm_upstream_fund_fact"]]
+    ["finance_accountant", "written", ["confirm_upstream_fund_fact"]]
   ])(
     "derives %s confirmation capability for a %s upstream fund fact",
     async (roleKey, basisType, expected) => {
@@ -209,7 +210,7 @@ describe("ProjectService upstream fund facts", () => {
             fundFact({ basisType, status: "pending_confirm" })
           )
         },
-        ...roleTables(roleKey as "finance_staff" | "finance_director")
+        ...roleTables(roleKey as "finance_staff" | "finance_accountant" | "finance_director")
       };
       const service = new ProjectService(prisma as never);
 
@@ -266,7 +267,7 @@ describe("ProjectService upstream fund facts", () => {
       },
       userPosition: { findMany: jest.fn().mockResolvedValue([]) },
       projectMember: {
-        findMany: jest.fn().mockResolvedValue([{ positionKey: "finance_staff" }])
+        findMany: jest.fn().mockResolvedValue([{ positionKey: direct ? "finance_staff" : "finance_accountant" }])
       },
       position: { findMany: jest.fn().mockResolvedValue([]) },
       projectUpstreamFundFact: {
@@ -371,7 +372,8 @@ describe("ProjectService upstream fund facts", () => {
       amountCents: "10000",
       counterpartyName: "建设单位",
       evidenceFileId: "file-1",
-      idempotencyKey: "snapshot-freeze-failure"
+      idempotencyKey: "snapshot-freeze-failure",
+      ...(direct ? { confirmedReceipt: true, confirmationPassword: "isolated-password" } : {})
     })).rejects.toThrow("snapshot freeze failed");
     expect(tx.auditLog.create).not.toHaveBeenCalled();
       tx.projectUpstreamFundFact.create.mockClear(); prisma.$transaction.mockClear();
@@ -406,7 +408,7 @@ describe("ProjectService upstream fund facts", () => {
           approvingPartyName: "建设单位"
         })
       },
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       auditLog: { create: jest.fn() }
     };
     const prisma = {
@@ -452,7 +454,7 @@ describe("ProjectService upstream fund facts", () => {
           affiliateCreditCodeSnapshot: "91310000AFFILIATE"
         })
       },
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       projectUpstreamFundFact: {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest.fn().mockResolvedValue(fundFact({
@@ -639,7 +641,7 @@ describe("ProjectService upstream fund facts", () => {
           contentSha256: "c".repeat(64),
           storageStatus: "active"
         }]),
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       projectUpstreamFundFact: {
         findUnique: jest.fn()
           .mockResolvedValueOnce(null)
@@ -710,7 +712,7 @@ describe("ProjectService upstream fund facts", () => {
           contentSha256: "c".repeat(64),
           storageStatus: "active"
         }]),
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       projectUpstreamFundFact: {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest.fn().mockResolvedValue(fundFact({
@@ -799,7 +801,7 @@ describe("ProjectService upstream fund facts", () => {
           contentSha256: "c".repeat(64),
           storageStatus: "active"
         }]),
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       projectUpstreamFundFact: {
         findUnique: jest.fn()
           .mockResolvedValueOnce(null)
@@ -869,7 +871,7 @@ describe("ProjectService upstream fund facts", () => {
  contractProxyExecution:{findMany:jest.fn().mockResolvedValue([])},
  upwardReceiptMatch:{findMany:jest.fn().mockResolvedValue([])},
       $queryRaw: jest.fn().mockResolvedValue([{ id: "fund-fact-1" }]),
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       projectUpstreamFundFact: {
         findUnique: jest.fn().mockResolvedValue(null),
         findFirst: jest.fn().mockResolvedValue(fundFact({
@@ -989,7 +991,7 @@ describe("ProjectService upstream fund facts", () => {
           affiliateCreditCodeSnapshot: "91310000AFFILIATE"
         })
       },
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       projectUpstreamFundFact: {
         findUnique: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([
@@ -1102,7 +1104,7 @@ describe("ProjectService upstream fund facts", () => {
           affiliateCreditCodeSnapshot: "91310000AFFILIATE"
         })
       },
-      ...roleTables("finance_staff"),
+      ...roleTables("finance_accountant"),
       projectUpstreamFundFact: {
         findUnique: jest.fn().mockImplementation(async () => stored),
         findMany: jest.fn().mockResolvedValue([]),

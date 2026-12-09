@@ -1437,7 +1437,7 @@ describe("SpotProcurementReadService", () => {
 
   it("advertises abnormal termination request and confirmation from server-owned payment and role facts", async () => {
     const fixture = buildFixture();
-    fixture.visibility.effectiveRoleKeys.mockResolvedValue(["finance_staff"]);
+    fixture.visibility.effectiveRoleKeys.mockResolvedValue(["finance_accountant"]);
     const service = new SpotProcurementReadService(
       fixture.prisma as never,
       fixture.visibility as never,
@@ -1669,6 +1669,7 @@ describe("SpotProcurementReadService", () => {
 
   it("keeps real-form payment invoices separate from the retired structured invoice ledger", async () => {
     const fixture = buildFixture();
+    fixture.visibility.effectiveRoleKeys.mockResolvedValue(["finance_accountant"]);
     fixture.prisma.spotProcurementPayment.findUnique.mockResolvedValue(
       paymentRow({
         paymentType: "company_direct",

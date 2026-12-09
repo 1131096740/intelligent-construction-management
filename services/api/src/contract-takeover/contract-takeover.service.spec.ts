@@ -785,14 +785,14 @@ describe("ContractTakeoverService", () => {
       },
       userPosition: {
         findMany: jest.fn().mockResolvedValue(
-          (options.positionKeys ?? ["finance_staff"]).map((key) => ({
+          (options.positionKeys ?? ["finance_accountant"]).map((key) => ({
             positionId: `position-${key}`
           }))
         )
       },
       position: {
         findMany: jest.fn().mockResolvedValue(
-          (options.positionKeys ?? ["finance_staff"]).map((key) => ({ key }))
+          (options.positionKeys ?? ["finance_accountant"]).map((key) => ({ key }))
         )
       },
       projectMember: {
@@ -1477,7 +1477,7 @@ describe("ContractTakeoverService", () => {
     [
       "finance staff",
       "finance",
-      { positionKey: "finance_staff" },
+      { positionKey: "finance_accountant" },
       confirmSideInput({
         expectedRevision: 2,
         basedOnContractRevision: 3,

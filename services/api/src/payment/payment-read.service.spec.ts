@@ -1673,7 +1673,7 @@ describe("PaymentReadService", () => {
       },
       userPosition: {
         findMany: jest.fn().mockResolvedValue([
-          { positionId: "position-finance-staff" }
+          { positionId: "position-finance-accountant" }
         ])
       },
       projectMember: {
@@ -1681,12 +1681,12 @@ describe("PaymentReadService", () => {
       },
       position: {
         findMany: jest.fn().mockResolvedValue([
-          { key: "finance_staff" }
+          { key: "finance_accountant" }
         ])
       }
     };
     const projectVisibility = {
-      effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_staff"])
+      effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_accountant"])
     };
     const service = new PaymentReadService(withSignedAgreementLookup(prisma), projectVisibility as never);
 
@@ -1749,7 +1749,7 @@ describe("PaymentReadService", () => {
       }
     };
     const projectVisibility = {
-      effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_staff"])
+      effectiveRoleKeys: jest.fn().mockResolvedValue(["finance_accountant"])
     };
     const service = new PaymentReadService(withSignedAgreementLookup(prisma), projectVisibility as never);
 

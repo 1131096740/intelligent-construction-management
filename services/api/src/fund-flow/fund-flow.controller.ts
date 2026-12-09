@@ -12,6 +12,7 @@ import { FundFlowService } from "./fund-flow.service";
 
 export const FUND_FLOW_READ_POSITION_KEYS = [
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "comprehensive_director",
   "general_manager",

@@ -534,7 +534,7 @@ export async function getUpstreamFundFactConfirmationCapability(
   const canConfirm =
     fact.basisType === "oral"
       ? roleKeys.includes("finance_director")
-      : roleKeys.includes("finance_staff") || roleKeys.includes("finance_director");
+      : roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director");
   return {
     projectId,
     fundFactId: fact.id,

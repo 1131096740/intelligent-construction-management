@@ -27,7 +27,7 @@ describe("OperatingProjectionController query", () => {
       expect(Reflect.getMetadata(
         REQUIRED_POSITIONS_KEY,
         OperatingProjectionController.prototype[method]
-      )).toEqual(["finance_staff", "finance_director"]);
+      )).toEqual(["finance_staff", "finance_accountant", "finance_director"]);
     }
     for (const method of ["project", "company", "asOf"] as const) {
       expect(Reflect.getMetadata(

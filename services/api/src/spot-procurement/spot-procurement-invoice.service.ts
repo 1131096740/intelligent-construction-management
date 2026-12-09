@@ -21,7 +21,7 @@ import { SpotProcurementPilotService } from "./spot-procurement-pilot.service";
 import { SpotProcurementPaymentArchiveService } from "./spot-procurement-payment-archive.service";
 
 const FINANCE_APPEND_ROLES = new Set<RoleKey>([
-  "finance_staff",
+  "finance_accountant",
   "finance_director"
 ]);
 const INVOICE_APPEND_ROLES = new Set<RoleKey>(

@@ -22,7 +22,7 @@ import { evaluateHistoryExpenseRows, normalizeHistoryExpenseInputRows } from "./
 import { textValue } from "../operating-takeover/operating-takeover.utils";
 
 type Tx = Prisma.TransactionClient;
-const readRoles: readonly RoleKey[] = ["comprehensive_director", "finance_staff", "finance_director"];
+const readRoles: readonly RoleKey[] = ["comprehensive_director", "finance_accountant", "finance_director"];
 type Company = { id: string; name: string; isActive: boolean; currentVersionNo: number; unifiedSocialCreditCode: string | null };
 type Batch = CompanyHistoryExpenseBatch & { rows: CompanyHistoryExpenseRow[] };
 type SealedCompany = Company & { unifiedSocialCreditCode: string };

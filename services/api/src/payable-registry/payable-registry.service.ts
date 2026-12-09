@@ -694,7 +694,7 @@ export class PayableRegistryService {
       actorUserId,
       "当前用户不具备全系统财务核销权限"
     );
-    if (!roles.some((key) => key === "finance_staff" || key === "finance_director")) {
+    if (!roles.some((key) => key === "finance_accountant" || key === "finance_director")) {
       throw new ForbiddenException("只有全系统财务人员可以办理核销案件");
     }
     return roles;
@@ -763,7 +763,7 @@ export class PayableRegistryService {
     } catch {
       throw new ForbiddenException("当前用户不具备全系统财务核销权限");
     }
-    if (!roles.includes("finance_staff") && !roles.includes("finance_director")) {
+    if (!roles.includes("finance_accountant") && !roles.includes("finance_director")) {
       throw new ForbiddenException("只有全系统财务人员可以办理核销案件");
     }
   }

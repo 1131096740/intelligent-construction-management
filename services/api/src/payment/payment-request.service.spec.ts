@@ -9439,7 +9439,7 @@ user: { findUnique: jest.fn(async ({where}: {where: {id: string}}) => ({ id: whe
     const tx = {
       userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "finance-position", projectId: "project-1" }]) },
       projectMember: { findMany: jest.fn().mockResolvedValue([]) },
-      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-position", key: "finance_staff" }]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "finance-position", key: "finance_accountant" }]) },
       businessEntrySubmissionSnapshot: {
         findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: "snapshot-1", ...data }))

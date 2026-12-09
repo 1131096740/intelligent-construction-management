@@ -206,12 +206,14 @@ const ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "contract_staff",
   "contract_director",
   "finance_staff",
+  "finance_accountant",
   "finance_director"
 ];
 const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "contract_staff",
   "contract_director",
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "chairman",
   "general_manager",
@@ -230,7 +232,7 @@ const EXPENSE_ATTACHMENT_PREVIEW_IMAGE_MIMES = new Set([
   "image/webp",
   "image/gif"
 ]);
-const PAYMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["finance_staff", "finance_director"];
+const PAYMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["finance_staff", "finance_accountant", "finance_director"];
 const UPSTREAM_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["budget_staff", "budget_director"];
 const AFFILIATE_CONTRACT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "contract_staff",
@@ -2362,9 +2364,9 @@ export class FileService {
       if (businessType === "company_transfer") {
         const row = await tx.companyTransfer.findUniqueOrThrow({ where: { id: businessId } });
         if (requireApproved && row.status !== "approved") throw new BadRequestException("互转审批尚未通过");
-        if ((await companyTransferRoles(tx, actorUserId)).some(role => ["finance_staff", "finance_director", "chairman", "general_manager", "deputy_general_manager"].includes(role))) return;
+        if ((await companyTransferRoles(tx, actorUserId)).some(role => ["finance_staff", "finance_accountant", "finance_director", "chairman", "general_manager", "deputy_general_manager"].includes(role))) return;
         const projects = [row.sourceProjectId, row.destinationProjectId];
-        if (projects.every(Boolean) && (await Promise.all(projects.map(project => this.hasProjectRole(tx, actorUserId, project!, ["finance_staff", "finance_director"])))).every(Boolean)) return;
+        if (projects.every(Boolean) && (await Promise.all(projects.map(project => this.hasProjectRole(tx, actorUserId, project!, ["finance_staff", "finance_accountant", "finance_director"])))).every(Boolean)) return;
         throw new ForbiddenException("当前账号无权下载两侧完整互转审批单");
       }
       const ledgerProject = businessType === "contract_bank_verification" ? await tx.contractBankVerificationRequest.findUnique({ where: { id: businessId }, select: { projectId: true } })
@@ -2373,8 +2375,8 @@ export class FileService {
         : businessType === "upward_contract_amount_revision" ? await tx.upwardContractAmountRevision.findUnique({ where: { id: businessId }, select: { projectId: true } })
         : businessType === "contract_economic_review" ? await tx.contractEconomicReview.findUnique({ where: { id: businessId }, select: { projectId: true } }) : undefined;
       if (ledgerProject !== undefined) {
-        const roles: RoleKey[] = ["finance_staff", "finance_director", ...(["upward_contract_amount_revision", "contract_economic_review"].includes(businessType) ? ["contract_staff", "contract_director", "budget_staff", "budget_director", "project_manager", "chairman", "general_manager", "deputy_general_manager"] as RoleKey[] : [])];
-        if (ledgerProject?.projectId ? await this.hasProjectRole(tx, actorUserId, ledgerProject.projectId, roles) : ledgerProject && await this.hasGlobalRole(tx, actorUserId, ["finance_staff", "finance_director"])) return;
+        const roles: RoleKey[] = ["finance_staff", "finance_accountant", "finance_director", ...(["upward_contract_amount_revision", "contract_economic_review"].includes(businessType) ? ["contract_staff", "contract_director", "budget_staff", "budget_director", "project_manager", "chairman", "general_manager", "deputy_general_manager"] as RoleKey[] : [])];
+        if (ledgerProject?.projectId ? await this.hasProjectRole(tx, actorUserId, ledgerProject.projectId, roles) : ledgerProject && await this.hasGlobalRole(tx, actorUserId, ["finance_staff", "finance_accountant", "finance_director"])) return;
         throw new ForbiddenException("当前账号无权下载该复核审批单");
       }
       if (instance.applicantUserId === actorUserId) return;
@@ -2396,7 +2398,7 @@ export class FileService {
         ? await tx.approvalActionLog.findMany({ where: { approvalInstanceId: instance.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }) : [];
       const facts = await additionalApprovalFacts(tx, businessType, businessId, evidence, instance.id);
       const projectId = facts?.projectId ?? await this.resolveApprovalProjectId(tx, businessType, businessId);
-      if (!projectId && await this.hasGlobalRole(tx, actorUserId, ["finance_director", "finance_staff", "chairman", "general_manager", "deputy_general_manager"])) return;
+      if (!projectId && await this.hasGlobalRole(tx, actorUserId, ["finance_director", "finance_staff", "finance_accountant", "chairman", "general_manager", "deputy_general_manager"])) return;
       if (
         projectId &&
         (await this.hasProjectRole(
@@ -2684,6 +2686,7 @@ export class FileService {
       if (!roles.some((role) => [
         "comprehensive_director",
         "finance_staff",
+        "finance_accountant",
         "finance_director",
         "chairman",
         "general_manager",
@@ -3017,10 +3020,10 @@ export class FileService {
     } });
     if (transferEvidence) {
       const roles = await companyTransferRoles(tx, actorUserId);
-      if (roles.some(role => ["finance_staff", "finance_director", "chairman", "general_manager", "deputy_general_manager"].includes(role))) return;
+      if (roles.some(role => ["finance_staff", "finance_accountant", "finance_director", "chairman", "general_manager", "deputy_general_manager"].includes(role))) return;
       const projects = [transferEvidence.sourceProjectId, transferEvidence.destinationProjectId];
       if (projects.every(Boolean) &&
-          (await Promise.all(projects.map(p => this.hasProjectRole(tx, actorUserId, p!, ["finance_staff", "finance_director"])))).every(Boolean)) return;
+          (await Promise.all(projects.map(p => this.hasProjectRole(tx, actorUserId, p!, ["finance_staff", "finance_accountant", "finance_director"])))).every(Boolean)) return;
       const projectId = transferEvidence.sourceProjectId;
       const comprehensiveCanQualify = roles.includes("comprehensive_director") &&
         (transferEvidence.applicantUserId === actorUserId || transferEvidence.status === "approved");
@@ -3054,10 +3057,10 @@ export class FileService {
       SELECT "projectId" FROM public."ContractBankVerificationRequest"
       WHERE "evidenceFileId" = ${file.id} OR "holderEvidenceFileId" = ${file.id} LIMIT 1
     `);
-    const financeRoles = ["finance_staff", "finance_director"] as const;
+    const financeRoles = ["finance_staff", "finance_accountant", "finance_director"] as const;
     if (bankVerificationEvidence) {
       if (!bankVerificationEvidence.projectId) {
-        if ((await companyTransferRoles(tx, actorUserId)).some(role => role === "finance_staff" || role === "finance_director")) return;
+        if ((await companyTransferRoles(tx, actorUserId)).some(role => role === "finance_staff" || role === "finance_accountant" || role === "finance_director")) return;
         throw new ForbiddenException("无权访问公司自有资金核验依据");
       }
       if (await this.hasProjectRole(tx, actorUserId, bankVerificationEvidence.projectId, financeRoles)) return;
@@ -3845,6 +3848,7 @@ export class FileService {
     const readerRoles: readonly RoleKey[] = [
       "comprehensive_director",
       "finance_staff",
+      "finance_accountant",
       "finance_director",
       "chairman",
       "general_manager",
@@ -4014,6 +4018,7 @@ export class FileService {
       "contract_director",
       "project_manager",
       "finance_staff",
+      "finance_accountant",
       "finance_director",
       "comprehensive_director",
       "chairman",
@@ -4322,7 +4327,7 @@ export class FileService {
         !(await this.hasGlobalRole(
           tx,
           delegatorUserId,
-          ["finance_staff", "finance_director"]
+          ["finance_accountant", "finance_director"]
         ))
       ) {
         throw new GlobalInvoiceFileAccessDeniedException(
@@ -4336,7 +4341,7 @@ export class FileService {
       !(await this.hasGlobalRole(
         tx,
         actorUserId,
-        ["finance_staff", "finance_director"]
+        ["finance_accountant", "finance_director"]
       ))
     ) {
       throw new GlobalInvoiceFileAccessDeniedException(

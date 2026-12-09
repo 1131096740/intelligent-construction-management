@@ -108,7 +108,7 @@ function createReadHarness(options?: {
   const evidenceResolutions: Array<Record<string, unknown>> = [];
 
   const globalRoles: Record<string, RoleKey[]> = {
-    [ACTORS.globalFinanceStaff]: ["finance_staff"],
+    [ACTORS.globalFinanceStaff]: ["finance_accountant"],
     [ACTORS.financeDirector]: ["finance_director"],
     [ACTORS.handler]: ["material_staff"],
     ...(options?.globalRoles ?? {})

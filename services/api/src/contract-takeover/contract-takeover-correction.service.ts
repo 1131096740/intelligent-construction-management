@@ -1816,7 +1816,7 @@ export class ContractTakeoverCorrectionService {
           ])
         : side === "contract"
           ? new Set(["contract_staff", "contract_director"])
-          : new Set(["finance_staff", "finance_director"]);
+          : new Set(["finance_accountant", "finance_director"]);
     if (![...keys].some((key) => allowed.has(key))) {
       throw new ForbiddenException(
         action === "review"
