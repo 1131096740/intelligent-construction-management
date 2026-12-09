@@ -98,8 +98,9 @@ export class ContractRelationshipLedgerService {
         if (!c) return null;
         if (!v) return { ...base(c.projectId, id, "unclassified"), reference: c.code ?? c.name, name: c.name, counterparty: c.counterparty, detailPath: `/合同管理/${encodeURIComponent(c.id)}` };
         return { ...base(c.projectId, id, downstreamContractRelationship(v)), reference: c.code ?? c.temporaryCode ?? c.name,
-          name: c.name, signingParty: v.signingSubjectType === "affiliate" ? v.affiliateNameSnapshot ?? "待核对施工企业" : v.companyEntityNameSnapshot ?? "待核对我方公司",
+          name: c.name, signingParty: v.signingSubjectType === "affiliate" || v.signingSubjectType === "upward" ? v.affiliateNameSnapshot ?? "待核对施工企业" : v.companyEntityNameSnapshot ?? "待核对我方公司",
           counterparty: c.counterparty, companyEntityId: v.companyEntityIdSnapshot,
+          ...(c.source === "historical_takeover" ? { sourceMode: "legacy_takeover" as const } : {}),
           detailPath: `/合同管理/${encodeURIComponent(c.id)}` };
       };
       let rows: ContractRelationshipLedgerRow[] = [];
@@ -140,10 +141,19 @@ export class ContractRelationshipLedgerService {
               amountCents: exactCents,
               ...(exactCents === null ? { amountYuan: formatYuan4(effectiveUnits) } : {}),
               occurredAt: v.effectiveAt!.toISOString(),
-              accountingEffect: "按已复核补充协议调整后合同承诺；结算后确认成本"
+              accountingEffect: row.relationship === "upward"
+                ? "对上往来依据；不并入下游合同额及项目成本"
+                : "按已复核补充协议调整后合同承诺；结算后确认成本"
             });
           } else {
-            rows.push({ ...row, amountCents: baseAmountCents, occurredAt: v.effectiveAt!.toISOString(), accountingEffect: "仅合同承诺；结算后确认成本" });
+            rows.push({
+              ...row,
+              amountCents: baseAmountCents,
+              occurredAt: v.effectiveAt!.toISOString(),
+              accountingEffect: row.relationship === "upward"
+                ? "对上往来依据；不并入下游合同额及项目成本"
+                : "仅合同承诺；结算后确认成本"
+            });
           }
         }
         for (const c of externalByLedger.values()) {
@@ -221,7 +231,7 @@ export class ContractRelationshipLedgerService {
         for (const a of archives) if (!firstArchiveBySettlementId.has(a.settlementId)) firstArchiveBySettlementId.set(a.settlementId, a);
         for (const s of settlements) { const row = normal(s.contractId, s.contractVersionId, s.id); if (row) rows.push({ ...row,
           reference: s.code, amountCents: s.amountCents.toString(), occurredAt: (settlementFactByBusinessId.get(s.id)?.occurredAt??s.periodEnd??firstArchiveBySettlementId.get(s.id)?.confirmedAt??s.createdAt).toISOString(),
-          accountingEffect: "确认下游成本；付款不再次计成本", detailPath: `/结算管理/${encodeURIComponent(s.id)}` }); }
+          accountingEffect: row.relationship === "upward" ? "我方对上应收；项目整体不计收入或成本" : "确认下游成本；付款不再次计成本", detailPath: `/结算管理/${encodeURIComponent(s.id)}` }); }
         for (const s of externalSettlements) {
           const upper = s.affiliateCompanyContractId ? upwardById.get(s.affiliateCompanyContractId) : null;
           const relationship = s.affiliateCompanyContractId ? upper ? "upward" : "unclassified" : legacyInternal.has(s.contractLedgerId) ? "unclassified" : "outside";

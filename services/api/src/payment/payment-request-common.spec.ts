@@ -1,4 +1,4 @@
-import { lockPaymentRequestForUpdate } from "./payment-request-common";
+import { lockPaymentRequestForUpdate, paymentSubjectForSigningSubject } from "./payment-request-common";
 import { assertDirectPaymentApplicationCapacity } from "./payment-request-capacity";
 
 describe("payment-request-common and direct capacity regressions (P0-2 & P0-6)", () => {
@@ -109,5 +109,14 @@ describe("payment-request-common and direct capacity regressions (P0-2 & P0-6)",
     await expect(
       assertDirectPaymentApplicationCapacity(makeTx("NONE", 500_000n, 500_000n) as never, version, stage, 500_000n, null)
     ).resolves.toBeUndefined();
+  });
+
+  it("blocks upward signingSubjectType from initiating outbound payment requests (#626)", () => {
+    expect(() => paymentSubjectForSigningSubject(undefined, "upward")).toThrow(
+      "对上合同不产生对外付款申请，严禁发起对外付款"
+    );
+    expect(() => paymentSubjectForSigningSubject("our_company", "upward")).toThrow(
+      "对上合同不产生对外付款申请，严禁发起对外付款"
+    );
   });
 });

@@ -122,6 +122,9 @@ export function paymentSubjectForSigningSubject(
   signingSubjectType: string | undefined
 ): "our_company" | "affiliate" {
   const expectedSubject = signingSubjectType === "affiliate" ? "affiliate" : "our_company";
+  if (signingSubjectType === "upward") {
+    throw new BadRequestException("对上合同不产生对外付款申请，严禁发起对外付款");
+  }
   if (signingSubjectType !== undefined && !["affiliate", "our_company"].includes(signingSubjectType)) {
     throw new BadRequestException("合同签约主体不正确，不能发起付款申请");
   }

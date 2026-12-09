@@ -442,13 +442,15 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       contract: {
         findUnique: jest.fn().mockResolvedValue(baseContract),
         findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
         update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
           ...baseContract,
           ...data
         }))
       },
       contractNumberTombstone: {
-        findUnique: jest.fn().mockResolvedValue(null)
+        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([])
       },
       contractVersion: {
         findUnique: jest.fn().mockResolvedValue(baseVersion),
@@ -513,12 +515,14 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       businessParty: {
         findFirst: jest.fn().mockResolvedValue(
           options.hasControlledPartyB === false ? null : { id: "bp-b", name: "云南受控供应商" }
-        )
+        ),
+        create: jest.fn().mockResolvedValue({ id: "bp-auto" })
       },
       businessPartyVersion: {
         findFirst: jest.fn().mockResolvedValue(
           options.hasControlledPartyB === false ? null : { id: "bpv-b-1" }
-        )
+        ),
+        create: jest.fn().mockResolvedValue({ id: "bpv-auto" })
       },
       contractPartySnapshot: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -574,7 +578,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     return tx;
   }
 
-  it("P0-3 & P1-15: rejects upward relationship and change_supplement in create", async () => {
+  it("P0-3 & P1-15: rejects change_supplement in create while allowing upward historical takeover (#626)", async () => {
     const tx = {
       project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "测试项目", isActive: true }) }
     };
@@ -582,16 +586,117 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     await expect(
       service.create("staff-1", {
         projectId: "proj-1",
-        form: { contractName: "上游合同", contractRelationship: "upward", contractTypeKey: "material_purchase" }
-      })
-    ).rejects.toThrow("向上签约合同请通过专用入口办理");
-
-    await expect(
-      service.create("staff-1", {
-        projectId: "proj-1",
         form: { contractName: "补充协议", contractRelationship: "in_ledger", contractTypeKey: "change_supplement" }
       })
     ).rejects.toThrow("历史合同接管暂不支持直接录入变更补充协议");
+  });
+
+  it("#626: approves upward simple takeover with DS code, frozen upward authority, no downstream business party ingest, and no downstream advance account", async () => {
+    const tx = makeApproveTx({
+      contractNo: "",
+      contractRelationship: "upward",
+      contractTypeKey: "professional_subcontract",
+      amountYuan: 500_000,
+      historicalSettledYuan: 120_000,
+      historicalPaidYuan: 150_000,
+      operatingLedgerEffectiveDate: new Date("2026-01-01T00:00:00Z"),
+      hasControlledPartyB: false
+    });
+    const { service, operatingSources } = await buildService(tx);
+
+    await service.approveReview("takeover-1", "director-1");
+
+    const contractUpdate = (tx.contract.update as jest.Mock).mock.calls[0][0].data;
+    expect(contractUpdate.code).toMatch(/^DS-\d{4}-001$/);
+    expect(contractUpdate.companyEntityId).toBe("comp-1");
+    expect(contractUpdate.companyEntityName).toBe("云南参与公司A");
+    expect(contractUpdate.counterparty).toBe("云南参与公司A");
+
+    const versionUpdate = (tx.contractVersion.update as jest.Mock).mock.calls[0][0].data;
+    expect(versionUpdate.signingSubjectType).toBe("upward");
+    expect(versionUpdate.affiliateAssignmentId).toBe("aff-assign-1");
+    expect(versionUpdate.affiliateBusinessPartyVersionId).toBe("bpv-ce-1");
+    expect(versionUpdate.companyEntityIdSnapshot).toBe("comp-1");
+    expect(versionUpdate.companyEntityVersionId).toBe("comp-ver-1");
+    expect(versionUpdate.draftData.relationship).toBe("upward");
+    expect(versionUpdate.draftData.historicalUpwardAuthority).toEqual({
+      affiliate: {
+        assignmentId: "aff-assign-1",
+        businessPartyVersionId: "bpv-ce-1",
+        name: "云南唯一施工企业",
+        creditCode: "91530100CE000001"
+      },
+      companyEntityId: "comp-1",
+      companyEntityVersionId: "comp-ver-1",
+      companyName: "云南参与公司A"
+    });
+
+    // Redline: upward contracts must NEVER auto-ingest into downstream BusinessParty or create downstream advance balance accounts
+    expect(tx.businessParty.create).not.toHaveBeenCalled();
+    expect(tx.contractTakeoverBalanceAccount.create).not.toHaveBeenCalled();
+
+    const takeoverUpdate = (tx.contractTakeover.update as jest.Mock).mock.calls[0][0].data;
+    expect(takeoverUpdate.historicalSettledCents).toBe(12_000_000n);
+    expect(takeoverUpdate.historicalPaidCents).toBe(12_000_000n);
+    expect(takeoverUpdate.historicalAdvancePaidCents).toBe(3_000_000n);
+
+    expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it("#626: rejects upward takeover approval when partyB is not an active project participating company", async () => {
+    const tx = makeApproveTx({
+      contractRelationship: "upward",
+      hasParticipatingCompany: false
+    });
+    const { service } = await buildService(tx);
+    await expect(service.approveReview("takeover-1", "director-1")).rejects.toThrow(
+      "对上合同乙方必须为本项目有效参与公司"
+    );
+  });
+
+  it("#626: validates upward opening received cap with upward wording and allows contract_staff to read project parties", async () => {
+    const tx = makeApproveTx({
+      contractRelationship: "upward",
+      amountYuan: 100_000,
+      historicalSettledYuan: 50_000,
+      historicalPaidYuan: 120_000
+    });
+    const { service } = await buildService(tx);
+    await expect(service.approveReview("takeover-1", "director-1")).rejects.toThrow(
+      "接管前历史已收金额不能超过合同总金额"
+    );
+
+    const { service: staffService } = await buildService(
+      {},
+      {
+        roles: ["contract_staff"],
+        prismaExtra: {
+          projectAffiliateAssignment: {
+            findFirst: jest.fn().mockResolvedValue({
+              businessPartyId: "bp-ce",
+              affiliateNameSnapshot: "云南唯一施工企业",
+              affiliateCreditCodeSnapshot: "91530100CE000001"
+            })
+          },
+          projectParticipatingCompany: {
+            findMany: jest.fn().mockResolvedValue([
+              {
+                companyEntityId: "comp-1",
+                companyNameSnapshot: "云南参与公司A",
+                companyCreditCodeSnapshot: "91530100COMP0001",
+                effectiveFrom: new Date("2026-01-01T00:00:00Z"),
+                endedAt: null
+              }
+            ])
+          },
+          userPosition: { findMany: jest.fn().mockResolvedValue([]) }
+        }
+      }
+    );
+    const parties = await staffService.getProjectParties("staff-1", "proj-1");
+    expect(parties.constructionEnterprise?.name).toBe("云南唯一施工企业");
+    expect(parties.participatingCompanies).toHaveLength(1);
+    expect(parties.participatingCompanies[0].companyName).toBe("云南参与公司A");
   });
 
   it("P0-9: rejects out-of-range tax rates (> 100 or < 0) in form and bill rows", async () => {

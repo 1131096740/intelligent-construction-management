@@ -20,6 +20,7 @@ export interface SimpleTakeoverListItem {
   contractNo: string;
   contractName: string;
   contractTypeKey: string;
+  contractRelationship?: "in_ledger" | "affiliate" | "upward";
   partyAName?: string;
   counterparty: string;
   amountYuan: number;
@@ -128,6 +129,29 @@ async function blob(response: Response, fallback: string): Promise<Blob> {
 }
 
 const enc = encodeURIComponent;
+
+export interface SimpleTakeoverProjectParties {
+  projectId: string;
+  constructionEnterprise: {
+    businessPartyId: string;
+    name: string;
+    creditCode: string | null;
+  } | null;
+  participatingCompanies: Array<{
+    companyEntityId: string;
+    companyName: string;
+    companyCreditCode: string | null;
+    effectiveFrom: string;
+    status: "active" | "scheduled_inactive";
+  }>;
+}
+
+export async function fetchSimpleTakeoverProjectParties(projectId: string) {
+  return json<SimpleTakeoverProjectParties>(
+    await apiFetch(`/contract-takeovers/simple/project-parties?projectId=${enc(projectId)}`),
+    "读取项目签约主体失败"
+  );
+}
 
 export async function listSimpleTakeovers(filters: { projectId?: string; status?: string } = {}) {
   const query = new URLSearchParams();

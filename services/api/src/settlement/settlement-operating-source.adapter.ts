@@ -271,9 +271,15 @@ export class SettlementOperatingSourceAdapter implements OperatingSourceAdapter 
     if (!contract?.contractTypeKey || !version) {
       throw new BadRequestException("生效结算缺少合同类型、签约主体或下游相对方快照");
     }
-    const upward = confirmation.takeoverLevel === "NONE" && isHistoricalUpwardDraft(version.draftData)
-      ? requireHistoricalUpwardAuthority(version.draftData)
-      : null;
+    const isSimpleUpward =
+      confirmation.takeoverLevel !== "NONE" &&
+      version.signingSubjectType === "upward" &&
+      isHistoricalUpwardDraft(version.draftData);
+    const upward =
+      (confirmation.takeoverLevel === "NONE" || isSimpleUpward) &&
+      isHistoricalUpwardDraft(version.draftData)
+        ? requireHistoricalUpwardAuthority(version.draftData)
+        : null;
     if (!upward && !counterparty?.businessPartyVersionId) {
       throw new BadRequestException("生效结算缺少合同类型、签约主体或下游相对方快照");
     }
@@ -284,7 +290,7 @@ export class SettlementOperatingSourceAdapter implements OperatingSourceAdapter 
             row.sourceTakeoverId
           )
         : 0n;
-    const occurredAt = row.periodEnd ?? confirmation.occurredAt;
+    const occurredAt = isSimpleUpward ? confirmation.confirmedAt : (row.periodEnd ?? confirmation.occurredAt);
     const [effectiveDate, affiliate] = await Promise.all([
       readOperatingLedgerEffectiveDate(tx, row.projectId),
       readAffiliateSnapshot(tx, {

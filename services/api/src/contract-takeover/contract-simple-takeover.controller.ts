@@ -68,6 +68,16 @@ export class ContractSimpleTakeoverController {
     return this.simpleTakeovers.create(user.id, body);
   }
 
+  @Get("project-parties")
+  @Header("Cache-Control", "no-store")
+  @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")
+  getProjectParties(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("projectId") projectId = ""
+  ) {
+    return this.simpleTakeovers.getProjectParties(user.id, projectId);
+  }
+
   @Get(":takeoverId")
   @Header("Cache-Control", "no-store")
   @RequirePositions(...HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS, "super_admin")

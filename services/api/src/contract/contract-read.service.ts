@@ -1374,6 +1374,7 @@ export class ContractReadService {
       const takeover = takeoverByContractId.get(contract.id);
       const source = contract.source === "historical_takeover" ? "historical_takeover" : "system";
       const isAffiliateContract = effectiveVersion?.signingSubjectType === "affiliate";
+      const isUpwardContract = effectiveVersion?.signingSubjectType === "upward";
       const paymentUnavailableReason = this.contractPaymentUnavailableReason(
         source,
         latestVersion?.status ?? "draft",
@@ -1430,13 +1431,17 @@ export class ContractReadService {
           : {}),
         source,
         sourceLabel:
-          isAffiliateContract && source === "historical_takeover"
-            ? `表外（施工企业签约 · 历史接管${takeover?.balanceSourceSummary ? ` · ${takeover.balanceSourceSummary}` : ""}）`
-            : isAffiliateContract
-              ? "表外（施工企业签约）"
-              : source === "historical_takeover"
-                ? `历史接管${takeover?.balanceSourceSummary ? ` · ${takeover.balanceSourceSummary}` : ""}`
-                : "系统合同",
+          isUpwardContract && source === "historical_takeover"
+            ? `对上（施工企业—我方 · 历史接管${takeover?.balanceSourceSummary ? ` · ${takeover.balanceSourceSummary}` : ""}）`
+            : isUpwardContract
+              ? "对上（施工企业—我方）"
+              : isAffiliateContract && source === "historical_takeover"
+                ? `表外（施工企业签约 · 历史接管${takeover?.balanceSourceSummary ? ` · ${takeover.balanceSourceSummary}` : ""}）`
+                : isAffiliateContract
+                  ? "表外（施工企业签约）"
+                  : source === "historical_takeover"
+                    ? `历史接管${takeover?.balanceSourceSummary ? ` · ${takeover.balanceSourceSummary}` : ""}`
+                    : "系统合同",
         takeoverLevel: takeover?.takeoverLevel ?? null,
         takeoverStatus: takeover?.takeoverStatus ?? null,
         takeoverStatusLabel: takeover ? this.takeoverStatusLabel(takeover.takeoverStatus) : null,
@@ -4265,7 +4270,7 @@ export class ContractReadService {
     const status = this.statusView(version.status);
     const nextAction = this.nextActionLabel(version.status);
     const pendingOwner = this.currentOwnerLabel(version.status);
-    const signingParty = version.signingSubjectType === "affiliate"
+    const signingParty = version.signingSubjectType === "affiliate" || version.signingSubjectType === "upward"
       ? version.affiliateNameSnapshot
       : version.companyEntityNameSnapshot;
     return {

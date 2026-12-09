@@ -69,4 +69,15 @@ describe("historical takeover two-step workbench structure", () => {
     expect(page).toContain('{ label: "已结束", value: "ended" }');
     expect(page).toContain("放弃历史合同接管申请（移出主台账）");
   });
+
+  it("supports upward historical contract takeover with project-parties lookup, historical received wording, and isolation notice (#626)", () => {
+    expect(api).toContain("/contract-takeovers/simple/project-parties");
+    expect(api).toContain("export async function fetchSimpleTakeoverProjectParties(");
+    expect(page).toContain("fetchSimpleTakeoverProjectParties");
+    expect(page).toContain("接管前历史已收金额（元，施工企业已付我方）");
+    expect(page).toContain("不计入项目下游成本、不写入下游合作单位档案、严禁对外发起付款");
+    const step1 = readFileSync(new URL("./workbench/SimpleContractStep1Form.vue", import.meta.url), "utf8");
+    expect(step1).toContain('{ label: "对上合同（施工企业 ↔ 我方）", value: "upward" }');
+    expect(step1).toContain("usePartyBSelect");
+  });
 });
