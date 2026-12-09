@@ -5837,6 +5837,8 @@ model ProjectAffiliateContractFact {
   confirmationSignatureVersionId  String?
   confirmationSignatureFileId     String?
   confirmationSignatureSha256     String?
+  selfConfirmed                   Boolean   @default(false)
+  selfConfirmReason               String?
   createdAt                       DateTime  @default(now())
   updatedAt                       DateTime  @updatedAt
 
@@ -5983,6 +5985,8 @@ model ProjectAffiliateCompanyContract {
   confirmationSignatureVersionId         String?
   confirmationSignatureFileId            String?
   confirmationSignatureSha256            String?
+  selfConfirmed                          Boolean   @default(false)
+  selfConfirmReason                      String?
   createdAt                              DateTime  @default(now())
   updatedAt                              DateTime  @updatedAt
 
@@ -6191,13 +6195,15 @@ model ProjectOwnerSettlementEntry {
 }
 
 model ProjectOwnerContract {
-  id                              String    @id @default(uuid())
+  id                              String                           @id @default(uuid())
   projectId                       String
   ownerName                       String
   contractName                    String
   contractCode                    String
   signedAt                        DateTime
-  amountCents                     BigInt
+  amountNature                    String                           @default("fixed")
+  amountCents                     BigInt?
+  estimatedAmountCents            BigInt?
   taxRateBps                      Int
   pricingMethod                   String
   paymentTermsSummary             String
@@ -6207,19 +6213,67 @@ model ProjectOwnerContract {
   affiliateNameSnapshot           String?
   affiliateCreditCodeSnapshot     String?
   fileId                          String
-  documentVersion                 Int       @default(1)
+  documentVersion                 Int                              @default(1)
   fileContentSha256Snapshot       String?
   recordedByUserId                String
+  recordedByRoleKey               String?
   confirmedByUserId               String?
   confirmedAt                     DateTime?
-  status                          String    @default("pending_confirm")
+  selfConfirmed                   Boolean                          @default(false)
+  selfConfirmReason               String?
+  status                          String                           @default("pending_confirm")
+  returnReason                    String?
+  returnedByUserId                String?
+  returnedAt                      DateTime?
+  withdrawnByUserId               String?
+  withdrawnAt                     DateTime?
+  withdrawReason                  String?
   voidedAt                        DateTime?
   voidedByUserId                  String?
   voidReason                      String?
-  createdAt                       DateTime  @default(now())
-  updatedAt                       DateTime  @updatedAt
+  createdAt                       DateTime                         @default(now())
+  updatedAt                       DateTime                         @updatedAt
+  supplements                     ProjectOwnerContractSupplement[]
 
   @@index([projectId, signedAt])
+  @@index([fileId])
+}
+
+model ProjectOwnerContractSupplement {
+  id                        String               @id @default(uuid())
+  projectId                 String
+  ownerContractId           String
+  supplementCode            String
+  supplementName            String
+  signedAt                  DateTime
+  changeDirection           String
+  amountDeltaCents          BigInt
+  summary                   String
+  fileId                    String
+  documentVersion           Int                  @default(1)
+  fileContentSha256Snapshot String
+  recordedByUserId          String
+  recordedByRoleKey         String
+  status                    String               @default("pending_confirm")
+  confirmedByUserId         String?
+  confirmedAt               DateTime?
+  selfConfirmed             Boolean              @default(false)
+  selfConfirmReason         String?
+  returnReason              String?
+  returnedByUserId          String?
+  returnedAt                DateTime?
+  withdrawnByUserId         String?
+  withdrawnAt               DateTime?
+  withdrawReason            String?
+  voidedAt                  DateTime?
+  voidedByUserId            String?
+  voidReason                String?
+  createdAt                 DateTime             @default(now())
+  updatedAt                 DateTime             @updatedAt
+  ownerContract             ProjectOwnerContract @relation(fields: [ownerContractId], references: [id], onDelete: Restrict)
+
+  @@index([ownerContractId, signedAt])
+  @@index([projectId, status])
   @@index([fileId])
 }
 
@@ -6598,6 +6652,8 @@ model BusinessParty {
   name                    String
   normalizedName          String   @unique
   unifiedSocialCreditCode String?  @unique
+  categories              String[] @default([])
+  autoCreatedSource       String?
   status                  String   @default("active")
   createdByUserId         String
   createdAt               DateTime @default(now())

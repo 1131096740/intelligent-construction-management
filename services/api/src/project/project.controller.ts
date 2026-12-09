@@ -31,6 +31,12 @@ import { AddProjectParticipatingCompanyDto } from "./dto/add-project-participati
 import { DeactivateProjectParticipatingCompanyDto } from "./dto/deactivate-project-participating-company.dto";
 import { ConfirmProjectAffiliateBusinessFactDto } from "./dto/confirm-project-affiliate-business-fact.dto";
 import { ConfirmProjectOwnerContractDto } from "./dto/confirm-project-owner-contract.dto";
+import {
+  RecordProjectOwnerContractSupplementDto,
+  ReturnProjectOwnerContractDto,
+  VoidProjectOwnerContractDto,
+  WithdrawProjectOwnerContractDto
+} from "./dto/project-owner-contract-actions.dto";
 import { ConfirmProjectUpstreamSettlementDto } from "./dto/confirm-project-upstream-settlement.dto";
 import { ConfirmProjectUpstreamFundFactDto } from "./dto/confirm-project-upstream-fund-fact.dto";
 import { ListProjectUpstreamFundFactsDto } from "./dto/list-project-upstream-fund-facts.dto";
@@ -63,6 +69,7 @@ import {
 import { ProjectAffiliateCompanyContractService } from "./project-affiliate-company-contract.service";
 import { ProjectService } from "./project.service";
 import { ProjectOperatingProfileService } from "./project-operating-profile.service";
+import { ProjectOwnerContractService } from "./project-owner-contract.service";
 
 @Controller("projects")
 export class ProjectController {
@@ -79,8 +86,17 @@ export class ProjectController {
     @Optional()
     private readonly constructionPaymentCorrections?: ProjectConstructionPaymentCorrectionService,
     @Optional()
-    private readonly constructionDeductions?: ProjectConstructionEnterpriseDeductionService
+    private readonly constructionDeductions?: ProjectConstructionEnterpriseDeductionService,
+    @Optional()
+    private readonly ownerContracts?: ProjectOwnerContractService
   ) {}
+
+  private ownerContractService(): ProjectOwnerContractService {
+    if (!this.ownerContracts) {
+      throw new Error("业主主合同服务不可用");
+    }
+    return this.ownerContracts;
+  }
 
   private constructionPaymentCorrectionService(): ProjectConstructionPaymentCorrectionService {
     if (!this.constructionPaymentCorrections) {
@@ -182,6 +198,15 @@ export class ProjectController {
   @Get("roster")
   roster(@CurrentUser() user: AuthenticatedUser) {
     return this.projects.listRoster(user.id);
+  }
+
+  @Get("owner-contracts/ledger")
+  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  listVisibleOwnerContracts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("projectId") projectId?: string
+  ) {
+    return this.ownerContractService().listVisibleLedger(user.id, projectId);
   }
 
   @Get(":projectId/operating-funds-overview")
@@ -846,6 +871,40 @@ export class ProjectController {
     );
   }
 
+  @Get(":projectId/owner-contracts")
+  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  listOwnerContracts(
+    @Param("projectId") projectId: string,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.ownerContractService().listByProject(projectId, user.id);
+  }
+
+  @Get(":projectId/owner-contracts/:ownerContractId")
+  @RequirePositions(...PROJECT_OVERVIEW_READ_POSITION_KEYS)
+  getOwnerContract(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @CurrentUser() user: AuthenticatedUser
+  ) {
+    return this.ownerContractService().getDetail(projectId, ownerContractId, user.id);
+  }
+
+  @Post(":projectId/owner-contracts/file-uploads")
+  @RequireProjectRole("project.owner_contract.record")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
+    })
+  )
+  uploadOwnerContractFile(
+    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() { idempotencyKey }: UploadPrivateFileDto = new UploadPrivateFileDto()
+  ) {
+    return this.uploadPrivateFile(file, user, idempotencyKey, "业主主合同文件");
+  }
+
   @Post(":projectId/owner-contracts")
   @RequireProjectRole("project.owner_contract.record")
   recordOwnerContract(
@@ -865,6 +924,122 @@ export class ProjectController {
     @Body() body: ConfirmProjectOwnerContractDto
   ) {
     return this.projects.confirmOwnerContract(projectId, ownerContractId, user.id, body);
+  }
+
+  @Post(":projectId/owner-contracts/:ownerContractId/return")
+  @RequireProjectRole("project.owner_contract.confirm")
+  returnOwnerContract(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ReturnProjectOwnerContractDto
+  ) {
+    return this.ownerContractService().returnOwnerContract(projectId, ownerContractId, user.id, body);
+  }
+
+  @Post(":projectId/owner-contracts/:ownerContractId/withdraw")
+  @RequireProjectRole("project.owner_contract.record")
+  withdrawOwnerContract(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: WithdrawProjectOwnerContractDto
+  ) {
+    return this.ownerContractService().withdrawOwnerContract(projectId, ownerContractId, user.id, body);
+  }
+
+  @Post(":projectId/owner-contracts/:ownerContractId/void")
+  @RequireProjectRole("project.owner_contract.confirm")
+  voidOwnerContract(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: VoidProjectOwnerContractDto
+  ) {
+    return this.ownerContractService().voidOwnerContract(projectId, ownerContractId, user.id, body);
+  }
+
+  @Post(":projectId/owner-contracts/:ownerContractId/supplements")
+  @RequireProjectRole("project.owner_contract.record")
+  recordOwnerContractSupplement(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: RecordProjectOwnerContractSupplementDto
+  ) {
+    return this.ownerContractService().recordSupplement(projectId, ownerContractId, user.id, body);
+  }
+
+  @Post(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/confirmation")
+  @RequireProjectRole("project.owner_contract.confirm")
+  confirmOwnerContractSupplement(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @Param("supplementId") supplementId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ConfirmProjectOwnerContractDto
+  ) {
+    return this.ownerContractService().confirmSupplement(
+      projectId,
+      ownerContractId,
+      supplementId,
+      user.id,
+      body
+    );
+  }
+
+  @Post(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/return")
+  @RequireProjectRole("project.owner_contract.confirm")
+  returnOwnerContractSupplement(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @Param("supplementId") supplementId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: ReturnProjectOwnerContractDto
+  ) {
+    return this.ownerContractService().returnSupplement(
+      projectId,
+      ownerContractId,
+      supplementId,
+      user.id,
+      body
+    );
+  }
+
+  @Post(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/withdraw")
+  @RequireProjectRole("project.owner_contract.record")
+  withdrawOwnerContractSupplement(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @Param("supplementId") supplementId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: WithdrawProjectOwnerContractDto
+  ) {
+    return this.ownerContractService().withdrawSupplement(
+      projectId,
+      ownerContractId,
+      supplementId,
+      user.id,
+      body
+    );
+  }
+
+  @Post(":projectId/owner-contracts/:ownerContractId/supplements/:supplementId/void")
+  @RequireProjectRole("project.owner_contract.confirm")
+  voidOwnerContractSupplement(
+    @Param("projectId") projectId: string,
+    @Param("ownerContractId") ownerContractId: string,
+    @Param("supplementId") supplementId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: VoidProjectOwnerContractDto
+  ) {
+    return this.ownerContractService().voidSupplement(
+      projectId,
+      ownerContractId,
+      supplementId,
+      user.id,
+      body
+    );
   }
 
   private uploadPrivateFile(

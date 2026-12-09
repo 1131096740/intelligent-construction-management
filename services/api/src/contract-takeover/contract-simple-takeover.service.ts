@@ -23,6 +23,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { AuditService } from "../audit/audit.service";
+import { ensureDownstreamBusinessPartyInTransaction } from "../business-party/business-party-auto-ingest";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { assertFormalContractCodeNotTombstoned } from "../contract-workbench/contract-formal-code-tombstone";
@@ -1379,11 +1380,38 @@ export class ContractSimpleTakeoverService {
               }
             });
 
+            let autoIngestedPartyBVersionId: string | undefined;
+            if (effectiveForm.partyB.name?.trim()) {
+              const autoPartyB = await ensureDownstreamBusinessPartyInTransaction(
+                tx,
+                {
+                  projectId: scope.takeover.projectId,
+                  actorUserId: actor,
+                  partyName: effectiveForm.partyB.name,
+                  contractTypeKey: persistedTypeKey,
+                  businessPartyVersionId: undefined,
+                  contactName: effectiveForm.partyB.contactName,
+                  contactPhone: effectiveForm.partyB.contactPhone,
+                  bankName: effectiveForm.partyB.bankName,
+                  bankAccountName: effectiveForm.partyB.bankAccountName,
+                  bankAccountNo: effectiveForm.partyB.bankAccountNo,
+                  sourceLabel: "合同业务自动建档（历史合同接管）",
+                  sourceBusinessType: "contract_takeover",
+                  sourceBusinessId: scope.takeover.id
+                },
+                this.audit
+              );
+              if (autoPartyB) {
+                autoIngestedPartyBVersionId = autoPartyB.businessPartyVersionId;
+              }
+            }
+
             const syncedParties = await this.syncParties(
               tx,
               scope.version.id,
               effectiveForm,
-              signingSubjectType === "affiliate" ? activeConstructionEnterprise.businessPartyVersionId : undefined
+              signingSubjectType === "affiliate" ? activeConstructionEnterprise.businessPartyVersionId : undefined,
+              autoIngestedPartyBVersionId
             );
             if (project?.operatingLedgerEffectiveDate && !syncedParties.partyBVersionId) {
               throw new BadRequestException("当前项目已启用经营账，乙方单位必须关联已登记的受控往来单位主数据，请退回并在第 1 步从「搜索往来单位」中选择乙方后再复核归档");
@@ -1993,7 +2021,8 @@ export class ContractSimpleTakeoverService {
     tx: Tx,
     versionId: string,
     form: SimpleContractForm,
-    affiliatePartyAVersionId?: string
+    affiliatePartyAVersionId?: string,
+    resolvedPartyBVersionId?: string
   ): Promise<{ partyAVersionId: string | null; partyBVersionId: string | null }> {
     let partyAVersionId: string | null = null;
     let partyBVersionId: string | null = null;
@@ -2007,7 +2036,7 @@ export class ContractSimpleTakeoverService {
             (form.contractRelationship === "affiliate"
               ? await this.resolveBusinessPartyVersionId(tx, party)
               : null))
-        : await this.resolveBusinessPartyVersionId(tx, party);
+        : (resolvedPartyBVersionId ?? await this.resolveBusinessPartyVersionId(tx, party));
       const nextVersionId = resolvedVersionId ?? (sameParty ? existing?.businessPartyVersionId ?? null : null);
       if (roleKey === "party_a") partyAVersionId = nextVersionId;
       else partyBVersionId = nextVersionId;

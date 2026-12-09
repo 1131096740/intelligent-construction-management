@@ -1733,6 +1733,12 @@ export interface RecordProjectAffiliateContractFactPayload {
   adjustsFactId?: string;
   effectDirection?: "increase" | "decrease";
   description?: string;
+  counterpartyContactName?: string;
+  counterpartyContactPhone?: string;
+  confirmImmediately?: boolean;
+  confirmationPassword?: string;
+  selfConfirmReason?: string;
+  confirmationActionId?: string;
 }
 
 export interface RecordProjectAffiliateSettlementFactPayload {
@@ -1749,6 +1755,12 @@ export interface RecordProjectAffiliateSettlementFactPayload {
   adjustsFactId?: string;
   effectDirection?: "increase" | "decrease";
   description?: string;
+  counterpartyContactName?: string;
+  counterpartyContactPhone?: string;
+  confirmImmediately?: boolean;
+  confirmationPassword?: string;
+  selfConfirmReason?: string;
+  confirmationActionId?: string;
 }
 
 export interface RecordProjectAffiliatePaymentFactPayload {
@@ -1767,11 +1779,18 @@ export interface RecordProjectAffiliatePaymentFactPayload {
   adjustsFactId?: string;
   effectDirection?: "increase" | "decrease";
   description?: string;
+  counterpartyContactName?: string;
+  counterpartyContactPhone?: string;
+  confirmImmediately?: boolean;
+  confirmationPassword?: string;
+  selfConfirmReason?: string;
+  confirmationActionId?: string;
 }
 
 export interface ConfirmProjectAffiliateBusinessFactPayload {
   confirmationPassword: string;
   confirmationActionId: string;
+  selfConfirmReason?: string;
 }
 
 export interface ProjectAffiliateCompanyContractReadModel {

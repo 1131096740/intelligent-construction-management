@@ -327,7 +327,7 @@ export interface ContractDetailReadModel {
   archiveFiles: ContractArchiveFileReadModel[];
   formalFiles?: ContractFormalFileReadModel[];
   ownerContractRisk?: {
-    status: "clear" | "missing_owner_contract" | "exceeds_owner_contract";
+    status: "clear" | "missing_owner_contract" | "exceeds_owner_contract" | "uncapped_owner_contract";
     ownerContractAmountCents: MoneyCents;
     downstreamContractAmountCents: MoneyCents;
     excessAmountCents: MoneyCents;

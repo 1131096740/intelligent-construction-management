@@ -1880,13 +1880,16 @@ export class ContractReadService {
           excessAmountCents: ownerContractRisk.excessAmountCents.toString(),
           message: ownerContractRisk.status === "clear"
             ? "我方对下合同累计金额未超过业主主合同有效金额。"
-            : ownerContractRisk.status === "missing_owner_contract"
-              ? "项目尚未登记生效业主主合同，本次合同终审必须显式确认风险。"
-              : `我方对下合同累计金额已超过业主主合同有效金额 ${formatMoneyCentsAsYuan(
-                  ownerContractRisk.excessAmountCents
-                )} 元，本次合同终审必须显式确认风险。`,
+            : ownerContractRisk.status === "uncapped_owner_contract"
+              ? "项目已登记生效业主主合同（未约定固定总额），当前下游合同累计金额供审批参考。"
+              : ownerContractRisk.status === "missing_owner_contract"
+                ? "项目尚未登记生效业主主合同，本次合同终审必须显式确认风险。"
+                : `我方对下合同累计金额已超过业主主合同有效金额 ${formatMoneyCentsAsYuan(
+                    ownerContractRisk.excessAmountCents
+                  )} 元，本次合同终审必须显式确认风险。`,
           requiresExplicitConfirmation: Boolean(
-            ownerContractRisk.status !== "clear" &&
+            (ownerContractRisk.status === "missing_owner_contract" ||
+              ownerContractRisk.status === "exceeds_owner_contract") &&
             currentApproval &&
             (legacyParallelCutover
               ? reviewApprovalContext?.expectedNodeIndex

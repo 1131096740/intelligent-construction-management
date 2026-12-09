@@ -2924,6 +2924,41 @@ export class FileService {
       throw new ForbiddenException("当前账号无权下载该资料");
     }
 
+    const ownerSupplementClient = (tx as unknown as {
+      projectOwnerContractSupplement?: {
+        findFirst: (args: {
+          where: { fileId: string; voidedAt?: null | { not: null } };
+          select: { id?: true; projectId?: true };
+        }) => Promise<{ id?: string; projectId?: string } | null>;
+      };
+    }).projectOwnerContractSupplement;
+    const ownerSupplement = ownerSupplementClient
+      ? await ownerSupplementClient.findFirst({
+          where: { fileId: file.id, voidedAt: null },
+          select: { projectId: true }
+        })
+      : null;
+    if (
+      ownerSupplement?.projectId &&
+      (await this.hasProjectRole(
+        tx,
+        actorUserId,
+        ownerSupplement.projectId,
+        ARCHIVE_FILE_DOWNLOAD_ROLES
+      ))
+    ) {
+      return;
+    }
+    const voidedOwnerSupplement = ownerSupplementClient
+      ? await ownerSupplementClient.findFirst({
+          where: { fileId: file.id, voidedAt: { not: null } },
+          select: { id: true }
+        })
+      : null;
+    if (voidedOwnerSupplement) {
+      throw new ForbiddenException("当前账号无权下载该资料");
+    }
+
     const settlementTemplateVersionClient = (tx as unknown as {
       settlementTemplateVersion?: {
         findFirst(args: { where: { OR: Array<Record<string, string>> }; select: { id: true } }): Promise<{ id: string } | null>;
@@ -3207,7 +3242,7 @@ export class FileService {
         }) => Promise<{ businessType: string; businessId: string } | null>;
       };
     }).archiveRecord;
-    let matchedBusinessBinding = Boolean(projectOwnerContract);
+    let matchedBusinessBinding = Boolean(projectOwnerContract || ownerSupplement);
 
     const contractArchiveEvidence = await (
       tx.contractArchiveEvidenceFile as { findFirst?: typeof tx.contractArchiveEvidenceFile.findFirst } | undefined

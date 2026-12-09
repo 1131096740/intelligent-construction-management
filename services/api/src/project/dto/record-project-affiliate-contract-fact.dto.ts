@@ -112,4 +112,28 @@ export class RecordProjectAffiliateContractFactDto {
   @ValidateIf((_object, value) => value !== undefined)
   @IsString({ message: "施工企业合同说明必须是文字" })
   description?: string;
+
+  @IsOptional()
+  @IsString({ message: "相对方联系人必须是文字" })
+  counterpartyContactName?: string;
+
+  @IsOptional()
+  @IsString({ message: "相对方联系电话必须是文字" })
+  counterpartyContactPhone?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: "是否保存并立即自确认必须是布尔值" })
+  confirmImmediately?: boolean;
+
+  @ValidateIf((object, value) => object.confirmImmediately === true || value !== undefined)
+  @IsString({ message: "当前登录密码必须是文字" })
+  confirmationPassword?: string;
+
+  @ValidateIf((object, value) => object.confirmImmediately === true || value !== undefined)
+  @IsString({ message: "主管自确认说明必须是文字" })
+  selfConfirmReason?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsUUID("4", { message: "确认幂等键必须是 UUID" })
+  confirmationActionId?: string;
 }

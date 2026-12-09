@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { yuanTextToCentsText, centsTextToYuanText } from "../../../lib/money";
 import {
+  computed,
   onBeforeUnmount,
   onMounted,
   ref,
   shallowRef,
   watch
 } from "vue";
+import { getActivePinia } from "pinia";
+import { useAuthStore } from "../../../auth/auth.store";
 import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
 import {
   confirmProjectAffiliateCompanyContract,
@@ -92,6 +95,12 @@ const confirmArmed = ref(false);
 const confirmVisible = ref(false);
 const confirmBusy = ref(false);
 const confirmError = ref("");
+const isSelfConfirmTarget = computed(() => {
+  const target = confirmTarget.value;
+  if (!target) return false;
+  const uid = getActivePinia() ? useAuthStore().user?.id ?? null : null;
+  return Boolean(uid && target.recordedByUserId === uid);
+});
 let projectGeneration = 0;
 let loadRequestId = 0;
 let confirmOperationSequence = 0;
@@ -509,14 +518,15 @@ function finishConfirm(context: ConfirmOperationContext) {
   confirmBusy.value = false;
 }
 
-function submitConfirm(values: { password: string }) {
+function submitConfirm(values: { password: string; reason?: string }) {
   const context = captureConfirmOperation();
   const request = confirmProjectAffiliateCompanyContract(
     context.projectId,
     requireCurrentConfirmContractId(context),
     {
       confirmationPassword: requireConfirmationPassword(values.password),
-      confirmationActionId: context.confirmationActionId
+      confirmationActionId: context.confirmationActionId,
+      ...(values.reason?.trim() ? { selfConfirmReason: values.reason.trim() } : {})
     }
   );
   confirmOperationSequence = context.operationId;
@@ -749,9 +759,13 @@ function errorMessage(error: unknown, fallback: string) {
       v-if="confirmArmed && selectedConfirmActionEnabled('confirm')"
       v-model="confirmVisible"
       title="确认施工企业与我方线下合同"
-      description="确认后合同正文、双方主体快照和文件摘要均不可覆盖或删除；此动作不是我方合同审批。"
+      :description="isSelfConfirmTarget
+        ? '您正在对本人登记的对上合同进行「主管自录自认」，须输入登录密码并填写自确认说明，系统将记入审计日志。'
+        : '确认后合同正文、双方主体快照和文件摘要均不可覆盖或删除；此动作不是我方合同审批。'"
       confirm-text="确认并冻结签名"
       :require-password="true"
+      :require-reason="isSelfConfirmTarget"
+      reason-label="主管自确认说明"
       :loading="confirmBusy"
       :error="confirmError"
       @confirm="submitConfirm"

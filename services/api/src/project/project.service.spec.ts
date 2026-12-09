@@ -1534,11 +1534,20 @@ describe("ProjectService", () => {
       confirmedAt: null
     });
     expect(tx.projectOwnerContract.findFirst).toHaveBeenCalledWith({
-      where: { projectId: "project-1", contractCode: "YZ-2026-001", voidedAt: null },
+      where: {
+        projectId: "project-1",
+        contractCode: "YZ-2026-001",
+        voidedAt: null,
+        status: { in: ["pending_confirm", "effective"] }
+      },
       select: { id: true }
     });
     expect(tx.projectOwnerContract.findFirst).toHaveBeenCalledWith({
-      where: { fileId: "file-1", voidedAt: null },
+      where: {
+        fileId: "file-1",
+        voidedAt: null,
+        status: { in: ["pending_confirm", "effective"] }
+      },
       select: { id: true }
     });
     expect(tx.projectOwnerContract.create).toHaveBeenCalledWith({
@@ -1691,11 +1700,20 @@ describe("ProjectService", () => {
       })
     ).rejects.toThrow("该业主主合同文件已登记");
     expect(tx.projectOwnerContract.findFirst).toHaveBeenNthCalledWith(1, {
-      where: { projectId: "project-1", contractCode: "YZ-2026-002", voidedAt: null },
+      where: {
+        projectId: "project-1",
+        contractCode: "YZ-2026-002",
+        voidedAt: null,
+        status: { in: ["pending_confirm", "effective"] }
+      },
       select: { id: true }
     });
     expect(tx.projectOwnerContract.findFirst).toHaveBeenNthCalledWith(2, {
-      where: { fileId: "file-1", voidedAt: null },
+      where: {
+        fileId: "file-1",
+        voidedAt: null,
+        status: { in: ["pending_confirm", "effective"] }
+      },
       select: { id: true }
     });
     expect(tx.fileObject.findUnique).not.toHaveBeenCalled();

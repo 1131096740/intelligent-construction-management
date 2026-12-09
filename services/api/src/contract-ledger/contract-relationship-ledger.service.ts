@@ -160,9 +160,34 @@ export class ContractRelationshipLedgerService {
         for (const c of upward) {const revision=upwardRevisionByContractId.get(c.id);rows.push({ ...base(c.projectId, c.id, "upward"), reference: c.contractReference, name: c.contractName,
           signingParty: c.affiliateNameSnapshot, counterparty: c.companyEntityNameSnapshot, companyEntityId: c.companyEntityId,
           amountCents: (revision?revision.amountCents:c.amountCents)?.toString() ?? null,documentAmountCents:c.amountCents?.toString(), occurredAt: c.signedAt.toISOString(), accountingEffect: revision?"按已确认修订后完整金额；原签文书保留，不新增收入成本":"对上往来依据；不并入下游合同额及项目成本" });}
-        const owners = await tx.projectOwnerContract.findMany({ where: { ...scope, status: "confirmed", signedAt: { lte: cutoff }, OR: [{ voidedAt: null }, { voidedAt: { gt: cutoff } }] }, take: MAX_ROWS + 1 }); assertBounded(owners);
-        for (const c of owners) rows.push({ ...base(c.projectId, c.id, "owner"), reference: c.contractCode, name: c.contractName,
-          signingParty: c.ownerName, counterparty: c.affiliateNameSnapshot ?? "施工企业", amountCents: c.amountCents.toString(), occurredAt: c.signedAt.toISOString(), accountingEffect: "业主合同依据；结算确认项目收入" });
+        const owners = await tx.projectOwnerContract.findMany({ where: { ...scope, status: { in: ["effective", "confirmed"] }, signedAt: { lte: cutoff }, OR: [{ voidedAt: null }, { voidedAt: { gt: cutoff } }] }, take: MAX_ROWS + 1 }); assertBounded(owners);
+        const ownerIds = owners.map((c) => c.id);
+        const ownerSupplements = ownerIds.length && typeof tx.projectOwnerContractSupplement?.findMany === "function"
+          ? await tx.projectOwnerContractSupplement.findMany({
+              where: {
+                ownerContractId: { in: ownerIds },
+                status: "effective",
+                signedAt: { lte: cutoff },
+                OR: [{ voidedAt: null }, { voidedAt: { gt: cutoff } }]
+              }
+            })
+          : [];
+        const supplementDeltaByOwnerId = new Map<string, bigint>();
+        for (const s of ownerSupplements) {
+          const delta = s.changeDirection === "decrease" ? -s.amountDeltaCents : s.changeDirection === "increase" ? s.amountDeltaCents : 0n;
+          supplementDeltaByOwnerId.set(s.ownerContractId, (supplementDeltaByOwnerId.get(s.ownerContractId) ?? 0n) + delta);
+        }
+        for (const c of owners) {
+          const delta = supplementDeltaByOwnerId.get(c.id) ?? 0n;
+          const amountCents = c.amountCents !== null
+            ? (c.amountCents + delta > 0n ? c.amountCents + delta : 0n).toString()
+            : c.estimatedAmountCents !== null && c.estimatedAmountCents !== undefined
+              ? (c.estimatedAmountCents + delta > 0n ? c.estimatedAmountCents + delta : 0n).toString()
+              : null;
+          rows.push({ ...base(c.projectId, c.id, "owner"), reference: c.contractCode, name: c.contractName,
+            signingParty: c.ownerName, counterparty: c.affiliateNameSnapshot ?? "施工企业", amountCents, occurredAt: c.signedAt.toISOString(),
+            accountingEffect: c.amountCents === null ? "业主合同依据（未约定固定总额）；结算确认项目收入" : delta !== 0n ? "业主合同依据（含已确认补充协议）；结算确认项目收入" : "业主合同依据；结算确认项目收入" });
+        }
       } else if (section === "settlements") {
         const [settlements, externalSettlements, ownerSettlements, signedSettlements] = await Promise.all([
           tx.settlement.findMany({ where: { ...scope, status: { in: FORMAL_SETTLEMENT } }, take: MAX_ROWS + 1 }),

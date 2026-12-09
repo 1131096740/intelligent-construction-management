@@ -72,3 +72,4 @@ export {
   canAccessJxcIntegration
 } from "./jxc-integration";
 export * from "./temporary-contract-advance";
+export * from "./business-party-category";

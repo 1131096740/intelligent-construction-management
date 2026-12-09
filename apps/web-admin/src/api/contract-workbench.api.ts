@@ -1388,8 +1388,17 @@ export interface VoidContractDraftPayload {
 // Business parties (GET/POST /business-parties)
 // ---------------------------------------------------------------------------
 
-export function listBusinessParties(query?: string, options?: GuardedRequestOptions) {
-  const qs = query ? `?query=${encodeURIComponent(query)}` : "";
+export function listBusinessParties(
+  query?: string,
+  categoryOrOptions?: string | GuardedRequestOptions,
+  maybeOptions?: GuardedRequestOptions
+) {
+  const category = typeof categoryOrOptions === "string" ? categoryOrOptions : undefined;
+  const options = typeof categoryOrOptions === "string" ? maybeOptions : categoryOrOptions;
+  const params = new URLSearchParams();
+  if (query) params.set("query", query);
+  if (category) params.set("category", category);
+  const qs = params.toString() ? `?${params.toString()}` : "";
   return readJson<unknown[]>(`/business-parties${qs}`, false, undefined, options);
 }
 

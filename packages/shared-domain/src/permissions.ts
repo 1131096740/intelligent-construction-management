@@ -259,7 +259,7 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "finance_director"
   ],
   "project.upstream_fund_fact.confirm": ["finance_staff", "finance_director"],
-  "project.affiliate_contract_fact.record": ["contract_staff"],
+  "project.affiliate_contract_fact.record": ["contract_staff", "contract_director"],
   "project.affiliate_contract_fact.confirm": ["contract_director"],
   "project.affiliate_settlement_fact.record": ["budget_staff"],
   "project.affiliate_settlement_fact.confirm": ["budget_staff"],
@@ -282,12 +282,12 @@ export const ACTION_REQUIRED_ROLES: Record<BusinessAction, readonly RoleKey[]> =
     "finance_staff",
     "finance_director"
   ],
-  "project.affiliate_company_contract.record": ["contract_staff"],
+  "project.affiliate_company_contract.record": ["contract_staff", "contract_director"],
   "project.affiliate_company_contract.confirm": ["contract_director"],
   "project.proxy_payment.record": ["finance_staff", "finance_director"],
   "project.upstream_settlement.record": ["budget_staff"],
   "project.upstream_settlement.confirm": ["budget_staff"],
-  "project.owner_contract.record": ["contract_staff"],
+  "project.owner_contract.record": ["contract_staff", "contract_director"],
   "project.owner_contract.confirm": ["contract_director"],
   "project.settlement_exception_quota.request": ["project_manager"],
   "project.settlement_exception_quota.approve": [

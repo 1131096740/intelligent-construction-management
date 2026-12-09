@@ -327,6 +327,7 @@ const reviewedBusinessTables = Object.freeze({
   ProjectProxyPayment: "测试项目代付款",
   ProjectUpstreamSettlement: "测试项目上游结算",
   ProjectOwnerContract: "测试项目业主合同",
+  ProjectOwnerContractSupplement: "测试项目业主合同补充协议",
   ProjectSettlementExceptionQuota: "测试项目结算例外额度",
   ProjectSettlementExceptionQuotaUsage: "测试项目结算例外额度占用",
   ProjectFinancingQuota: "测试项目融资额度",
@@ -714,7 +715,8 @@ const BUSINESS_ZEROING_LOGICAL_RELATIONS = Object.freeze([
     ["TemporaryContractAdvanceExecution", "temporaryAdvanceId", "TemporaryContractAdvance", "id"],
     ["TemporaryContractAdvanceContractConversion", "temporaryAdvanceId", "TemporaryContractAdvance", "id"],
     ["TemporaryContractAdvanceRefund", "temporaryAdvanceId", "TemporaryContractAdvance", "id"],
-    ["TemporaryContractAdvanceExpenseConversion", "temporaryAdvanceId", "TemporaryContractAdvance", "id"]
+    ["TemporaryContractAdvanceExpenseConversion", "temporaryAdvanceId", "TemporaryContractAdvance", "id"],
+    ["ProjectOwnerContractSupplement", "ownerContractId", "ProjectOwnerContract", "id"]
   ].map(([childTable, childColumn, parentTable, parentColumn]) =>
     Object.freeze({
       childTable,

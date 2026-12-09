@@ -18,10 +18,10 @@ import {
 } from "../../validation/static-field-validation";
 
 export class ExpectedContractOwnerRiskDto {
-  @IsIn(["clear", "missing_owner_contract", "exceeds_owner_contract"], {
+  @IsIn(["clear", "missing_owner_contract", "exceeds_owner_contract", "uncapped_owner_contract"], {
     message: "预期业主主合同风险状态不正确"
   })
-  status!: "clear" | "missing_owner_contract" | "exceeds_owner_contract";
+  status!: "clear" | "missing_owner_contract" | "exceeds_owner_contract" | "uncapped_owner_contract";
 
   @IsCanonicalMoneyText({
     typeMessage: "预期业主主合同金额格式不正确",

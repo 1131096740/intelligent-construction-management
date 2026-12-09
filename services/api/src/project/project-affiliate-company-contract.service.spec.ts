@@ -303,12 +303,17 @@ describe("ProjectAffiliateCompanyContractService", () => {
   it.each([
     [
       "contract_director",
-      [],
+      ["record_affiliate_company_contract"],
       [["confirm"], []]
     ],
     [
       "contract_staff",
       ["record_affiliate_company_contract"],
+      [[], []]
+    ],
+    [
+      "finance_staff",
+      [],
       [[], []]
     ]
   ])(

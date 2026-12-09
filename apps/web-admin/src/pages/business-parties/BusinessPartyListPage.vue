@@ -36,6 +36,16 @@
           @enter="loadParties"
           @clear="loadParties"
         />
+        <t-select
+          v-model="categoryFilter"
+          class="party-category-select"
+          size="small"
+          clearable
+          placeholder="按合作分类筛选"
+          aria-label="合作单位分类筛选"
+          :options="categoryOptions"
+          @change="loadParties"
+        />
         <t-button theme="primary" size="small" :loading="loading" @click="loadParties">
           查询
         </t-button>
@@ -53,7 +63,29 @@
           empty="暂无合作单位"
         >
           <template #unifiedSocialCreditCode="{ row }">
-            <span class="jg-mono-code">{{ row.unifiedSocialCreditCode || "未填写" }}</span>
+            <span class="jg-mono-code">{{ row.unifiedSocialCreditCode || "待补充" }}</span>
+          </template>
+          <template #categories="{ row }">
+            <div class="party-category-tags">
+              <t-tag
+                v-for="cat in (row.categories ?? [])"
+                :key="cat"
+                size="small"
+                variant="light"
+                theme="primary"
+              >
+                {{ categoryLabel(cat) }}
+              </t-tag>
+              <t-tag
+                v-if="row.autoCreatedSource"
+                size="small"
+                variant="outline"
+                theme="default"
+              >
+                自动建档
+              </t-tag>
+              <span v-if="!(row.categories?.length) && !row.autoCreatedSource" class="party-empty-tag">未分类</span>
+            </div>
           </template>
           <template #status="{ row }">
             <t-tag :theme="row.status === 'active' ? 'success' : 'default'" size="small" variant="light">
@@ -91,7 +123,22 @@
             </div>
             <dl>
               <div>
-                <dt>统一社会信用代码</dt><dd class="jg-mono-code">{{ party.unifiedSocialCreditCode || "未填写" }}</dd>
+                <dt>合作分类</dt>
+                <dd class="party-category-tags">
+                  <t-tag
+                    v-for="cat in (party.categories ?? [])"
+                    :key="cat"
+                    size="small"
+                    variant="light"
+                    theme="primary"
+                  >
+                    {{ categoryLabel(cat) }}
+                  </t-tag>
+                  <span v-if="!(party.categories?.length)">未分类</span>
+                </dd>
+              </div>
+              <div>
+                <dt>统一社会信用代码</dt><dd class="jg-mono-code">{{ party.unifiedSocialCreditCode || "待补充" }}</dd>
               </div>
               <div>
                 <dt>更新时间</dt><dd>{{ utcDateTimeToDateOnly(party.updatedAt) || "未记录" }}</dd>
@@ -110,6 +157,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import {
+  BUSINESS_PARTY_CATEGORY_OPTIONS,
+  businessPartyCategoryLabel
+} from "@jiangkong/shared-domain";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
@@ -125,6 +176,8 @@ interface PartyRow {
   id: string;
   name?: string;
   unifiedSocialCreditCode?: string | null;
+  categories?: string[];
+  autoCreatedSource?: string | null;
   createdAt?: string;
   updatedAt?: string;
   status?: string;
@@ -132,8 +185,11 @@ interface PartyRow {
 
 const router = useRouter();
 const route = useRoute();
+const categoryOptions = [...BUSINESS_PARTY_CATEGORY_OPTIONS];
+const categoryLabel = businessPartyCategoryLabel;
 const columns = [
   { colKey: "name", title: "名称", minWidth: 180 },
+  { colKey: "categories", title: "合作分类", minWidth: 200 },
   { colKey: "unifiedSocialCreditCode", title: "统一社会信用代码", minWidth: 180 },
   { colKey: "status", title: "状态", width: 90 },
   { colKey: "updatedAt", title: "更新时间", width: 142 },
@@ -141,6 +197,7 @@ const columns = [
   { colKey: "operation", title: "操作", width: 120, fixed: "right" }
 ];
 const query = ref("");
+const categoryFilter = ref("");
 const statusFilter = ref<"all" | "active" | "inactive">("all");
 const parties = ref<PartyRow[]>([]);
 const activeCount = computed(() => parties.value.filter((item) => item.status === "active").length);
@@ -169,7 +226,10 @@ function goCreate() {
 async function loadParties() {
   loading.value = true;
   try {
-    parties.value = (await listBusinessParties(query.value.trim() || undefined)) as PartyRow[];
+    parties.value = (await listBusinessParties(
+      query.value.trim() || undefined,
+      categoryFilter.value || undefined
+    )) as PartyRow[];
   } catch (error) {
     message.value = formatUnknownApiError(error, "加载合作单位失败");
     tone.value = "danger";
@@ -234,6 +294,22 @@ onBeforeUnmount(() => compactRecordQuery.removeEventListener("change", updateCom
 .party-search-input {
   flex: 1 1 300px;
   max-width: 440px;
+}
+
+.party-category-select {
+  width: 200px;
+}
+
+.party-category-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.party-empty-tag {
+  color: var(--jg-color-text-secondary);
+  font-size: 12px;
 }
 
 .party-link {

@@ -1420,10 +1420,30 @@ export class ProjectService {
     const contractName = requiredTrimmed(input.contractName, "请填写业主主合同名称");
     const contractCode = requiredTrimmed(input.contractCode, "请填写业主主合同编号");
     const signedAt = parseOwnerContractDate(input.signedAt);
-    const amountCents = normalizePositiveMoneyCents(
-      input.amountCents,
-      "业主主合同金额必须大于零"
-    );
+    const amountNature = input.amountNature ?? "fixed";
+    if (amountNature !== "fixed" && amountNature !== "uncapped") {
+      throw new BadRequestException("业主主合同金额性质不正确");
+    }
+    if (amountNature === "uncapped" && input.amountCents !== undefined) {
+      throw new BadRequestException("未约定总额的业主主合同不能填写固定合同金额");
+    }
+    if (amountNature === "fixed" && input.estimatedAmountCents !== undefined) {
+      throw new BadRequestException("固定总价业主主合同不需要填写预估参考金额");
+    }
+    const amountCents =
+      amountNature === "fixed"
+        ? normalizePositiveMoneyCents(
+            input.amountCents,
+            "业主主合同金额必须大于零"
+          )
+        : null;
+    const estimatedAmountCents =
+      amountNature === "uncapped" && input.estimatedAmountCents !== undefined
+        ? normalizePositiveMoneyCents(
+            input.estimatedAmountCents,
+            "业主主合同预估参考金额必须大于零"
+          )
+        : null;
     const taxRateBps = normalizeRequiredBps(
       input.taxRateBps,
       "业主主合同税率必须是 0 到 10000 之间的整数"
@@ -1438,9 +1458,22 @@ export class ProjectService {
       "请填写业主主合同质保金摘要"
     );
     const fileId = requiredTrimmed(input.fileId, "请上传业主主合同文件");
+    const confirmImmediately = input.confirmImmediately === true;
+    const immediatePassword = confirmImmediately
+      ? requiredTrimmed(input.confirmationPassword, "主管自录自认必须输入当前登录密码")
+      : undefined;
+    const immediateSelfConfirmReason = confirmImmediately
+      ? requiredTrimmed(input.selfConfirmReason, "合同部主管自录自认必须填写自确认说明")
+      : undefined;
+    if (confirmImmediately) {
+      if (!this.auth) {
+        throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+      }
+      await this.auth.confirmPassword(actorUserId, immediatePassword!);
+    }
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const recorded = await this.prisma.$transaction(async (tx) => {
         await lockMasterDataRow(tx, "Project", projectId);
         const project = await tx.project.findFirst({
           where: { id: projectId, isActive: true },
@@ -1454,7 +1487,12 @@ export class ProjectService {
         const affiliate = await resolveCurrentProjectAffiliate(tx, project.id);
 
         const existing = await tx.projectOwnerContract.findFirst({
-          where: { projectId: project.id, contractCode, voidedAt: null },
+          where: {
+            projectId: project.id,
+            contractCode,
+            voidedAt: null,
+            status: { in: ["pending_confirm", "effective"] }
+          },
           select: { id: true }
         });
 
@@ -1463,7 +1501,11 @@ export class ProjectService {
         }
 
         const existingFile = await tx.projectOwnerContract.findFirst({
-          where: { fileId, voidedAt: null },
+          where: {
+            fileId,
+            voidedAt: null,
+            status: { in: ["pending_confirm", "effective"] }
+          },
           select: { id: true }
         });
 
@@ -1492,6 +1534,11 @@ export class ProjectService {
           throw new BadRequestException("业主主合同正式文件尚未完成摘要校验，不能登记");
         }
 
+        const recordedByRoleKey = await resolveOwnerContractRecorderRole(tx, actorUserId, project.id);
+        if (confirmImmediately && recordedByRoleKey !== "contract_director") {
+          throw new ForbiddenException("只有合同部主管可以保存并立即自确认业主主合同");
+        }
+
         const ownerContract = await tx.projectOwnerContract.create({
           data: {
             projectId: project.id,
@@ -1499,7 +1546,9 @@ export class ProjectService {
             contractName,
             contractCode,
             signedAt,
+            ...(input.amountNature !== undefined ? { amountNature } : {}),
             amountCents,
+            ...(estimatedAmountCents !== null ? { estimatedAmountCents } : {}),
             taxRateBps,
             pricingMethod,
             paymentTermsSummary,
@@ -1512,6 +1561,7 @@ export class ProjectService {
             documentVersion: 1,
             fileContentSha256Snapshot: file.contentSha256,
             recordedByUserId: actorUserId,
+            ...(recordedByRoleKey ? { recordedByRoleKey } : {}),
             status: "pending_confirm"
           }
         });
@@ -1524,7 +1574,10 @@ export class ProjectService {
           metadata: {
             projectId: project.id,
             ownerContractId: ownerContract.id,
-            amountCents: moneyCentsToApi(amountCents),
+            amountNature,
+            amountCents: amountCents === null ? null : moneyCentsToApi(amountCents),
+            estimatedAmountCents:
+              estimatedAmountCents === null ? null : moneyCentsToApi(estimatedAmountCents),
             ownerName,
             contractName,
             contractCode,
@@ -1533,12 +1586,20 @@ export class ProjectService {
             affiliateNameSnapshot: affiliate.name,
             fileId,
             documentVersion: 1,
-            fileContentSha256Snapshot: file.contentSha256
+            fileContentSha256Snapshot: file.contentSha256,
+            ...(recordedByRoleKey ? { recordedByRoleKey } : {})
           }
         });
 
         return toOwnerContractReadModel(ownerContract);
       });
+      if (confirmImmediately && recorded.status === "pending_confirm") {
+        return await this.confirmOwnerContract(projectId, recorded.id, actorUserId, {
+          confirmationPassword: immediatePassword!,
+          selfConfirmReason: immediateSelfConfirmReason!
+        });
+      }
+      return recorded;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         throw new BadRequestException("当前项目已存在相同的业主主合同");
@@ -1572,6 +1633,20 @@ export class ProjectService {
         WHERE "id" = ${projectId}
         FOR UPDATE
       `);
+      const existingBeforeConfirm =
+        typeof tx.projectOwnerContract.findFirst === "function"
+          ? await tx.projectOwnerContract.findFirst({
+              where: { id: ownerContractId, projectId, status: "pending_confirm", voidedAt: null },
+              select: { id: true, recordedByUserId: true }
+            })
+          : null;
+      const isSelfConfirm = existingBeforeConfirm?.recordedByUserId === actorUserId;
+      const selfConfirmReason = isSelfConfirm
+        ? requiredTrimmed(
+            input.selfConfirmReason,
+            "合同部主管自录自认必须填写自确认说明"
+          )
+        : null;
       const updated = await tx.projectOwnerContract.updateMany({
         where: {
           id: ownerContractId,
@@ -1582,7 +1657,8 @@ export class ProjectService {
         data: {
           status: "effective",
           confirmedByUserId: actorUserId,
-          confirmedAt
+          confirmedAt,
+          ...(isSelfConfirm ? { selfConfirmed: true, selfConfirmReason } : {})
         }
       });
 
@@ -1605,11 +1681,14 @@ export class ProjectService {
         metadata: {
           projectId,
           ownerContractId: confirmed.id,
-          amountCents: projectMoneyToApi(confirmed.amountCents),
+          amountCents: confirmed.amountCents === null ? null : projectMoneyToApi(confirmed.amountCents),
           documentVersion: confirmed.documentVersion,
           fileContentSha256Snapshot: confirmed.fileContentSha256Snapshot,
           confirmedByUserId: actorUserId,
-          confirmedAt: confirmedAt.toISOString()
+          confirmedAt: confirmedAt.toISOString(),
+          ...(isSelfConfirm
+            ? { selfConfirmed: true, selfConfirmReason, auditTag: "主管自录自认" }
+            : {})
         }
       });
 
@@ -2327,7 +2406,9 @@ function toOwnerContractReadModel(ownerContract: {
   contractName: string;
   contractCode: string;
   signedAt: Date;
-  amountCents: bigint;
+  amountNature?: string;
+  amountCents: bigint | null;
+  estimatedAmountCents?: bigint | null;
   taxRateBps?: number | null;
   pricingMethod: string;
   paymentTermsSummary?: string | null;
@@ -2340,8 +2421,11 @@ function toOwnerContractReadModel(ownerContract: {
   documentVersion?: number;
   fileContentSha256Snapshot?: string | null;
   recordedByUserId: string;
+  recordedByRoleKey?: string | null;
   confirmedByUserId?: string | null;
   confirmedAt?: Date | null;
+  selfConfirmed?: boolean;
+  selfConfirmReason?: string | null;
   status: string;
   createdAt: Date;
   updatedAt: Date;
@@ -2353,7 +2437,12 @@ function toOwnerContractReadModel(ownerContract: {
     contractName: ownerContract.contractName,
     contractCode: ownerContract.contractCode,
     signedAt: ownerContract.signedAt.toISOString(),
-    amountCents: projectMoneyToApi(ownerContract.amountCents),
+    amountNature: ownerContract.amountNature ?? "fixed",
+    amountCents: ownerContract.amountCents === null ? null : projectMoneyToApi(ownerContract.amountCents),
+    estimatedAmountCents:
+      ownerContract.estimatedAmountCents === undefined || ownerContract.estimatedAmountCents === null
+        ? null
+        : projectMoneyToApi(ownerContract.estimatedAmountCents),
     taxRateBps: ownerContract.taxRateBps ?? null,
     pricingMethod: ownerContract.pricingMethod,
     paymentTermsSummary: ownerContract.paymentTermsSummary ?? null,
@@ -2367,12 +2456,47 @@ function toOwnerContractReadModel(ownerContract: {
     documentVersion: ownerContract.documentVersion ?? 1,
     fileContentSha256Snapshot: ownerContract.fileContentSha256Snapshot ?? null,
     recordedByUserId: ownerContract.recordedByUserId,
+    recordedByRoleKey: ownerContract.recordedByRoleKey ?? "contract_staff",
     confirmedByUserId: ownerContract.confirmedByUserId ?? null,
     confirmedAt: ownerContract.confirmedAt?.toISOString() ?? null,
+    selfConfirmed: ownerContract.selfConfirmed ?? false,
+    selfConfirmReason: ownerContract.selfConfirmReason ?? null,
     status: ownerContract.status,
     createdAt: ownerContract.createdAt.toISOString(),
     updatedAt: ownerContract.updatedAt.toISOString()
   };
+}
+
+async function resolveOwnerContractRecorderRole(
+  tx: Prisma.TransactionClient,
+  actorUserId: string,
+  projectId: string
+): Promise<"contract_staff" | "contract_director" | null> {
+  if (
+    typeof tx.userPosition?.findMany !== "function" ||
+    typeof tx.projectMember?.findMany !== "function" ||
+    typeof tx.position?.findMany !== "function"
+  ) {
+    return null;
+  }
+  const [globalPositions, projectPositions, projectMembers] = await Promise.all([
+    tx.userPosition.findMany({ where: { userId: actorUserId, projectId: null } }),
+    tx.userPosition.findMany({ where: { userId: actorUserId, projectId } }),
+    tx.projectMember.findMany({ where: { userId: actorUserId, projectId } })
+  ]);
+  const positionIds = [
+    ...new Set([...globalPositions, ...projectPositions].map((item) => item.positionId))
+  ];
+  const positions = positionIds.length
+    ? await tx.position.findMany({ where: { id: { in: positionIds } } })
+    : [];
+  const roles = new Set<string>([
+    ...positions.map((item) => item.key),
+    ...projectMembers.map((item) => item.positionKey)
+  ]);
+  if (roles.has("contract_director")) return "contract_director";
+  if (roles.has("contract_staff")) return "contract_staff";
+  return null;
 }
 
 function toSettlementExceptionQuotaReadModel(quota: {
