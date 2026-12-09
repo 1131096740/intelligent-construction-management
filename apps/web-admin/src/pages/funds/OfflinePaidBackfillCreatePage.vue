@@ -124,7 +124,9 @@ const loanOffsetCents = computed(() =>
       : 0n
 );
 const loanRepaidCents = computed(() =>
-  form.loanOffsetStatus === "partial" ? (parseYuanToCentsString(form.loanRepaidAmountYuan) ?? 0n) : 0n
+  form.loanOffsetStatus === "partial" && form.openingTreatment === "included_in_opening"
+    ? (parseYuanToCentsString(form.loanRepaidAmountYuan) ?? 0n)
+    : 0n
 );
 const remainingLoanCents = computed(() => {
   const paid = paidAmountCents.value ?? 0n;
@@ -171,6 +173,10 @@ watch(
 watch(
   () => [form.scopeKey, form.projectId, form.openingTreatment, form.paidAmountYuan],
   () => {
+    if (form.openingTreatment === "post_opening_deduct") {
+      form.loanRepaidAmountYuan = "";
+      repaymentVoucherFile.value = null;
+    }
     syncSingleEligibleSource();
   }
 );
@@ -310,7 +316,7 @@ async function submit() {
       loanOffsetAmountCents: form.businessType === "employee_loan" ? loanOffsetCents.value.toString() : null,
       loanRepaidAmountCents: form.businessType === "employee_loan" ? loanRepaidCents.value.toString() : null,
       summary: form.summary.trim(),
-      reason: form.reason.trim(),
+      reason: form.reason.trim() || undefined,
       offlineDocumentNo: form.offlineDocumentNo.trim() || null,
       note: form.note.trim() || null,
       combinedApprovalAndPaymentProof: form.combinedApprovalAndPaymentProof,
@@ -454,7 +460,7 @@ onMounted(async () => {
             >
               <t-select
                 v-model="form.scopeKey"
-                :options="options.accounts.map(a => ({ label: `${a.name}（期初核对日 ${a.asOfDate} · 余额 ${formatLedgerMoney(a.balanceYuan)}）`, value: a.scopeKey }))"
+                :options="options.accounts.map(a => ({ label: `${a.name}（最近余额核对日 ${a.asOfDate} · 余额 ${formatLedgerMoney(a.balanceYuan)}）`, value: a.scopeKey }))"
                 placeholder="请选择付款账户"
               />
             </t-form-item>
@@ -480,10 +486,10 @@ onMounted(async () => {
                 value="post_opening_deduct"
                 :disabled="!canDeductCurrentBalance || isBeforeOpeningDate"
               >
-                期初之后实付（扣减当前账户余额，记入变动流水）
+                最近余额核对之后实付（扣减当前账户余额，记入变动流水）
               </t-radio>
               <t-radio value="included_in_opening">
-                已含在期初余额内（仅补录归档与成本/暂支，绝不重复扣减当前余额）
+                已含在当前核对余额内（仅补录归档与成本/暂支，绝不重复扣减当前余额）
               </t-radio>
             </t-radio-group>
           </t-form-item>
@@ -491,17 +497,17 @@ onMounted(async () => {
           <t-alert
             v-if="selectedAccount && !canDeductCurrentBalance"
             theme="info"
-            message="出纳可协助补录公共现金「已含期初余额内」的历史单据（提交后由财务主管复核生效）；期初后扣减公共现金实时余额须由当前现金保管人（综合部主管）本人办理。"
+            message="出纳可协助补录公共现金「已含在当前核对余额内」的历史单据（提交后由财务主管复核生效）；核对后扣减公共现金实时余额须由当前现金保管人（综合部主管）本人办理。"
           />
           <t-alert
             v-else-if="isSameDayAsOpening"
             theme="warning"
-            :message="`付款日期与该账户期初核对日期（${selectedAccount?.asOfDate}）为同一天：若期初盘点余额时尚未扣除此笔支出，请选择「期初之后实付」；若已包含在期初余额内，请选择「已含在期初余额内」。`"
+            :message="`付款日期与该账户最近余额核对日（${selectedAccount?.asOfDate}，期初或最近一次核对）为同一天：若核对余额时尚未扣除此笔支出，请选择「最近余额核对之后实付」；若已包含在当前核对余额内，请选择「已含在当前核对余额内」。`"
           />
           <t-alert
             v-else-if="isBeforeOpeningDate"
             theme="info"
-            :message="`付款日期早于该账户期初核对日期（${selectedAccount?.asOfDate}），系统已自动锁定为「已含在期初余额内（不重复扣减当前余额）」。`"
+            :message="`付款日期早于该账户最近余额核对日（${selectedAccount?.asOfDate}），系统已自动锁定为「已含在当前核对余额内（不重复扣减当前余额）」。`"
           />
         </t-form>
       </section>
@@ -595,13 +601,21 @@ onMounted(async () => {
                   placeholder="例如：3000.00"
                 />
               </t-form-item>
-              <t-form-item label="已退回现金金额（元，可选）">
+              <t-form-item
+                v-if="form.openingTreatment === 'included_in_opening'"
+                label="已退回现金金额（元，仅历史已含核对余额内单据填写）"
+              >
                 <t-input
                   v-model="form.loanRepaidAmountYuan"
                   placeholder="例如：500.00"
                 />
               </t-form-item>
             </div>
+            <t-alert
+              v-if="form.loanOffsetStatus === 'partial' && form.openingTreatment === 'post_opening_deduct'"
+              theme="info"
+              message="核对后扣减当前余额的暂支单若员工已退回现金，请先按原借支金额补录挂账，再通过「暂支余款退回」单独登记现金入账，确保实盘余额与一出一进流水严格一致。"
+            />
 
             <p class="backfill-loan-summary">
               <span>已发票冲抵入成本：<strong>¥{{ centsTextToYuanText(loanOffsetCents.toString()) }}</strong></span>
@@ -629,13 +643,10 @@ onMounted(async () => {
             </t-form-item>
           </div>
 
-          <t-form-item
-            label="付款原因与详细说明"
-            required-mark
-          >
+          <t-form-item label="付款原因 / 补充说明（选填，不填则默认沿用业务摘要）">
             <t-textarea
               v-model="form.reason"
-              placeholder="说明具体事由、线下签批人及付款情况"
+              placeholder="选填：需要补充交代线下签批人、背景或特殊情况时填写；留空则自动沿用上方业务摘要"
             />
           </t-form-item>
 
@@ -766,7 +777,7 @@ onMounted(async () => {
           </div>
 
           <div
-            v-if="form.businessType === 'employee_loan' && form.loanOffsetStatus === 'partial'"
+            v-if="form.businessType === 'employee_loan' && form.loanOffsetStatus === 'partial' && form.openingTreatment === 'included_in_opening'"
             class="backfill-upload-card"
           >
             <div class="backfill-upload-head">

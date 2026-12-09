@@ -205,7 +205,7 @@ export class OfflinePaidBackfillService {
     return this.prisma.$transaction(async tx => {
       const actorRoles = await this.resolveRoles(tx, actorUserId);
       if (!actorRoles.some(role => OFFLINE_BACKFILL_CREATE_ROLES.includes(role))) {
-        throw new ForbiddenException("只有综合部主管、财务专员（出纳）或财务主管可以进入补录页面");
+        throw new ForbiddenException("只有综合部主管、出纳或财务主管可以进入补录页面");
       }
 
       const isComprehensiveDirector = actorRoles.includes("comprehensive_director");
@@ -315,7 +315,7 @@ export class OfflinePaidBackfillService {
     await this.prisma.$transaction(async tx => {
       const actorRoles = await this.resolveRoles(tx, actorUserId);
       if (!actorRoles.some(role => OFFLINE_BACKFILL_CREATE_ROLES.includes(role))) {
-        throw new ForbiddenException("只有综合部主管、财务专员（出纳）或财务主管可以上传补录凭据");
+        throw new ForbiddenException("只有综合部主管、出纳或财务主管可以上传补录凭据");
       }
     });
 
@@ -336,9 +336,8 @@ export class OfflinePaidBackfillService {
     requiredPastChinaDate(input.paidOn, "实际付款日期");
     const paidAmountCents = parsePositiveCents(input.paidAmountCents, "实际付款金额");
     const summary = input.summary.trim();
-    const reason = input.reason.trim();
     if (!summary) throw new BadRequestException("请填写业务摘要");
-    if (!reason) throw new BadRequestException("请填写付款原因");
+    const reason = input.reason?.trim() || summary;
 
     const approvalProofFileId = input.approvalProofFileId.trim();
     const paymentVoucherFileId = input.combinedApprovalAndPaymentProof ? null : (input.paymentVoucherFileId?.trim() || null);
@@ -391,6 +390,11 @@ export class OfflinePaidBackfillService {
       } else {
         loanOffsetAmountCents = parseNonNegativeCents(input.loanOffsetAmountCents, "已发票冲抵金额");
         loanRepaidAmountCents = parseNonNegativeCents(input.loanRepaidAmountCents, "已退回现金金额");
+        if (input.openingTreatment === "post_opening_deduct" && loanRepaidAmountCents > 0n) {
+          throw new BadRequestException(
+            "最近余额核对之后扣减当前余额的员工暂支不可直接抵扣退回现金；请先按原借支金额补录挂账，再通过「暂支余款退回」单独登记现金入账，确保余额与流水一出一进严格一致"
+          );
+        }
         if (loanOffsetAmountCents === 0n && loanRepaidAmountCents === 0n) {
           throw new BadRequestException("部分冲抵时，已发票冲抵金额与已退回金额不能同时为 0");
         }
@@ -468,7 +472,7 @@ export class OfflinePaidBackfillService {
       throw new ConflictException("该账户登记余额版本已变化，请刷新资金来源后重新确认");
     }
     if (params.paidOn < current.asOfDate) {
-      throw new ConflictException(`付款日期（${params.paidOn}）早于账户核对日期（${current.asOfDate}），该笔支出应已包含在期初余额内，不能重复扣减`);
+      throw new ConflictException(`付款日期（${params.paidOn}）早于该账户最近余额核对日期（${current.asOfDate}），该笔支出应已包含在当前核对余额内，不能重复扣减`);
     }
 
     const available = await availableRegisteredBalance(tx, current);
@@ -610,7 +614,7 @@ export class OfflinePaidBackfillService {
     return this.prisma.$transaction(async tx => {
       const actorRoles = await this.resolveRoles(tx, actorUserId);
       if (!actorRoles.some(role => OFFLINE_BACKFILL_CREATE_ROLES.includes(role))) {
-        throw new ForbiddenException("只有综合部主管、财务专员（出纳）或财务主管可以补录线下已付单据");
+        throw new ForbiddenException("只有综合部主管、出纳或财务主管可以补录线下已付单据");
       }
 
       const normalized = await this.validateNormalizedForm(tx, input);
@@ -654,7 +658,7 @@ export class OfflinePaidBackfillService {
       }
       if (normalized.openingTreatment === "post_opening_deduct" && normalized.paidOn < currentReg.asOfDate) {
         throw new BadRequestException(
-          `付款日期（${normalized.paidOn}）早于该账户期初核对日期（${currentReg.asOfDate}），该笔支出应已包含在期初余额内，请选择「已含在期初余额内（不扣当前余额）」`
+          `付款日期（${normalized.paidOn}）早于该账户最近余额核对日期（${currentReg.asOfDate}），该笔支出应已包含在当前核对余额内，请选择「已含在当前核对余额内（不重复扣减）」`
         );
       }
 
@@ -668,7 +672,7 @@ export class OfflinePaidBackfillService {
       if (isPublicCash) {
         if (normalized.openingTreatment === "post_opening_deduct") {
           if (!isPublicCashCustodian) {
-            throw new ForbiddenException("期初之后需扣减公共现金当前余额的补录，仅限当前具名公共现金保管人（综合部主管）发起");
+            throw new ForbiddenException("最近余额核对之后需扣减公共现金当前余额的补录，仅限当前具名公共现金保管人（综合部主管）发起");
           }
         } else {
           if (!isPublicCashCustodian && !isFinanceStaff && !isFinanceDirector) {
@@ -677,7 +681,7 @@ export class OfflinePaidBackfillService {
         }
       } else {
         if (!isFinanceStaff && !isFinanceDirector) {
-          throw new ForbiddenException("公司资金账户的线下已付补录仅限财务专员（出纳）或财务主管发起");
+          throw new ForbiddenException("公司资金账户的线下已付补录仅限出纳或财务主管发起");
         }
       }
 
@@ -856,6 +860,9 @@ export class OfflinePaidBackfillService {
       if (existing.createdByUserId !== actorUserId) {
         throw new ForbiddenException("仅原制单人可以修改重提被退回的补录单据");
       }
+      if (!actorRoles.includes("finance_staff") && !actorRoles.includes("finance_director")) {
+        throw new ForbiddenException("当前账号已不具备出纳或财务主管岗位权限，无法修改重提");
+      }
       if (existing.revision !== input.expectedRevision) {
         throw new ConflictException("单据版本已变化，请刷新后重试");
       }
@@ -877,7 +884,7 @@ export class OfflinePaidBackfillService {
       });
       if (!currentReg) throw new ConflictException("所选资金账户尚未完成期初登记");
       if (normalized.openingTreatment === "post_opening_deduct" && normalized.paidOn < currentReg.asOfDate) {
-        throw new BadRequestException(`付款日期早于账户核对日期（${currentReg.asOfDate}），请选择已含期初不扣余额`);
+        throw new BadRequestException(`付款日期早于该账户最近余额核对日期（${currentReg.asOfDate}），请选择「已含在当前核对余额内（不重复扣减）」`);
       }
 
       const normalizedAllocations = normalized.openingTreatment === "post_opening_deduct"

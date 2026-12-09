@@ -22,7 +22,7 @@ import { CorrectFundBalanceDto, ConfirmFundBalanceDto, RegisterFundBalanceDto } 
 
 type Registration = Prisma.FundAccountBalanceRegistrationGetPayload<{ include: { sources: true } }>;
 const normalizedOpeningPermission = (kind: string, roles: readonly RoleKey[]) => kind === "public_cash" ? roles.includes("comprehensive_director") : roles.includes("finance_staff");
-const READ_ROLES: readonly RoleKey[] = ["finance_staff", "finance_director", "comprehensive_director"];
+const READ_ROLES: readonly RoleKey[] = ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director"];
 @Injectable()
 export class FundAccountService {
   private readonly roles: CompanyRoleResolverService;

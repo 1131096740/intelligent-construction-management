@@ -17,7 +17,7 @@
     "totalVueFileCount": 248,
     "parsedVueFileCount": 248,
     "reachableProductionModuleCount": 417,
-    "templateEventDirectiveCount": 1572,
+    "templateEventDirectiveCount": 1574,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 448,
     "candidateProductionMutationConsumerCount": 448,
@@ -12525,7 +12525,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 993,
+        "sourceLine": 1066,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12590,7 +12590,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 884,
+        "sourceLine": 957,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12659,7 +12659,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 891,
+        "sourceLine": 964,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12728,7 +12728,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 986,
+        "sourceLine": 1059,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12794,7 +12794,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1007,
+        "sourceLine": 1080,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -18406,7 +18406,7 @@
         "event": "call",
         "handler": "createOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 202,
+        "sourceLine": 208,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18593,7 +18593,7 @@
         "event": "call",
         "handler": "uploadOfflineBackfillProofWithCapability",
         "kind": "background_call",
-        "sourceLine": 195,
+        "sourceLine": 201,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18663,7 +18663,7 @@
         "event": "call",
         "handler": "resubmitOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 211,
+        "sourceLine": 217,
         "sourceColumn": 0
       },
       "semantic": "business_write",

@@ -392,11 +392,11 @@ describe("OfflinePaidBackfillService", () => {
     expect(state.registrations.filter(r => r.accountId === "acc-cash")).toHaveLength(1);
   });
 
-  it("员工暂支备用金支持部分冲抵（仅剩余挂账员工暂支账户），冲销时若已被报销预留则拦截保护", async () => {
+  it("员工暂支备用金支持部分冲抵（仅剩余挂账员工暂支账户），期初后扣余额禁止直接抵扣退回现金，冲销时若已被报销预留则拦截保护", async () => {
     const { service, state } = createHarness();
 
-    // 借 5000 元，已拿 3000 元发票冲抵，已退 500 元，剩余 1500 元挂账
-    const created = await service.create("u-keeper", {
+    // 期初后扣减当前余额时，不允许直接填写已退回现金金额（防止实盘余额与现金流水偏少）
+    await expect(service.create("u-keeper", {
       businessType: "employee_loan",
       scopeKey: "public_cash",
       openingTreatment: "post_opening_deduct",
@@ -408,8 +408,29 @@ describe("OfflinePaidBackfillService", () => {
       loanOffsetAmountCents: "300000",
       loanRepaidAmountCents: "50000",
       invoiceFileId: "file-inv-1",
-      summary: "工地临时备用金（部分冲抵）",
-      reason: "现场采购垫付备用金，已收回部分发票与现金",
+      summary: "工地临时备用金（期初后错误直接抵退回现金）",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-loan-proof-bad",
+      expectedRegistrationId: "reg-cash-1",
+      sourceAllocations: [{ sourceBatchId: "src-cash-daily", amountCents: "500000" }],
+      confirmationPassword: "ValidPwd!1",
+      idempotencyKey: "idem-loan-repaid-blocked"
+    })).rejects.toThrow(BadRequestException);
+
+    // 借 5000 元，已拿 3000 元发票冲抵，剩余 2000 元挂账；reason 留空时自动沿用 summary
+    const created = await service.create("u-keeper", {
+      businessType: "employee_loan",
+      scopeKey: "public_cash",
+      openingTreatment: "post_opening_deduct",
+      paidOn: "2026-12-09",
+      paidAmountCents: "500000",
+      projectId: "proj-1",
+      loanBorrowerUserId: "u-emp",
+      loanOffsetStatus: "partial",
+      loanOffsetAmountCents: "300000",
+      loanRepaidAmountCents: "0",
+      invoiceFileId: "file-inv-1",
+      summary: "工地临时备用金（部分发票冲抵）",
       combinedApprovalAndPaymentProof: true,
       approvalProofFileId: "file-loan-proof-1",
       expectedRegistrationId: "reg-cash-1",
@@ -418,12 +439,13 @@ describe("OfflinePaidBackfillService", () => {
       idempotencyKey: "idem-loan-partial-1"
     });
 
-    expect(created.remainingLoanAmountCents).toBe("150000");
+    expect(created.reason).toBe("工地临时备用金（部分发票冲抵）");
+    expect(created.remainingLoanAmountCents).toBe("200000");
     expect(state.loanAccounts).toHaveLength(1);
-    expect(state.loanAccounts[0].balanceAmountCents).toBe(150000n);
+    expect(state.loanAccounts[0].balanceAmountCents).toBe(200000n);
     expect(state.loanEntries).toHaveLength(1);
 
-    // 模拟员工后续报销已预留了这笔 1500 元中的 500 元 -> 此时禁止直接冲销
+    // 模拟员工后续报销已预留了这笔 2000 元中的 500 元 -> 此时禁止直接冲销
     state.loanAccounts[0].reservedOffsetAmountCents = 50000n;
     await expect(service.reverse("u-fd", created.id, {
       reason: "尝试强行冲销",
@@ -440,6 +462,64 @@ describe("OfflinePaidBackfillService", () => {
     });
     expect(reversed.status).toBe("reversed");
     expect(state.loanAccounts[0].balanceAmountCents).toBe(0n);
+
+    // 已含在当前核对余额内的历史暂支允许同时填写已发票冲抵与已退回现金
+    const histLoan = await service.create("u-keeper", {
+      businessType: "employee_loan",
+      scopeKey: "public_cash",
+      openingTreatment: "included_in_opening",
+      paidOn: "2026-12-01",
+      paidAmountCents: "500000",
+      projectId: "proj-1",
+      loanBorrowerUserId: "u-emp",
+      loanOffsetStatus: "partial",
+      loanOffsetAmountCents: "300000",
+      loanRepaidAmountCents: "50000",
+      invoiceFileId: "file-inv-2",
+      summary: "历史备用金（部分发票冲抵+已退现金）",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-loan-proof-hist",
+      confirmationPassword: "ValidPwd!1",
+      idempotencyKey: "idem-loan-hist-repaid"
+    });
+    expect(histLoan.remainingLoanAmountCents).toBe("150000");
+    expect(state.loanAccounts[0].balanceAmountCents).toBe(150000n);
+  });
+
+  it("被退回的补录单若原制单人已失去出纳/财务主管岗位则禁止修改重提", async () => {
+    const { service, state } = createHarness();
+    const submitted = await service.create("u-cashier", {
+      businessType: "incidental_expense",
+      scopeKey: "public_cash",
+      openingTreatment: "included_in_opening",
+      paidOn: "2026-12-05",
+      paidAmountCents: "50000",
+      payeeName: "快递",
+      summary: "历史快递费",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-role-1",
+      idempotencyKey: "idem-role-1"
+    });
+    await service.returnRecord("u-fd", submitted.id, {
+      expectedRevision: 1,
+      returnReason: "补充凭据",
+      idempotencyKey: "ret-role-1"
+    });
+    // 模拟原制单人调岗失去出纳权限
+    state.rolesByUser.set("u-cashier", ["employee"]);
+    await expect(service.resubmit("u-cashier", submitted.id, {
+      expectedRevision: 1,
+      businessType: "incidental_expense",
+      scopeKey: "public_cash",
+      openingTreatment: "included_in_opening",
+      paidOn: "2026-12-05",
+      paidAmountCents: "50000",
+      payeeName: "快递",
+      summary: "历史快递费重提",
+      combinedApprovalAndPaymentProof: true,
+      approvalProofFileId: "file-role-1",
+      idempotencyKey: "resub-role-1"
+    })).rejects.toThrow(ForbiddenException);
   });
 
   it("期初之前日期禁止选择「期初后扣减当前余额」防呆校验", async () => {

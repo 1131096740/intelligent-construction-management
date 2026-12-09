@@ -35,6 +35,9 @@ describe("线下已审批已付款补录（Issue #635）前端结构与规范守
     expect(createPage).toContain("post_opening_deduct");
     expect(createPage).toContain("included_in_opening");
     expect(createPage).toContain("form.confirmationPassword");
+    expect(createPage).toContain("最近余额核对日");
+    expect(createPage).toContain("暂支余款退回");
+    expect(createPage).toContain("不填则默认沿用业务摘要");
   });
 
   it("补录详情页具备财务主管复核、退回修改、重新提交、冲销作废及私有凭据权限下载", () => {

@@ -362,7 +362,7 @@ onMounted(load);
           <div><dt>补录编号</dt><dd class="jg-mono-code">{{ detail.code }}</dd></div>
           <div><dt>业务类型</dt><dd>{{ detail.businessTypeLabel }}</dd></div>
           <div><dt>实际付款账户</dt><dd>{{ detail.accountName }}</dd></div>
-          <div><dt>余额归属口径</dt><dd>{{ detail.openingTreatment === 'post_opening_deduct' ? '期初之后实付（扣减当前余额）' : '已含在期初余额内（不扣当前余额）' }}</dd></div>
+          <div><dt>余额归属口径</dt><dd>{{ detail.openingTreatment === 'post_opening_deduct' ? '最近余额核对之后实付（扣减当前余额）' : '已含在当前核对余额内（不重复扣减）' }}</dd></div>
           <div><dt>实际付款日期</dt><dd class="jg-mono-code">{{ detail.paidOn }}</dd></div>
           <div><dt>实际付款金额</dt><dd><strong class="backfill-detail__amount">{{ formatLedgerMoney(detail.paidAmountYuan) }}</strong></dd></div>
           <div><dt>归属项目</dt><dd>{{ detail.projectName }}</dd></div>

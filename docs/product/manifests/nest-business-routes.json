@@ -2851,6 +2851,7 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -2873,6 +2874,7 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -2949,6 +2951,7 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -4540,6 +4543,7 @@
         "chairman",
         "comprehensive_director",
         "deputy_general_manager",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager"

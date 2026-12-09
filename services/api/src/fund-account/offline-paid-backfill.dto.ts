@@ -114,9 +114,10 @@ export class CreateOfflinePaidBackfillDto {
   @Length(1, 300, { message: "业务摘要请控制在 1-300 字" })
   summary!: string;
 
-  @IsString({ message: "请填写付款原因" })
-  @Length(1, 1000, { message: "付款原因请控制在 1-1000 字" })
-  reason!: string;
+  @IsOptional()
+  @IsString({ message: "付款原因格式不正确" })
+  @MaxLength(1000, { message: "付款原因请控制在 1000 字以内" })
+  reason?: string | null;
 
   @IsOptional()
   @IsString()

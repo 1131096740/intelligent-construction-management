@@ -12331,7 +12331,8 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/expense-claims/ExpenseClaimWorkbenchPage.vue"
+        "apps/web-admin/src/pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
+        "apps/web-admin/src/pages/funds/FundAccountsPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []

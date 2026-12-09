@@ -111,6 +111,7 @@ describe("navigation entry access matrix", () => {
       "project_fund_dispute",
       "historical_operating_takeover",
       "historical_expense",
+      "fund_account",
       "fund_movement_workbench",
       "fund_flow",
       "company_transfer_ledger",
@@ -123,7 +124,6 @@ describe("navigation entry access matrix", () => {
       expect(accountant.has(allowed)).toBe(true);
     }
     for (const denied of [
-      "fund_account",
       "fund_handling_workbench",
       "fund_execution_cases",
       "audit_logs",

@@ -134,6 +134,12 @@ describe("registered fund accounts public HTTP (synthetic database)", () => {
     expect(await get("keeper", "/fund-accounts/public_cash")).toMatchObject({ status: 200, body: {
       canRegisterAdvance: false, canRecoverAdvance: true, canRegisterCompanyOwned: false, canRecoverCompanyOwned: false
     } });
+    expect(await get("accountant", "/fund-accounts")).toMatchObject({ status: 200 });
+    expect(await get("accountant", company)).toMatchObject({ status: 200, body: {
+      canRegisterOpening: false, canRegisterBalance: false, canRequestCorrection: false, canReview: false,
+      canRegisterAdvance: false, canRecoverAdvance: false, canRegisterCompanyOwned: false, canRecoverCompanyOwned: false
+    } });
+    expect((await post(basis, "accountant")).status).toBe(403);
     expect((await get("employee", company)).status).toBe(403);
   });
   it("keeps an explicitly reconciled zero distinct from an unknown balance", async () => {

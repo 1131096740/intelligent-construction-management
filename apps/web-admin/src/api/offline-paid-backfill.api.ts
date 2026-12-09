@@ -155,7 +155,7 @@ export interface CreateOfflinePaidBackfillInput {
   loanOffsetAmountCents?: string | null;
   loanRepaidAmountCents?: string | null;
   summary: string;
-  reason: string;
+  reason?: string | null;
   offlineDocumentNo?: string | null;
   note?: string | null;
   combinedApprovalAndPaymentProof: boolean;

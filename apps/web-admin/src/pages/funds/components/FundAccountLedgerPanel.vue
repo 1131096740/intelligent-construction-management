@@ -322,7 +322,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
           v-if="openingIncludedCount > 0 || localFilters.includeOpeningIncluded"
           v-model="localFilters.includeOpeningIncluded"
         >
-          显示已含期初的历史合同实付（不扣余额 · {{ openingIncludedCount }} 条）
+          显示已含当前核对余额的历史实付/补录（不扣余额 · {{ openingIncludedCount }} 条）
         </t-checkbox>
       </div>
     </div>

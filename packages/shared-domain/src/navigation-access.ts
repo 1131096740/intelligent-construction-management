@@ -59,8 +59,16 @@ export const AUDIT_READ_ROLE_KEYS = [
   "super_admin"
 ] as const satisfies readonly RoleKey[];
 
-/** 资金账户与资金办理（`GET /fund-accounts`）的只读岗位。 */
+/** 资金账户（`GET /fund-accounts`）的只读岗位（含会计只读查账）。 */
 export const FUND_ACCOUNT_READ_ROLE_KEYS = [
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "comprehensive_director"
+] as const satisfies readonly RoleKey[];
+
+/** 资金办理工作台及资金账户写入口的办理岗位（不含只读会计）。 */
+export const FUND_HANDLING_WORKBENCH_ROLE_KEYS = [
   "finance_staff",
   "finance_director",
   "comprehensive_director"
@@ -206,7 +214,7 @@ export const NAVIGATION_ENTRY_ACCESS = {
       "contract.create"
     ]
   },
-  fund_handling_workbench: { kind: "positions", roles: FUND_ACCOUNT_READ_ROLE_KEYS },
+  fund_handling_workbench: { kind: "positions", roles: FUND_HANDLING_WORKBENCH_ROLE_KEYS },
   fund_execution_cases: {
     kind: "positions",
     roles: [...new Set<RoleKey>([...FUND_EXECUTION_READ_ROLE_KEYS, ...FINAL_APPROVAL_ROLES, "deputy_general_manager"])]

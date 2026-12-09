@@ -19,6 +19,7 @@ import {
  * 本身同样是派生值，不再新增岗位清单。
  */
 export const fundFlowRoleKeys = navigationEntryRoleKeys("fund_flow") ?? [];
+export const fundAccountRoleKeys = navigationEntryRoleKeys("fund_account") ?? [];
 export const fundsWorkbenchRoleKeys = navigationEntryRoleKeys("fund_handling_workbench") ?? [];
 export const otherProjectPaymentRoleKeys = navigationEntryRoleKeys("other_project_payment") ?? [];
 export const fundMovementRoleKeys = navigationEntryRoleKeys("fund_movement_workbench") ?? [];
@@ -509,7 +510,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "资金账户",
         component: () => import("../pages/funds/FundAccountsPage.vue"),
-        meta: { requiredGlobalRoleKeys: fundsWorkbenchRoleKeys, title: "资金账户" }
+        meta: { requiredGlobalRoleKeys: fundAccountRoleKeys, title: "资金账户" }
       },
       {
         path: "统一资金办理工作台",

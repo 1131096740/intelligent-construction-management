@@ -5,7 +5,7 @@ import { RequireProjectRole } from "../auth/decorators/require-project-role.deco
 import { FUND_REVIEW_ACTION } from "./fund-account-duty";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
-import { FUND_ACCOUNT_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
+import { FUND_ACCOUNT_READ_ROLE_KEYS, FUND_HANDLING_WORKBENCH_ROLE_KEYS } from "@jiangkong/shared-domain";
 import { CorrectFundBalanceDto, ConfirmFundBalanceDto, RegisterFundBalanceDto } from "./fund-account.dto";
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { FundBalanceReviewNotificationService } from "./fund-balance-review-notification.service";
@@ -47,7 +47,7 @@ export class FundAccountController {
     return this.balanceNotifications.retry(id, actor.id, body.attemptId, body.expectedApprovalInstanceId);
   }
   @Post("openings")
-  @RequirePositions(...FUND_ACCOUNT_READ_ROLE_KEYS)
+  @RequirePositions(...FUND_HANDLING_WORKBENCH_ROLE_KEYS)
   registerOpening(@CurrentUser() actor: AuthenticatedUser, @Body() input: RegisterFundBalanceDto) { return this.accounts.registerOpening(actor.id, input); }
   @Post("corrections")
   @RequirePositions("finance_staff", "finance_director")
