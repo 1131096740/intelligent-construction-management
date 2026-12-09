@@ -506,4 +506,138 @@ describe("appendRegisteredOperationalPayment public cash & project-borne batch 1
       })
     ).rejects.toThrow(ConflictException);
   });
+
+  it("allows public_cash project and non-project operational payments from company_daily pool while still blocking other-project earmarks", async () => {
+    jest.mocked(assertRegisteredPaymentActor).mockResolvedValue(["comprehensive_director"] as never);
+    const { tx: projTx } = buildPublicCashTx({
+      custodianId: "director-yang",
+      sources: [
+        {
+          id: "cash-batch-daily",
+          lineNo: 1,
+          amountYuan: "10738.2600",
+          sourceStatus: "known",
+          sourceName: "杨颖个卡",
+          projectStatus: "company_daily",
+          projectId: null
+        },
+        {
+          id: "cash-batch-other-proj",
+          lineNo: 2,
+          amountYuan: "3000.0000",
+          sourceStatus: "known",
+          sourceName: "二标段专款现金",
+          projectStatus: "project",
+          projectId: "proj-caohai-2"
+        }
+      ]
+    });
+
+    const projectRes = await appendRegisteredOperationalPayment(projTx as never, {
+      sourceType: "expense_claim_payment_execution",
+      executionId: "exec-cash-daily-proj",
+      actorUserId: "director-yang",
+      projectId: "proj-caohai-1",
+      originalDebtorCompanyId: null,
+      amountCents: 548100n,
+      paidAt: new Date("2026-12-09T04:00:00.000Z"),
+      funding: {
+        scopeKey: "public_cash",
+        expectedRegistrationId: "reg-cash-1",
+        sourceAllocations: [{ sourceBatchId: "cash-batch-daily", amountCents: "548100" }]
+      }
+    });
+    expect(projectRes).toEqual({
+      actualPayerKind: "public_cash",
+      actualPayerCompanyId: null,
+      relationshipEntryId: null
+    });
+
+    const { tx: nonProjTx } = buildPublicCashTx({
+      custodianId: "director-yang",
+      sources: [
+        {
+          id: "cash-batch-daily",
+          lineNo: 1,
+          amountYuan: "10738.2600",
+          sourceStatus: "known",
+          sourceName: "杨颖个卡",
+          projectStatus: "company_daily",
+          projectId: null
+        }
+      ]
+    });
+
+    const dailyRes = await appendRegisteredOperationalPayment(nonProjTx as never, {
+      sourceType: "expense_claim_payment_execution",
+      executionId: "exec-cash-daily-nonproj",
+      actorUserId: "director-yang",
+      projectId: null,
+      originalDebtorCompanyId: null,
+      amountCents: 50000n,
+      paidAt: new Date("2026-12-09T04:00:00.000Z"),
+      funding: {
+        scopeKey: "public_cash",
+        expectedRegistrationId: "reg-cash-1",
+        sourceAllocations: [{ sourceBatchId: "cash-batch-daily", amountCents: "50000" }]
+      }
+    });
+    expect(dailyRes).toEqual({
+      actualPayerKind: "public_cash",
+      actualPayerCompanyId: null,
+      relationshipEntryId: null
+    });
+
+    const { tx: spotTx } = buildPublicCashTx({
+      custodianId: "director-yang",
+      sources: [
+        {
+          id: "cash-batch-daily",
+          lineNo: 1,
+          amountYuan: "10738.2600",
+          sourceStatus: "known",
+          sourceName: "杨颖个卡",
+          projectStatus: "company_daily",
+          projectId: null
+        }
+      ]
+    });
+
+    const spotRes = await appendRegisteredOperationalPayment(spotTx as never, {
+      sourceType: "spot_procurement_payment_execution",
+      executionId: "spot-cash-daily-1",
+      actorUserId: "director-yang",
+      projectId: "proj-caohai-1",
+      originalDebtorCompanyId: null,
+      amountCents: 120000n,
+      paidAt: new Date("2026-12-09T04:00:00.000Z"),
+      funding: {
+        scopeKey: "public_cash",
+        expectedRegistrationId: "reg-cash-1",
+        sourceAllocations: [{ sourceBatchId: "cash-batch-daily", amountCents: "120000" }]
+      }
+    });
+    expect(spotRes).toEqual({
+      actualPayerKind: "public_cash",
+      actualPayerCompanyId: null,
+      relationshipEntryId: null
+    });
+
+    await expect(
+      appendRegisteredOperationalPayment(projTx as never, {
+        sourceType: "expense_claim_payment_execution",
+        executionId: "exec-cash-other-proj-blocked",
+        actorUserId: "director-yang",
+        projectId: "proj-caohai-1",
+        originalDebtorCompanyId: null,
+        amountCents: 50000n,
+        paidAt: new Date("2026-12-09T04:00:00.000Z"),
+        funding: {
+          scopeKey: "public_cash",
+          expectedRegistrationId: "reg-cash-1",
+          sourceAllocations: [{ sourceBatchId: "cash-batch-other-proj", amountCents: "50000" }]
+        }
+      })
+    ).rejects.toThrow(ConflictException);
+  });
 });

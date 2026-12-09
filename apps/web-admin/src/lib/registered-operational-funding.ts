@@ -26,9 +26,9 @@ export function eligibleOperationalFundingSources(
     );
     if (account.kind === "public_cash") {
       if (!context.projectId) {
-        return source.projectStatus === "pending";
+        return source.projectStatus === "pending" || source.projectStatus === "company_daily";
       }
-      return sameProject || source.projectStatus === "pending";
+      return sameProject || source.projectStatus === "pending" || source.projectStatus === "company_daily";
     }
     const ownBasicPoolEligible = Boolean(
       account.companyEntityId &&

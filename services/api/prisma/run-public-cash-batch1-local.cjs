@@ -24,7 +24,7 @@ const migrationsRoot = path.join(__dirname, "migrations");
 const image = "postgres:16";
 const database = "jiangkong_payment_execution_concurrency";
 const specFile = "src/database/public-cash-payment-subject-batch1.http.pg.spec.ts";
-const TERMINAL_MIGRATION = "20261208180000_public_cash_payment_subject_and_project_cost";
+const TERMINAL_MIGRATION = "20261209120000_public_cash_company_daily_operational_payment";
 const INSTALLER_GATE = "20261118221000_contract_legacy_guard_relation_namespace";
 // Migrations that require out-of-repo production contract-archive-v2 upward-closure installer
 // rows (unrelated to expense, general procurement, spot procurement, or public cash flows).
