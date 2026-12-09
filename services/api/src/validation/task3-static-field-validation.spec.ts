@@ -123,9 +123,9 @@ describe("Task 3 DTO static field validation coverage", () => {
     }
   });
 
-  it("covers all 15 money fields with one precise type or format error", async () => {
+  it("covers all 16 money fields with one precise type or format error", async () => {
     const groups = groupsWithRule("staticCanonicalMoneyText");
-    expect(groups).toHaveLength(15);
+    expect(groups).toHaveLength(16);
 
     for (const group of groups) {
       await expect(staticErrors(group, null)).resolves.toEqual([
@@ -212,12 +212,18 @@ describe("Task 3 DTO static field validation coverage", () => {
 
   it("keeps every optional association failure mutually exclusive", async () => {
     const groups = groupsWithRule("staticOptionalNonBlankText");
-    expect(groups).toHaveLength(14);
+    expect(groups).toHaveLength(16);
     expect(
       groups
         .filter((group) => group.dtoType === CreatePaymentRequestDto)
         .map((group) => group.propertyName)
-    ).toContain("signedSettlementId");
+    ).toEqual(
+      expect.arrayContaining([
+        "signedSettlementId",
+        "affiliateContractFactId",
+        "affiliateSettlementFactId"
+      ])
+    );
     expect(
       groups
         .filter((group) => group.dtoType === RecordPaymentExecutionDto)

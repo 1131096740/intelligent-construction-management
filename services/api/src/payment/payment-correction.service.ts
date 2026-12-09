@@ -245,7 +245,7 @@ export class PaymentCorrectionService {
       const approvedCents = payment.approvedAmountCents ?? payment.requestedAmountCents;
       const nextPaid = netPaidAfterCorrection(payment.paidAmountCents, current.amountCents, correctedAmountCents);
       const amountDeltaCents = correctionDeltaCents(current.amountCents, correctedAmountCents);
-      if (!payment.contractId || !payment.contractVersionId) {
+      if (payment.contractId === null || payment.contractVersionId === null) {
         throw new ConflictException("付款更正仅适用于系统内已绑定合同的付款申请");
       }
       await this.assertCorrectionCapacity(tx, {
@@ -364,7 +364,7 @@ export class PaymentCorrectionService {
       const payment = await tx.paymentRequest.findUniqueOrThrow({ where: { id: correction.paymentRequestId } });
       const nextPaid = netPaidAfterCorrection(payment.paidAmountCents, correction.originalAmountCents, correction.correctedAmountCents);
       const approvedCents = payment.approvedAmountCents ?? payment.requestedAmountCents;
-      if (!payment.contractId || !payment.contractVersionId) {
+      if (payment.contractId === null || payment.contractVersionId === null) {
         throw new ConflictException("付款更正仅适用于系统内已绑定合同的付款申请");
       }
       const { settlement, settlementPaid } = await this.assertCorrectionCapacity(tx, {

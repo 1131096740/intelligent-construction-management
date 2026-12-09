@@ -2507,8 +2507,12 @@ describe("MeService", () => {
 
     await expect(service.getContractPendingWorkItems("handler")).resolves.toEqual([]);
     expect(findApprovals).toHaveBeenCalledWith(expect.objectContaining({
-      // 合同履约确认属于合同域待办，仍不得读取结算、付款或资金登记来源。
-      where: expect.objectContaining({ businessType: { in: ["contract_version", "contract_work_completion"] } })
+      // 合同履约确认与新签表外/对上合同申请属于合同域待办，仍不得读取结算、付款或资金登记来源。
+      where: expect.objectContaining({
+        businessType: {
+          in: ["contract_version", "contract_work_completion", "external_contract_application"]
+        }
+      })
     }));
     expect(findFundRegistrations).not.toHaveBeenCalled();
   });

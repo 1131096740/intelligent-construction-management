@@ -50,7 +50,7 @@ export class RecordProjectOwnerContractDto {
   })
   amountCents?: string;
 
-  @ValidateIf((_object, value) => value !== undefined && value !== null)
+  @ValidateIf((_object, value) => value !== undefined)
   @IsCanonicalMoneyText({
     typeMessage: "预估参考金额格式不正确",
     formatMessage: "预估参考金额必须按分填写为 0 或更大的整数"

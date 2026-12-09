@@ -867,19 +867,35 @@ function extractArchivedDownstreamPartyInput(
   actorUserId: string,
   versionId: string
 ): EnsureDownstreamBusinessPartyInput | null {
+  const signingIdentity = object(snapshot.signingIdentity);
+  const relationship =
+    typeof signingIdentity.relationship === "string" ? signingIdentity.relationship : "";
+  if (relationship === "upward") {
+    return null;
+  }
+  const excludedRoleKey =
+    relationship === "outside"
+      ? typeof object(signingIdentity.enterprise).roleKey === "string"
+        ? String(object(signingIdentity.enterprise).roleKey)
+        : "party_a"
+      : typeof object(signingIdentity.company).roleKey === "string"
+        ? String(object(signingIdentity.company).roleKey)
+        : "party_a";
+  const targetRoleKey = excludedRoleKey === "party_b" ? "party_a" : "party_b";
   const parties = Array.isArray(snapshot.parties) ? snapshot.parties : [];
-  const partyB = parties
+  const downstreamParty = parties
     .map((entry) => object(entry))
-    .find((entry) => entry.roleKey === "party_b");
-  const partyBSnapshot = partyB ? object(partyB.snapshot) : {};
+    .find((entry) => entry.roleKey === targetRoleKey);
+  const partyBSnapshot = downstreamParty ? object(downstreamParty.snapshot) : {};
   const partyName =
     (typeof partyBSnapshot.name === "string" && partyBSnapshot.name.trim()) ||
     contract.counterparty?.trim() ||
     "";
   if (!partyName) return null;
   const businessPartyVersionId =
-    typeof partyB?.businessPartyVersionId === "string" && partyB.businessPartyVersionId.trim()
-      ? partyB.businessPartyVersionId.trim()
+    typeof downstreamParty?.businessPartyVersionId === "string" &&
+    downstreamParty.businessPartyVersionId.trim()
+      ? downstreamParty.businessPartyVersionId.trim()
       : null;
   return {
     projectId: contract.projectId,

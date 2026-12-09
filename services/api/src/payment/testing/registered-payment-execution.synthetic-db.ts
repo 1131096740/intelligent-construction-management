@@ -180,7 +180,10 @@ export function createRegisteredPaymentSyntheticDb() {
       return [await rows[model].create({data})];
     }
     if (sql.includes("pg_advisory_xact_lock")) return [];
-    if (sql.includes('FROM "PaymentRequest" payment')) {
+    if (
+      sql.includes('FROM "PaymentRequest" payment') ||
+      (sql.includes("WITH locked_payment AS") && sql.includes('FROM "PaymentRequest"'))
+    ) {
       const payment = await rows.paymentRequest.findFirst({where:{OR:[{id:args[0]},{code:args[0]}]}});
       if (!payment) return [];
       const version = await rows.contractVersion.findFirst({where:{id:payment.contractVersionId,contractId:payment.contractId}});
