@@ -1,0 +1,9 @@
+node_modules/
+out/
+.remotion/
+public/audio/
+public/captures/
+*.mp4
+*.wav
+*.mp3
+.DS_Store

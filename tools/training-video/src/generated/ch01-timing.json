@@ -1,0 +1,119 @@
+{
+  "chapterId": "ch01",
+  "number": 1,
+  "title": "菜单地图与四类合同全景",
+  "shortTitle": "第 1 章 · 菜单地图与四类合同",
+  "courseTitle": "建工智管 · 合同部实战操作指南",
+  "demoProject": {
+    "name": "星海科创园综合楼施工项目",
+    "code": "JGXM-2026-01",
+    "owner": "星海高新开发建设有限公司",
+    "affiliate": "华筑建工集团有限公司",
+    "ourCompany": "中恒建设工程管理有限公司",
+    "staffName": "林小晴",
+    "directorName": "陈明远"
+  },
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "openingFrames": 78,
+  "totalFrames": 5229,
+  "totalDurationSec": 174.3,
+  "scenes": [
+    {
+      "sceneId": "ch01_s01",
+      "title": "开场：用一个示范项目串通合同部全流程",
+      "roleBadge": "全员",
+      "visualType": "title_card",
+      "screenshotKey": "ch01_sidebar_and_workbench",
+      "calloutTip": "全片采用虚构示范项目「星海科创园综合楼」，右上方实时标注「专员做 / 主管审」",
+      "subtitleLines": [
+        "欢迎来到《建工智管 · 合同部实战操作指南》",
+        "结合「星海科创园综合楼」示范项目手把手实操",
+        "画面右上角实时标注「专员做」与「主管审」"
+      ],
+      "narration": "大家好，欢迎来到建工智管合同部实战操作课。今天不照着说明书念按钮，咱们直接用星海科创园综合楼示范项目，把合同部日常的真实业务从新签讲到结算付款，一步步全部理顺。每一步谁来办、谁来审，右上角都会标清楚，大家跟着走一遍就能上手。",
+      "audioFile": "audio/ch01_s01.mp3",
+      "audioDurationMs": 21499,
+      "audioFrames": 645,
+      "startFrame": 78,
+      "durationInFrames": 662
+    },
+    {
+      "sceneId": "ch01_s02",
+      "title": "菜单地图：合同岗五项入口与主管三类待办",
+      "roleBadge": "双人配合",
+      "visualType": "ui_spotlight",
+      "screenshotKey": "ch01_sidebar_and_workbench",
+      "calloutTip": "左侧「合同岗」5 项入口覆盖日常作业；主管盯紧「审批中心 + 首页待办 + 短信专页」绝不漏单",
+      "subtitleLines": [
+        "左侧「合同岗」五项：工作台、已签补录、历史接管、结算、模板库",
+        "主管待办：审批中心「待我审批」与首页「待我处理」",
+        "收到已签结算、已签补录、补充协议短信后直达专页复核"
+      ],
+      "narration": "先看左侧合同岗菜单，一共五个入口，依次是合同工作台、已签合同补录、历史合同接管、结算工作台和合同模板库，日常业务全在这里办。合同部主管每天盯紧三个待办入口，常规审批在审批中心的待我审批，首页的待我处理还会汇总归档确认和历史接管复核，收到已签结算、补录或补充协议的短信提醒时，直接点进对应专页复核，绝对不漏单。",
+      "audioFile": "audio/ch01_s02.mp3",
+      "audioDurationMs": 30537,
+      "audioFrames": 917,
+      "startFrame": 740,
+      "durationInFrames": 934
+    },
+    {
+      "sceneId": "ch01_s03",
+      "title": "核心红线：四类合同签字双方与财务边界",
+      "roleBadge": "全员",
+      "visualType": "diagram",
+      "screenshotKey": "ch08_full_contract_ledger",
+      "calloutTip": "绝对红线：业主主合同不是对上合同！对上合同不入下游成本、严禁对外付款",
+      "subtitleLines": [
+        "表内 HT-：我方 ↔ 下游｜表外 BW-：施工企业 ↔ 下游（拦我方出纳）",
+        "对上 DS-：施工企业 ↔ 我方（单独小计、严禁对外付款）",
+        "业主主合同：业主 ↔ 施工企业（超额预警基准、绝非对上合同）"
+      ],
+      "narration": "接下来这条红线务必记牢，系统把四类合同按签字双方彻底分开。第一类表内合同，编号 HT 开头，由我方公司和下游单位签约，计入下游成本。第二类表外合同，编号 BW 开头，由施工企业和下游单位签约，同样计入下游成本，但免我方用印，走施工企业付款需求单且拦我方出纳出款。第三类对上合同，编号 DS 开头，是施工企业和我方内部签约，单独小计不入下游成本，严禁对外付款。第四类，业主主合同，是业主单位和施工企业签约，只做下游超额预警基准，绝对不是对上合同。",
+      "audioFile": "audio/ch01_s03.mp3",
+      "audioDurationMs": 46890,
+      "audioFrames": 1407,
+      "startFrame": 1674,
+      "durationInFrames": 1424
+    },
+    {
+      "sceneId": "ch01_s04",
+      "title": "合同工作台顶部三大对称入口一键对号入座",
+      "roleBadge": "专员做",
+      "visualType": "ui_spotlight",
+      "screenshotKey": "ch01_top_three_dropdowns",
+      "calloutTip": "未签走「新建送审」，已签无历史结付走「已签补录」，有历史结付或老表内合同走「历史接管」",
+      "subtitleLines": [
+        "未签章先走审批 → 点「新建合同（送审）」（表内 / 表外 / 对上）",
+        "线下已签且无历史结收付款 → 点「已签合同补录」（含业主主合同）",
+        "老项目已签带历史结收付款 → 点「历史合同接管」（含老表内合同）"
+      ],
+      "narration": "分清四类合同后，合同工作台顶部这三个对称按钮就能对号入座。合同还没签章要先送审的，点新建合同送审，支持表内、表外和对上。线下已经签完且没有历史结算和收付款的，点已签合同补录，表外、对上和分隔线下面的业主总包主合同都在这里。如果是老项目早就签过、或者有过历史结算和收付款的，表内、表外、对上统一走历史合同接管。",
+      "audioFile": "audio/ch01_s04.mp3",
+      "audioDurationMs": 31321,
+      "audioFrames": 940,
+      "startFrame": 3098,
+      "durationInFrames": 957
+    },
+    {
+      "sceneId": "ch01_s05",
+      "title": "无固定总价口径与合作单位自动建档",
+      "roleBadge": "全员",
+      "visualType": "ui_spotlight",
+      "screenshotKey": "ch01_business_parties",
+      "calloutTip": "无固定总价绝不写成 ¥0.00；下游合同生效自动建档，对上与业主主合同绝不误入",
+      "subtitleLines": [
+        "按实结算框架合同可选「无固定总价」，不填总额、绝不计作 ¥0.00",
+        "如需付预付款，须填写「预付款固定上限」控制累计预付",
+        "下游合同归档生效自动建入「合作单位档案」，日常只查不建"
+      ],
+      "narration": "最后讲两个通用规矩。遇到按实结算的租赁或单价框架协议，全入口都支持切到无固定总价，不用填总金额，台账里也绝不计作零元，约定预付的填上固定上限就行。另外合同部查合作单位只管在档案里直接搜索，下游表内和表外合同归档生效后，系统会自动建档并打上分类标签，对上合同和业主主合同绝不会混进来。好，菜单地图和四类合同全景就理清了，下一章咱们正式进入表内新签实操。",
+      "audioFile": "audio/ch01_s05.mp3",
+      "audioDurationMs": 36519,
+      "audioFrames": 1096,
+      "startFrame": 4055,
+      "durationInFrames": 1174
+    }
+  ]
+}
