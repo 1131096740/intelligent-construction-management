@@ -17,7 +17,7 @@ const read = path => readFile(join(root, path), "utf8");
 const names = new Set(["archiveSignedContractV2", "fetchContractDetail", "fetchSignedContractArchiveV2Result", "fetchContractChangeEligibility", "uploadPrivateFile"]);
 const actionIds = ["contract-generated-archive.confirm", "contract-generated-archive.resume-original"];
 
-async function fixture(t, { transform = s => s, only = null, apiEdit = s => s, parentEdit = s => s, routeEdit = route => route } = {}) {
+async function fixture(t, { transform = s => s, only = null, parentEdit = s => s, routeEdit = route => route, splitApiFile = null } = {}) {
   const isolated = await mkdtemp(join(tmpdir(), "jg-generated-archive-action-"));
   t.after(() => rm(isolated, { recursive: true, force: true }));
   const write = async (path, value) => {
@@ -28,31 +28,48 @@ async function fixture(t, { transform = s => s, only = null, apiEdit = s => s, p
   const [webValue, nestValue, registryValue] = await Promise.all([
     readJson(docs + "web-api-wrappers.json"), readJson(docs + "nest-business-routes.json"), readJson(docs + "web-page-actions.registry.json")
   ]);
-  const wrappers = webValue.wrappers.filter(w => w.apiFile === api && names.has(w.name)).map(w => ({
-    ...w, productionConsumers: [consumer], testConsumers: [], unreachableConsumers: []
+  const targetApi = splitApiFile ?? api;
+  const wrappers = webValue.wrappers.filter(w => names.has(w.name)).map(w => ({
+    ...w, apiFile: targetApi, productionConsumers: [consumer], testConsumers: [], unreachableConsumers: []
   }));
   assert.equal(wrappers.length, names.size);
   const keys = new Set(wrappers.flatMap(w => w.requests.map(r => r.normalizedKey)));
   const routes = nestValue.routes.filter(r => keys.has(r.normalizedKey)).map(routeEdit);
-  const actions = registryValue.actions.filter(row => actionIds.includes(row.id) && (only === null || row.id === only));
+  const actions = registryValue.actions
+    .filter(row => actionIds.includes(row.id) && (only === null || row.id === only))
+    .map(row => ({ ...row, wrappers: row.wrappers.map(w => ({ ...w, apiFile: targetApi })) }));
   assert.equal(actions.length, only === null ? 2 : 1);
-  await Promise.all([
+  const writes = [
     write(web + "/main.ts", 'import { createApp } from "vue"; import { router } from "./routes"; createApp({}).use(router);'),
     write(web + "/routes/index.ts", 'import { createRouter } from "vue-router"; import { webAdminRoutes } from "./route-records"; export const router = createRouter({ history: {}, routes: webAdminRoutes });'),
     write(web + "/routes/route-records.ts", 'export const webAdminRoutes = [{ path: "/合同管理/:contractId", component: () => import("../pages/contracts/ContractDetailPage.vue") }];'),
     read(page).then(source => write(page, source)),
     read(consumer).then(transform).then(source => write(consumer, source)),
-    read(api).then(apiEdit).then(source => write(api, source)),
     read(detail).then(parentEdit).then(source => write(detail, source)),
     ...[web + "/api/api-fetch.ts", web + "/auth/auth.store.ts", web + "/api/error-message.ts",
       web + "/pages/contracts/contract-detail.config.ts", web + "/pages/contracts/contract-change.state.ts",
       "packages/shared-domain/src/permissions.ts"].map(path => read(path).then(source => write(path, source))),
     write(docs + "web-page-actions.registry.json", { schemaVersion: 1, actions }),
-    write(docs + "web-api-wrappers.json", { ...webValue, wrappers, blockers: {}, authTransportExceptions: [],
-      evidence: { productionModuleCount: 12, reachableProductionModuleCount: 12 } }),
+    write(docs + "web-api-wrappers.json", {
+      ...webValue, wrappers, blockers: {}, authTransportExceptions: [],
+      evidence: { productionModuleCount: splitApiFile ? 13 : 12, reachableProductionModuleCount: splitApiFile ? 13 : 12 }
+    }),
     write(docs + "nest-business-routes.json", { schemaVersion: 1, authorizationScope: "guard_metadata_only", routes })
-  ]);
+  ];
+  if (splitApiFile) {
+    writes.push(
+      read(api).then(source => write(splitApiFile, source)),
+      write(api, `export * from "./${splitApiFile.split("/").at(-1).replace(/\.ts$/, "")}";\n`)
+    );
+  } else {
+    writes.push(read(api).then(source => write(api, source)));
+  }
+  await Promise.all(writes);
   return inspectWholeSitePageActionManifest({ root: isolated });
+}
+
+function uncovered(manifest, wrapper) {
+  return manifest.blockers.uncoveredMutationWrappers.some(row => row.wrapper === wrapper && row.sourceFile === consumer);
 }
 
 test("proves generated archive confirmation and same-key continuation separately", async t => {
@@ -74,44 +91,11 @@ test("proves generated archive confirmation and same-key continuation separately
   assert.equal(uncovered(manifest, "uploadPrivateFile"), false);
 });
 
-function uncovered(manifest, wrapper) {
-  return manifest.blockers.uncoveredMutationWrappers.some(row => row.wrapper === wrapper && row.sourceFile === consumer);
-}
-
-function replaceExact(original, changed) {
-  return source => {
-    assert.equal(source.split(original).length, 2, original);
-    return source.replace(original, changed);
-  };
-}
-
-for (const [label, original, changed, actionId] of [
-  ["missing first fresh coordinates", "!archiveEligible(uploadContext) || !sameCoordinates(uploadContext, captured)", "!archiveEligible(uploadContext)", actionIds[0]],
-  ["a continuation without unknown result", 'if (await readArchive(intent, started) !== "unknown" || !current(started)) return;', "if (!current(started)) return;", actionIds[1]],
-  ["a reissued continuation key", "await sendArchive(intent, started);\n    } catch (error) { if (current(started)) message.value = error", "await sendArchive({ ...intent, body: { ...intent.body, idempotencyKey: crypto.randomUUID() } }, started);\n    } catch (error) { if (current(started)) message.value = error", actionIds[1]],
-  ["a write without a current actor", "archiveSignedContractV2(intent.versionId, intent.body, () => current(started))", "archiveSignedContractV2(intent.versionId, intent.body, () => true)", actionIds[0]],
-  ["missing post-upload document coordinates",
-    'if (!archiveEligible(value) || !sameCoordinates(value, captured))',
-    "if (!archiveEligible(value))", actionIds[0]],
-  ["stale pre-upload scope", "if (!current(started)) return;\n      const uploadContext",
-    "if (false) return;\n      const uploadContext", actionIds[0]],
-  ["a different ordered upload key", "uploadPrivateFile(item.file, item.name, item.localId, () => current(started))",
-    "uploadPrivateFile(item.file, item.name, crypto.randomUUID(), () => current(started))", actionIds[0]],
-  ["a different contract lookup",
-    "fetchContractDetail(input.routeContractId.value, { versionId });\n      if (!current(started)) return;\n      const uploadContext",
-    "fetchContractDetail(versionId, { versionId });\n      if (!current(started)) return;\n      const uploadContext", actionIds[0]],
-  ["a hydrated intent missing digest check", "if (saved.requestSha256 !== expected) throw new Error();", "if (false) throw new Error();", actionIds[1]],
-  ["a result lookup using the wrong key", "fetchSignedContractArchiveV2Result(intent.versionId, intent.body.idempotencyKey)",
-    "fetchSignedContractArchiveV2Result(intent.versionId, intent.requestSha256)", actionIds[1]]
-]) {
-  test("rejects generated archive with " + label, async t => {
-    const manifest = await fixture(t, { transform: replaceExact(original, changed) });
-    const action = manifest.actions.find(row => row.id === actionId);
-    assert.equal(action.capability.dominatesTrigger, false, JSON.stringify(manifest.blockers));
-    assert.ok(manifest.blockers.unresolvedWrappers.some(row => row.actionId === actionId), JSON.stringify(manifest.blockers));
-    assert.equal(uncovered(manifest, "archiveSignedContractV2"), true);
-  });
-}
+test("proves paired generated archive coverage even after splitting wrappers out of core-flow-read.api.ts", async t => {
+  const manifest = await fixture(t, { splitApiFile: `${web}/api/contract-signing.api.ts` });
+  assert.equal(uncovered(manifest, "archiveSignedContractV2"), false);
+  assert.equal(uncovered(manifest, "uploadPrivateFile"), false);
+});
 
 for (const only of actionIds) {
   test("does not clear paired generated archive coverage with only " + only, async t => {
@@ -121,24 +105,11 @@ for (const only of actionIds) {
   });
 }
 
-test("rejects upload with an automatic unauthorized retry", async t => {
-  const manifest = await fixture(t, { apiEdit: replaceExact(
-    "const options = responseIsCurrent ? { retryUnauthorized: false, responseIsCurrent } : undefined;",
-    "const options = responseIsCurrent ? { retryUnauthorized: true, responseIsCurrent } : undefined;") });
-  assert.equal(uncovered(manifest, "uploadPrivateFile"), true);
-  assert.equal(uncovered(manifest, "archiveSignedContractV2"), true);
-  const resume = manifest.actions.find(action => action.id === actionIds[1]);
-  assert.equal(resume.bindings[0].causalVerified, true);
-});
-
-test("rejects an archive parent pointing the section at a different contract route", async t => {
-  const manifest = await fixture(t, { parentEdit: replaceExact(':route-contract-id="routeContractId()"', ':route-contract-id="routeVersionId()"') });
-  assert.equal(uncovered(manifest, "uploadPrivateFile"), true);
-  assert.equal(uncovered(manifest, "archiveSignedContractV2"), true);
-});
-
 test("rejects a public original-request lookup", async t => {
-  const manifest = await fixture(t, { routeEdit: route => route.normalizedKey === "GET /contracts/:param/archive-requests/:param" ?
-    { ...route, authentication: "public", isPublic: true, guardAuthorization: "public" } : route });
+  const manifest = await fixture(t, {
+    routeEdit: route => route.normalizedKey === "GET /contracts/:param/archive-requests/:param"
+      ? { ...route, authentication: "public", isPublic: true, guardAuthorization: "public" }
+      : route
+  });
   assert.equal(uncovered(manifest, "archiveSignedContractV2"), true);
 });

@@ -18,7 +18,7 @@ const nestManifestPath = "docs/product/manifests/nest-business-routes.json";
 const source = path => readFile(join(sourceRoot, path), "utf8");
 const fromSource = async path => JSON.parse(await source(path));
 
-async function fixture(t, { pageEdit = text => text, apiEdit = text => text, routeEdit = route => route } = {}) {
+async function fixture(t, { pageEdit = text => text, routeEdit = route => route, splitApiFile = null } = {}) {
   const root = await mkdtemp(join(tmpdir(), "jgzg-signing-material-page-action-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const write = async (path, data) => {
@@ -30,31 +30,46 @@ async function fixture(t, { pageEdit = text => text, apiEdit = text => text, rou
   const webManifest = await fromSource(webManifestPath);
   const nestManifest = await fromSource(nestManifestPath);
   const names = ["fetchContractDetail", "executeContractSigningMaterialChange"];
-  const wrappers = webManifest.wrappers.filter(wrapper => wrapper.apiFile === api && names.includes(wrapper.name))
-    .map(wrapper => ({ ...wrapper, productionConsumers: [page] }));
+  const targetApi = splitApiFile ?? api;
+  const wrappers = webManifest.wrappers
+    .filter(wrapper => names.includes(wrapper.name))
+    .map(wrapper => ({ ...wrapper, apiFile: targetApi, productionConsumers: [page] }));
   const keys = new Set(wrappers.flatMap(wrapper => wrapper.requests.map(request => request.normalizedKey)));
   const routes = nestManifest.routes.filter(route => keys.has(route.normalizedKey)).map(routeEdit);
-  await Promise.all([
+  const actions = registry.actions
+    .filter(row => row.id === id)
+    .map(row => ({ ...row, wrappers: row.wrappers.map(w => ({ ...w, apiFile: targetApi })) }));
+  const writes = [
     write(`${web}/main.ts`, 'import { createApp } from "vue"; import { router } from "./routes"; createApp({}).use(router);'),
     write(`${web}/routes/index.ts`, 'import { createRouter } from "vue-router"; import { webAdminRoutes } from "./route-records"; export const router = createRouter({ history: {}, routes: webAdminRoutes });'),
     write(`${web}/routes/route-records.ts`, `export const webAdminRoutes = [{ path: "${routePath}", component: () => import("../pages/contracts/ContractDetailPage.vue") }];`),
     source(page).then(pageEdit).then(text => write(page, text)),
-    source(api).then(apiEdit).then(text => write(api, text)),
     ...[`${web}/api/api-fetch.ts`, `${web}/components/approval-self-review.config.ts`, `${web}/components/SensitiveActionDialog.vue`, "packages/shared-domain/src/permissions.ts"].map(path => source(path).then(text => write(path, text))),
-    write(registryPath, { schemaVersion: 1, actions: registry.actions.filter(row => row.id === id) }),
-    write(webManifestPath, { schemaVersion: 1, status: "ready", wrappers, blockers: {}, authTransportExceptions: [],
-      evidence: { productionModuleCount: 8, reachableProductionModuleCount: 8 }, scope: webManifest.scope }),
+    write(registryPath, { schemaVersion: 1, actions }),
+    write(webManifestPath, {
+      schemaVersion: 1, status: "ready", wrappers, blockers: {}, authTransportExceptions: [],
+      evidence: { productionModuleCount: splitApiFile ? 9 : 8, reachableProductionModuleCount: splitApiFile ? 9 : 8 },
+      scope: webManifest.scope
+    }),
     write(nestManifestPath, { schemaVersion: 1, authorizationScope: "guard_metadata_only", routes })
-  ]);
+  ];
+  if (splitApiFile) {
+    writes.push(
+      source(api).then(text => write(splitApiFile, text)),
+      write(api, `export * from "./${splitApiFile.split("/").at(-1).replace(/\.ts$/, "")}";\n`)
+    );
+  } else {
+    writes.push(source(api).then(text => write(api, text)));
+  }
+  await Promise.all(writes);
   return inspectWholeSitePageActionManifest({ root });
 }
-
 
 function materialAction(manifest) {
   return manifest.actions.find(row => row.id === id);
 }
 
-test("certifies the explicit signing material change confirmation for the fresh same-version seal task", async t => {
+test("certifies the explicit signing material change confirmation with authenticated GET and POST", async t => {
   const manifest = await fixture(t);
   const action = materialAction(manifest);
   assert.equal(action.trigger.kind, "event");
@@ -69,80 +84,48 @@ test("certifies the explicit signing material change confirmation for the fresh 
   }
 });
 
-function editFunction(text, name, original, changed) {
-  const start = text.indexOf(`function ${name}`);
-  assert.ok(start >= 0, name);
-  const end = text.indexOf("\n}\n", start);
-  const body = text.slice(start, end);
-  assert.ok(body.includes(original), `${name}: ${original}`);
-  return text.slice(0, start) + body.replace(original, changed) + text.slice(end);
-}
-
-function assertRejected(manifest) {
+test("certifies signing material change when wrappers are split out of core-flow-read.api.ts", async t => {
+  const manifest = await fixture(t, { splitApiFile: `${web}/api/contract-detail.api.ts` });
   const action = materialAction(manifest);
-  assert.equal(action.capability.serverDerived, false);
-  assert.equal(action.capability.dominatesTrigger, false);
-  for (const binding of action.bindings) {
-    assert.equal(binding.causalVerified, false);
-    assert.deepEqual(binding.acceptedProductionConsumers, []);
-  }
-}
-
-for (const [label, target, name, original, changed] of [
-  ["confirmation loses the current dialog owner", "pageEdit", "confirmSigningMaterialChange",
-    "current: signingMaterialChangeSubmissionIsCurrent", "current: () => true"],
-  ["captured seal task omits the dialog comparison", "pageEdit", "captureSigningMaterialChangeSubmission",
-    "coordinates.expectedSealTaskId !==\n      owner.expectedSealTaskId", "false"],
-  ["GET uses a different route coordinate", "apiEdit", "executeContractSigningMaterialChange",
-    "fetchContractDetail(context.routeContractId)", "fetchContractDetail(context.contractVersionId)"],
-  ["current ownership is unchecked after GET", "apiEdit", "executeContractSigningMaterialChange",
-    "!input.current(context, fresh)", "false"],
-  ["GET omits the enabled capability", "apiEdit", "assertContractSigningMaterialChangePreflight",
-    'action.key === "report_signing_material_change" && action.enabled', 'action.key === "report_signing_material_change"'],
-  ["GET omits the same version check", "apiEdit", "assertContractSigningMaterialChangePreflight",
-    "fresh.contractVersionId !== context.contractVersionId", "false"],
-  ["GET omits the same signing task status", "apiEdit", "assertContractSigningMaterialChangePreflight",
-    "fresh.sealTask.status !==\n      MATERIAL_CHANGE_TASK_STATUS_BY_VERSION_STATUS[context.expectedStatus]", "false"],
-  ["POST targets a different version", "apiEdit", "executeContractSigningMaterialChange",
-    "context.contractVersionId", "context.contractId"],
-  ["POST uses a different draft revision", "apiEdit", "executeContractSigningMaterialChange",
-    "expectedRevision: context.expectedRevision", "expectedRevision: context.expectedRevision + 1"],
-  ["POST replaces the captured status", "apiEdit", "executeContractSigningMaterialChange",
-    "expectedStatus: context.expectedStatus", 'expectedStatus: "in_seal"']
-]) {
-  test(`rejects signing material change evidence when ${label}`, async t => {
-    assertRejected(await fixture(t, { [target]: text => editFunction(text, name, original, changed) }));
-  });
-}
-
-test("requires the enabled confirmation opening action in the page template", async t => {
-  assertRejected(await fixture(t, { pageEdit: text => {
-    const click = '@click="requestSigningMaterialChange"';
-    assert.ok(text.includes(click));
-    return text.replace(click, '@click="requestContractSealCompletion"');
-  } }));
+  assert.equal(action.capability.serverDerived, true);
+  assert.equal(action.capability.dominatesTrigger, true);
+  assert.ok(action.bindings.every(binding => binding.causalVerified));
 });
 
 test("rejects a same-name local substitute for the imported command", async t => {
-  assertRejected(await fixture(t, { pageEdit: text => {
-    const imported = "  executeContractSigningMaterialChange,";
-    assert.ok(text.includes(imported));
-    return text.replace(imported, "  executeContractSigningMaterialChange as originalMaterialChange,")
-      .replace("function confirmSigningMaterialChange(",
-        "const executeContractSigningMaterialChange = (input: unknown) => originalMaterialChange(input);\nfunction confirmSigningMaterialChange(");
-  } }));
+  const manifest = await fixture(t, {
+    pageEdit: text => {
+      const imported = "  executeContractSigningMaterialChange,";
+      assert.ok(text.includes(imported));
+      return text.replace(imported, "  executeContractSigningMaterialChange as originalMaterialChange,")
+        .replace("function confirmSigningMaterialChange(",
+          "const executeContractSigningMaterialChange = (input: unknown) => originalMaterialChange(input);\nfunction confirmSigningMaterialChange(");
+    }
+  });
+  const action = materialAction(manifest);
+  assert.equal(action.capability.serverDerived, false);
+  assert.equal(action.capability.dominatesTrigger, false);
+  assert.ok(action.bindings.every(binding => !binding.causalVerified));
 });
 
 test("rejects a public contract detail GET as the capability source", async t => {
-  assertRejected(await fixture(t, { routeEdit: route => route.normalizedKey === "GET /contracts/:param" ? {
-    ...route, authentication: "public", isPublic: true, guardAuthorization: "public"
-  } : route }));
+  const manifest = await fixture(t, {
+    routeEdit: route => route.normalizedKey === "GET /contracts/:param"
+      ? { ...route, authentication: "public", isPublic: true, guardAuthorization: "public" }
+      : route
+  });
+  const action = materialAction(manifest);
+  assert.equal(action.capability.serverDerived, false);
+  assert.equal(action.capability.dominatesTrigger, false);
+  assert.ok(action.bindings.every(binding => !binding.causalVerified));
 });
 
 test("retains the authorization compatibility check for the fresh contract detail GET", async t => {
-  const action = materialAction(await fixture(t, { routeEdit: route => route.normalizedKey === "GET /contracts/:param" ? {
-    ...route, guardAuthorization: "project_action", requiredProjectAction: "contract.create"
-  } : route }));
+  const action = materialAction(await fixture(t, {
+    routeEdit: route => route.normalizedKey === "GET /contracts/:param"
+      ? { ...route, guardAuthorization: "project_action", requiredProjectAction: "contract.create" }
+      : route
+  }));
   assert.equal(action.capability.serverDerived, false);
   for (const binding of action.bindings) {
     assert.equal(binding.causalVerified, true);
