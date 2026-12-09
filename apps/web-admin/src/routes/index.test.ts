@@ -649,7 +649,6 @@ describe("web admin routes", () => {
       { label: "建材进销存", path: "#external/jxc-sso" },
       { label: "综合采购申请", path: "/综合采购申请" },
       { label: "费用与报销工作台", path: "/费用与报销工作台" },
-      { label: "其他项目付款", path: "/其他项目付款" },
       { label: "资金账户", path: "/资金账户" },
       { label: "资金流水", path: "/资金流水" },
       { label: "付款工作台", path: "/付款工作台" },

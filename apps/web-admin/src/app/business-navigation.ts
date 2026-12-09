@@ -2,8 +2,7 @@ import type { AdminNavigationGroup } from "../routes/route-records";
 
 const tasks = [
   { path: "/零星采购工作台", label: "零星材料采购", description: "申请材料、发起付款审批与补传发票" },
-  { path: "/费用与报销工作台", label: "费用与报销", description: "报销、借款和员工垫资" },
-  { path: "/其他项目付款", label: "其他项目付款", description: "无合同特殊项目支出与分次实付" },
+  { path: "/费用与报销工作台", label: "费用与报销", description: "员工报销、无合同直接付款与暂支备用金" },
   { path: "/综合采购申请", label: "综合采购", description: "办公、设备等采购申请" },
   { path: "/合同工作台", label: "合同与用章", description: "起草、审批、签署与归档" },
   { path: "/结算工作台", label: "办理结算", description: "核对工程量、金额和依据" },

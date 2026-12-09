@@ -357,6 +357,7 @@ export interface ExpenseClaimLedgerRow {
 
 export interface ExpenseClaimLedgerQuery {
   view?: ExpenseClaimWorkbenchView;
+  claimType?: "reimbursement" | "incidental_expense" | "loan";
   page?: number;
   pageSize?: number;
   projectId?: string;
@@ -419,13 +420,13 @@ export async function downloadExpenseClaimLedger(query: ExpenseClaimLedgerQuery 
     throw new Error(
       typeof errorBody.message === "string" && errorBody.message.trim()
         ? errorBody.message
-        : "导出${fallback.replace('.xlsx','')}失败"
+        : "导出费用与报销台账失败"
     );
   }
   const blob = await response.blob();
   const disposition = response.headers.get("Content-Disposition") ?? "";
   const match = /filename\*=UTF-8''([^;]+)/u.exec(disposition);
-  const fileName = match ? decodeURIComponent(match[1]) : "${fallback}";
+  const fileName = match ? decodeURIComponent(match[1]) : "费用与报销台账.xlsx";
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -516,6 +517,7 @@ export interface EditReturnedExpenseClaimDraftInput {
   requestedAmountCents?: string;
   loanFundingChannel?: "public_cash" | "company";
   loanExpectedClearanceOn?: string | null;
+  incidentalExpenseCategory?: string | null;
   paymentMethod?: string | null;
   payeeName?: string | null;
   payeeAccountName?: string | null;

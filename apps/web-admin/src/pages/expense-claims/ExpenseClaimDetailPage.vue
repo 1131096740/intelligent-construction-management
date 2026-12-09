@@ -18,6 +18,10 @@ import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianS
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../api/private-file.api";
+import {
   abandonExpenseClaim,
   adjustExpenseClaimPaymentSubject,
   appendExpenseClaimAttachment,
@@ -75,11 +79,10 @@ const route = useRoute();
 const auth = useAuthStore();
 const router = useRouter();
 const expenseWorkbenchPath = "/费用与报销工作台";
-const otherProjectPaymentPath = "/其他项目付款";
 const approvalCenterPath = "/审批中心";
 const previousPage = router.options.history.state.back;
 const previousPath = typeof previousPage === "string" ? router.resolve(previousPage).path : undefined;
-const returnPath = previousPath === otherProjectPaymentPath ? otherProjectPaymentPath : expenseWorkbenchPath;
+const returnPath = expenseWorkbenchPath;
 const postReturnPath =
   route.query.from === "approval-center" || previousPath === approvalCenterPath
     ? approvalCenterPath
@@ -117,18 +120,36 @@ const draftForm = ref<{
   paymentSubjectChoice: string;
   costBearingCompany: string;
   amountYuan: string;
+  incidentalExpenseCategory: string;
   loanFundingChannel: "public_cash" | "company";
   loanExpectedClearanceOn: string;
+  paymentMethod: string;
+  payeeName: string;
+  payeeAccountName: string;
+  payeeBankName: string;
+  payeeBankAccount: string;
   lines: ExpenseClaimLineDraft[];
 }>({
   reason: "",
   paymentSubjectChoice: "",
   costBearingCompany: "organization",
   amountYuan: "",
+  incidentalExpenseCategory: "",
   loanFundingChannel: "company",
   loanExpectedClearanceOn: "",
+  paymentMethod: "bank_transfer",
+  payeeName: "",
+  payeeAccountName: "",
+  payeeBankName: "",
+  payeeBankAccount: "",
   lines: []
 });
+const standaloneIncidentalCategoryOptions = [
+  { label: "非材料临时服务", value: "temporary_service" },
+  { label: "临时机械台班", value: "temporary_machinery_shift" },
+  { label: "零星用工", value: "sporadic_labor" },
+  { label: "其他非材料临时费用", value: "other_incidental" }
+];
 const returnedBearingOptions = computed(() => {
   const row = detail.value;
   const choices = (row?.bearingCompanyOptions ?? []).map(option => ({ label: option.companyNameSnapshot, value: option.companyEntityId }));
@@ -146,6 +167,13 @@ const paymentSubjectAdjustOptions = computed(() => {
     label: company.name,
     value: `company:${company.id}`
   }));
+  const currentCompanyId = detail.value?.paymentSubjectCompanyEntityId;
+  if (currentCompanyId && !companies.some((item) => item.value === `company:${currentCompanyId}`)) {
+    companies.unshift({
+      label: detail.value?.paymentSubjectNameSnapshot ?? detail.value?.companyEntityNameSnapshot ?? "原付款公司",
+      value: `company:${currentCompanyId}`
+    });
+  }
   if (detail.value?.projectId) {
     return [
       { label: "公共现金（现金账户）", value: "public_cash" },
@@ -239,8 +267,14 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
     paymentSubjectChoice: "",
     costBearingCompany: "organization",
     amountYuan: "",
+    incidentalExpenseCategory: "",
     loanFundingChannel: "company",
     loanExpectedClearanceOn: "",
+    paymentMethod: "bank_transfer",
+    payeeName: "",
+    payeeAccountName: "",
+    payeeBankName: "",
+    payeeBankAccount: "",
     lines: []
   };
   draftWriteError.value = "";
@@ -397,6 +431,54 @@ const title = computed(() =>
         ? ({ reimbursement: "费用报销", loan: "暂支备用金", incidental_expense: "零星费用" } as const)[detail.value.claimType]
         : "费用申请"
 );
+function formatPaymentMethodLabel(value: string | null | undefined) {
+  if (!value) return "未填写";
+  if (value === "bank_transfer") return "银行转账";
+  if (value === "cash") return "现金";
+  if (value === "wechat") return "微信";
+  if (value === "alipay") return "支付宝";
+  return value;
+}
+
+async function copyBankAccount(accountNumber: string | null | undefined) {
+  const text = accountNumber?.trim();
+  if (!text) return;
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else if (typeof document !== "undefined") {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      textarea.remove();
+    }
+    void MessagePlugin.success("收款银行账号已复制");
+  } catch {
+    void MessagePlugin.error("复制失败，请长按或手动选中账号复制");
+  }
+}
+
+async function downloadExpenseFileWithCapability(fileId: string, downloadReason: string) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes(
+    "create_private_file_download_ticket"
+  );
+  if (!operationAllowed) throw new Error("当前账号无权下载该费用凭证或归档文件");
+  return downloadPrivateFileByTicket(fileId, { downloadReason });
+}
+
+async function downloadExpenseFile(fileId: string, downloadReason: string) {
+  try {
+    await downloadExpenseFileWithCapability(fileId, downloadReason);
+  } catch (cause) {
+    void MessagePlugin.error(formatUnknownApiError(cause, "下载文件失败"));
+  }
+}
+
 function loanChannelLabel(channel: string | null | undefined) {
   return channel === "public_cash" ? "现金（综合部主管放款）" : "公司（财务/出纳放款）";
 }
@@ -766,8 +848,14 @@ function initReturnedDraftEditor() {
     paymentSubjectChoice: paymentSubjectChoiceFromDetail(row),
     costBearingCompany: row.costBearingCompanySpecified ? (row.costBearingCompanyEntityId ?? "pending") : "organization",
     amountYuan: row.requestedAmountYuan ?? centsTextToYuanText(row.requestedAmountCents).replaceAll(",", ""),
+    incidentalExpenseCategory: row.incidentalExpenseCategory ?? "",
     loanFundingChannel: row.loanFundingChannel === "public_cash" ? "public_cash" : "company",
     loanExpectedClearanceOn: row.loanExpectedClearanceAt ? row.loanExpectedClearanceAt.slice(0, 10) : "",
+    paymentMethod: row.paymentMethod ?? "bank_transfer",
+    payeeName: row.payeeNameSnapshot ?? "",
+    payeeAccountName: row.payeeAccountNameSnapshot ?? "",
+    payeeBankName: row.payeeBankNameSnapshot ?? "",
+    payeeBankAccount: row.payeeBankAccountSnapshot ?? "",
     lines
   };
   draftWriteError.value = "";
@@ -785,9 +873,43 @@ async function saveReturnedDraft() {
   submitting.value = true;
   draftWriteError.value = "";
   try {
-    const { reason, paymentSubjectChoice, costBearingCompany, amountYuan, loanFundingChannel, loanExpectedClearanceOn, lines } = draftForm.value;
+    const {
+      reason,
+      paymentSubjectChoice,
+      costBearingCompany,
+      amountYuan,
+      incidentalExpenseCategory,
+      loanFundingChannel,
+      loanExpectedClearanceOn,
+      paymentMethod,
+      payeeName,
+      payeeAccountName,
+      payeeBankName,
+      payeeBankAccount,
+      lines
+    } = draftForm.value;
     if (!reason.trim()) throw new Error("请填写费用事由");
-    const payload: EditReturnedExpenseClaimDraftInput = { expectedUpdatedAt: target.expectedUpdatedAt, reason: reason.trim() };
+    if (row.claimType === "incidental_expense" && !payeeName.trim()) {
+      throw new Error("请填写收款对象");
+    }
+    const payload: EditReturnedExpenseClaimDraftInput = {
+      expectedUpdatedAt: target.expectedUpdatedAt,
+      reason: reason.trim(),
+      paymentMethod: paymentMethod.trim() || null,
+      payeeName: payeeName.trim() || null,
+      payeeAccountName: payeeAccountName.trim() || null,
+      payeeBankName: payeeBankName.trim() || null,
+      payeeBankAccount: payeeBankAccount.trim() || null
+    };
+    if (
+      row.claimType === "incidental_expense" &&
+      !row.generalProcurement &&
+      !row.actualPurchaseBatchId &&
+      incidentalExpenseCategory &&
+      incidentalExpenseCategory !== row.incidentalExpenseCategory
+    ) {
+      payload.incidentalExpenseCategory = incidentalExpenseCategory;
+    }
     if (row.claimType !== "loan") {
       const parsedSubject = parsePaymentSubjectChoice(paymentSubjectChoice);
       if (parsedSubject) {
@@ -1402,7 +1524,7 @@ watch(
         variant="text"
         @click="returnToLedger"
       >
-        {{ returnPath === otherProjectPaymentPath ? "返回其他项目付款" : "返回费用与报销工作台" }}
+        返回费用与报销工作台
       </t-button>
     </div>
     <JgResultState
@@ -1451,9 +1573,24 @@ watch(
                   <div v-else-if="workbenchAction === 'register' && detail.claimType === 'loan'">
                     <dt>放款渠道</dt><dd>{{ loanChannelLabel(detail.loanFundingChannel) }}</dd>
                   </div>
-                  <div v-if="workbenchAction === 'register' && canOpenPayment && (detail.payeeAccountNameSnapshot || detail.payeeBankNameSnapshot || detail.payeeBankAccountSnapshot)">
+                  <div v-if="detail.payeeAccountNameSnapshot || detail.payeeBankNameSnapshot || detail.payeeBankAccountSnapshot">
                     <dt>收款账户</dt>
-                    <dd>{{ [detail.payeeAccountNameSnapshot, detail.payeeBankNameSnapshot, detail.payeeBankAccountSnapshot && `尾号 ${detail.payeeBankAccountSnapshot.slice(-4)}`].filter(Boolean).join(' · ') }}</dd>
+                    <dd class="expense-claim-detail__bank-row">
+                      <span>{{ [detail.payeeAccountNameSnapshot, detail.payeeBankNameSnapshot].filter(Boolean).join(' · ') }}</span>
+                      <span
+                        v-if="detail.payeeBankAccountSnapshot"
+                        class="jg-mono-code"
+                      >{{ detail.payeeBankAccountSnapshot }}</span>
+                      <t-button
+                        v-if="detail.payeeBankAccountSnapshot"
+                        size="small"
+                        theme="primary"
+                        variant="text"
+                        @click="copyBankAccount(detail.payeeBankAccountSnapshot)"
+                      >
+                        复制账号
+                      </t-button>
+                    </dd>
                   </div>
                 </dl>
                 <div class="expense-payment-workbench__hero-amounts">
@@ -1476,6 +1613,7 @@ watch(
                 :detail="detail"
                 mode="ledger"
                 @updated="loadDetail"
+                @download-file="downloadExpenseFile"
               />
             </section>
             <component
@@ -1498,7 +1636,32 @@ watch(
                   theme="warning"
                   message="原款项尚未确认。请核对后使用原付款凭证继续，不会重新上传或另起一笔。"
                 />
-                <div class="expense-payment-workbench__form-fields">
+                <div
+                v-if="detail.payeeNameSnapshot || detail.payeeAccountNameSnapshot || detail.payeeBankNameSnapshot || detail.payeeBankAccountSnapshot"
+                class="expense-claim-detail__payee-strip"
+              >
+                <dl class="expense-payment-workbench__meta-list">
+                  <div><dt>收款方式</dt><dd>{{ formatPaymentMethodLabel(detail.paymentMethod) }}</dd></div>
+                  <div><dt>收款对象</dt><dd>{{ detail.payeeNameSnapshot ?? "未填写" }}</dd></div>
+                  <div v-if="detail.payeeAccountNameSnapshot"><dt>收款户名</dt><dd>{{ detail.payeeAccountNameSnapshot }}</dd></div>
+                  <div v-if="detail.payeeBankNameSnapshot"><dt>开户行</dt><dd>{{ detail.payeeBankNameSnapshot }}</dd></div>
+                  <div v-if="detail.payeeBankAccountSnapshot">
+                    <dt>收款银行账号</dt>
+                    <dd class="expense-claim-detail__bank-row">
+                      <span class="jg-mono-code">{{ detail.payeeBankAccountSnapshot }}</span>
+                      <t-button
+                        size="small"
+                        theme="primary"
+                        variant="text"
+                        @click="copyBankAccount(detail.payeeBankAccountSnapshot)"
+                      >
+                        复制账号
+                      </t-button>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+              <div class="expense-payment-workbench__form-fields">
                   <t-form-item label="本次实际付款金额（元）" :required-mark="true">
                     <YuanMoneyInput
                       v-model="paymentForm.amountCents"
@@ -1626,9 +1789,20 @@ watch(
                       <div><dt>付款日期</dt><dd class="jg-mono-code">{{ chinaDateOnly(record.paidAt) }}</dd></div>
                       <div>
                         <dt>付款凭证</dt>
-                        <dd>{{ record.voucherFileId ? '已关联 1 份' : '凭证待核对' }}</dd>
+                        <dd>
+                          <t-button
+                            v-if="record.voucherFileId"
+                            size="small"
+                            theme="primary"
+                            variant="text"
+                            @click="downloadExpenseFile(record.voucherFileId, '下载费用付款凭证')"
+                          >
+                            下载凭证
+                          </t-button>
+                          <span v-else>凭证待核对</span>
+                        </dd>
                       </div>
-                      <div><dt>付款方式</dt><dd>{{ record.paymentMethod ?? '未记录' }}</dd></div>
+                      <div><dt>付款方式</dt><dd>{{ formatPaymentMethodLabel(record.paymentMethod) }}</dd></div>
                       <div v-if="record.payerName"><dt>实际付款方</dt><dd>{{ record.payerName }}</dd></div>
                     </dl>
                   </li>
@@ -1816,12 +1990,63 @@ watch(
                     </t-radio-group>
                   </t-form-item>
                   <t-form-item
+                    v-if="detail.claimType === 'incidental_expense' && !detail.generalProcurement && !detail.actualPurchaseBatchId"
+                    label="费用分类"
+                    required-mark
+                  >
+                    <t-select
+                      v-model="draftForm.incidentalExpenseCategory"
+                      :options="standaloneIncidentalCategoryOptions"
+                      :disabled="submitting"
+                    />
+                  </t-form-item>
+                  <t-form-item
                     v-if="detail.claimType === 'loan'"
                     label="预计清账日期（选填）"
                   >
                     <t-input
                       v-model="draftForm.loanExpectedClearanceOn"
                       type="date"
+                      :disabled="submitting"
+                    />
+                  </t-form-item>
+                </div>
+                <div class="jg-form-grid--2">
+                  <t-form-item label="收款方式">
+                    <t-select
+                      v-model="draftForm.paymentMethod"
+                      :options="[{ label: '银行转账', value: 'bank_transfer' }, { label: '现金', value: 'cash' }]"
+                      :disabled="submitting"
+                    />
+                  </t-form-item>
+                  <t-form-item
+                    label="收款对象"
+                    :required-mark="detail.claimType === 'incidental_expense'"
+                  >
+                    <t-input
+                      v-model="draftForm.payeeName"
+                      placeholder="填写收款个人或单位名称"
+                      :disabled="submitting"
+                    />
+                  </t-form-item>
+                  <t-form-item label="收款户名">
+                    <t-input
+                      v-model="draftForm.payeeAccountName"
+                      placeholder="银行卡户名或对公户名"
+                      :disabled="submitting"
+                    />
+                  </t-form-item>
+                  <t-form-item label="开户行">
+                    <t-input
+                      v-model="draftForm.payeeBankName"
+                      placeholder="例如：中国工商银行贵阳某支行"
+                      :disabled="submitting"
+                    />
+                  </t-form-item>
+                  <t-form-item label="收款银行账号">
+                    <t-input
+                      v-model="draftForm.payeeBankAccount"
+                      placeholder="填写完整银行卡号或对公账号"
                       :disabled="submitting"
                     />
                   </t-form-item>
@@ -1990,6 +2215,31 @@ watch(
                 theme="warning"
                 message="原款项尚未确认。请核对后使用原付款凭证继续，不会重新上传或另起一笔。"
               />
+              <div
+                v-if="detail.payeeNameSnapshot || detail.payeeAccountNameSnapshot || detail.payeeBankNameSnapshot || detail.payeeBankAccountSnapshot"
+                class="expense-claim-detail__payee-strip"
+              >
+                <dl class="expense-payment-workbench__meta-list">
+                  <div><dt>收款方式</dt><dd>{{ formatPaymentMethodLabel(detail.paymentMethod) }}</dd></div>
+                  <div><dt>收款对象</dt><dd>{{ detail.payeeNameSnapshot ?? "未填写" }}</dd></div>
+                  <div v-if="detail.payeeAccountNameSnapshot"><dt>收款户名</dt><dd>{{ detail.payeeAccountNameSnapshot }}</dd></div>
+                  <div v-if="detail.payeeBankNameSnapshot"><dt>开户行</dt><dd>{{ detail.payeeBankNameSnapshot }}</dd></div>
+                  <div v-if="detail.payeeBankAccountSnapshot">
+                    <dt>收款银行账号</dt>
+                    <dd class="expense-claim-detail__bank-row">
+                      <span class="jg-mono-code">{{ detail.payeeBankAccountSnapshot }}</span>
+                      <t-button
+                        size="small"
+                        theme="primary"
+                        variant="text"
+                        @click="copyBankAccount(detail.payeeBankAccountSnapshot)"
+                      >
+                        复制账号
+                      </t-button>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
               <div class="expense-payment-workbench__form-fields">
                 <t-form-item
                   label="本次补付金额（元）"
@@ -2242,7 +2492,7 @@ watch(
               :disabled="submitting"
               @click="openReturnedDraftEditor"
             >
-              修改草稿
+              {{ detail.submittedAt ? "修改草稿" : "编辑草稿" }}
             </t-button>
             <t-popconfirm
               v-if="detail.canDeleteDraft"
@@ -2260,7 +2510,7 @@ watch(
               </t-button>
             </t-popconfirm>
             <t-button
-              v-if="detail.claimType !== 'loan' && detail.canAbandonReturnedDraft"
+              v-if="detail.canAbandonReturnedDraft"
               theme="danger"
               variant="outline"
               :disabled="submitting"
@@ -2270,7 +2520,7 @@ watch(
             </t-button>
             <t-popconfirm
               v-if="detail.status === 'draft' && (!detail.submittedAt || detail.canEditReturnedDraft)"
-              :content="detail.canEditReturnedDraft
+              :content="detail.submittedAt
                 ? '重新提交后将开启新审批轮次，所有岗位都需要重新办理。'
                 : '提交后将按当前有效岗位冻结审批候选，草稿不能再按原方式修改。'"
               confirm-btn="确认提交"
@@ -2282,7 +2532,7 @@ watch(
                 :loading="submitting"
                 :disabled="attachmentUploading"
               >
-                {{ detail.canEditReturnedDraft ? "重新提交审批" : "提交审批" }}
+                {{ detail.submittedAt ? "重新提交审批" : "提交审批" }}
               </t-button>
             </t-popconfirm>
             <t-button
@@ -2545,6 +2795,39 @@ watch(
                   <small>垫付报销只清偿员工垫付部分，不重复计采购成本。</small>
                 </dd>
               </div>
+              <div>
+                <dt>收款方式</dt>
+                <dd>{{ formatPaymentMethodLabel(detail.paymentMethod) }}</dd>
+              </div>
+              <div v-if="detail.payeeNameSnapshot">
+                <dt>收款对象</dt>
+                <dd>{{ detail.payeeNameSnapshot }}</dd>
+              </div>
+              <div v-if="detail.payeeAccountNameSnapshot">
+                <dt>收款户名</dt>
+                <dd>{{ detail.payeeAccountNameSnapshot }}</dd>
+              </div>
+              <div v-if="detail.payeeBankNameSnapshot">
+                <dt>开户行</dt>
+                <dd>{{ detail.payeeBankNameSnapshot }}</dd>
+              </div>
+              <div
+                v-if="detail.payeeBankAccountSnapshot"
+                class="expense-claim-detail__wide-field"
+              >
+                <dt>收款银行账号</dt>
+                <dd class="expense-claim-detail__bank-row">
+                  <span class="jg-mono-code">{{ detail.payeeBankAccountSnapshot }}</span>
+                  <t-button
+                    size="small"
+                    theme="primary"
+                    variant="text"
+                    @click="copyBankAccount(detail.payeeBankAccountSnapshot)"
+                  >
+                    复制账号
+                  </t-button>
+                </dd>
+              </div>
               <div class="expense-claim-detail__wide-field">
                 <dt>事由</dt>
                 <dd class="expense-claim-detail__reason">{{ detail.reason }}</dd>
@@ -2647,10 +2930,12 @@ watch(
             :detail="detail"
             mode="ledger"
             @updated="loadDetail"
+            @download-file="downloadExpenseFile"
           />
           <ExpenseClaimNonLoanFundsCard
             v-else
             :detail="detail"
+            @download-file="downloadExpenseFile"
           />
         </t-card>
       </template>
@@ -3020,4 +3305,11 @@ watch(
 .expense-claim-detail__source-purchase small { color: var(--jg-color-text-tertiary); }
 .expense-claim-detail__payment-subject { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); }
 .expense-claim-detail__repayment-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); }
+.expense-claim-detail__bank-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-xs); }
+.expense-claim-detail__payee-strip {
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-md);
+  background: var(--jg-color-bg-muted);
+}
 </style>
