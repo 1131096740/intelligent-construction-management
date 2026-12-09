@@ -31,26 +31,26 @@ const SUBTITLES: SubtitleCue[] = [
   },
   {
     startSec: 28.9,
-    endSec: 41.7,
-    line1: "有明确总价的选「固定总价」，导入 Excel 合同清单",
-    line2: "系统自动汇总含税总额（如 128 万元）",
+    endSec: 43.8,
+    line1: "计价方式统一四选一：明确总价选「固定总价」",
+    line2: "导入 Excel 清单自动汇总含税总额（如 128 万元）",
   },
   {
-    startSec: 42.0,
-    endSec: 50.5,
-    line1: "按实结算的租赁或框架协议，直接切「无固定总价」",
+    startSec: 44.0,
+    endSec: 53.8,
+    line1: "按实结算租赁或框架协议，选「无固定总价（按实结算）」",
     line2: "合同清单可只填单价或直接留空",
   },
   {
-    startSec: 50.8,
-    endSec: 63.1,
+    startSec: 54.0,
+    endSec: 65.5,
     line1: "约定固定预付额度时，填写「预付款固定上限」",
     line2: "未填上限时，系统默认拦截预付款申请",
   },
 ];
 
 const THREE_STEPS = [
-  { num: "1", name: "填写核心信息与清单", desc: "项目、甲乙方、金额性质与清单" },
+  { num: "1", name: "填写核心信息与清单", desc: "项目、甲乙方、计价方式与清单" },
   { num: "2", name: "生成和编辑正文", desc: "套用标准模板、保存并下载 PDF" },
   { num: "3", name: "回传盖章件并审批", desc: "上传乙方盖章件、三项全绿送审" },
 ];
@@ -67,8 +67,8 @@ export const Scene01Step1CoreInfo: React.FC = () => {
 
   const isWorkbenchPhase = frame < 378; // 0s ~ 12.6s
   const showCoreCard = frame >= 390 && frame < 638;
-  const showFixedExcelCard = frame >= 920 && frame < 1245;
-  const showUncappedRuleCard = frame >= 1265 && frame < 1520;
+  const showFixedExcelCard = frame >= 920 && frame < 1300;
+  const showUncappedRuleCard = frame >= 1315 && frame < 1595;
 
   const entryCardProgress = spring({
     frame: Math.max(0, frame - 242),
@@ -89,7 +89,7 @@ export const Scene01Step1CoreInfo: React.FC = () => {
   });
 
   const uncappedCardProgress = spring({
-    frame: Math.max(0, frame - 1265),
+    frame: Math.max(0, frame - 1315),
     fps,
     config: { damping: 16, stiffness: 140 },
   });
@@ -221,11 +221,11 @@ export const Scene01Step1CoreInfo: React.FC = () => {
               { frame: 685, zoom: 1.38, focusX: 30, focusY: 20 },
               { frame: 865, zoom: 1.38, focusX: 30, focusY: 20 },
               { frame: 920, zoom: 1.36, focusX: 38, focusY: 74 },
-              { frame: 1255, zoom: 1.36, focusX: 38, focusY: 74 },
-              { frame: 1320, zoom: 1.38, focusX: 38, focusY: 75 },
-              { frame: 1520, zoom: 1.38, focusX: 38, focusY: 75 },
-              { frame: 1575, zoom: 1.42, focusX: 38, focusY: 85 },
-              { frame: 1916, zoom: 1.42, focusX: 38, focusY: 85 },
+              { frame: 1305, zoom: 1.36, focusX: 38, focusY: 74 },
+              { frame: 1370, zoom: 1.38, focusX: 38, focusY: 75 },
+              { frame: 1595, zoom: 1.38, focusX: 38, focusY: 75 },
+              { frame: 1640, zoom: 1.42, focusX: 38, focusY: 85 },
+              { frame: 1984, zoom: 1.42, focusX: 38, focusY: 85 },
             ]}
             spotlights={[
               {
@@ -253,31 +253,31 @@ export const Scene01Step1CoreInfo: React.FC = () => {
               },
               {
                 startFrame: 920,
-                endFrame: 1250,
-                x: 17.5,
-                y: 67.2,
-                w: 6.0,
-                h: 4.0,
-                label: "固定总价：明确总额 + 清单汇总",
+                endFrame: 1305,
+                x: 17.4,
+                y: 64.5,
+                w: 19.2,
+                h: 6.8,
+                label: "计价方式四选一：选「固定总价」可导入清单汇总",
                 labelSide: "top",
                 color: "#2563EB",
                 dimOutside: true,
               },
               {
-                startFrame: 1255,
-                endFrame: 1520,
+                startFrame: 1310,
+                endFrame: 1615,
                 x: 17.4,
-                y: 67.0,
+                y: 64.5,
                 w: 39.0,
-                h: 14.0,
-                label: "无固定总价：按实结算，绝不计作 ¥0.00",
+                h: 16.0,
+                label: "选第 4 项「无固定总价（按实结算）」· 绝不计作 ¥0.00",
                 labelSide: "top",
                 color: "#7C3AED",
                 dimOutside: true,
               },
               {
-                startFrame: 1525,
-                endFrame: 1916,
+                startFrame: 1620,
+                endFrame: 1984,
                 x: 17.4,
                 y: 81.2,
                 w: 39.0,
@@ -291,10 +291,10 @@ export const Scene01Step1CoreInfo: React.FC = () => {
             cursor={[
               { frame: 950, x: 32.0, y: 69.3 },
               { frame: 1030, x: 20.5, y: 69.3, click: true },
-              { frame: 1340, x: 20.5, y: 69.3 },
-              { frame: 1390, x: 26.4, y: 69.3, click: true },
-              { frame: 1565, x: 26.4, y: 78.0 },
-              { frame: 1620, x: 24.5, y: 86.2, click: true },
+              { frame: 1370, x: 20.5, y: 69.3 },
+              { frame: 1425, x: 26.4, y: 69.3, click: true },
+              { frame: 1625, x: 26.4, y: 78.0 },
+              { frame: 1680, x: 24.5, y: 86.2, click: true },
             ]}
           />
 
@@ -498,14 +498,14 @@ export const Scene01Step1CoreInfo: React.FC = () => {
             </div>
           ) : null}
 
-          {/* Advance Cap Warning Callout during 51s ~ 63.8s */}
-          {frame >= 1535 ? (
+          {/* Advance Cap Warning Callout during 53.7s ~ 65.5s */}
+          {frame >= 1610 ? (
             <CalloutCard
               title="预付款硬拦截规则"
               text="无固定总价合同未填「预付款固定上限」时，系统默认禁止发起预付款；按合同填入固定上限（如 5 万元 / 8 万元）后严控累计预付。"
               tone="amber"
               placement={{ top: 185, right: 205, maxWidth: 560 }}
-              enterFrame={1535}
+              enterFrame={1610}
             />
           ) : null}
         </>

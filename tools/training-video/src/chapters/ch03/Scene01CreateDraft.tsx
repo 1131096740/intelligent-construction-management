@@ -39,27 +39,27 @@ const SUBTITLES: SubtitleCue[] = [
   },
   {
     startSec: 37.4,
-    endSec: 40.7,
-    line1: "金额同样支持「固定总价」或「无固定总价（按实结算）」",
+    endSec: 42.5,
+    line1: "「计价方式」统一四选一，按实结算选「无固定总价（按实结算）」",
   },
   {
-    startSec: 41.2,
-    endSec: 46.6,
+    startSec: 42.6,
+    endSec: 48.0,
     line1: "注意：系统已停用新增施工企业合同预付款申请",
   },
   {
-    startSec: 46.8,
-    endSec: 51.6,
+    startSec: 48.2,
+    endSec: 53.0,
     line1: "表外合同后续主要按「已确认结算」或「通用直付」走付款需求",
   },
   {
-    startSec: 52.0,
-    endSec: 57.5,
+    startSec: 53.3,
+    endSec: 58.8,
     line1: "底部上传未签合同草稿文档，点「保存并提交审批」",
   },
   {
-    startSec: 57.6,
-    endSec: 60.9,
+    startSec: 58.9,
+    endSec: 62.2,
     line1: "审批过程中若发现填错，可随时点「撤回修改」",
   },
 ];
@@ -70,9 +70,9 @@ export const Scene01CreateDraft: React.FC = () => {
   const phase: "workbench" | "create_form" | "prepay_notice" | "draft_submit" =
     frame < 260
       ? "workbench"
-      : frame < 1235
+      : frame < 1275
       ? "create_form"
-      : frame < 1555
+      : frame < 1595
       ? "prepay_notice"
       : "draft_submit";
 
@@ -135,7 +135,7 @@ export const Scene01CreateDraft: React.FC = () => {
               { frame: 745, zoom: 1.24, focusX: 46, focusY: 42 },
               { frame: 950, zoom: 1.24, focusX: 66, focusY: 42 },
               { frame: 1118, zoom: 1.26, focusX: 42, focusY: 62 },
-              { frame: 1235, zoom: 1.26, focusX: 42, focusY: 62 },
+              { frame: 1275, zoom: 1.26, focusX: 42, focusY: 62 },
             ]}
             spotlights={[
               {
@@ -187,12 +187,12 @@ export const Scene01CreateDraft: React.FC = () => {
               },
               {
                 startFrame: 1118,
-                endFrame: 1235,
+                endFrame: 1275,
                 x: 17.8,
                 y: 59.0,
                 w: 53.2,
                 h: 7.8,
-                label: "支持固定总价 / 无固定总价（按实结算）",
+                label: "计价方式四选一 · 选第 4 项免填固定总额",
                 labelSide: "top",
                 color: "#2563EB",
                 dimOutside: true,
@@ -234,20 +234,20 @@ export const Scene01CreateDraft: React.FC = () => {
         </>
       ) : null}
 
-      {/* Phase 3: Pre-payment Disabled Notice & Settled Payment Handoff (41.2s ~ 51.8s) */}
+      {/* Phase 3: Pre-payment Disabled Notice & Settled Payment Handoff (42.5s ~ 53.2s) */}
       {phase === "prepay_notice" ? (
         <>
           <UiShowcaseStage
             screenshotFile="ch08_payment_handoff_and_caps.png"
             fadeInFrames={10}
             camera={[
-              { frame: 1235, zoom: 1.05, focusX: 54, focusY: 50 },
-              { frame: 1410, zoom: 1.1, focusX: 54, focusY: 58 },
+              { frame: 1275, zoom: 1.05, focusX: 54, focusY: 50 },
+              { frame: 1450, zoom: 1.1, focusX: 54, focusY: 58 },
             ]}
             spotlights={[
               {
-                startFrame: 1245,
-                endFrame: 1405,
+                startFrame: 1285,
+                endFrame: 1445,
                 x: 19.6,
                 y: 39.5,
                 w: 75.8,
@@ -258,8 +258,8 @@ export const Scene01CreateDraft: React.FC = () => {
                 dimOutside: true,
               },
               {
-                startFrame: 1406,
-                endFrame: 1555,
+                startFrame: 1446,
+                endFrame: 1595,
                 x: 19.6,
                 y: 80.6,
                 w: 75.8,
@@ -276,25 +276,25 @@ export const Scene01CreateDraft: React.FC = () => {
             text="系统已停用施工企业合同预付款申请，表外合同统一按「已确认结算」或「通用直付」走付款需求。"
             tone="amber"
             placement={{ top: 100, right: 205, maxWidth: 530 }}
-            enterFrame={1248}
+            enterFrame={1288}
           />
         </>
       ) : null}
 
-      {/* Phase 4: Draft Attachment Upload & Submit / Withdraw (51.8s ~ 61.6s) */}
+      {/* Phase 4: Draft Attachment Upload & Submit / Withdraw (53.2s ~ 62.9s) */}
       {phase === "draft_submit" ? (
         <>
           <UiShowcaseStage
             screenshotFile="ch03_outside_detail.png"
             fadeInFrames={10}
             camera={[
-              { frame: 1555, zoom: 1.1, focusX: 52, focusY: 64 },
-              { frame: 1750, zoom: 1.15, focusX: 52, focusY: 72 },
+              { frame: 1595, zoom: 1.1, focusX: 52, focusY: 64 },
+              { frame: 1790, zoom: 1.15, focusX: 52, focusY: 72 },
             ]}
             spotlights={[
               {
-                startFrame: 1565,
-                endFrame: 1730,
+                startFrame: 1605,
+                endFrame: 1765,
                 x: 17.5,
                 y: 57.5,
                 w: 80.0,
@@ -305,8 +305,8 @@ export const Scene01CreateDraft: React.FC = () => {
                 dimOutside: true,
               },
               {
-                startFrame: 1731,
-                endFrame: 1847,
+                startFrame: 1766,
+                endFrame: 1887,
                 x: 17.5,
                 y: 74.8,
                 w: 80.0,
@@ -318,13 +318,13 @@ export const Scene01CreateDraft: React.FC = () => {
               },
             ]}
           />
-          {frame >= 1731 ? (
+          {frame >= 1766 ? (
             <CalloutCard
               title="撤回修改容错"
               text="提交后进入六节点审批链；审批办结前若发现填错，经办人可随时点「撤回修改」退回重改。"
               tone="green"
               placement={{ top: 100, right: 205, maxWidth: 520 }}
-              enterFrame={1731}
+              enterFrame={1766}
             />
           ) : null}
         </>

@@ -29,29 +29,29 @@ const SUBTITLES: SubtitleCue[] = [
   },
   {
     startSec: 21.0,
-    endSec: 24.8,
-    line1: "金额性质同样支持「固定总价」与「无固定总价」切换",
+    endSec: 25.8,
+    line1: "「计价方式」同样是统一四选一，按实结算选「无固定总价」",
   },
   {
-    startSec: 25.05,
-    endSec: 28.75,
+    startSec: 25.9,
+    endSec: 29.6,
     line1: "往下先把 1～20 份已签合同扫描件传上去（必填）",
   },
   {
-    startSec: 28.9,
-    endSec: 34.45,
+    startSec: 29.8,
+    endSec: 35.3,
     line1: "再看「接管前历史期初金额」",
     line2: "表内和表外填写「历史已结」与「历史已付」",
   },
   {
-    startSec: 34.55,
-    endSec: 43.0,
+    startSec: 35.4,
+    endSec: 43.9,
     line1: "对上合同自动切换专属字段：「接管前历史已收金额」",
     line2: "也就是施工企业之前已经付给我方的钱",
   },
   {
-    startSec: 43.2,
-    endSec: 49.8,
+    startSec: 44.1,
+    endSec: 50.6,
     line1: "手头对不准历史财务数也没关系",
     line2: "期初框完全可以留空，交由财务核对补填",
   },
@@ -96,7 +96,7 @@ export const Scene02Step1Entry: React.FC = () => {
       ? "click_new"
       : frame < 625
       ? "step1_relation"
-      : frame < 750
+      : frame < 776
       ? "step1_amount"
       : "step1_upload_opening";
 
@@ -108,15 +108,15 @@ export const Scene02Step1Entry: React.FC = () => {
 
   const lockActive = frame >= 460;
   const boardEnter = spring({
-    frame: Math.max(0, frame - 750),
+    frame: Math.max(0, frame - 776),
     fps,
     config: { damping: 16, stiffness: 130 },
   });
 
-  const uploadFocused = frame >= 750 && frame < 870;
-  const inOutOpeningFocused = frame >= 940 && frame < 1040;
-  const upwardOpeningFocused = frame >= 1040 && frame < 1295;
-  const blankTipFocused = frame >= 1295;
+  const uploadFocused = frame >= 776 && frame < 895;
+  const inOutOpeningFocused = frame >= 965 && frame < 1065;
+  const upwardOpeningFocused = frame >= 1065 && frame < 1320;
+  const blankTipFocused = frame >= 1320;
 
   return (
     <AbsoluteFill style={{ fontFamily: FONT_FAMILY }}>
@@ -162,7 +162,7 @@ export const Scene02Step1Entry: React.FC = () => {
               { frame: 115, zoom: 1.0, focusX: 50, focusY: 28 },
               { frame: 625, zoom: 1.0, focusX: 50, focusY: 28 },
               { frame: 660, zoom: 1.38, focusX: 36, focusY: 64 },
-              { frame: 745, zoom: 1.38, focusX: 36, focusY: 64 },
+              { frame: 772, zoom: 1.38, focusX: 36, focusY: 64 },
             ]}
             spotlights={[
               {
@@ -178,12 +178,12 @@ export const Scene02Step1Entry: React.FC = () => {
               },
               {
                 startFrame: 635,
-                endFrame: 750,
+                endFrame: 776,
                 x: 17.7,
-                y: 58.1,
-                w: 12.2,
-                h: 4.3,
-                label: "支持「固定总价」与「无固定总价」切换",
+                y: 55.2,
+                w: 19.0,
+                h: 6.8,
+                label: "计价方式四选一：按实结算选「无固定总价（按实结算）」",
                 labelSide: "right",
                 color: COLORS.brandBlue,
                 dimOutside: true,

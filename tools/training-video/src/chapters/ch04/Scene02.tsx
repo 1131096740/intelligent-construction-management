@@ -22,48 +22,48 @@ const SUBTITLES: SubtitleCue[] = [
   },
   {
     startSec: 17.25,
-    endSec: 20.85,
-    line1: "金额性质同样支持「固定金额」或「无固定总价」",
+    endSec: 21.1,
+    line1: "「计价方式」统一四选一，按实结算选「无固定总价（按实结算）」",
   },
   {
     startSec: 21.1,
-    endSec: 25.95,
+    endSec: 25.4,
     line1: "选书面依据、传已签扫描件 → 点「追加到台账」",
   },
   {
-    startSec: 26.1,
-    endSec: 32.15,
+    startSec: 25.5,
+    endSec: 31.3,
     line1: "提交瞬间自动建入「合作单位档案」",
     line2: "单据同步进入待确认状态",
   },
   {
-    startSec: 32.35,
-    endSec: 38.0,
+    startSec: 31.4,
+    endSec: 36.9,
     line1: "页签 2「对上合同补录」同理：点「登记已签线下合同」",
   },
   {
-    startSec: 38.1,
-    endSec: 44.3,
+    startSec: 37.0,
+    endSec: 43.1,
     line1: "选我方签约主体、写清权利义务摘要、传已签扫描件并提交",
   },
   {
-    startSec: 44.6,
-    endSec: 49.85,
+    startSec: 43.3,
+    endSec: 48.5,
     line1: "合同部主管点「确认」，输入登录密码完成冻结生效",
   },
   {
-    startSec: 49.95,
-    endSec: 54.6,
+    startSec: 48.6,
+    endSec: 53.3,
     line1: "铁律：表外与对上补录均为不可删除的追加式台账",
   },
   {
-    startSec: 54.9,
-    endSec: 61.85,
+    startSec: 53.5,
+    endSec: 60.4,
     line1: "表外补附件或调额：走列表「补充文件 / 追加更正 / 追加反向」",
   },
   {
-    startSec: 61.95,
-    endSec: 68.7,
+    startSec: 60.5,
+    endSec: 67.0,
     line1: "对上改总额：走「对上合同金额修订」，严格双人复核禁止自审",
   },
 ];
@@ -78,10 +78,10 @@ const OUTSIDE_STEPS = [
   },
   {
     num: "二",
-    title: "选定金额性质",
-    desc: "支持「固定金额（68 万元）」或「无固定总价」",
+    title: "选定计价方式",
+    desc: "四选一：固定总价/固定单价/暂定总价/无固定总价（按实结算）",
     activeFrom: 515,
-    activeEnd: 632,
+    activeEnd: 638,
   },
   {
     num: "三",
@@ -97,22 +97,22 @@ const UPWARD_STEPS = [
     num: "1",
     title: "点「登记已签线下合同」",
     desc: "切至页签 2「对上合同补录（施工企业 ↔ 我方）」",
-    activeFrom: 970,
-    activeEnd: 1140,
+    activeFrom: 942,
+    activeEnd: 1108,
   },
   {
     num: "2",
     title: "选我方签约主体与写摘要",
     desc: "选我方参与公司、写清权利义务摘要",
-    activeFrom: 1140,
-    activeEnd: 1245,
+    activeFrom: 1108,
+    activeEnd: 1210,
   },
   {
     num: "3",
     title: "上传已签扫描件并提交",
     desc: "单据进入待确认，不计入下游成本、不建下游档案",
-    activeFrom: 1245,
-    activeEnd: 1335,
+    activeFrom: 1210,
+    activeEnd: 1298,
   },
 ];
 
@@ -121,11 +121,11 @@ export const Scene02: React.FC = () => {
   const { fps } = useVideoConfig();
 
   const phase: "outside" | "auto_party" | "upward_and_freeze" | "append_only" =
-    frame < 782
+    frame < 764
       ? "outside"
-      : frame < 970
+      : frame < 942
       ? "auto_party"
-      : frame < 1495
+      : frame < 1458
       ? "upward_and_freeze"
       : "append_only";
 
@@ -136,19 +136,19 @@ export const Scene02: React.FC = () => {
   });
 
   const upwardCardEnter = spring({
-    frame: Math.max(0, frame - 975),
+    frame: Math.max(0, frame - 946),
     fps,
     config: { damping: 16, stiffness: 130 },
   });
 
   const freezeCardEnter = spring({
-    frame: Math.max(0, frame - 1338),
+    frame: Math.max(0, frame - 1300),
     fps,
     config: { damping: 16, stiffness: 135 },
   });
 
   const compareCardEnter = spring({
-    frame: Math.max(0, frame - 1855),
+    frame: Math.max(0, frame - 1815),
     fps,
     config: { damping: 16, stiffness: 130 },
   });
@@ -169,7 +169,7 @@ export const Scene02: React.FC = () => {
               { frame: 205, zoom: 1.28, focusX: 62, focusY: 54 },
               { frame: 315, zoom: 1.28, focusX: 62, focusY: 54 },
               { frame: 350, zoom: 1.16, focusX: 54, focusY: 74 },
-              { frame: 782, zoom: 1.16, focusX: 54, focusY: 74 },
+              { frame: 764, zoom: 1.16, focusX: 54, focusY: 74 },
             ]}
             spotlights={[
               {
@@ -210,7 +210,7 @@ export const Scene02: React.FC = () => {
               },
               {
                 startFrame: 346,
-                endFrame: 782,
+                endFrame: 764,
                 x: 19.0,
                 y: 86.2,
                 w: 77.4,
@@ -295,20 +295,20 @@ export const Scene02: React.FC = () => {
         </>
       ) : null}
 
-      {/* 阶段 2：提交瞬间自动建入「合作单位档案」实景佐证 (26.07s ~ 32.33s) */}
+      {/* 阶段 2：提交瞬间自动建入「合作单位档案」实景佐证 (25.5s ~ 31.4s) */}
       {phase === "auto_party" ? (
         <>
           <UiShowcaseStage
             screenshotFile="ch01_business_parties.png"
             fadeInFrames={8}
             camera={[
-              { frame: 782, zoom: 1.24, focusX: 40, focusY: 38 },
-              { frame: 970, zoom: 1.32, focusX: 38, focusY: 38 },
+              { frame: 764, zoom: 1.24, focusX: 40, focusY: 38 },
+              { frame: 942, zoom: 1.32, focusX: 38, focusY: 38 },
             ]}
             spotlights={[
               {
-                startFrame: 788,
-                endFrame: 970,
+                startFrame: 770,
+                endFrame: 942,
                 x: 16.5,
                 y: 36.2,
                 w: 82.0,
@@ -321,8 +321,8 @@ export const Scene02: React.FC = () => {
             ]}
             magnifiers={[
               {
-                startFrame: 805,
-                endFrame: 970,
+                startFrame: 785,
+                endFrame: 942,
                 targetX: 29.8,
                 targetY: 38.4,
                 boxX: 740,
@@ -340,26 +340,26 @@ export const Scene02: React.FC = () => {
             text="表外已签补录点「追加到台账」那一刻，相对方即自动写入合作单位档案，单据同时进入待确认状态。"
             tone="green"
             placement={{ bottom: 142, left: 205, maxWidth: 560 }}
-            enterFrame={795}
+            enterFrame={776}
           />
         </>
       ) : null}
 
-      {/* 阶段 3：页签 2 对上合同补录 + 合同部主管输密码确认冻结 (32.33s ~ 49.83s) */}
+      {/* 阶段 3：页签 2 对上合同补录 + 合同部主管输密码确认冻结 (31.4s ~ 48.6s) */}
       {phase === "upward_and_freeze" ? (
         <>
           <UiShowcaseStage
             screenshotFile="ch04_signed_record_page_overview.png"
             fadeInFrames={8}
             camera={[
-              { frame: 970, zoom: 1.32, focusX: 46, focusY: 44 },
-              { frame: 1335, zoom: 1.32, focusX: 46, focusY: 44 },
-              { frame: 1495, zoom: 1.2, focusX: 50, focusY: 48 },
+              { frame: 942, zoom: 1.32, focusX: 46, focusY: 44 },
+              { frame: 1298, zoom: 1.32, focusX: 46, focusY: 44 },
+              { frame: 1458, zoom: 1.2, focusX: 50, focusY: 48 },
             ]}
             spotlights={[
               {
-                startFrame: 975,
-                endFrame: 1335,
+                startFrame: 946,
+                endFrame: 1298,
                 x: 35.1,
                 y: 45.2,
                 w: 16.8,
@@ -371,13 +371,13 @@ export const Scene02: React.FC = () => {
               },
             ]}
             cursor={[
-              { frame: 976, x: 30.0, y: 47.6 },
-              { frame: 992, x: 43.5, y: 47.6, click: true },
+              { frame: 948, x: 30.0, y: 47.6 },
+              { frame: 964, x: 43.5, y: 47.6, click: true },
             ]}
           />
 
           {/* 页签 2 对上补录步骤浮卡 */}
-          {frame >= 975 && frame < 1338 ? (
+          {frame >= 946 && frame < 1300 ? (
             <div
               style={{
                 position: "absolute",
@@ -442,7 +442,7 @@ export const Scene02: React.FC = () => {
           ) : null}
 
           {/* 主管输登录密码确认冻结浮卡 */}
-          {frame >= 1338 ? (
+          {frame >= 1300 ? (
             <div
               style={{
                 position: "absolute",
@@ -536,22 +536,22 @@ export const Scene02: React.FC = () => {
         </>
       ) : null}
 
-      {/* 阶段 4：不可删除追加式台账 + 表外三项操作 + 对上金额修订双人复核禁自审 (49.83s ~ 69.07s) */}
+      {/* 阶段 4：不可删除追加式台账 + 表外三项操作 + 对上金额修订双人复核禁自审 (48.6s ~ 67.7s) */}
       {phase === "append_only" ? (
         <>
           <UiShowcaseStage
             screenshotFile="ch04_signed_record_page_overview.png"
             fadeInFrames={6}
             camera={[
-              { frame: 1495, zoom: 1.32, focusX: 74, focusY: 84 },
-              { frame: 1850, zoom: 1.38, focusX: 78, focusY: 84 },
-              { frame: 1900, zoom: 1.14, focusX: 52, focusY: 70 },
-              { frame: 2072, zoom: 1.14, focusX: 52, focusY: 70 },
+              { frame: 1458, zoom: 1.32, focusX: 74, focusY: 84 },
+              { frame: 1810, zoom: 1.38, focusX: 78, focusY: 84 },
+              { frame: 1860, zoom: 1.14, focusX: 52, focusY: 70 },
+              { frame: 2031, zoom: 1.14, focusX: 52, focusY: 70 },
             ]}
             spotlights={[
               {
-                startFrame: 1505,
-                endFrame: 1855,
+                startFrame: 1468,
+                endFrame: 1815,
                 x: 76.4,
                 y: 78.6,
                 w: 19.6,
@@ -564,8 +564,8 @@ export const Scene02: React.FC = () => {
             ]}
             magnifiers={[
               {
-                startFrame: 1645,
-                endFrame: 1855,
+                startFrame: 1605,
+                endFrame: 1815,
                 targetX: 84.4,
                 targetY: 88.8,
                 boxX: 205,
@@ -578,18 +578,18 @@ export const Scene02: React.FC = () => {
             ]}
           />
 
-          {frame >= 1505 && frame < 1855 ? (
+          {frame >= 1468 && frame < 1815 ? (
             <CalloutCard
               title="不可删除 · 追加式台账"
               text="表外与对上已签补录生效后绝不直接删除：表外后续通过「补充文件」「追加更正」或「追加反向」完整留痕。"
               tone="red"
               placement={{ top: 105, left: 205, maxWidth: 640 }}
-              enterFrame={1505}
+              enterFrame={1468}
             />
           ) : null}
 
           {/* 双栏收尾对比卡：表外三操作 与 对上金额修订禁自审 */}
-          {frame >= 1855 ? (
+          {frame >= 1815 ? (
             <div
               style={{
                 position: "absolute",

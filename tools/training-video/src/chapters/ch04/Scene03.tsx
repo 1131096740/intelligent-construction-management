@@ -27,60 +27,60 @@ const SUBTITLES: SubtitleCue[] = [
   },
   {
     startSec: 20.4,
-    endSec: 24.45,
-    line1: "固定总价总包合同直接填写 1,850 万元",
+    endSec: 25.5,
+    line1: "计价方式统一四选一：固定总价直接填 1,850 万元",
   },
   {
-    startSec: 24.55,
-    endSec: 30.8,
-    line1: "按费率或据实结算的「无固定总价」",
+    startSec: 25.6,
+    endSec: 32.0,
+    line1: "按实结算选「无固定总价（按实结算）」",
     line2: "也可选填「预估参考总额」",
   },
   {
-    startSec: 30.9,
-    endSec: 34.3,
+    startSec: 32.1,
+    endSec: 35.5,
     line1: "方便系统实时测算下游超额预警线",
   },
   {
-    startSec: 34.45,
-    endSec: 38.4,
+    startSec: 35.65,
+    endSec: 39.6,
     line1: "传完已签扫描件 → 合同员点「保存提交待确认」",
   },
   {
-    startSec: 38.45,
-    endSec: 42.35,
+    startSec: 39.65,
+    endSec: 43.55,
     line1: "主管审核前若填错，合同员可自行「撤回」修改",
   },
   {
-    startSec: 42.55,
-    endSec: 46.85,
+    startSec: 43.75,
+    endSec: 48.05,
     line1: "合同部主管可操作：确认生效、退回或受控作废",
   },
   {
-    startSec: 46.9,
-    endSec: 53.65,
+    startSec: 48.1,
+    endSec: 54.85,
     line1: "主管亲自录入可勾选「一步自确认生效」",
     line2: "输入登录密码立等生效",
   },
   {
-    startSec: 53.8,
-    endSec: 59.15,
+    startSec: 55.0,
+    endSec: 60.35,
     line1: "总包发生增减项 → 在已生效的这条记录上点「登记补充协议」",
   },
   {
-    startSec: 59.2,
-    endSec: 64.25,
+    startSec: 60.4,
+    endSec: 65.45,
     line1: "示范：加签 120 万元增项补充协议（YZ-2026-001-B1）",
   },
   {
-    startSec: 64.45,
-    endSec: 70.9,
+    startSec: 65.65,
+    endSec: 72.1,
     line1: "有效总包额立刻刷新到 1,970 万元",
     line2: "下游超额预警基准同步更新",
   },
   {
-    startSec: 71.0,
-    endSec: 79.9,
+    startSec: 72.2,
+    endSec: 80.7,
     line1: "已签补录与业主主合同台账就讲到这里",
     line2: "下一章进入：合同变更、已签补充协议、税务维护与模板库",
   },
@@ -90,7 +90,7 @@ export const Scene03: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const isOutro = frame >= 2130;
+  const isOutro = frame >= 2166;
 
   const amountCardEnter = spring({
     frame: Math.max(0, frame - 612),
@@ -99,19 +99,19 @@ export const Scene03: React.FC = () => {
   });
 
   const workflowCardEnter = spring({
-    frame: Math.max(0, frame - 1032),
+    frame: Math.max(0, frame - 1068),
     fps,
     config: { damping: 16, stiffness: 130 },
   });
 
   const mathBadgeEnter = spring({
-    frame: Math.max(0, frame - 1932),
+    frame: Math.max(0, frame - 1968),
     fps,
     config: { damping: 15, stiffness: 140 },
   });
 
   const outroEnter = spring({
-    frame: Math.max(0, frame - 2130),
+    frame: Math.max(0, frame - 2166),
     fps,
     config: { damping: 16, stiffness: 120 },
   });
@@ -134,11 +134,11 @@ export const Scene03: React.FC = () => {
               { frame: 405, zoom: 1.38, focusX: 40, focusY: 75 },
               { frame: 608, zoom: 1.38, focusX: 40, focusY: 75 },
               { frame: 645, zoom: 1.14, focusX: 56, focusY: 72 },
-              { frame: 1610, zoom: 1.14, focusX: 56, focusY: 72 },
-              { frame: 1650, zoom: 1.34, focusX: 50, focusY: 86 },
-              { frame: 1925, zoom: 1.36, focusX: 52, focusY: 86 },
-              { frame: 1965, zoom: 1.4, focusX: 70, focusY: 78 },
-              { frame: 2130, zoom: 1.4, focusX: 70, focusY: 78 },
+              { frame: 1646, zoom: 1.14, focusX: 56, focusY: 72 },
+              { frame: 1686, zoom: 1.34, focusX: 50, focusY: 86 },
+              { frame: 1961, zoom: 1.36, focusX: 52, focusY: 86 },
+              { frame: 2001, zoom: 1.4, focusX: 70, focusY: 78 },
+              { frame: 2166, zoom: 1.4, focusX: 70, focusY: 78 },
             ]}
             spotlights={[
               // 0 ~ 166: 页签 3
@@ -203,10 +203,10 @@ export const Scene03: React.FC = () => {
                 color: "#EF4444",
                 dimOutside: true,
               },
-              // 612 ~ 1030: 当前有效总额列（配合上方金额性质卡）
+              // 612 ~ 1066: 当前有效总额列（配合上方计价方式卡）
               {
                 startFrame: 612,
-                endFrame: 1030,
+                endFrame: 1066,
                 x: 69.8,
                 y: 73.2,
                 w: 11.8,
@@ -216,10 +216,10 @@ export const Scene03: React.FC = () => {
                 color: "#2563EB",
                 dimOutside: false,
               },
-              // 1032 ~ 1611: 状态「已生效」
+              // 1068 ~ 1647: 状态「已生效」
               {
-                startFrame: 1032,
-                endFrame: 1611,
+                startFrame: 1068,
+                endFrame: 1647,
                 x: 90.0,
                 y: 73.2,
                 w: 5.8,
@@ -229,10 +229,10 @@ export const Scene03: React.FC = () => {
                 color: "#059669",
                 dimOutside: false,
               },
-              // 1612 ~ 1930: 下方 120 万增项补充协议卡片
+              // 1648 ~ 1966: 下方 120 万增项补充协议卡片
               {
-                startFrame: 1612,
-                endFrame: 1930,
+                startFrame: 1648,
+                endFrame: 1966,
                 x: 19.0,
                 y: 84.0,
                 w: 78.5,
@@ -242,10 +242,10 @@ export const Scene03: React.FC = () => {
                 color: "#D97706",
                 dimOutside: true,
               },
-              // 1931 ~ 2130: 有效总包额实时刷新至 19,700,000.00 元
+              // 1967 ~ 2166: 有效总包额实时刷新至 19,700,000.00 元
               {
-                startFrame: 1931,
-                endFrame: 2130,
+                startFrame: 1967,
+                endFrame: 2166,
                 x: 69.8,
                 y: 73.2,
                 w: 11.8,
@@ -262,13 +262,13 @@ export const Scene03: React.FC = () => {
               { frame: 490, x: 24.5, y: 75.5 },
               { frame: 610, x: 24.5, y: 75.5 },
               { frame: 625, x: 95.0, y: 92.0 },
-              { frame: 1605, x: 95.0, y: 92.0 },
-              { frame: 1645, x: 96.8, y: 75.5, click: true },
+              { frame: 1640, x: 95.0, y: 92.0 },
+              { frame: 1680, x: 96.8, y: 75.5, click: true },
             ]}
             magnifiers={[
               {
-                startFrame: 1940,
-                endFrame: 2130,
+                startFrame: 1976,
+                endFrame: 2166,
                 targetX: 74.2,
                 targetY: 77.6,
                 boxX: 215,
@@ -292,8 +292,8 @@ export const Scene03: React.FC = () => {
             />
           ) : null}
 
-          {/* 阶段 2：固定总价 与 无固定总价预估参考总额 双卡说明（上半区不遮挡表格） */}
-          {frame >= 612 && frame < 1032 ? (
+          {/* 阶段 2：计价方式四选一双卡说明（上半区不遮挡表格） */}
+          {frame >= 612 && frame < 1068 ? (
             <div
               style={{
                 position: "absolute",
@@ -314,17 +314,17 @@ export const Scene03: React.FC = () => {
                   borderRadius: 18,
                   padding: "20px 24px",
                   border:
-                    frame < 735
+                    frame < 768
                       ? "2px solid #60A5FA"
                       : "1px solid rgba(148, 163, 184, 0.28)",
                   boxShadow:
-                    frame < 735
+                    frame < 768
                       ? "0 20px 48px rgba(37, 99, 235, 0.45)"
                       : "0 16px 36px rgba(2, 6, 23, 0.50)",
                 }}
               >
                 <div style={{ fontSize: 17, fontWeight: 800, color: "#93C5FD", marginBottom: 6 }}>
-                  方式一 · 固定总价
+                  计价方式四选一 · 固定总价 / 单价 / 暂定总价
                 </div>
                 <div style={{ fontSize: 25, fontWeight: 800, color: "#FFFFFF", marginBottom: 8 }}>
                   直接填入总包合同金额（如 1,850 万元）
@@ -340,17 +340,17 @@ export const Scene03: React.FC = () => {
                   borderRadius: 18,
                   padding: "20px 24px",
                   border:
-                    frame >= 735
+                    frame >= 768
                       ? "2px solid #34D399"
                       : "1px solid rgba(148, 163, 184, 0.28)",
                   boxShadow:
-                    frame >= 735
+                    frame >= 768
                       ? "0 20px 48px rgba(16, 185, 129, 0.42)"
                       : "0 16px 36px rgba(2, 6, 23, 0.50)",
                 }}
               >
                 <div style={{ fontSize: 17, fontWeight: 800, color: "#6EE7B7", marginBottom: 6 }}>
-                  方式二 · 无固定总价（按费率 / 据实结算）
+                  计价方式四选一 · 无固定总价（按实结算）
                 </div>
                 <div style={{ fontSize: 25, fontWeight: 800, color: "#FFFFFF", marginBottom: 8 }}>
                   可选填「预估参考总额」
@@ -363,7 +363,7 @@ export const Scene03: React.FC = () => {
           ) : null}
 
           {/* 阶段 3：双人分工流转卡（专员提交撤回 / 主管确认退回作废与一步自认） */}
-          {frame >= 1032 && frame < 1612 ? (
+          {frame >= 1068 && frame < 1648 ? (
             <div
               style={{
                 position: "absolute",
@@ -385,19 +385,19 @@ export const Scene03: React.FC = () => {
                   padding: "22px 26px",
                   borderTop: "4px solid #3B82F6",
                   borderRight:
-                    frame < 1275
+                    frame < 1311
                       ? "2px solid #60A5FA"
                       : "1px solid rgba(148, 163, 184, 0.25)",
                   borderBottom:
-                    frame < 1275
+                    frame < 1311
                       ? "2px solid #60A5FA"
                       : "1px solid rgba(148, 163, 184, 0.25)",
                   borderLeft:
-                    frame < 1275
+                    frame < 1311
                       ? "2px solid #60A5FA"
                       : "1px solid rgba(148, 163, 184, 0.25)",
                   boxShadow:
-                    frame < 1275
+                    frame < 1311
                       ? "0 20px 48px rgba(37, 99, 235, 0.45)"
                       : "0 14px 32px rgba(2, 6, 23, 0.50)",
                 }}
@@ -433,19 +433,19 @@ export const Scene03: React.FC = () => {
                   padding: "22px 26px",
                   borderTop: "4px solid #F59E0B",
                   borderRight:
-                    frame >= 1275
+                    frame >= 1311
                       ? "2px solid #FBBF24"
                       : "1px solid rgba(148, 163, 184, 0.25)",
                   borderBottom:
-                    frame >= 1275
+                    frame >= 1311
                       ? "2px solid #FBBF24"
                       : "1px solid rgba(148, 163, 184, 0.25)",
                   borderLeft:
-                    frame >= 1275
+                    frame >= 1311
                       ? "2px solid #FBBF24"
                       : "1px solid rgba(148, 163, 184, 0.25)",
                   boxShadow:
-                    frame >= 1275
+                    frame >= 1311
                       ? "0 20px 48px rgba(245, 158, 11, 0.42)"
                       : "0 14px 32px rgba(2, 6, 23, 0.50)",
                 }}
@@ -477,7 +477,7 @@ export const Scene03: React.FC = () => {
           ) : null}
 
           {/* 阶段 4b：有效总包额实时刷新算式徽章 */}
-          {frame >= 1932 ? (
+          {frame >= 1968 ? (
             <div
               style={{
                 position: "absolute",

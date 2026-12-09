@@ -17,8 +17,8 @@
   "width": 1920,
   "height": 1080,
   "openingFrames": 78,
-  "totalFrames": 7470,
-  "totalDurationSec": 249,
+  "totalFrames": 7538,
+  "totalDurationSec": 251.27,
   "scenes": [
     {
       "sceneId": "ch02_s01",
@@ -28,16 +28,16 @@
       "screenshotKey": "ch02_step1_basic_and_amount",
       "calloutTip": "无固定总价合同未填预付款上限时，系统默认禁止发起预付款",
       "subtitleLines": [
-        "第 1 步：填写项目、合同类型、甲乙方与金额性质",
+        "第 1 步：填写项目、合同类型、甲乙方与计价方式",
         "固定总价可导入 Excel 清单自动汇总合同总额",
-        "无固定总价不填总价，按需选填「预付款固定上限」"
+        "计价方式选「无固定总价（按实结算）」免填总价，按需填预付款上限"
       ],
-      "narration": "这一章，咱们跟着合同员林小晴，走一遍表内新签合同的全流程。在合同工作台顶部点新建合同送审，选表内合同，进入三步起草页。先看第一步填写核心信息，选好星海科创园综合楼项目、合同类型、我方公司和下游单位。合同编号不用手编，首次保存草稿会自动分配 HT 开头的编号，送审前也能按需修改。重点看金额性质。像钢筋水泥采购这种有明确总价的，选固定总价，在下方导入 Excel 清单，系统会自动汇总出一百二十八万的含税总额。如果是像恒通机械这类按实结算的租赁协议，直接切到无固定总价，清单可只填单价或留空。如果合同约定了固定预付额度，就在预付款固定上限里填上金额，比如画面里的五万元，或者塔吊协议的八万元，不填系统会默认拦截预付款申请。",
+      "narration": "这一章，咱们跟着合同员林小晴，走一遍表内新签合同的全流程。在合同工作台顶部点新建合同送审，选表内合同，进入三步起草页。先看第一步填写核心信息，选好星海科创园综合楼项目、合同类型、我方公司和下游单位。合同编号不用手编，首次保存草稿会自动分配 HT 开头的编号，送审前也能按需修改。重点看计价方式，下拉框里统一收口成了四选一。像钢筋水泥采购这种有明确总价的，选固定总价，在下方导入 Excel 清单，系统会自动汇总出一百二十八万的含税总额。如果是像恒通机械这类按实结算的租赁协议，直接选第四项无固定总价按实结算，清单可只填单价或留空。如果合同约定了固定预付额度，就在预付款固定上限里填上金额，比如画面里的五万元，或者塔吊协议的八万元，不填系统会默认拦截预付款申请。",
       "audioFile": "audio/ch02/ch02_s01.mp3",
-      "audioDurationMs": 63269,
-      "audioFrames": 1899,
+      "audioDurationMs": 65541,
+      "audioFrames": 1967,
       "startFrame": 78,
-      "durationInFrames": 1916
+      "durationInFrames": 1984
     },
     {
       "sceneId": "ch02_s02",
@@ -55,7 +55,7 @@
       "audioFile": "audio/ch02/ch02_s02.mp3",
       "audioDurationMs": 35892,
       "audioFrames": 1077,
-      "startFrame": 1994,
+      "startFrame": 2062,
       "durationInFrames": 1094
     },
     {
@@ -74,7 +74,7 @@
       "audioFile": "audio/ch02/ch02_s03.mp3",
       "audioDurationMs": 43102,
       "audioFrames": 1294,
-      "startFrame": 3088,
+      "startFrame": 3156,
       "durationInFrames": 1311
     },
     {
@@ -93,7 +93,7 @@
       "audioFile": "audio/ch02/ch02_s04.mp3",
       "audioDurationMs": 46576,
       "audioFrames": 1398,
-      "startFrame": 4399,
+      "startFrame": 4467,
       "durationInFrames": 1415
     },
     {
@@ -112,7 +112,7 @@
       "audioFile": "audio/ch02/ch02_s05.mp3",
       "audioDurationMs": 52584,
       "audioFrames": 1578,
-      "startFrame": 5814,
+      "startFrame": 5882,
       "durationInFrames": 1656
     }
   ]

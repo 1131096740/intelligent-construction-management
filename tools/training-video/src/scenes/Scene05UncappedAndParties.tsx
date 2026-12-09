@@ -8,34 +8,34 @@ const SUBTITLES: SubtitleCue[] = [
   { startSec: 0.3, endSec: 2.3, line1: "最后讲两个全站通用规矩" },
   {
     startSec: 2.5,
-    endSec: 9.3,
+    endSec: 10.4,
     line1: "按实结算的租赁或单价框架协议",
-    line2: "全入口都支持直接切到「无固定总价」",
+    line2: "全入口「计价方式」四选一选「无固定总价（按实结算）」",
   },
   {
-    startSec: 9.5,
-    endSec: 12.8,
+    startSec: 10.5,
+    endSec: 13.7,
     line1: "不用填总金额，台账里也绝不计作零元",
   },
   {
-    startSec: 13.0,
-    endSec: 15.8,
+    startSec: 13.8,
+    endSec: 16.7,
     line1: "约定预付时，填上「预付款固定上限」就行",
   },
   {
-    startSec: 16.0,
-    endSec: 23.0,
+    startSec: 16.9,
+    endSec: 23.9,
     line1: "合同部查合作单位，只在「合作单位档案」里直接搜索",
     line2: "下游表内和表外合同归档生效后自动建档",
   },
   {
-    startSec: 23.2,
-    endSec: 29.6,
+    startSec: 24.1,
+    endSec: 30.5,
     line1: "系统自动打上分类标签，对上合同与业主主合同绝不混入",
   },
   {
-    startSec: 30.2,
-    endSec: 36.4,
+    startSec: 31.0,
+    endSec: 37.3,
     line1: "菜单地图和四类合同全景理清了",
     line2: "下一章咱们正式进入表内新签实操",
   },
@@ -46,18 +46,18 @@ export const Scene05UncappedAndParties: React.FC = () => {
   const { fps } = useVideoConfig();
 
   const phase: "uncapped_form" | "uncapped_ledger" | "parties" | "outro" =
-    frame < 285
+    frame < 312
       ? "uncapped_form"
-      : frame < 390
+      : frame < 414
       ? "uncapped_ledger"
-      : frame < 480
+      : frame < 504
       ? "uncapped_form"
-      : frame < 900
+      : frame < 925
       ? "parties"
       : "outro";
 
   const outroEnter = spring({
-    frame: Math.max(0, frame - 900),
+    frame: Math.max(0, frame - 925),
     fps,
     config: { damping: 16, stiffness: 120 },
   });
@@ -74,24 +74,24 @@ export const Scene05UncappedAndParties: React.FC = () => {
           camera={[
             { frame: 0, zoom: 1.0, focusX: 40, focusY: 65 },
             { frame: 40, zoom: 1.32, focusX: 42, focusY: 74 },
-            { frame: 390, zoom: 1.38, focusX: 40, focusY: 78 },
+            { frame: 414, zoom: 1.38, focusX: 40, focusY: 78 },
           ]}
           spotlights={[
             {
               startFrame: 95,
-              endFrame: 285,
-              x: 17.5,
-              y: 67.2,
-              w: 38.5,
-              h: 12.6,
-              label: "选「无固定总价」· 绝不写入 ¥0.00",
+              endFrame: 312,
+              x: 17.4,
+              y: 64.5,
+              w: 39.0,
+              h: 15.8,
+              label: "计价方式四选一：选「无固定总价（按实结算）」绝不写入 ¥0.00",
               labelSide: "top",
               color: "#2563EB",
               dimOutside: true,
             },
             {
-              startFrame: 390,
-              endFrame: 480,
+              startFrame: 414,
+              endFrame: 504,
               x: 17.5,
               y: 80.5,
               w: 38.5,
@@ -105,24 +105,24 @@ export const Scene05UncappedAndParties: React.FC = () => {
           cursor={[
             { frame: 65, x: 20.5, y: 69.5 },
             { frame: 105, x: 26.4, y: 69.5, click: true },
-            { frame: 395, x: 26.4, y: 86.2 },
+            { frame: 420, x: 26.4, y: 86.2 },
           ]}
         />
       ) : null}
 
-      {/* Phase 2: Real Ledger showing 另含 1 份无固定总价（不计作 ¥0.00） (9.5s ~ 13.0s) */}
+      {/* Phase 2: Real Ledger showing 另含 1 份无固定总价（不计作 ¥0.00） (10.4s ~ 13.8s) */}
       {phase === "uncapped_ledger" ? (
         <UiShowcaseStage
           screenshotFile="ch08_full_contract_ledger.png"
           fadeInFrames={8}
           camera={[
-            { frame: 285, zoom: 1.28, focusX: 48, focusY: 30 },
-            { frame: 385, zoom: 1.38, focusX: 48, focusY: 30 },
+            { frame: 312, zoom: 1.28, focusX: 48, focusY: 30 },
+            { frame: 410, zoom: 1.38, focusX: 48, focusY: 30 },
           ]}
           spotlights={[
             {
-              startFrame: 290,
-              endFrame: 390,
+              startFrame: 316,
+              endFrame: 414,
               x: 37.3,
               y: 21.5,
               w: 20.1,
@@ -136,20 +136,20 @@ export const Scene05UncappedAndParties: React.FC = () => {
         />
       ) : null}
 
-      {/* Phase 3: Business Parties auto-creation & read-only query (16.0s ~ 30.0s) */}
+      {/* Phase 3: Business Parties auto-creation & read-only query (16.8s ~ 30.8s) */}
       {phase === "parties" ? (
         <>
           <UiShowcaseStage
             screenshotFile="ch01_business_parties.png"
             fadeInFrames={10}
             camera={[
-              { frame: 480, zoom: 1.08, focusX: 46, focusY: 36 },
-              { frame: 585, zoom: 1.18, focusX: 48, focusY: 38 },
+              { frame: 504, zoom: 1.08, focusX: 46, focusY: 36 },
+              { frame: 610, zoom: 1.18, focusX: 48, focusY: 38 },
             ]}
             spotlights={[
               {
-                startFrame: 495,
-                endFrame: 585,
+                startFrame: 520,
+                endFrame: 610,
                 x: 17.2,
                 y: 18.6,
                 w: 50.0,
@@ -159,8 +159,8 @@ export const Scene05UncappedAndParties: React.FC = () => {
                 color: "#2563EB",
               },
               {
-                startFrame: 586,
-                endFrame: 760,
+                startFrame: 611,
+                endFrame: 785,
                 x: 31.0,
                 y: 28.0,
                 w: 13.5,
@@ -171,8 +171,8 @@ export const Scene05UncappedAndParties: React.FC = () => {
                 dimOutside: true,
               },
               {
-                startFrame: 761,
-                endFrame: 900,
+                startFrame: 786,
+                endFrame: 925,
                 x: 16.6,
                 y: 49.6,
                 w: 81.8,
@@ -184,14 +184,14 @@ export const Scene05UncappedAndParties: React.FC = () => {
               },
             ]}
             cursor={[
-              { frame: 495, x: 32.0, y: 20.6 },
-              { frame: 590, x: 40.5, y: 34.0 },
-              { frame: 765, x: 34.0, y: 51.5 },
+              { frame: 520, x: 32.0, y: 20.6 },
+              { frame: 615, x: 40.5, y: 34.0 },
+              { frame: 790, x: 34.0, y: 51.5 },
             ]}
             magnifiers={[
               {
-                startFrame: 595,
-                endFrame: 760,
+                startFrame: 620,
+                endFrame: 785,
                 targetX: 37.8,
                 targetY: 38.8,
                 boxX: 900,
@@ -203,13 +203,13 @@ export const Scene05UncappedAndParties: React.FC = () => {
               },
             ]}
           />
-          {frame >= 595 && frame < 760 ? (
+          {frame >= 620 && frame < 785 ? (
             <CalloutCard
               title="4 种自动建档来源"
               text="表内新签生效、表外新签生效、已签表外补录、历史接管（表内/表外）归档后自动入库。"
               tone="green"
               placement={{ bottom: 122, right: 205, maxWidth: 540 }}
-              enterFrame={595}
+              enterFrame={620}
             />
           ) : null}
         </>
