@@ -1718,5 +1718,44 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       amountCalculationExplanation: "约定预付上限 5 万元内首笔预付 3 万元"
     });
     expect(okCapAdv.status).toBe(201);
+
+    // #628 权限隔离验证：contract_staff 可正常读取表外补录台账，但仍严密拦截项目经营总览（盈亏/资金）
+    const staffAffiliateFacts = await api("contract_staff", `/projects/${projectId}/affiliate-business-facts`);
+    expect(staffAffiliateFacts.status).toBe(200);
+    const staffOverviewBlocked = await api("contract_staff", `/projects/${projectId}/operating-funds-overview`);
+    expect(staffOverviewBlocked.status).toBe(403);
+
+    // #629 全口径合同总台账筛选与 Excel 导出验证（含来源筛选、关键词、无固定总价导出与审计日志）
+    const filteredLedger = await api<{
+      rows: Array<{ reference: string; relationship: string; sourceMode?: string; amountCents: string | null }>;
+      totals: Array<{ relationship: string; count: number; unknownAmountCount: number }>;
+    }>(
+      "contract_staff",
+      `/contract-relationship-ledger?section=contracts&projectId=${encodeURIComponent(projectId)}&sourceMode=legacy_takeover&keyword=${encodeURIComponent(`无固定总价材料框架接管-${suffix}`)}`
+    );
+    expect(filteredLedger.status).toBe(200);
+    expect(filteredLedger.body.rows).toHaveLength(1);
+    expect(filteredLedger.body.rows[0]).toMatchObject({
+      relationship: "inside",
+      sourceMode: "legacy_takeover",
+      amountCents: null
+    });
+    expect(filteredLedger.body.totals.find(t => t.relationship === "inside")?.unknownAmountCount).toBe(1);
+
+    const exportFullRes = await fetch(
+      `${baseUrl}/contract-relationship-ledger/export?section=contracts&projectId=${encodeURIComponent(projectId)}&sourceMode=legacy_takeover&keyword=${encodeURIComponent(`无固定总价材料框架接管-${suffix}`)}`,
+      { headers: { authorization: `Bearer ${actors.contract_staff.token}` } }
+    );
+    expect(exportFullRes.status).toBe(200);
+    const exportBytes = Buffer.from(await exportFullRes.arrayBuffer());
+    expect(exportBytes.length).toBeGreaterThan(500);
+    const exportAudit = await prisma.auditLog.findFirst({
+      where: {
+        actorUserId: actors.contract_staff.id,
+        action: "contract.relationship_ledger.export"
+      },
+      orderBy: { createdAt: "desc" }
+    });
+    expect(exportAudit).not.toBeNull();
   }, 60_000);
 });

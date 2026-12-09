@@ -46,6 +46,11 @@
       </template>
     </BusinessPageHeader>
 
+    <FullContractLedgerPanel
+      v-if="showFullFormalLedger"
+      :can-export-ledger="canExportLedger"
+    />
+
     <ContractWorkbenchClassificationHub
       v-if="!formalLedgerOnly"
       v-model:selected-category="selectedCategory"
@@ -55,7 +60,7 @@
     />
 
     <section
-      v-if="formalLedgerOnly || selectedCategory === 'all' || selectedCategory === 'inside'"
+      v-if="!showFullFormalLedger && (formalLedgerOnly || selectedCategory === 'all' || selectedCategory === 'inside')"
       class="data-section jg-ledger-card"
       aria-labelledby="contract-ledger-title"
       :aria-description="activeLifecycleDescription || undefined"
@@ -469,7 +474,11 @@
 import { formatUnknownApiError } from "../../api/error-message";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { MessagePlugin, type DropdownOption } from "tdesign-vue-next";
-import type { DraftLedgerView } from "@jiangkong/shared-domain";
+import {
+  CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+  CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
+  type DraftLedgerView
+} from "@jiangkong/shared-domain";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -490,6 +499,7 @@ import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import ContractEndedRetentionPanel from "./components/ContractEndedRetentionPanel.vue";
+import FullContractLedgerPanel from "./components/FullContractLedgerPanel.vue";
 import ContractWorkbenchClassificationHub, {
   type ContractWorkbenchCategory
 } from "./components/ContractWorkbenchClassificationHub.vue";
@@ -528,6 +538,13 @@ const canReadTakeovers = computed(() =>
 );
 const canExportLedger = computed(() =>
   canExportContractSettlementLedger(roleKeys.value)
+);
+const fullContractViewRoles = new Set<string>([
+  ...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+  ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS
+]);
+const showFullFormalLedger = computed(
+  () => Boolean(props.formalLedgerOnly) && roleKeys.value.some((role) => fullContractViewRoles.has(role))
 );
 const noticeMessage = ref("");
 const lifecycleViews = new Set<DraftLedgerView>([
@@ -987,8 +1004,10 @@ onMounted(() => {
   if (!props.formalLedgerOnly && route.query.view !== activeTab.value) {
     void router.replace({ query: { ...route.query, view: activeTab.value } });
   }
-  void loadContractLedger();
-  if (props.formalLedgerOnly) void loadFormalProjects();
+  if (!showFullFormalLedger.value) {
+    void loadContractLedger();
+    if (props.formalLedgerOnly) void loadFormalProjects();
+  }
 });
 onBeforeUnmount(() => compactRecordQuery.removeEventListener("change", updateCompactRecords));
 </script>
@@ -1005,17 +1024,6 @@ onBeforeUnmount(() => compactRecordQuery.removeEventListener("change", updateCom
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
-}
-
-.quick-record-picker {
-  display: grid;
-  gap: var(--jg-space-md);
-}
-
-.quick-record-picker p {
-  margin: 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-meta);
 }
 
 .sr-only {

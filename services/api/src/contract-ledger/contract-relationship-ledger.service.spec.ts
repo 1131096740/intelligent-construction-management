@@ -254,4 +254,54 @@ describe("跨页面统一签约关系台账", () => {
     expect(tx.contractVersion.findMany).not.toHaveBeenCalled();
   });
 
+  it("supports sourceMode, keyword, date range, and amount sort filtering across all 4 contract categories (#629)", async () => {
+    const { service, tx } = harness();
+    tx.projectOwnerContract.findMany.mockResolvedValue([
+      {
+        id: "oc-1",
+        projectId: "p",
+        contractCode: "YZ-2026-001",
+        contractName: "星光大厦总包主合同",
+        ownerName: "建设业主方",
+        affiliateNameSnapshot: "施工企业",
+        amountCents: 900_000_000n,
+        estimatedAmountCents: null,
+        signedAt: new Date("2026-10-10T00:00:00.000Z")
+      }
+    ]);
+    const all = await service.list("actor", { section: "contracts", asOf: "2026-10-20" });
+    expect(all.rows).toHaveLength(4);
+    expect(all.rows.find(r => r.relationship === "owner")).toMatchObject({
+      sourceMode: "post_sign_record",
+      detailPath: "/合同工作台/已签补录?type=owner&projectId=p"
+    });
+    expect(all.rows.find(r => r.relationship === "inside")?.sourceMode).toBe("approved_new_contract");
+
+    const postSignOnly = await service.list("actor", {
+      section: "contracts",
+      asOf: "2026-10-20",
+      sourceMode: "post_sign_record"
+    });
+    expect(postSignOnly.rows.map(r => r.relationship).sort()).toEqual(["outside", "owner", "upward"]);
+
+    const keywordHit = await service.list("actor", {
+      section: "contracts",
+      asOf: "2026-10-20",
+      keyword: "总包主合同"
+    });
+    expect(keywordHit.rows.map(r => r.reference)).toEqual(["YZ-2026-001"]);
+
+    const sortedAsc = await service.list("actor", {
+      section: "contracts",
+      asOf: "2026-10-20",
+      sort: "amount:asc"
+    });
+    expect(sortedAsc.rows.map(r => r.amountCents)).toEqual([
+      "200000000",
+      "500000000",
+      "800000000",
+      "900000000"
+    ]);
+  });
+
 });
