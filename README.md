@@ -2,12 +2,18 @@
 
 建工智管是企业级建筑项目经营管理系统。
 
-Phase 1 MVP 聚焦审批、合同、结算、付款、用印、归档、PDF 与审计的核心闭环。系统当前处于生产运行与上线后治理阶段，发布结论为 [Conditional Go](docs/progress/2026-08-05-go-live-conditional-go.md)：同机隔离部署、回滚和再部署已验证，整机故障与跨主机接管仍是已知残余风险。
+系统当前处于稳定生产运行与持续优化阶段（最新线上版本、迁移基线与发布回执见 [`PROGRESS.md`](PROGRESS.md)）。已接受的回滚范围为同机隔离部署、回滚与再部署；整机故障与跨主机接管仍是已知残余风险。
 
-当前工程约束与业务边界以 [AGENTS.md](AGENTS.md) 和 [PROGRESS.md](PROGRESS.md) 为准；开发入口见 [CONTEXT-MAP.md](CONTEXT-MAP.md)，文档分类与默认阅读顺序见 [docs/README.md](docs/README.md)。产品与架构设计以 Obsidian 文档 `obsidian-current/建工智管_第一阶段MVP_产品与架构设计.md` 为当前来源。
+## 默认入口与权威文档
 
-当前状态以 [上线 Conditional Go 收据](docs/progress/2026-08-05-go-live-conditional-go.md) 为最新快照，文档的当前/历史边界见 [建工智管_文档有效性索引](obsidian-current/建工智管_文档有效性索引.md)。状态判断必须同时核对仓库实现、测试、迁移、发布和生产证据，不能只引用进度摘要。
+1. [`PROGRESS.md`](PROGRESS.md) — 当前线上版本、迁移基线与下一步
+2. [`AGENTS.md`](AGENTS.md) — 单人极简维护模式、业务红线、审批与岗位规则、验证分档
+3. [`CONTEXT-MAP.md`](CONTEXT-MAP.md) — API、Web Admin、shared-domain、产品清单与运维导航
+4. [`docs/runbooks/solo-maintenance.md`](docs/runbooks/solo-maintenance.md) — 日常只读巡检、发版强确认与应急回滚入口
+5. [`docs/README.md`](docs/README.md) — 全部保留规格、ADR、运维手册与归档标签索引
 
-前端改造方向以 [企业流程系统前端改造方案](docs/design/建工智管_企业流程系统前端改造方案_20260707.md) 为准；Web 管理端继续使用 Vue 3、TypeScript、TDesign 和 Vite，不引入第二套 UI 组件库。项目级 Design Token 已落地到 `apps/web-admin/src/app/design-tokens.css`，P0/P1 样板与响应式治理已形成待发布候选。Gitee/GitHub 开源后台只作为权限治理、流程待办、密集表单、模板治理和工程纪律参考，不迁移底座，不引入 Flowable 或低代码运行时。
+## 技术与前端治理基线
 
-合同工作台和合同模板库按一线业务用户重构：业务流和详情页动作组只展示当前账号可办理动作；前端错误、上传提示和模板文案必须中文化；Word/Excel 合同模板面向业务用户只出现中文占位符和中文表头；模板库拆分“使用模式”和“配置模式”，后续以模板版本读模型、版式模板绑定业务模板版本、母版验收包签认为主要优化方向。
+- **统一响应式 Web**：桌面与手机共用一套 `Vue 3 + TypeScript + TDesign Vue Next + Vite` 应用，不引入第二套 UI 组件库、低代码运行时或通用工作流引擎。全站设计、UI 与 UX 规范以 [`docs/design/web-admin-v2-enterprise-ui.md`](docs/design/web-admin-v2-enterprise-ui.md) 和 `apps/web-admin/src/app/design-tokens.css` 为准。
+- **业务中心后端**：`Node.js + NestJS + PostgreSQL 16 + Prisma`，私有附件存于腾讯云 COS 私有桶，经后端鉴权与短时效下载链接访问。
+- **状态判断原则**：任何现状结论必须与源码、Prisma 迁移、自动化测试和生产只读证据交叉核验，不以过时文档或摘要替代实测事实。
