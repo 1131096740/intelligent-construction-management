@@ -119,7 +119,13 @@ describe("Batch 2: site-wide returned document abandonment & ended views", () =>
       expect(tx.expenseClaim.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: "ec-1" },
-          data: expect.objectContaining({ status: "voided", approvalInstanceId: null })
+          data: expect.objectContaining({
+            status: "voided",
+            voidedAt: expect.any(Date),
+            voidedByUserId: "user-1",
+            voidReason: "发票抬头错误，改走新单",
+            approvalInstanceId: null
+          })
         })
       );
       expect(audit.record).toHaveBeenCalledWith(
@@ -132,12 +138,24 @@ describe("Batch 2: site-wide returned document abandonment & ended views", () =>
     });
 
     it("lets super_admin abandon another user's returned expense claim", async () => {
-      const { service, audit, updatedAt } = buildExpenseClaimHarness({}, true);
+      const { service, tx, audit, updatedAt } = buildExpenseClaimHarness({}, true);
       const result = await service.abandonReturnedClaim("ec-1", "admin-1", {
         expectedUpdatedAt: updatedAt.toISOString(),
         reason: "管理员清理作废单据"
       });
       expect(result).toMatchObject({ id: "ec-1", status: "voided", alreadyEnded: false });
+      expect(tx.expenseClaim.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "ec-1" },
+          data: expect.objectContaining({
+            status: "voided",
+            voidedAt: expect.any(Date),
+            voidedByUserId: "admin-1",
+            voidReason: "管理员清理作废单据",
+            approvalInstanceId: null
+          })
+        })
+      );
       expect(audit.record).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
