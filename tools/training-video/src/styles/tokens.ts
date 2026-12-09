@@ -55,6 +55,20 @@ export function getRoleBadgeStyle(badge: RoleBadgeType): {
         border: "rgba(139, 92, 246, 0.45)",
         dot: "#7C3AED",
       };
+    case "综合部用印":
+      return {
+        bg: "rgba(252, 231, 243, 0.96)",
+        text: "#9D174D",
+        border: "rgba(236, 72, 153, 0.45)",
+        dot: "#DB2777",
+      };
+    case "财务核对":
+      return {
+        bg: "rgba(209, 250, 229, 0.96)",
+        text: "#065F46",
+        border: "rgba(16, 185, 129, 0.45)",
+        dot: "#059669",
+      };
     default:
       return {
         bg: "rgba(224, 242, 254, 0.96)",

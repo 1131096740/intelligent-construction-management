@@ -4,10 +4,11 @@ import { COLORS, FONT_FAMILY } from "../styles/tokens";
 
 export const OpeningHeroCard: React.FC<{
   courseTitle: string;
+  chapterNumber?: number;
   chapterTitle: string;
   projectName: string;
   projectCode: string;
-}> = ({ courseTitle, chapterTitle, projectName, projectCode }) => {
+}> = ({ courseTitle, chapterNumber = 1, chapterTitle, projectName, projectCode }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
 
@@ -88,7 +89,7 @@ export const OpeningHeroCard: React.FC<{
             marginBottom: 28,
           }}
         >
-          第 1 章 · {chapterTitle}
+          第 {chapterNumber} 章 · {chapterTitle}
         </div>
 
         <div

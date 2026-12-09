@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 同步教学截图、配音音频并生成精确帧时长数据与背景轻音乐/点击音效。
- * 所有大体积二进制素材均写入 gitignored 的 public/ 目录。
+ * 支持多章节并行安全运行：每个章节仅写入自身的 public/audio/<chXX>/ 与 timing.json。
  */
 
 import { execFileSync } from "node:child_process";
@@ -15,8 +15,8 @@ const PROJECT_DIR = resolve(HERE, "..");
 const REPO_ROOT = resolve(PROJECT_DIR, "../..");
 const TRAINING_DIR = resolve(REPO_ROOT, "docs/training/contract-department");
 const CAPTURES_SRC = resolve(TRAINING_DIR, "generated/captures");
-const AUDIO_SRC = resolve(homedir(), ".config/jiangkong-training/generated-audio");
-const SCRIPTS_JSON = resolve(TRAINING_DIR, "video-scripts.json");
+const AUDIO_ROOT_SRC = resolve(homedir(), ".config/jiangkong-training/generated-audio");
+const MASTER_SCRIPTS_JSON = resolve(TRAINING_DIR, "video-scripts.json");
 
 const PUBLIC_CAPTURES = resolve(PROJECT_DIR, "public/captures");
 const PUBLIC_AUDIO = resolve(PROJECT_DIR, "public/audio");
@@ -27,9 +27,23 @@ const OPENING_CARD_SEC = 2.6;
 const SCENE_BREATH_SEC = 0.55;
 const OUTRO_TAIL_SEC = 2.6;
 
-function parseChapterArg(argv) {
-  const idx = argv.indexOf("--chapter");
-  return idx >= 0 && argv[idx + 1] ? argv[idx + 1] : "ch01";
+function parseArgs(argv) {
+  const args = {
+    chapter: "ch01",
+    script: null,
+    audioSrc: null,
+    timingOut: null,
+    regenBgm: false,
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a === "--chapter") args.chapter = argv[++i];
+    else if (a === "--script") args.script = argv[++i];
+    else if (a === "--audio-src") args.audioSrc = argv[++i];
+    else if (a === "--timing-out") args.timingOut = argv[++i];
+    else if (a === "--regen-bgm") args.regenBgm = true;
+  }
+  return args;
 }
 
 function ffprobeDurationMs(filePath) {
@@ -53,7 +67,7 @@ function writeWavStereo(outPath, sampleRate, left, right) {
   buf.writeUInt32LE(36 + dataBytes, 4);
   buf.write("WAVE", 8);
   buf.write("fmt ", 12);
-  buf.writeUInt32LE(16, 16); // PCM
+  buf.writeUInt32LE(16, 16);
   buf.writeUInt16LE(1, 20);
   buf.writeUInt16LE(2, 22);
   buf.writeUInt32LE(sampleRate, 24);
@@ -78,7 +92,6 @@ function generateWarmCorporateBgm(outMp3Path) {
   const left = new Float64Array(totalSamples);
   const right = new Float64Array(totalSamples);
 
-  // Warm Cmaj9 -> Am9 -> Fmaj9 -> G6 -> Cmaj9 -> Em7 -> Dm9 -> G6sus4
   const chords = [
     { start: 0, dur: 4, pad: [48, 55, 59, 62, 64], arp: [64, 67, 71, 74] },
     { start: 4, dur: 4, pad: [45, 52, 59, 60, 64], arp: [64, 67, 72, 76] },
@@ -90,7 +103,6 @@ function generateWarmCorporateBgm(outMp3Path) {
     { start: 28, dur: 4, pad: [43, 50, 57, 60, 62], arp: [62, 67, 72, 74] },
   ];
 
-  // Add warm pad voices with circular crossfade envelopes
   for (const ch of chords) {
     const startIdx = Math.floor(ch.start * sr);
     const lenSamples = Math.floor(ch.dur * sr);
@@ -113,7 +125,6 @@ function generateWarmCorporateBgm(outMp3Path) {
       }
     }
 
-    // Gentle felt-piano arpeggio notes (1 per second)
     for (let aIdx = 0; aIdx < ch.arp.length; aIdx += 1) {
       const noteStart = Math.floor((ch.start + aIdx * 1.0) * sr);
       const noteLen = Math.floor(2.2 * sr);
@@ -164,7 +175,6 @@ function generateSubtleClickSfx(outWavPath) {
   const right = new Float64Array(totalSamples);
   for (let i = 0; i < totalSamples; i += 1) {
     const t = i / sr;
-    // Soft modern UI trackpad micro-tap
     const pitch = 1150 * Math.exp(-t * 95) + 280;
     const body = Math.sin(2 * Math.PI * pitch * t) * Math.exp(-t * 135);
     const transient = Math.sin(2 * Math.PI * 2400 * t) * Math.exp(-t * 420) * 0.35;
@@ -183,23 +193,50 @@ function generateSubtleClickSfx(outWavPath) {
 }
 
 function main() {
-  const chapterId = parseChapterArg(process.argv.slice(2));
+  const args = parseArgs(process.argv.slice(2));
+  const chapterId = args.chapter;
+
   mkdirSync(PUBLIC_CAPTURES, { recursive: true });
   mkdirSync(PUBLIC_AUDIO, { recursive: true });
   mkdirSync(GENERATED_DIR, { recursive: true });
 
-  // 1. Copy captures into public/captures
+  // 1. Copy missing captures only (concurrency-safe when 7 chapter workers run in parallel)
   const captureFiles = readdirSync(CAPTURES_SRC).filter((f) => f.endsWith(".png"));
   for (const f of captureFiles) {
-    copyFileSync(resolve(CAPTURES_SRC, f), resolve(PUBLIC_CAPTURES, f));
+    const dst = resolve(PUBLIC_CAPTURES, f);
+    if (!existsSync(dst)) {
+      copyFileSync(resolve(CAPTURES_SRC, f), dst);
+    }
   }
 
-  // 2. Load script data & measure audio durations
-  const scriptData = JSON.parse(readFileSync(SCRIPTS_JSON, "utf8"));
-  const chapter = scriptData.chapters.find((c) => c.chapterId === chapterId);
-  if (!chapter) {
-    throw new Error(`未找到章节 ${chapterId}`);
+  // 2. Resolve master metadata + chapter script (supports isolated per-chapter script.json)
+  const masterData = JSON.parse(readFileSync(MASTER_SCRIPTS_JSON, "utf8"));
+  const defaultChapterScript = resolve(PROJECT_DIR, "src/chapters", chapterId, "script.json");
+  const scriptPath = args.script
+    ? resolve(args.script)
+    : existsSync(defaultChapterScript)
+    ? defaultChapterScript
+    : MASTER_SCRIPTS_JSON;
+  const loadedScript = JSON.parse(readFileSync(scriptPath, "utf8"));
+  const chapter = Array.isArray(loadedScript.chapters)
+    ? loadedScript.chapters.find((c) => c.chapterId === chapterId)
+    : loadedScript;
+  if (!chapter || chapter.chapterId !== chapterId) {
+    throw new Error(`未在 ${scriptPath} 找到章节 ${chapterId}`);
   }
+
+  // 3. Resolve audio source & per-chapter destination
+  const perChapterSrc = resolve(AUDIO_ROOT_SRC, chapterId);
+  const audioSrcDir = args.audioSrc
+    ? resolve(args.audioSrc)
+    : existsSync(perChapterSrc)
+    ? perChapterSrc
+    : AUDIO_ROOT_SRC;
+
+  const isLegacyCh01 = chapterId === "ch01" && !args.timingOut;
+  const audioDstSubdir = isLegacyCh01 ? "" : chapterId;
+  const audioDstDir = audioDstSubdir ? resolve(PUBLIC_AUDIO, audioDstSubdir) : PUBLIC_AUDIO;
+  mkdirSync(audioDstDir, { recursive: true });
 
   let cursorFrame = Math.round(OPENING_CARD_SEC * FPS);
   const openingFrames = cursorFrame;
@@ -207,11 +244,11 @@ function main() {
 
   for (let i = 0; i < chapter.scenes.length; i += 1) {
     const s = chapter.scenes[i];
-    const srcMp3 = resolve(AUDIO_SRC, `${s.sceneId}.mp3`);
+    const srcMp3 = resolve(audioSrcDir, `${s.sceneId}.mp3`);
     if (!existsSync(srcMp3)) {
       throw new Error(`未找到配音文件：${srcMp3}（请先运行 synthesize-voice.mjs --chapter ${chapterId}）`);
     }
-    const dstMp3 = resolve(PUBLIC_AUDIO, `${s.sceneId}.mp3`);
+    const dstMp3 = resolve(audioDstDir, `${s.sceneId}.mp3`);
     copyFileSync(srcMp3, dstMp3);
 
     const audioDurationMs = ffprobeDurationMs(dstMp3);
@@ -229,7 +266,7 @@ function main() {
       calloutTip: s.calloutTip,
       subtitleLines: s.subtitleLines,
       narration: s.narration,
-      audioFile: `audio/${s.sceneId}.mp3`,
+      audioFile: audioDstSubdir ? `audio/${audioDstSubdir}/${s.sceneId}.mp3` : `audio/${s.sceneId}.mp3`,
       audioDurationMs,
       audioFrames,
       startFrame: cursorFrame,
@@ -238,19 +275,23 @@ function main() {
     cursorFrame += totalSceneFrames;
   }
 
-  // 3. Generate gentle corporate BGM & subtle click SFX
+  // 4. Generate gentle corporate BGM & subtle click SFX only if missing or requested
   const bgmPath = resolve(PUBLIC_AUDIO, "bgm.mp3");
   const clickPath = resolve(PUBLIC_AUDIO, "click.wav");
-  generateWarmCorporateBgm(bgmPath);
-  generateSubtleClickSfx(clickPath);
+  if (args.regenBgm || !existsSync(bgmPath)) {
+    generateWarmCorporateBgm(bgmPath);
+  }
+  if (args.regenBgm || !existsSync(clickPath)) {
+    generateSubtleClickSfx(clickPath);
+  }
 
   const timing = {
     chapterId: chapter.chapterId,
     number: chapter.number,
     title: chapter.title,
     shortTitle: chapter.shortTitle,
-    courseTitle: scriptData.courseTitle,
-    demoProject: scriptData.demoProject,
+    courseTitle: masterData.courseTitle,
+    demoProject: masterData.demoProject,
     fps: FPS,
     width: 1920,
     height: 1080,
@@ -260,10 +301,15 @@ function main() {
     scenes,
   };
 
-  const outJson = resolve(GENERATED_DIR, `${chapterId}-timing.json`);
+  const outJson = args.timingOut
+    ? resolve(args.timingOut)
+    : isLegacyCh01
+    ? resolve(GENERATED_DIR, "ch01-timing.json")
+    : resolve(PROJECT_DIR, "src/chapters", chapterId, "timing.json");
+  mkdirSync(dirname(outJson), { recursive: true });
   writeFileSync(outJson, JSON.stringify(timing, null, 2), "utf8");
   console.log(
-    `Prepared ${chapterId}: ${captureFiles.length} captures, ${scenes.length} scenes, totalFrames=${cursorFrame} (${timing.totalDurationSec}s)`
+    `Prepared ${chapterId}: ${scenes.length} scenes, totalFrames=${cursorFrame} (${timing.totalDurationSec}s) -> ${outJson}`
   );
 }
 

@@ -6,8 +6,16 @@
   "scripts": {
     "prepare:assets": "node scripts/prepare-assets.mjs --chapter ch01",
     "studio": "remotion studio src/index.ts",
-    "render:ch01:raw": "remotion render src/index.ts Chapter01 out/ch01-raw.mp4 --codec h264 --crf 18 --pixel-format yuv420p",
-    "render:ch01": "node scripts/render-chapter.mjs --chapter ch01"
+    "typecheck": "tsc --noEmit",
+    "render:ch01": "node scripts/render-chapter.mjs --chapter ch01",
+    "render:ch02": "node scripts/render-chapter.mjs --chapter ch02",
+    "render:ch03": "node scripts/render-chapter.mjs --chapter ch03",
+    "render:ch04": "node scripts/render-chapter.mjs --chapter ch04",
+    "render:ch05": "node scripts/render-chapter.mjs --chapter ch05",
+    "render:ch06": "node scripts/render-chapter.mjs --chapter ch06",
+    "render:ch07": "node scripts/render-chapter.mjs --chapter ch07",
+    "render:ch08": "node scripts/render-chapter.mjs --chapter ch08",
+    "concat:full": "node scripts/concat-full-course.mjs"
   },
   "dependencies": {
     "@remotion/cli": "4.0.549",
