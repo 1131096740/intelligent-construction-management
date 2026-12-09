@@ -13,7 +13,12 @@ import { assertValidUnifiedSocialCreditCode } from "../company-entity/unified-so
 import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
-import { canPerform, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  canPerform,
+  isBusinessPartyCategoryKey,
+  mergeBusinessPartyCategories,
+  type RoleKey
+} from "@jiangkong/shared-domain";
 import { BUSINESS_ENTRY_DEFINITION_REGISTRY } from "../business-entry-definition/business-entry-definition.scene-registry";
 import { BusinessEntryCreateTargetService } from "../business-entry-definition/business-entry-create-target.service";
 import {
@@ -205,10 +210,14 @@ export class BusinessPartyService {
     };
   }
 
-  list(query?: string) {
+  list(query?: string, category?: string) {
     const normalizedQuery = query?.trim();
-    return this.prisma.businessParty.findMany({
-      where: normalizedQuery
+    const normalizedCategory = category?.trim();
+    if (normalizedCategory && !isBusinessPartyCategoryKey(normalizedCategory)) {
+      throw new BadRequestException("合作单位分类筛选参数不正确");
+    }
+    const where: Prisma.BusinessPartyWhereInput = {
+      ...(normalizedQuery
         ? {
             OR: [
               { name: { contains: normalizedQuery, mode: "insensitive" } },
@@ -220,13 +229,19 @@ export class BusinessPartyService {
               }
             ]
           }
-        : undefined,
+        : {}),
+      ...(normalizedCategory ? { categories: { has: normalizedCategory } } : {})
+    };
+    return this.prisma.businessParty.findMany({
+      where: Object.keys(where).length > 0 ? where : undefined,
       orderBy: { createdAt: "desc" },
       select: {
         id: true,
         type: true,
         name: true,
         unifiedSocialCreditCode: true,
+        categories: true,
+        autoCreatedSource: true,
         status: true,
         createdAt: true,
         updatedAt: true
@@ -432,6 +447,7 @@ export class BusinessPartyService {
             name: snapshot.name,
             normalizedName: snapshot.name,
             unifiedSocialCreditCode: snapshot.unifiedSocialCreditCode ?? null,
+            ...(snapshot.categories ? { categories: snapshot.categories } : {}),
             createdByUserId: actorUserId
           }
         });
@@ -544,7 +560,10 @@ export class BusinessPartyService {
       } });
       await tx.businessParty.update({ where: { id: partyId }, data: {
         name: snapshot.name, normalizedName: snapshot.name,
-        unifiedSocialCreditCode: snapshot.unifiedSocialCreditCode ?? null
+        unifiedSocialCreditCode: snapshot.unifiedSocialCreditCode ?? null,
+        ...(Array.isArray(input.categories)
+          ? { categories: mergeBusinessPartyCategories([], input.categories) }
+          : {})
       } });
       await this.audit.record(tx, {
         actorUserId, action: "business_party.version", businessType: "business_party", businessId: partyId,
@@ -608,10 +627,19 @@ export class BusinessPartyService {
       ? this.serverOwnedAttachments(rawAttachments)
       : this.normalizeAttachments(rawAttachments);
     const record = input as unknown as Record<string, unknown>;
+    const rawCategories = record.categories;
+    let categories: string[] | undefined;
+    if (rawCategories !== undefined) {
+      if (!Array.isArray(rawCategories) || rawCategories.some((item) => !isBusinessPartyCategoryKey(item))) {
+        throw new BadRequestException("合作单位分类标签格式不正确");
+      }
+      categories = mergeBusinessPartyCategories([], rawCategories);
+    }
     const snapshot: BusinessPartySnapshotDto = {
       ...(serverOwnedAttachments ? { type: BUSINESS_PARTY_TYPE } : {}),
       name,
       ...(unifiedSocialCreditCode ? { unifiedSocialCreditCode } : {}),
+      ...(categories ? { categories } : {}),
       ...(!serverOwnedAttachments && typeof record.legalRepresentative === "string"
         ? { legalRepresentative: record.legalRepresentative.trim() }
         : {}),

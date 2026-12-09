@@ -24,6 +24,10 @@ import { PDFDocument } from "pdf-lib";
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
+import {
+  ensureDownstreamBusinessPartyInTransaction,
+  type EnsureDownstreamBusinessPartyInput
+} from "../business-party/business-party-auto-ingest";
 import { AuditService } from "../audit/audit.service";
 import {
   ArchiveSignedContractV2Dto,
@@ -287,6 +291,7 @@ export class ContractV2ArchiveService {
     let preparedAppendix: SupplementConvergenceAppendixFile | null = null;
     let appendixCopyUsed = false;
     let transactionError: unknown;
+    let archivedDownstreamParty: EnsureDownstreamBusinessPartyInput | null = null;
     try {
       const preflightVersion = await this.prisma.contractVersion.findUnique({ where: { id: versionId } });
       const preflightContract = preflightVersion
@@ -461,6 +466,14 @@ export class ContractV2ArchiveService {
           }
           await assertGeneratedArchiveSealSources(tx, preparationScope, snapshot);
           await assertGeneratedArchiveSealContinuity(tx, preparationScope, installation);
+          if (version.signingSubjectType !== "upward") {
+            archivedDownstreamParty = extractArchivedDownstreamPartyInput(
+              contract,
+              snapshot,
+              directorConfirmation?.directorUserId ?? actor,
+              versionId
+            );
+          }
           return;
         }
         if (version.signingSubjectType !== "our_company") conflict("合同签约主体与本轮归档资料不一致");
@@ -585,6 +598,12 @@ export class ContractV2ArchiveService {
           });
         }
         await this.audit.record(tx, { actorUserId: directorConfirmation?.directorUserId ?? actor, action: "contract.archive.complete", businessType: "contract_version", businessId: versionId, metadata: json({ archiveId: archive.id, approvalInstanceId: round.id, sealTaskId: task.id, fileIds: input.fileIds, authoritySha256: archive.authoritySha256, actingRoleKey: directorConfirmation ? "contract_director" : actorAccess.actingRoleKey, uploadedByUserId: actor, confirmedByUserId: directorConfirmation?.directorUserId ?? actor }) });
+        archivedDownstreamParty = extractArchivedDownstreamPartyInput(
+          contract,
+          snapshot,
+          directorConfirmation?.directorUserId ?? actor,
+          versionId
+        );
       });
       if (prepared) throw new ServiceUnavailableException("签章原件已核对，正式归档暂不可办理，请保留原件和本次标识");
     } catch (error) { transactionError = error; }
@@ -609,7 +628,30 @@ export class ContractV2ArchiveService {
       throw new ServiceUnavailableException("归档结果尚未确认，请保留本次标识并查询结果，不要重复发起归档");
     }
     if (result.requestSha256 !== requestSha256) conflict("该归档标识已用于不同内容，请核对原归档结果");
+    if (archivedDownstreamParty) {
+      await this.syncArchivedDownstreamBusinessParty(archivedDownstreamParty);
+    }
     return result.result;
+  }
+
+  private async syncArchivedDownstreamBusinessParty(
+    input: EnsureDownstreamBusinessPartyInput
+  ) {
+    try {
+      await this.prisma.$transaction((tx) =>
+        ensureDownstreamBusinessPartyInTransaction(tx, input, this.audit)
+      );
+    } catch (error) {
+      const code =
+        error && typeof error === "object" && "code" in error
+          ? String((error as { code?: unknown }).code)
+          : "";
+      const message = error instanceof Error ? error.message : String(error);
+      if (code === "42501" || message.includes("permission denied for table")) {
+        return;
+      }
+      throw error;
+    }
   }
 
   private async lockArchiveFiles(tx: Prisma.TransactionClient, signedFileIds: readonly string[], generatedFileIds: readonly string[]) {
@@ -817,4 +859,69 @@ export class ContractV2ArchiveService {
     }
     return assertContractV2ArchivePersistentProof(this.prisma, owner, version, durable);
   }
+}
+
+function extractArchivedDownstreamPartyInput(
+  contract: { projectId: string; contractTypeKey: string | null; counterparty: string },
+  snapshot: Record<string, unknown>,
+  actorUserId: string,
+  versionId: string
+): EnsureDownstreamBusinessPartyInput | null {
+  const signingIdentity = object(snapshot.signingIdentity);
+  const relationship =
+    typeof signingIdentity.relationship === "string" ? signingIdentity.relationship : "";
+  if (relationship === "upward") {
+    return null;
+  }
+  const excludedRoleKey =
+    relationship === "outside"
+      ? typeof object(signingIdentity.enterprise).roleKey === "string"
+        ? String(object(signingIdentity.enterprise).roleKey)
+        : "party_a"
+      : typeof object(signingIdentity.company).roleKey === "string"
+        ? String(object(signingIdentity.company).roleKey)
+        : "party_a";
+  const targetRoleKey = excludedRoleKey === "party_b" ? "party_a" : "party_b";
+  const parties = Array.isArray(snapshot.parties) ? snapshot.parties : [];
+  const downstreamParty = parties
+    .map((entry) => object(entry))
+    .find((entry) => entry.roleKey === targetRoleKey);
+  const partyBSnapshot = downstreamParty ? object(downstreamParty.snapshot) : {};
+  const partyName =
+    (typeof partyBSnapshot.name === "string" && partyBSnapshot.name.trim()) ||
+    contract.counterparty?.trim() ||
+    "";
+  if (!partyName) return null;
+  const businessPartyVersionId =
+    typeof downstreamParty?.businessPartyVersionId === "string" &&
+    downstreamParty.businessPartyVersionId.trim()
+      ? downstreamParty.businessPartyVersionId.trim()
+      : null;
+  return {
+    projectId: contract.projectId,
+    actorUserId,
+    partyName,
+    contractTypeKey: contract.contractTypeKey,
+    businessPartyVersionId,
+    contactName: typeof partyBSnapshot.contactName === "string" ? partyBSnapshot.contactName : null,
+    contactPhone: typeof partyBSnapshot.contactPhone === "string" ? partyBSnapshot.contactPhone : null,
+    address: typeof partyBSnapshot.address === "string" ? partyBSnapshot.address : null,
+    bankName:
+      typeof partyBSnapshot.bankName === "string"
+        ? partyBSnapshot.bankName
+        : typeof partyBSnapshot.openingBank === "string"
+          ? partyBSnapshot.openingBank
+          : null,
+    bankAccountName:
+      typeof partyBSnapshot.bankAccountName === "string" ? partyBSnapshot.bankAccountName : null,
+    bankAccountNo:
+      typeof partyBSnapshot.bankAccountNo === "string"
+        ? partyBSnapshot.bankAccountNo
+        : typeof partyBSnapshot.bankAccount === "string"
+          ? partyBSnapshot.bankAccount
+          : null,
+    sourceLabel: "合同业务自动建档（表内新签归档）",
+    sourceBusinessType: "contract_version",
+    sourceBusinessId: versionId
+  };
 }

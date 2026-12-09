@@ -13,6 +13,7 @@ import { ProjectAffiliateCompanyContractService } from "./project-affiliate-comp
 import { ProjectController } from "./project.controller";
 import { ProjectService } from "./project.service";
 import { ProjectOperatingProfileService } from "./project-operating-profile.service";
+import { ProjectOwnerContractService } from "./project-owner-contract.service";
 import { ProjectUpstreamFundBusinessEntryService } from "./project-upstream-fund-business-entry.service";
 
 @Module({
@@ -33,6 +34,7 @@ import { ProjectUpstreamFundBusinessEntryService } from "./project-upstream-fund
     ProjectConstructionEnterpriseDeductionService,
     ProjectAffiliateCompanyContractService,
     ProjectOperatingProfileService,
+    ProjectOwnerContractService,
     ProjectUpstreamFundBusinessEntryService
   ],
   exports: [ProjectOperatingProfileService, ProjectService]

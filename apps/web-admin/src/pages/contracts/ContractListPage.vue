@@ -2,18 +2,48 @@
   <section class="contract-list-page jg-responsive-ledger">
     <BusinessPageHeader :title="formalLedgerOnly ? '合同台账' : '合同工作台'">
       <template #actions>
-        <t-button
+        <div
           v-if="!formalLedgerOnly && canManageContracts"
-          theme="primary"
-          size="small"
-          @click="goNewContract"
+          class="contract-header-actions"
         >
-          新建合同
-        </t-button>
+          <t-dropdown
+            :options="newContractDropdownOptions"
+            trigger="click"
+            @click="handleNewContractOption"
+          >
+            <t-button
+              theme="primary"
+              size="small"
+            >
+              新建合同（送审）
+            </t-button>
+          </t-dropdown>
+          <t-dropdown
+            :options="signedRecordDropdownOptions"
+            trigger="click"
+            @click="handleSignedRecordOption"
+          >
+            <t-button
+              variant="outline"
+              size="small"
+            >
+              登记已签合同（补录）
+            </t-button>
+          </t-dropdown>
+        </div>
       </template>
     </BusinessPageHeader>
 
+    <ContractWorkbenchClassificationHub
+      v-if="!formalLedgerOnly"
+      v-model:selected-category="selectedCategory"
+      :inside-count="lifecycleSummary.formal_ledger"
+      :can-manage-contracts="canManageContracts"
+      @quick-record="openQuickRecordPicker"
+    />
+
     <section
+      v-if="formalLedgerOnly || selectedCategory === 'all' || selectedCategory === 'inside'"
       class="data-section jg-ledger-card"
       aria-labelledby="contract-ledger-title"
       :aria-description="activeLifecycleDescription || undefined"
@@ -420,13 +450,34 @@
       v-if="!formalLedgerOnly"
       initial-section="contracts"
     />
+
+    <t-dialog
+      v-model:visible="quickRecordDialogVisible"
+      :header="quickRecordDialogTitle"
+      confirm-btn="进入项目办理"
+      cancel-btn="取消"
+      @confirm="confirmQuickRecordProject"
+    >
+      <div class="quick-record-picker">
+        <p>{{ quickRecordDialogHint }}</p>
+        <label class="filter-field">
+          <span>所属项目</span>
+          <t-select
+            v-model="quickRecordProjectId"
+            :options="quickRecordProjectOptions"
+            placeholder="请选择要补录合同的项目"
+            :loading="quickRecordProjectsLoading"
+          />
+        </label>
+      </div>
+    </t-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
-import { MessagePlugin } from "tdesign-vue-next";
+import { MessagePlugin, type DropdownOption } from "tdesign-vue-next";
 import type { DraftLedgerView } from "@jiangkong/shared-domain";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -448,6 +499,9 @@ import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import ContractEndedRetentionPanel from "./components/ContractEndedRetentionPanel.vue";
+import ContractWorkbenchClassificationHub, {
+  type ContractWorkbenchCategory
+} from "./components/ContractWorkbenchClassificationHub.vue";
 import { formatContractVersionLabel } from "./contract-labels";
 import {
   canExportContractSettlementLedger,
@@ -508,6 +562,35 @@ function routeLifecycleView(value: unknown): DraftLedgerView {
     : requested;
 }
 const activeTab = ref<DraftLedgerView>(routeLifecycleView(route.query.view));
+const selectedCategory = ref<ContractWorkbenchCategory>("all");
+const quickRecordDialogVisible = ref(false);
+const quickRecordTarget = ref<"outside" | "upward" | "owner">("outside");
+const quickRecordProjectId = ref("");
+const quickRecordProjectOptions = ref<Array<{ label: string; value: string }>>([]);
+const quickRecordProjectsLoading = ref(false);
+const newContractDropdownOptions: DropdownOption[] = [
+  { content: "表内合同（我方与下游）", value: "inside" },
+  { content: "表外合同（施工企业与下游）", value: "outside" },
+  { content: "对上合同（施工企业与我方公司）", value: "upward" }
+];
+const signedRecordDropdownOptions: DropdownOption[] = [
+  { content: "— 线下已签（无历史付款）—", value: "group_post_sign", disabled: true },
+  { content: "表外合同补录（施工企业与下游）", value: "outside" },
+  { content: "对上合同补录（施工企业与我方公司）", value: "upward" },
+  { content: "业主主合同登记（业主与施工企业）", value: "owner" },
+  { content: "— 老项目在建合同（已有历史结/付款）—", value: "group_takeover", disabled: true, divider: true },
+  { content: "历史合同接管（含财务期初核对）", value: "takeover" }
+];
+const quickRecordDialogTitle = computed(() => ({
+  outside: "选择项目 — 表外合同线下已签补录",
+  upward: "选择项目 — 对上合同线下已签补录",
+  owner: "选择项目 — 业主主合同登记"
+})[quickRecordTarget.value]);
+const quickRecordDialogHint = computed(() => ({
+  outside: "适用于施工企业与下游已在线下签完、且系统外无历史结算付款的合同快捷补录。",
+  upward: "适用于施工企业与我方参与公司已在线下签完的内部协议快捷补录。",
+  owner: "适用于业主单位与施工企业已签总包主合同的登记与主管生效确认。"
+})[quickRecordTarget.value]);
 const contractLedgerRows = ref<Array<ContractLedgerRow & ContractLifecycleLedgerRow>>([]);
 const contractFilters = reactive(emptyContractLedgerFilters());
 const formalFilters = reactive({ projectId: "", dateFrom: "", dateTo: "", status: "", keyword: "", sort: "" });
@@ -702,6 +785,68 @@ function applyRouteProjectFilter(value: unknown) {
 
 function goNewContract() {
   void router.push("/合同工作台/新建");
+}
+
+function handleNewContractOption(option: DropdownOption) {
+  const value = String(option.value ?? "");
+  if (value === "inside") {
+    goNewContract();
+    return;
+  }
+  if (value === "outside" || value === "upward") {
+    void router.push({
+      path: "/合同工作台/表外对上新建",
+      query: { type: value }
+    });
+  }
+}
+
+function handleSignedRecordOption(option: DropdownOption) {
+  const value = String(option.value ?? "");
+  if (value === "takeover") {
+    void router.push("/历史合同接管");
+    return;
+  }
+  if (value === "outside" || value === "upward" || value === "owner") {
+    void openQuickRecordPicker(value);
+  }
+}
+
+async function openQuickRecordPicker(target: "outside" | "upward" | "owner") {
+  quickRecordTarget.value = target;
+  quickRecordDialogVisible.value = true;
+  if (quickRecordProjectOptions.value.length > 0) return;
+  quickRecordProjectsLoading.value = true;
+  try {
+    const projects = await fetchProjects();
+    quickRecordProjectOptions.value = projects.map((project) => ({
+      label: `${project.code} · ${project.name}`,
+      value: project.id
+    }));
+    if (quickRecordProjectOptions.value.length === 1) {
+      quickRecordProjectId.value = quickRecordProjectOptions.value[0].value;
+    }
+  } catch (error) {
+    await MessagePlugin.error(formatUnknownApiError(error, "读取项目列表失败"));
+  } finally {
+    quickRecordProjectsLoading.value = false;
+  }
+}
+
+function confirmQuickRecordProject() {
+  if (!quickRecordProjectId.value) {
+    void MessagePlugin.warning("请先选择所属项目");
+    return;
+  }
+  quickRecordDialogVisible.value = false;
+  void router.push({
+    path: "/项目经营",
+    query: {
+      projectId: quickRecordProjectId.value,
+      tab: "contracts",
+      quickAction: quickRecordTarget.value
+    }
+  });
 }
 
 function recordActionLabel(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
@@ -899,6 +1044,23 @@ onBeforeUnmount(() => compactRecordQuery.removeEventListener("change", updateCom
   gap: var(--jg-space-md);
   min-width: 0;
   color: var(--jg-color-text-primary);
+}
+
+.contract-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
+
+.quick-record-picker {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.quick-record-picker p {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .sr-only {

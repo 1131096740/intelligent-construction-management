@@ -422,7 +422,7 @@ async function resolveUnresolvedBusinesses(
   const contractIds = [...new Set([
     ...contractVersions.map((v) => v.contractId),
     ...settlements.map((s) => s.contractId),
-    ...payments.map((p) => p.contractId)
+    ...payments.map((p) => p.contractId).filter((id): id is string => typeof id === "string" && id.length > 0)
   ])];
   const spotProcurementIds = [...new Set([
     ...spotVersions.map((v) => v.procurementId),
@@ -497,7 +497,7 @@ async function resolveUnresolvedBusinesses(
 
   for (const payment of payments) {
     if (!["draft", "rejected"].includes(payment.status)) continue;
-    const contract = contractById.get(payment.contractId);
+    const contract = payment.contractId ? contractById.get(payment.contractId) : undefined;
     result.set(`payment_request:${payment.id}`, {
       businessId: payment.id,
       businessCode: payment.code,

@@ -1,5 +1,6 @@
 import { matchedUpwardReceipts } from "../contract-ledger/upward-receipt-capacity";
 import { controlledDownstreamParty } from "../contract-ledger/contract-counterparty";
+import { ensureDownstreamBusinessPartyInTransaction } from "../business-party/business-party-auto-ingest";
 import { contractProxyPaid } from "../contract-ledger/contract-proxy-capacity";
 import { assertEconomicContractReady, lockEconomicProject } from "../contract-ledger/contract-economic-coverage";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
@@ -68,6 +69,7 @@ interface AffiliateFactConfirmation {
   projectId: string;
   basisType: string;
   status: string;
+  recordedByUserId?: string;
   confirmedByUserId: string | null;
   confirmationActionId: string | null;
   paymentRequestId?: string | null;
@@ -238,7 +240,7 @@ export class ProjectAffiliateBusinessService {
       );
       return {
         availableActions: [
-          ...(roleKeys.includes("contract_staff")
+          ...(roleKeys.includes("contract_staff") || roleKeys.includes("contract_director")
             ? (["record_contract"] as const)
             : []),
           ...(roleKeys.includes("budget_staff")
@@ -336,8 +338,22 @@ export class ProjectAffiliateBusinessService {
       description
     });
 
+    const confirmImmediately = input.confirmImmediately === true;
+    const immediatePassword = confirmImmediately
+      ? requiredTrimmed(input.confirmationPassword, "主管自录自认必须输入当前登录密码")
+      : undefined;
+    const immediateSelfConfirmReason = confirmImmediately
+      ? requiredTrimmed(input.selfConfirmReason, "合同部主管自录自认必须填写自确认说明")
+      : undefined;
+    if (confirmImmediately) {
+      if (!this.auth) {
+        throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+      }
+      await this.auth.confirmPassword(actorUserId, immediatePassword!);
+    }
+
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const recorded = await this.prisma.$transaction(async (tx) => {
         const existing = await tx.projectAffiliateContractFact.findUnique({
           where: { idempotencyKey }
         });
@@ -351,9 +367,17 @@ export class ProjectAffiliateBusinessService {
 
         await this.requireActiveProject(tx, projectId, true);
         const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
-        if (!roleKeys.includes("contract_staff")) {
-          throw new ForbiddenException("只有合同人员可以录入施工企业对下合同事实");
+        const canRecordContract =
+          roleKeys.includes("contract_staff") || roleKeys.includes("contract_director");
+        if (!canRecordContract) {
+          throw new ForbiddenException("只有合同人员或合同部主管可以录入施工企业对下合同事实");
         }
+        if (confirmImmediately && !roleKeys.includes("contract_director")) {
+          throw new ForbiddenException("只有合同部主管可以保存并立即自确认施工企业合同");
+        }
+        const recordedByRoleKey = roleKeys.includes("contract_director")
+          ? "contract_director"
+          : "contract_staff";
         await assertDownstreamCounterparty(tx, counterpartyName);
         const affiliate = await readAffiliateSnapshot(tx, {
           projectId,
@@ -385,8 +409,45 @@ export class ProjectAffiliateBusinessService {
             "施工企业合同"
           );
         }
-        const counterpartyVersionId=target?.counterpartyVersionId??input.counterpartyVersionId??null;
-        if(counterpartyVersionId)await controlledDownstreamParty(tx,counterpartyVersionId,counterpartyName);
+        let counterpartyVersionId = target?.counterpartyVersionId ?? input.counterpartyVersionId ?? null;
+        let resolvedCounterpartyName = counterpartyName;
+        if (counterpartyVersionId) {
+          await controlledDownstreamParty(tx, counterpartyVersionId, counterpartyName);
+          await ensureDownstreamBusinessPartyInTransaction(
+            tx,
+            {
+              projectId,
+              actorUserId,
+              partyName: counterpartyName,
+              contractTypeKey: contractType,
+              businessPartyVersionId: counterpartyVersionId,
+              contactName: optionalTrimmed(input.counterpartyContactName),
+              contactPhone: optionalTrimmed(input.counterpartyContactPhone),
+              sourceLabel: "合同业务自动建档（表外已签补录）",
+              sourceBusinessType: "project_affiliate_contract_fact"
+            },
+            this.audit
+          );
+        } else {
+          const autoIngested = await ensureDownstreamBusinessPartyInTransaction(
+            tx,
+            {
+              projectId,
+              actorUserId,
+              partyName: counterpartyName,
+              contractTypeKey: contractType,
+              contactName: optionalTrimmed(input.counterpartyContactName),
+              contactPhone: optionalTrimmed(input.counterpartyContactPhone),
+              sourceLabel: "合同业务自动建档（表外已签补录）",
+              sourceBusinessType: "project_affiliate_contract_fact"
+            },
+            this.audit
+          );
+          if (autoIngested) {
+            counterpartyVersionId = autoIngested.businessPartyVersionId;
+            resolvedCounterpartyName = autoIngested.name;
+          }
+        }
         const evidence = await validateExclusiveEvidence(
           tx,
           actorUserId,
@@ -404,7 +465,7 @@ export class ProjectAffiliateBusinessService {
             effectDirection,
             contractType,
             externalContractReference,
-            counterpartyName,
+            counterpartyName: resolvedCounterpartyName,
             counterpartyVersionId,
             signedAt,
             amountNature,
@@ -423,7 +484,7 @@ export class ProjectAffiliateBusinessService {
             idempotencyKey,
             requestFingerprint,
             recordedByUserId: actorUserId,
-            recordedByRoleKey: "contract_staff",
+            recordedByRoleKey,
             status: "pending_confirm"
           }
         });
@@ -438,15 +499,25 @@ export class ProjectAffiliateBusinessService {
             entryKind,
             effectDirection,
             contractType,
-            counterpartyName,
+            counterpartyName: resolvedCounterpartyName,
+            counterpartyVersionId,
             amountCents: amountCents?.toString() ?? null,
             basisType,
             evidenceFileId,
-            affiliateAssignmentId: affiliate.assignmentId
+            affiliateAssignmentId: affiliate.assignmentId,
+            recordedByRoleKey
           }
         });
         return toContractReadModel(created, roleKeys);
       });
+      if (confirmImmediately && recorded.status === "pending_confirm") {
+        return (await this.confirmContractFact(projectId, recorded.id, actorUserId, {
+          confirmationPassword: immediatePassword!,
+          confirmationActionId: input.confirmationActionId ?? randomUUID(),
+          selfConfirmReason: immediateSelfConfirmReason!
+        })) as ReturnType<typeof toContractReadModel>;
+      }
+      return recorded;
     } catch (error) {
       return this.handleContractUniqueReplay(
         error,
@@ -472,7 +543,8 @@ export class ProjectAffiliateBusinessService {
       await this.requireActiveProject(tx, projectId);
       const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
       const originalAllowed =
-        (businessType === "contract" && roleKeys.includes("contract_staff")) ||
+        (businessType === "contract" &&
+          (roleKeys.includes("contract_staff") || roleKeys.includes("contract_director"))) ||
         (businessType === "settlement" && roleKeys.includes("budget_staff")) ||
         (businessType === "payment" &&
           (roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director")));
@@ -800,9 +872,12 @@ export class ProjectAffiliateBusinessService {
         let approvedPaymentRequest: {
           id: string;
           sourceType: string;
-          contractId: string;
-          contractVersionId: string;
+          contractId: string | null;
+          contractVersionId: string | null;
           settlementId: string | null;
+          affiliateContractFactId?: string | null;
+          affiliateContractLedgerId?: string | null;
+          affiliateSettlementFactId?: string | null;
         } | null = null;
         let resolvedPaymentRequestId: string | null = null;
         const existing = await tx.projectAffiliatePaymentFact.findUnique({
@@ -860,6 +935,9 @@ export class ProjectAffiliateBusinessService {
               contractId: true,
               contractVersionId: true,
               settlementId: true,
+              affiliateContractFactId: true,
+              affiliateContractLedgerId: true,
+              affiliateSettlementFactId: true,
               approvedAmountCents: true,
               requestedAmountCents: true
             }
@@ -877,13 +955,13 @@ export class ProjectAffiliateBusinessService {
               "施工企业付款只能关联已审批且付款主体为施工企业的付款申请"
             );
           }
-          const expectedPaymentSourceType =
+          const allowedPaymentSourceTypes =
             paymentKind === "normal"
-              ? "settlement"
+              ? ["settlement", "signed_settlement", "affiliate_settlement_fact"]
               : paymentKind === "advance"
-                ? "contract_advance"
-                : "contract_due";
-          if (paymentRequest.sourceType !== expectedPaymentSourceType) {
+                ? ["contract_advance"]
+                : ["contract_due", "affiliate_direct_payment"];
+          if (!allowedPaymentSourceTypes.includes(paymentRequest.sourceType)) {
             throw new BadRequestException("施工企业付款类型与付款申请来源不一致");
           }
           approvedPaymentRequest = paymentRequest;
@@ -1275,6 +1353,14 @@ export class ProjectAffiliateBusinessService {
       }
       const roleKeys = await loadActorRoleKeys(tx, actorUserId, projectId);
       assertCanConfirm(businessType, fact.basisType, roleKeys);
+      const isContractSelfConfirm =
+        businessType === "contract" && fact.recordedByUserId === actorUserId;
+      const selfConfirmReason = isContractSelfConfirm
+        ? requiredTrimmed(
+            input.selfConfirmReason,
+            "合同部主管自录自认必须填写自确认说明"
+          )
+        : null;
       const signature = await snapshotApprovalSignature(tx, actorUserId, {
         required: true
       });
@@ -1292,7 +1378,10 @@ export class ProjectAffiliateBusinessService {
           confirmationActionId,
           confirmationSignatureVersionId: signature.versionId,
           confirmationSignatureFileId: signature.fileId,
-          confirmationSignatureSha256: signature.sha256
+          confirmationSignatureSha256: signature.sha256,
+          ...(isContractSelfConfirm
+            ? { selfConfirmed: true, selfConfirmReason }
+            : {})
         }
       });
       if (updated.count !== 1) {
@@ -1338,7 +1427,14 @@ export class ProjectAffiliateBusinessService {
           confirmationSignatureVersionId: signature.versionId,
           confirmedAt: now.toISOString(),
           externalConfirmation: true,
-          companyApprovalCreated: false
+          companyApprovalCreated: false,
+          ...(isContractSelfConfirm
+            ? {
+                selfConfirmed: true,
+                selfConfirmReason,
+                auditTag: "主管自录自认"
+              }
+            : {})
         }
       });
       if (businessType === "payment") {
@@ -1493,9 +1589,12 @@ async function assertAffiliatePaymentRequestMatchesDebt(
   input: {
     paymentRequest: {
       sourceType: string;
-      contractId: string;
-      contractVersionId: string;
+      contractId: string | null;
+      contractVersionId: string | null;
       settlementId: string | null;
+      affiliateContractFactId?: string | null;
+      affiliateContractLedgerId?: string | null;
+      affiliateSettlementFactId?: string | null;
     };
     projectId: string;
     contract: AffiliateContractFactRow;
@@ -1503,6 +1602,31 @@ async function assertAffiliatePaymentRequestMatchesDebt(
     counterpartyName: string;
   }
 ) {
+  if (input.paymentRequest.affiliateContractLedgerId) {
+    if (input.paymentRequest.affiliateContractLedgerId !== input.contract.ledgerId) {
+      throw new BadRequestException("施工企业付款申请与当前表外合同不一致");
+    }
+    if (input.paymentRequest.sourceType === "affiliate_direct_payment") {
+      if (input.settlement) {
+        throw new BadRequestException("表外直接付款需求不得关联施工企业结算");
+      }
+      return;
+    }
+    if (input.paymentRequest.affiliateSettlementFactId && input.settlement) {
+      const reqSettlement = await tx.projectAffiliateSettlementFact.findUnique({
+        where: { id: input.paymentRequest.affiliateSettlementFactId },
+        select: { ledgerId: true }
+      });
+      if (!reqSettlement || reqSettlement.ledgerId !== input.settlement.ledgerId) {
+        throw new BadRequestException("施工企业付款申请关联的表外结算与本次实付结算不一致");
+      }
+    }
+    return;
+  }
+
+  if (!input.paymentRequest.contractVersionId || !input.paymentRequest.contractId) {
+    throw new BadRequestException("施工企业付款申请缺少关联合同信息");
+  }
   const version = await tx.contractVersion.findUnique({
     where: { id: input.paymentRequest.contractVersionId },
     select: {
@@ -2377,7 +2501,8 @@ function availableActions(
     (businessType === "payment" &&
       (roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director")));
   const canRecordAdjustment =
-    (businessType === "contract" && roleKeys.includes("contract_staff")) ||
+    (businessType === "contract" &&
+      (roleKeys.includes("contract_staff") || roleKeys.includes("contract_director"))) ||
     (businessType === "settlement" && roleKeys.includes("budget_staff")) ||
     (businessType === "payment" &&
       (roleKeys.includes("finance_accountant") || roleKeys.includes("finance_director")));

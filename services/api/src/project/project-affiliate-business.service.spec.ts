@@ -138,7 +138,8 @@ function paymentFact(overrides: Record<string, unknown> = {}) {
 describe("ProjectAffiliateBusinessService", () => {
   it.each([
     ["contract_staff", ["record_affiliate_contract_fact"]],
-    ["contract_director", []]
+    ["contract_director", ["record_affiliate_contract_fact"]],
+    ["finance_staff", []]
   ])("derives original contract record capability for %s", async (roleKey, expected) => {
     const tx = {
  contractProxyExecution:{findMany:jest.fn().mockResolvedValue([])},
@@ -231,7 +232,7 @@ describe("ProjectAffiliateBusinessService", () => {
     expect(tx.projectAffiliateContractFact.findFirst).not.toHaveBeenCalled();
   });
 
-  it("does not advertise contract adjustments to a confirming-only contract director", async () => {
+  it("allows contract_director to record and adjust affiliate contracts directly", async () => {
     const tx = {
  contractProxyExecution:{findMany:jest.fn().mockResolvedValue([])},
  upwardReceiptMatch:{findMany:jest.fn().mockResolvedValue([])},
@@ -255,8 +256,12 @@ describe("ProjectAffiliateBusinessService", () => {
 
     const result = await service.listFacts("project-1", "contract-director-1");
 
-    expect(result.availableActions).toEqual([]);
-    expect(result.contracts[0].availableActions).toEqual(["supplement_evidence"]);
+    expect(result.availableActions).toEqual(["record_contract"]);
+    expect(result.contracts[0].availableActions).toEqual([
+      "supplement_evidence",
+      "record_correction",
+      "record_reversal"
+    ]);
   });
 
   it("returns a payment request business code for correction receipts without replacing the hidden id", async () => {

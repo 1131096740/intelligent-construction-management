@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 71,
-    "exportedFunctionCount": 755,
-    "transportWrapperCount": 736,
+    "apiModuleCount": 73,
+    "exportedFunctionCount": 780,
+    "transportWrapperCount": 761,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 820,
+    "mainRequestBindingCount": 845,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 762,
-    "productionConsumerCount": 623,
+    "requestEdgeCount": 787,
+    "productionConsumerCount": 651,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 415,
-    "reachableProductionModuleCount": 410
+    "productionModuleCount": 422,
+    "reachableProductionModuleCount": 417
   },
   "wrappers": [
     {
@@ -1618,6 +1618,7 @@
         }
       ],
       "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/organization/components/PersonnelDetailsDrawer.vue",
         "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
@@ -3371,6 +3372,7 @@
         }
       ],
       "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
         "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue"
       ],
       "testConsumers": [],
@@ -3795,6 +3797,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/components/ContractRelationshipLedger.vue",
+        "apps/web-admin/src/pages/contracts/components/ContractWorkbenchClassificationHub.vue",
         "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
       ],
       "testConsumers": [],
@@ -5579,7 +5582,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2207,
+          "sourceLine": 2216,
           "method": "GET",
           "path": "/contract-bills/:param/excel-template",
           "normalizedPath": "/contract-bills/:param/excel-template",
@@ -5607,7 +5610,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2207,
+          "sourceLine": 2216,
           "method": "GET",
           "path": "/contract-drafts/:param/bills/:param/template?numericProtocolVersion=2",
           "normalizedPath": "/contract-drafts/:param/bills/:param/template",
@@ -5699,7 +5702,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 1775,
+          "sourceLine": 1784,
           "method": "POST",
           "path": "/contract-bills/:param/rows/:param/remainder-cancellation",
           "normalizedPath": "/contract-bills/:param/rows/:param/remainder-cancellation",
@@ -5831,7 +5834,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2373,
+          "sourceLine": 2382,
           "method": "GET",
           "path": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
           "normalizedPath": "/contract-drafts/:param/rich-body/counterparty-scans/:param",
@@ -6003,7 +6006,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1397,
+          "sourceLine": 1406,
           "method": "GET",
           "path": "/business-parties/create-capability",
           "normalizedPath": "/business-parties/create-capability",
@@ -6527,7 +6530,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2323,
+          "sourceLine": 2332,
           "method": "POST",
           "path": "/contract-rich-templates/:param/preview-pdf",
           "normalizedPath": "/contract-rich-templates/:param/preview-pdf",
@@ -9025,6 +9028,334 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
       ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "abandonExternalContractApplication",
+      "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 362,
+          "method": "POST",
+          "path": "/external-contract-applications/:param/abandon",
+          "normalizedPath": "/external-contract-applications/:param/abandon",
+          "normalizedKey": "POST /external-contract-applications/:param/abandon",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "abandonExternalContractApplication"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmExternalContractArchive",
+      "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 447,
+          "method": "POST",
+          "path": "/external-contract-applications/:param/archive-confirm",
+          "normalizedPath": "/external-contract-applications/:param/archive-confirm",
+          "normalizedKey": "POST /external-contract-applications/:param/archive-confirm",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmExternalContractArchive"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmExternalContractSeal",
+      "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 382,
+          "method": "POST",
+          "path": "/external-contract-applications/:param/confirm-seal",
+          "normalizedPath": "/external-contract-applications/:param/confirm-seal",
+          "normalizedKey": "POST /external-contract-applications/:param/confirm-seal",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmExternalContractSeal"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createExternalContractApplication",
+      "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 254,
+          "method": "POST",
+          "path": "/external-contract-applications",
+          "normalizedPath": "/external-contract-applications",
+          "normalizedKey": "POST /external-contract-applications",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createExternalContractApplication"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "getExternalContractApplicationDetail",
+      "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 224,
+          "method": "GET",
+          "path": "/external-contract-applications/:param",
+          "normalizedPath": "/external-contract-applications/:param",
+          "normalizedKey": "GET /external-contract-applications/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "getExternalContractApplicationDetail"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
+        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "listExternalContractApplications",
+      "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 216,
+          "method": "GET",
+          "path": "/external-contract-applications",
+          "normalizedPath": "/external-contract-applications",
+          "normalizedKey": "GET /external-contract-applications",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "listExternalContractApplications"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/ContractWorkbenchClassificationHub.vue",
+        "apps/web-admin/src/pages/projects/components/ProjectContractsTabPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reviewExternalContractApplication",
+      "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 322,
+          "method": "POST",
+          "path": "/external-contract-applications/:param/review",
+          "normalizedPath": "/external-contract-applications/:param/review",
+          "normalizedKey": "POST /external-contract-applications/:param/review",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reviewExternalContractApplication"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "submitExternalContractApplication",
+      "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 295,
+          "method": "POST",
+          "path": "/external-contract-applications/:param/submit",
+          "normalizedPath": "/external-contract-applications/:param/submit",
+          "normalizedKey": "POST /external-contract-applications/:param/submit",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "submitExternalContractApplication"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
+        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "updateExternalContractApplication",
+      "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 271,
+          "method": "PATCH",
+          "path": "/external-contract-applications/:param",
+          "normalizedPath": "/external-contract-applications/:param",
+          "normalizedKey": "PATCH /external-contract-applications/:param",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "updateExternalContractApplication"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadExternalContractApplicationFile",
+      "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 238,
+          "method": "POST",
+          "path": "/external-contract-applications/file-uploads",
+          "normalizedPath": "/external-contract-applications/file-uploads",
+          "normalizedKey": "POST /external-contract-applications/file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadExternalContractApplicationFile"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
+        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadExternalContractSignedArchive",
+      "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 415,
+          "method": "POST",
+          "path": "/external-contract-applications/:param/archive-upload",
+          "normalizedPath": "/external-contract-applications/:param/archive-upload",
+          "normalizedKey": "POST /external-contract-applications/:param/archive-upload",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "uploadExternalContractSignedArchive"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "withdrawExternalContractApplication",
+      "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 342,
+          "method": "POST",
+          "path": "/external-contract-applications/:param/withdraw",
+          "normalizedPath": "/external-contract-applications/:param/withdraw",
+          "normalizedKey": "POST /external-contract-applications/:param/withdraw",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "withdrawExternalContractApplication"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+      ],
+      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -13123,6 +13454,34 @@
       "unreachableConsumers": []
     },
     {
+      "name": "fetchAffiliateContractPaymentApplication",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 68,
+          "method": "GET",
+          "path": "/payments/affiliate-contract-application?:param",
+          "normalizedPath": "/payments/affiliate-contract-application",
+          "normalizedKey": "GET /payments/affiliate-contract-application",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchAffiliateContractPaymentApplication",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "fetchContractPaymentApplication",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
@@ -13888,6 +14247,7 @@
       "productionConsumers": [
         "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -13955,12 +14315,14 @@
         "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
         "apps/web-admin/src/components/files/PrivatePdfActions.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
         "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
         "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
         "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
         "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
       ],
       "unreachableConsumers": []
@@ -14086,10 +14448,12 @@
         "apps/web-admin/src/components/files/PrivatePdfActions.vue",
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+        "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
         "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
         "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
         "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
         "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
         "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
@@ -15939,7 +16303,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/affiliate-assignment",
           "normalizedPath": "/projects/:param/affiliate-assignment",
@@ -15967,7 +16331,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/construction-payment-corrections/:param/:param/confirmation",
           "normalizedPath": "/projects/:param/construction-payment-corrections/:param/:param/confirmation",
@@ -15996,7 +16360,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts/:param/confirmation",
           "normalizedPath": "/projects/:param/affiliate-company-contracts/:param/confirmation",
@@ -16026,7 +16390,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/affiliate-contract-facts/:param/confirmation",
           "normalizedPath": "/projects/:param/affiliate-contract-facts/:param/confirmation",
@@ -16056,7 +16420,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/affiliate-payment-facts/:param/confirmation",
           "normalizedPath": "/projects/:param/affiliate-payment-facts/:param/confirmation",
@@ -16086,7 +16450,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/affiliate-settlement-facts/:param/confirmation",
           "normalizedPath": "/projects/:param/affiliate-settlement-facts/:param/confirmation",
@@ -16109,34 +16473,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "confirmProjectOwnerContract",
-      "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 93,
-          "method": "POST",
-          "path": "/projects/:param/owner-contracts/:param/confirmation",
-          "normalizedPath": "/projects/:param/owner-contracts/:param/confirmation",
-          "normalizedKey": "POST /projects/:param/owner-contracts/:param/confirmation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "confirmProjectOwnerContract",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "confirmProjectUpstreamFundFact",
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
       "kind": "transport",
@@ -16144,7 +16480,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/upstream-fund-facts/:param/confirmation",
           "normalizedPath": "/projects/:param/upstream-fund-facts/:param/confirmation",
@@ -16175,7 +16511,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/upstream-settlements/:param/confirmation",
           "normalizedPath": "/projects/:param/upstream-settlements/:param/confirmation",
@@ -16203,7 +16539,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects",
           "normalizedPath": "/projects",
@@ -16247,7 +16583,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 232,
+          "sourceLine": 230,
           "method": "POST",
           "path": "/operating-projections/export",
           "normalizedPath": "/operating-projections/export",
@@ -16277,7 +16613,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/construction-enterprise-paid",
           "normalizedPath": "/projects/:param/construction-enterprise-paid",
@@ -16305,7 +16641,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/construction-payment-corrections/capability",
           "normalizedPath": "/projects/:param/construction-payment-corrections/capability",
@@ -16334,7 +16670,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/contract-create-options",
           "normalizedPath": "/projects/contract-create-options",
@@ -16351,7 +16687,9 @@
       "testConsumers": [
         "apps/web-admin/src/api/core-flow-read.api.test.ts"
       ],
-      "productionConsumers": [],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue"
+      ],
       "unreachableConsumers": []
     },
     {
@@ -16362,7 +16700,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/operating-projections/as-of?:param",
           "normalizedPath": "/operating-projections/as-of",
@@ -16377,7 +16715,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/operating-projections/company/:param?:param",
           "normalizedPath": "/operating-projections/company/:param",
@@ -16392,7 +16730,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/operating-projections/project/:param?:param",
           "normalizedPath": "/operating-projections/project/:param",
@@ -16422,7 +16760,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/affiliate-business-facts",
           "normalizedPath": "/projects/:param/affiliate-business-facts",
@@ -16453,7 +16791,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/affiliate-company-contracts",
           "normalizedPath": "/projects/:param/affiliate-company-contracts",
@@ -16484,7 +16822,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/affiliate-business-facts/:param/capability?businessType=:param",
           "normalizedPath": "/projects/:param/affiliate-business-facts/:param/capability",
@@ -16512,7 +16850,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/affiliate-mapping-report",
           "normalizedPath": "/projects/affiliate-mapping-report",
@@ -16540,7 +16878,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/affiliate-business-facts/record-capability?:param",
           "normalizedPath": "/projects/:param/affiliate-business-facts/record-capability",
@@ -16569,7 +16907,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/construction-enterprise-deductions/capability",
           "normalizedPath": "/projects/:param/construction-enterprise-deductions/capability",
@@ -16599,7 +16937,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/construction-enterprise-deductions",
           "normalizedPath": "/projects/:param/construction-enterprise-deductions",
@@ -16629,7 +16967,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/create-capability",
           "normalizedPath": "/projects/create-capability",
@@ -16660,7 +16998,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/expense-requests",
           "normalizedPath": "/projects/:param/expense-requests",
@@ -16690,7 +17028,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/operating-funds-overview",
           "normalizedPath": "/projects/:param/operating-funds-overview",
@@ -16721,7 +17059,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/owner-settlements/record-capability",
           "normalizedPath": "/projects/:param/owner-settlements/record-capability",
@@ -16749,7 +17087,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/roster",
           "normalizedPath": "/projects/roster",
@@ -16780,7 +17118,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/operating-projections/as-of?:param",
           "normalizedPath": "/operating-projections/as-of",
@@ -16811,7 +17149,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/update-capability",
           "normalizedPath": "/projects/:param/update-capability",
@@ -16843,7 +17181,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/upstream-fund-facts/:param/confirmation-capability",
           "normalizedPath": "/projects/:param/upstream-fund-facts/:param/confirmation-capability",
@@ -16871,7 +17209,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/upstream-fund-facts",
           "normalizedPath": "/projects/:param/upstream-fund-facts",
@@ -16902,7 +17240,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/upstream-fund-facts/record-capability",
           "normalizedPath": "/projects/:param/upstream-fund-facts/record-capability",
@@ -16931,7 +17269,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects/:param/upstream-fund-facts/reference-options",
           "normalizedPath": "/projects/:param/upstream-fund-facts/reference-options",
@@ -16962,7 +17300,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 87,
+          "sourceLine": 85,
           "method": "GET",
           "path": "/projects",
           "normalizedPath": "/projects",
@@ -17011,7 +17349,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts",
           "normalizedPath": "/projects/:param/affiliate-company-contracts",
@@ -17039,7 +17377,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts",
           "normalizedPath": "/projects/:param/affiliate-company-contracts",
@@ -17056,7 +17394,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 114,
+          "sourceLine": 112,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-company-contracts/file-uploads",
@@ -17088,7 +17426,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/affiliate-contract-facts",
           "normalizedPath": "/projects/:param/affiliate-contract-facts",
@@ -17118,7 +17456,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/affiliate-payment-facts",
           "normalizedPath": "/projects/:param/affiliate-payment-facts",
@@ -17149,7 +17487,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/affiliate-settlement-facts",
           "normalizedPath": "/projects/:param/affiliate-settlement-facts",
@@ -17179,7 +17517,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/construction-enterprise-deductions",
           "normalizedPath": "/projects/:param/construction-enterprise-deductions",
@@ -17202,34 +17540,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "recordProjectOwnerContract",
-      "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 93,
-          "method": "POST",
-          "path": "/projects/:param/owner-contracts",
-          "normalizedPath": "/projects/:param/owner-contracts",
-          "normalizedKey": "POST /projects/:param/owner-contracts",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordProjectOwnerContract",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
       "name": "recordProjectOwnerSettlement",
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
       "kind": "transport",
@@ -17237,7 +17547,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/owner-settlements",
           "normalizedPath": "/projects/:param/owner-settlements",
@@ -17265,7 +17575,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/upstream-fund-facts",
           "normalizedPath": "/projects/:param/upstream-fund-facts",
@@ -17296,7 +17606,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/upstream-settlements",
           "normalizedPath": "/projects/:param/upstream-settlements",
@@ -17324,7 +17634,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/construction-payment-corrections",
           "normalizedPath": "/projects/:param/construction-payment-corrections",
@@ -17353,7 +17663,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/:param/affiliate-business-facts/:param/evidence",
           "normalizedPath": "/projects/:param/affiliate-business-facts/:param/evidence",
@@ -17383,7 +17693,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 104,
+          "sourceLine": 102,
           "method": "PATCH",
           "path": "/projects/:param",
           "normalizedPath": "/projects/:param",
@@ -17413,7 +17723,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 114,
+          "sourceLine": 112,
           "method": "POST",
           "path": "/projects/:param/affiliate-business-facts/:param/evidence-file-uploads",
           "normalizedPath": "/projects/:param/affiliate-business-facts/:param/evidence-file-uploads",
@@ -17441,7 +17751,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 114,
+          "sourceLine": 112,
           "method": "POST",
           "path": "/projects/:param/affiliate-company-contracts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-company-contracts/file-uploads",
@@ -17467,7 +17777,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 114,
+          "sourceLine": 112,
           "method": "POST",
           "path": "/projects/:param/affiliate-contract-facts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-contract-facts/file-uploads",
@@ -17495,7 +17805,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 114,
+          "sourceLine": 112,
           "method": "POST",
           "path": "/projects/:param/affiliate-payment-facts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-payment-facts/file-uploads",
@@ -17524,7 +17834,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 114,
+          "sourceLine": 112,
           "method": "POST",
           "path": "/projects/:param/affiliate-settlement-facts/file-uploads",
           "normalizedPath": "/projects/:param/affiliate-settlement-facts/file-uploads",
@@ -17552,7 +17862,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 114,
+          "sourceLine": 112,
           "method": "POST",
           "path": "/projects/:param/owner-settlements/file-uploads",
           "normalizedPath": "/projects/:param/owner-settlements/file-uploads",
@@ -17580,7 +17890,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 114,
+          "sourceLine": 112,
           "method": "POST",
           "path": "/projects/:param/upstream-fund-facts/file-uploads",
           "normalizedPath": "/projects/:param/upstream-fund-facts/file-uploads",
@@ -17610,7 +17920,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 93,
+          "sourceLine": 91,
           "method": "POST",
           "path": "/projects/create-validation",
           "normalizedPath": "/projects/create-validation",
@@ -17631,6 +17941,389 @@
       "testConsumers": [
         "apps/web-admin/src/pages/projects/components/project-masterdata.component.test.ts"
       ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmProjectOwnerContract",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 216,
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/confirmation",
+          "normalizedPath": "/projects/:param/owner-contracts/:param/confirmation",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/confirmation",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmProjectOwnerContract"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmProjectOwnerContractSupplement",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 313,
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/supplements/:param/confirmation",
+          "normalizedPath": "/projects/:param/owner-contracts/:param/supplements/:param/confirmation",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements/:param/confirmation",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmProjectOwnerContractSupplement"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchProjectOwnerContractDetail",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 149,
+          "method": "GET",
+          "path": "/projects/:param/owner-contracts/:param",
+          "normalizedPath": "/projects/:param/owner-contracts/:param",
+          "normalizedKey": "GET /projects/:param/owner-contracts/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchProjectOwnerContractDetail"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchProjectOwnerContracts",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 138,
+          "method": "GET",
+          "path": "/projects/:param/owner-contracts",
+          "normalizedPath": "/projects/:param/owner-contracts",
+          "normalizedKey": "GET /projects/:param/owner-contracts",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchProjectOwnerContracts"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchVisibleOwnerContractsLedger",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 160,
+          "method": "GET",
+          "path": "/projects/owner-contracts/ledger",
+          "normalizedPath": "/projects/owner-contracts/ledger",
+          "normalizedKey": "GET /projects/owner-contracts/ledger",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchVisibleOwnerContractsLedger"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/ContractWorkbenchClassificationHub.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "recordProjectOwnerContract",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 199,
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts",
+          "normalizedPath": "/projects/:param/owner-contracts",
+          "normalizedKey": "POST /projects/:param/owner-contracts",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordProjectOwnerContract"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "recordProjectOwnerContractSupplement",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 295,
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/supplements",
+          "normalizedPath": "/projects/:param/owner-contracts/:param/supplements",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordProjectOwnerContractSupplement"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "returnProjectOwnerContract",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 233,
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/return",
+          "normalizedPath": "/projects/:param/owner-contracts/:param/return",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/return",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "returnProjectOwnerContract"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "returnProjectOwnerContractSupplement",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 331,
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/supplements/:param/return",
+          "normalizedPath": "/projects/:param/owner-contracts/:param/supplements/:param/return",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements/:param/return",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "returnProjectOwnerContractSupplement"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadProjectOwnerContractFile",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 171,
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/file-uploads",
+          "normalizedPath": "/projects/:param/owner-contracts/file-uploads",
+          "normalizedKey": "POST /projects/:param/owner-contracts/file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadProjectOwnerContractFile"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "voidProjectOwnerContract",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 267,
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/void",
+          "normalizedPath": "/projects/:param/owner-contracts/:param/void",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/void",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "voidProjectOwnerContract"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "voidProjectOwnerContractSupplement",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 367,
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/supplements/:param/void",
+          "normalizedPath": "/projects/:param/owner-contracts/:param/supplements/:param/void",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements/:param/void",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "voidProjectOwnerContractSupplement"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "withdrawProjectOwnerContract",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 250,
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/withdraw",
+          "normalizedPath": "/projects/:param/owner-contracts/:param/withdraw",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/withdraw",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "withdrawProjectOwnerContract"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "withdrawProjectOwnerContractSupplement",
+      "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 349,
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/supplements/:param/withdraw",
+          "normalizedPath": "/projects/:param/owner-contracts/:param/supplements/:param/withdraw",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements/:param/withdraw",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "withdrawProjectOwnerContractSupplement"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+      ],
+      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -23104,12 +23797,6 @@
     },
     {
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
-      "wrapper": "confirmProjectOwnerContract",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
       "wrapper": "confirmProjectUpstreamSettlement",
       "classification": "test_only",
       "reason": "No production consumer; retained only by API unit tests."
@@ -23123,12 +23810,6 @@
     {
       "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
       "wrapper": "recordProjectAffiliateCompanyContract",
-      "classification": "test_only",
-      "reason": "No production consumer; retained only by API unit tests."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
-      "wrapper": "recordProjectOwnerContract",
       "classification": "test_only",
       "reason": "No production consumer; retained only by API unit tests."
     },
@@ -23405,12 +24086,6 @@
     {
       "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
       "wrapper": "uploadContractWorkbenchPrivateFile",
-      "classification": "test_only",
-      "reason": "The three-step contract workbench replaced the production Web callers. Existing tests still cover these legacy adapters."
-    },
-    {
-      "apiFile": "apps/web-admin/src/api/project-operating.api.ts",
-      "wrapper": "fetchContractCreateProjects",
       "classification": "test_only",
       "reason": "The three-step contract workbench replaced the production Web callers. Existing tests still cover these legacy adapters."
     },

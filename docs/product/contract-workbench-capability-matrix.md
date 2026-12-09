@@ -6,9 +6,9 @@
 
 | 证据 | 状态 |
 | --- | --- |
-| Controller 源码路由 | 已扫描 283 条 |
-| Web API 请求 | 已扫描 160 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 838 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| Controller 源码路由 | 已扫描 308 条 |
+| Web API 请求 | 已扫描 159 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 863 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -16,9 +16,9 @@
 
 | 分类 | 数量 |
 | --- | ---: |
-| matched | 81 |
+| matched | 82 |
 | frontend_without_backend | 0 |
-| backend_without_frontend | 192 |
+| backend_without_frontend | 216 |
 | backend_internal_only | 0 |
 | legacy_candidate | 0 |
 | exit_candidate | 10 |
@@ -222,7 +222,20 @@
 | GET | `/contracts/workbench` | fetchContractWorkbenchLedger |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
 | POST | `/draft-retention/controlled-entry` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/draft-retention/preview` | fetchDraftRetentionPreview | apps/web-admin/src/pages/settings/SettingsPage.vue | matched | 保留 | 否 | — |
+| GET | `/external-contract-applications` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/external-contract-applications` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/external-contract-applications/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| PATCH | `/external-contract-applications/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/external-contract-applications/:param/abandon` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/external-contract-applications/:param/archive-confirm` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/external-contract-applications/:param/archive-upload` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/external-contract-applications/:param/confirm-seal` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/external-contract-applications/:param/review` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/external-contract-applications/:param/submit` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/external-contract-applications/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/external-contract-applications/file-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/me/workbench-summary` | fetchWorkbenchSummary |  | exit_candidate | 候选退出 | 否 | production_exit_candidate_zero_calls, independent_deletion_authorization |
+| GET | `/payments/affiliate-contract-application` | fetchAffiliateContractPaymentApplication | apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue | matched | 保留 | 否 | — |
 | GET | `/payments/contract-application` | fetchContractPaymentApplication | apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue | matched | 保留 | 否 | — |
 | GET | `/projects/:param/affiliate-company-contracts` | fetchProjectAffiliateCompanyContracts | apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue<br>apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue | matched | 保留 | 否 | — |
 | POST | `/projects/:param/affiliate-company-contracts` | recordProjectAffiliateCompanyContractWithUpload | apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue | matched | 保留 | 否 | — |
@@ -276,8 +289,19 @@
 | POST | `/projects/:param/contract-takeovers/imports/apply` | applyContractTakeoverExcelImport |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/contract-takeovers/imports/preview` | previewContractTakeoverExcelImport |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/projects/:param/contract-takeovers/ledger-export` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/projects/:param/owner-contracts` | recordProjectOwnerContract |  | backend_without_frontend | 补入口 | 否 | — |
-| POST | `/projects/:param/owner-contracts/:param/confirmation` | confirmProjectOwnerContract |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/projects/:param/owner-contracts` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| GET | `/projects/:param/owner-contracts/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/confirmation` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/return` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/supplements` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/supplements/:param/confirmation` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/supplements/:param/return` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/supplements/:param/void` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/supplements/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/void` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/:param/withdraw` | — |  | backend_without_frontend | 补入口 | 否 | — |
+| POST | `/projects/:param/owner-contracts/file-uploads` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/projects/:param/signed-contract-settlements` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/signed-contract-settlements` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | PATCH | `/projects/:param/signed-contract-settlements/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
@@ -290,7 +314,8 @@
 | GET | `/projects/:param/signed-contract-settlements/contracts` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/projects/:param/signed-contract-settlements/files` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/projects/:param/signed-contract-settlements/payment-basis` | — |  | backend_without_frontend | 补入口 | 否 | — |
-| GET | `/projects/contract-create-options` | listSimpleContractProjects | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue<br>apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
+| GET | `/projects/contract-create-options` | fetchContractCreateProjects | apps/web-admin/src/pages/contracts/ContractTakeoverPage.vue<br>apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue<br>apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts | matched | 保留 | 否 | — |
+| GET | `/projects/owner-contracts/ledger` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/settlement-workbench/contract-versions/:param/import-template` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/settlement-workbench/contract-versions/:param/participant-options` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/settlement-workbench/contract-versions/:param/preview` | — |  | backend_without_frontend | 补入口 | 否 | — |

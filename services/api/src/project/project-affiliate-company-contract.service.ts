@@ -11,7 +11,7 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { RoleKey } from "@jiangkong/shared-domain";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
 import { AuthService } from "../auth/auth.service";
@@ -57,6 +57,8 @@ type AffiliateCompanyContractRow = {
   confirmationSignatureVersionId: string | null;
   confirmationSignatureFileId: string | null;
   confirmationSignatureSha256: string | null;
+  selfConfirmed?: boolean;
+  selfConfirmReason?: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -81,9 +83,10 @@ export class ProjectAffiliateCompanyContractService {
       });
       const revisions=await upwardAmountRevisions(tx,contracts.map(c=>c.id),new Date());
       return {
-        availableActions: roles.includes("contract_staff")
-          ? (["record_affiliate_company_contract"] as const)
-          : [],
+        availableActions:
+          roles.includes("contract_staff") || roles.includes("contract_director")
+            ? (["record_affiliate_company_contract"] as const)
+            : [],
         contracts: contracts.map((contract) => {const revision=revisions.find(r=>r.contractId===contract.id);return {...toReadModel(contract, roles),originalAmountCents:contract.amountCents?.toString()??null,...(revision?{amountNature:revision.amountNature,amountCents:revision.amountCents?.toString()??null,amountRevisionId:revision.id}:{})};})
       };
     });
@@ -142,8 +145,22 @@ export class ProjectAffiliateCompanyContractService {
       fileId
     });
 
+    const confirmImmediately = input.confirmImmediately === true;
+    const immediatePassword = confirmImmediately
+      ? requiredTrimmed(input.confirmationPassword, "主管自录自认必须输入当前登录密码")
+      : undefined;
+    const immediateSelfConfirmReason = confirmImmediately
+      ? requiredTrimmed(input.selfConfirmReason, "合同部主管自录自认必须填写自确认说明")
+      : undefined;
+    if (confirmImmediately) {
+      if (!this.auth) {
+        throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+      }
+      await this.auth.confirmPassword(actorUserId, immediatePassword!);
+    }
+
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const recorded = await this.prisma.$transaction(async (tx) => {
         const replay = await tx.projectAffiliateCompanyContract.findUnique({
           where: { idempotencyKey }
         });
@@ -157,11 +174,19 @@ export class ProjectAffiliateCompanyContractService {
 
         await requireActiveProject(tx, projectId, true);
         const roles = await loadActorRoleKeys(tx, actorUserId, projectId);
-        if (!roles.includes("contract_staff")) {
+        if (!roles.includes("contract_staff") && !roles.includes("contract_director")) {
           throw new ForbiddenException(
-            "只有合同人员可以登记施工企业与我方已签线下合同"
+            "只有合同人员或合同部主管可以登记施工企业与我方已签线下合同"
           );
         }
+        if (confirmImmediately && !roles.includes("contract_director")) {
+          throw new ForbiddenException(
+            "只有合同部主管可以保存并立即自确认施工企业与我方已签线下合同"
+          );
+        }
+        const recordedByRoleKey = roles.includes("contract_director")
+          ? "contract_director"
+          : "contract_staff";
         const affiliate = await resolveCurrentProjectAffiliate(tx, projectId);
         await acquireFileBusinessBindingTransactionLock(tx);
         const replayAfterFileBindingLock =
@@ -207,7 +232,7 @@ export class ProjectAffiliateCompanyContractService {
             idempotencyKey,
             requestFingerprint,
             recordedByUserId: actorUserId,
-            recordedByRoleKey: "contract_staff",
+            recordedByRoleKey,
             status: "pending_confirm"
           }
         });
@@ -225,6 +250,7 @@ export class ProjectAffiliateCompanyContractService {
             companyEntityVersionId: company.id,
             fileId,
             fileContentSha256Snapshot: file.contentSha256,
+            recordedByRoleKey,
             companyApprovalCreated: false,
             companySealCreated: false,
             ownerReceiptCreated: false,
@@ -233,6 +259,14 @@ export class ProjectAffiliateCompanyContractService {
         });
         return toReadModel(created, roles);
       });
+      if (confirmImmediately && recorded.status === "pending_confirm") {
+        return await this.confirm(projectId, recorded.id, actorUserId, {
+          confirmationPassword: immediatePassword!,
+          confirmationActionId: input.confirmationActionId ?? randomUUID(),
+          selfConfirmReason: immediateSelfConfirmReason!
+        });
+      }
+      return recorded;
     } catch (error) {
       if (!isUniqueConstraintError(error)) throw error;
       const replay = await this.prisma.projectAffiliateCompanyContract.findUnique({
@@ -334,6 +368,13 @@ export class ProjectAffiliateCompanyContractService {
             "只有合同主管可以确认施工企业与我方已签线下合同"
           );
         }
+        const isSelfConfirm = contract.recordedByUserId === actorUserId;
+        const selfConfirmReason = isSelfConfirm
+          ? requiredTrimmed(
+              input.selfConfirmReason,
+              "合同部主管自录自认必须填写自确认说明"
+            )
+          : null;
         const signature = await snapshotApprovalSignature(tx, actorUserId, {
           required: true
         });
@@ -351,7 +392,8 @@ export class ProjectAffiliateCompanyContractService {
             confirmationActionId,
             confirmationSignatureVersionId: signature.versionId,
             confirmationSignatureFileId: signature.fileId,
-            confirmationSignatureSha256: signature.sha256
+            confirmationSignatureSha256: signature.sha256,
+            ...(isSelfConfirm ? { selfConfirmed: true, selfConfirmReason } : {})
           }
         });
         if (updated.count !== 1) {
@@ -377,7 +419,14 @@ export class ProjectAffiliateCompanyContractService {
             companyApprovalCreated: false,
             companySealCreated: false,
             ownerReceiptCreated: false,
-            paymentWorkflowCreated: false
+            paymentWorkflowCreated: false,
+            ...(isSelfConfirm
+              ? {
+                  selfConfirmed: true,
+                  selfConfirmReason,
+                  auditTag: "主管自录自认"
+                }
+              : {})
           }
         });
         return toReadModel(confirmed, roles);

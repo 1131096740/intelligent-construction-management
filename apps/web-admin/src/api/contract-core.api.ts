@@ -888,7 +888,7 @@ function normalizeContractApprovalOwnerRisk(
 ): ContractApprovalOwnerRiskSnapshot | null {
   if (input === null) return null;
   if (
-    !["clear", "missing_owner_contract", "exceeds_owner_contract"].includes(
+    !["clear", "missing_owner_contract", "exceeds_owner_contract", "uncapped_owner_contract"].includes(
       input.status
     ) ||
     typeof input.ownerContractAmountCents !== "string" ||

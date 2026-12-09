@@ -21,8 +21,11 @@ export class BusinessPartyController {
   constructor(private readonly businessParties: BusinessPartyService) {}
 
   @Get("business-parties")
-  list(@Query("query") query?: string) {
-    return this.businessParties.list(query);
+  list(
+    @Query("query") query?: string,
+    @Query("category") category?: string
+  ) {
+    return this.businessParties.list(query, category);
   }
 
   @Get("business-parties/create-capability")

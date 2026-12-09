@@ -1363,7 +1363,9 @@ name: "签批人甲",
       const duties = ["comprehensive_director", "project_manager", "contract_director", "finance_director", "deputy_general_manager", "general_manager"]
         .map(roleKey => ({ userId: roleKey, roleKey }));
       tx.$queryRaw.mockImplementation(query => Promise.resolve(
-        (query.sql ?? "").includes('FOR UPDATE OF payment, version') ? [origin] : duties
+        (query.sql ?? "").includes('FROM "PaymentRequest"') || (query.sql ?? "").includes("FOR UPDATE OF payment")
+          ? [origin]
+          : duties
       ));
       tx.paymentRequest.findMany.mockResolvedValue([released]);
       const db = {
@@ -1568,7 +1570,7 @@ name: "签批人甲",
           code: "FK-SIGNED-005",
           requestedAmountCents: "100"
         })
-      ).rejects.toThrow("表外或对上结算不产生我方付款申请");
+      ).rejects.toThrow("对上结算不产生对外付款申请，请从对上往来台账办理");
       expect(tx.paymentRequest.create).not.toHaveBeenCalled();
     });
 

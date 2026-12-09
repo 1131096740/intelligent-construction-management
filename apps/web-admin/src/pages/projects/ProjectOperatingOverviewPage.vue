@@ -640,6 +640,18 @@
 
       <t-tab-panel
         v-if="selectedProjectId"
+        value="contracts"
+        label="合同与业主主合同"
+      >
+        <ProjectContractsTabPanel
+          :project-id="selectedProjectId"
+          :quick-action="routeContractsQuickAction"
+          @changed="loadOverview"
+        />
+      </t-tab-panel>
+
+      <t-tab-panel
+        v-if="selectedProjectId"
         value="personnel"
         label="项目人员"
       >
@@ -1181,7 +1193,10 @@
         label="施工企业业务接管"
       >
         <AffiliateCompanyContractPanel :project-id="selectedProjectId" />
-        <AffiliateBusinessLedgerPanel :project-id="selectedProjectId" />
+        <AffiliateBusinessLedgerPanel
+          :project-id="selectedProjectId"
+          :initial-payment-request-id="routeAffiliatePaymentRequestId"
+        />
       </t-tab-panel>
       <t-tab-panel
         v-if="selectedProjectId"
@@ -1430,6 +1445,7 @@ import ProjectRenameForm from "./components/ProjectRenameForm.vue";
 import ProjectCreateForm from "./components/ProjectCreateForm.vue";
 import ProjectLifecyclePanel from "./components/ProjectLifecyclePanel.vue";
 import AffiliateCompanyContractPanel from "./components/AffiliateCompanyContractPanel.vue";
+import ProjectContractsTabPanel from "./components/ProjectContractsTabPanel.vue";
 import ProjectFinancingQuotaPanel from "./components/ProjectFinancingQuotaPanel.vue";
 import ProjectOperatingProfilePanel from "./components/ProjectOperatingProfilePanel.vue";
 import ProjectCloseProfitPanel from "./components/ProjectCloseProfitPanel.vue";
@@ -1543,7 +1559,22 @@ const overviewRequestOwner = createProjectOverviewRequestOwner();
 const selectedProjectId = ref("");
 const loadedProjectId = ref("");
 const projectSwitching = ref(false);
-const activeTab = ref("overview");
+const routeAffiliatePaymentRequestId = computed(() =>
+  typeof route.query.affiliatePaymentRequestId === "string"
+    ? route.query.affiliatePaymentRequestId.trim()
+    : ""
+);
+const routeContractsQuickAction = computed<"owner" | "outside" | "upward" | "">(() => {
+  const raw = typeof route.query.quickAction === "string" ? route.query.quickAction.trim() : "";
+  return raw === "owner" || raw === "outside" || raw === "upward" ? raw : "";
+});
+const activeTab = ref(
+  routeAffiliatePaymentRequestId.value
+    ? "affiliate-business"
+    : route.query.tab === "contracts" || routeContractsQuickAction.value
+      ? "contracts"
+      : "overview"
+);
 const loadingProjects = ref(false);
 const loadingOverview = ref(false);
 const loadingExecutiveOverview = ref(false);

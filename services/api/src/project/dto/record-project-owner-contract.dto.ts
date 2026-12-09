@@ -1,4 +1,14 @@
-import { IsDateString, IsInt, Max, Min } from "class-validator";
+import {
+  IsBoolean,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  ValidateIf
+} from "class-validator";
 import {
   IsCanonicalMoneyText,
   IsRequiredText
@@ -29,11 +39,23 @@ export class RecordProjectOwnerContractDto {
   @IsDateString({ strict: true }, { message: "业主合同签订日期格式不正确" })
   signedAt!: string;
 
+  @IsOptional()
+  @IsIn(["fixed", "uncapped"], { message: "业主合同金额性质不正确" })
+  amountNature?: "fixed" | "uncapped";
+
+  @ValidateIf((object, value) => (object.amountNature ?? "fixed") === "fixed" || value !== undefined)
   @IsCanonicalMoneyText({
     typeMessage: "业主合同金额格式不正确",
     formatMessage: "业主合同金额必须按分填写为 0 或更大的整数"
   })
-  amountCents!: string;
+  amountCents?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsCanonicalMoneyText({
+    typeMessage: "预估参考金额格式不正确",
+    formatMessage: "预估参考金额必须按分填写为 0 或更大的整数"
+  })
+  estimatedAmountCents?: string;
 
   @IsInt({ message: "税率必须是整数" })
   @Min(0, { message: "税率不能小于 0" })
@@ -67,4 +89,16 @@ export class RecordProjectOwnerContractDto {
     blankMessage: "业主合同文件不能为空白"
   })
   fileId!: string;
+
+  @IsOptional()
+  @IsBoolean({ message: "是否保存并立即自确认必须是布尔值" })
+  confirmImmediately?: boolean;
+
+  @ValidateIf((object, value) => object.confirmImmediately === true || value !== undefined)
+  @IsString({ message: "当前登录密码必须是文字" })
+  confirmationPassword?: string;
+
+  @ValidateIf((object, value) => object.confirmImmediately === true || value !== undefined)
+  @IsString({ message: "主管自确认说明必须是文字" })
+  selfConfirmReason?: string;
 }

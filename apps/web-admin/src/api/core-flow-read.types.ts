@@ -674,10 +674,19 @@ export interface CreateSettlementReadModel {
 }
 
 export interface CreatePaymentRequestPayload {
-  sourceType?: "settlement" | "signed_settlement" | "contract_advance" | "contract_due";
+  sourceType?:
+    | "settlement"
+    | "signed_settlement"
+    | "contract_advance"
+    | "contract_due"
+    | "affiliate_settlement_fact"
+    | "affiliate_direct_payment";
+  paymentSubjectType?: "our_company" | "affiliate";
   settlementId?: string;
   signedSettlementId?: string;
   contractVersionId?: string;
+  affiliateContractFactId?: string;
+  affiliateSettlementFactId?: string;
   paymentTermsVersionId?: string;
   expectedAgreementFingerprint?: string;
   paymentTermsStageId?: string;
@@ -1733,6 +1742,12 @@ export interface RecordProjectAffiliateContractFactPayload {
   adjustsFactId?: string;
   effectDirection?: "increase" | "decrease";
   description?: string;
+  counterpartyContactName?: string;
+  counterpartyContactPhone?: string;
+  confirmImmediately?: boolean;
+  confirmationPassword?: string;
+  selfConfirmReason?: string;
+  confirmationActionId?: string;
 }
 
 export interface RecordProjectAffiliateSettlementFactPayload {
@@ -1749,6 +1764,12 @@ export interface RecordProjectAffiliateSettlementFactPayload {
   adjustsFactId?: string;
   effectDirection?: "increase" | "decrease";
   description?: string;
+  counterpartyContactName?: string;
+  counterpartyContactPhone?: string;
+  confirmImmediately?: boolean;
+  confirmationPassword?: string;
+  selfConfirmReason?: string;
+  confirmationActionId?: string;
 }
 
 export interface RecordProjectAffiliatePaymentFactPayload {
@@ -1767,11 +1788,18 @@ export interface RecordProjectAffiliatePaymentFactPayload {
   adjustsFactId?: string;
   effectDirection?: "increase" | "decrease";
   description?: string;
+  counterpartyContactName?: string;
+  counterpartyContactPhone?: string;
+  confirmImmediately?: boolean;
+  confirmationPassword?: string;
+  selfConfirmReason?: string;
+  confirmationActionId?: string;
 }
 
 export interface ConfirmProjectAffiliateBusinessFactPayload {
   confirmationPassword: string;
   confirmationActionId: string;
+  selfConfirmReason?: string;
 }
 
 export interface ProjectAffiliateCompanyContractReadModel {

@@ -20,6 +20,8 @@ export interface PaymentCreateBusinessForm {
   paymentMatter?: string;
   amountCalculationExplanation?: string;
   signedSettlementId?: string;
+  affiliateContractFactId?: string;
+  affiliateSettlementFactId?: string;
   code: string;
   requestedAmountYuan: string;
 }
@@ -27,13 +29,17 @@ export interface PaymentCreateBusinessForm {
 export type SettlementBusinessOption =
   ContractBusinessOptionReadModel["settlements"][number];
 
+export function contractOptionValue(contract: ContractBusinessOptionReadModel): string {
+  return contract.contractVersionId ?? contract.affiliateContractFactId ?? contract.contractId;
+}
+
 export function toContractSelectOptions(
   contracts: ContractBusinessOptionReadModel[],
   mode: "settlement" | "payment"
 ): Array<BusinessSelectOption<ContractBusinessOptionReadModel>> {
   return contracts.map((contract) => ({
     label: contractOptionLabel(contract),
-    value: contract.contractVersionId ?? contract.contractId,
+    value: contractOptionValue(contract),
     disabled: mode === "settlement" ? !contract.canCreateSettlement : !contract.canCreatePayment,
     hint:
       mode === "settlement"
@@ -56,21 +62,26 @@ export function toSettlementSelectOptions(
 }
 
 export function contractOptionLabel(contract: ContractBusinessOptionReadModel): string {
-  return `${contract.contractNo} · ${contract.contractName} · ${contract.counterparty}`;
+  const base = `${contract.contractNo} · ${contract.contractName} · ${contract.counterparty}`;
+  if (contract.contractSourceKind === "affiliate_contract_fact") {
+    return `[表外 · 施工企业签约] ${base}`;
+  }
+  return base;
 }
 
 export function contractOptionHint(contract: ContractBusinessOptionReadModel): string {
   const takeover = contract.takeoverStatusLabel
     ? ` · ${contract.takeoverLevel ?? "-"}级${contract.takeoverStatusLabel}`
     : "";
-  return `${contract.sourceLabel}${takeover} · ${contract.contractStatusLabel} · ${centsToYuanText(contract.amountCents)}`;
+  const amountText = contract.amountCents ? centsToYuanText(contract.amountCents) : "无固定总价";
+  return `${contract.sourceLabel}${takeover} · ${contract.contractStatusLabel} · ${amountText}`;
 }
 
 export function findContractOption(
   contracts: ContractBusinessOptionReadModel[],
   value: string
 ): ContractBusinessOptionReadModel | null {
-  return contracts.find((contract) => (contract.contractVersionId ?? contract.contractId) === value) ?? null;
+  return contracts.find((contract) => contractOptionValue(contract) === value) ?? null;
 }
 
 export function findPreselectedPaymentContract(
@@ -81,7 +92,13 @@ export function findPreselectedPaymentContract(
   if (!normalized) return null;
   return (
     contracts.find((contract) =>
-      [contract.contractId, contract.contractVersionId, contract.contractNo]
+      [
+        contract.contractId,
+        contract.contractVersionId,
+        contract.affiliateContractFactId,
+        contract.affiliateContractLedgerId,
+        contract.contractNo
+      ]
         .filter((candidate): candidate is string => Boolean(candidate))
         .includes(normalized)
     ) ?? null
@@ -108,6 +125,47 @@ export function buildPaymentCreatePayload(
       ? { paymentSubjectType: "affiliate" as const }
       : {})
   };
+
+  if (form.sourceType === "affiliate_settlement_fact") {
+    if (!contract?.canCreatePayment) {
+      throw new Error(contract?.paymentUnavailableReason ?? "请选择可付款表外合同");
+    }
+    const affiliateContractFactId = requiredText(
+      form.affiliateContractFactId ?? contract.affiliateContractFactId ?? "",
+      "表外合同"
+    );
+    const affiliateSettlementFactId = requiredText(
+      form.affiliateSettlementFactId ?? "",
+      "表外合同已确认结算"
+    );
+    return {
+      ...commonPayload,
+      paymentSubjectType: "affiliate",
+      affiliateContractFactId,
+      affiliateSettlementFactId,
+      ...(form.paymentMatter?.trim() ? { paymentMatter: form.paymentMatter.trim() } : {})
+    };
+  }
+
+  if (form.sourceType === "affiliate_direct_payment") {
+    if (!contract?.canCreatePayment) {
+      throw new Error(contract?.paymentUnavailableReason ?? "请选择可付款表外合同");
+    }
+    const affiliateContractFactId = requiredText(
+      form.affiliateContractFactId ?? contract.affiliateContractFactId ?? "",
+      "表外合同"
+    );
+    return {
+      ...commonPayload,
+      paymentSubjectType: "affiliate",
+      affiliateContractFactId,
+      paymentMatter: requiredText(form.paymentMatter ?? "", "付款事项"),
+      amountCalculationExplanation: requiredText(
+        form.amountCalculationExplanation ?? "",
+        "金额计算说明"
+      )
+    };
+  }
 
   if (form.sourceType === "settlement") {
     if (!contract?.canCreatePayment) {

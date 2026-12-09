@@ -1,6 +1,7 @@
 import {
   calculateContractOwnerRisk,
   DOWNSTREAM_CONTRACT_OCCUPANCY_STATUSES,
+  DOWNSTREAM_CONTRACT_SIGNING_SUBJECT_TYPES,
   loadContractOwnerRisk
 } from "./contract-owner-risk";
 
@@ -8,7 +9,7 @@ describe("contract owner master risk", () => {
   it("returns a visible non-blocking risk when no effective owner contract exists", () => {
     expect(
       calculateContractOwnerRisk({
-        ownerContractAmounts: [],
+        ownerContracts: [],
         downstreamVersions: [
           { contractId: "contract-1", amountCents: 5000n, signingSubjectType: "our_company" }
         ]
@@ -21,29 +22,63 @@ describe("contract owner master risk", () => {
     });
   });
 
-  it("uses only our-company contract occupancy and reports the exact excess", () => {
+  it("aggregates both inside and outside downstream contracts while excluding upward contracts", () => {
     expect(
       calculateContractOwnerRisk({
-        ownerContractAmounts: [10000n],
+        ownerContracts: [{ id: "oc-1", amountNature: "fixed", amountCents: 10000n }],
+        ownerContractSupplements: [
+          { ownerContractId: "oc-1", changeDirection: "increase", amountDeltaCents: 5000n },
+          { ownerContractId: "oc-1", changeDirection: "decrease", amountDeltaCents: 2000n }
+        ],
         downstreamVersions: [
           { contractId: "contract-1", amountCents: 7000n, signingSubjectType: "our_company" },
           { contractId: "contract-1", amountCents: 9000n, signingSubjectType: "our_company" },
-          { contractId: "contract-2", amountCents: 4000n, signingSubjectType: "our_company" },
-          { contractId: "affiliate-1", amountCents: 999999n, signingSubjectType: "affiliate" }
+          { contractId: "affiliate-1", amountCents: 3000n, signingSubjectType: "affiliate" },
+          { contractId: "upward-1", amountCents: 999999n, signingSubjectType: "upward" }
+        ],
+        affiliateContractFacts: [
+          { ledgerId: "af-1", effectDirection: "increase", amountNature: "fixed", amountCents: 4000n },
+          { ledgerId: "af-1", effectDirection: "decrease", amountNature: "fixed", amountCents: 1000n }
         ]
       })
     ).toEqual({
       status: "exceeds_owner_contract",
-      ownerContractAmountCents: 10000n,
-      downstreamContractAmountCents: 13000n,
-      excessAmountCents: 3000n
+      ownerContractAmountCents: 13000n,
+      downstreamContractAmountCents: 15000n,
+      excessAmountCents: 2000n
     });
   });
 
-  it("loads every pre-effective and effective our-company occupancy state", async () => {
+  it("reports uncapped_owner_contract instead of missing_owner_contract when all effective owner contracts are uncapped without estimate", () => {
+    expect(
+      calculateContractOwnerRisk({
+        ownerContracts: [
+          { id: "oc-uncapped", amountNature: "uncapped", amountCents: null, estimatedAmountCents: null }
+        ],
+        downstreamVersions: [
+          { contractId: "contract-1", amountCents: 9000n, signingSubjectType: "our_company" }
+        ]
+      })
+    ).toEqual({
+      status: "uncapped_owner_contract",
+      ownerContractAmountCents: 0n,
+      downstreamContractAmountCents: 9000n,
+      excessAmountCents: 0n
+    });
+  });
+
+  it("loads every pre-effective and effective inside/outside occupancy state and supplements", async () => {
     const tx = {
       projectOwnerContract: {
-        findMany: jest.fn().mockResolvedValue([{ amountCents: 10000n }])
+        findMany: jest.fn().mockResolvedValue([
+          { id: "oc-1", amountNature: "fixed", amountCents: 10000n, estimatedAmountCents: null }
+        ])
+      },
+      projectOwnerContractSupplement: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      projectAffiliateContractFact: {
+        findMany: jest.fn().mockResolvedValue([])
       },
       contract: {
         findMany: jest.fn().mockResolvedValue([{ id: "contract-1" }])
@@ -68,7 +103,7 @@ describe("contract owner master risk", () => {
     expect(tx.contractVersion.findMany).toHaveBeenCalledWith({
       where: {
         contractId: { in: ["contract-1"] },
-        signingSubjectType: "our_company",
+        signingSubjectType: { in: [...DOWNSTREAM_CONTRACT_SIGNING_SUBJECT_TYPES] },
         status: { in: [...DOWNSTREAM_CONTRACT_OCCUPANCY_STATUSES] }
       },
       select: {

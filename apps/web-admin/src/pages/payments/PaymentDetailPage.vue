@@ -80,6 +80,23 @@
         :refresh-key="JSON.stringify(paymentDetail)"
       />
       <t-alert
+        v-if="affiliatePaymentExecutionNotice"
+        theme="warning"
+        title="施工企业直接付款需求（由施工企业对外支付，非我方出纳出款）"
+        :message="affiliatePaymentExecutionNotice"
+      >
+        <template v-if="affiliateRecordPaymentChainLink" #operation>
+          <t-button
+            size="small"
+            theme="primary"
+            variant="outline"
+            @click="openChainLink(affiliateRecordPaymentChainLink.to)"
+          >
+            {{ affiliateRecordPaymentChainLink.label }}
+          </t-button>
+        </template>
+      </t-alert>
+      <t-alert
         v-if="paymentDetail.advanceWarning?.exceedsThreshold"
         theme="error"
         :title="paymentDetail.advanceWarning.label || '预付超 30% 重点关注'"
@@ -1106,6 +1123,19 @@ const paymentExecutionBlockMessageView = computed(
   () => paymentDetail.value?.executionBlockMessage ?? "详情读取成功后显示付款执行规则。"
 );
 const paymentDetailChainLinksView = computed(() => paymentDetail.value?.chainLinks ?? []);
+const affiliateRecordPaymentChainLink = computed(() =>
+  paymentDetailChainLinksView.value.find((link) => link.to.includes("affiliatePaymentRequestId=")) ?? null
+);
+const affiliatePaymentExecutionNotice = computed(() => {
+  const modeItem = paymentBaseInfoView.value.find((item) => item.label === "付款执行方式");
+  const isAffiliate =
+    modeItem?.value.includes("施工企业直接付款需求") ||
+    paymentDetailMetaView.value.some((item) => item.value.includes("施工企业"));
+  if (!isAffiliate) return "";
+  return affiliateRecordPaymentChainLink.value
+    ? "审批已通过，不进入我方出纳付款队列。请由项目财务点击右侧按钮前往项目工作台登记施工企业实际付款并关联本单。"
+    : "本单属于表外合同施工企业付款需求，由施工企业对外支付，不从我方公司银行账户出款。";
+});
 const paymentEvidenceFilesView = computed(() =>
   (paymentDetail.value?.evidenceFiles ?? []).map((file) => ({
     ...file,

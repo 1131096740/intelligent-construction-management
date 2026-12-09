@@ -2,6 +2,12 @@ import {
   assertContractAdvanceTotalCapacity
 } from "./contract-advance-capacity";
 import {
+  assertAffiliateDirectPaymentCapacity,
+  assertAffiliateSettlementPaymentCapacity,
+  loadAffiliateContractPaymentCapacity,
+  lockAffiliateContractPaymentCapacityRows
+} from "./affiliate-contract-payment-capacity";
+import {
   isConfirmedTextAgreementContract,
   PAYMENT_TEXT_AGREEMENT_BASIS,
   readDirectPaymentContractLimit,
@@ -189,9 +195,12 @@ async function recordPaymentRequestCreated(
     projectId: string;
     settlementId: string | null;
     sourceType?: string | null;
-    contractId: string;
+    contractId: string | null;
     contractVersionId?: string | null;
     paymentTermsVersionId?: string | null;
+    affiliateContractFactId?: string | null;
+    affiliateContractLedgerId?: string | null;
+    affiliateSettlementFactId?: string | null;
     requestedAmountCents: bigint;
   },
   actorUserId?: string,
@@ -217,6 +226,9 @@ async function recordPaymentRequestCreated(
       contractId: payment.contractId,
       contractVersionId: payment.contractVersionId ?? null,
       paymentTermsVersionId: payment.paymentTermsVersionId ?? null,
+      ...(payment.affiliateContractFactId ? { affiliateContractFactId: payment.affiliateContractFactId } : {}),
+      ...(payment.affiliateContractLedgerId ? { affiliateContractLedgerId: payment.affiliateContractLedgerId } : {}),
+      ...(payment.affiliateSettlementFactId ? { affiliateSettlementFactId: payment.affiliateSettlementFactId } : {}),
       code: payment.code,
       requestedAmountCents: moneyCentsToApi(payment.requestedAmountCents),
       ...(extraMetadata ?? {})
@@ -300,8 +312,10 @@ export async function reviseAndSubmit(
       paymentSubjectType: draft.paymentSubjectType as CreatePaymentRequestDto["paymentSubjectType"],
       settlementId: draft.settlementId ?? undefined,
       signedSettlementId: draft.signedSettlementId ?? undefined,
-      contractVersionId: draft.contractVersionId,
-      paymentTermsVersionId: draft.paymentTermsVersionId,
+      affiliateContractFactId: draft.affiliateContractFactId ?? undefined,
+      affiliateSettlementFactId: draft.affiliateSettlementFactId ?? undefined,
+      contractVersionId: draft.contractVersionId ?? undefined,
+      paymentTermsVersionId: draft.paymentTermsVersionId ?? undefined,
       paymentTermsStageId: draft.paymentTermsStageId ?? undefined,
       paymentMatter: input.paymentMatter ?? draft.paymentMatter ?? undefined,
       amountCalculationExplanation: input.amountCalculationExplanation ?? draft.amountCalculationExplanation ?? undefined
@@ -375,7 +389,7 @@ async function createReducedRemainderRequest(
   if (origin.sourceType === "contract_advance") {
     return submitPaymentRequest(deps, tx, {
       sourceType: "contract_advance",
-      contractVersionId: origin.contractVersionId,
+      contractVersionId: origin.contractVersionId ?? undefined,
       ...(origin.paymentTermsStageId ? { paymentTermsStageId: origin.paymentTermsStageId } : {}),
       code: code!,
       requestedAmountCents,
@@ -383,6 +397,9 @@ async function createReducedRemainderRequest(
       paymentMatter: origin.paymentMatter ?? undefined,
       amountCalculationExplanation: origin.amountCalculationExplanation ?? undefined
     }, actorUserId);
+  }
+  if (!origin.contractId) {
+    throw new BadRequestException("该付款申请不支持缩减重提");
   }
   await lockContractPaymentCapacityRows(tx, origin.contractId);
   const basis = await loadSignedSettlementPaymentBasis(tx, origin.contractId, { lock: true });
@@ -404,8 +421,11 @@ function persistPaymentSubmission(
 ) {
   if (!revision) return tx.paymentRequest.create({ data });
   const { draft } = revision;
-  if (data.projectId !== draft.projectId || data.contractId !== draft.contractId ||
-      data.contractVersionId !== draft.contractVersionId || data.paymentTermsVersionId !== draft.paymentTermsVersionId ||
+  if (data.projectId !== draft.projectId || (data.contractId ?? null) !== draft.contractId ||
+      (data.contractVersionId ?? null) !== draft.contractVersionId || (data.paymentTermsVersionId ?? null) !== draft.paymentTermsVersionId ||
+      (data.affiliateContractFactId ?? null) !== draft.affiliateContractFactId ||
+      (data.affiliateContractLedgerId ?? null) !== draft.affiliateContractLedgerId ||
+      (data.affiliateSettlementFactId ?? null) !== draft.affiliateSettlementFactId ||
       (data.paymentTermsStageId ?? null) !== draft.paymentTermsStageId || data.paymentSubjectType !== draft.paymentSubjectType ||
       (data.settlementId ?? null) !== draft.settlementId || (data.signedSettlementId ?? null) !== draft.signedSettlementId ||
       data.sourceType !== draft.sourceType || (data.contractDueBasis ?? null) !== (draft.contractDueBasis ?? null)) {
@@ -436,13 +456,24 @@ async function finishPaymentSubmission(
   extraAuditMetadata?: Record<string, unknown>
 ) {
   if (!applicantUserId) return payment;
-  const contract = typeof tx.contract?.findUnique === "function"
-    ? await tx.contract.findUnique({
-        where: { id: payment.contractId },
-        select: { contractTypeKey: true }
-      })
-    : null;
-  const approvalNodes = paymentApprovalNodesForContract(contract?.contractTypeKey);
+  let contractTypeKey: string | null | undefined;
+  if (payment.contractId && typeof tx.contract?.findUnique === "function") {
+    const contract = await tx.contract.findUnique({
+      where: { id: payment.contractId },
+      select: { contractTypeKey: true }
+    });
+    contractTypeKey = contract?.contractTypeKey;
+  } else if (
+    payment.affiliateContractFactId &&
+    typeof tx.projectAffiliateContractFact?.findUnique === "function"
+  ) {
+    const affiliateFact = await tx.projectAffiliateContractFact.findUnique({
+      where: { id: payment.affiliateContractFactId },
+      select: { contractType: true }
+    });
+    contractTypeKey = affiliateFact?.contractType;
+  }
+  const approvalNodes = paymentApprovalNodesForContract(contractTypeKey);
   await assertProjectApprovalNodesConfigured(tx, payment.projectId, approvalNodes, applicantUserId);
   const round = await tx.approvalInstance.create({
     data: {
@@ -473,7 +504,7 @@ async function finishPaymentSubmission(
   } else {
     await recordPaymentRequestCreated(deps, tx, payment, applicantUserId, extraAuditMetadata);
   }
-  if (!deps.businessEntry || !["settlement", "signed_settlement"].includes(payment.sourceType)) return payment;
+  if (!deps.businessEntry || !["settlement", "signed_settlement"].includes(payment.sourceType) || !payment.contractId) return payment;
   const target = { projectId: payment.projectId, entityType: "payment_request", entityId: payment.id };
   const snapshot = revision ? await tx.businessEntrySubmissionSnapshot.findFirst({
     where: { ...target, sceneKey: PAYMENT_REQUEST_ENTRY_DEFINITION.key },
@@ -506,6 +537,14 @@ async function submitPaymentRequest(
 
   if (sourceType === "signed_settlement") {
     return createSignedSettlementPaymentRequest(deps, tx, normalizedInput, applicantUserId, revision);
+  }
+
+  if (sourceType === "affiliate_settlement_fact") {
+    return createAffiliateSettlementFactPaymentRequest(deps, tx, normalizedInput, applicantUserId, revision);
+  }
+
+  if (sourceType === "affiliate_direct_payment") {
+    return createAffiliateDirectPaymentRequest(deps, tx, normalizedInput, applicantUserId, revision);
   }
 
   if (sourceType !== "settlement") {
@@ -638,11 +677,21 @@ async function createSignedSettlementPaymentRequest(
   if (!signedSettlement) {
     throw new Error("未找到已签结算记录，请刷新结算台账后重试");
   }
-  if (signedSettlement.contractKind !== SIGNED_SETTLEMENT_PAYMENT_CONTRACT_KIND) {
-    throw new BadRequestException("表外或对上结算不产生我方付款申请，请从对应关系台账办理");
-  }
   if (signedSettlement.state !== "confirmed") {
     throw new Error("当前已签结算尚未复核确认，不能发起付款申请");
+  }
+  if (signedSettlement.contractKind === "outside_fact") {
+    return createOutsideFactSignedSettlementPaymentRequest(
+      deps,
+      tx,
+      signedSettlement,
+      input,
+      applicantUserId,
+      revision
+    );
+  }
+  if (signedSettlement.contractKind !== SIGNED_SETTLEMENT_PAYMENT_CONTRACT_KIND) {
+    throw new BadRequestException("对上结算不产生对外付款申请，请从对上往来台账办理");
   }
 
   const contract = await tx.contract.findUnique({
@@ -1123,4 +1172,224 @@ async function createContractAdvancePaymentRequest(
     revision,
     extraAuditMetadata
   );
+}
+
+async function createOutsideFactSignedSettlementPaymentRequest(
+  deps: ContractSubmissionDependencies,
+  tx: Prisma.TransactionClient,
+  signedSettlement: {
+    id: string;
+    projectId: string;
+    contractId: string;
+    confirmationNo: bigint | null;
+    amountYuan: Prisma.Decimal | null;
+  },
+  input: NormalizedCreatePaymentRequest,
+  applicantUserId?: string,
+  revision?: PaymentRevision
+) {
+  if (input.paymentSubjectType && input.paymentSubjectType !== "affiliate") {
+    throw new BadRequestException("表外合同付款需求必须由施工企业对外支付，不能选择我方出纳主体");
+  }
+  const affiliateContractLedgerId = signedSettlement.contractId;
+  await lockAffiliateContractPaymentCapacityRows(
+    tx,
+    signedSettlement.projectId,
+    affiliateContractLedgerId
+  );
+  const snapshot = await loadAffiliateContractPaymentCapacity(tx, {
+    projectId: signedSettlement.projectId,
+    affiliateContractLedgerId,
+    excludePaymentRequestId: revision?.draft.id
+  });
+  if (snapshot.latestConfirmedSignedSettlement?.id !== signedSettlement.id) {
+    throw new ConflictException(
+      "表外已签结算付款只可选择最近确认的一期已签结算，请刷新结算依据后重新选择"
+    );
+  }
+  assertAffiliateSettlementPaymentCapacity(snapshot, input.requestedAmountCents, "申请");
+
+  const basisAt = new Date();
+  const payment = await persistPaymentSubmission(
+    tx,
+    {
+      projectId: signedSettlement.projectId,
+      settlementId: null,
+      signedSettlementId: signedSettlement.id,
+      signedSettlementConfirmationNo: snapshot.latestConfirmedSignedSettlement.confirmationNo,
+      signedSettlementConfirmedYuan: snapshot.latestConfirmedSignedSettlement.amountYuan,
+      signedSettlementContractConfirmedYuan: snapshot.confirmedSignedSettlementsYuan,
+      signedSettlementOccupiedCents:
+        snapshot.actualPaidCents +
+        snapshot.proxyPaidCents +
+        snapshot.outstandingPaymentRequestCents,
+      signedSettlementBasisAt: basisAt,
+      sourceType: "signed_settlement",
+      paymentSubjectType: "affiliate",
+      contractId: null,
+      contractVersionId: null,
+      paymentTermsVersionId: null,
+      affiliateContractFactId: snapshot.originalFactId,
+      affiliateContractLedgerId: snapshot.ledgerId,
+      affiliateSettlementFactId: null,
+      code: input.code,
+      status: "approval_pending",
+      requestedAmountCents: input.requestedAmountCents,
+      approvedAmountCents: null,
+      paidAmountCents: 0n,
+      ...(optionalTrimmedText(input.paymentMatter)
+        ? { paymentMatter: optionalTrimmedText(input.paymentMatter) }
+        : {}),
+      ...(optionalTrimmedText(input.amountCalculationExplanation)
+        ? { amountCalculationExplanation: optionalTrimmedText(input.amountCalculationExplanation) }
+        : {})
+    },
+    revision
+  );
+  return finishPaymentSubmission(deps, tx, payment, applicantUserId, revision, {
+    affiliateContractSourceMode: snapshot.sourceMode,
+    affiliateExecutionKind: "construction_enterprise_direct_payment"
+  });
+}
+
+async function createAffiliateSettlementFactPaymentRequest(
+  deps: ContractSubmissionDependencies,
+  tx: Prisma.TransactionClient,
+  input: NormalizedCreatePaymentRequest,
+  applicantUserId?: string,
+  revision?: PaymentRevision
+) {
+  if (input.paymentSubjectType && input.paymentSubjectType !== "affiliate") {
+    throw new BadRequestException("表外合同付款需求必须由施工企业对外支付，不能选择我方出纳主体");
+  }
+  if (!input.affiliateContractFactId || !input.affiliateSettlementFactId) {
+    throw new BadRequestException("请选择已确认的表外合同与表外结算后再发起施工企业付款需求");
+  }
+  const [contractFact, settlementFact] = await Promise.all([
+    tx.projectAffiliateContractFact.findUnique({
+      where: { id: input.affiliateContractFactId }
+    }),
+    tx.projectAffiliateSettlementFact.findUnique({
+      where: { id: input.affiliateSettlementFactId }
+    })
+  ]);
+  if (!contractFact || contractFact.status !== "confirmed" || contractFact.entryKind !== "original") {
+    throw new BadRequestException("所选表外合同尚未确认生效，不能发起施工企业付款需求");
+  }
+  if (
+    !settlementFact ||
+    settlementFact.status !== "confirmed" ||
+    settlementFact.projectId !== contractFact.projectId ||
+    settlementFact.contractLedgerId !== contractFact.ledgerId ||
+    settlementFact.affiliateCompanyContractId !== null
+  ) {
+    throw new BadRequestException("所选表外结算未确认或与当前表外合同不匹配，不能发起付款需求");
+  }
+
+  await lockAffiliateContractPaymentCapacityRows(tx, contractFact.projectId, contractFact.ledgerId);
+  const snapshot = await loadAffiliateContractPaymentCapacity(tx, {
+    projectId: contractFact.projectId,
+    affiliateContractLedgerId: contractFact.ledgerId,
+    excludePaymentRequestId: revision?.draft.id
+  });
+  assertAffiliateSettlementPaymentCapacity(snapshot, input.requestedAmountCents, "申请");
+
+  const paymentMatter = optionalTrimmedText(input.paymentMatter);
+  const amountCalculationExplanation = optionalTrimmedText(input.amountCalculationExplanation);
+  if ((paymentMatter === null) !== (amountCalculationExplanation === null)) {
+    throw new BadRequestException("本次付款事项和金额计算说明必须同时填写或同时留空");
+  }
+
+  const payment = await persistPaymentSubmission(
+    tx,
+    {
+      projectId: contractFact.projectId,
+      settlementId: null,
+      signedSettlementId: null,
+      sourceType: "affiliate_settlement_fact",
+      paymentSubjectType: "affiliate",
+      contractId: null,
+      contractVersionId: null,
+      paymentTermsVersionId: null,
+      affiliateContractFactId: snapshot.originalFactId,
+      affiliateContractLedgerId: snapshot.ledgerId,
+      affiliateSettlementFactId: settlementFact.id,
+      code: input.code,
+      status: "approval_pending",
+      requestedAmountCents: input.requestedAmountCents,
+      approvedAmountCents: null,
+      paidAmountCents: 0n,
+      ...(paymentMatter && amountCalculationExplanation
+        ? { paymentMatter, amountCalculationExplanation }
+        : {})
+    },
+    revision
+  );
+  return finishPaymentSubmission(deps, tx, payment, applicantUserId, revision, {
+    affiliateContractSourceMode: snapshot.sourceMode,
+    affiliateExecutionKind: "construction_enterprise_direct_payment"
+  });
+}
+
+async function createAffiliateDirectPaymentRequest(
+  deps: ContractSubmissionDependencies,
+  tx: Prisma.TransactionClient,
+  input: NormalizedCreatePaymentRequest,
+  applicantUserId?: string,
+  revision?: PaymentRevision
+) {
+  if (input.paymentSubjectType && input.paymentSubjectType !== "affiliate") {
+    throw new BadRequestException("表外合同付款需求必须由施工企业对外支付，不能选择我方出纳主体");
+  }
+  if (!input.affiliateContractFactId) {
+    throw new BadRequestException("请选择已确认的通用直接付款表外合同后再发起申请");
+  }
+  const paymentMatter = optionalTrimmedText(input.paymentMatter);
+  const amountCalculationExplanation = optionalTrimmedText(input.amountCalculationExplanation);
+  if (!paymentMatter || !amountCalculationExplanation) {
+    throw new BadRequestException("通用直接付款表外合同申请付款须填写本次付款事项和金额计算说明");
+  }
+  const contractFact = await tx.projectAffiliateContractFact.findUnique({
+    where: { id: input.affiliateContractFactId }
+  });
+  if (!contractFact || contractFact.status !== "confirmed" || contractFact.entryKind !== "original") {
+    throw new BadRequestException("所选表外合同尚未确认生效，不能发起施工企业付款需求");
+  }
+
+  await lockAffiliateContractPaymentCapacityRows(tx, contractFact.projectId, contractFact.ledgerId);
+  const snapshot = await loadAffiliateContractPaymentCapacity(tx, {
+    projectId: contractFact.projectId,
+    affiliateContractLedgerId: contractFact.ledgerId,
+    excludePaymentRequestId: revision?.draft.id
+  });
+  assertAffiliateDirectPaymentCapacity(snapshot, input.requestedAmountCents, "申请");
+
+  const payment = await persistPaymentSubmission(
+    tx,
+    {
+      projectId: contractFact.projectId,
+      settlementId: null,
+      signedSettlementId: null,
+      sourceType: "affiliate_direct_payment",
+      paymentSubjectType: "affiliate",
+      contractId: null,
+      contractVersionId: null,
+      paymentTermsVersionId: null,
+      affiliateContractFactId: snapshot.originalFactId,
+      affiliateContractLedgerId: snapshot.ledgerId,
+      affiliateSettlementFactId: null,
+      code: input.code,
+      status: "approval_pending",
+      requestedAmountCents: input.requestedAmountCents,
+      approvedAmountCents: null,
+      paidAmountCents: 0n,
+      paymentMatter,
+      amountCalculationExplanation
+    },
+    revision
+  );
+  return finishPaymentSubmission(deps, tx, payment, applicantUserId, revision, {
+    affiliateContractSourceMode: snapshot.sourceMode,
+    affiliateExecutionKind: "construction_enterprise_direct_payment"
+  });
 }

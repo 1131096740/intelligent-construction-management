@@ -659,8 +659,23 @@ describe("role-specific gates", () => {
       canPerform("project.affiliate_business_fact.evidence_supplement", ["project_manager"])
     ).toBe(false);
     expect(
+      canPerform("project.affiliate_contract_fact.record", ["contract_staff"])
+    ).toBe(true);
+    expect(
+      canPerform("project.affiliate_contract_fact.record", ["contract_director"])
+    ).toBe(true);
+    expect(
+      canPerform("project.affiliate_contract_fact.record", ["finance_staff"])
+    ).toBe(false);
+    expect(
       canPerform("project.affiliate_company_contract.record", ["contract_staff"])
     ).toBe(true);
+    expect(
+      canPerform("project.affiliate_company_contract.record", ["contract_director"])
+    ).toBe(true);
+    expect(
+      canPerform("project.affiliate_company_contract.record", ["finance_staff"])
+    ).toBe(false);
     expect(
       canPerform("project.affiliate_company_contract.confirm", ["contract_director"])
     ).toBe(true);
@@ -689,7 +704,7 @@ describe("role-specific gates", () => {
 
   it("requires contract roles for project owner contract recording and confirmation", () => {
     expect(canPerform("project.owner_contract.record", ["contract_staff"])).toBe(true);
-    expect(canPerform("project.owner_contract.record", ["contract_director"])).toBe(false);
+    expect(canPerform("project.owner_contract.record", ["contract_director"])).toBe(true);
     expect(canPerform("project.owner_contract.confirm", ["contract_director"])).toBe(true);
     expect(canPerform("project.owner_contract.confirm", ["contract_staff"])).toBe(false);
     expect(canPerform("project.owner_contract.record", ["finance_staff"])).toBe(false);

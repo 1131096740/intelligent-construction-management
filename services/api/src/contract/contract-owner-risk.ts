@@ -9,10 +9,16 @@ export const DOWNSTREAM_CONTRACT_OCCUPANCY_STATUSES = [
   "effective"
 ] as const;
 
+export const DOWNSTREAM_CONTRACT_SIGNING_SUBJECT_TYPES = [
+  "our_company",
+  "affiliate"
+] as const;
+
 export type ContractOwnerRiskStatus =
   | "clear"
   | "missing_owner_contract"
-  | "exceeds_owner_contract";
+  | "exceeds_owner_contract"
+  | "uncapped_owner_contract";
 
 export interface ContractOwnerRisk {
   status: ContractOwnerRiskStatus;
@@ -21,45 +27,149 @@ export interface ContractOwnerRisk {
   excessAmountCents: bigint;
 }
 
+export interface OwnerContractRiskSource {
+  id?: string;
+  amountNature?: string | null;
+  amountCents: bigint | null;
+  estimatedAmountCents?: bigint | null;
+}
+
+export interface OwnerContractSupplementRiskSource {
+  ownerContractId: string;
+  changeDirection: string;
+  amountDeltaCents: bigint;
+}
+
+export interface AffiliateContractFactRiskSource {
+  ledgerId: string;
+  effectDirection: string;
+  amountNature: string;
+  amountCents: bigint | null;
+}
+
 interface ContractOwnerRiskInput {
-  ownerContractAmounts: bigint[];
+  ownerContractAmounts?: bigint[];
+  ownerContracts?: OwnerContractRiskSource[];
+  ownerContractSupplements?: OwnerContractSupplementRiskSource[];
   downstreamVersions: Array<{
     contractId: string;
     amountCents: bigint;
     signingSubjectType: string;
   }>;
+  affiliateContractFacts?: AffiliateContractFactRiskSource[];
+  additionalDownstreamAmountCents?: bigint;
 }
 
 type ContractOwnerRiskClient = Pick<
   Prisma.TransactionClient,
   "projectOwnerContract" | "contract" | "contractVersion"
->;
+> & {
+  projectOwnerContractSupplement?: {
+    findMany?: Prisma.TransactionClient["projectOwnerContractSupplement"]["findMany"];
+  };
+  projectAffiliateContractFact?: {
+    findMany?: Prisma.TransactionClient["projectAffiliateContractFact"]["findMany"];
+  };
+  externalContractApplication?: {
+    findMany?: Prisma.TransactionClient["externalContractApplication"]["findMany"];
+  };
+};
 
 export function calculateContractOwnerRisk(
   input: ContractOwnerRiskInput
 ): ContractOwnerRisk {
-  const ownerContractAmountCents = input.ownerContractAmounts.reduce(
-    (total, amount) => total + amount,
-    0n
-  );
-  const maximumOurCompanyAmountByContract = new Map<string, bigint>();
+  const supplementDeltaByOwnerId = new Map<string, bigint>();
+  for (const supplement of input.ownerContractSupplements ?? []) {
+    const signedDelta =
+      supplement.changeDirection === "decrease"
+        ? -supplement.amountDeltaCents
+        : supplement.changeDirection === "increase"
+          ? supplement.amountDeltaCents
+          : 0n;
+    supplementDeltaByOwnerId.set(
+      supplement.ownerContractId,
+      (supplementDeltaByOwnerId.get(supplement.ownerContractId) ?? 0n) + signedDelta
+    );
+  }
+
+  let ownerContractCount = 0;
+  let ownerContractAmountCents = 0n;
+  if (input.ownerContracts) {
+    ownerContractCount = input.ownerContracts.length;
+    for (const contract of input.ownerContracts) {
+      const baseAmount =
+        contract.amountNature === "uncapped"
+          ? (contract.estimatedAmountCents ?? 0n)
+          : (contract.amountCents ?? 0n);
+      const delta = contract.id ? (supplementDeltaByOwnerId.get(contract.id) ?? 0n) : 0n;
+      const effectiveAmount = baseAmount + delta;
+      if (effectiveAmount > 0n) {
+        ownerContractAmountCents += effectiveAmount;
+      }
+    }
+  } else if (input.ownerContractAmounts) {
+    ownerContractCount = input.ownerContractAmounts.length;
+    ownerContractAmountCents = input.ownerContractAmounts.reduce(
+      (total, amount) => total + amount,
+      0n
+    );
+  }
+
+  const maximumDownstreamAmountByContract = new Map<string, bigint>();
   for (const version of input.downstreamVersions) {
-    if (version.signingSubjectType !== "our_company") continue;
-    const current = maximumOurCompanyAmountByContract.get(version.contractId) ?? 0n;
+    if (
+      version.signingSubjectType &&
+      version.signingSubjectType !== "our_company" &&
+      version.signingSubjectType !== "affiliate"
+    ) {
+      continue;
+    }
+    const current = maximumDownstreamAmountByContract.get(version.contractId) ?? 0n;
     if (version.amountCents > current) {
-      maximumOurCompanyAmountByContract.set(version.contractId, version.amountCents);
+      maximumDownstreamAmountByContract.set(version.contractId, version.amountCents);
     }
   }
-  const downstreamContractAmountCents = Array.from(
-    maximumOurCompanyAmountByContract.values()
+  const versionDownstreamTotal = Array.from(
+    maximumDownstreamAmountByContract.values()
   ).reduce((total, amount) => total + amount, 0n);
 
-  if (ownerContractAmountCents <= 0n) {
+  const affiliateLedgerTotals = new Map<string, bigint>();
+  for (const fact of input.affiliateContractFacts ?? []) {
+    if (fact.amountNature !== "fixed" || fact.amountCents === null) continue;
+    const signed = fact.effectDirection === "decrease" ? -fact.amountCents : fact.amountCents;
+    affiliateLedgerTotals.set(
+      fact.ledgerId,
+      (affiliateLedgerTotals.get(fact.ledgerId) ?? 0n) + signed
+    );
+  }
+  const affiliateFactTotal = Array.from(affiliateLedgerTotals.values()).reduce(
+    (total, amount) => (amount > 0n ? total + amount : total),
+    0n
+  );
+
+  const extraDownstream =
+    input.additionalDownstreamAmountCents && input.additionalDownstreamAmountCents > 0n
+      ? input.additionalDownstreamAmountCents
+      : 0n;
+
+  const downstreamContractAmountCents =
+    versionDownstreamTotal + affiliateFactTotal + extraDownstream;
+
+  if (ownerContractCount === 0) {
     return {
       status: "missing_owner_contract",
       ownerContractAmountCents: 0n,
       downstreamContractAmountCents,
       excessAmountCents: downstreamContractAmountCents
+    };
+  }
+
+  if (ownerContractAmountCents <= 0n) {
+    return {
+      status: "uncapped_owner_contract",
+      ownerContractAmountCents: 0n,
+      downstreamContractAmountCents,
+      excessAmountCents: 0n
     };
   }
 
@@ -74,24 +184,70 @@ export function calculateContractOwnerRisk(
 
 export async function loadContractOwnerRisk(
   tx: ContractOwnerRiskClient,
-  projectId: string
+  projectId: string,
+  options?: { additionalDownstreamAmountCents?: bigint; excludeExternalApplicationId?: string }
 ): Promise<ContractOwnerRisk> {
-  const [ownerContracts, projectContracts] = await Promise.all([
-    tx.projectOwnerContract.findMany({
-      where: { projectId, status: "effective", voidedAt: null },
-      select: { amountCents: true }
-    }),
-    tx.contract.findMany({
-      where: { projectId, voidedAt: null },
-      select: { id: true }
-    })
-  ]);
+  const [ownerContracts, projectContracts, ownerSupplements, affiliateFacts, pendingOutsideApps] =
+    await Promise.all([
+      tx.projectOwnerContract.findMany({
+        where: { projectId, status: "effective", voidedAt: null },
+        select: {
+          id: true,
+          amountNature: true,
+          amountCents: true,
+          estimatedAmountCents: true
+        }
+      }),
+      tx.contract.findMany({
+        where: { projectId, voidedAt: null },
+        select: { id: true }
+      }),
+      typeof tx.projectOwnerContractSupplement?.findMany === "function"
+        ? tx.projectOwnerContractSupplement.findMany({
+            where: { projectId, status: "effective", voidedAt: null },
+            select: {
+              ownerContractId: true,
+              changeDirection: true,
+              amountDeltaCents: true
+            }
+          })
+        : Promise.resolve([]),
+      typeof tx.projectAffiliateContractFact?.findMany === "function"
+        ? tx.projectAffiliateContractFact.findMany({
+            where: { projectId, status: "confirmed" },
+            select: {
+              ledgerId: true,
+              effectDirection: true,
+              amountNature: true,
+              amountCents: true
+            }
+          })
+        : Promise.resolve([]),
+      typeof tx.externalContractApplication?.findMany === "function"
+        ? tx.externalContractApplication.findMany({
+            where: {
+              projectId,
+              applicationType: "outside",
+              materializedAffiliateFactId: null,
+              status: { in: ["in_approval", "seal_approved_pending_archive", "pending_archive_confirm"] },
+              ...(options?.excludeExternalApplicationId
+                ? { id: { not: options.excludeExternalApplicationId } }
+                : {})
+            },
+            select: {
+              amountNature: true,
+              amountCents: true
+            }
+          })
+        : Promise.resolve([])
+    ]);
+
   const contractIds = projectContracts.map((contract) => contract.id);
   const downstreamVersions = contractIds.length
     ? await tx.contractVersion.findMany({
         where: {
           contractId: { in: contractIds },
-          signingSubjectType: "our_company",
+          signingSubjectType: { in: [...DOWNSTREAM_CONTRACT_SIGNING_SUBJECT_TYPES] },
           status: { in: [...DOWNSTREAM_CONTRACT_OCCUPANCY_STATUSES] }
         },
         select: {
@@ -102,8 +258,25 @@ export async function loadContractOwnerRisk(
       })
     : [];
 
+  const pendingOutsideTotal = pendingOutsideApps.reduce(
+    (sum, item) =>
+      item.amountNature === "fixed" && item.amountCents && item.amountCents > 0n
+        ? sum + item.amountCents
+        : sum,
+    0n
+  );
+
   return calculateContractOwnerRisk({
-    ownerContractAmounts: ownerContracts.map((contract) => contract.amountCents),
-    downstreamVersions
+    ownerContracts: ownerContracts.map((contract) => ({
+      id: contract.id,
+      amountNature: contract.amountNature ?? "fixed",
+      amountCents: contract.amountCents,
+      estimatedAmountCents: contract.estimatedAmountCents ?? null
+    })),
+    ownerContractSupplements: ownerSupplements,
+    downstreamVersions,
+    affiliateContractFacts: affiliateFacts,
+    additionalDownstreamAmountCents:
+      pendingOutsideTotal + (options?.additionalDownstreamAmountCents ?? 0n)
   });
 }

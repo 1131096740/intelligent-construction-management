@@ -87,7 +87,7 @@ export class ContractProxyExecutionService {
      const request=await tx.paymentRequest.findFirst({where:{id:requestId,projectId:input.projectId,status:{in:["approved_pending_payment","partially_paid"]}}});
      if(!request||sourceRef!==`settlement:${request.settlementId}`||amount>(request.approvedAmountCents??request.requestedAmountCents)-request.paidAmountCents)throw new ConflictException("付款申请未批准、与原结算不符或超过尚未实付额度");
      if(request.paymentSubjectType==="affiliate")source.approvedPayer={kind:"construction_enterprise",id:source.affiliate.businessPartyVersionId,name:source.affiliate.name};
-     else {const version=await tx.contractVersion.findUniqueOrThrow({where:{id:request.contractVersionId}});if(!version.companyEntityIdSnapshot||!version.companyEntityNameSnapshot)throw new ConflictException("批准付款公司缺少冻结身份");source.approvedPayer={kind:"participating_company",id:version.companyEntityIdSnapshot,name:version.companyEntityNameSnapshot};}
+     else {if(!request.contractVersionId)throw new ConflictException("批准付款公司缺少关联合同版本");const version=await tx.contractVersion.findUniqueOrThrow({where:{id:request.contractVersionId}});if(!version.companyEntityIdSnapshot||!version.companyEntityNameSnapshot)throw new ConflictException("批准付款公司缺少冻结身份");source.approvedPayer={kind:"participating_company",id:version.companyEntityIdSnapshot,name:version.companyEntityNameSnapshot};}
     }
    }else{
     const original=await tx.contractProxyExecution.findFirst({where:{id:input.originalId,projectId:input.projectId,status:"confirmed",entryKind:"payment"}});

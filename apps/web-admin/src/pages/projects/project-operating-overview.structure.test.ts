@@ -329,4 +329,12 @@ describe("project operating overview structure", () => {
     expect(source).not.toContain("executionVoucherFile");
     expect(source).not.toContain("expenseExecutionVoucherInput");
   });
+
+  it("provides a prominent project-scoped contracts and owner-main-contract tab", () => {
+    expect(source).toContain('value="contracts"');
+    expect(source).toContain('label="合同与业主主合同"');
+    expect(source).toContain("<ProjectContractsTabPanel");
+    expect(source).toContain("routeContractsQuickAction");
+    expect(source).toContain("routeAffiliatePaymentRequestId");
+  });
 });

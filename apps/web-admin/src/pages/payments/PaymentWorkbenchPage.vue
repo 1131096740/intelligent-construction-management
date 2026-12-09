@@ -104,11 +104,121 @@
           <small>{{ selectedSettlementHint }}</small>
         </label>
 
+        <t-alert
+          v-if="isAffiliatePayment"
+          class="affiliate-payment-alert"
+          theme="warning"
+          title="施工企业付款需求审批单（表外合同）"
+          message="施工企业直接付款需求（由施工企业对外支付，非我方出纳出款）。审批通过后不进入我方出纳付款队列，请由项目财务在项目工作台登记施工企业实际付款。"
+        />
+
+        <div
+          v-if="isAffiliateContractFact && createForm.sourceType === 'affiliate_settlement_fact'"
+          class="signed-settlement-basis"
+          aria-label="表外合同结算付款依据"
+        >
+          <p v-if="affiliatePreviewBusy">
+            正在读取表外合同已确认结算与可付余额…
+          </p>
+          <t-alert
+            v-else-if="affiliatePreviewError"
+            theme="error"
+            :message="affiliatePreviewError"
+          />
+          <template v-else-if="affiliatePaymentPreview">
+            <strong>
+              表外合同：{{ affiliatePaymentPreview.externalContractReference }} · 签约施工企业：{{ affiliatePaymentPreview.affiliateNameSnapshot }}
+            </strong>
+            <span>
+              累计已确认结算 {{ formatCents(affiliatePaymentPreview.totalConfirmedSettledCents) }}
+              · 已实付 {{ formatCents(affiliatePaymentPreview.actualPaidCents) }}
+              <template v-if="affiliatePaymentPreview.proxyPaidCents !== '0'">
+                · 已代付 {{ formatCents(affiliatePaymentPreview.proxyPaidCents) }}
+              </template>
+              · 在途及已批待付占用 {{ formatCents(affiliatePaymentPreview.outstandingPaymentRequestCents) }}
+              · 当前可申请 {{ formatCents(affiliatePaymentPreview.remainingSettlementPayableCents) }}
+            </span>
+            <t-radio-group
+              v-if="affiliatePaymentPreview.settlementFacts.length > 0"
+              v-model="createForm.affiliateSettlementFactId"
+              class="affiliate-settlement-radios"
+            >
+              <t-radio
+                v-for="item in affiliatePaymentPreview.settlementFacts"
+                :key="item.settlementFactId"
+                :value="item.settlementFactId"
+              >
+                {{ item.periodLabel }} · 确认结算 {{ formatCents(item.netConfirmedCents) }}（{{ item.settledAt.slice(0, 10) }}）
+              </t-radio>
+            </t-radio-group>
+            <p v-else>
+              该表外合同暂无已确认的施工企业结算事实，请先在项目工作台登记并确认表外结算，或切换为「已签结算最近确认一期」。
+            </p>
+          </template>
+        </div>
+
+        <div
+          v-if="isAffiliateContractFact && createForm.sourceType === 'affiliate_direct_payment'"
+          class="signed-settlement-basis"
+          aria-label="表外合同直接付款依据"
+        >
+          <p v-if="affiliatePreviewBusy">
+            正在读取表外合同直接付款额度…
+          </p>
+          <t-alert
+            v-else-if="affiliatePreviewError"
+            theme="error"
+            :message="affiliatePreviewError"
+          />
+          <template v-else-if="affiliatePaymentPreview">
+            <strong>
+              表外通用直接付款合同：{{ affiliatePaymentPreview.externalContractReference }} · 签约施工企业：{{ affiliatePaymentPreview.affiliateNameSnapshot }}
+            </strong>
+            <span>
+              合同金额 {{ affiliatePaymentPreview.amountNature === 'uncapped' ? '无固定总价' : formatCents(affiliatePaymentPreview.effectiveContractAmountCents) }}
+              · 已实付 {{ formatCents(affiliatePaymentPreview.actualPaidCents) }}
+              · 在途及已批待付占用 {{ formatCents(affiliatePaymentPreview.outstandingPaymentRequestCents) }}
+              · 当前可申请 {{ affiliatePaymentPreview.remainingDirectPaymentCents === null ? '按审批把关（无固定总价）' : formatCents(affiliatePaymentPreview.remainingDirectPaymentCents) }}
+            </span>
+            <p>
+              本合同属于通用直接付款类表外合同，可直接填写付款事项与金额计算说明发起施工企业付款需求审批。
+            </p>
+          </template>
+        </div>
+
         <div
           v-if="createForm.sourceType === 'signed_settlement'"
           class="signed-settlement-basis"
           aria-label="已签结算付款依据"
         >
+          <template v-if="isAffiliateContractFact">
+            <p v-if="affiliatePreviewBusy">
+              正在读取表外合同已签结算依据…
+            </p>
+            <t-alert
+              v-else-if="affiliatePreviewError"
+              theme="error"
+              :message="affiliatePreviewError"
+            />
+            <template v-else-if="affiliatePaymentPreview?.latestConfirmedSignedSettlement">
+              <strong>
+                最近确认：{{ affiliatePaymentPreview.latestConfirmedSignedSettlement.number || '已签结算' }} · 本期 {{ affiliatePaymentPreview.latestConfirmedSignedSettlement.amountYuan }} 元
+              </strong>
+              <span>
+                累计已确认结算 {{ formatCents(affiliatePaymentPreview.totalConfirmedSettledCents) }}
+                · 已实付 {{ formatCents(affiliatePaymentPreview.actualPaidCents) }}
+                · 在途及已批待付占用 {{ formatCents(affiliatePaymentPreview.outstandingPaymentRequestCents) }}
+                · 当前可申请 {{ formatCents(affiliatePaymentPreview.remainingSettlementPayableCents) }}
+              </span>
+              <p>
+                施工企业付款需求上限按表外合同累计已确认结算扣减已付及在途占用计算。
+              </p>
+            </template>
+            <p v-else>
+              该表外合同暂无已确认的已签结算，可切换「表外合同已确认结算」或先完成结算复核。
+            </p>
+          </template>
+          <template v-else>
           <p v-if="signedSettlementBasisBusy">
             正在读取最近确认的已签结算…
           </p>
@@ -152,6 +262,7 @@
           <p v-else>
             该合同暂无已确认的已签结算，请先在结算工作台完成主管复核。
           </p>
+          </template>
         </div>
 
         <h3 id="payment-request-fields" class="create-grid__section-heading">申请信息</h3>
@@ -202,7 +313,7 @@
       />
 
       <SignedSettlementPaymentBasisPanel
-        v-if="selectedContract && createForm.projectId && contractPaymentRoute === 'settlement_required'"
+        v-if="selectedContract && !isAffiliateContractFact && createForm.projectId && contractPaymentRoute === 'settlement_required'"
         :project-id="createForm.projectId"
         :contract-id="selectedContract.contractId"
       />
@@ -384,10 +495,12 @@ import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   createPaymentRequest,
+  fetchAffiliateContractPaymentApplication,
   fetchContractPaymentApplication,
   fetchPaymentCreateCapability,
   fetchPaymentContractOptions,
   fetchProjects,
+  type AffiliateContractPaymentApplicationReadModel,
   type ProjectOptionReadModel
 } from "../../api/core-flow-read.api";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
@@ -405,6 +518,7 @@ import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
   buildPaymentCreatePayload,
+  contractOptionValue,
   findContractOption,
   findPreselectedPaymentContract,
   findSettlementOption,
@@ -413,6 +527,7 @@ import {
 } from "../contracts/contract-business-options.config";
 import type { PaymentCreateSourceType } from "./payment-list.config";
 import {
+  affiliatePaymentCreateSourceOptions,
   canShowContractPaymentApplicationPreview,
   evaluateClientAdvanceWarning,
   paymentCreateSourceOptions,
@@ -447,6 +562,8 @@ const createForm = reactive({
   contractOptionValue: "",
   settlementOptionValue: "",
   signedSettlementId: "",
+  affiliateContractFactId: "",
+  affiliateSettlementFactId: "",
   paymentTermsStageId: "",
   paymentMatter: "",
   amountCalculationExplanation: "",
@@ -460,7 +577,11 @@ const signedSettlementBasisError = ref("");
 const latestSignedSettlement = computed<ConfirmedPaymentSettlement | null>(
   () => signedSettlementBasis.value?.latestConfirmed ?? null
 );
+const affiliatePaymentPreview = ref<AffiliateContractPaymentApplicationReadModel | null>(null);
+const affiliatePreviewBusy = ref(false);
+const affiliatePreviewError = ref("");
 let signedSettlementBasisGeneration = 0;
+let affiliatePreviewGeneration = 0;
 let previewGeneration = 0;
 
 const projectSelectOptions = computed(() =>
@@ -484,14 +605,22 @@ const settlementContractTypeKeys = new Set([
   "material_purchase",
   "equipment_rental",
   "labor_subcontract",
-  "professional_subcontract"
+  "professional_subcontract",
+  "general_settlement"
 ]);
+const isAffiliateContractFact = computed(
+  () => selectedContract.value?.contractSourceKind === "affiliate_contract_fact"
+);
 const contractPaymentRoute = computed<
   "unselected" | "generic_direct" | "settlement_required" | "unsupported"
 >(() => {
   const contract = selectedContract.value;
   if (!contract) return "unselected";
-  if (contract.contractTypeKey === "generic_contract" || contract.canApplyContractDirectPayment) return "generic_direct";
+  if (
+    contract.contractTypeKey === "generic_contract" ||
+    contract.contractTypeKey === "general_direct_payment" ||
+    contract.canApplyContractDirectPayment
+  ) return "generic_direct";
   return settlementContractTypeKeys.has(contract.contractTypeKey ?? "")
     ? "settlement_required"
     : "unsupported";
@@ -500,6 +629,13 @@ const isAffiliatePayment = computed(() => selectedContract.value?.paymentSubject
 const isContractAdvanceSource = computed(() => createForm.sourceType === "contract_advance");
 const availablePaymentSourceOptions = computed(() => {
   if (["unselected", "unsupported"].includes(contractPaymentRoute.value)) return [];
+  if (isAffiliateContractFact.value) {
+    const allowed =
+      contractPaymentRoute.value === "generic_direct"
+        ? new Set<PaymentCreateSourceType>(["affiliate_direct_payment"])
+        : new Set<PaymentCreateSourceType>(["affiliate_settlement_fact", "signed_settlement"]);
+    return affiliatePaymentCreateSourceOptions.filter((option) => allowed.has(option.value));
+  }
   const allowed = contractPaymentRoute.value === "generic_direct"
     ? new Set<PaymentCreateSourceType>(["contract_due"])
     : isAffiliatePayment.value
@@ -571,7 +707,10 @@ const visibleContractPaymentPreview = computed(() =>
 );
 const textAgreement = computed(() => visibleContractPaymentPreview.value?.textAgreement ?? null);
 const requiresPaymentMatterAndExplanation = computed(
-  () => Boolean(textAgreement.value) || isContractAdvanceSource.value
+  () =>
+    Boolean(textAgreement.value) ||
+    isContractAdvanceSource.value ||
+    createForm.sourceType === "affiliate_direct_payment"
 );
 const liveAdvanceEvaluation = computed(() =>
   isContractAdvanceSource.value
@@ -645,12 +784,43 @@ const submitDisabledReason = computed(() => {
   if (resolvedDirectStage.value?.disabledReason) {
     return resolvedDirectStage.value.disabledReason;
   }
+  if (createForm.sourceType === "affiliate_settlement_fact") {
+    if (affiliatePreviewBusy.value) return "正在读取表外合同结算与余额，请稍候。";
+    if (affiliatePreviewError.value) return "表外合同余额读取失败，请重新选择合同后重试。";
+    if (!affiliatePaymentPreview.value) return "表外合同余额尚未读取完成。";
+    if (!createForm.affiliateSettlementFactId) return "请选择表外合同已确认结算。";
+    if (BigInt(affiliatePaymentPreview.value.remainingSettlementPayableCents) <= 0n) {
+      return "当前表外合同累计已确认结算的可付余额为 0，暂不可继续申请。";
+    }
+  }
+  if (createForm.sourceType === "affiliate_direct_payment") {
+    if (affiliatePreviewBusy.value) return "正在读取表外合同直接付款额度，请稍候。";
+    if (affiliatePreviewError.value) return "表外合同额度读取失败，请重新选择合同后重试。";
+    if (!affiliatePaymentPreview.value) return "表外合同额度尚未读取完成。";
+    if (!createForm.paymentMatter.trim() || !createForm.amountCalculationExplanation.trim()) {
+      return "请填写付款事项和金额计算说明。";
+    }
+    if (
+      affiliatePaymentPreview.value.remainingDirectPaymentCents !== null &&
+      BigInt(affiliatePaymentPreview.value.remainingDirectPaymentCents) <= 0n
+    ) {
+      return "当前表外直接付款合同已无剩余可申请额度。";
+    }
+  }
   if (createForm.sourceType === "settlement" && !selectedSettlement.value) return "请选择可付款结算单。";
   if (createForm.sourceType === "signed_settlement") {
-    if (signedSettlementBasisBusy.value) return "正在读取最近确认的已签结算，请稍候。";
-    if (signedSettlementBasisError.value) return "已签结算依据读取失败，请刷新后重试。";
-    if (!latestSignedSettlement.value) {
-      return "该合同暂无已确认的已签结算，请先在结算工作台完成主管复核。";
+    if (isAffiliateContractFact.value) {
+      if (affiliatePreviewBusy.value) return "正在读取表外合同已签结算依据，请稍候。";
+      if (affiliatePreviewError.value) return "表外合同已签结算依据读取失败，请刷新后重试。";
+      if (!affiliatePaymentPreview.value?.latestConfirmedSignedSettlement) {
+        return "该表外合同暂无已确认的已签结算，请切换表外结算或先完成结算复核。";
+      }
+    } else {
+      if (signedSettlementBasisBusy.value) return "正在读取最近确认的已签结算，请稍候。";
+      if (signedSettlementBasisError.value) return "已签结算依据读取失败，请刷新后重试。";
+      if (!latestSignedSettlement.value) {
+        return "该合同暂无已确认的已签结算，请先在结算工作台完成主管复核。";
+      }
     }
   }
   if (createForm.sourceType === "contract_due" && !visibleContractPaymentPreview.value) {
@@ -688,18 +858,36 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
   const directStageInvoiceRequirement = contractPaymentRoute.value === "generic_direct" && resolvedDirectStage.value
     ? resolvedDirectStage.value.requiresInvoice ? "需提供发票" : "不要求发票"
     : "";
-  const signedCapacity = createForm.sourceType === "signed_settlement"
+  const signedCapacity = createForm.sourceType === "signed_settlement" && !isAffiliateContractFact.value
     ? signedSettlementBasis.value?.downstreamCapacity ?? null
     : null;
+  const affiliatePreview = isAffiliateContractFact.value ? affiliatePaymentPreview.value : null;
+  const affiliateRemainingCents = affiliatePreview
+    ? createForm.sourceType === "affiliate_direct_payment"
+      ? affiliatePreview.remainingDirectPaymentCents
+      : affiliatePreview.remainingSettlementPayableCents
+    : undefined;
 
   return [
     { label: "收款方", value: selectedContract.value?.counterparty ?? "" },
+    ...(isAffiliatePayment.value
+      ? [
+          {
+            label: "付款执行方式",
+            value: "施工企业直接付款需求（由施工企业对外支付，非我方出纳出款）"
+          }
+        ]
+      : []),
     { label: "银行账号", value: "", missing: true },
     { label: "开户行", value: "", missing: true },
     { label: "项目", value: preview?.contract.projectName ?? selectedProject.value?.name ?? "" },
     { label: "合同/结算来源", value: sourceText },
     ...(textAgreement.value ? [
       { label: "付款依据", value: textAgreement.value.agreementText },
+      { label: "付款事项", value: createForm.paymentMatter },
+      { label: "金额计算说明", value: createForm.amountCalculationExplanation }
+    ] : createForm.sourceType === "affiliate_direct_payment" ? [
+      { label: "付款方式", value: paymentSourceLabel(createForm.sourceType) },
       { label: "付款事项", value: createForm.paymentMatter },
       { label: "金额计算说明", value: createForm.amountCalculationExplanation }
     ] : isContractAdvanceSource.value ? [
@@ -719,7 +907,11 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
     ] : [{ label: "付款方式", value: paymentSourceLabel(createForm.sourceType) }]),
     {
       label: "可申请额度",
-      value: directStageCapacity
+      value: affiliatePreview
+        ? affiliateRemainingCents === null
+          ? "无固定总价（按审批把关）"
+          : formatCents(affiliateRemainingCents ?? "0")
+        : directStageCapacity
         ? formatCents(directStageCapacity)
         : signedCapacity
         ? formatCents(signedCapacity.wholeCentLimit)
@@ -730,8 +922,10 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
           : "请先校验可付款额度"
     },
     {
-      label: contractPaymentRoute.value === "generic_direct" ? "合同累计占用" : "已付金额",
-      value: contractPaymentRoute.value === "generic_direct" && preview
+      label: contractPaymentRoute.value === "generic_direct" && !affiliatePreview ? "合同累计占用" : "已付金额",
+      value: affiliatePreview
+        ? formatCents(affiliatePreview.actualPaidCents)
+        : contractPaymentRoute.value === "generic_direct" && preview
         ? formatCents(preview.genericContractCapacity.contractOccupiedCents)
         : signedCapacity
         ? `¥${signedCapacity.recordedPaidYuan}`
@@ -743,7 +937,11 @@ const confirmationItems = computed<PaymentConfirmationSummaryItem[]>(() => {
     },
     {
       label: "待付金额",
-      value: directStageCapacity
+      value: affiliatePreview
+        ? affiliateRemainingCents === null
+          ? "无固定总价（按审批把关）"
+          : formatCents(affiliateRemainingCents ?? "0")
+        : directStageCapacity
         ? formatCents(directStageCapacity)
         : signedCapacity
         ? formatCents(signedCapacity.wholeCentLimit)
@@ -781,18 +979,36 @@ function formatInputAmount(value: string) {
 
 function paymentSourceLabel(sourceType: PaymentCreateSourceType) {
   return availablePaymentSourceOptions.value.find((option) => option.value === sourceType)?.label ??
+    affiliatePaymentCreateSourceOptions.find((option) => option.value === sourceType)?.label ??
     paymentCreateSourceOptions.find((option) => option.value === sourceType)?.label ?? "";
 }
 
 function paymentSourceText() {
   const contract = selectedContract.value;
   if (!contract) return "";
+  if (createForm.sourceType === "affiliate_settlement_fact") {
+    const selectedAff = affiliatePaymentPreview.value?.settlementFacts.find(
+      (item) => item.settlementFactId === createForm.affiliateSettlementFactId
+    );
+    return selectedAff
+      ? `${contract.contractNo} / ${selectedAff.periodLabel} · 表外合同已确认结算`
+      : `${contract.contractNo} · 表外合同已确认结算`;
+  }
+  if (createForm.sourceType === "affiliate_direct_payment") {
+    return `${contract.contractNo} · 表外通用直接付款`;
+  }
   if (createForm.sourceType === "settlement") {
     return selectedSettlement.value
       ? `${contract.contractNo} / ${selectedSettlement.value.settlementNo} · ${selectedSettlement.value.periodLabel}`
       : contract.contractNo;
   }
   if (createForm.sourceType === "signed_settlement") {
+    if (isAffiliateContractFact.value) {
+      const latestAffSigned = affiliatePaymentPreview.value?.latestConfirmedSignedSettlement;
+      return latestAffSigned
+        ? `${contract.contractNo} / ${latestAffSigned.number || "已签结算"} · 已签结算最近确认一期`
+        : `${contract.contractNo} · 已签结算依据待读取`;
+    }
     return latestSignedSettlement.value
       ? `${contract.contractNo} / ${latestSignedSettlement.value.number} · 已签结算最近确认一期`
       : `${contract.contractNo} · 已签结算依据待读取`;
@@ -866,6 +1082,18 @@ function clearContractSelectionState() {
   createForm.paymentMatter = "";
   createForm.amountCalculationExplanation = "";
   createForm.settlementOptionValue = "";
+  createForm.affiliateContractFactId = selectedContract.value?.affiliateContractFactId ?? "";
+  createForm.affiliateSettlementFactId = "";
+  affiliatePaymentPreview.value = null;
+  affiliatePreviewError.value = "";
+  if (isAffiliateContractFact.value) {
+    createForm.sourceType =
+      contractPaymentRoute.value === "generic_direct"
+        ? "affiliate_direct_payment"
+        : "affiliate_settlement_fact";
+    void loadAffiliatePaymentPreview();
+    return;
+  }
   const hasPayableLegacySettlement = Boolean(
     selectedContract.value?.settlements.some((settlement) => settlement.canCreatePayment)
   );
@@ -881,10 +1109,51 @@ function clearSourceState() {
   clearPaymentPreview();
   createForm.settlementOptionValue = "";
   createForm.paymentTermsStageId = "";
+  if (isAffiliateContractFact.value) {
+    if (createForm.sourceType === "signed_settlement") {
+      createForm.signedSettlementId =
+        affiliatePaymentPreview.value?.latestConfirmedSignedSettlement?.id ?? "";
+    }
+    return;
+  }
   if (createForm.sourceType === "contract_advance" && selectedContract.value?.canCreatePayment) {
     void loadContractPaymentPreview();
   }
   void loadSignedSettlementBasis();
+}
+
+async function loadAffiliatePaymentPreview() {
+  affiliatePreviewGeneration += 1;
+  const generation = affiliatePreviewGeneration;
+  affiliatePaymentPreview.value = null;
+  affiliatePreviewError.value = "";
+  affiliatePreviewBusy.value = false;
+  createForm.affiliateSettlementFactId = "";
+  createForm.signedSettlementId = "";
+  const factId = selectedContract.value?.affiliateContractFactId;
+  if (!isAffiliateContractFact.value || !createForm.projectId || !factId) return;
+  affiliatePreviewBusy.value = true;
+  try {
+    const preview = await fetchAffiliateContractPaymentApplication(createForm.projectId, factId);
+    if (generation !== affiliatePreviewGeneration) return;
+    affiliatePaymentPreview.value = preview;
+    if (preview.isDirectPaymentContract) {
+      createForm.sourceType = "affiliate_direct_payment";
+    } else if (preview.settlementFacts.length > 0) {
+      createForm.sourceType = "affiliate_settlement_fact";
+      createForm.affiliateSettlementFactId = preview.settlementFacts[0].settlementFactId;
+    } else if (preview.latestConfirmedSignedSettlement) {
+      createForm.sourceType = "signed_settlement";
+      createForm.signedSettlementId = preview.latestConfirmedSignedSettlement.id;
+    }
+  } catch (error) {
+    if (generation !== affiliatePreviewGeneration) return;
+    affiliatePreviewError.value = formatUnknownApiError(error, "表外合同付款额度读取失败");
+  } finally {
+    if (generation === affiliatePreviewGeneration) {
+      affiliatePreviewBusy.value = false;
+    }
+  }
 }
 
 async function loadSignedSettlementBasis() {
@@ -895,6 +1164,7 @@ async function loadSignedSettlementBasis() {
   signedSettlementBasisBusy.value = false;
   createForm.signedSettlementId = "";
   if (
+    isAffiliateContractFact.value ||
     createForm.sourceType !== "signed_settlement" ||
     !createForm.projectId ||
     !selectedContract.value
@@ -968,8 +1238,7 @@ async function loadPaymentContracts() {
     if (requestedContract) {
       const matchedContract = findPreselectedPaymentContract(paymentContracts, requestedContract);
       if (matchedContract?.canCreatePayment) {
-        createForm.contractOptionValue =
-          matchedContract.contractVersionId ?? matchedContract.contractId;
+        createForm.contractOptionValue = contractOptionValue(matchedContract);
         clearContractSelectionState();
       } else if (matchedContract) {
         message.value =
@@ -1180,6 +1449,15 @@ onMounted(() => {
 
 .payment-route-alert {
   margin-top: var(--jg-space-lg);
+}
+
+.affiliate-payment-alert {
+  grid-column: 1 / -1;
+}
+
+.affiliate-settlement-radios {
+  display: grid;
+  gap: var(--jg-space-xs);
 }
 
 .direct-payment-basis {

@@ -13,7 +13,8 @@ export interface ContractDrilldownProjectionRow {
 }
 
 export interface ContractDrilldownRequestRow {
-  contractId: string;
+  contractId: string | null;
+  affiliateContractLedgerId?: string | null;
   status: string;
   requestedAmountCents: bigint;
   approvedAmountCents: bigint | null;
@@ -62,7 +63,9 @@ export function mergeContractDrilldown(input: {
     }
   >();
   for (const request of input.paymentRequests) {
-    const current = requestByContract.get(request.contractId) ?? {
+    const targetContractKey = request.contractId ?? request.affiliateContractLedgerId ?? null;
+    if (!targetContractKey) continue;
+    const current = requestByContract.get(targetContractKey) ?? {
       approvalPendingRequestCents: 0n,
       approvedPendingPaymentCents: 0n
     };
@@ -75,7 +78,7 @@ export function mergeContractDrilldown(input: {
       const remaining = approved - request.paidAmountCents;
       if (remaining > 0n) current.approvedPendingPaymentCents += remaining;
     }
-    requestByContract.set(request.contractId, current);
+    requestByContract.set(targetContractKey, current);
   }
   const keys = new Set<string>([
     ...settledByContract.keys(),

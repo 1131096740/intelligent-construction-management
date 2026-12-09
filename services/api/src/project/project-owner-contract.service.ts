@@ -1,0 +1,974 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+  Optional
+} from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import type { RoleKey } from "@jiangkong/shared-domain";
+import { AuditService } from "../audit/audit.service";
+import { AuthService } from "../auth/auth.service";
+import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import { PrismaService } from "../database/prisma.service";
+import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
+import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
+import type { ConfirmProjectOwnerContractDto } from "./dto/confirm-project-owner-contract.dto";
+import type {
+  RecordProjectOwnerContractSupplementDto,
+  ReturnProjectOwnerContractDto,
+  VoidProjectOwnerContractDto,
+  WithdrawProjectOwnerContractDto
+} from "./dto/project-owner-contract-actions.dto";
+
+@Injectable()
+export class ProjectOwnerContractService {
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly audit: AuditService = new AuditService(),
+    @Optional() private readonly auth?: AuthService,
+    @Optional() private readonly visibility?: ProjectVisibilityService
+  ) {}
+
+  async listByProject(projectId: string, actorUserId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const project = await tx.project.findUnique({
+        where: { id: projectId },
+        select: { id: true, name: true, code: true, isActive: true }
+      });
+      if (!project) {
+        throw new NotFoundException("项目不存在，请刷新后重试");
+      }
+      const [roles, activeAffiliate, contracts, supplements] = await Promise.all([
+        loadActorRoleKeys(tx, actorUserId, projectId),
+        tx.projectAffiliateAssignment.findFirst({
+          where: { projectId, endedAt: null },
+          select: {
+            id: true,
+            affiliateNameSnapshot: true,
+            affiliateCreditCodeSnapshot: true
+          }
+        }),
+        tx.projectOwnerContract.findMany({
+          where: { projectId },
+          orderBy: [{ signedAt: "desc" }, { createdAt: "desc" }]
+        }),
+        tx.projectOwnerContractSupplement.findMany({
+          where: { projectId },
+          orderBy: [{ signedAt: "asc" }, { createdAt: "asc" }]
+        })
+      ]);
+      const userIds = collectUserIds(contracts, supplements);
+      const users = userIds.length
+        ? await tx.user.findMany({
+            where: { id: { in: userIds } },
+            select: { id: true, name: true }
+          })
+        : [];
+      const userNameById = new Map(users.map((u) => [u.id, u.name]));
+      const supplementsByContractId = groupByOwnerContract(supplements);
+
+      const canRecord =
+        project.isActive &&
+        (roles.includes("contract_staff") || roles.includes("contract_director"));
+      const canConfirm = roles.includes("contract_director");
+
+      const items = contracts.map((contract) =>
+        formatOwnerContractItem(
+          contract,
+          supplementsByContractId.get(contract.id) ?? [],
+          userNameById,
+          actorUserId,
+          canRecord,
+          canConfirm,
+          project.name
+        )
+      );
+
+      let effectiveFixedTotalCents = 0n;
+      let effectiveCount = 0;
+      let pendingConfirmCount = 0;
+      let hasUncappedEffective = false;
+      for (const item of items) {
+        if (item.status === "effective") {
+          effectiveCount += 1;
+          if (item.effectiveAmountCents !== null) {
+            effectiveFixedTotalCents += BigInt(item.effectiveAmountCents);
+          } else {
+            hasUncappedEffective = true;
+          }
+        } else if (item.status === "pending_confirm") {
+          pendingConfirmCount += 1;
+        }
+      }
+
+      return {
+        project: {
+          id: project.id,
+          name: project.name,
+          code: project.code,
+          isActive: project.isActive
+        },
+        constructionEnterprise: activeAffiliate
+          ? {
+              assignmentId: activeAffiliate.id,
+              name: activeAffiliate.affiliateNameSnapshot,
+              unifiedSocialCreditCode: activeAffiliate.affiliateCreditCodeSnapshot
+            }
+          : null,
+        availableActions: canRecord ? (["record_owner_contract"] as const) : [],
+        canSelfConfirm: canConfirm,
+        summary: {
+          totalCount: items.length,
+          effectiveCount,
+          pendingConfirmCount,
+          effectiveFixedTotalCents: effectiveFixedTotalCents.toString(),
+          hasUncappedEffective
+        },
+        contracts: items
+      };
+    });
+  }
+
+  async listVisibleLedger(actorUserId: string, projectIdFilter?: string) {
+    const visibleIds = this.visibility
+      ? await this.visibility.visibleProjectIds(actorUserId)
+      : null;
+    const normalizedProjectId = projectIdFilter?.trim() || undefined;
+    if (
+      normalizedProjectId &&
+      visibleIds !== null &&
+      !visibleIds.includes(normalizedProjectId)
+    ) {
+      throw new ForbiddenException("当前账号无权查看该项目的业主主合同");
+    }
+    const projectWhere: Prisma.ProjectWhereInput = normalizedProjectId
+      ? { id: normalizedProjectId }
+      : visibleIds !== null
+        ? { id: { in: visibleIds } }
+        : {};
+    const projects = await this.prisma.project.findMany({
+      where: projectWhere,
+      select: { id: true, name: true, code: true, isActive: true },
+      orderBy: { name: "asc" }
+    });
+    const projectIds = projects.map((p) => p.id);
+    if (!projectIds.length) {
+      return { contracts: [], summary: { totalCount: 0, effectiveCount: 0, pendingConfirmCount: 0, effectiveFixedTotalCents: "0" } };
+    }
+    const [contracts, supplements] = await Promise.all([
+      this.prisma.projectOwnerContract.findMany({
+        where: { projectId: { in: projectIds } },
+        orderBy: [{ signedAt: "desc" }, { createdAt: "desc" }]
+      }),
+      this.prisma.projectOwnerContractSupplement.findMany({
+        where: { projectId: { in: projectIds } },
+        orderBy: [{ signedAt: "asc" }, { createdAt: "asc" }]
+      })
+    ]);
+    const userIds = collectUserIds(contracts, supplements);
+    const users = userIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, name: true }
+        })
+      : [];
+    const userNameById = new Map(users.map((u) => [u.id, u.name]));
+    const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
+    const supplementsByContractId = groupByOwnerContract(supplements);
+
+    const roleMap = new Map<string, RoleKey[]>();
+    for (const pid of new Set(contracts.map((c) => c.projectId))) {
+      roleMap.set(pid, await loadActorRoleKeys(this.prisma, actorUserId, pid));
+    }
+
+    const items = contracts.map((contract) => {
+      const roles = roleMap.get(contract.projectId) ?? [];
+      const canRecord = roles.includes("contract_staff") || roles.includes("contract_director");
+      const canConfirm = roles.includes("contract_director");
+      return formatOwnerContractItem(
+        contract,
+        supplementsByContractId.get(contract.id) ?? [],
+        userNameById,
+        actorUserId,
+        canRecord,
+        canConfirm,
+        projectNameById.get(contract.projectId) ?? ""
+      );
+    });
+
+    let effectiveFixedTotalCents = 0n;
+    let effectiveCount = 0;
+    let pendingConfirmCount = 0;
+    for (const item of items) {
+      if (item.status === "effective") {
+        effectiveCount += 1;
+        if (item.effectiveAmountCents !== null) {
+          effectiveFixedTotalCents += BigInt(item.effectiveAmountCents);
+        }
+      } else if (item.status === "pending_confirm") {
+        pendingConfirmCount += 1;
+      }
+    }
+
+    return {
+      summary: {
+        totalCount: items.length,
+        effectiveCount,
+        pendingConfirmCount,
+        effectiveFixedTotalCents: effectiveFixedTotalCents.toString()
+      },
+      contracts: items
+    };
+  }
+
+  async getDetail(projectId: string, ownerContractId: string, actorUserId: string) {
+    const result = await this.listByProject(projectId, actorUserId);
+    const found = result.contracts.find((item) => item.id === ownerContractId);
+    if (!found) {
+      throw new NotFoundException("业主主合同不存在");
+    }
+    return {
+      project: result.project,
+      constructionEnterprise: result.constructionEnterprise,
+      contract: found
+    };
+  }
+
+  async returnOwnerContract(
+    projectId: string,
+    ownerContractId: string,
+    actorUserId: string,
+    input: ReturnProjectOwnerContractDto
+  ) {
+    const reason = requiredTrimmed(input.reason, "请填写退回原因");
+    return this.prisma.$transaction(async (tx) => {
+      await lockMasterDataRow(tx, "Project", projectId);
+      const now = new Date();
+      const updated = await tx.projectOwnerContract.updateMany({
+        where: { id: ownerContractId, projectId, status: "pending_confirm", voidedAt: null },
+        data: {
+          status: "returned",
+          returnReason: reason,
+          returnedByUserId: actorUserId,
+          returnedAt: now
+        }
+      });
+      if (updated.count !== 1) {
+        throw new BadRequestException("当前业主主合同状态不可退回");
+      }
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project.owner_contract.return",
+        businessType: "project_owner_contract",
+        businessId: ownerContractId,
+        metadata: { projectId, ownerContractId, reason, returnedAt: now.toISOString() }
+      });
+      return tx.projectOwnerContract.findUniqueOrThrow({ where: { id: ownerContractId } });
+    });
+  }
+
+  async withdrawOwnerContract(
+    projectId: string,
+    ownerContractId: string,
+    actorUserId: string,
+    input: WithdrawProjectOwnerContractDto
+  ) {
+    const reason = optionalTrimmed(input?.reason) ?? "登记人主动撤回";
+    return this.prisma.$transaction(async (tx) => {
+      await lockMasterDataRow(tx, "Project", projectId);
+      const existing = await tx.projectOwnerContract.findFirst({
+        where: { id: ownerContractId, projectId, status: "pending_confirm", voidedAt: null }
+      });
+      if (!existing) {
+        throw new BadRequestException("当前业主主合同状态不可撤回");
+      }
+      if (existing.recordedByUserId !== actorUserId) {
+        throw new ForbiddenException("只有原登记人可以撤回待确认的业主主合同");
+      }
+      const now = new Date();
+      await tx.projectOwnerContract.update({
+        where: { id: ownerContractId },
+        data: {
+          status: "withdrawn",
+          withdrawnByUserId: actorUserId,
+          withdrawnAt: now,
+          withdrawReason: reason
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project.owner_contract.withdraw",
+        businessType: "project_owner_contract",
+        businessId: ownerContractId,
+        metadata: { projectId, ownerContractId, reason, withdrawnAt: now.toISOString() }
+      });
+      return tx.projectOwnerContract.findUniqueOrThrow({ where: { id: ownerContractId } });
+    });
+  }
+
+  async voidOwnerContract(
+    projectId: string,
+    ownerContractId: string,
+    actorUserId: string,
+    input: VoidProjectOwnerContractDto
+  ) {
+    const confirmationPassword = requiredTrimmed(input.confirmationPassword, "请输入当前登录密码");
+    const reason = requiredTrimmed(input.reason, "请填写作废原因");
+    if (!this.auth) {
+      throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+    }
+    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    return this.prisma.$transaction(async (tx) => {
+      await lockMasterDataRow(tx, "Project", projectId);
+      const now = new Date();
+      const updated = await tx.projectOwnerContract.updateMany({
+        where: { id: ownerContractId, projectId, status: "effective", voidedAt: null },
+        data: {
+          status: "voided",
+          voidedAt: now,
+          voidedByUserId: actorUserId,
+          voidReason: reason
+        }
+      });
+      if (updated.count !== 1) {
+        throw new BadRequestException("只有已生效的业主主合同可以受控作废");
+      }
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project.owner_contract.void",
+        businessType: "project_owner_contract",
+        businessId: ownerContractId,
+        metadata: { projectId, ownerContractId, reason, voidedAt: now.toISOString() }
+      });
+      return tx.projectOwnerContract.findUniqueOrThrow({ where: { id: ownerContractId } });
+    });
+  }
+
+  async recordSupplement(
+    projectId: string,
+    ownerContractId: string,
+    actorUserId: string,
+    input: RecordProjectOwnerContractSupplementDto
+  ) {
+    const supplementCode = requiredTrimmed(input.supplementCode, "请填写补充协议编号");
+    const supplementName = requiredTrimmed(input.supplementName, "请填写补充协议名称");
+    const signedAt = parseDateInput(input.signedAt, "补充协议签订日期不正确");
+    const changeDirection = input.changeDirection;
+    if (!["increase", "decrease", "unchanged"].includes(changeDirection)) {
+      throw new BadRequestException("补充协议金额变更方向不正确");
+    }
+    const amountDeltaCents =
+      changeDirection === "unchanged"
+        ? 0n
+        : normalizePositiveCents(input.amountDeltaCents, "增项或减项补充协议的调整金额必须大于零");
+    const summary = requiredTrimmed(input.summary, "请填写补充协议变更说明");
+    const fileId = requiredTrimmed(input.fileId, "请上传已签补充协议扫描件");
+
+    const confirmImmediately = input.confirmImmediately === true;
+    const immediatePassword = confirmImmediately
+      ? requiredTrimmed(input.confirmationPassword, "主管自录自认必须输入当前登录密码")
+      : undefined;
+    const immediateSelfConfirmReason = confirmImmediately
+      ? requiredTrimmed(input.selfConfirmReason, "合同部主管自录自认必须填写自确认说明")
+      : undefined;
+    if (confirmImmediately) {
+      if (!this.auth) {
+        throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+      }
+      await this.auth.confirmPassword(actorUserId, immediatePassword!);
+    }
+
+    try {
+      const created = await this.prisma.$transaction(async (tx) => {
+        await lockMasterDataRow(tx, "Project", projectId);
+        const roles = await loadActorRoleKeys(tx, actorUserId, projectId);
+        if (!roles.includes("contract_staff") && !roles.includes("contract_director")) {
+          throw new ForbiddenException("只有合同专员或合同部主管可以登记业主主合同补充协议");
+        }
+        if (confirmImmediately && !roles.includes("contract_director")) {
+          throw new ForbiddenException("只有合同部主管可以保存并立即自确认业主主合同补充协议");
+        }
+        const recordedByRoleKey = roles.includes("contract_director")
+          ? "contract_director"
+          : "contract_staff";
+
+        const ownerContract = await tx.projectOwnerContract.findFirst({
+          where: { id: ownerContractId, projectId, status: "effective", voidedAt: null }
+        });
+        if (!ownerContract) {
+          throw new BadRequestException("只有已生效的业主主合同才能登记补充协议");
+        }
+
+        const file = await tx.fileObject.findUnique({
+          where: { id: fileId },
+          select: { id: true, uploadedByUserId: true, storageStatus: true, contentSha256: true }
+        });
+        if (!file) {
+          throw new NotFoundException("补充协议文件不存在，请重新上传");
+        }
+        if (file.uploadedByUserId !== actorUserId) {
+          throw new BadRequestException("只能使用本人上传的补充协议文件");
+        }
+        if (file.storageStatus !== "active" || !file.contentSha256) {
+          throw new BadRequestException("补充协议文件尚未完成摘要校验，不能登记");
+        }
+
+        if (changeDirection === "decrease") {
+          await assertDecreaseNotBelowZero(tx, ownerContract, amountDeltaCents);
+        }
+
+        const supplement = await tx.projectOwnerContractSupplement.create({
+          data: {
+            projectId,
+            ownerContractId,
+            supplementCode,
+            supplementName,
+            signedAt,
+            changeDirection,
+            amountDeltaCents,
+            summary,
+            fileId,
+            documentVersion: 1,
+            fileContentSha256Snapshot: file.contentSha256,
+            recordedByUserId: actorUserId,
+            recordedByRoleKey,
+            status: "pending_confirm"
+          }
+        });
+
+        await this.audit.record(tx, {
+          actorUserId,
+          action: "project.owner_contract_supplement.record",
+          businessType: "project_owner_contract_supplement",
+          businessId: supplement.id,
+          metadata: {
+            projectId,
+            ownerContractId,
+            supplementId: supplement.id,
+            supplementCode,
+            changeDirection,
+            amountDeltaCents: amountDeltaCents.toString(),
+            recordedByRoleKey
+          }
+        });
+
+        return supplement;
+      });
+
+      if (confirmImmediately && created.status === "pending_confirm") {
+        return await this.confirmSupplement(projectId, ownerContractId, created.id, actorUserId, {
+          confirmationPassword: immediatePassword!,
+          selfConfirmReason: immediateSelfConfirmReason!
+        });
+      }
+      return toSupplementReadModel(created);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        throw new ConflictException("该业主主合同补充协议编号或文件已登记");
+      }
+      throw error;
+    }
+  }
+
+  async confirmSupplement(
+    projectId: string,
+    ownerContractId: string,
+    supplementId: string,
+    actorUserId: string,
+    input: ConfirmProjectOwnerContractDto
+  ) {
+    const confirmationPassword = requiredTrimmed(input.confirmationPassword, "请输入当前登录密码");
+    if (!this.auth) {
+      throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+    }
+    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+
+    return this.prisma.$transaction(async (tx) => {
+      await lockMasterDataRow(tx, "Project", projectId);
+      const [ownerContract, supplement] = await Promise.all([
+        tx.projectOwnerContract.findFirst({
+          where: { id: ownerContractId, projectId, status: "effective", voidedAt: null }
+        }),
+        tx.projectOwnerContractSupplement.findFirst({
+          where: { id: supplementId, ownerContractId, projectId, status: "pending_confirm", voidedAt: null }
+        })
+      ]);
+      if (!ownerContract) {
+        throw new BadRequestException("对应业主主合同未生效或已作废，不能确认补充协议");
+      }
+      if (!supplement) {
+        throw new BadRequestException("当前补充协议状态不可确认");
+      }
+      if (supplement.changeDirection === "decrease") {
+        await assertDecreaseNotBelowZero(tx, ownerContract, supplement.amountDeltaCents);
+      }
+
+      const isSelfConfirm = supplement.recordedByUserId === actorUserId;
+      const selfConfirmReason = isSelfConfirm
+        ? requiredTrimmed(input.selfConfirmReason, "合同部主管自录自认必须填写自确认说明")
+        : null;
+      const now = new Date();
+
+      const updated = await tx.projectOwnerContractSupplement.update({
+        where: { id: supplement.id },
+        data: {
+          status: "effective",
+          confirmedByUserId: actorUserId,
+          confirmedAt: now,
+          ...(isSelfConfirm ? { selfConfirmed: true, selfConfirmReason } : {})
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project.owner_contract_supplement.confirm",
+        businessType: "project_owner_contract_supplement",
+        businessId: updated.id,
+        metadata: {
+          projectId,
+          ownerContractId,
+          supplementId: updated.id,
+          changeDirection: updated.changeDirection,
+          amountDeltaCents: updated.amountDeltaCents.toString(),
+          confirmedAt: now.toISOString(),
+          ...(isSelfConfirm ? { selfConfirmed: true, selfConfirmReason, auditTag: "主管自录自认" } : {})
+        }
+      });
+
+      return toSupplementReadModel(updated);
+    });
+  }
+
+  async returnSupplement(
+    projectId: string,
+    ownerContractId: string,
+    supplementId: string,
+    actorUserId: string,
+    input: ReturnProjectOwnerContractDto
+  ) {
+    const reason = requiredTrimmed(input.reason, "请填写退回原因");
+    return this.prisma.$transaction(async (tx) => {
+      await lockMasterDataRow(tx, "Project", projectId);
+      const now = new Date();
+      const updated = await tx.projectOwnerContractSupplement.updateMany({
+        where: { id: supplementId, ownerContractId, projectId, status: "pending_confirm", voidedAt: null },
+        data: {
+          status: "returned",
+          returnReason: reason,
+          returnedByUserId: actorUserId,
+          returnedAt: now
+        }
+      });
+      if (updated.count !== 1) {
+        throw new BadRequestException("当前补充协议状态不可退回");
+      }
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project.owner_contract_supplement.return",
+        businessType: "project_owner_contract_supplement",
+        businessId: supplementId,
+        metadata: { projectId, ownerContractId, supplementId, reason }
+      });
+      const row = await tx.projectOwnerContractSupplement.findUniqueOrThrow({ where: { id: supplementId } });
+      return toSupplementReadModel(row);
+    });
+  }
+
+  async withdrawSupplement(
+    projectId: string,
+    ownerContractId: string,
+    supplementId: string,
+    actorUserId: string,
+    input: WithdrawProjectOwnerContractDto
+  ) {
+    const reason = optionalTrimmed(input?.reason) ?? "登记人主动撤回";
+    return this.prisma.$transaction(async (tx) => {
+      await lockMasterDataRow(tx, "Project", projectId);
+      const existing = await tx.projectOwnerContractSupplement.findFirst({
+        where: { id: supplementId, ownerContractId, projectId, status: "pending_confirm", voidedAt: null }
+      });
+      if (!existing) {
+        throw new BadRequestException("当前补充协议状态不可撤回");
+      }
+      if (existing.recordedByUserId !== actorUserId) {
+        throw new ForbiddenException("只有原登记人可以撤回待确认的补充协议");
+      }
+      const now = new Date();
+      const updated = await tx.projectOwnerContractSupplement.update({
+        where: { id: supplementId },
+        data: {
+          status: "withdrawn",
+          withdrawnByUserId: actorUserId,
+          withdrawnAt: now,
+          withdrawReason: reason
+        }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project.owner_contract_supplement.withdraw",
+        businessType: "project_owner_contract_supplement",
+        businessId: supplementId,
+        metadata: { projectId, ownerContractId, supplementId, reason }
+      });
+      return toSupplementReadModel(updated);
+    });
+  }
+
+  async voidSupplement(
+    projectId: string,
+    ownerContractId: string,
+    supplementId: string,
+    actorUserId: string,
+    input: VoidProjectOwnerContractDto
+  ) {
+    const confirmationPassword = requiredTrimmed(input.confirmationPassword, "请输入当前登录密码");
+    const reason = requiredTrimmed(input.reason, "请填写作废原因");
+    if (!this.auth) {
+      throw new InternalServerErrorException("登录密码校验服务不可用，请稍后重试");
+    }
+    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    return this.prisma.$transaction(async (tx) => {
+      await lockMasterDataRow(tx, "Project", projectId);
+      const now = new Date();
+      const updated = await tx.projectOwnerContractSupplement.updateMany({
+        where: { id: supplementId, ownerContractId, projectId, status: "effective", voidedAt: null },
+        data: {
+          status: "voided",
+          voidedAt: now,
+          voidedByUserId: actorUserId,
+          voidReason: reason
+        }
+      });
+      if (updated.count !== 1) {
+        throw new BadRequestException("只有已生效的补充协议可以受控作废");
+      }
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "project.owner_contract_supplement.void",
+        businessType: "project_owner_contract_supplement",
+        businessId: supplementId,
+        metadata: { projectId, ownerContractId, supplementId, reason }
+      });
+      const row = await tx.projectOwnerContractSupplement.findUniqueOrThrow({ where: { id: supplementId } });
+      return toSupplementReadModel(row);
+    });
+  }
+}
+
+async function assertDecreaseNotBelowZero(
+  tx: Prisma.TransactionClient,
+  ownerContract: { id: string; amountNature: string; amountCents: bigint | null; estimatedAmountCents: bigint | null },
+  decreaseCents: bigint
+) {
+  const base =
+    ownerContract.amountNature === "fixed"
+      ? ownerContract.amountCents
+      : ownerContract.estimatedAmountCents;
+  if (base === null) return;
+  const existing = await tx.projectOwnerContractSupplement.findMany({
+    where: { ownerContractId: ownerContract.id, status: "effective", voidedAt: null },
+    select: { changeDirection: true, amountDeltaCents: true }
+  });
+  let current = base;
+  for (const item of existing) {
+    if (item.changeDirection === "increase") current += item.amountDeltaCents;
+    else if (item.changeDirection === "decrease") current -= item.amountDeltaCents;
+  }
+  if (current - decreaseCents < 0n) {
+    throw new BadRequestException("本次减项金额超过业主主合同当前有效金额，请核对后再提交");
+  }
+}
+
+async function loadActorRoleKeys(
+  tx: Pick<Prisma.TransactionClient, "userPosition" | "projectMember" | "position">,
+  actorUserId: string,
+  projectId: string
+): Promise<RoleKey[]> {
+  const [globalPositions, projectPositions, projectMembers] = await Promise.all([
+    tx.userPosition.findMany({ where: { userId: actorUserId, projectId: null } }),
+    tx.userPosition.findMany({ where: { userId: actorUserId, projectId } }),
+    tx.projectMember.findMany({ where: { userId: actorUserId, projectId } })
+  ]);
+  const positionIds = [
+    ...new Set([...globalPositions, ...projectPositions].map((item) => item.positionId))
+  ];
+  const positions = positionIds.length
+    ? await tx.position.findMany({ where: { id: { in: positionIds } } })
+    : [];
+  return [
+    ...new Set([
+      ...positions.map((item) => item.key as RoleKey),
+      ...projectMembers.map((item) => item.positionKey as RoleKey)
+    ])
+  ];
+}
+
+function collectUserIds(
+  contracts: Array<{ recordedByUserId: string; confirmedByUserId: string | null; returnedByUserId?: string | null; voidedByUserId?: string | null }>,
+  supplements: Array<{ recordedByUserId: string; confirmedByUserId: string | null; returnedByUserId?: string | null; voidedByUserId?: string | null }>
+) {
+  const ids = new Set<string>();
+  for (const row of [...contracts, ...supplements]) {
+    ids.add(row.recordedByUserId);
+    if (row.confirmedByUserId) ids.add(row.confirmedByUserId);
+    if (row.returnedByUserId) ids.add(row.returnedByUserId);
+    if (row.voidedByUserId) ids.add(row.voidedByUserId);
+  }
+  return Array.from(ids);
+}
+
+function groupByOwnerContract<T extends { ownerContractId: string }>(rows: T[]) {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    map.set(row.ownerContractId, [...(map.get(row.ownerContractId) ?? []), row]);
+  }
+  return map;
+}
+
+function formatOwnerContractItem(
+  contract: {
+    id: string;
+    projectId: string;
+    ownerName: string;
+    contractName: string;
+    contractCode: string;
+    signedAt: Date;
+    amountNature: string;
+    amountCents: bigint | null;
+    estimatedAmountCents: bigint | null;
+    taxRateBps: number;
+    pricingMethod: string;
+    paymentTermsSummary: string;
+    retentionSummary: string;
+    affiliateAssignmentId: string | null;
+    affiliateBusinessPartyVersionId: string | null;
+    affiliateNameSnapshot: string | null;
+    affiliateCreditCodeSnapshot: string | null;
+    fileId: string;
+    documentVersion: number;
+    fileContentSha256Snapshot: string | null;
+    recordedByUserId: string;
+    recordedByRoleKey: string | null;
+    confirmedByUserId: string | null;
+    confirmedAt: Date | null;
+    selfConfirmed: boolean;
+    selfConfirmReason: string | null;
+    status: string;
+    returnReason: string | null;
+    returnedByUserId: string | null;
+    returnedAt: Date | null;
+    withdrawnByUserId: string | null;
+    withdrawnAt: Date | null;
+    withdrawReason: string | null;
+    voidedAt: Date | null;
+    voidedByUserId: string | null;
+    voidReason: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+  },
+  supplements: Array<{
+    id: string;
+    projectId: string;
+    ownerContractId: string;
+    supplementCode: string;
+    supplementName: string;
+    signedAt: Date;
+    changeDirection: string;
+    amountDeltaCents: bigint;
+    summary: string;
+    fileId: string;
+    documentVersion: number;
+    fileContentSha256Snapshot: string;
+    recordedByUserId: string;
+    recordedByRoleKey: string;
+    status: string;
+    confirmedByUserId: string | null;
+    confirmedAt: Date | null;
+    selfConfirmed: boolean;
+    selfConfirmReason: string | null;
+    returnReason: string | null;
+    returnedByUserId: string | null;
+    returnedAt: Date | null;
+    withdrawnByUserId: string | null;
+    withdrawnAt: Date | null;
+    withdrawReason: string | null;
+    voidedAt: Date | null;
+    voidedByUserId: string | null;
+    voidReason: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }>,
+  userNameById: Map<string, string>,
+  actorUserId: string,
+  canRecord: boolean,
+  canConfirm: boolean,
+  projectName: string
+) {
+  let supplementDeltaCents = 0n;
+  for (const s of supplements) {
+    if (s.status !== "effective" || s.voidedAt) continue;
+    if (s.changeDirection === "increase") supplementDeltaCents += s.amountDeltaCents;
+    else if (s.changeDirection === "decrease") supplementDeltaCents -= s.amountDeltaCents;
+  }
+  const baseAmount =
+    contract.amountNature === "fixed" ? contract.amountCents : contract.estimatedAmountCents;
+  const effectiveAmountCents =
+    baseAmount !== null ? (baseAmount + supplementDeltaCents > 0n ? baseAmount + supplementDeltaCents : 0n) : null;
+
+  const availableActions: string[] = [];
+  if (contract.status === "pending_confirm" && !contract.voidedAt) {
+    if (canConfirm) availableActions.push("confirm", "return");
+    if (canRecord && contract.recordedByUserId === actorUserId) availableActions.push("withdraw");
+  } else if (contract.status === "effective" && !contract.voidedAt) {
+    if (canRecord) availableActions.push("record_supplement");
+    if (canConfirm) availableActions.push("void");
+  }
+
+  return {
+    id: contract.id,
+    projectId: contract.projectId,
+    projectName,
+    ownerName: contract.ownerName,
+    contractName: contract.contractName,
+    contractCode: contract.contractCode,
+    signedAt: contract.signedAt.toISOString(),
+    amountNature: contract.amountNature,
+    amountCents: contract.amountCents === null ? null : moneyCentsToApi(contract.amountCents),
+    estimatedAmountCents:
+      contract.estimatedAmountCents === null ? null : moneyCentsToApi(contract.estimatedAmountCents),
+    supplementDeltaCents: supplementDeltaCents.toString(),
+    effectiveAmountCents: effectiveAmountCents === null ? null : effectiveAmountCents.toString(),
+    taxRateBps: contract.taxRateBps,
+    pricingMethod: contract.pricingMethod,
+    paymentTermsSummary: contract.paymentTermsSummary,
+    retentionSummary: contract.retentionSummary,
+    affiliateAssignmentId: contract.affiliateAssignmentId,
+    affiliateBusinessPartyVersionId: contract.affiliateBusinessPartyVersionId,
+    affiliateNameSnapshot: contract.affiliateNameSnapshot,
+    affiliateCreditCodeSnapshot: contract.affiliateCreditCodeSnapshot,
+    fileId: contract.fileId,
+    documentVersion: contract.documentVersion,
+    fileContentSha256Snapshot: contract.fileContentSha256Snapshot,
+    recordedByUserId: contract.recordedByUserId,
+    recordedByName: userNameById.get(contract.recordedByUserId) ?? "未记录",
+    recordedByRoleKey: contract.recordedByRoleKey ?? "contract_staff",
+    confirmedByUserId: contract.confirmedByUserId,
+    confirmedByName: contract.confirmedByUserId ? (userNameById.get(contract.confirmedByUserId) ?? "未记录") : null,
+    confirmedAt: contract.confirmedAt?.toISOString() ?? null,
+    selfConfirmed: contract.selfConfirmed,
+    selfConfirmReason: contract.selfConfirmReason,
+    requiresSelfConfirmReason: contract.recordedByUserId === actorUserId,
+    status: contract.voidedAt ? "voided" : contract.status,
+    returnReason: contract.returnReason,
+    returnedAt: contract.returnedAt?.toISOString() ?? null,
+    withdrawReason: contract.withdrawReason,
+    withdrawnAt: contract.withdrawnAt?.toISOString() ?? null,
+    voidReason: contract.voidReason,
+    voidedAt: contract.voidedAt?.toISOString() ?? null,
+    availableActions,
+    supplements: supplements.map((s) => {
+      const sActions: string[] = [];
+      if (s.status === "pending_confirm" && !s.voidedAt) {
+        if (canConfirm) sActions.push("confirm", "return");
+        if (canRecord && s.recordedByUserId === actorUserId) sActions.push("withdraw");
+      } else if (s.status === "effective" && !s.voidedAt && canConfirm) {
+        sActions.push("void");
+      }
+      return {
+        ...toSupplementReadModel(s),
+        recordedByName: userNameById.get(s.recordedByUserId) ?? "未记录",
+        confirmedByName: s.confirmedByUserId ? (userNameById.get(s.confirmedByUserId) ?? "未记录") : null,
+        requiresSelfConfirmReason: s.recordedByUserId === actorUserId,
+        availableActions: sActions
+      };
+    }),
+    createdAt: contract.createdAt.toISOString(),
+    updatedAt: contract.updatedAt.toISOString()
+  };
+}
+
+function toSupplementReadModel(s: {
+  id: string;
+  projectId: string;
+  ownerContractId: string;
+  supplementCode: string;
+  supplementName: string;
+  signedAt: Date;
+  changeDirection: string;
+  amountDeltaCents: bigint;
+  summary: string;
+  fileId: string;
+  documentVersion: number;
+  fileContentSha256Snapshot: string;
+  recordedByUserId: string;
+  recordedByRoleKey: string;
+  status: string;
+  confirmedByUserId: string | null;
+  confirmedAt: Date | null;
+  selfConfirmed: boolean;
+  selfConfirmReason: string | null;
+  returnReason: string | null;
+  returnedAt: Date | null;
+  withdrawReason: string | null;
+  withdrawnAt: Date | null;
+  voidReason: string | null;
+  voidedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}) {
+  return {
+    id: s.id,
+    projectId: s.projectId,
+    ownerContractId: s.ownerContractId,
+    supplementCode: s.supplementCode,
+    supplementName: s.supplementName,
+    signedAt: s.signedAt.toISOString(),
+    changeDirection: s.changeDirection,
+    amountDeltaCents: s.amountDeltaCents.toString(),
+    summary: s.summary,
+    fileId: s.fileId,
+    documentVersion: s.documentVersion,
+    fileContentSha256Snapshot: s.fileContentSha256Snapshot,
+    recordedByUserId: s.recordedByUserId,
+    recordedByRoleKey: s.recordedByRoleKey,
+    status: s.voidedAt ? "voided" : s.status,
+    confirmedByUserId: s.confirmedByUserId,
+    confirmedAt: s.confirmedAt?.toISOString() ?? null,
+    selfConfirmed: s.selfConfirmed,
+    selfConfirmReason: s.selfConfirmReason,
+    returnReason: s.returnReason,
+    returnedAt: s.returnedAt?.toISOString() ?? null,
+    withdrawReason: s.withdrawReason,
+    withdrawnAt: s.withdrawnAt?.toISOString() ?? null,
+    voidReason: s.voidReason,
+    voidedAt: s.voidedAt?.toISOString() ?? null,
+    createdAt: s.createdAt.toISOString(),
+    updatedAt: s.updatedAt.toISOString()
+  };
+}
+
+function requiredTrimmed(value: unknown, message: string): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) throw new BadRequestException(message);
+  return text;
+}
+
+function optionalTrimmed(value: unknown): string | undefined {
+  return typeof value === "string" ? value.trim() || undefined : undefined;
+}
+
+function parseDateInput(value: unknown, message: string): Date {
+  if (typeof value !== "string" || !value.trim()) throw new BadRequestException(message);
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw new BadRequestException(message);
+  return date;
+}
+
+function normalizePositiveCents(value: unknown, message: string): bigint {
+  const cents = parseMoneyCentsInput(value as string, "金额", message);
+  if (cents <= 0n) throw new BadRequestException(message);
+  return cents;
+}

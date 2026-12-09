@@ -6185,9 +6185,15 @@ export class HistoricalWageTakeoverService {
       tx.bankTransactionClaim.findUnique({ where: { paymentExecutionId: execution.id } }),
       tx.fileObject.findUnique({ where: { id: execution.voucherFileId }, select: { id: true, storageStatus: true, contentSha256: true } })
     ]);
-    if (!request || !payerAttestation || !claim || !voucher || voucher.storageStatus !== "active") {
+    if (!request || !request.contractId || !request.contractVersionId || !request.paymentTermsVersionId || !payerAttestation || !claim || !voucher || voucher.storageStatus !== "active") {
       throw new ConflictException("B级既有付款执行缺少付款申请、付款主体、银行认领或凭证链，不能用于历史工资结清");
     }
+    const boundRequest = {
+      ...request,
+      contractId: request.contractId,
+      contractVersionId: request.contractVersionId,
+      paymentTermsVersionId: request.paymentTermsVersionId
+    };
     const [observation, verificationEvidence, transactionEvidence] = await Promise.all([
       tx.verifiedBankTransactionObservation.findUnique({ where: { id: claim.observationId } }),
       tx.fileObject.findUnique({ where: { id: payerAttestation.verificationEvidenceFileId }, select: { id: true, storageStatus: true, contentSha256: true } }),
@@ -6196,7 +6202,7 @@ export class HistoricalWageTakeoverService {
     if (!observation || !verificationEvidence || !transactionEvidence || verificationEvidence.storageStatus !== "active" || transactionEvidence.storageStatus !== "active") {
       throw new ConflictException("B级既有付款执行缺少有效银行 observation/claim 证据链，不能用于历史工资结清");
     }
-    const requestFingerprint = historicalPaymentRequestFingerprint(request);
+    const requestFingerprint = historicalPaymentRequestFingerprint(boundRequest);
     const executionFingerprint = historicalPaymentExecutionFingerprint({...execution,voucherFileId:execution.voucherFileId});
     if (
       execution.paymentRequestId !== evidence.paymentRequestId ||

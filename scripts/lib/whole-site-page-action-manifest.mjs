@@ -3,6 +3,7 @@ import { COST_ATTRIBUTION_PAGE_ACTION_IDS, proveCostAttributionPageAction } from
 import { HISTORY_EXPENSE_PAGE_ACTION_IDS, proveHistoryExpensePageAction } from "./history-expense-page-action-proof.mjs";
 import { PUBLIC_CASH_HANDOVER_ACTIONS, provePublicCashHandoverPageAction } from "./public-cash-handover-page-action-proof.mjs";
 import { TEMPORARY_CONTRACT_ADVANCE_PAGE_ACTION_IDS, proveTemporaryContractAdvancePageAction } from "./temporary-contract-advance-page-action-proof.mjs";
+import { EXTERNAL_OWNER_CONTRACT_PAGE_ACTION_IDS, proveExternalOwnerContractPageAction } from "./external-owner-contract-page-action-proof.mjs";
 import { proveSignedPageAction, SIGNED_PAGE_ACTION_IDS } from "./contract-signed-pages-action-proof.mjs";
 import { createRequire } from "node:module";
 import {
@@ -17879,6 +17880,7 @@ function proveBusinessActionPipeline({ action, wrapper, context }) {
     HISTORY_EXPENSE_PAGE_ACTION_IDS.has(action.id) ? proveHistoryExpensePageAction :
     PUBLIC_CASH_HANDOVER_ACTIONS.has(action.id) ? provePublicCashHandoverPageAction :
     TEMPORARY_CONTRACT_ADVANCE_PAGE_ACTION_IDS.has(action.id) ? proveTemporaryContractAdvancePageAction :
+    EXTERNAL_OWNER_CONTRACT_PAGE_ACTION_IDS.has(action.id) ? proveExternalOwnerContractPageAction :
     SEAL_ACTION_IDS.has(action.id) ? proveContractSealPageAction :
     GENERATED_ARCHIVE_ACTIONS.has(action.id) ? proveGeneratedArchivePageAction :
     SIGNED_PAGE_ACTION_IDS.has(action.id) ? proveSignedPageAction : null;

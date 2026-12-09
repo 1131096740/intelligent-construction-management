@@ -105,6 +105,7 @@ import { ContractVersionActivationService } from "./contract-version-activation.
     UPWARD_DIRECT_ARCHIVE_AUTHORITY,
     DIRECT_ARCHIVE_EXECUTOR,
     ContractService,
+    ContractApprovalRouteService,
     ContractV2SubmissionService,
     ContractV2ArchiveService,
     ContractStatusService,

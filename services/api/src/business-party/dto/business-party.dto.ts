@@ -16,6 +16,7 @@ export interface BusinessPartySnapshotDto {
   type?: "organization";
   name: string;
   unifiedSocialCreditCode?: string;
+  categories?: string[];
   legalRepresentative?: string;
   address?: string;
   contactName?: string;

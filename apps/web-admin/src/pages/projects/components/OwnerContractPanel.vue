@@ -1,0 +1,1036 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from "vue";
+import type { PrimaryTableCol, UploadFile } from "tdesign-vue-next";
+import {
+  confirmProjectOwnerContract,
+  confirmProjectOwnerContractSupplement,
+  fetchProjectOwnerContractDetail,
+  fetchProjectOwnerContracts,
+  recordProjectOwnerContract,
+  recordProjectOwnerContractSupplement,
+  returnProjectOwnerContract,
+  returnProjectOwnerContractSupplement,
+  uploadProjectOwnerContractFile,
+  voidProjectOwnerContract,
+  voidProjectOwnerContractSupplement,
+  withdrawProjectOwnerContract,
+  withdrawProjectOwnerContractSupplement,
+  type ProjectOwnerContractItemReadModel,
+  type ProjectOwnerContractsListResponse,
+  type ProjectOwnerContractSupplementReadModel
+} from "../../../api/project-owner-contract.api";
+import {
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../../api/private-file.api";
+import { formatUnknownApiError } from "../../../api/error-message";
+import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
+import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
+
+const props = defineProps<{
+  projectId: string;
+  autoOpenCreate?: boolean;
+}>();
+
+const emit = defineEmits<{
+  changed: [];
+}>();
+
+const data = ref<ProjectOwnerContractsListResponse | null>(null);
+const loading = ref(false);
+const loadError = ref("");
+const notice = ref("");
+
+const recordVisible = ref(false);
+const recordBusy = ref(false);
+const recordError = ref("");
+const uploadedFiles = ref<UploadFile[]>([]);
+const contractForm = ref(createContractForm());
+
+const supplementVisible = ref(false);
+const supplementBusy = ref(false);
+const supplementError = ref("");
+const supplementTarget = ref<ProjectOwnerContractItemReadModel | null>(null);
+const supplementFiles = ref<UploadFile[]>([]);
+const supplementForm = ref(createSupplementForm());
+
+type ActionModalState =
+  | { kind: "confirm_contract"; contract: ProjectOwnerContractItemReadModel }
+  | { kind: "return_contract"; contract: ProjectOwnerContractItemReadModel }
+  | { kind: "withdraw_contract"; contract: ProjectOwnerContractItemReadModel }
+  | { kind: "void_contract"; contract: ProjectOwnerContractItemReadModel }
+  | { kind: "confirm_supplement"; contract: ProjectOwnerContractItemReadModel; supplement: ProjectOwnerContractSupplementReadModel }
+  | { kind: "return_supplement"; contract: ProjectOwnerContractItemReadModel; supplement: ProjectOwnerContractSupplementReadModel }
+  | { kind: "withdraw_supplement"; contract: ProjectOwnerContractItemReadModel; supplement: ProjectOwnerContractSupplementReadModel }
+  | { kind: "void_supplement"; contract: ProjectOwnerContractItemReadModel; supplement: ProjectOwnerContractSupplementReadModel };
+
+const actionModal = ref<ActionModalState | null>(null);
+const actionVisible = ref(false);
+const actionBusy = ref(false);
+const actionError = ref("");
+
+const canRecord = computed(() =>
+  Boolean(data.value?.availableActions.includes("record_owner_contract"))
+);
+const canSelfConfirm = computed(() => Boolean(data.value?.canSelfConfirm));
+const hasConstructionEnterprise = computed(() => Boolean(data.value?.constructionEnterprise));
+
+const pricingMethodOptions = [
+  { label: "固定总价", value: "固定总价" },
+  { label: "固定单价", value: "固定单价" },
+  { label: "费率下浮", value: "费率下浮" },
+  { label: "据实结算", value: "据实结算" }
+];
+
+const columns: PrimaryTableCol[] = [
+  { colKey: "contractCode", title: "业主主合同编号", width: 170 },
+  { colKey: "contractName", title: "合同名称", minWidth: 200 },
+  { colKey: "ownerName", title: "业主单位（甲方）", minWidth: 180 },
+  { colKey: "affiliateNameSnapshot", title: "施工企业（乙方）", minWidth: 180 },
+  { colKey: "effectiveAmount", title: "当前有效总额（元）", width: 170 },
+  { colKey: "signedAt", title: "签订日期", width: 120 },
+  { colKey: "status", title: "状态", width: 120 },
+  { colKey: "operation", title: "操作", width: 250, fixed: "right" }
+];
+
+const actionDialogMeta = computed(() => {
+  const modal = actionModal.value;
+  if (!modal) {
+    return {
+      title: "",
+      description: "",
+      confirmText: "确认",
+      confirmTheme: "primary" as const,
+      requirePassword: false,
+      requireReason: false,
+      reasonLabel: "原因说明"
+    };
+  }
+  switch (modal.kind) {
+    case "confirm_contract":
+      return {
+        title: "确认业主主合同生效",
+        description: modal.contract.requiresSelfConfirmReason
+          ? "您正在对本人登记的业主主合同进行「主管自录自认」，须输入登录密码并填写自确认说明，系统将记入审计日志。"
+          : "确认后业主主合同将正式生效，并作为项目下游合同总额超额风险校核依据。",
+        confirmText: "确认生效",
+        confirmTheme: "primary" as const,
+        requirePassword: true,
+        requireReason: modal.contract.requiresSelfConfirmReason,
+        reasonLabel: "主管自确认说明"
+      };
+    case "return_contract":
+      return {
+        title: "退回业主主合同",
+        description: "退回后将释放当前编号和文件占用，合同专员可修正后重新登记。",
+        confirmText: "确认退回",
+        confirmTheme: "danger" as const,
+        requirePassword: false,
+        requireReason: true,
+        reasonLabel: "退回原因"
+      };
+    case "withdraw_contract":
+      return {
+        title: "撤回待确认业主主合同",
+        description: "撤回后将释放当前编号和文件占用，需要时可重新登记。",
+        confirmText: "确认撤回",
+        confirmTheme: "danger" as const,
+        requirePassword: false,
+        requireReason: false,
+        reasonLabel: "撤回说明（选填）"
+      };
+    case "void_contract":
+      return {
+        title: "受控作废业主主合同",
+        description: "作废后该业主主合同不再计入项目有效业主合同总额，操作不可恢复且完整留痕。",
+        confirmText: "确认作废",
+        confirmTheme: "danger" as const,
+        requirePassword: true,
+        requireReason: true,
+        reasonLabel: "作废原因"
+      };
+    case "confirm_supplement":
+      return {
+        title: "确认业主主合同补充协议生效",
+        description: modal.supplement.requiresSelfConfirmReason
+          ? "您正在对本人登记的补充协议进行「主管自录自认」，须输入登录密码并填写自确认说明。"
+          : "确认后将按增项/减项调整主合同有效总额，并同步用于下游合同超额风险校核。",
+        confirmText: "确认生效",
+        confirmTheme: "primary" as const,
+        requirePassword: true,
+        requireReason: Boolean(modal.supplement.requiresSelfConfirmReason),
+        reasonLabel: "主管自确认说明"
+      };
+    case "return_supplement":
+      return {
+        title: "退回业主主合同补充协议",
+        description: "退回后不计入主合同有效总额，可核对后重新登记。",
+        confirmText: "确认退回",
+        confirmTheme: "danger" as const,
+        requirePassword: false,
+        requireReason: true,
+        reasonLabel: "退回原因"
+      };
+    case "withdraw_supplement":
+      return {
+        title: "撤回待确认补充协议",
+        description: "撤回后释放编号和文件占用。",
+        confirmText: "确认撤回",
+        confirmTheme: "danger" as const,
+        requirePassword: false,
+        requireReason: false,
+        reasonLabel: "撤回说明（选填）"
+      };
+    case "void_supplement":
+      return {
+        title: "受控作废业主主合同补充协议",
+        description: "作废后该补充协议金额变动将从主合同有效总额中扣除，操作完整留痕。",
+        confirmText: "确认作废",
+        confirmTheme: "danger" as const,
+        requirePassword: true,
+        requireReason: true,
+        reasonLabel: "作废原因"
+      };
+    default:
+      return {
+        title: "",
+        description: "",
+        confirmText: "确认",
+        confirmTheme: "primary" as const,
+        requirePassword: false,
+        requireReason: false,
+        reasonLabel: "原因说明"
+      };
+  }
+});
+
+onMounted(() => {
+  void load();
+});
+
+watch(
+  () => props.projectId,
+  () => {
+    data.value = null;
+    notice.value = "";
+    loadError.value = "";
+    void load();
+  }
+);
+
+async function load() {
+  if (!props.projectId) return;
+  loading.value = true;
+  loadError.value = "";
+  try {
+    data.value = await fetchProjectOwnerContracts(props.projectId);
+    if (props.autoOpenCreate && canRecord.value && hasConstructionEnterprise.value) {
+      openRecord();
+    }
+  } catch (error) {
+    loadError.value = formatUnknownApiError(error, "读取项目业主主合同失败");
+  } finally {
+    loading.value = false;
+  }
+}
+
+function openRecord() {
+  contractForm.value = createContractForm();
+  uploadedFiles.value = [];
+  recordError.value = "";
+  recordVisible.value = true;
+}
+
+async function openSupplement(contract: ProjectOwnerContractItemReadModel) {
+  supplementTarget.value = contract;
+  supplementForm.value = createSupplementForm();
+  supplementFiles.value = [];
+  supplementError.value = "";
+  supplementVisible.value = true;
+  try {
+    supplementTarget.value = await fetchProjectOwnerContractDetail(props.projectId, contract.id);
+  } catch {
+    // 保留列表项快照，不阻断补充协议录入窗口
+  }
+}
+
+function openAction(modal: ActionModalState) {
+  actionModal.value = modal;
+  actionError.value = "";
+  actionVisible.value = true;
+}
+
+async function submitRecord() {
+  if (recordBusy.value) return;
+  recordError.value = "";
+  const f = contractForm.value;
+  if (!f.ownerName.trim() || !f.contractName.trim() || !f.contractCode.trim()) {
+    recordError.value = "请完整填写业主单位名称、合同名称与合同编号";
+    return;
+  }
+  const rawFile = uploadedFiles.value[0]?.raw;
+  if (!rawFile) {
+    recordError.value = "请先上传已签业主主合同扫描件（PDF 或图片）";
+    return;
+  }
+  let amountCents: string | undefined;
+  let estimatedAmountCents: string | undefined;
+  try {
+    if (f.amountNature === "fixed") {
+      amountCents = yuanTextToCentsText(f.amountYuan);
+      if (BigInt(amountCents) <= 0n) throw new Error("固定总价合同金额必须大于零");
+    } else if (f.estimatedAmountYuan.trim()) {
+      estimatedAmountCents = yuanTextToCentsText(f.estimatedAmountYuan);
+      if (BigInt(estimatedAmountCents) <= 0n) throw new Error("预估参考金额必须大于零");
+    }
+  } catch (error) {
+    recordError.value = formatUnknownApiError(error, "请填写正确的金额数字");
+    return;
+  }
+  const taxPercent = Number(f.taxRatePercent);
+  if (!Number.isFinite(taxPercent) || taxPercent < 0 || taxPercent > 100) {
+    recordError.value = "税率须填写 0 到 100 之间的数字";
+    return;
+  }
+  if (f.confirmImmediately) {
+    if (!f.confirmationPassword.trim()) {
+      recordError.value = "勾选「保存并立即自确认」时必须输入当前登录密码";
+      return;
+    }
+    if (!f.selfConfirmReason.trim()) {
+      recordError.value = "勾选「保存并立即自确认」时必须填写主管自确认说明";
+      return;
+    }
+  }
+
+  recordBusy.value = true;
+  try {
+    const uploaded = await uploadProjectOwnerContractFile(props.projectId, rawFile);
+    await recordProjectOwnerContract(props.projectId, {
+      ownerName: f.ownerName.trim(),
+      contractName: f.contractName.trim(),
+      contractCode: f.contractCode.trim(),
+      signedAt: f.signedAt,
+      amountNature: f.amountNature,
+      ...(amountCents ? { amountCents } : {}),
+      ...(estimatedAmountCents ? { estimatedAmountCents } : {}),
+      taxRateBps: Math.round(taxPercent * 100),
+      pricingMethod: f.pricingMethod.trim() || "固定总价",
+      paymentTermsSummary: f.paymentTermsSummary.trim() || "按业主主合同约定进度付款",
+      retentionSummary: f.retentionSummary.trim() || "按业主主合同约定质保金条款执行",
+      fileId: uploaded.id,
+      ...(f.confirmImmediately
+        ? {
+            confirmImmediately: true,
+            confirmationPassword: f.confirmationPassword,
+            selfConfirmReason: f.selfConfirmReason.trim()
+          }
+        : {})
+    });
+    recordVisible.value = false;
+    notice.value = f.confirmImmediately
+      ? "业主主合同已登记并由合同部主管自确认生效。"
+      : "业主主合同已登记，待合同部主管密码确认后生效。";
+    await load();
+    emit("changed");
+  } catch (error) {
+    recordError.value = formatUnknownApiError(error, "登记业主主合同失败");
+  } finally {
+    recordBusy.value = false;
+  }
+}
+
+async function submitSupplement() {
+  if (supplementBusy.value || !supplementTarget.value) return;
+  supplementError.value = "";
+  const f = supplementForm.value;
+  if (!f.supplementCode.trim() || !f.supplementName.trim() || !f.summary.trim()) {
+    supplementError.value = "请完整填写补充协议编号、名称与变更说明";
+    return;
+  }
+  const rawFile = supplementFiles.value[0]?.raw;
+  if (!rawFile) {
+    supplementError.value = "请先上传已签补充协议扫描件";
+    return;
+  }
+  let amountDeltaCents: string | undefined;
+  try {
+    if (f.changeDirection !== "unchanged") {
+      amountDeltaCents = yuanTextToCentsText(f.amountDeltaYuan);
+      if (BigInt(amountDeltaCents) <= 0n) throw new Error("调整金额必须大于零");
+    }
+  } catch (error) {
+    supplementError.value = formatUnknownApiError(error, "请填写正确的调整金额");
+    return;
+  }
+  if (f.confirmImmediately && (!f.confirmationPassword.trim() || !f.selfConfirmReason.trim())) {
+    supplementError.value = "主管立即自确认时必须填写登录密码和自确认说明";
+    return;
+  }
+
+  supplementBusy.value = true;
+  try {
+    const uploaded = await uploadProjectOwnerContractFile(props.projectId, rawFile);
+    await recordProjectOwnerContractSupplement(props.projectId, supplementTarget.value.id, {
+      supplementCode: f.supplementCode.trim(),
+      supplementName: f.supplementName.trim(),
+      signedAt: f.signedAt,
+      changeDirection: f.changeDirection,
+      ...(amountDeltaCents ? { amountDeltaCents } : {}),
+      summary: f.summary.trim(),
+      fileId: uploaded.id,
+      ...(f.confirmImmediately
+        ? {
+            confirmImmediately: true,
+            confirmationPassword: f.confirmationPassword,
+            selfConfirmReason: f.selfConfirmReason.trim()
+          }
+        : {})
+    });
+    supplementVisible.value = false;
+    notice.value = f.confirmImmediately
+      ? "业主主合同补充协议已登记并生效。"
+      : "业主主合同补充协议已登记，待合同部主管确认后生效。";
+    await load();
+    emit("changed");
+  } catch (error) {
+    supplementError.value = formatUnknownApiError(error, "登记补充协议失败");
+  } finally {
+    supplementBusy.value = false;
+  }
+}
+
+async function submitAction(values: { reason: string; password: string }) {
+  const modal = actionModal.value;
+  if (!modal || actionBusy.value) return;
+  actionBusy.value = true;
+  actionError.value = "";
+  try {
+    switch (modal.kind) {
+      case "confirm_contract":
+        await confirmProjectOwnerContract(props.projectId, modal.contract.id, {
+          confirmationPassword: values.password,
+          ...(values.reason ? { selfConfirmReason: values.reason } : {})
+        });
+        notice.value = "业主主合同已确认生效。";
+        break;
+      case "return_contract":
+        await returnProjectOwnerContract(props.projectId, modal.contract.id, values.reason);
+        notice.value = "业主主合同已退回。";
+        break;
+      case "withdraw_contract":
+        await withdrawProjectOwnerContract(props.projectId, modal.contract.id, values.reason || undefined);
+        notice.value = "待确认业主主合同已撤回。";
+        break;
+      case "void_contract":
+        await voidProjectOwnerContract(props.projectId, modal.contract.id, {
+          confirmationPassword: values.password,
+          reason: values.reason
+        });
+        notice.value = "业主主合同已受控作废。";
+        break;
+      case "confirm_supplement":
+        await confirmProjectOwnerContractSupplement(
+          props.projectId,
+          modal.contract.id,
+          modal.supplement.id,
+          {
+            confirmationPassword: values.password,
+            ...(values.reason ? { selfConfirmReason: values.reason } : {})
+          }
+        );
+        notice.value = "业主主合同补充协议已确认生效。";
+        break;
+      case "return_supplement":
+        await returnProjectOwnerContractSupplement(
+          props.projectId,
+          modal.contract.id,
+          modal.supplement.id,
+          values.reason
+        );
+        notice.value = "业主主合同补充协议已退回。";
+        break;
+      case "withdraw_supplement":
+        await withdrawProjectOwnerContractSupplement(
+          props.projectId,
+          modal.contract.id,
+          modal.supplement.id,
+          values.reason || undefined
+        );
+        notice.value = "待确认补充协议已撤回。";
+        break;
+      case "void_supplement":
+        await voidProjectOwnerContractSupplement(
+          props.projectId,
+          modal.contract.id,
+          modal.supplement.id,
+          {
+            confirmationPassword: values.password,
+            reason: values.reason
+          }
+        );
+        notice.value = "业主主合同补充协议已受控作废。";
+        break;
+    }
+    actionVisible.value = false;
+    actionModal.value = null;
+    await load();
+    emit("changed");
+  } catch (error) {
+    actionError.value = formatUnknownApiError(error, "操作失败，请核对后重试");
+  } finally {
+    actionBusy.value = false;
+  }
+}
+
+async function openProtectedFile(fileId: string, label: string) {
+  try {
+    const capability = await getPrivateFileDownloadTicketCapability(fileId);
+    if (!capability.availableActions.includes("create_private_file_download_ticket")) {
+      throw new Error("当前账号无权查看该业主主合同文件");
+    }
+    const result = await downloadPrivateFileByTicket(
+      fileId,
+      { downloadReason: `查看${label}` },
+      "preview-blob"
+    );
+    if (!result || !("blob" in result)) return;
+    const url = URL.createObjectURL(result.blob);
+    window.open(url, "_blank", "noopener,noreferrer");
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (error) {
+    loadError.value = formatUnknownApiError(error, `打开${label}失败`);
+  }
+}
+
+function statusLabel(status: string) {
+  return (
+    {
+      pending_confirm: "待确认",
+      effective: "已生效",
+      returned: "已退回",
+      withdrawn: "已撤回",
+      voided: "已作废"
+    }[status] ?? status
+  );
+}
+
+function statusTheme(status: string) {
+  if (status === "effective") return "success";
+  if (status === "pending_confirm") return "warning";
+  if (status === "voided" || status === "returned") return "danger";
+  return "default";
+}
+
+function directionLabel(direction: string) {
+  return { increase: "增项", decrease: "减项", unchanged: "金额不变" }[direction] ?? direction;
+}
+
+function formatMoney(cents: string | null) {
+  return cents === null ? "未约定总额" : `${centsTextToYuanText(cents)} 元`;
+}
+
+function createContractForm() {
+  return {
+    ownerName: "",
+    contractName: "",
+    contractCode: "",
+    signedAt: todayText(),
+    amountNature: "fixed" as "fixed" | "uncapped",
+    amountYuan: "",
+    estimatedAmountYuan: "",
+    taxRatePercent: "9",
+    pricingMethod: "固定总价",
+    paymentTermsSummary: "",
+    retentionSummary: "",
+    confirmImmediately: false,
+    confirmationPassword: "",
+    selfConfirmReason: ""
+  };
+}
+
+function createSupplementForm() {
+  return {
+    supplementCode: "",
+    supplementName: "",
+    signedAt: todayText(),
+    changeDirection: "increase" as "increase" | "decrease" | "unchanged",
+    amountDeltaYuan: "",
+    summary: "",
+    confirmImmediately: false,
+    confirmationPassword: "",
+    selfConfirmReason: ""
+  };
+}
+
+function todayText() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+defineExpose({ openRecord, reload: load });
+</script>
+
+<template>
+  <t-card class="owner-contract-panel" :bordered="true">
+    <header class="owner-contract-panel__header">
+      <div>
+        <h2>业主主合同（业主 — 施工企业总包主合同）</h2>
+        <p>
+          登记建设单位与本项目施工企业已签总包主合同及补充协议，作为项目收入来源依据与下游合同累计超额风控基线（不走我方审批或用章）。
+        </p>
+      </div>
+      <t-button
+        v-if="canRecord"
+        theme="primary"
+        :disabled="!hasConstructionEnterprise"
+        @click="openRecord"
+      >
+        登记业主主合同
+      </t-button>
+    </header>
+
+    <t-alert
+      v-if="data && !hasConstructionEnterprise"
+      theme="warning"
+      title="当前项目尚未绑定唯一施工企业"
+      message="登记业主主合同前，请先在项目资料中绑定本项目的唯一施工企业。"
+    />
+    <t-alert v-if="notice" theme="success" :message="notice" />
+    <t-alert v-if="loadError" theme="error" title="读取业主主合同失败" :message="loadError" />
+
+    <div v-if="data" class="owner-contract-panel__summary">
+      <div class="owner-contract-panel__metric">
+        <span>当前施工企业</span>
+        <strong>{{ data.constructionEnterprise?.name || "未绑定" }}</strong>
+      </div>
+      <div class="owner-contract-panel__metric">
+        <span>生效主合同数</span>
+        <strong>{{ data.summary.effectiveCount }} 份</strong>
+      </div>
+      <div class="owner-contract-panel__metric">
+        <span>待确认</span>
+        <strong>{{ data.summary.pendingConfirmCount }} 份</strong>
+      </div>
+      <div class="owner-contract-panel__metric">
+        <span>有效主合同总额（含补充协议）</span>
+        <strong>
+          {{ centsTextToYuanText(data.summary.effectiveFixedTotalCents) }} 元
+          <small v-if="data.summary.hasUncappedEffective">（另有未约定总额合同）</small>
+        </strong>
+      </div>
+    </div>
+
+    <t-loading :loading="loading" show-overlay>
+      <t-table
+        row-key="id"
+        size="small"
+        :columns="columns"
+        :data="data?.contracts ?? []"
+        :scroll="{ x: 1280 }"
+        empty="当前项目暂未登记业主主合同"
+      >
+        <template #effectiveAmount="{ row }">
+          <div>
+            <strong>{{ formatMoney(row.effectiveAmountCents) }}</strong>
+            <div v-if="row.amountNature === 'uncapped' && row.estimatedAmountCents" class="owner-contract-panel__sub">
+              预估参考 {{ centsTextToYuanText(row.estimatedAmountCents) }} 元
+            </div>
+            <div v-if="row.supplementDeltaCents && row.supplementDeltaCents !== '0'" class="owner-contract-panel__sub">
+              含补充协议调整 {{ centsTextToYuanText(row.supplementDeltaCents) }} 元
+            </div>
+          </div>
+        </template>
+        <template #signedAt="{ row }">
+          {{ row.signedAt.slice(0, 10) }}
+        </template>
+        <template #status="{ row }">
+          <t-space size="small" align="center">
+            <t-tag :theme="statusTheme(row.status)" size="small" variant="light">
+              {{ statusLabel(row.status) }}
+            </t-tag>
+            <t-tag v-if="row.selfConfirmed" size="small" variant="outline">
+              主管自认
+            </t-tag>
+          </t-space>
+        </template>
+        <template #operation="{ row }">
+          <t-space size="small" break-line>
+            <t-link theme="primary" @click="openProtectedFile(row.fileId, '业主主合同原件')">
+              查看原件
+            </t-link>
+            <t-link
+              v-if="row.availableActions.includes('confirm')"
+              theme="primary"
+              @click="openAction({ kind: 'confirm_contract', contract: row })"
+            >
+              确认生效
+            </t-link>
+            <t-link
+              v-if="row.availableActions.includes('return')"
+              theme="danger"
+              @click="openAction({ kind: 'return_contract', contract: row })"
+            >
+              退回
+            </t-link>
+            <t-link
+              v-if="row.availableActions.includes('withdraw')"
+              @click="openAction({ kind: 'withdraw_contract', contract: row })"
+            >
+              撤回
+            </t-link>
+            <t-link
+              v-if="row.availableActions.includes('record_supplement')"
+              theme="primary"
+              @click="openSupplement(row)"
+            >
+              登记补充协议
+            </t-link>
+            <t-link
+              v-if="row.availableActions.includes('void')"
+              theme="danger"
+              @click="openAction({ kind: 'void_contract', contract: row })"
+            >
+              作废
+            </t-link>
+          </t-space>
+        </template>
+      </t-table>
+
+      <div
+        v-for="contract in (data?.contracts ?? []).filter((c) => c.supplements.length > 0)"
+        :key="`supp-${contract.id}`"
+        class="owner-contract-panel__supplements"
+      >
+        <h3>{{ contract.contractName }}（{{ contract.contractCode }}）— 补充协议 / 金额调整</h3>
+        <div
+          v-for="supp in contract.supplements"
+          :key="supp.id"
+          class="owner-contract-panel__supplement-row"
+        >
+          <div>
+            <strong>{{ supp.supplementCode }} · {{ supp.supplementName }}</strong>
+            <span class="owner-contract-panel__sub">
+              {{ supp.signedAt.slice(0, 10) }} · {{ directionLabel(supp.changeDirection) }}
+              <template v-if="supp.changeDirection !== 'unchanged'">
+                {{ centsTextToYuanText(supp.amountDeltaCents) }} 元
+              </template>
+              · {{ supp.summary }}
+            </span>
+          </div>
+          <t-space size="small" align="center">
+            <t-tag :theme="statusTheme(supp.status)" size="small" variant="light">
+              {{ statusLabel(supp.status) }}
+            </t-tag>
+            <t-link theme="primary" @click="openProtectedFile(supp.fileId, '业主主合同补充协议原件')">
+              查看原件
+            </t-link>
+            <t-link
+              v-if="supp.availableActions?.includes('confirm')"
+              theme="primary"
+              @click="openAction({ kind: 'confirm_supplement', contract, supplement: supp })"
+            >
+              确认生效
+            </t-link>
+            <t-link
+              v-if="supp.availableActions?.includes('return')"
+              theme="danger"
+              @click="openAction({ kind: 'return_supplement', contract, supplement: supp })"
+            >
+              退回
+            </t-link>
+            <t-link
+              v-if="supp.availableActions?.includes('withdraw')"
+              @click="openAction({ kind: 'withdraw_supplement', contract, supplement: supp })"
+            >
+              撤回
+            </t-link>
+            <t-link
+              v-if="supp.availableActions?.includes('void')"
+              theme="danger"
+              @click="openAction({ kind: 'void_supplement', contract, supplement: supp })"
+            >
+              作废
+            </t-link>
+          </t-space>
+        </div>
+      </div>
+    </t-loading>
+
+    <JgFullscreenActionPage
+      v-model:visible="recordVisible"
+      title="登记业主主合同"
+      subtitle="登记业主与施工企业已签总包主合同；保存后需合同部主管密码确认生效（主管本人登记可直接自认并留痕）。"
+      back-label="返回业主主合同"
+      :busy="recordBusy"
+    >
+      <div class="owner-contract-panel__form jg-surface-panel">
+        <t-input
+          :model-value="data?.constructionEnterprise?.name || '未绑定施工企业'"
+          label="乙方（本项目施工企业，系统自动带出）"
+          readonly
+        />
+        <t-input v-model="contractForm.ownerName" label="业主单位名称（甲方）" placeholder="请填写建设单位全称" />
+        <t-input v-model="contractForm.contractName" label="业主主合同名称" placeholder="例如：XX项目施工总承包合同" />
+        <t-input v-model="contractForm.contractCode" label="业主主合同编号" placeholder="填写纸面主合同编号" />
+        <t-date-picker v-model="contractForm.signedAt" label="签订日期" value-type="YYYY-MM-DD" />
+        <t-select
+          v-model="contractForm.amountNature"
+          label="金额性质"
+          :options="[
+            { label: '固定金额', value: 'fixed' },
+            { label: '未约定固定总额（按费率/据实结算）', value: 'uncapped' }
+          ]"
+        />
+        <t-input
+          v-if="contractForm.amountNature === 'fixed'"
+          v-model="contractForm.amountYuan"
+          label="主合同总额（元）"
+          placeholder="填写含税合同总金额（元）"
+        />
+        <t-input
+          v-else
+          v-model="contractForm.estimatedAmountYuan"
+          label="预估参考总额（元，选填）"
+          placeholder="如已有概算或暂估金额可填写，留空则显示未约定总额"
+        />
+        <t-input v-model="contractForm.taxRatePercent" label="约定税率（%）" placeholder="例如 9" />
+        <t-select v-model="contractForm.pricingMethod" label="计价方式" :options="pricingMethodOptions" />
+        <t-textarea
+          v-model="contractForm.paymentTermsSummary"
+          label="付款条款摘要"
+          placeholder="例如：按月进度产值 80% 支付，竣工验收付至 85%，结算审定付至 97%"
+          :autosize="{ minRows: 2, maxRows: 5 }"
+        />
+        <t-textarea
+          v-model="contractForm.retentionSummary"
+          label="质保金条款摘要"
+          placeholder="例如：结算审定价 3%，缺陷责任期 2 年满无息退还"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+        />
+        <div>
+          <p class="owner-contract-panel__upload-label">已签业主主合同扫描件（必填，存入私有桶）</p>
+          <t-upload
+            v-model="uploadedFiles"
+            theme="file-input"
+            :auto-upload="false"
+            :max="1"
+            accept=".pdf,.jpg,.jpeg,.png"
+            placeholder="上传已签业主主合同 PDF 或清晰扫描件"
+          />
+        </div>
+        <template v-if="canSelfConfirm">
+          <t-checkbox v-model="contractForm.confirmImmediately">
+            保存并由合同部主管立即自确认生效（记入「主管自录自认」审计）
+          </t-checkbox>
+          <template v-if="contractForm.confirmImmediately">
+            <t-input
+              v-model="contractForm.confirmationPassword"
+              type="password"
+              label="当前登录密码"
+              placeholder="请输入当前账号登录密码"
+            />
+            <t-textarea
+              v-model="contractForm.selfConfirmReason"
+              label="主管自确认说明（必填）"
+              placeholder="请说明原件核对情况（例如：已核对业主与施工企业双签盖章原件）"
+              :autosize="{ minRows: 2, maxRows: 4 }"
+            />
+          </template>
+        </template>
+        <t-alert v-if="recordError" theme="error" :message="recordError" />
+      </div>
+      <template #footer>
+        <t-button variant="outline" :disabled="recordBusy" @click="recordVisible = false">
+          取消
+        </t-button>
+        <t-button theme="primary" :loading="recordBusy" @click="submitRecord">
+          {{ contractForm.confirmImmediately ? "保存并确认生效" : "保存提交待确认" }}
+        </t-button>
+      </template>
+    </JgFullscreenActionPage>
+
+    <JgFullscreenActionPage
+      v-model:visible="supplementVisible"
+      title="登记业主主合同补充协议"
+      :subtitle="supplementTarget ? `主合同：${supplementTarget.contractName}（${supplementTarget.contractCode}）` : ''"
+      back-label="返回业主主合同"
+      :busy="supplementBusy"
+    >
+      <div class="owner-contract-panel__form jg-surface-panel">
+        <t-input v-model="supplementForm.supplementCode" label="补充协议编号" placeholder="例如 YZ-2026-001-B1" />
+        <t-input v-model="supplementForm.supplementName" label="补充协议名称" placeholder="填写补充协议或调价协议名称" />
+        <t-date-picker v-model="supplementForm.signedAt" label="签订日期" value-type="YYYY-MM-DD" />
+        <t-radio-group v-model="supplementForm.changeDirection" variant="default-filled">
+          <t-radio-button value="increase">增项</t-radio-button>
+          <t-radio-button value="decrease">减项</t-radio-button>
+          <t-radio-button value="unchanged">金额不变</t-radio-button>
+        </t-radio-group>
+        <t-input
+          v-if="supplementForm.changeDirection !== 'unchanged'"
+          v-model="supplementForm.amountDeltaYuan"
+          label="调整金额（元）"
+          placeholder="填写本次增项或减项金额（元）"
+        />
+        <t-textarea
+          v-model="supplementForm.summary"
+          label="变更内容说明"
+          placeholder="说明调整原因与主要条款变更"
+          :autosize="{ minRows: 2, maxRows: 5 }"
+        />
+        <div>
+          <p class="owner-contract-panel__upload-label">已签补充协议扫描件（必填，存入私有桶）</p>
+          <t-upload
+            v-model="supplementFiles"
+            theme="file-input"
+            :auto-upload="false"
+            :max="1"
+            accept=".pdf,.jpg,.jpeg,.png"
+            placeholder="上传已签补充协议 PDF 或图片"
+          />
+        </div>
+        <template v-if="canSelfConfirm">
+          <t-checkbox v-model="supplementForm.confirmImmediately">
+            保存并由合同部主管立即自确认生效
+          </t-checkbox>
+          <template v-if="supplementForm.confirmImmediately">
+            <t-input
+              v-model="supplementForm.confirmationPassword"
+              type="password"
+              label="当前登录密码"
+              placeholder="请输入当前账号登录密码"
+            />
+            <t-textarea
+              v-model="supplementForm.selfConfirmReason"
+              label="主管自确认说明（必填）"
+              placeholder="请说明原件核对情况"
+              :autosize="{ minRows: 2, maxRows: 4 }"
+            />
+          </template>
+        </template>
+        <t-alert v-if="supplementError" theme="error" :message="supplementError" />
+      </div>
+      <template #footer>
+        <t-button variant="outline" :disabled="supplementBusy" @click="supplementVisible = false">
+          取消
+        </t-button>
+        <t-button theme="primary" :loading="supplementBusy" @click="submitSupplement">
+          {{ supplementForm.confirmImmediately ? "保存并确认生效" : "保存提交待确认" }}
+        </t-button>
+      </template>
+    </JgFullscreenActionPage>
+
+    <SensitiveActionDialog
+      v-model="actionVisible"
+      :title="actionDialogMeta.title"
+      :description="actionDialogMeta.description"
+      :confirm-text="actionDialogMeta.confirmText"
+      :confirm-theme="actionDialogMeta.confirmTheme"
+      :require-password="actionDialogMeta.requirePassword"
+      :require-reason="actionDialogMeta.requireReason"
+      :reason-label="actionDialogMeta.reasonLabel"
+      :loading="actionBusy"
+      :error="actionError"
+      @confirm="submitAction"
+      @cancel="actionModal = null"
+    />
+  </t-card>
+</template>
+
+<style scoped>
+.owner-contract-panel {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.owner-contract-panel__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--jg-space-md);
+  flex-wrap: wrap;
+  margin-block-end: var(--jg-space-md);
+}
+
+.owner-contract-panel__header h2 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  color: var(--jg-color-text-primary);
+}
+
+.owner-contract-panel__header p {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-text-secondary);
+}
+
+.owner-contract-panel__summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--jg-space-sm);
+  margin-block: var(--jg-space-md);
+}
+
+.owner-contract-panel__metric {
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: 1px solid var(--jg-border);
+  border-radius: 6px;
+  background: var(--jg-bg-panel);
+  display: grid;
+  gap: 4px;
+}
+
+.owner-contract-panel__metric span {
+  font-size: 12px;
+  color: var(--jg-color-text-secondary);
+}
+
+.owner-contract-panel__metric strong {
+  font-size: 15px;
+  color: var(--jg-color-text-primary);
+}
+
+.owner-contract-panel__sub {
+  font-size: 12px;
+  color: var(--jg-color-text-secondary);
+  display: block;
+  margin-top: 2px;
+}
+
+.owner-contract-panel__supplements {
+  margin-top: var(--jg-space-md);
+  padding: var(--jg-space-md);
+  border: 1px solid var(--jg-border);
+  border-radius: 6px;
+  background: var(--jg-bg-panel);
+  display: grid;
+  gap: var(--jg-space-sm);
+}
+
+.owner-contract-panel__supplements h3 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--jg-color-text-primary);
+}
+
+.owner-contract-panel__supplement-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+  padding-top: var(--jg-space-xs);
+  border-top: 1px dashed var(--jg-border);
+}
+
+.owner-contract-panel__form {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.owner-contract-panel__upload-label {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--jg-color-text-secondary);
+}
+</style>

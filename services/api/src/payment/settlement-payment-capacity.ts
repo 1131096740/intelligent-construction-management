@@ -70,7 +70,7 @@ export interface ContractDuePaymentRequest extends SettlementCapacityPaymentRequ
 }
 
 export interface ContractAdvancePaymentRequest extends SettlementCapacityPaymentRequest {
-  paymentTermsVersionId?: string;
+  paymentTermsVersionId?: string | null;
 }
 
 export interface HistoricalContractPaymentBalance {

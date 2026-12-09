@@ -26,7 +26,8 @@ export const ADDITIONAL_APPROVAL_TITLES: Record<string, string> = {
   invoice_exception_confirmation: "发票例外审批单",
   spot_procurement_receipt: "零星材料到货审批单",
   temporary_contract_advance: "待补合同暂付款审批单",
-  temporary_contract_advance_expense_conversion: "暂付款转无合同费用审批单"
+  temporary_contract_advance_expense_conversion: "暂付款转无合同费用审批单",
+  external_contract_application: "新签表外/对上合同审批单"
 };
 
 export interface ApprovalBusinessFacts {
@@ -143,6 +144,49 @@ export async function additionalApprovalFacts(
       { label: "转费用原因", value: conv.reason },
       { label: "转费用金额", value: money(conv.amountCents) }
     );
+  } else if (businessType === "external_contract_application") {
+    const row = await tx.externalContractApplication.findUniqueOrThrow({ where: { id: businessId } });
+    const applicant = await tx.user.findUnique({ where: { id: row.applicantUserId }, select: { name: true } });
+    projectId = row.projectId;
+    code = row.applicationCode;
+    companyName = row.applicationType === "upward" ? row.counterpartyName : row.affiliateNameSnapshot;
+    applicantName = applicant?.name;
+    summary.push(
+      {
+        label: "合同分类",
+        value:
+          row.applicationType === "outside"
+            ? "表外合同（施工企业与下游签约）"
+            : "对上合同（施工企业与我方公司签约）"
+      },
+      { label: "合同名称", value: row.contractName },
+      { label: "纸质合同编号", value: row.paperContractNumber || "待双签归档后补录" },
+      { label: "甲方（施工企业）", value: row.affiliateNameSnapshot },
+      {
+        label: row.applicationType === "upward" ? "乙方（我方公司）" : "乙方（下游合作单位）",
+        value: row.counterpartyName
+      },
+      {
+        label: "合同金额",
+        value:
+          row.amountNature === "uncapped" || row.amountCents === null
+            ? "无固定总额上限"
+            : money(row.amountCents)
+      },
+      { label: "合同摘要", value: row.summary || "详见合同附件" }
+    );
+    if (projectId) {
+      const project = await tx.project.findUniqueOrThrow({ where: { id: projectId }, select: { name: true } });
+      summary.unshift({ label: "所属项目", value: project.name });
+    }
+    return {
+      title: row.applicationType === "outside" ? "新签表外合同审批单" : "新签对上合同审批单",
+      code,
+      companyName,
+      projectId,
+      applicantName,
+      summary
+    };
   } else {
     throw new BadRequestException("该历史审批缺少业务与签名快照，不能补造正式审批单");
   }

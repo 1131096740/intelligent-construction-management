@@ -3,8 +3,8 @@ import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 
 type PaymentRequestFacts = {
   code: string; sourceType: string; paymentSubjectType: string;
-  settlementId: string | null; signedSettlementId?: string | null; contractId: string; contractVersionId: string;
-  paymentTermsVersionId: string; paymentTermsStageId: string | null;
+  settlementId: string | null; signedSettlementId?: string | null; contractId: string | null; contractVersionId: string | null;
+  paymentTermsVersionId: string | null; paymentTermsStageId: string | null;
   paymentMatter: string | null; amountCalculationExplanation: string | null;
   requestedAmountCents: bigint | string;
 };

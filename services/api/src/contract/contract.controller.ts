@@ -354,7 +354,7 @@ export class ContractController {
   @Get("payment-create-options")
   @RequireProjectRole("payment.create")
   paymentCreateOptions(@Query("projectId") projectId: string) {
-    return this.contractRead.listCreateOptions(projectId);
+    return this.contractRead.listCreateOptions(projectId, { includeAffiliateFacts: true });
   }
 
   @Get(":contractId")

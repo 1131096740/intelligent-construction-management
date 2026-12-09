@@ -1,0 +1,780 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import {
+  abandonExternalContractApplication,
+  confirmExternalContractArchive,
+  confirmExternalContractSeal,
+  EXTERNAL_CONTRACT_STATUS_LABELS,
+  EXTERNAL_CONTRACT_TYPE_LABELS,
+  getExternalContractApplicationDetail,
+  reviewExternalContractApplication,
+  submitExternalContractApplication,
+  uploadExternalContractApplicationFile,
+  uploadExternalContractSignedArchive,
+  withdrawExternalContractApplication,
+  type ExternalContractApplicationDetail
+} from "../../api/external-contract-application.api";
+import {
+  downloadApprovalForm,
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../api/private-file.api";
+import { formatUnknownApiError } from "../../api/error-message";
+import { centsTextToYuanText } from "../../lib/money";
+
+const route = useRoute();
+const router = useRouter();
+
+const applicationId = computed(() => String(route.params.applicationId ?? ""));
+const detail = ref<ExternalContractApplicationDetail | null>(null);
+const loading = ref(false);
+const busy = ref(false);
+const errorText = ref("");
+
+// Review dialog state
+const reviewComment = ref("");
+const ownerRiskConfirmed = ref(false);
+const selfReviewReason = ref("");
+const reviewPassword = ref("");
+
+// Seal confirmation dialog
+const sealDialogVisible = ref(false);
+const sealPassword = ref("");
+const sealComment = ref("");
+
+// Archive upload state
+const signedAt = ref(new Date().toISOString().slice(0, 10));
+const archivePaperNumber = ref("");
+const signedUploadedFiles = ref<Array<{ id: string; originalName: string; sizeBytes: number }>>([]);
+const pendingSignedUploads = ref<UploadFile[]>([]);
+const uploadingSigned = ref(false);
+const confirmImmediately = ref(false);
+const archivePassword = ref("");
+const archiveSelfConfirmReason = ref("");
+
+// Director archive confirm dialog
+const archiveConfirmVisible = ref(false);
+const confirmArchivePassword = ref("");
+const confirmArchiveSelfReason = ref("");
+const confirmArchivePaperNumber = ref("");
+
+const APPROVAL_ACTION_LABELS: Record<string, string> = {
+  submit: "提交审批",
+  resubmit: "修改重提",
+  approve: "同意通过",
+  return_to_applicant: "退回修改",
+  reject: "驳回终止",
+  withdraw: "撤回"
+};
+
+const statusLabel = computed(() =>
+  detail.value ? (EXTERNAL_CONTRACT_STATUS_LABELS[detail.value.status] ?? detail.value.status) : ""
+);
+
+const statusTheme = computed(() => {
+  const s = detail.value?.status;
+  if (s === "effective") return "success";
+  if (s === "rejected" || s === "abandoned") return "danger";
+  if (s === "returned_for_revision") return "warning";
+  return "primary";
+});
+
+const typeBadgeText = computed(() =>
+  detail.value?.applicationType === "outside"
+    ? "表外合同（施工企业与下游签约）"
+    : "对上合同（施工企业与我方公司签约）"
+);
+
+const currentStepIndex = computed(() => {
+  const s = detail.value?.status;
+  if (!s) return 0;
+  if (s === "draft" || s === "returned_for_revision") return 0;
+  if (s === "in_approval" || s === "rejected" || s === "abandoned") return 1;
+  if (detail.value?.applicationType === "upward") {
+    if (s === "approved_pending_seal") return 2;
+    if (s === "seal_approved_pending_archive" || s === "pending_archive_confirm") return 3;
+    return 4;
+  }
+  if (s === "seal_approved_pending_archive" || s === "pending_archive_confirm") return 2;
+  return 3;
+});
+
+async function loadDetail() {
+  if (!applicationId.value) return;
+  loading.value = true;
+  errorText.value = "";
+  try {
+    const res = await getExternalContractApplicationDetail(applicationId.value);
+    detail.value = res;
+    archivePaperNumber.value = res.paperContractNumber ?? "";
+    confirmArchivePaperNumber.value = res.paperContractNumber ?? "";
+    signedAt.value = res.signedAt ? res.signedAt.slice(0, 10) : new Date().toISOString().slice(0, 10);
+    signedUploadedFiles.value = res.signedFiles.map((f) => ({
+      id: f.fileId,
+      originalName: f.originalName,
+      sizeBytes: f.sizeBytes
+    }));
+  } catch (err) {
+    errorText.value = formatUnknownApiError(err, "加载合同审批申请详情失败");
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function handleDownloadFile(fileId: string, originalName: string) {
+  try {
+    const capability = await getPrivateFileDownloadTicketCapability(fileId);
+    if (!capability.availableActions.includes("create_private_file_download_ticket")) {
+      throw new Error("当前账号无权下载该合同文件");
+    }
+    await downloadPrivateFileByTicket(fileId, {
+      downloadReason: `查阅合同资料 ${originalName}`
+    });
+  } catch (err) {
+    MessagePlugin.error(formatUnknownApiError(err, "下载文件失败"));
+  }
+}
+
+async function handleDownloadApprovalPdf() {
+  if (!detail.value?.approvalInstance) return;
+  try {
+    await downloadApprovalForm("external_contract_application", detail.value.id, {
+      expectedApprovalInstanceId: detail.value.approvalInstance.id,
+      downloadReason: "下载表外/对上合同审批单"
+    });
+  } catch (err) {
+    MessagePlugin.error(formatUnknownApiError(err, "下载审批单 PDF 失败"));
+  }
+}
+
+async function handleSubmit() {
+  if (!detail.value) return;
+  busy.value = true;
+  try {
+    await submitExternalContractApplication(detail.value.id);
+    MessagePlugin.success("已提交我方审批");
+    await loadDetail();
+  } catch (err) {
+    MessagePlugin.error(formatUnknownApiError(err, "提交审批失败"));
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleReview(decision: "approve" | "return_to_applicant" | "reject") {
+  if (!detail.value) return;
+  if (decision !== "approve" && !reviewComment.value.trim()) {
+    MessagePlugin.warning("退回或驳回时请填写审批意见");
+    return;
+  }
+  if (
+    decision === "approve" &&
+    detail.value.ownerContractRisk.requiresExplicitConfirmation &&
+    !ownerRiskConfirmed.value
+  ) {
+    MessagePlugin.warning("请先勾选确认业主主合同风险提示后再同意终审");
+    return;
+  }
+  busy.value = true;
+  try {
+    await reviewExternalContractApplication(detail.value.id, {
+      decision,
+      comment: reviewComment.value.trim() || undefined,
+      ownerContractRiskConfirmed: ownerRiskConfirmed.value || undefined,
+      selfReviewReason: detail.value.reviewContext.isSelfReview
+        ? selfReviewReason.value.trim() || undefined
+        : undefined,
+      confirmationPassword: detail.value.reviewContext.isSelfReview
+        ? reviewPassword.value || undefined
+        : undefined
+    });
+    MessagePlugin.success(
+      decision === "approve" ? "审批已通过" : decision === "return_to_applicant" ? "已退回经办人修改" : "已驳回申请"
+    );
+    reviewComment.value = "";
+    selfReviewReason.value = "";
+    reviewPassword.value = "";
+    ownerRiskConfirmed.value = false;
+    await loadDetail();
+  } catch (err) {
+    MessagePlugin.error(formatUnknownApiError(err, "审批处理失败"));
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleWithdraw() {
+  if (!detail.value) return;
+  busy.value = true;
+  try {
+    await withdrawExternalContractApplication(detail.value.id, "经办人主动撤回修改");
+    MessagePlugin.success("已撤回审批，可修改后重新送审");
+    await loadDetail();
+  } catch (err) {
+    MessagePlugin.error(formatUnknownApiError(err, "撤回审批失败"));
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleAbandon() {
+  if (!detail.value) return;
+  busy.value = true;
+  try {
+    await abandonExternalContractApplication(detail.value.id, "经办人放弃申请");
+    MessagePlugin.success("申请已作废放弃");
+    await loadDetail();
+  } catch (err) {
+    MessagePlugin.error(formatUnknownApiError(err, "放弃申请失败"));
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleConfirmSeal() {
+  if (!detail.value) return;
+  if (!sealPassword.value.trim()) {
+    MessagePlugin.warning("请输入当前登录密码");
+    return;
+  }
+  busy.value = true;
+  try {
+    await confirmExternalContractSeal(detail.value.id, {
+      confirmationPassword: sealPassword.value,
+      sealComment: sealComment.value.trim() || undefined
+    });
+    sealDialogVisible.value = false;
+    sealPassword.value = "";
+    sealComment.value = "";
+    MessagePlugin.success("已确认我方用章完成，可通知经办人上传双方签章归档原件");
+    await loadDetail();
+  } catch (err) {
+    MessagePlugin.error(formatUnknownApiError(err, "确认用章失败"));
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleSignedFileChange(files: UploadFile[]) {
+  const rawFiles = files
+    .map((item) => item.raw)
+    .filter((raw): raw is File => raw instanceof File);
+  pendingSignedUploads.value = [];
+  if (!rawFiles.length) return;
+  uploadingSigned.value = true;
+  try {
+    for (const file of rawFiles) {
+      const uploaded = await uploadExternalContractApplicationFile(file);
+      signedUploadedFiles.value.push({
+        id: uploaded.id,
+        originalName: uploaded.originalName,
+        sizeBytes: uploaded.sizeBytes
+      });
+    }
+    MessagePlugin.success(`已上传 ${rawFiles.length} 份双方签章扫描件`);
+  } catch (err) {
+    MessagePlugin.error(formatUnknownApiError(err, "上传双方签章扫描件失败"));
+  } finally {
+    uploadingSigned.value = false;
+  }
+}
+
+async function handleSubmitSignedArchive() {
+  if (!detail.value) return;
+  if (!signedUploadedFiles.value.length) {
+    MessagePlugin.warning("请至少上传 1 份双方签章原件扫描件");
+    return;
+  }
+  busy.value = true;
+  try {
+    await uploadExternalContractSignedArchive(detail.value.id, {
+      signedAt: signedAt.value,
+      paperContractNumber: archivePaperNumber.value.trim() || undefined,
+      signedFileIds: signedUploadedFiles.value.map((f) => f.id),
+      confirmImmediately: confirmImmediately.value,
+      confirmationPassword: confirmImmediately.value ? archivePassword.value : undefined,
+      selfConfirmReason: confirmImmediately.value
+        ? archiveSelfConfirmReason.value.trim() || undefined
+        : undefined
+    });
+    archivePassword.value = "";
+    archiveSelfConfirmReason.value = "";
+    MessagePlugin.success(
+      confirmImmediately.value ? "已归档生效并写入合同台账" : "已上传双方签章原件，等待合同部主管确认归档"
+    );
+    await loadDetail();
+  } catch (err) {
+    MessagePlugin.error(formatUnknownApiError(err, "提交双方签章归档失败"));
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleConfirmArchive() {
+  if (!detail.value) return;
+  if (!confirmArchivePassword.value.trim()) {
+    MessagePlugin.warning("请输入当前登录密码完成归档确认");
+    return;
+  }
+  busy.value = true;
+  try {
+    await confirmExternalContractArchive(detail.value.id, {
+      confirmationPassword: confirmArchivePassword.value,
+      selfConfirmReason: confirmArchiveSelfReason.value.trim() || undefined,
+      paperContractNumber: confirmArchivePaperNumber.value.trim() || undefined
+    });
+    archiveConfirmVisible.value = false;
+    confirmArchivePassword.value = "";
+    confirmArchiveSelfReason.value = "";
+    MessagePlugin.success("归档已确认生效，合同已正式进入台账");
+    await loadDetail();
+  } catch (err) {
+    MessagePlugin.error(formatUnknownApiError(err, "确认归档生效失败"));
+  } finally {
+    busy.value = false;
+  }
+}
+
+watch(applicationId, () => {
+  void loadDetail();
+});
+
+onMounted(() => {
+  void loadDetail();
+});
+</script>
+
+<template>
+  <section class="ext-detail-page">
+    <t-alert v-if="errorText" theme="error" :message="errorText" />
+
+    <t-card v-if="detail" :bordered="true">
+      <div class="ext-detail-header">
+        <div>
+          <t-space align="center">
+            <h2 class="ext-detail-title">{{ detail.contractName }}</h2>
+            <t-tag :theme="detail.applicationType === 'outside' ? 'warning' : 'primary'" variant="light">
+              {{ typeBadgeText }}
+            </t-tag>
+            <t-tag :theme="statusTheme" variant="light-outline">{{ statusLabel }}</t-tag>
+            <t-tag theme="default" variant="outline">新签审批</t-tag>
+          </t-space>
+          <p class="ext-detail-meta">
+            审批单号：{{ detail.applicationCode }}
+            <span v-if="detail.paperContractNumber"> · 纸面合同号：{{ detail.paperContractNumber }}</span>
+            · 项目：{{ detail.project.name }}（{{ detail.project.code }}）
+            · 经办人：{{ detail.applicantName }}
+          </p>
+        </div>
+
+        <t-space>
+          <t-button
+            v-if="detail.availableActions.includes('edit')"
+            variant="outline"
+            @click="router.push(`/合同工作台/表外对上新建?editId=${encodeURIComponent(detail.id)}`)"
+          >
+            编辑草稿
+          </t-button>
+          <t-button
+            v-if="detail.availableActions.includes('submit')"
+            theme="primary"
+            :loading="busy"
+            @click="handleSubmit"
+          >
+            提交审批
+          </t-button>
+          <t-button
+            v-if="detail.availableActions.includes('withdraw')"
+            theme="warning"
+            variant="outline"
+            :loading="busy"
+            @click="handleWithdraw"
+          >
+            撤回修改
+          </t-button>
+          <t-button
+            v-if="detail.availableActions.includes('abandon')"
+            theme="danger"
+            variant="outline"
+            :loading="busy"
+            @click="handleAbandon"
+          >
+            放弃申请
+          </t-button>
+          <t-button
+            v-if="detail.approvalInstance?.status === 'approved'"
+            variant="outline"
+            @click="handleDownloadApprovalPdf"
+          >
+            下载审批单 PDF
+          </t-button>
+          <t-button variant="outline" @click="router.push('/合同工作台')">返回合同工作台</t-button>
+        </t-space>
+      </div>
+
+      <t-steps :current="currentStepIndex" readonly class="ext-steps">
+        <t-step-item title="起草与上传文档" />
+        <t-step-item title="我方审批链审批" />
+        <t-step-item
+          v-if="detail.applicationType === 'upward'"
+          title="综合部线下用章确认"
+        />
+        <t-step-item title="双方签章归档确认" />
+        <t-step-item title="正式生效入账" />
+      </t-steps>
+
+      <t-alert
+        v-if="detail.ownerContractRisk"
+        :theme="
+          detail.ownerContractRisk.status === 'clear' || detail.applicationType === 'upward'
+            ? 'info'
+            : detail.ownerContractRisk.status === 'uncapped_owner_contract'
+              ? 'info'
+              : 'warning'
+        "
+        :message="detail.ownerContractRisk.message"
+        class="ext-section"
+      />
+
+      <t-descriptions :column="2" bordered class="ext-section">
+        <t-descriptions-item label="甲方（施工企业）">{{ detail.affiliateNameSnapshot }}</t-descriptions-item>
+        <t-descriptions-item
+          :label="detail.applicationType === 'upward' ? '乙方（我方参与公司）' : '乙方（下游合作单位）'"
+        >
+          {{ detail.counterpartyName }}
+        </t-descriptions-item>
+        <t-descriptions-item label="合同类型">
+          {{ EXTERNAL_CONTRACT_TYPE_LABELS[detail.contractTypeKey] ?? detail.contractTypeKey }}
+        </t-descriptions-item>
+        <t-descriptions-item label="合同金额">
+          {{
+            detail.amountNature === "uncapped" || !detail.amountCents
+              ? "无固定总额上限（按实结算）"
+              : `${centsTextToYuanText(detail.amountCents)} 元`
+          }}
+        </t-descriptions-item>
+        <t-descriptions-item label="参考税率">
+          {{ detail.taxRateBps !== null ? `${detail.taxRateBps / 100}%` : "未填" }}
+        </t-descriptions-item>
+        <t-descriptions-item label="实际签订日期">
+          {{ detail.signedAt ? detail.signedAt.slice(0, 10) : "待双方签章归档时登记" }}
+        </t-descriptions-item>
+        <t-descriptions-item label="主要内容摘要" :span="2">
+          {{ detail.summary }}
+        </t-descriptions-item>
+        <t-descriptions-item v-if="detail.paymentTermsSummary" label="付款及结算条款" :span="2">
+          {{ detail.paymentTermsSummary }}
+        </t-descriptions-item>
+        <t-descriptions-item v-if="detail.advanceAllowed" label="合同预付款约定" :span="2">
+          上限 {{ detail.advanceLimitCents ? `${centsTextToYuanText(detail.advanceLimitCents)} 元` : "—" }} ·
+          {{ detail.advanceTermsSummary }}
+        </t-descriptions-item>
+      </t-descriptions>
+
+      <div class="ext-section">
+        <h3 class="ext-block-title">待审合同草稿文档（{{ detail.draftFiles.length }} 份）</h3>
+        <div v-if="detail.draftFiles.length" class="ext-file-list">
+          <div v-for="file in detail.draftFiles" :key="file.id" class="ext-file-row">
+            <span>{{ file.originalName }}（{{ Math.max(1, Math.round(file.sizeBytes / 1024)) }} KB）</span>
+            <t-button size="small" variant="text" theme="primary" @click="handleDownloadFile(file.fileId, file.originalName)">
+              下载查阅
+            </t-button>
+          </div>
+        </div>
+        <t-empty v-else description="暂未上传待审草稿文档" />
+      </div>
+
+      <div v-if="detail.signedFiles.length" class="ext-section">
+        <h3 class="ext-block-title">双方签章归档原件（{{ detail.signedFiles.length }} 份）</h3>
+        <div class="ext-file-list">
+          <div v-for="file in detail.signedFiles" :key="file.id" class="ext-file-row">
+            <span>{{ file.originalName }}（{{ Math.max(1, Math.round(file.sizeBytes / 1024)) }} KB）</span>
+            <t-button size="small" variant="text" theme="primary" @click="handleDownloadFile(file.fileId, file.originalName)">
+              下载原件
+            </t-button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Inline approval review panel -->
+      <t-card
+        v-if="detail.availableActions.includes('review')"
+        title="当前节点审批处理"
+        :bordered="true"
+        class="ext-section"
+      >
+        <t-form label-align="top">
+          <t-form-item label="审批意见（退回/驳回必填）">
+            <t-textarea v-model="reviewComment" placeholder="请填写审批意见" />
+          </t-form-item>
+
+          <t-form-item v-if="detail.ownerContractRisk.requiresExplicitConfirmation">
+            <t-checkbox v-model="ownerRiskConfirmed">
+              我已知晓本项目业主主合同风险提示，仍同意通过本次表外合同终审
+            </t-checkbox>
+          </t-form-item>
+
+          <div v-if="detail.reviewContext.isSelfReview" class="ext-self-review-box">
+            <t-alert
+              theme="warning"
+              message="当前账号为本单发起人，执行自审需填写自审原因并输入当前登录密码二次确认。"
+              class="ext-mb"
+            />
+            <div class="ext-grid-2">
+              <t-form-item label="自审原因" required-mark>
+                <t-input v-model="selfReviewReason" placeholder="例如：合同部主管直接经办审核" />
+              </t-form-item>
+              <t-form-item label="当前登录密码" required-mark>
+                <t-input v-model="reviewPassword" type="password" placeholder="请输入登录密码" />
+              </t-form-item>
+            </div>
+          </div>
+
+          <t-space class="ext-mt">
+            <t-button theme="primary" :loading="busy" @click="handleReview('approve')">
+              同意通过
+            </t-button>
+            <t-button theme="warning" variant="outline" :loading="busy" @click="handleReview('return_to_applicant')">
+              退回申请人修改
+            </t-button>
+            <t-button theme="danger" variant="outline" :loading="busy" @click="handleReview('reject')">
+              驳回终止
+            </t-button>
+          </t-space>
+        </t-form>
+      </t-card>
+
+      <!-- Comprehensive director seal confirmation (upward only) -->
+      <t-card
+        v-if="detail.availableActions.includes('confirm_seal')"
+        title="综合部线下用章确认（仅对上合同）"
+        :bordered="true"
+        class="ext-section"
+      >
+        <p class="ext-hint">请确认我方已完成该对上合同线下盖章后，点击下方按钮放行进入双签归档阶段。</p>
+        <t-button theme="primary" @click="sealDialogVisible = true">确认我方用章已完成</t-button>
+      </t-card>
+
+      <!-- Upload mutually signed archive scan -->
+      <t-card
+        v-if="detail.availableActions.includes('upload_signed_archive')"
+        title="上传双方签章合同原件扫描件"
+        :bordered="true"
+        class="ext-section"
+      >
+        <t-form label-align="top">
+          <div class="ext-grid-2">
+            <t-form-item label="实际签订日期" required-mark>
+              <t-date-picker v-model="signedAt" value-type="YYYY-MM-DD" />
+            </t-form-item>
+            <t-form-item label="纸面合同编号（选填，留空则沿用审批单号）">
+              <t-input v-model="archivePaperNumber" placeholder="例如：HT-2026-088" />
+            </t-form-item>
+          </div>
+
+          <t-form-item label="双方签章扫描件（须独立上传，不能直接复用草稿文件）" required-mark>
+            <t-upload
+              v-model="pendingSignedUploads"
+              theme="file-input"
+              :auto-upload="false"
+              multiple
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              :disabled="uploadingSigned || busy"
+              :placeholder="uploadingSigned ? '正在上传...' : '选择并上传双方签章原件扫描件'"
+              @change="handleSignedFileChange"
+            />
+            <div v-if="signedUploadedFiles.length" class="ext-file-list ext-mt">
+              <div v-for="file in signedUploadedFiles" :key="file.id" class="ext-file-row">
+                <span>{{ file.originalName }}</span>
+                <t-button
+                  size="small"
+                  variant="text"
+                  theme="danger"
+                  @click="signedUploadedFiles = signedUploadedFiles.filter((f) => f.id !== file.id)"
+                >
+                  移除
+                </t-button>
+              </div>
+            </div>
+          </t-form-item>
+
+          <div
+            v-if="detail.availableActions.includes('confirm_archive') || detail.applicantRoleKey === 'contract_director'"
+            class="ext-mb"
+          >
+            <t-checkbox v-model="confirmImmediately">
+              我是合同部主管，上传后同时确认归档生效（需输入密码）
+            </t-checkbox>
+            <div v-if="confirmImmediately" class="ext-grid-2 ext-mt">
+              <t-form-item label="当前登录密码" required-mark>
+                <t-input v-model="archivePassword" type="password" placeholder="请输入登录密码" />
+              </t-form-item>
+              <t-form-item label="自录自认说明（选填）">
+                <t-input v-model="archiveSelfConfirmReason" placeholder="例如：主管亲自核对双签原件" />
+              </t-form-item>
+            </div>
+          </div>
+
+          <t-button theme="primary" :loading="busy" @click="handleSubmitSignedArchive">
+            {{ confirmImmediately ? "上传并立即归档生效" : "提交双签原件等待主管确认" }}
+          </t-button>
+        </t-form>
+      </t-card>
+
+      <!-- Contract director archive confirmation -->
+      <t-card
+        v-if="detail.availableActions.includes('confirm_archive')"
+        title="合同部主管归档确认"
+        :bordered="true"
+        class="ext-section"
+      >
+        <p class="ext-hint">
+          确认归档后，系统将自动把本合同写入正式台账；若为表外合同，将同步把下游合作单位自动入库并按合同类型分类，同时计入项目经营总账。
+        </p>
+        <t-button theme="primary" @click="archiveConfirmVisible = true">确认归档生效</t-button>
+      </t-card>
+
+      <!-- Approval history -->
+      <div v-if="detail.approvalInstance" class="ext-section">
+        <h3 class="ext-block-title">审批流转记录</h3>
+        <div class="ext-log-list">
+          <div
+            v-for="log in detail.approvalInstance.actionLogs"
+            :key="log.id"
+            class="ext-log-item"
+          >
+            <strong>{{ log.actorName }}</strong>
+            <span>（{{ APPROVAL_ACTION_LABELS[log.action] ?? log.action }}）</span>
+            <span v-if="log.comment">：{{ log.comment }}</span>
+            <span class="ext-log-time">{{ log.createdAt.slice(0, 19).replace("T", " ") }}</span>
+          </div>
+        </div>
+      </div>
+    </t-card>
+
+    <t-dialog
+      v-model:visible="sealDialogVisible"
+      header="确认对上合同我方用章完成"
+      :confirm-btn="{ content: '确认完成', loading: busy }"
+      @confirm="handleConfirmSeal"
+    >
+      <t-form label-align="top">
+        <t-form-item label="当前登录密码" required-mark>
+          <t-input v-model="sealPassword" type="password" placeholder="请输入登录密码" />
+        </t-form-item>
+        <t-form-item label="用章备注（选填）">
+          <t-input v-model="sealComment" placeholder="例如：已加盖公章及骑缝章" />
+        </t-form-item>
+      </t-form>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="archiveConfirmVisible"
+      header="确认双方签章原件归档生效"
+      :confirm-btn="{ content: '确认归档生效', loading: busy }"
+      @confirm="handleConfirmArchive"
+    >
+      <t-form label-align="top">
+        <t-form-item label="最终纸面合同编号（选填）">
+          <t-input v-model="confirmArchivePaperNumber" placeholder="留空则沿用原编号" />
+        </t-form-item>
+        <t-form-item label="当前登录密码" required-mark>
+          <t-input v-model="confirmArchivePassword" type="password" placeholder="请输入登录密码" />
+        </t-form-item>
+        <t-form-item label="主管自认说明（如由本人上传时填写）">
+          <t-input v-model="confirmArchiveSelfReason" placeholder="选填" />
+        </t-form-item>
+      </t-form>
+    </t-dialog>
+  </section>
+</template>
+
+<style scoped>
+.ext-detail-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-md);
+}
+.ext-detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--jg-space-md);
+}
+.ext-detail-title {
+  margin: 0;
+  font-size: 20px;
+}
+.ext-detail-meta {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-text-secondary);
+  font-size: 13px;
+}
+.ext-steps {
+  margin-top: var(--jg-space-lg);
+}
+.ext-section {
+  margin-top: var(--jg-space-lg);
+}
+.ext-block-title {
+  margin: 0 0 var(--jg-space-sm);
+  font-size: 15px;
+}
+.ext-file-list,
+.ext-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+}
+.ext-file-row,
+.ext-log-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  background: var(--jg-bg-panel);
+  border-radius: 4px;
+}
+.ext-log-time {
+  margin-left: auto;
+  color: var(--jg-color-text-secondary);
+  font-size: 12px;
+}
+.ext-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--jg-space-md);
+}
+.ext-self-review-box {
+  margin-top: var(--jg-space-sm);
+  padding: var(--jg-space-sm);
+  background: var(--jg-bg-panel);
+  border-radius: 4px;
+}
+.ext-upload-trigger {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--jg-space-xs) var(--jg-space-md);
+  border: 1px dashed var(--td-brand-color);
+  border-radius: 4px;
+  color: var(--td-brand-color);
+  cursor: pointer;
+}
+.ext-file-input {
+  display: none;
+}
+.ext-hint {
+  margin: 0 0 var(--jg-space-sm);
+  color: var(--jg-color-text-secondary);
+}
+.ext-mt {
+  margin-top: var(--jg-space-sm);
+}
+.ext-mb {
+  margin-bottom: var(--jg-space-sm);
+}
+</style>

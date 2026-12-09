@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 424,
+    "registeredActionCount": 440,
     "pageActionCount": 103,
-    "backgroundActionCount": 321,
-    "reachableVueFileCount": 237,
-    "routeRootCount": 89,
-    "totalVueFileCount": 237,
-    "parsedVueFileCount": 237,
-    "reachableProductionModuleCount": 410,
-    "templateEventDirectiveCount": 1455,
+    "backgroundActionCount": 337,
+    "reachableVueFileCount": 242,
+    "routeRootCount": 91,
+    "totalVueFileCount": 242,
+    "parsedVueFileCount": 242,
+    "reachableProductionModuleCount": 417,
+    "templateEventDirectiveCount": 1508,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 416,
-    "candidateProductionMutationConsumerCount": 416,
-    "acceptedProductionMutationConsumerCount": 416,
-    "productionMutationConsumerPairCount": 416,
+    "coveredProductionMutationConsumerCount": 442,
+    "candidateProductionMutationConsumerCount": 442,
+    "acceptedProductionMutationConsumerCount": 442,
+    "productionMutationConsumerPairCount": 442,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 415,
-    "reachableProductionModuleCount": 410,
-    "totalVueFileCount": 237,
-    "parsedVueFileCount": 237
+    "totalProductionModuleCount": 422,
+    "reachableProductionModuleCount": 417,
+    "totalVueFileCount": 242,
+    "parsedVueFileCount": 242
   },
   "actions": [
     {
@@ -385,7 +385,7 @@
         "event": "confirm",
         "handler": "submitConfirm",
         "kind": "event",
-        "sourceLine": 757,
+        "sourceLine": 776,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -458,7 +458,7 @@
         "event": "click",
         "handler": "submitRecord",
         "kind": "event",
-        "sourceLine": 741,
+        "sourceLine": 756,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -8286,7 +8286,7 @@
         "event": "call",
         "handler": "submitCostAttribution",
         "kind": "background_call",
-        "sourceLine": 2587,
+        "sourceLine": 2618,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8354,7 +8354,7 @@
         "event": "call",
         "handler": "submitCostAttributionReview",
         "kind": "background_call",
-        "sourceLine": 2630,
+        "sourceLine": 2661,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11706,6 +11706,939 @@
             "localCallChain": [
               "withdrawExpenseClaimWithCapability",
               "withdrawExpenseClaim"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "external-contract.abandon",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "ownerRoutePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleAbandon",
+        "kind": "background_call",
+        "sourceLine": 222,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "abandon",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "wrapper": "abandonExternalContractApplication",
+          "method": "POST",
+          "path": "/external-contract-applications/:param/abandon",
+          "normalizedKey": "POST /external-contract-applications/:param/abandon",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/external-contract-applications/:applicationId/abandon",
+            "normalizedKey": "POST /external-contract-applications/:param/abandon",
+            "controller": "ExternalContractApplicationController",
+            "handler": "abandon",
+            "sourceFile": "services/api/src/external-contract-application/external-contract-application.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director",
+              "contract_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleAbandon",
+              "abandonExternalContractApplication"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "external-contract.approval-form.download",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "ownerRoutePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleDownloadApprovalPdf",
+        "kind": "background_call",
+        "sourceLine": 140,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "download_approval_form",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadApprovalForm",
+          "method": "POST",
+          "path": "/approval-forms/:param/:param/download",
+          "normalizedKey": "POST /approval-forms/:param/:param/download",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/approval-forms/:businessType/:businessId/download",
+            "normalizedKey": "POST /approval-forms/:param/:param/download",
+            "controller": "ApprovalFormController",
+            "handler": "download",
+            "sourceFile": "services/api/src/approval/approval-form.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleDownloadApprovalPdf",
+              "downloadApprovalForm"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "external-contract.archive.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "ownerRoutePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleConfirmArchive",
+        "kind": "background_call",
+        "sourceLine": 315,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "confirm_archive",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "wrapper": "confirmExternalContractArchive",
+          "method": "POST",
+          "path": "/external-contract-applications/:param/archive-confirm",
+          "normalizedKey": "POST /external-contract-applications/:param/archive-confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/external-contract-applications/:applicationId/archive-confirm",
+            "normalizedKey": "POST /external-contract-applications/:param/archive-confirm",
+            "controller": "ExternalContractApplicationController",
+            "handler": "confirmArchive",
+            "sourceFile": "services/api/src/external-contract-application/external-contract-application.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleConfirmArchive",
+              "confirmExternalContractArchive"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "external-contract.confirm-seal",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "ownerRoutePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleConfirmSeal",
+        "kind": "background_call",
+        "sourceLine": 236,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "confirm_seal",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "wrapper": "confirmExternalContractSeal",
+          "method": "POST",
+          "path": "/external-contract-applications/:param/confirm-seal",
+          "normalizedKey": "POST /external-contract-applications/:param/confirm-seal",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/external-contract-applications/:applicationId/confirm-seal",
+            "normalizedKey": "POST /external-contract-applications/:param/confirm-seal",
+            "controller": "ExternalContractApplicationController",
+            "handler": "confirmSeal",
+            "sourceFile": "services/api/src/external-contract-application/external-contract-application.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleConfirmSeal",
+              "confirmExternalContractSeal"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "external-contract.create-and-submit",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上新建"
+      ],
+      "ownerRoutePaths": [
+        "/合同工作台/表外对上新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleSave",
+        "kind": "background_call",
+        "sourceLine": 282,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "hasAuthorizedProjects",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "wrapper": "createExternalContractApplication",
+          "method": "POST",
+          "path": "/external-contract-applications",
+          "normalizedKey": "POST /external-contract-applications",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/external-contract-applications",
+            "normalizedKey": "POST /external-contract-applications",
+            "controller": "ExternalContractApplicationController",
+            "handler": "create",
+            "sourceFile": "services/api/src/external-contract-application/external-contract-application.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director",
+              "contract_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleSave",
+              "createExternalContractApplication"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "wrapper": "submitExternalContractApplication",
+          "method": "POST",
+          "path": "/external-contract-applications/:param/submit",
+          "normalizedKey": "POST /external-contract-applications/:param/submit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/external-contract-applications/:applicationId/submit",
+            "normalizedKey": "POST /external-contract-applications/:param/submit",
+            "controller": "ExternalContractApplicationController",
+            "handler": "submit",
+            "sourceFile": "services/api/src/external-contract-application/external-contract-application.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director",
+              "contract_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleSave",
+              "submitExternalContractApplication"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "wrapper": "updateExternalContractApplication",
+          "method": "PATCH",
+          "path": "/external-contract-applications/:param",
+          "normalizedKey": "PATCH /external-contract-applications/:param",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "PATCH",
+            "path": "/external-contract-applications/:applicationId",
+            "normalizedKey": "PATCH /external-contract-applications/:param",
+            "controller": "ExternalContractApplicationController",
+            "handler": "updateDraft",
+            "sourceFile": "services/api/src/external-contract-application/external-contract-application.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director",
+              "contract_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleSave",
+              "updateExternalContractApplication"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "external-contract.draft-file.upload",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上新建"
+      ],
+      "ownerRoutePaths": [
+        "/合同工作台/表外对上新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleUploadFilesChange",
+        "kind": "background_call",
+        "sourceLine": 183,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "hasAuthorizedProjects",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "wrapper": "uploadExternalContractApplicationFile",
+          "method": "POST",
+          "path": "/external-contract-applications/file-uploads",
+          "normalizedKey": "POST /external-contract-applications/file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/external-contract-applications/file-uploads",
+            "normalizedKey": "POST /external-contract-applications/file-uploads",
+            "controller": "ExternalContractApplicationController",
+            "handler": "uploadPrivateFile",
+            "sourceFile": "services/api/src/external-contract-application/external-contract-application.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director",
+              "contract_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleUploadFilesChange",
+              "uploadExternalContractApplicationFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "external-contract.private-file.download",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "ownerRoutePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleDownloadFile",
+        "kind": "background_call",
+        "sourceLine": 126,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleDownloadFile",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 124,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleDownloadFile",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 124,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "external-contract.review",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "ownerRoutePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleReview",
+        "kind": "background_call",
+        "sourceLine": 166,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "review",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "wrapper": "reviewExternalContractApplication",
+          "method": "POST",
+          "path": "/external-contract-applications/:param/review",
+          "normalizedKey": "POST /external-contract-applications/:param/review",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/external-contract-applications/:applicationId/review",
+            "normalizedKey": "POST /external-contract-applications/:param/review",
+            "controller": "ExternalContractApplicationController",
+            "handler": "reviewApproval",
+            "sourceFile": "services/api/src/external-contract-application/external-contract-application.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleReview",
+              "reviewExternalContractApplication"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "external-contract.signed-archive.submit",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "ownerRoutePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleSubmitSignedArchive",
+        "kind": "background_call",
+        "sourceLine": 284,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "upload_signed_archive",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "wrapper": "uploadExternalContractSignedArchive",
+          "method": "POST",
+          "path": "/external-contract-applications/:param/archive-upload",
+          "normalizedKey": "POST /external-contract-applications/:param/archive-upload",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/external-contract-applications/:applicationId/archive-upload",
+            "normalizedKey": "POST /external-contract-applications/:param/archive-upload",
+            "controller": "ExternalContractApplicationController",
+            "handler": "uploadSignedArchive",
+            "sourceFile": "services/api/src/external-contract-application/external-contract-application.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director",
+              "contract_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleSubmitSignedArchive",
+              "uploadExternalContractSignedArchive"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "external-contract.signed-file.upload",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "ownerRoutePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleSignedFileChange",
+        "kind": "background_call",
+        "sourceLine": 260,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "upload_signed_archive",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "wrapper": "uploadExternalContractApplicationFile",
+          "method": "POST",
+          "path": "/external-contract-applications/file-uploads",
+          "normalizedKey": "POST /external-contract-applications/file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/external-contract-applications/file-uploads",
+            "normalizedKey": "POST /external-contract-applications/file-uploads",
+            "controller": "ExternalContractApplicationController",
+            "handler": "uploadPrivateFile",
+            "sourceFile": "services/api/src/external-contract-application/external-contract-application.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director",
+              "contract_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleSignedFileChange",
+              "uploadExternalContractApplicationFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "external-contract.submit",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "ownerRoutePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleSubmit",
+        "kind": "background_call",
+        "sourceLine": 152,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "submit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "wrapper": "submitExternalContractApplication",
+          "method": "POST",
+          "path": "/external-contract-applications/:param/submit",
+          "normalizedKey": "POST /external-contract-applications/:param/submit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/external-contract-applications/:applicationId/submit",
+            "normalizedKey": "POST /external-contract-applications/:param/submit",
+            "controller": "ExternalContractApplicationController",
+            "handler": "submit",
+            "sourceFile": "services/api/src/external-contract-application/external-contract-application.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director",
+              "contract_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleSubmit",
+              "submitExternalContractApplication"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "external-contract.withdraw",
+      "usage": "background",
+      "routePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "ownerRoutePaths": [
+        "/合同工作台/表外对上/:applicationId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "handleWithdraw",
+        "kind": "background_call",
+        "sourceLine": 208,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "detail.availableActions",
+        "key": "withdraw",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/external-contract-application.api.ts",
+          "wrapper": "withdrawExternalContractApplication",
+          "method": "POST",
+          "path": "/external-contract-applications/:param/withdraw",
+          "normalizedKey": "POST /external-contract-applications/:param/withdraw",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/external-contract-applications/:applicationId/withdraw",
+            "normalizedKey": "POST /external-contract-applications/:param/withdraw",
+            "controller": "ExternalContractApplicationController",
+            "handler": "withdraw",
+            "sourceFile": "services/api/src/external-contract-application/external-contract-application.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "contract_director",
+              "contract_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleWithdraw",
+              "withdrawExternalContractApplication"
             ]
           },
           "ticketFollowups": []
@@ -18583,6 +19516,642 @@
       ]
     },
     {
+      "id": "owner-contract.lifecycle.action",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "ownerRoutePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitAction",
+        "kind": "background_call",
+        "sourceLine": 404,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "data.availableActions",
+        "key": "confirm_owner_contract",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "wrapper": "confirmProjectOwnerContract",
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/confirmation",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/confirmation",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-contracts/:ownerContractId/confirmation",
+            "normalizedKey": "POST /projects/:param/owner-contracts/:param/confirmation",
+            "controller": "ProjectController",
+            "handler": "confirmOwnerContract",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_contract.confirm"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitAction",
+              "confirmProjectOwnerContract"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "wrapper": "confirmProjectOwnerContractSupplement",
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/supplements/:param/confirmation",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements/:param/confirmation",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-contracts/:ownerContractId/supplements/:supplementId/confirmation",
+            "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements/:param/confirmation",
+            "controller": "ProjectController",
+            "handler": "confirmOwnerContractSupplement",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_contract.confirm"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitAction",
+              "confirmProjectOwnerContractSupplement"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "wrapper": "returnProjectOwnerContract",
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/return",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-contracts/:ownerContractId/return",
+            "normalizedKey": "POST /projects/:param/owner-contracts/:param/return",
+            "controller": "ProjectController",
+            "handler": "returnOwnerContract",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_contract.confirm"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitAction",
+              "returnProjectOwnerContract"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "wrapper": "returnProjectOwnerContractSupplement",
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/supplements/:param/return",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-contracts/:ownerContractId/supplements/:supplementId/return",
+            "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements/:param/return",
+            "controller": "ProjectController",
+            "handler": "returnOwnerContractSupplement",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_contract.confirm"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitAction",
+              "returnProjectOwnerContractSupplement"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "wrapper": "voidProjectOwnerContract",
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/void",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/void",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-contracts/:ownerContractId/void",
+            "normalizedKey": "POST /projects/:param/owner-contracts/:param/void",
+            "controller": "ProjectController",
+            "handler": "voidOwnerContract",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_contract.confirm"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitAction",
+              "voidProjectOwnerContract"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "wrapper": "voidProjectOwnerContractSupplement",
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/supplements/:param/void",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements/:param/void",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-contracts/:ownerContractId/supplements/:supplementId/void",
+            "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements/:param/void",
+            "controller": "ProjectController",
+            "handler": "voidOwnerContractSupplement",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_contract.confirm"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitAction",
+              "voidProjectOwnerContractSupplement"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "wrapper": "withdrawProjectOwnerContract",
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/withdraw",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/withdraw",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-contracts/:ownerContractId/withdraw",
+            "normalizedKey": "POST /projects/:param/owner-contracts/:param/withdraw",
+            "controller": "ProjectController",
+            "handler": "withdrawOwnerContract",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_contract.record"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitAction",
+              "withdrawProjectOwnerContract"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "wrapper": "withdrawProjectOwnerContractSupplement",
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/supplements/:param/withdraw",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements/:param/withdraw",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-contracts/:ownerContractId/supplements/:supplementId/withdraw",
+            "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements/:param/withdraw",
+            "controller": "ProjectController",
+            "handler": "withdrawOwnerContractSupplement",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_contract.record"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitAction",
+              "withdrawProjectOwnerContractSupplement"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "owner-contract.private-file.download",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "ownerRoutePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "openProtectedFile",
+        "kind": "background_call",
+        "sourceLine": 487,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "openProtectedFile",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 124,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "openProtectedFile",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 124,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "owner-contract.record",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "ownerRoutePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitRecord",
+        "kind": "background_call",
+        "sourceLine": 264,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "data.availableActions",
+        "key": "record_owner_contract",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "wrapper": "recordProjectOwnerContract",
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts",
+          "normalizedKey": "POST /projects/:param/owner-contracts",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-contracts",
+            "normalizedKey": "POST /projects/:param/owner-contracts",
+            "controller": "ProjectController",
+            "handler": "recordOwnerContract",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_contract.record"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitRecord",
+              "recordProjectOwnerContract"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "wrapper": "uploadProjectOwnerContractFile",
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/file-uploads",
+          "normalizedKey": "POST /projects/:param/owner-contracts/file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-contracts/file-uploads",
+            "normalizedKey": "POST /projects/:param/owner-contracts/file-uploads",
+            "controller": "ProjectController",
+            "handler": "uploadOwnerContractFile",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_contract.record"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitRecord",
+              "uploadProjectOwnerContractFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "owner-contract.supplement.record",
+      "usage": "background",
+      "routePaths": [
+        "/项目经营"
+      ],
+      "ownerRoutePaths": [
+        "/项目经营"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitSupplement",
+        "kind": "background_call",
+        "sourceLine": 344,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "data.availableActions",
+        "key": "record_owner_contract",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "wrapper": "recordProjectOwnerContractSupplement",
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/:param/supplements",
+          "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-contracts/:ownerContractId/supplements",
+            "normalizedKey": "POST /projects/:param/owner-contracts/:param/supplements",
+            "controller": "ProjectController",
+            "handler": "recordOwnerContractSupplement",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_contract.record"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitSupplement",
+              "recordProjectOwnerContractSupplement"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/project-owner-contract.api.ts",
+          "wrapper": "uploadProjectOwnerContractFile",
+          "method": "POST",
+          "path": "/projects/:param/owner-contracts/file-uploads",
+          "normalizedKey": "POST /projects/:param/owner-contracts/file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/projects/:projectId/owner-contracts/file-uploads",
+            "normalizedKey": "POST /projects/:param/owner-contracts/file-uploads",
+            "controller": "ProjectController",
+            "handler": "uploadOwnerContractFile",
+            "sourceFile": "services/api/src/project/project.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "project.owner_contract.record"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitSupplement",
+              "uploadProjectOwnerContractFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "payment-approval.approve",
       "usage": "page_action",
       "routePaths": [
@@ -18597,7 +20166,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalApprove",
         "kind": "event",
-        "sourceLine": 691,
+        "sourceLine": 708,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -18662,7 +20231,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalReject",
         "kind": "event",
-        "sourceLine": 719,
+        "sourceLine": 736,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -18727,7 +20296,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalReturn",
         "kind": "event",
-        "sourceLine": 734,
+        "sourceLine": 751,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -18996,7 +20565,7 @@
         "event": "call",
         "handler": "abandonPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 2354,
+        "sourceLine": 2384,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19061,7 +20630,7 @@
         "event": "call",
         "handler": "downloadPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 2378,
+        "sourceLine": 2408,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19128,7 +20697,7 @@
         "event": "call",
         "handler": "delegatePaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2366,
+        "sourceLine": 2396,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19193,7 +20762,7 @@
         "event": "call",
         "handler": "downloadPaymentPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2451,
+        "sourceLine": 2481,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19258,7 +20827,7 @@
         "event": "call",
         "handler": "recordPaymentFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 2401,
+        "sourceLine": 2431,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19323,7 +20892,7 @@
         "event": "call",
         "handler": "recordPaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2413,
+        "sourceLine": 2443,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19424,7 +20993,7 @@
         "event": "call",
         "handler": "generatePaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2392,
+        "sourceLine": 2422,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19489,7 +21058,7 @@
         "event": "call",
         "handler": "reviseAndSubmitPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2342,
+        "sourceLine": 2372,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19554,7 +21123,7 @@
         "event": "call",
         "handler": "transferPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2430,
+        "sourceLine": 2460,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19619,7 +21188,7 @@
         "event": "call",
         "handler": "withdrawPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2442,
+        "sourceLine": 2472,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19684,7 +21253,7 @@
         "event": "call",
         "handler": "withdrawPaymentRemainderWithCapability",
         "kind": "background_call",
-        "sourceLine": 2330,
+        "sourceLine": 2360,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19749,7 +21318,7 @@
         "event": "confirm",
         "handler": "confirmPaymentExecution",
         "kind": "event",
-        "sourceLine": 749,
+        "sourceLine": 766,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -19886,7 +21455,7 @@
         "event": "call",
         "handler": "createPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 994,
+        "sourceLine": 1263,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20565,7 +22134,7 @@
         "event": "call",
         "handler": "reconcileProjectCloseImpactsWithCapability",
         "kind": "background_call",
-        "sourceLine": 2466,
+        "sourceLine": 2497,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -20866,7 +22435,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseApprovalPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 3642,
+        "sourceLine": 3673,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20931,7 +22500,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 3604,
+        "sourceLine": 3635,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20996,7 +22565,7 @@
         "event": "call",
         "handler": "uploadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2968,
+        "sourceLine": 2999,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21061,7 +22630,7 @@
         "event": "call",
         "handler": "createProjectExpenseRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 2952,
+        "sourceLine": 2983,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21364,7 +22933,7 @@
         "event": "call",
         "handler": "recordProjectExpensePurchaseExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 3563,
+        "sourceLine": 3594,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23063,7 +24632,7 @@
         "event": "confirm",
         "handler": "submitOperatingProjectionExport",
         "kind": "event",
-        "sourceLine": 1208,
+        "sourceLine": 1223,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -23139,7 +24708,7 @@
         "event": "call",
         "handler": "confirmProjectAffiliateContractFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 645,
+        "sourceLine": 694,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23212,7 +24781,7 @@
         "event": "call",
         "handler": "uploadProjectAffiliateContractEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 524,
+        "sourceLine": 572,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23285,7 +24854,7 @@
         "event": "call",
         "handler": "recordProjectAffiliateContractFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 449,
+        "sourceLine": 497,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23358,7 +24927,7 @@
         "event": "call",
         "handler": "supplementProjectAffiliateBusinessEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 741,
+        "sourceLine": 790,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23467,7 +25036,7 @@
         "event": "call",
         "handler": "confirmProjectAffiliatePaymentFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 687,
+        "sourceLine": 736,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23540,7 +25109,7 @@
         "event": "call",
         "handler": "uploadProjectAffiliatePaymentEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 574,
+        "sourceLine": 622,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23613,7 +25182,7 @@
         "event": "call",
         "handler": "recordProjectAffiliatePaymentFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 499,
+        "sourceLine": 547,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23686,7 +25255,7 @@
         "event": "call",
         "handler": "confirmProjectAffiliateSettlementFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 666,
+        "sourceLine": 715,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23759,7 +25328,7 @@
         "event": "call",
         "handler": "uploadProjectAffiliateSettlementEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 549,
+        "sourceLine": 597,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23832,7 +25401,7 @@
         "event": "call",
         "handler": "recordProjectAffiliateSettlementFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 474,
+        "sourceLine": 522,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24482,7 +26051,7 @@
         "event": "call",
         "handler": "createProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2377,
+        "sourceLine": 2408,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24547,7 +26116,7 @@
         "event": "call",
         "handler": "uploadOwnerSettlementFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1863,
+        "sourceLine": 1894,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24612,7 +26181,7 @@
         "event": "call",
         "handler": "recordOwnerSettlementWithCapability",
         "kind": "background_call",
-        "sourceLine": 1854,
+        "sourceLine": 1885,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25025,7 +26594,7 @@
         "event": "call",
         "handler": "updateProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2386,
+        "sourceLine": 2417,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25090,7 +26659,7 @@
         "event": "call",
         "handler": "confirmProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3345,
+        "sourceLine": 3376,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25157,7 +26726,7 @@
         "event": "call",
         "handler": "uploadProjectUpstreamFundEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 3284,
+        "sourceLine": 3315,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25226,7 +26795,7 @@
         "event": "call",
         "handler": "recordProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3232,
+        "sourceLine": 3263,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25293,7 +26862,7 @@
         "event": "call",
         "handler": "validateProjectUpstreamFundDraftWithDefinition",
         "kind": "background_call",
-        "sourceLine": 3248,
+        "sourceLine": 3279,
         "sourceColumn": 0
       },
       "semantic": "business_write",

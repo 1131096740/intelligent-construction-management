@@ -1,4 +1,4 @@
-import { IsDateString, IsString, IsUUID, IsIn, ValidateIf } from "class-validator";
+import { IsBoolean, IsDateString, IsOptional, IsString, IsUUID, IsIn, ValidateIf } from "class-validator";
 import {
   IsCanonicalMoneyText,
   IsMaxUnicodeTextLength,
@@ -51,4 +51,20 @@ export class RecordProjectAffiliateCompanyContractDto {
 
   @IsUUID("4", { message: "线下合同登记幂等键必须是 UUID" })
   idempotencyKey!: string;
+
+  @IsOptional()
+  @IsBoolean({ message: "是否保存并立即自确认必须是布尔值" })
+  confirmImmediately?: boolean;
+
+  @ValidateIf((object, value) => object.confirmImmediately === true || value !== undefined)
+  @IsString({ message: "当前登录密码必须是文字" })
+  confirmationPassword?: string;
+
+  @ValidateIf((object, value) => object.confirmImmediately === true || value !== undefined)
+  @IsString({ message: "主管自确认说明必须是文字" })
+  selfConfirmReason?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsUUID("4", { message: "确认幂等键必须是 UUID" })
+  confirmationActionId?: string;
 }

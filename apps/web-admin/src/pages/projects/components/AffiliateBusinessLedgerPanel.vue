@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { getActivePinia } from "pinia";
+import { useAuthStore } from "../../../auth/auth.store";
 import { fetchContractCounterparties } from "../../../api/contract-economic-review.api";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import { computed, onMounted, ref, watch } from "vue";
@@ -33,7 +35,12 @@ import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue
 import { formatUnknownApiError } from "../../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 
-const props = defineProps<{ projectId: string; startWithUpwardSettlement?: boolean }>();
+const props = defineProps<{
+  projectId: string;
+  startWithUpwardSettlement?: boolean;
+  initialPaymentRequestId?: string;
+  initialQuickAction?: "contract" | "settlement" | "payment";
+}>();
 
 type RecordType = ProjectAffiliateBusinessFactType;
 type AdjustmentMode = ProjectAffiliateEntryKind;
@@ -68,7 +75,23 @@ const supplementFiles = ref<UploadFile[]>([]);
 
 const counterparties=ref<Array<{value:string;label:string}>>([]);
 const counterpartyVersionId=ref("");
-watch(counterpartyVersionId,id=>{contractForm.value.counterpartyName=counterparties.value.find(p=>p.value===id)?.label??"";});
+watch(counterpartyVersionId,id=>{
+  const matched = counterparties.value.find(p=>p.value===id);
+  if (matched) contractForm.value.counterpartyName = matched.label;
+});
+function onManualCounterpartyInput(val: unknown) {
+  const next = String(val ?? "");
+  const matched = counterparties.value.find((p) => p.value === counterpartyVersionId.value);
+  if (matched && matched.label !== next) {
+    counterpartyVersionId.value = "";
+  }
+}
+const isContractSelfConfirm = computed(() => {
+  const target = confirmTarget.value;
+  if (!target || target.businessType !== "contract") return false;
+  const uid = getActivePinia() ? useAuthStore().user?.id ?? null : null;
+  return Boolean(uid && target.fact.recordedByUserId === uid);
+});
 const contractForm = ref(createContractForm());
 const settlementForm = ref(createSettlementForm());
 const settlementRelationship = ref<"outside" | "upward">("outside");
@@ -185,7 +208,30 @@ const drawerTitle = computed(() => {
 });
 const canSubmitRecord = computed(() => !recordBusy.value);
 
-onMounted(async () => { await load(); if (props.startWithUpwardSettlement) { openRecord("settlement"); settlementRelationship.value = "upward"; activeTab.value = "settlement"; } });
+onMounted(async () => {
+  await load();
+  if (props.startWithUpwardSettlement) {
+    openRecord("settlement");
+    settlementRelationship.value = "upward";
+    activeTab.value = "settlement";
+  } else if (props.initialPaymentRequestId?.trim()) {
+    activeTab.value = "payment";
+    openRecord("payment");
+    paymentForm.value.paymentRequestCode = props.initialPaymentRequestId.trim();
+  } else if (props.initialQuickAction) {
+    activeTab.value = props.initialQuickAction;
+    openRecord(props.initialQuickAction);
+  }
+});
+watch(
+  () => props.initialPaymentRequestId,
+  (nextId) => {
+    if (!nextId?.trim()) return;
+    activeTab.value = "payment";
+    openRecord("payment");
+    paymentForm.value.paymentRequestCode = nextId.trim();
+  }
+);
 watch(
   () => props.projectId,
   () => {
@@ -329,7 +375,9 @@ async function submitRecord() {
         contractType: form.contractType,
         externalContractReference: required(form.externalContractReference, "外部合同编号"),
         counterpartyName: required(form.counterpartyName, "合同相对方"),
-        ...(recordMode.value=== "original"?{counterpartyVersionId:required(counterpartyVersionId.value,"受控相对方档案")}:{}),
+        ...(recordMode.value === "original" && counterpartyVersionId.value.trim()
+          ? { counterpartyVersionId: counterpartyVersionId.value.trim() }
+          : {}),
         signedAt: required(form.signedAt, "合同签订日期"),
         amountNature: form.amountNature,
         ...(form.amountNature === "fixed"
@@ -602,7 +650,7 @@ function openConfirmation(target: ConfirmTarget) {
   confirmVisible.value = true;
 }
 
-async function submitConfirmation(values: { password: string }) {
+async function submitConfirmation(values: { password: string; reason?: string }) {
   const target = confirmTarget.value;
   if (!target) return;
   confirmBusy.value = true;
@@ -610,7 +658,8 @@ async function submitConfirmation(values: { password: string }) {
   try {
     const body = {
       confirmationPassword: required(values.password, "当前登录密码"),
-      confirmationActionId: crypto.randomUUID()
+      confirmationActionId: crypto.randomUUID(),
+      ...(values.reason?.trim() ? { selfConfirmReason: values.reason.trim() } : {})
     };
     if (target.businessType === "contract") {
       await confirmProjectAffiliateContractFactWithCapability(
@@ -1227,13 +1276,16 @@ function errorMessage(error: unknown, fallback: string) {
             v-model="counterpartyVersionId"
             :options="counterparties"
             filterable
-            placeholder="选择受控合作单位档案"
+            clearable
+            placeholder="可选：从已有合作单位档案选择（也可直接在下方输入新单位名称）"
             aria-label="合同相对方档案"
           />
           <t-input
             v-model="contractForm.counterpartyName"
-            label="合同相对方（冻结名称）"
-            readonly
+            label="合同相对方（选填档案或直接输入新下游单位名称，保存入台账时自动建档并分类）"
+            placeholder="例如：福建某建材有限公司"
+            :readonly="recordMode !== 'original'"
+            @change="onManualCounterpartyInput"
           />
           <t-date-picker
             v-model="contractForm.signedAt"
@@ -1443,9 +1495,13 @@ function errorMessage(error: unknown, fallback: string) {
     <SensitiveActionDialog
       v-model="confirmVisible"
       title="确认施工企业外部业务事实"
-      description="确认后业务字段不可覆盖；系统冻结当前签名版本并写审计，但不会创建我方审批实例。"
+      :description="isContractSelfConfirm
+        ? '您正在对本人登记的表外合同进行「主管自录自认」，须输入登录密码并填写自确认说明，系统将记入审计日志。'
+        : '确认后业务字段不可覆盖；系统冻结当前签名版本并写审计，但不会创建我方审批实例。'"
       confirm-text="确认并冻结"
       :require-password="true"
+      :require-reason="isContractSelfConfirm"
+      reason-label="主管自确认说明"
       :loading="confirmBusy"
       :error="confirmError"
       @confirm="submitConfirmation"

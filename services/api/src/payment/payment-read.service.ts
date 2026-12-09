@@ -4,6 +4,10 @@ import {
   evaluateContractAdvanceWarning,
   loadContractAdvanceCapacitySnapshot
 } from "./contract-advance-capacity";
+import {
+  loadAffiliateContractPaymentCapacity,
+  serializeAffiliateContractPaymentPreview
+} from "./affiliate-contract-payment-capacity";
 import { SETTLEMENT_PAYMENT_CONTRACT_TYPES } from "./payment-request-common";
 import { isConfirmedTextAgreementContract, PAYMENT_TEXT_AGREEMENT_BASIS, readDirectPaymentContractLimit, readTextPaymentAgreement } from "./payment-text-agreement";
 import { sensitiveBusinessReadAllowed, hasSensitiveLedgerReadRole } from "../auth/sensitive-business-read";
@@ -257,7 +261,7 @@ export class PaymentReadService {
   }
 
   private async paymentEvidenceFiles(
-    payment: { id: string; projectId: string; contractId: string },
+    payment: { id: string; projectId: string; contractId: string | null },
     executions: Array<{
       id: string;
       voucherFileId?: string | null;
@@ -608,12 +612,38 @@ export class PaymentReadService {
       ])
     ];
     const contractIds = [
-      ...new Set([
-        ...payments.map((payment) => payment.contractId),
-        ...historicalTakeovers.map((takeover) => takeover.contractId)
-      ])
+      ...new Set(
+        [
+          ...payments.map((payment) => payment.contractId),
+          ...historicalTakeovers.map((takeover) => takeover.contractId)
+        ].filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
     ];
-    const [settlements, projects, contracts, executions, refunds, corrections, approvalInstances] = await Promise.all([
+    const affiliateContractFactIds = [
+      ...new Set(
+        payments
+          .map((payment) => payment.affiliateContractFactId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const affiliateSettlementFactIds = [
+      ...new Set(
+        payments
+          .map((payment) => payment.affiliateSettlementFactId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const [
+      settlements,
+      projects,
+      contracts,
+      affiliateContractFacts,
+      affiliateSettlementFacts,
+      executions,
+      refunds,
+      corrections,
+      approvalInstances
+    ] = await Promise.all([
       settlementIds.length
         ? this.prisma.settlement.findMany({ where: { id: { in: settlementIds } } })
         : Promise.resolve([]),
@@ -624,6 +654,24 @@ export class PaymentReadService {
         ? this.prisma.contract.findMany({
             where: { id: { in: contractIds } },
             select: { id: true, code: true, name: true, companyEntityName: true, counterparty: true }
+          })
+        : Promise.resolve([]),
+      affiliateContractFactIds.length && typeof this.prisma.projectAffiliateContractFact?.findMany === "function"
+        ? this.prisma.projectAffiliateContractFact.findMany({
+            where: { id: { in: affiliateContractFactIds } },
+            select: {
+              id: true,
+              ledgerId: true,
+              externalContractReference: true,
+              counterpartyName: true,
+              affiliateNameSnapshot: true
+            }
+          })
+        : Promise.resolve([]),
+      affiliateSettlementFactIds.length && typeof this.prisma.projectAffiliateSettlementFact?.findMany === "function"
+        ? this.prisma.projectAffiliateSettlementFact.findMany({
+            where: { id: { in: affiliateSettlementFactIds } },
+            select: { id: true, periodLabel: true }
           })
         : Promise.resolve([]),
       paymentIds.length
@@ -685,6 +733,8 @@ export class PaymentReadService {
     const settlementById = new Map(settlements.map((settlement) => [settlement.id, settlement]));
     const projectById = new Map(projects.map((project) => [project.id, project]));
     const contractById = new Map(contracts.map((contract) => [contract.id, contract]));
+    const affiliateContractById = new Map(affiliateContractFacts.map((fact) => [fact.id, fact]));
+    const affiliateSettlementById = new Map(affiliateSettlementFacts.map((fact) => [fact.id, fact]));
     const paidByPaymentId = new Map<string, bigint>();
     for (const execution of executions) {
       paidByPaymentId.set(
@@ -721,12 +771,17 @@ export class PaymentReadService {
       );
     }
 
-    const classificationByVersion = await contractClassifications(this.prisma, payments.map((p) => p.contractVersionId));
+    const classificationByVersion = await contractClassifications(
+      this.prisma,
+      payments
+        .map((p) => p.contractVersionId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+    );
     const signedContractIds = [
       ...new Set(
         payments
-          .filter((payment) => payment.signedSettlementId)
-          .map((payment) => payment.contractId)
+          .filter((payment) => payment.signedSettlementId && payment.contractId)
+          .map((payment) => payment.contractId!)
       )
     ];
     const signedBasisByContract = new Map<string, Awaited<ReturnType<typeof loadSignedSettlementPaymentBasis>>>();
@@ -781,31 +836,46 @@ export class PaymentReadService {
         : returnedForRevision
         ? "申请人"
         : this.currentOwnerLabel(payment.status, execution.complete);
-      const contract = contractById.get(payment.contractId);
-      const signedBasis = payment.signedSettlementId
-        ? signedBasisByContract.get(payment.contractId)
+      const contract = payment.contractId ? contractById.get(payment.contractId) : undefined;
+      const affiliateContract = payment.affiliateContractFactId
+        ? affiliateContractById.get(payment.affiliateContractFactId)
         : undefined;
+      const affiliateSettlement = payment.affiliateSettlementFactId
+        ? affiliateSettlementById.get(payment.affiliateSettlementFactId)
+        : undefined;
+      const signedBasis =
+        payment.signedSettlementId && payment.contractId
+          ? signedBasisByContract.get(payment.contractId)
+          : undefined;
       const suspensionApplies =
         Boolean(signedBasis?.suspended) && !remainderWithdrawn && payableAmountCents - paidAmountCents > 0n;
 
       return {
         id: payment.code,
         paymentNo: payment.code,
-        contractRelationshipLabel: classificationByVersion.get(payment.contractVersionId) ?? "待确认分类",
+        contractRelationshipLabel: payment.contractVersionId
+          ? classificationByVersion.get(payment.contractVersionId) ?? "待确认分类"
+          : affiliateContract || payment.paymentSubjectType === "affiliate"
+            ? "表外（施工企业签约）"
+            : "待确认分类",
         contractNo: contract
           ? [contract.code, contract.name].filter(Boolean).join(" · ")
-          : "合同信息未读取",
-        contractName: contract?.name ?? "—",
+          : affiliateContract
+            ? `${affiliateContract.externalContractReference}（${affiliateContract.counterpartyName}）`
+            : "合同信息未读取",
+        contractName: contract?.name ?? affiliateContract?.externalContractReference ?? "—",
         paymentMatter: payment.paymentMatter?.trim() || "—",
         initiatorName: latestApproval?.applicantUserId
           ? initiatorNameById.get(latestApproval.applicantUserId) ?? "—"
           : "—",
         settlementNo: payment.settlementId
           ? (settlementById.get(payment.settlementId)?.code ?? payment.settlementId)
-          : payment.paymentTermsStageId && payment.sourceType === "contract_due"
-            ? "合同冻结阶段直接付款"
-            : payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS
-              ? "按合同约定直接付款" : this.paymentSourceLabel(payment.sourceType),
+          : affiliateSettlement
+            ? affiliateSettlement.periodLabel
+            : payment.paymentTermsStageId && payment.sourceType === "contract_due"
+              ? "合同冻结阶段直接付款"
+              : payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS
+                ? "按合同约定直接付款" : this.paymentSourceLabel(payment.sourceType),
         project: projectById.get(payment.projectId)?.name ?? payment.projectId,
         projectId: payment.projectId,
         contractId: payment.contractId,
@@ -1110,7 +1180,9 @@ export class PaymentReadService {
       let allowedActor = true;
       try { await assertRegisteredPaymentActor(tx,actorUserId); }
       catch (error) { if (!(error instanceof ForbiddenException)) throw error; allowedActor = false; }
-      const contract = await tx.contract.findUnique({where:{id:payment.contractId}});
+      const contract = payment.contractId
+        ? await tx.contract.findUnique({ where: { id: payment.contractId } })
+        : null;
       const round = await currentRegisteredPaymentApproval(tx,payment.id);
       const frozenContractReady = Boolean(contract && version && version.contractId === contract.id && contract.projectId === payment.projectId && version.signingSubjectType === "our_company" && version.companyEntityIdSnapshot && version.companyEntityNameSnapshot && version.companyEntityCreditCodeSnapshot);
       const remaining = (payment.approvedAmountCents ?? payment.requestedAmountCents) - payment.paidAmountCents;
@@ -1179,25 +1251,54 @@ export class PaymentReadService {
 
     const isContractAdvance = payment.sourceType === "contract_advance";
     const isSignedSettlementPayment = payment.sourceType === "signed_settlement";
-    const isContractLevelPayment = isContractAdvance || payment.sourceType === "contract_due" ||
-      (!payment.settlementId && !isSignedSettlementPayment);
-    const [settlement, signedSettlement, contract, contractVersion, terms, activity] = await Promise.all([
+    const isAffiliateFactPayment = Boolean(payment.affiliateContractFactId);
+    const isContractLevelPayment =
+      isContractAdvance ||
+      payment.sourceType === "contract_due" ||
+      payment.sourceType === "affiliate_direct_payment" ||
+      (!payment.settlementId && !isSignedSettlementPayment && !payment.affiliateSettlementFactId);
+    const [
+      settlement,
+      signedSettlement,
+      contract,
+      contractVersion,
+      terms,
+      affiliateContractFact,
+      affiliateSettlementFact,
+      activity
+    ] = await Promise.all([
       payment.settlementId
         ? this.prisma.settlement.findUnique({ where: { id: payment.settlementId } })
         : Promise.resolve(null),
       payment.signedSettlementId
         ? this.prisma.signedContractSettlement.findUnique({ where: { id: payment.signedSettlementId } })
         : Promise.resolve(null),
-      isContractLevelPayment || isSignedSettlementPayment
+      payment.contractId && (isContractLevelPayment || isSignedSettlementPayment)
         ? this.prisma.contract.findUnique({ where: { id: payment.contractId } })
         : Promise.resolve(null),
-      this.prisma.contractVersion.findUnique({ where: { id: payment.contractVersionId } }),
-      this.prisma.paymentTermsVersion.findUnique({
-        where: { id: payment.paymentTermsVersionId }
-      }),
-      this.prisma.$queryRaw<PaymentDetailActivity[]>`
-        SELECT * FROM public.jg_read_payment_detail_activity_v1(${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
-      `
+      payment.contractVersionId
+        ? this.prisma.contractVersion.findUnique({ where: { id: payment.contractVersionId } })
+        : Promise.resolve(null),
+      payment.paymentTermsVersionId
+        ? this.prisma.paymentTermsVersion.findUnique({
+            where: { id: payment.paymentTermsVersionId }
+          })
+        : Promise.resolve(null),
+      payment.affiliateContractFactId && typeof this.prisma.projectAffiliateContractFact?.findUnique === "function"
+        ? this.prisma.projectAffiliateContractFact.findUnique({
+            where: { id: payment.affiliateContractFactId }
+          })
+        : Promise.resolve(null),
+      payment.affiliateSettlementFactId && typeof this.prisma.projectAffiliateSettlementFact?.findUnique === "function"
+        ? this.prisma.projectAffiliateSettlementFact.findUnique({
+            where: { id: payment.affiliateSettlementFactId }
+          })
+        : Promise.resolve(null),
+      !isAffiliateFactPayment
+        ? this.prisma.$queryRaw<PaymentDetailActivity[]>`
+            SELECT * FROM public.jg_read_payment_detail_activity_v1(${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
+          `
+        : Promise.resolve([] as PaymentDetailActivity[])
     ]);
     const executions = activity.filter(row => row.kind === "execution");
     const financeRecords = activity.filter(row => row.kind === "finance");
@@ -1209,26 +1310,30 @@ export class PaymentReadService {
       throw new NotFoundException("未找到关联的已签结算，请先核对结算登记记录");
     }
 
-    if (!contractVersion) {
+    if (!isAffiliateFactPayment && !contractVersion) {
       throw new NotFoundException("未找到关联合同版本，请先核对合同归档记录");
     }
 
-    if (!terms) {
+    if (!isAffiliateFactPayment && !terms) {
       throw new NotFoundException("未找到合同付款条款版本，请先核对合同归档记录");
     }
-    const currentSignedSettlementBasis = payment.signedSettlementId
-      ? await loadSignedSettlementPaymentBasis(
-          this.prisma as unknown as Prisma.TransactionClient,
-          payment.contractId
-        )
-      : null;
-    const [agreement] = await this.prisma.$queryRaw<Array<{ submittedText: string | null; currentText: string | null }>>`
-      SELECT "submittedText", "currentText"
-      FROM public.jg_read_payment_contract_agreement_detail_v1(${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
-    `;
+    const currentSignedSettlementBasis =
+      payment.signedSettlementId && payment.contractId
+        ? await loadSignedSettlementPaymentBasis(
+            this.prisma as unknown as Prisma.TransactionClient,
+            payment.contractId
+          )
+        : null;
+    const [agreement] = !isAffiliateFactPayment
+      ? await this.prisma.$queryRaw<Array<{ submittedText: string | null; currentText: string | null }>>`
+          SELECT "submittedText", "currentText"
+          FROM public.jg_read_payment_contract_agreement_detail_v1(${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
+        `
+      : [undefined];
     const effectiveVersion =
+      payment.contractId &&
       !agreement?.currentText &&
-      terms.status === "superseded" &&
+      terms?.status === "superseded" &&
       typeof this.prisma.contractVersion?.findFirst === "function"
         ? await this.prisma.contractVersion.findFirst({
             where: { contractId: payment.contractId, status: "effective" },
@@ -1236,57 +1341,62 @@ export class PaymentReadService {
             select: { paymentAgreementText: true }
           })
         : null;
-    const effectiveTerms = !agreement?.currentText && terms.status === "superseded"
-      ? await this.prisma.paymentTermsVersion.findFirst({
-          where: { contractId: payment.contractId, status: "effective" },
-          orderBy: { versionNo: "desc" },
-          select: { originalText: true }
-        })
-      : null;
+    const effectiveTerms =
+      payment.contractId && !agreement?.currentText && terms?.status === "superseded"
+        ? await this.prisma.paymentTermsVersion.findFirst({
+            where: { contractId: payment.contractId, status: "effective" },
+            orderBy: { versionNo: "desc" },
+            select: { originalText: true }
+          })
+        : null;
     if (payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS && !agreement?.submittedText) {
       throw new NotFoundException("付款申请缺少提交时冻结的合同付款约定，请核对原申请");
     }
     const submittedAgreement =
       agreement?.submittedText ??
-      resolveContractPaymentAgreementText(contractVersion, terms) ??
-      terms.originalText;
+      (contractVersion && terms
+        ? resolveContractPaymentAgreementText(contractVersion, terms) ?? terms.originalText
+        : affiliateContractFact?.description ?? "");
     const currentAgreement =
       agreement?.currentText ??
-      (terms.status === "superseded"
+      (terms?.status === "superseded"
         ? resolveContractPaymentAgreementText(effectiveVersion, effectiveTerms) ??
           effectiveTerms?.originalText
         : null) ??
-      resolveContractPaymentAgreementText(contractVersion, terms) ??
-      terms.originalText;
+      (contractVersion && terms
+        ? resolveContractPaymentAgreementText(contractVersion, terms) ?? terms.originalText
+        : affiliateContractFact?.description ?? "");
     const agreementChanged = currentAgreement !== submittedAgreement;
     const stage = payment.paymentTermsStageId
       ? await this.prisma.paymentTermsStage.findUnique({
           where: { id: payment.paymentTermsStageId }
         })
-      : await this.prisma.paymentTermsStage.findFirst({
-          where: isContractAdvance
-            ? {
-                paymentTermsVersionId: terms.id,
-                stageType: "advance",
-                basis: "contract_amount",
-                triggerAnchor: "contract_effective"
-              }
-            : {
-                paymentTermsVersionId: terms.id,
-                ...(payment.sourceType === "contract_due"
-                  ? { basis: "current_settlement" }
-                  : {})
-              },
-          orderBy: { createdAt: "asc" }
-        });
+      : terms
+        ? await this.prisma.paymentTermsStage.findFirst({
+            where: isContractAdvance
+              ? {
+                  paymentTermsVersionId: terms.id,
+                  stageType: "advance",
+                  basis: "contract_amount",
+                  triggerAnchor: "contract_effective"
+                }
+              : {
+                  paymentTermsVersionId: terms.id,
+                  ...(payment.sourceType === "contract_due"
+                    ? { basis: "current_settlement" }
+                    : {})
+                },
+            orderBy: { createdAt: "asc" }
+          })
+        : null;
     if (
       payment.paymentTermsStageId &&
-      (!stage || stage.paymentTermsVersionId !== terms.id)
+      (!stage || !terms || stage.paymentTermsVersionId !== terms.id)
     ) {
       throw new NotFoundException("付款申请冻结的付款阶段与付款条款不一致，请联系管理员核对");
     }
     const directPaymentRows =
-      payment.sourceType === "contract_due"
+      payment.sourceType === "contract_due" && payment.contractId
         ? await this.prisma.paymentRequest.findMany({
             where: {
               contractId: payment.contractId,
@@ -1308,7 +1418,7 @@ export class PaymentReadService {
           })
         : [];
     const paymentDirectSummary =
-      payment.sourceType === "contract_due"
+      payment.sourceType === "contract_due" && contractVersion
         ? {
             ...directPaymentSummary(
               contractVersion.amountLimitType,
@@ -1328,7 +1438,12 @@ export class PaymentReadService {
         : undefined;
     let paymentAdvanceSummary: ContractAdvanceSummaryReadModel | undefined;
     let paymentAdvanceWarning: ContractAdvanceWarningReadModel | undefined;
-    if (isContractAdvance && typeof this.prisma.paymentRequest?.findMany === "function") {
+    if (
+      isContractAdvance &&
+      payment.contractId &&
+      contractVersion &&
+      typeof this.prisma.paymentRequest?.findMany === "function"
+    ) {
       const advanceSnapshot = await loadContractAdvanceCapacitySnapshot(
         this.prisma as unknown as Prisma.TransactionClient,
         {
@@ -1381,12 +1496,14 @@ export class PaymentReadService {
     const refundedAmountCents = refundRows.reduce((sum, row) => sum + row.amountCents, 0n);
     const correctionRows = await this.readPaymentCorrectionDeltas([payment.id]);
     const correctionDeltaCents = correctionRows.reduce((sum, row) => sum + row.amountDeltaCents, 0n);
-    const executionAllocations = await this.prisma.$queryRaw<Array<{
-      id: string; paymentExecutionId: string; settlementId: string | null; stageName: string | null;
-      stageType: string | null; allocationType: string; amountCents: bigint; allocationOrder: number;
-    }>>`
-      SELECT * FROM public.jg_read_payment_detail_allocations_v1(${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
-    `;
+    const executionAllocations = payment.contractId
+      ? await this.prisma.$queryRaw<Array<{
+          id: string; paymentExecutionId: string; settlementId: string | null; stageName: string | null;
+          stageType: string | null; allocationType: string; amountCents: bigint; allocationOrder: number;
+        }>>`
+          SELECT * FROM public.jg_read_payment_detail_allocations_v1(${payment.id}::text, ${payment.projectId}::text, ${payment.contractId}::text)
+        `
+      : [];
     const allocationSettlementIds = [
       ...new Set(
         executionAllocations
@@ -1629,40 +1746,83 @@ export class PaymentReadService {
       id: payment.code,
       businessEntryHistory,
       financeEntry: { definition: PAYMENT_FINANCE_ENTRY_DEFINITION, history: financeHistory },
-      title: isContractAdvance
-        ? `${payment.code} · 合同预付款申请`
-        : payment.sourceType === "contract_due"
-          ? payment.paymentTermsStageId
-            ? `${payment.code} · 合同冻结阶段直接付款申请`
-            : payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS
-              ? `${payment.code} · 按合同约定直接付款申请`
-              : `${payment.code} · 合同累计结算付款申请`
-        : isSignedSettlementPayment
-          ? `${payment.code} · ${signedSettlement?.number ?? "已签结算"}付款申请`
-          : `${payment.code} · ${settlement?.periodLabel}付款申请`,
+      title:
+        payment.paymentSubjectType === "affiliate"
+          ? `${payment.code} · 施工企业付款需求审批单`
+          : isContractAdvance
+            ? `${payment.code} · 合同预付款申请`
+            : payment.sourceType === "contract_due"
+              ? payment.paymentTermsStageId
+                ? `${payment.code} · 合同冻结阶段直接付款申请`
+                : payment.contractDueBasis === PAYMENT_TEXT_AGREEMENT_BASIS
+                  ? `${payment.code} · 按合同约定直接付款申请`
+                  : `${payment.code} · 合同累计结算付款申请`
+            : isSignedSettlementPayment
+              ? `${payment.code} · ${signedSettlement?.number ?? "已签结算"}付款申请`
+              : `${payment.code} · ${settlement?.periodLabel}付款申请`,
       meta: [
         { label: "审批状态", value: approval.label, tone: approval.tone },
         { label: "实付状态", value: execution.label, tone: execution.tone },
+        ...(payment.paymentSubjectType === "affiliate"
+          ? [
+              {
+                label: "付款执行主体",
+                value: "施工企业直接付款需求（由施工企业对外支付，非我方出纳出款）",
+                tone: "warning" as const
+              }
+            ]
+          : []),
         ...(paymentAdvanceWarning?.exceedsThreshold && paymentAdvanceWarning.label
           ? [{ label: "预付预警", value: paymentAdvanceWarning.label, tone: "danger" as const }]
           : []),
-        { label: "付款条款版本", value: `v${terms.versionNo} 随合同生效` },
+        ...(terms ? [{ label: "付款条款版本", value: `v${terms.versionNo} 随合同生效` }] : []),
         ...(agreementChanged
           ? [{ label: "付款约定", value: "约定已更新，请核对提交时和最新约定" }]
           : []),
-        { label: "关联合同版本", value: `合同 v${contractVersion.versionNo}` },
-        { label: "合同分类", value: CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(contractVersion)] },
+        ...(contractVersion
+          ? [{ label: "关联合同版本", value: `合同 v${contractVersion.versionNo}` }]
+          : affiliateContractFact
+            ? [{ label: "表外合同编号", value: affiliateContractFact.externalContractReference }]
+            : []),
+        {
+          label: "合同分类",
+          value: contractVersion
+            ? CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(contractVersion)]
+            : "表外（施工企业签约）"
+        },
         { label: "责任部门", value: "财务部" },
         { label: "下一步动作", value: nextStep, tone: execution.tone }
       ],
       baseInfo: [
         { label: "付款编号", value: payment.code },
+        ...(payment.paymentSubjectType === "affiliate"
+          ? [
+              {
+                label: "付款执行方式",
+                value: "施工企业直接付款需求（由施工企业对外支付，非我方出纳出款；审批通过后由项目财务在项目工作台登记施工企业实际付款）"
+              }
+            ]
+          : []),
+        ...(affiliateContractFact
+          ? [
+              { label: "施工企业（签约甲方）", value: affiliateContractFact.affiliateNameSnapshot },
+              { label: "表外合同编号", value: affiliateContractFact.externalContractReference },
+              { label: "下游收款单位", value: affiliateContractFact.counterpartyName },
+              ...(affiliateSettlementFact
+                ? [{ label: "关联表外结算", value: affiliateSettlementFact.periodLabel }]
+                : [])
+            ]
+          : []),
         ...(isSignedSettlementPayment
           ? [
               { label: "付款来源", value: "已签结算最近确认一期" },
               {
                 label: "关联合同",
-                value: `${contract?.code ?? payment.contractId} · ${contract?.name ?? payment.contractId}`
+                value: contract
+                  ? `${contract.code} · ${contract.name}`
+                  : affiliateContractFact
+                    ? `${affiliateContractFact.externalContractReference} · ${affiliateContractFact.counterpartyName}`
+                    : `${payment.contractId ?? "-"}`
               },
               {
                 label: "已签结算依据",
@@ -1746,6 +1906,13 @@ export class PaymentReadService {
                 value: `${contract?.code ?? payment.contractId} · ${contract?.name ?? payment.contractId}`
               }
             ]
+          : affiliateContractFact
+          ? [
+              {
+                label: "付款来源",
+                value: this.paymentSourceLabel(payment.sourceType)
+              }
+            ]
           : [
               {
                 label: "关联结算",
@@ -1776,10 +1943,10 @@ export class PaymentReadService {
         ...(payment.approvedAmountCents === null
           ? []
           : [{ label: "批准金额", value: this.formatMoney(payment.approvedAmountCents) }]),
-        ...(isContractAdvance && payment.paymentMatter
+        ...((isContractAdvance || Boolean(affiliateContractFact)) && payment.paymentMatter
           ? [{ label: "本次付款事项", value: payment.paymentMatter }]
           : []),
-        ...(isContractAdvance && payment.amountCalculationExplanation
+        ...((isContractAdvance || Boolean(affiliateContractFact)) && payment.amountCalculationExplanation
           ? [{ label: "金额计算说明", value: payment.amountCalculationExplanation }]
           : []),
         ...(isContractAdvance && paymentAdvanceWarning?.message
@@ -1912,18 +2079,63 @@ export class PaymentReadService {
       ...(paymentAdvanceWarning ? { advanceWarning: paymentAdvanceWarning } : {}),
       ...(paymentAdvanceSummary ? { advanceSummary: paymentAdvanceSummary } : {}),
       chainLinks: [
+        ...(payment.paymentSubjectType === "affiliate" &&
+        ["approved_pending_payment", "partially_paid"].includes(payment.status)
+          ? [
+              {
+                label: "去项目工作台登记施工企业实付",
+                to: `/项目经营?projectId=${encodeURIComponent(payment.projectId)}&affiliatePaymentRequestId=${encodeURIComponent(payment.id)}`
+              }
+            ]
+          : []),
         isSignedSettlementPayment
           ? {
               label: "关联已签结算",
               to: `/结算工作台/已签登记?projectId=${encodeURIComponent(payment.projectId)}&settlementId=${encodeURIComponent(payment.signedSettlementId ?? "")}`
             }
-          : isContractLevelPayment
-            ? { label: "关联合同", to: `/contracts/${contract?.code ?? payment.contractId}?versionId=${encodeURIComponent(payment.contractVersionId)}&sourceDocument=1` }
-            : { label: "关联结算", to: `/settlements/${settlement?.code ?? payment.settlementId}` },
+          : isAffiliateFactPayment
+            ? {
+                label: "查看表外合同台账",
+                to: affiliateContractFact?.approvalApplicationId
+                  ? `/合同工作台/表外对上/${encodeURIComponent(affiliateContractFact.approvalApplicationId)}`
+                  : `/项目经营?projectId=${encodeURIComponent(payment.projectId)}`
+              }
+            : isContractLevelPayment
+              ? { label: "关联合同", to: `/contracts/${contract?.code ?? payment.contractId}?versionId=${encodeURIComponent(payment.contractVersionId ?? "")}&sourceDocument=1` }
+              : { label: "关联结算", to: `/settlements/${settlement?.code ?? payment.settlementId}` },
         { label: "付款凭证", to: "/archives" },
         { label: "审计日志", to: "/audit" }
       ]
     };
+  }
+
+  async getAffiliateContractApplication(
+    projectId: string,
+    affiliateContractFactId: string
+  ) {
+    if (!projectId?.trim() || !affiliateContractFactId?.trim()) {
+      throw new BadRequestException("请选择项目和已确认的表外合同");
+    }
+    const fact = await this.prisma.projectAffiliateContractFact.findFirst({
+      where: {
+        id: affiliateContractFactId.trim(),
+        projectId: projectId.trim(),
+        status: "confirmed",
+        entryKind: "original"
+      },
+      select: { id: true, ledgerId: true, projectId: true }
+    });
+    if (!fact) {
+      throw new NotFoundException("未找到已确认的表外合同，请刷新合同列表后重试");
+    }
+    const snapshot = await loadAffiliateContractPaymentCapacity(
+      this.prisma as unknown as Prisma.TransactionClient,
+      {
+        projectId: fact.projectId,
+        affiliateContractLedgerId: fact.ledgerId
+      }
+    );
+    return serializeAffiliateContractPaymentPreview(snapshot);
   }
 
   async getContractApplication(
@@ -2141,12 +2353,17 @@ export class PaymentReadService {
         payment.sourceType === "contract_due" ||
         payment.settlementId
     );
-    const advancePaymentRequests = paymentRequests.filter(
-      (payment) =>
-        payment.sourceType === "contract_advance" &&
-        payment.paidAmountCents > 0n &&
-        payment.paymentTermsVersionId
-    );
+    const advancePaymentRequests = paymentRequests
+      .filter(
+        (payment) =>
+          payment.sourceType === "contract_advance" &&
+          payment.paidAmountCents > 0n &&
+          Boolean(payment.paymentTermsVersionId)
+      )
+      .map((payment) => ({
+        ...payment,
+        paymentTermsVersionId: payment.paymentTermsVersionId ?? undefined
+      }));
     const proxyPaidCents = sumMoneyCents(
       projectProxyPayments.map((payment) => payment.amountCents)
     ) + await contractProxyPaidForContract(this.prisma as unknown as Prisma.TransactionClient, contractVersion.contractId);
@@ -3212,6 +3429,14 @@ export class PaymentReadService {
 
     if (sourceType === "signed_settlement") {
       return "已签结算最近确认一期";
+    }
+
+    if (sourceType === "affiliate_settlement_fact") {
+      return "表外合同已确认结算";
+    }
+
+    if (sourceType === "affiliate_direct_payment") {
+      return "表外合同直接付款";
     }
 
     return "未关联结算";

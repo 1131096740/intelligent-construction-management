@@ -178,6 +178,56 @@ export type PaymentLifecycleDetailReadModel = PaymentDetailReadModel & {
   blockedReasons: string[];
 };
 
+export interface AffiliateContractPaymentApplicationReadModel {
+  projectId: string;
+  affiliateContractFactId: string;
+  affiliateContractLedgerId: string;
+  contractType: string;
+  externalContractReference: string;
+  counterpartyName: string;
+  affiliateNameSnapshot: string;
+  sourceMode: string;
+  approvalApplicationId: string | null;
+  amountNature: "fixed" | "uncapped";
+  effectiveContractAmountCents: string | null;
+  isDirectPaymentContract: boolean;
+  paymentSubjectType: "affiliate";
+  executionNotice: string;
+  totalConfirmedSettledCents: string;
+  actualPaidCents: string;
+  proxyPaidCents: string;
+  outstandingPaymentRequestCents: string;
+  remainingSettlementPayableCents: string;
+  remainingDirectPaymentCents: string | null;
+  settlementFacts: Array<{
+    settlementFactId: string;
+    settlementLedgerId: string;
+    periodLabel: string;
+    settledAt: string;
+    netConfirmedCents: string;
+  }>;
+  latestConfirmedSignedSettlement: {
+    id: string;
+    number: string | null;
+    amountYuan: string;
+    confirmationNo: string | null;
+    reviewedAt: string | null;
+  } | null;
+}
+
+export function fetchAffiliateContractPaymentApplication(
+  projectId: string,
+  affiliateContractFactId: string
+) {
+  const query = new URLSearchParams({
+    projectId,
+    affiliateContractFactId
+  });
+  return readJson<AffiliateContractPaymentApplicationReadModel>(
+    `/payments/affiliate-contract-application?${query.toString()}`
+  );
+}
+
 export function fetchContractPaymentApplication(
   contractVersionId: string,
   sourceType?: "contract_due" | "contract_advance"

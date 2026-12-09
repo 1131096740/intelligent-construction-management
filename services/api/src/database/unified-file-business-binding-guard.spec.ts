@@ -207,7 +207,9 @@ function schemaFileBindings(): string[] {
           binding === "TemporaryContractAdvanceAttachment.fileId" ||
           binding === "TemporaryContractAdvanceExecution.voucherFileId" ||
           binding === "TemporaryContractAdvanceRefund.voucherFileId" ||
-          binding === "ProjectCashReturnRegistration.evidenceFileId") continue;
+          binding === "ProjectCashReturnRegistration.evidenceFileId" ||
+          binding === "ProjectOwnerContractSupplement.fileId" ||
+          binding === "ExternalContractApplicationFile.fileId") continue;
       bindings.push(binding);
     }
   }

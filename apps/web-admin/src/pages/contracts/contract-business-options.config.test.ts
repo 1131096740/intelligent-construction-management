@@ -194,6 +194,67 @@ describe("contract business options configuration", () => {
       })
     ).toThrow("历史余额尚未确认，不能发起付款");
   });
+
+  it("formats off-book affiliate contract facts and builds affiliate settlement and direct payment payloads", () => {
+    const affiliateFact: ContractBusinessOptionReadModel = {
+      ...contract(),
+      contractId: "aff-ledger-1",
+      contractVersionId: null,
+      contractSourceKind: "affiliate_contract_fact",
+      affiliateContractFactId: "aff-fact-1",
+      affiliateContractLedgerId: "aff-ledger-1",
+      affiliateName: "中建某施工企业",
+      affiliateSourceMode: "approved_new_contract",
+      paymentSubjectType: "affiliate",
+      contractNo: "BW-2026-001",
+      contractName: "材料采购合同（表外）",
+      counterparty: "钢材供应商",
+      sourceLabel: "表外（施工企业签约 · 新签审批）"
+    };
+
+    const [option] = toContractSelectOptions([affiliateFact], "payment");
+    expect(option.value).toBe("aff-fact-1");
+    expect(option.label).toBe("[表外 · 施工企业签约] BW-2026-001 · 材料采购合同（表外） · 钢材供应商");
+    expect(findPreselectedPaymentContract([affiliateFact], "aff-fact-1")?.affiliateContractFactId).toBe(
+      "aff-fact-1"
+    );
+
+    expect(
+      buildPaymentCreatePayload(affiliateFact, null, {
+        sourceType: "affiliate_settlement_fact",
+        affiliateSettlementFactId: "aff-settle-1",
+        code: "FK-BW-001",
+        requestedAmountYuan: "15000",
+        paymentMatter: "表外一期结算款"
+      })
+    ).toEqual({
+      sourceType: "affiliate_settlement_fact",
+      paymentSubjectType: "affiliate",
+      affiliateContractFactId: "aff-fact-1",
+      affiliateSettlementFactId: "aff-settle-1",
+      paymentMatter: "表外一期结算款",
+      code: "FK-BW-001",
+      requestedAmountCents: "1500000"
+    });
+
+    expect(
+      buildPaymentCreatePayload(affiliateFact, null, {
+        sourceType: "affiliate_direct_payment",
+        code: "FK-BW-002",
+        requestedAmountYuan: "8000",
+        paymentMatter: "表外通用合同直付",
+        amountCalculationExplanation: "按月度巡检服务费"
+      })
+    ).toEqual({
+      sourceType: "affiliate_direct_payment",
+      paymentSubjectType: "affiliate",
+      affiliateContractFactId: "aff-fact-1",
+      paymentMatter: "表外通用合同直付",
+      amountCalculationExplanation: "按月度巡检服务费",
+      code: "FK-BW-002",
+      requestedAmountCents: "800000"
+    });
+  });
 });
 
 function contract(): ContractBusinessOptionReadModel {

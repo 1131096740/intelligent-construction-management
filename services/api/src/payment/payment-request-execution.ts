@@ -153,6 +153,9 @@ export async function registeredExecutionOptions(deps: Pick<PaymentRequestDepend
     if (!(await registeredPaymentInstalled(tx))) throw new ConflictException("统一实付尚未启用，请通过原付款入口办理");
     const round = await currentRegisteredPaymentApproval(tx,payment.id);
     if (!round || round.status !== "approved") throw new ConflictException("当前付款审批尚未通过，请刷新共同待办");
+    if (!payment.contractId || !payment.contractVersionId) {
+      throw new ConflictException("付款申请的合同与冻结主体依据不完整");
+    }
     const version = await tx.contractVersion.findUnique({where:{id:payment.contractVersionId}});
     const contract = await tx.contract.findUnique({where:{id:payment.contractId}});
     if (!version || !contract || version.contractId !== contract.id || contract.projectId !== payment.projectId || version.signingSubjectType !== "our_company") throw new ConflictException("付款申请的合同与冻结主体依据不完整");
@@ -379,6 +382,14 @@ export async function executePayment(
           "付款申请或合同版本不是我方付款主体，不能登记实际付款"
         );
       }
+      if (!payment.contractId || !payment.contractVersionId) {
+        throw new ConflictException("付款申请缺少关联合同或版本信息，不能登记实际付款");
+      }
+      const boundPayment = {
+        ...payment,
+        contractId: payment.contractId,
+        contractVersionId: payment.contractVersionId
+      };
       const companyEntityIdSnapshot = payment.companyEntityIdSnapshot?.trim();
       const companyEntityNameSnapshot = payment.companyEntityNameSnapshot?.trim();
       const companyEntityCreditCodeSnapshot =
@@ -410,22 +421,22 @@ export async function executePayment(
       if (textAgreementPayment && payment.approvedAmountCents === null) {
         throw new ConflictException("付款申请缺少明确的批准金额");
       }
-      const registeredHistoryRevision=registered?await lockRegisteredContractHistoryRevision(tx,payment.contractId):null;
+      const registeredHistoryRevision=registered?await lockRegisteredContractHistoryRevision(tx,boundPayment.contractId):null;
 
-      if (payment.sourceType === "contract_due" && !payment.settlementId) {
-        await lockContractPaymentCapacityRows(tx, payment.contractId);
+      if (boundPayment.sourceType === "contract_due" && !boundPayment.settlementId) {
+        await lockContractPaymentCapacityRows(tx, boundPayment.contractId);
         await assertHistoricalTakeoverPaymentReady(deps, tx, {
-          contractId: payment.contractId,
-          contractVersionId: payment.contractVersionId,
+          contractId: boundPayment.contractId,
+          contractVersionId: boundPayment.contractVersionId,
           sourceType: "contract_due",
           actorUserId,
           actionLabel: "登记实付"
         });
-      } else if (payment.sourceType === "contract_advance") {
-        await lockContractAdvancePaymentRows(tx, payment.contractId);
+      } else if (boundPayment.sourceType === "contract_advance") {
+        await lockContractAdvancePaymentRows(tx, boundPayment.contractId);
         await assertHistoricalTakeoverPaymentReady(deps, tx, {
-          contractId: payment.contractId,
-          contractVersionId: payment.contractVersionId,
+          contractId: boundPayment.contractId,
+          contractVersionId: boundPayment.contractVersionId,
           sourceType: "contract_advance",
           actorUserId,
           actionLabel: "登记实付"
@@ -450,10 +461,10 @@ export async function executePayment(
         );
       }
 
-      const newPaymentPaidAmountCents = payment.paidAmountCents + amountCents;
-      if (textAgreementPayment) await assertTextAgreementCapacity(tx, payment, newPaymentPaidAmountCents);
-      if (payment.sourceType === "contract_advance") {
-        await assertContractAdvanceCapacityForExistingPayment(tx, payment, newPaymentPaidAmountCents, {
+      const newPaymentPaidAmountCents = boundPayment.paidAmountCents + amountCents;
+      if (textAgreementPayment) await assertTextAgreementCapacity(tx, boundPayment, newPaymentPaidAmountCents);
+      if (boundPayment.sourceType === "contract_advance") {
+        await assertContractAdvanceCapacityForExistingPayment(tx, boundPayment, newPaymentPaidAmountCents, {
           lock: false,
           errorPrefix: "合同预付款实付后超过有效合同总额",
           actionVerb: "实付"
@@ -530,7 +541,7 @@ export async function executePayment(
         if (lockedVoucher.uploadedByUserId !== actorUserId) throw new ForbiddenException("付款凭证必须由当前登记人上传");
       }
       if (registered && payment.companyDirectoryIsActive === false) await assertInactiveOriginalCompanyReference(tx,payment);
-      const contractHistoryConfirmation = registered ? await confirmRegisteredContractHistory(tx,payment.contractId,registered,registeredHistoryRevision!) : null;
+      const contractHistoryConfirmation = registered ? await confirmRegisteredContractHistory(tx,boundPayment.contractId,registered,registeredHistoryRevision!) : null;
       const registeredFunding = registered ? await prepareRegisteredFunding(tx, actorUserId, payment, registered,registeredHistoryRevision!) : null;
 
       // The original obligation and the actual bank holder are independent authorities.
@@ -576,17 +587,17 @@ export async function executePayment(
       });
       if (registered && registeredFunding) {
         await appendRegisteredFunding(tx,execution.id,registeredFunding,registered,actorUserId,contractHistoryConfirmation);
-        await appendRegisteredIntercompany(tx,execution.id,actorUserId,payment,registeredFunding,amountCents);
+        await appendRegisteredIntercompany(tx,execution.id,actorUserId,boundPayment,registeredFunding,amountCents);
       }
       if (payerAttestation) {
         await persistPayerAttestation(
           tx,
           execution.id ?? executionId,
-          payment.id,
-          payment.contractVersionId,
+          boundPayment.id,
+          boundPayment.contractVersionId,
           actorUserId,
           payerAttestation,
-          payment
+          boundPayment
         );
       }
       if(bankEvent)await claimContractBankEvent(tx,bankEvent.id,"payment_execution",execution.id,actorUserId);
