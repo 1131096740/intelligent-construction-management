@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { Prisma } from "@prisma/client";
+import { PDFDocument } from "pdf-lib";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
@@ -339,6 +340,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
   }
 
   function makeApproveTx(options: {
+    contractNo?: string;
     contractTypeKey?: string;
     contractRelationship?: "in_ledger" | "affiliate" | "upward";
     invoiceType?: string;
@@ -352,6 +354,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     hasControlledPartyB?: boolean;
     notionBill?: unknown;
   } = {}) {
+    const contractNo = options.contractNo ?? "HT-HIST-001";
     const contractTypeKey = options.contractTypeKey ?? "material_purchase";
     const contractRelationship = options.contractRelationship ?? "in_ledger";
     const invoiceType = options.invoiceType ?? "vat_special";
@@ -383,7 +386,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       id: "contract-1",
       projectId: "proj-1",
       code: null,
-      temporaryCode: "HT-HIST-001",
+      temporaryCode: contractNo,
       name: "测试历史合同",
       contractTypeKey,
       counterparty: "云南受控供应商",
@@ -404,7 +407,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       draftData: {
         simpleForm: {
           contractName: "测试历史合同",
-          contractNo: "HT-HIST-001",
+          contractNo,
           contractTypeKey: contractTypeKey === "generic_contract" ? "generic" : contractTypeKey,
           contractRelationship,
           partyA: { companyId: contractRelationship === "in_ledger" ? "comp-1" : null, name: "云南参与公司A" },
@@ -1032,5 +1035,67 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     const { service, files } = await buildService(tx);
     await service.removeSignedScan("takeover-1", "staff-1", "scan-to-remove");
     expect(files.discardUnlinkedGeneratedFiles).toHaveBeenCalledWith(["scan-to-remove"], "staff-1");
+  });
+
+  it("renders opening settlement evidence PDF for Chinese contract codes with CJK and full-width punctuation", async () => {
+    const chineseCode = "YNTT1（新运粮河分洪）-2025(分)-001";
+    const tx = makeApproveTx({
+      contractNo: chineseCode,
+      contractTypeKey: "professional_subcontract",
+      amountYuan: 2_000_000,
+      historicalSettledYuan: 1_410_175.88,
+      historicalPaidYuan: 1_180_000
+    });
+    const { service, files } = await buildService(tx, {
+      prismaExtra: {
+        contractTakeover: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "takeover-1",
+            projectId: "proj-1",
+            contractId: "contract-1",
+            takeoverStatus: "pending_review",
+            historicalSettledCents: 141_017_588n,
+            historicalPaidCents: 118_000_000n,
+            historicalAdvancePaidCents: 0n
+          })
+        },
+        contract: {
+          findUnique: jest.fn().mockResolvedValue({
+            contractTypeKey: "professional_subcontract",
+            code: null,
+            temporaryCode: chineseCode
+          })
+        },
+        contractTakeoverSettlementEvidence: {
+          findFirst: jest.fn().mockResolvedValue(null)
+        }
+      }
+    });
+
+    const snap = await service.approveReview("takeover-1", "director-1");
+
+    expect(snap.takeover.takeoverStatus).toBe("confirmed");
+    expect(snap.contract.code).toBe(chineseCode);
+    expect(files.uploadPrivateFile).toHaveBeenCalledTimes(1);
+    const uploadedArg = files.uploadPrivateFile.mock.calls[0][0] as {
+      originalName: string;
+      mimeType: string;
+      sizeBytes: number;
+      buffer: Buffer;
+    };
+    expect(uploadedArg.mimeType).toBe("application/pdf");
+    expect(uploadedArg.buffer.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    expect(uploadedArg.sizeBytes).toBe(uploadedArg.buffer.length);
+    const parsedPdf = await PDFDocument.load(uploadedArg.buffer);
+    expect(parsedPdf.getPageCount()).toBe(1);
+    expect(tx.contractTakeoverSettlementEvidence.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          takeoverId: "takeover-1",
+          fileId: "evidence-file-1",
+          displayOrder: 0
+        })
+      })
+    );
   });
 });
