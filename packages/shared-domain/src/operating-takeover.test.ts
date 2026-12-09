@@ -16,6 +16,8 @@ describe("operating takeover scene catalog", () => {
       expect(scene.fields.every((field) => field.excel.column === field.label)).toBe(true);
       expect(scene.fields.some((field) => /附件|file|File|ID|id|键/u.test(field.label))).toBe(false);
       expect(scene.fields.some((field) => field.key === "attachmentFileName")).toBe(false);
+      expect(scene.fields.some((field) => field.key === "evidenceLevel" || field.label === "证据等级")).toBe(false);
+      expect(scene.rules.some((rule) => rule.key === "c_level_is_gap_only")).toBe(false);
     }
   });
 

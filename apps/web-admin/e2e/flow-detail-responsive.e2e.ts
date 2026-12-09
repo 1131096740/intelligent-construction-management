@@ -684,7 +684,8 @@ test("财务经办从原入口核对历史接管分级及通用批次", async ({
     const record = page.getByRole(width === 390 ? "article" : "row").filter({ hasText: batch.batchNo });
     await expect(record).toBeVisible();
     await expect(page.getByText("已导入待激活", { exact: true })).toBeVisible();
-    await expect(page.getByText("C 级缺口", { exact: true })).toBeVisible();
+    await expect(page.getByText("冲突阻断", { exact: true })).toBeVisible();
+    await expect(page.getByText(/[ABC]\s*级/u)).toHaveCount(0);
     await expectNoDocumentHorizontalOverflow(page);
     await page.screenshot({ path: path.join(evidence, `历史经营接管-${width}.png`), fullPage: true });
   }

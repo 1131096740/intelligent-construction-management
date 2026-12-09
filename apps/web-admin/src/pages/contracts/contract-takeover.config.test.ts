@@ -27,26 +27,19 @@ import {
   normalizeHistoricalPricingItems,
   normalizeOptionalTaxRate,
   parseContractTakeoverImportPrecheckRows,
-  suggestTakeoverLevel,
   takeoverActionDisabledReason,
   takeoverBatchAbandonmentDisabledReason,
   takeoverCorrectionDisabledReason,
   takeoverCorrectionRows,
   takeoverEvidenceDownloadDisabledReason,
   takeoverEvidenceUploadDisabledReason,
-  takeoverLevelAdjustmentDisabledReason,
   takeoverResponsibleUserText,
   takeoverResponsibleUserOptions,
-  takeoverLevelSelectionHint,
-  takeoverLevelReviewText,
   takeoverOperationSections,
-  takeoverSuggestionApplyDisabledReason,
-  takeoverSuggestedLevelLabel,
   takeoverWorkbenchSteps,
   takeoverPostConfirmationVerificationView,
   takeoverDepartmentAccess,
   takeoverFinanceBasisStatus,
-  takeoverLevelLabel,
   takeoverStatusLabel,
   takeoverStatusTone,
   taxFactSourceLabel,
@@ -374,8 +367,8 @@ describe("contract takeover page configuration", () => {
   it("parses pasted takeover import rows without shifting blank leading TSV cells", () => {
     const rows = parseContractTakeoverImportPrecheckRows(
       [
-        "合同编号\t合同名称\t相对方\t我方主体\t合同金额(元)\t签订日期\t接管等级\t履约状态",
-        "\t缺编号合同\t历史供应商\t建工集团\t100.00\t2026-01-01\tB级\t履约中"
+        "合同编号\t合同名称\t相对方\t我方主体\t合同金额(元)\t签订日期\t履约状态",
+        "\t缺编号合同\t历史供应商\t建工集团\t100.00\t2026-01-01\t履约中"
       ].join("\n")
     );
 
@@ -385,16 +378,16 @@ describe("contract takeover page configuration", () => {
       name: "缺编号合同",
       counterparty: "历史供应商",
       amountCents: "10000",
-      takeoverLevel: "B",
       lifecycleStatus: "in_progress"
     });
+    expect(rows[0]).not.toHaveProperty("takeoverLevel");
   });
 
   it("keeps invalid historical amount cells visible to backend precheck", () => {
     const rows = parseContractTakeoverImportPrecheckRows(
       [
-        "code,name,counterparty,company,amount,signedAt,level,status,terms,settled",
-        "HT-LS-001,历史合同,历史供应商,建工集团,100.00,2026-01-01,B,in_progress,按月付款,abc"
+        "code,name,counterparty,company,amount,signedAt,status,terms,settled",
+        "HT-LS-001,历史合同,历史供应商,建工集团,100.00,2026-01-01,in_progress,按月付款,abc"
       ].join("\n")
     );
 
@@ -408,8 +401,8 @@ describe("contract takeover page configuration", () => {
   it("parses evidence checklist and issue summary for takeover import precheck", () => {
     const rows = parseContractTakeoverImportPrecheckRows(
       [
-        "合同编号\t合同名称\t相对方\t我方主体\t合同金额(元)\t签订日期\t接管等级\t履约状态\t付款条款\t历史累计结算(元)\t历史审批中付款(元)\t历史已批待付(元)\t历史累计已付(元)\t历史总包代付(元)\t历史预付款已付(元)\t历史预付款已扣回(元)\t历史质保金扣留(元)\t历史质保金释放(元)\t其他确认占用(元)\t余额来源\t证据说明\t资料清单\t问题清单",
-        "HT-LS-002\t历史合同\t供应商\t建工集团\t100.00\t2026-01-01\tC\tin_progress\t按月付款\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t财务台账\t合同扫描件\t缺历史付款凭证\t财务本周补凭证"
+        "合同编号\t合同名称\t相对方\t我方主体\t合同金额(元)\t签订日期\t履约状态\t付款条款\t历史累计结算(元)\t历史审批中付款(元)\t历史已批待付(元)\t历史累计已付(元)\t历史总包代付(元)\t历史预付款已付(元)\t历史预付款已扣回(元)\t历史质保金扣留(元)\t历史质保金释放(元)\t其他确认占用(元)\t余额来源\t证据说明\t资料清单\t问题清单",
+        "HT-LS-002\t历史合同\t供应商\t建工集团\t100.00\t2026-01-01\tin_progress\t按月付款\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t财务台账\t合同扫描件\t缺历史付款凭证\t财务本周补凭证"
       ].join("\n")
     );
 
@@ -458,15 +451,12 @@ describe("contract takeover page configuration", () => {
   });
 
   it("maps takeover status and lifecycle status to Chinese display", () => {
-    expect(takeoverLevelLabel("A")).toBe("A级");
-    expect(takeoverLevelLabel("NONE")).toBe("无等级");
     expect(takeoverStatusLabel("pending_finance")).toBe("待财务填写");
     expect(takeoverStatusLabel("pending_review")).toBe("待复核");
     expect(canReturnTakeoverForFinanceSupplement({ takeoverStatus: "pending_finance" })).toBe(true);
     expect(canReturnTakeoverForFinanceSupplement({ takeoverStatus: "pending_review" })).toBe(false);
     expect(takeoverStatusTone("confirmed")).toBe("success");
     expect(lifecycleStatusLabel("signed_not_started")).toBe("已签未开工");
-    expect(takeoverLevelLabel("internal_level")).toBe("等级未读取");
     expect(takeoverStatusLabel("internal_status")).toBe("接管状态未读取");
     expect(lifecycleStatusLabel("internal_lifecycle")).toBe("履约状态未读取");
   });
@@ -704,58 +694,6 @@ describe("contract takeover page configuration", () => {
     ]);
   });
 
-  it("recommends takeover level and requires a reason when manually adjusted", () => {
-    const baseDraft = {
-      lifecycleStatus: "in_progress" as const,
-      balanceSourceSummary: "财务台账已核对",
-      evidenceSummary: "合同、结算、付款凭证齐全",
-      historicalApprovalPendingPaymentYuan: "",
-      historicalApprovedPendingPaymentYuan: "",
-      historicalProxyPaidYuan: "",
-      historicalRetentionWithheldYuan: "",
-      otherConfirmedOccupancyYuan: ""
-    };
-
-    expect(suggestTakeoverLevel(baseDraft)).toMatchObject({ level: "A" });
-    expect(
-      suggestTakeoverLevel({
-        ...baseDraft,
-        historicalApprovedPendingPaymentYuan: "20000.00"
-      })
-    ).toMatchObject({ level: "B" });
-    expect(
-      suggestTakeoverLevel({
-        ...baseDraft,
-        evidenceSummary: "缺少付款凭证，存在争议说明"
-      })
-    ).toMatchObject({ level: "C" });
-
-    const suggestion = suggestTakeoverLevel(baseDraft);
-    expect(takeoverLevelAdjustmentDisabledReason("B", suggestion, "")).toBe(
-      "确认等级与系统建议不一致，请在等级调整说明中说明调整原因"
-    );
-    expect(takeoverLevelAdjustmentDisabledReason("B", suggestion, "合同部确认按 B级跟踪")).toBe(
-      ""
-    );
-    expect(takeoverLevelSelectionHint("A", suggestion)).toBe(
-      "当前确认A级，与系统建议一致；复核时仍需核对资料清单、缺口说明和付款阻断提示。"
-    );
-    expect(takeoverLevelSelectionHint("B", suggestion)).toBe(
-      "当前确认B级，与系统建议A级不一致；等级调整说明会进入复核记录和主管确认依据。"
-    );
-    const riskSuggestion = { level: "C" as const, reason: "存在争议资料，建议按 C级受限接管。" };
-    expect(takeoverLevelAdjustmentDisabledReason("A", riskSuggestion, "")).toBe(
-      "确认等级低于系统建议，请说明资料已核验、风险由谁确认，以及是否仍需限制付款"
-    );
-    expect(takeoverLevelSelectionHint("A", riskSuggestion)).toBe(
-      "当前确认A级，低于系统建议C级；需说明资料已核验、风险责任和付款限制，主管确认前不会自动解除风险。"
-    );
-    expect(takeoverSuggestionApplyDisabledReason("A", suggestion)).toBe(
-      "当前确认等级已采用系统建议"
-    );
-    expect(takeoverSuggestionApplyDisabledReason("B", suggestion)).toBe("");
-  });
-
   it("describes the takeover workbench as a four-step contract lifecycle workflow", () => {
     expect(takeoverWorkbenchSteps(null).map((step) => step.label)).toEqual([
       "草稿录入",
@@ -823,15 +761,13 @@ describe("contract takeover page configuration", () => {
     expect(summary.consequence).toContain("确认后会形成系统期初事实");
     expect(summary.consequence).toContain("接管截止日后的新结算、付款和资料补正必须从系统办理");
     expect(summary.consequence).toContain("已确认的金额和资料不能静默覆盖");
-    expect(summary.levelReviewText).toContain("确认接管等级与系统建议一致：B级");
-    expect(summary.riskText).toBe("B级资料仍需跟踪，付款前需确认影响金额的缺口已补齐。");
     expect(summary.paymentBlockingText).toBe("尚未完成主管确认，后续付款申请会被系统阻断。");
     expect(summary.taxGapText).toBe("清单项目“钢材”含税单价");
     expect(summary.taxImpactText).toContain("相关结算不能提交审批");
     expect(summary.evidenceGapText).toBe("缺少：历史付款凭证。补齐前会影响主管确认和后续付款核验。");
     expect(summary.evidenceText).toBe("合同与凭证");
     expect(summary.reviewText).toBe("预算已复核结算口径");
-    expect(summary.acceptanceText).toBe("作为 A 级活跃合同继续办理");
+    expect(summary.acceptanceText).toBe("作为正常履约合同继续办理");
     expect(summary.responsibleText).toBe("合同负责人");
   });
 
@@ -852,75 +788,6 @@ describe("contract takeover page configuration", () => {
     expect(summary.taxGapText).toBe("发票类型、默认税率");
     expect(summary.taxImpactText).toContain("不会阻断本次历史合同接管");
     expect(summary.taxImpactText).toContain("相关结算不能提交审批");
-  });
-
-  it("explains takeover level adjustments with review comment", () => {
-    expect(
-      takeoverLevelReviewText({
-        ...takeover(),
-        takeoverLevel: "B",
-        suggestedTakeoverLevel: null,
-        historicalApprovalPendingPaymentCents: "0",
-        historicalApprovedPendingPaymentCents: "0",
-        historicalProxyPaidCents: "0",
-        historicalRetentionWithheldCents: "0",
-        otherConfirmedOccupancyCents: "0",
-        reviewComment: "合同部按现场资料完整度降为 B级跟踪"
-      })
-    ).toBe(
-      "确认接管等级由系统建议A级调整为B级，调整原因：合同部按现场资料完整度降为 B级跟踪"
-    );
-  });
-
-  it("uses saved takeover level suggestion when reviewing confirmed facts", () => {
-    expect(
-      takeoverLevelReviewText({
-        ...takeover(),
-        takeoverLevel: "B",
-        suggestedTakeoverLevel: "C",
-        takeoverLevelAdjustmentReason: "主管按受限确认降为 B级",
-        historicalApprovalPendingPaymentCents: "0",
-        historicalApprovedPendingPaymentCents: "0",
-        historicalProxyPaidCents: "0",
-        historicalRetentionWithheldCents: "0",
-        otherConfirmedOccupancyCents: "0",
-        reviewComment: "页面重算会建议 A级"
-      })
-    ).toBe("确认接管等级由系统建议C级调整为B级，调整原因：主管按受限确认降为 B级");
-  });
-
-  it("keeps saved takeover level suggestion reason from drifting after data changes", () => {
-    expect(
-      takeoverLevelReviewText({
-        ...takeover(),
-        takeoverLevel: "B",
-        suggestedTakeoverLevel: "B",
-        historicalApprovalPendingPaymentCents: "0",
-        historicalApprovedPendingPaymentCents: "0",
-        historicalProxyPaidCents: "0",
-        historicalRetentionWithheldCents: "0",
-        otherConfirmedOccupancyCents: "0",
-        balanceSourceSummary: "资料已补齐",
-        evidenceSummary: "合同、结算和付款凭证已补齐"
-      })
-    ).toBe(
-      "确认接管等级与系统建议一致：B级。系统建议按接管时保存的资料快照展示，后续资料补录不会改写已保存建议。"
-    );
-  });
-
-  it("keeps takeover level review readable when summaries are missing", () => {
-    expect(
-      takeoverLevelReviewText({
-        ...takeover(),
-        balanceSourceSummary: null,
-        evidenceSummary: null,
-        historicalApprovalPendingPaymentCents: "0",
-        historicalApprovedPendingPaymentCents: "0",
-        historicalProxyPaidCents: "0",
-        historicalRetentionWithheldCents: "0",
-        otherConfirmedOccupancyCents: "0"
-      })
-    ).toContain("确认接管等级与系统建议一致：B级");
   });
 
   it("fails closed for partial historical change baselines and permits one confirmation only", () => {
@@ -1000,7 +867,7 @@ describe("contract takeover page configuration", () => {
     });
   });
 
-  it("keeps historical balances separated in table rows", () => {
+  it("keeps historical balances separated in table rows without level columns", () => {
     const row = toContractTakeoverTableRow(takeover());
 
     expect(row).toMatchObject({
@@ -1009,8 +876,6 @@ describe("contract takeover page configuration", () => {
       batchNo: "接管批次-20260710-TEST0001",
       importRowNo: "第 2 行",
       amount: "¥1,000,000.00",
-      takeoverLevelLabel: "B级",
-      suggestedTakeoverLevelLabel: "B级",
       takeoverStatusLabel: "待复核",
       lifecycleStatusLabel: "履约中",
       takeoverCutoffDate: "2026-06-30",
@@ -1019,22 +884,8 @@ describe("contract takeover page configuration", () => {
       historicalPending: "¥30,000.00",
       historicalProxyPaid: "¥40,000.00"
     });
-  });
-
-  it("keeps the system suggested level visible beside the selected level", () => {
-    expect(takeoverSuggestedLevelLabel({ ...takeover(), suggestedTakeoverLevel: "C" })).toBe(
-      "C级"
-    );
-    expect(
-      toContractTakeoverTableRow({
-        ...takeover(),
-        takeoverLevel: "B",
-        suggestedTakeoverLevel: "C"
-      })
-    ).toMatchObject({
-      takeoverLevelLabel: "B级",
-      suggestedTakeoverLevelLabel: "C级"
-    });
+    expect(row).not.toHaveProperty("takeoverLevelLabel");
+    expect(row).not.toHaveProperty("suggestedTakeoverLevelLabel");
   });
 });
 
@@ -1113,7 +964,7 @@ function takeover(): ContractTakeoverReadModel {
     responsibleUserId: "contract-director-1",
     responsibleUserName: "合同负责人",
     reviewComment: "预算已复核结算口径",
-    acceptanceConclusion: "作为 A 级活跃合同继续办理",
+    acceptanceConclusion: "作为正常履约合同继续办理",
     submittedAt: "2026-07-03T10:00:00.000Z",
     confirmedAt: null,
     historicalBalanceConfirmedAt: null,

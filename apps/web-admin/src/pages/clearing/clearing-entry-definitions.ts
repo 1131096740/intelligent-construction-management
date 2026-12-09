@@ -88,11 +88,6 @@ export const CLEARING_EVENT_ENTRY_DEFINITION: BusinessEntrySceneDefinition = {
   fields: [
     field("kind", "事件类型", { type: "single_select", required: true, options: clearingKindOptions }),
     field("amountYuan", "金额", { type: "money", unit: "元", precision: 2, required: true }),
-    field("evidenceLevel", "证据等级", {
-      type: "single_select",
-      required: true,
-      options: [{ value: "A", label: "A 级" }, { value: "B", label: "B 级" }]
-    }),
     field("businessReason", "业务说明", { type: "long_text" }),
     field("evidenceRef", "依据说明")
   ],

@@ -1,10 +1,29 @@
 import {
   fingerprint,
   isHistoricalPostEffectiveOwnPayment,
+  normalizeTakeoverRow,
   parseAmountCents
 } from "./operating-takeover.utils";
 
 describe("operating takeover pure rules", () => {
+  it("defaults omitted evidenceLevel to A and rejects C-grade gap rows", () => {
+    const baseValues = {
+      businessRef: "历史-001",
+      occurredAt: "2026-08-01",
+      amountYuan: "100.05",
+      counterpartyName: "供应商甲",
+      sourceDescription: "原始付款凭据"
+    };
+
+    expect(normalizeTakeoverRow("historical_expense", baseValues).evidenceLevel).toBe("A");
+    expect(
+      normalizeTakeoverRow("historical_expense", { ...baseValues, evidenceLevel: "B" }).evidenceLevel
+    ).toBe("B");
+    expect(() =>
+      normalizeTakeoverRow("historical_expense", { ...baseValues, evidenceLevel: "C" })
+    ).toThrow("老项目期初补录不再支持缺口暂存，请凑齐业务凭证后再正式录入");
+  });
+
   it("parses yuan without floating point money drift", () => {
     expect(parseAmountCents("100.05")).toBe(10005n);
     expect(parseAmountCents("8")).toBe(800n);

@@ -260,7 +260,7 @@ export class OperatingTakeoverService {
             periodLabel: textValue(checkedRow.values.periodLabel),
             amountCents: checkedRow.amountCents === null ? null : BigInt(checkedRow.amountCents),
             valuesSnapshot: checkedRow.values as Prisma.InputJsonObject,
-            evidenceLevel: checkedRow.evidenceLevel ?? "C",
+            evidenceLevel: checkedRow.evidenceLevel ?? "A",
             reviewStatus: "pending",
             duplicateStatus: checkedRow.duplicateStatus,
             duplicateNote: checkedRow.duplicateNote,
@@ -365,7 +365,7 @@ export class OperatingTakeoverService {
           periodLabel: textValue(input.values.periodLabel),
           amountCents: checkedRow.amountCents === null ? null : BigInt(checkedRow.amountCents),
           valuesSnapshot: input.values as Prisma.InputJsonObject,
-          evidenceLevel: checkedRow.evidenceLevel ?? "C",
+          evidenceLevel: checkedRow.evidenceLevel ?? "A",
           duplicateStatus: checkedRow.duplicateStatus,
           duplicateNote: textValue(input.duplicateNote) ?? checkedRow.duplicateNote,
           reviewStatus: "pending",
@@ -530,7 +530,10 @@ export class OperatingTakeoverService {
       }
       let definitionVersion: number | null = definition.version;
       const requestedDefinitionVersion = input.definitionVersion;
-      const validationInput = { target: { entityType: "operating_takeover_row", entityId: projectId }, definitionVersion: requestedDefinitionVersion, values: input.values, operation: "import" } as const;
+      const validationValues = Object.fromEntries(
+        Object.entries(input.values).filter(([key]) => key !== "evidenceLevel")
+      );
+      const validationInput = { target: { entityType: "operating_takeover_row", entityId: projectId }, definitionVersion: requestedDefinitionVersion, values: validationValues, operation: "import" } as const;
       const validation = validationRoles
         ? await this.definitions.validateDraftWithRoles(definition.key, projectId, validationRoles, validationInput, actorUserId)
         : await this.definitions.validateDraft(definition.key, projectId, actorUserId, validationInput);

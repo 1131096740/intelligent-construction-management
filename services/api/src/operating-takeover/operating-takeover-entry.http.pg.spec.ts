@@ -77,7 +77,7 @@ describe("历史经营接管真实授权 / HTTP / PostgreSQL 16", () => {
   afterAll(async () => { await app?.close(); });
 
   function row(sceneKey = "owner_settlement") {
-    return { sceneKey, values: { businessRef: `OT-${randomUUID()}`, occurredAt: "2026-10-20", amountYuan: "0.01", counterpartyName: "仅验收合成相对方", evidenceLevel: "C", sourceDescription: "仅本次合成草稿，不确认、不激活、无真实交易" } };
+    return { sceneKey, values: { businessRef: `OT-${randomUUID()}`, occurredAt: "2026-10-20", amountYuan: "0.01", counterpartyName: "仅验收合成相对方", sourceDescription: "仅本次合成草稿，不确认、不激活、无真实交易" } };
   }
   async function workbook() {
     const service = app.get(OperatingTakeoverExcelService);
@@ -85,7 +85,7 @@ describe("历史经营接管真实授权 / HTTP / PostgreSQL 16", () => {
     const book = new ExcelJS.Workbook();
     // ExcelJS uses a pre-generic Buffer declaration; retain its runtime buffer.
     await book.xlsx.load(template.buffer as never);
-    const values: Record<string, string> = { 业务整理编号: `OT-${randomUUID()}`, 发生日期: "2026-10-20", 金额: "0.01", 相对方: "仅验收合成相对方", 证据等级: "C", 资料来源: "仅合成资料，禁止确认或激活" };
+    const values: Record<string, string> = { 业务整理编号: `OT-${randomUUID()}`, 发生日期: "2026-10-20", 金额: "0.01", 相对方: "仅验收合成相对方", 资料来源: "仅合成资料，禁止确认或激活" };
     const sheet = book.worksheets[0]!;
     sheet.getRow(1).eachCell((cell, index) => { sheet.getRow(2).getCell(index).value = values[cell.text] ?? ""; });
     return Buffer.from(await book.xlsx.writeBuffer());

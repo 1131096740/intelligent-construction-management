@@ -30,10 +30,17 @@ describe("necessary expense reserve domain", () => {
     idempotencyKey: "9d7d5846-e391-4e14-8d7d-2d1d9227d164"
   };
 
-  it("accepts an A/B positive CNY draft and produces a stable frozen fingerprint", () => {
+  it("accepts an A/B positive CNY draft and defaults omitted evidenceLevel to A", () => {
     const validated = assertNecessaryExpenseReserveDraft(draft);
     expect(validated.amountCents).toBe(120000n);
+    expect(validated.evidenceLevel).toBe("B");
     expect(buildNecessaryExpenseReserveFingerprint(validated)).toMatch(/^[0-9a-f]{64}$/u);
+
+    const draftWithoutLevel: Record<string, unknown> = { ...draft };
+    delete draftWithoutLevel.evidenceLevel;
+    const defaulted = assertNecessaryExpenseReserveDraft(draftWithoutLevel as never);
+    expect(defaulted.evidenceLevel).toBe("A");
+    expect(buildNecessaryExpenseReserveFingerprint(defaulted)).toMatch(/^[0-9a-f]{64}$/u);
   });
 
   it("builds a stable cross-source identity with strict JCS rules", () => {

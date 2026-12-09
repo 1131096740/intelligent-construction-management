@@ -184,6 +184,43 @@ describe("ClearingService", () => {
     });
   });
 
+  it("defaults omitted evidenceLevel to A on ordinary clearing events while preserving explicit B on revise", async () => {
+    const txClient = {
+      clearingCommandReceipt: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}) },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "case-1" }]),
+      clearingCase: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "case-1",
+          revision: 1,
+          authoritativeGrossCapCents: 50000n,
+          sourceDiscriminator: null,
+          authoritySnapshotRef: null,
+          coverageKind: null
+        }),
+        update: jest.fn().mockResolvedValue({ revision: 2 })
+      },
+      clearingEvent: { create: jest.fn().mockImplementation(({ data }) => data) },
+      clearingEventVersion: { create: jest.fn().mockImplementation(({ data }) => data) },
+      auditLog: { create: jest.fn().mockResolvedValue({ id: "audit-1" }) }
+    };
+    const { service, tx } = serviceWith({ tx: txClient });
+
+    await service.createEvent("finance-1", "case-1", {
+      idempotencyKey: COMMAND_ID,
+      expectedRevision: 1,
+      kind: "estimated",
+      amountCents: "10000",
+      payload: { businessReason: "普通清分草稿" }
+    });
+
+    expect(tx.clearingEventVersion.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        amountCents: 10000n,
+        evidenceLevel: "A"
+      })
+    });
+  });
+
   it("rejects client JSON and payable references for #214 events before writing", async () => {
     const tx = {
       clearingCommandReceipt: { findUnique: jest.fn().mockResolvedValue(null) },

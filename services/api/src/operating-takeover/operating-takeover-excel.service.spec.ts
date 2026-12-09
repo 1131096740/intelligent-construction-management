@@ -12,12 +12,12 @@ describe("OperatingTakeoverExcelService", () => {
     const headers = new Map<string, number>();
     worksheet.getRow(1).eachCell((cell, column) => headers.set(String(cell.text), column));
     expect([...headers.keys()]).not.toContain("附件文件名");
+    expect([...headers.keys()]).not.toContain("证据等级");
     worksheet.getRow(2).getCell(headers.get("业务整理编号")!).value = "历史-001";
     worksheet.getRow(2).getCell(headers.get("发生日期")!).value = "2026-08-01";
     worksheet.getRow(2).getCell(headers.get("金额")!).value = "100.05";
     worksheet.getRow(2).getCell(headers.get("相对方")!).value = "供应商甲";
     worksheet.getRow(2).getCell(headers.get("一级成本分类")!).value = "material";
-    worksheet.getRow(2).getCell(headers.get("证据等级")!).value = "A";
     worksheet.getRow(2).getCell(headers.get("资料来源")!).value = "原始付款凭据";
 
     const parsedWorkbook = Buffer.from(await workbook.xlsx.writeBuffer());
@@ -26,8 +26,20 @@ describe("OperatingTakeoverExcelService", () => {
     expect(parsed.rows[0]).toMatchObject({
       sceneKey: "historical_expense",
       definitionVersion: 1,
-      values: { businessRef: "历史-001", amountYuan: "100.05", evidenceLevel: "A" }
+      values: { businessRef: "历史-001", amountYuan: "100.05" }
     });
+    expect(parsed.rows[0]?.values).not.toHaveProperty("evidenceLevel");
+  });
+
+  it("preserves legacy 证据等级 cell values so C-grade gap rows are rejected downstream", async () => {
+    const service = new OperatingTakeoverExcelService();
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("无合同项目费用");
+    sheet.addRow(["业务整理编号", "发生日期", "金额", "相对方", "一级成本分类", "证据等级", "资料来源"]);
+    sheet.addRow(["历史-旧模板-001", "2026-08-01", "100.05", "供应商甲", "material", "C", "旧模板缺口行"]);
+
+    const parsed = await service.parse(Buffer.from(await workbook.xlsx.writeBuffer()), "historical_expense");
+    expect(parsed.rows[0]?.values.evidenceLevel).toBe("C");
   });
 
   it("parses each sheet by its own scene in a combined workbook", async () => {
@@ -52,7 +64,6 @@ describe("OperatingTakeoverExcelService", () => {
     setValue(ownerPayment, "金额", "100.05");
     setValue(ownerPayment, "相对方", "业主甲");
     setValue(ownerPayment, "实际付款方", "业主甲");
-    setValue(ownerPayment, "证据等级", "A");
     setValue(ownerPayment, "资料来源", "银行回单");
 
     const expense = workbook.getWorksheet("无合同项目费用")!;
@@ -61,7 +72,6 @@ describe("OperatingTakeoverExcelService", () => {
     setValue(expense, "金额", "200.00");
     setValue(expense, "相对方", "供应商甲");
     setValue(expense, "一级成本分类", "material");
-    setValue(expense, "证据等级", "A");
     setValue(expense, "资料来源", "原始付款凭据");
 
     const parsedWorkbook = Buffer.from(await workbook.xlsx.writeBuffer());

@@ -85,7 +85,6 @@ const caseForm = reactive({
 const eventForm = reactive({
   kind: "estimated",
   amountYuan: "",
-  evidenceLevel: "A",
   businessReason: "",
   evidenceRef: ""
 });
@@ -142,7 +141,7 @@ const sourceEventVersionOptions = computed(() =>
 const timeline = computed(() => detail.value ? clearingTimeline(detail.value) : []);
 const actionTitle = computed(() => ({
   submit: "提交清分事件",
-  attest: "实名核验 B 级证据",
+  attest: "实名核验汇总依据",
   confirm: "确认清分事件",
   return: "退回清分事件",
   reopen: "重开清分事件"
@@ -151,7 +150,7 @@ const actionDescription = computed(() => {
   if (pendingAction.value === "confirm") {
     return "确认后将按本次分摊金额正式入账，并同步更新项目经营账。";
   }
-  if (pendingAction.value === "attest") return "实名核验只追加当前 B 级证据的核验记录；正式确认仍必须由另一自然人财务负责人完成。";
+  if (pendingAction.value === "attest") return "实名核验只追加当前汇总依据的核验记录；正式确认仍必须由另一自然人财务负责人完成。";
   if (pendingAction.value === "submit") return "提交后生成新的不可变已提交版本，后续修改必须追加版本。";
   if (pendingAction.value === "return") return "退回只改变工作流状态，不覆盖已提交版本。";
   return "重开只允许在已退回状态下继续追加草稿版本。";
@@ -408,7 +407,6 @@ function openEventCreate() {
   editingEvent.value = null;
   eventForm.kind = "estimated";
   eventForm.amountYuan = "";
-  eventForm.evidenceLevel = "A";
   eventForm.businessReason = "";
   eventForm.evidenceRef = "";
   editingPayableRef.value = "";
@@ -423,7 +421,6 @@ function openEventRevision(event: ClearingEventReadModel) {
   editingEvent.value = event;
   eventForm.kind = event.kind;
   eventForm.amountYuan = centsTextToYuanText(current.amountCents).replaceAll(",", "");
-  eventForm.evidenceLevel = current.evidenceLevel;
   eventForm.businessReason = typeof current.payloadSnapshot.businessReason === "string" ? current.payloadSnapshot.businessReason : "";
   eventForm.evidenceRef = typeof current.payloadSnapshot.evidenceRef === "string" ? current.payloadSnapshot.evidenceRef : "";
   editingPayableRef.value = current.payableRef ?? "";
@@ -453,7 +450,6 @@ async function saveEvent() {
       : {
           ...base,
           amountCents: yuanTextToCentsText(eventForm.amountYuan),
-          evidenceLevel: eventForm.evidenceLevel,
           payableRef: editingPayableRef.value || undefined,
           payload: {
             ...editingPayloadSnapshot.value,
@@ -613,7 +609,7 @@ async function attestClearingEventWithCapability(
 ) {
   const capability = await fetchClearingCapabilities();
   const operationAllowed = capability.availableActions.includes("clearing.attest");
-  if (!operationAllowed) throw new Error("当前用户不可实名核验 B 级清分证据");
+  if (!operationAllowed) throw new Error("当前用户不可实名核验汇总清分依据");
   return attestClearingEvent(eventId, body);
 }
 
@@ -1009,7 +1005,7 @@ function formatDate(value: string | null) {
           <t-alert
             theme="info"
             :close="false"
-            message="正式金额、证据等级和业务依据均由系统权威事项确认；页面不接受自行填写的技术内容或内部关联编号。"
+            message="正式金额和业务依据均由系统权威事项确认；页面不接受自行填写的技术内容或内部关联编号。"
           />
         </template>
       </t-form>

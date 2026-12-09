@@ -6,7 +6,6 @@ import type {
   ContractTakeoverPerformanceStatus,
   ContractTakeoverCentsValue,
   ContractTakeoverBatchAbandonmentPreviewReadModel,
-  ContractTakeoverLevel,
   ContractTakeoverReadModel,
   HistoricalCompanyEntityCandidateReadModel,
   ContractTakeoverStatus,
@@ -151,9 +150,6 @@ export interface ContractTakeoverTableRow {
   historicalOverpaymentLabel: string;
   historicalReceiptsCents: string;
   historicalOverReceivedCents: string;
-  takeoverLevel: ContractTakeoverLevel;
-  takeoverLevelLabel: string;
-  suggestedTakeoverLevelLabel: string;
   takeoverStatus: ContractTakeoverStatus;
   takeoverStatusLabel: string;
   takeoverStatusTone: ContractTakeoverTone;
@@ -185,8 +181,6 @@ export interface TakeoverOperationSection {
 export interface TakeoverConfirmationSummary {
   items: Array<{ label: string; value: string }>;
   consequence: string;
-  levelReviewText: string;
-  riskText: string;
   paymentBlockingText: string;
   taxGapText: string;
   taxImpactText: string;
@@ -207,22 +201,6 @@ export interface TakeoverPostConfirmationVerificationView {
   statusLabel: string;
   summaryText: string;
   items: Array<{ label: string; value: string }>;
-}
-
-export interface TakeoverLevelSuggestionDraft {
-  lifecycleStatus: ContractLifecycleStatus;
-  balanceSourceSummary: string;
-  evidenceSummary: string;
-  historicalApprovalPendingPaymentYuan: string;
-  historicalApprovedPendingPaymentYuan: string;
-  historicalProxyPaidYuan: string;
-  historicalRetentionWithheldYuan: string;
-  otherConfirmedOccupancyYuan: string;
-}
-
-export interface TakeoverLevelSuggestion {
-  level: ContractTakeoverLevel;
-  reason: string;
 }
 
 export type TakeoverAction = "edit" | "submit_review";
@@ -312,13 +290,6 @@ export interface TakeoverCorrectionRow {
   attachmentText: string;
 }
 
-export const takeoverLevelOptions: Array<ContractTakeoverOption<ContractTakeoverLevel>> = [
-  { value: "NONE", label: "无等级：按合同、财务和复核分工接管" },
-  { value: "A", label: "A级（历史兼容）：申报资料完整" },
-  { value: "B", label: "B级（历史兼容）：申报资料基本完整" },
-  { value: "C", label: "C级（历史兼容）：资料缺口明显" }
-];
-
 export const lifecycleStatusOptions: Array<ContractTakeoverOption<ContractLifecycleStatus>> = [
   { value: "signed_not_started", label: "已签未开工" },
   { value: "in_progress", label: "履约中" },
@@ -368,16 +339,6 @@ export const contractTakeoverColumns: PrimaryTableCol<ContractTakeoverTableRow>[
   { colKey: "updatedAt", title: "更新时间", width: 112 },
   { colKey: "operation", title: "操作", width: 248, fixed: "right" }
 ];
-
-export function takeoverLevelLabel(value: ContractTakeoverLevel | string): string {
-  const labels: Record<string, string> = {
-    NONE: "无等级",
-    A: "A级",
-    B: "B级",
-    C: "C级"
-  };
-  return labels[value] ?? "等级未读取";
-}
 
 export function invoiceTypeLabel(value: ContractInvoiceType | string | null): string {
   if (!value) return "原合同未明确";
@@ -436,30 +397,6 @@ export function normalizeHistoricalPricingItems(
 
 export function normalizeOptionalTaxRate(value: string, label = "默认税率"): string | undefined {
   return optionalTaxRate(value, label);
-}
-
-export function takeoverSuggestedLevelLabel(takeover: ContractTakeoverReadModel): string {
-  if (takeover.takeoverLevel === "NONE") {
-    return "—";
-  }
-  const suggestion =
-    takeover.suggestedTakeoverLevel ??
-    suggestTakeoverLevel({
-      lifecycleStatus: takeover.lifecycleStatus,
-      balanceSourceSummary: takeover.balanceSourceSummary ?? "",
-      evidenceSummary: takeover.evidenceSummary ?? "",
-      historicalApprovalPendingPaymentYuan: centsToPlainYuan(
-        takeover.historicalApprovalPendingPaymentCents ?? "0"
-      ),
-      historicalApprovedPendingPaymentYuan: centsToPlainYuan(
-        takeover.historicalApprovedPendingPaymentCents ?? "0"
-      ),
-      historicalProxyPaidYuan: centsToPlainYuan(takeover.historicalProxyPaidCents ?? "0"),
-      historicalRetentionWithheldYuan: centsToPlainYuan(takeover.historicalRetentionWithheldCents ?? "0"),
-      otherConfirmedOccupancyYuan: centsToPlainYuan(takeover.otherConfirmedOccupancyCents ?? "0")
-    }).level;
-
-  return takeoverLevelLabel(suggestion);
 }
 
 export function buildImportPrecheckMessage(result: ImportPrecheckMessageInput): {
@@ -742,120 +679,6 @@ export function takeoverCorrectionRows(takeover: ContractTakeoverReadModel): Tak
   }));
 }
 
-export function suggestTakeoverLevel(draft: TakeoverLevelSuggestionDraft): TakeoverLevelSuggestion {
-  const text = `${draft.balanceSourceSummary} ${draft.evidenceSummary}`;
-
-  if (draft.lifecycleStatus === "disputed" || /争议|缺|待补|受限|无法|不一致/.test(text)) {
-    return {
-      level: "C",
-      reason: "存在争议、资料缺口或受限说明，建议按 C级受限接管并重点跟踪。"
-    };
-  }
-
-  const hasHistoricalOccupancy = [
-    draft.historicalApprovalPendingPaymentYuan,
-    draft.historicalApprovedPendingPaymentYuan,
-    draft.historicalProxyPaidYuan,
-    draft.historicalRetentionWithheldYuan,
-    draft.otherConfirmedOccupancyYuan
-  ].some(hasPositiveYuan);
-
-  if (hasHistoricalOccupancy) {
-    return {
-      level: "B",
-      reason: "存在历史在途、待付、代付、质保金或其他占用，建议按 B级接管并持续核对。"
-    };
-  }
-
-  if (!draft.balanceSourceSummary.trim() || !draft.evidenceSummary.trim()) {
-    return {
-      level: "B",
-      reason: "余额来源或证据说明尚未补齐，建议先按 B级复核。"
-    };
-  }
-
-  return {
-    level: "A",
-    reason: "资料和余额说明较完整，且暂无明显历史占用，建议按 A级接管。"
-  };
-}
-
-export function takeoverLevelAdjustmentDisabledReason(
-  selectedLevel: ContractTakeoverLevel,
-  suggestion: TakeoverLevelSuggestion,
-  adjustmentReason: string
-): string {
-  if (selectedLevel === "NONE" || selectedLevel === suggestion.level || adjustmentReason.trim()) return "";
-  if (takeoverLevelRiskRank(selectedLevel) < takeoverLevelRiskRank(suggestion.level)) {
-    return "确认等级低于系统建议，请说明资料已核验、风险由谁确认，以及是否仍需限制付款";
-  }
-  return "确认等级与系统建议不一致，请在等级调整说明中说明调整原因";
-}
-
-export function takeoverLevelSelectionHint(
-  selectedLevel: ContractTakeoverLevel,
-  suggestion: TakeoverLevelSuggestion
-): string {
-  const selected = takeoverLevelLabel(selectedLevel);
-  const suggested = takeoverLevelLabel(suggestion.level);
-  if (selectedLevel === "NONE") {
-    return "无等级接管不要求选择 A/B/C；请登记合同、财务和复核负责人，后续按新分工继续办理。";
-  }
-  if (selectedLevel === suggestion.level) {
-    return `当前确认${selected}，与系统建议一致；复核时仍需核对资料清单、缺口说明和付款阻断提示。`;
-  }
-
-  if (takeoverLevelRiskRank(selectedLevel) < takeoverLevelRiskRank(suggestion.level)) {
-    return `当前确认${selected}，低于系统建议${suggested}；需说明资料已核验、风险责任和付款限制，主管确认前不会自动解除风险。`;
-  }
-
-  return `当前确认${selected}，与系统建议${suggested}不一致；等级调整说明会进入复核记录和主管确认依据。`;
-}
-
-function takeoverLevelRiskRank(level: ContractTakeoverLevel): number {
-  return { NONE: 0, A: 1, B: 2, C: 3 }[level];
-}
-
-export function takeoverSuggestionApplyDisabledReason(
-  selectedLevel: ContractTakeoverLevel,
-  suggestion: TakeoverLevelSuggestion
-): string {
-  if (selectedLevel === "NONE") return "无等级接管不使用系统 A/B/C 建议";
-  if (selectedLevel !== suggestion.level) return "";
-  return "当前确认等级已采用系统建议";
-}
-
-export function takeoverLevelReviewText(takeover: ContractTakeoverReadModel): string {
-  const suggestion = suggestTakeoverLevel({
-    lifecycleStatus: takeover.lifecycleStatus,
-    balanceSourceSummary: takeover.balanceSourceSummary ?? "",
-    evidenceSummary: takeover.evidenceSummary ?? "",
-    historicalApprovalPendingPaymentYuan: centsToPlainYuan(takeover.historicalApprovalPendingPaymentCents),
-    historicalApprovedPendingPaymentYuan: centsToPlainYuan(takeover.historicalApprovedPendingPaymentCents),
-    historicalProxyPaidYuan: centsToPlainYuan(takeover.historicalProxyPaidCents),
-    historicalRetentionWithheldYuan: centsToPlainYuan(takeover.historicalRetentionWithheldCents),
-    otherConfirmedOccupancyYuan: centsToPlainYuan(takeover.otherConfirmedOccupancyCents)
-  });
-  const savedSuggestedLevel = takeover.suggestedTakeoverLevel ?? suggestion.level;
-  const suggestedLevel = takeoverLevelLabel(savedSuggestedLevel);
-  const selectedLevel = takeoverLevelLabel(takeover.takeoverLevel);
-
-  if (takeover.takeoverLevel === "NONE") {
-    return "无等级接管不按 A/B/C 分级；登记合同、财务和复核负责人后按新分工继续办理，历史事实不变。";
-  }
-
-  if (takeover.takeoverLevel === savedSuggestedLevel) {
-    if (savedSuggestedLevel !== suggestion.level) {
-      return `确认接管等级与系统建议一致：${selectedLevel}。系统建议按接管时保存的资料快照展示，后续资料补录不会改写已保存建议。`;
-    }
-    return `确认接管等级与系统建议一致：${selectedLevel}。${suggestion.reason}`;
-  }
-
-  return `确认接管等级由系统建议${suggestedLevel}调整为${selectedLevel}，调整原因：${
-    takeover.takeoverLevelAdjustmentReason?.trim() || takeover.reviewComment?.trim() || "未填写"
-  }`;
-}
-
 export function takeoverWorkbenchSteps(
   takeover: Pick<ContractTakeoverReadModel, "takeoverStatus"> | null
 ): TakeoverWorkbenchStep[] {
@@ -968,8 +791,6 @@ export function buildTakeoverConfirmationSummary(
     ],
     consequence:
       "确认后会形成系统期初事实，后续结算、付款申请、实付和审计都会以这些历史金额和资料作为约束依据；接管截止日后的新结算、付款和资料补正必须从系统办理，已确认的金额和资料不能静默覆盖。",
-    levelReviewText: takeoverLevelReviewText(takeover),
-    riskText: takeover.levelRiskText || takeoverLevelRiskText(takeover.takeoverLevel),
     paymentBlockingText: takeover.paymentBlockingHint,
     taxGapText: takeover.taxFactMissingFields.length
       ? takeover.taxFactMissingFields.join("、")
@@ -1048,17 +869,6 @@ export function takeoverPostConfirmationVerificationView(
   };
 }
 
-function takeoverLevelRiskText(level: ContractTakeoverLevel): string {
-  const texts: Record<ContractTakeoverLevel, string> = {
-    NONE: "无等级接管不改变历史事实；完成分工登记后，由合同、财务和复核负责人接续办理。",
-    A: "A级为历史兼容等级，确认后可作为后续结算付款依据，仍需保留原始资料备查。",
-    B: "B级为历史兼容等级，仍有少量资料或说明需要跟踪，缺口事项要继续补齐。",
-    C: "C级为历史兼容等级，资料缺口明显，后续付款前应重点核验缺资料和争议说明。"
-  };
-
-  return texts[level] ?? "请按接管等级复核资料完整性和后续付款风险。";
-}
-
 export function yuanToCents(
   value: string,
   label: string,
@@ -1120,9 +930,6 @@ export function toContractTakeoverTableRow(
     historicalOverpaymentLabel: takeover.historicalOverpaymentLabel,
     historicalReceiptsCents: centsToYuanText(takeover.historicalReceiptsCents),
     historicalOverReceivedCents: centsToYuanText(takeover.historicalOverReceivedCents),
-    takeoverLevel: takeover.takeoverLevel,
-    takeoverLevelLabel: takeoverLevelLabel(takeover.takeoverLevel),
-    suggestedTakeoverLevelLabel: takeoverSuggestedLevelLabel(takeover),
     takeoverStatus: takeover.takeoverStatus,
     takeoverStatusLabel: takeoverStatusLabel(takeover.takeoverStatus),
     takeoverStatusTone: takeoverStatusTone(takeover.takeoverStatus),
@@ -1167,31 +974,24 @@ export function parseContractTakeoverImportPrecheckRows(
       companyEntityName: textCell(cells, 3) || undefined,
       amountCents: yuanCell(cells, 4),
       signedAt: textCell(cells, 5),
-      takeoverLevel: takeoverLevelInputValue(textCell(cells, 6)),
-      lifecycleStatus: lifecycleStatusInputValue(textCell(cells, 7)),
-      paymentTermsOriginalText: textCell(cells, 8),
-      historicalSettledCents: optionalYuanCell(cells, 9),
-      historicalApprovalPendingPaymentCents: optionalYuanCell(cells, 10),
-      historicalApprovedPendingPaymentCents: optionalYuanCell(cells, 11),
-      historicalPaidCents: optionalYuanCell(cells, 12),
-      historicalProxyPaidCents: optionalYuanCell(cells, 13),
-      historicalAdvancePaidCents: optionalYuanCell(cells, 14),
-      historicalAdvanceDeductedCents: optionalYuanCell(cells, 15),
-      historicalRetentionWithheldCents: optionalYuanCell(cells, 16),
-      historicalRetentionReleasedCents: optionalYuanCell(cells, 17),
-      otherConfirmedOccupancyCents: optionalYuanCell(cells, 18),
-      balanceSourceSummary: textCell(cells, 19),
-      evidenceSummary: textCell(cells, 20),
-      evidenceChecklist: textCell(cells, 21),
-      issueSummary: textCell(cells, 22)
+      lifecycleStatus: lifecycleStatusInputValue(textCell(cells, 6)),
+      paymentTermsOriginalText: textCell(cells, 7),
+      historicalSettledCents: optionalYuanCell(cells, 8),
+      historicalApprovalPendingPaymentCents: optionalYuanCell(cells, 9),
+      historicalApprovedPendingPaymentCents: optionalYuanCell(cells, 10),
+      historicalPaidCents: optionalYuanCell(cells, 11),
+      historicalProxyPaidCents: optionalYuanCell(cells, 12),
+      historicalAdvancePaidCents: optionalYuanCell(cells, 13),
+      historicalAdvanceDeductedCents: optionalYuanCell(cells, 14),
+      historicalRetentionWithheldCents: optionalYuanCell(cells, 15),
+      historicalRetentionReleasedCents: optionalYuanCell(cells, 16),
+      otherConfirmedOccupancyCents: optionalYuanCell(cells, 17),
+      balanceSourceSummary: textCell(cells, 18),
+      evidenceSummary: textCell(cells, 19),
+      evidenceChecklist: textCell(cells, 20),
+      issueSummary: textCell(cells, 21)
     };
   });
-}
-
-function takeoverLevelInputValue(value: string): string {
-  const trimmed = value.trim().toUpperCase();
-  const matched = trimmed.match(/^([ABC])(?:级)?/u);
-  return matched?.[1] ?? trimmed;
 }
 
 function lifecycleStatusInputValue(value: string): string {
@@ -1210,15 +1010,6 @@ function centsValueToBigInt(value: ContractTakeoverCentsValue | bigint): bigint 
     throw new Error("金额数据格式不正确，请刷新后重试");
   }
   return BigInt(value);
-}
-
-function centsToPlainYuan(value: ContractTakeoverCentsValue | bigint): string {
-  const amountCents = centsValueToBigInt(value);
-  const sign = amountCents < 0n ? "-" : "";
-  const absolute = amountCents < 0n ? -amountCents : amountCents;
-  const yuan = absolute / 100n;
-  const cents = absolute % 100n;
-  return `${sign}${yuan}.${String(cents).padStart(2, "0")}`;
 }
 
 function splitImportLine(line: string): string[] {
@@ -1279,9 +1070,4 @@ function parseYuanText(raw: string): string | null {
   } catch {
     return null;
   }
-}
-
-function hasPositiveYuan(value: string): boolean {
-  const amount = parseYuanText(value);
-  return amount !== null && amount !== "0";
 }

@@ -28,14 +28,16 @@ describe("POL-224 historical payable and fund takeover page", () => {
     expect(apiSource).not.toContain('apiFetch("/projects/');
   });
 
-  it("renders A/B/C and conflict counts with TDesign while keeping mutation controls closed", () => {
+  it("keeps read-only historical financial summary without exposing A/B/C level labels", () => {
     expect(pageSource).toContain("历史应付与资金资料");
     expect(pageSource).toContain(":columns=\"financialBatchColumns\"");
-    expect(pageSource).toContain("levelARows");
-    expect(pageSource).toContain("levelBRows");
-    expect(pageSource).toContain("gapRows");
     expect(pageSource).toContain("blockedRows");
     expect(pageSource).toContain("历史应付与资金资料在本页只供查询");
+    expect(pageSource).not.toContain("levelARows");
+    expect(pageSource).not.toContain("levelBRows");
+    expect(pageSource).not.toContain("gapRows");
+    expect(pageSource).not.toContain("evidenceLevel");
+    expect(pageSource).not.toMatch(/[ABC]\s*级/u);
     expect(pageSource).not.toContain("prepareHistoricalFinancialTakeover");
     expect(pageSource).not.toContain("activateHistoricalFinancialTakeover");
   });
