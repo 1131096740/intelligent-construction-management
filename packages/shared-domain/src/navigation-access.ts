@@ -189,6 +189,7 @@ export const NAVIGATION_ENTRY_ACCESS = {
   correction_center: {
     kind: "actions",
     actions: [
+      "payment.execution",
       "project.construction_payment_correction.request",
       "project.construction_payment_correction.confirm",
       "contract.create"

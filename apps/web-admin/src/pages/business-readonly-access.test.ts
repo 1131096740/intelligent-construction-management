@@ -18,6 +18,7 @@ import {
 describe("business read-only access", () => {
   it.each([
     "finance_staff",
+    "finance_accountant",
     "finance_director",
     "comprehensive_director"
   ] as const)(
@@ -29,7 +30,7 @@ describe("business read-only access", () => {
       expect(canManageContractRecords([roleKey])).toBe(false);
       expect(canManageSettlementRecords([roleKey])).toBe(false);
       expect(canUploadHistoricalPaymentVoucher([roleKey])).toBe(
-        roleKey === "finance_staff" || roleKey === "finance_director"
+        roleKey === "finance_accountant" || roleKey === "finance_director"
       );
     }
   );
@@ -50,7 +51,8 @@ describe("business read-only access", () => {
     expect(canEditHistoricalContractFacts(["finance_director"])).toBe(false);
     expect(canConfirmHistoricalContractFacts(["super_admin"])).toBe(false);
 
-    expect(canEditHistoricalFinanceFacts(["finance_staff"])).toBe(true);
+    expect(canEditHistoricalFinanceFacts(["finance_accountant"])).toBe(true);
+    expect(canEditHistoricalFinanceFacts(["finance_staff"])).toBe(false);
     expect(canConfirmHistoricalFinanceFacts(["finance_director"])).toBe(true);
     expect(canEditHistoricalFinanceFacts(["contract_director"])).toBe(false);
     expect(canConfirmHistoricalFinanceFacts(["super_admin"])).toBe(false);

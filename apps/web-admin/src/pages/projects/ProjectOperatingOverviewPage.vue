@@ -1460,6 +1460,7 @@ const GLOBAL_PROJECT_OVERVIEW_ROLE_KEYS = new Set<RoleKey>([
   "deputy_general_manager",
   "engineering_department_director",
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "contract_director",
   "budget_director",
@@ -1827,7 +1828,7 @@ const ownerSettlementAttempts = reactive(new Map<string, RecordProjectOwnerSettl
 const pendingOwnerSettlement = computed(() => ownerSettlementAttempts.get(JSON.stringify([auth.user?.id, ownerSettlementProject.value])));
 const ownerSettlementFormLocked = computed(() => ownerSettlementSubmitting.value || !!pendingOwnerSettlement.value);
 const canOpenOwnerSettlement = computed(() => auth.user?.roleKeys.some(role =>
-  role === "comprehensive_director" || role === "finance_staff" || role === "finance_director"
+  role === "comprehensive_director" || role === "finance_accountant" || role === "finance_director"
 ) ?? false);
 
 async function openOwnerSettlement() {
@@ -1927,13 +1928,13 @@ const constructionDeductionVisible = ref(false);
 const canRecordUpstreamFunds = computed(
   () =>
     auth.user?.roleKeys.some((role) =>
-      ["finance_director", "finance_staff", "comprehensive_director"].includes(role)
+      ["finance_director", "finance_accountant", "comprehensive_director"].includes(role)
     ) ?? false
 );
 const canRecordConstructionPayments = computed(
   () =>
     auth.user?.roleKeys.some((role) =>
-      ["comprehensive_director", "finance_staff", "finance_director"].includes(role)
+      ["comprehensive_director", "finance_accountant", "finance_director"].includes(role)
     ) ?? false
 );
 const canConfirmConstructionPayment = computed(
@@ -1942,7 +1943,7 @@ const canConfirmConstructionPayment = computed(
 const canConfirmConstructionDeductionWritten = computed(
   () =>
     auth.user?.roleKeys.some((role) =>
-      ["finance_staff", "finance_director"].includes(role)
+      ["finance_accountant", "finance_director"].includes(role)
     ) ?? false
 );
 const canConfirmConstructionDeductionOral = computed(
@@ -1960,6 +1961,7 @@ const canReadProjectOverview = computed(
         "deputy_general_manager",
         "engineering_department_director",
         "finance_staff",
+        "finance_accountant",
         "finance_director",
         "contract_director",
         "budget_director",
@@ -1981,6 +1983,7 @@ const canReadProjectExpenseLedger = computed(
         "project_manager",
         "finance_director",
         "finance_staff",
+        "finance_accountant",
         "material_director",
         "material_staff"
       ].includes(role)
@@ -1991,7 +1994,7 @@ const canCreateProjectExpense = computed(() => false);
 const canRequestCostAttribution = computed(
   () =>
     auth.user?.roleKeys.some((role) =>
-      ["comprehensive_director", "finance_staff", "finance_director"].includes(role)
+      ["comprehensive_director", "finance_accountant", "finance_director"].includes(role)
     ) ?? false
 );
 const canReviewCostAttribution = computed(
@@ -3299,7 +3302,7 @@ function canConfirmUpstreamFundFact(fact: ProjectUpstreamFundFactReadModel) {
   const roles = auth.user?.roleKeys ?? [];
   return fact.basisType === "oral"
     ? roles.includes("finance_director")
-    : roles.some((role) => role === "finance_staff" || role === "finance_director");
+    : roles.some((role) => role === "finance_accountant" || role === "finance_director");
 }
 
 function openUpstreamFundConfirmation(fact: ProjectUpstreamFundFactReadModel) {

@@ -1,0 +1,270 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as Vue from "vue";
+import { createRenderer, defineComponent, h, nextTick } from "vue";
+import { compileScript, parse } from "vue/compiler-sfc";
+import ts from "typescript";
+import { describe, expect, it, vi } from "vitest";
+import type { FundAccountsReadModel, FundBalanceRegistration } from "../../api/fund-account.api";
+
+const srcRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
+
+type TestNode = { tag: string; text: string; props: Record<string, unknown>; children: TestNode[]; parent: TestNode | null };
+const makeNode = (tag: string, text = ""): TestNode => ({ tag, text, props: {}, children: [], parent: null });
+const testRenderer = createRenderer<TestNode, TestNode>({
+  createElement: makeNode,
+  createText: (text) => makeNode("text", text),
+  createComment: (text) => makeNode("comment", text),
+  insert: (child, parent) => { child.parent = parent; parent.children.push(child); },
+  remove: (child) => { if (child.parent) child.parent.children = child.parent.children.filter((item) => item !== child); },
+  setText: (target, text) => { target.text = text; },
+  setElementText: (target, text) => { target.text = text; },
+  parentNode: (target) => target.parent,
+  nextSibling: () => null,
+  patchProp: (target, key, _old, value) => { target.props[key] = value; }
+});
+
+function collectText(node: TestNode): string {
+  return [node.text, ...node.children.map(collectText)].filter(Boolean).join(" ");
+}
+
+function findNodes(node: TestNode, predicate: (item: TestNode) => boolean): TestNode[] {
+  const hits = predicate(node) ? [node] : [];
+  for (const child of node.children) hits.push(...findNodes(child, predicate));
+  return hits;
+}
+
+async function flush() {
+  for (let i = 0; i < 6; i += 1) {
+    await Promise.resolve();
+    await nextTick();
+  }
+}
+
+function compileFundAccountsPage(mocks: {
+  fetchFundAccounts: ReturnType<typeof vi.fn>;
+  fetchFundReview: ReturnType<typeof vi.fn>;
+  routeQuery?: Record<string, string>;
+}): Vue.Component {
+  const source = fs.readFileSync(path.join(srcRoot, "pages/funds/FundAccountsPage.vue"), "utf8");
+  const { descriptor } = parse(source, { filename: "FundAccountsPage.vue" });
+  const script = compileScript(descriptor, { id: "FundAccountsPage.vue", inlineTemplate: true });
+  const compiled = ts.transpileModule(script.content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const noop = defineComponent({ render: () => null });
+  const shell = defineComponent({ setup(_props, { slots }) { return () => h("div", { class: "shell" }, slots.default?.()); } });
+  const exports = {} as { default: Vue.Component };
+  new Function("require", "exports", compiled)((name: string) => {
+    if (name === "vue") return Vue;
+    if (name === "vue-router") return { useRoute: () => ({ params: {}, query: mocks.routeQuery ?? {} }) };
+    if (name === "@jiangkong/shared-domain") return { chinaDateOnly: () => "2026-12-09", chinaDateTimeInput: () => "2026-12-09 10:00" };
+    if (name === "../../api/fund-account.api") {
+      return {
+        fetchFundAccounts: mocks.fetchFundAccounts,
+        fetchFundReview: mocks.fetchFundReview,
+        fetchFundAccount: vi.fn(),
+        fetchFundBalanceRegistration: vi.fn(),
+        registerFundOpening: vi.fn(),
+        requestFundCorrection: vi.fn(),
+        confirmFundCorrection: vi.fn(),
+        returnFundCorrection: vi.fn(),
+        withdrawFundCorrection: vi.fn()
+      };
+    }
+    if (name === "../../api/error-message") return { formatUnknownApiError: (_e: unknown, fallback: string) => fallback };
+    if (name === "../../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-fd", globalRoleKeys: ["finance_director"] } }) };
+    if (name === "../../components/JgWorkbenchShell.vue") return { default: shell };
+    if (name.endsWith(".vue")) return { default: noop };
+    throw new Error(`Unexpected dependency: ${name}`);
+  }, exports);
+  return exports.default;
+}
+
+function makePendingRow(overrides: Partial<FundBalanceRegistration> = {}): FundBalanceRegistration {
+  return {
+    id: "reg-pending-1",
+    version: 2,
+    kind: "correction",
+    status: "pending_review",
+    previousRegistrationId: "reg-co-1",
+    balanceYuan: "88000.00",
+    asOfDate: "2026-12-09",
+    evidenceReference: "银行对账单 20261209",
+    reconciliationNote: "核对银行余额更正",
+    reason: "调整期初余额",
+    createdByName: "梁昆艳",
+    confirmedByName: null,
+    confirmedAt: null,
+    closeReason: null,
+    closedByName: null,
+    reviewNote: null,
+    pendingConfiguration: false,
+    approvalInstanceId: "inst-fund-1",
+    canConfirm: true,
+    canWithdraw: false,
+    requiresSelfPassword: false,
+    sources: [],
+    coveredPayments: [],
+    approvalEvidence: [],
+    ...overrides
+  };
+}
+
+function makeReadModel(pendingOverrides: Partial<FundBalanceRegistration> = {}): FundAccountsReadModel {
+  const pendingRow = makePendingRow(pendingOverrides);
+  return {
+    notice: "",
+    projects: [],
+    accounts: [
+      {
+        scopeKey: "public_cash",
+        name: "公共现金",
+        kind: "public_cash",
+        companyEntityId: null,
+        active: true,
+        custodianLabel: "保管人：综合部主管",
+        currentRegistrationId: "reg-cash-1",
+        balanceYuan: "10000.00",
+        asOfDate: "2026-12-01",
+        canRegisterBalance: false,
+        canRegisterOpening: false,
+        canRequestCorrection: false,
+        canReview: true,
+        needsCustodianSetup: false,
+        sources: [],
+        projectBalances: [],
+        registeredPayments: [],
+        history: []
+      },
+      {
+        scopeKey: "company:co-1",
+        name: "建工总公司基本户",
+        kind: "company",
+        companyEntityId: "co-1",
+        active: true,
+        custodianLabel: "出纳：梁昆艳",
+        currentRegistrationId: "reg-co-1",
+        balanceYuan: "50000.00",
+        asOfDate: "2026-12-01",
+        canRegisterBalance: true,
+        canRegisterOpening: false,
+        canRequestCorrection: true,
+        canReview: true,
+        needsCustodianSetup: false,
+        sources: [],
+        projectBalances: [],
+        registeredPayments: [],
+        history: [pendingRow]
+      }
+    ]
+  };
+}
+
+function registerTDesignStubs(app: ReturnType<typeof testRenderer.createApp>) {
+  const passthrough = (name: string) => defineComponent({
+    name,
+    props: ["modelValue", "value", "label", "visible", "header", "theme", "variant", "size", "message"],
+    emits: ["update:modelValue", "click", "close"],
+    setup(props, { slots, emit }) {
+      return () => h(name, {
+        ...props,
+        onClick: () => emit("click"),
+        onClose: () => emit("close")
+      }, [
+        props.label ? h("span", {}, String(props.label)) : null,
+        props.header ? h("span", {}, String(props.header)) : null,
+        slots.label?.(),
+        slots.default?.(),
+        slots.footer?.()
+      ]);
+    }
+  });
+  for (const name of [
+    "TAlert", "TButton", "TCard", "TCheckbox", "TCheckboxGroup", "TDialog",
+    "TForm", "TFormItem", "TInput", "TSelect", "TTabPanel", "TTabs", "TTag", "TTextarea"
+  ]) {
+    app.component(name, passthrough(name));
+  }
+}
+
+describe("FundAccountsPage：财务主管待复核显性提示与一键处理复核入口", () => {
+  it("默认落在公共现金页签时，顶部即显示待财务主管复核提醒并可直接点击处理复核打开弹窗", async () => {
+    const pendingRow = makePendingRow();
+    const fetchFundAccounts = vi.fn().mockResolvedValue(makeReadModel());
+    const fetchFundReview = vi.fn().mockResolvedValue(pendingRow);
+    const Page = compileFundAccountsPage({ fetchFundAccounts, fetchFundReview });
+
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Page);
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    // 1. 顶部待复核提醒区立即可见，展示「待财务主管复核」标签、账户名称和「处理复核」按钮
+    const banner = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "待财务主管复核提醒")[0];
+    expect(banner).toBeDefined();
+    expect(collectText(banner)).toContain("待财务主管复核");
+    expect(collectText(banner)).toContain("建工总公司基本户");
+    expect(collectText(banner)).toContain("¥88,000.00");
+
+    const reviewBtn = findNodes(banner, (node) => node.tag === "TButton" && collectText(node).includes("处理复核"))[0];
+    expect(reviewBtn).toBeDefined();
+
+    // 2. 「流水与核对记录」页签保留精确文字节点并附带待复核数量标签
+    const historyTab = findNodes(root, (node) => node.tag === "TTabPanel" && node.props.value === "history")[0];
+    expect(historyTab).toBeDefined();
+    const exactLabelSpan = findNodes(historyTab, (node) => node.tag === "span" && node.children.some((c) => c.text === "流水与核对记录"));
+    expect(exactLabelSpan.length).toBeGreaterThan(0);
+    expect(collectText(historyTab)).toContain("1");
+
+    // 3. 点击「处理复核」直接拉取复核详情并弹出复核弹窗
+    (reviewBtn.props.onClick as () => void)();
+    await flush();
+    expect(fetchFundReview).toHaveBeenCalledWith("reg-pending-1");
+    const reviewDialog = findNodes(root, (node) => node.tag === "TDialog" && node.props.header === "处理余额核对更正")[0];
+    expect(reviewDialog).toBeDefined();
+
+    app.unmount();
+  });
+
+  it("各公司资金卡片同时展示待财务主管复核标签、原 E2E 提示语与直接处理复核按钮；无复核权仅显示查看核对记录", async () => {
+    // 有复核权（财务主管）
+    const PageDirector = compileFundAccountsPage({
+      fetchFundAccounts: vi.fn().mockResolvedValue(makeReadModel({ canConfirm: true })),
+      fetchFundReview: vi.fn().mockResolvedValue(makePendingRow()),
+      routeQuery: { tab: "company" }
+    });
+    const dirRoot = makeNode("root");
+    const dirApp = testRenderer.createApp(PageDirector);
+    registerTDesignStubs(dirApp);
+    dirApp.mount(dirRoot);
+    await flush();
+
+    const companyCard = findNodes(dirRoot, (node) => node.tag === "article" && node.props["data-account"] === "company:co-1")[0];
+    expect(companyCard).toBeDefined();
+    expect(collectText(companyCard)).toContain("待财务主管复核");
+    expect(collectText(companyCard)).toContain("有待复核更正，当前余额仍按原有效登记显示");
+    expect(findNodes(companyCard, (node) => node.tag === "TButton" && collectText(node).includes("处理复核"))).toHaveLength(1);
+    dirApp.unmount();
+
+    // 无复核权（例如出纳本人查看）
+    const PageCashier = compileFundAccountsPage({
+      fetchFundAccounts: vi.fn().mockResolvedValue(makeReadModel({ canConfirm: false })),
+      fetchFundReview: vi.fn(),
+      routeQuery: { tab: "company" }
+    });
+    const cashRoot = makeNode("root");
+    const cashApp = testRenderer.createApp(PageCashier);
+    registerTDesignStubs(cashApp);
+    cashApp.mount(cashRoot);
+    await flush();
+
+    const cashierCard = findNodes(cashRoot, (node) => node.tag === "article" && node.props["data-account"] === "company:co-1")[0];
+    expect(collectText(cashierCard)).toContain("待财务主管复核");
+    expect(findNodes(cashierCard, (node) => node.tag === "TButton" && collectText(node).includes("处理复核"))).toHaveLength(0);
+    expect(findNodes(cashierCard, (node) => node.tag === "TButton" && collectText(node).includes("查看核对记录"))).toHaveLength(1);
+    cashApp.unmount();
+  });
+});
