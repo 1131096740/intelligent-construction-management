@@ -184,22 +184,16 @@
             </t-radio-group>
           </label>
         </div>
-        <div
-          v-if="!isChangeSupplement"
-          class="full supplement-direction-field"
-        >
-          <label><span class="field-label">金额性质<span class="required-mark" aria-hidden="true">*</span></span>
-            <t-radio-group
-              :model-value="effectiveAmountNature"
-              variant="default-filled"
-              :disabled="disabled"
-              @change="onAmountNatureSelect"
-            >
-              <t-radio-button value="fixed">固定总价</t-radio-button>
-              <t-radio-button value="uncapped">无固定总价</t-radio-button>
-            </t-radio-group>
-          </label>
-        </div>
+        <label>计价方式
+          <t-select
+            :model-value="effectivePricingMode"
+            :options="pricingModes"
+            :disabled="disabled"
+            clearable
+            placeholder="请选择计价方式"
+            @change="onPricingModeChange"
+          />
+        </label>
         <div
           v-if="isUncapped"
           class="full amount-field"
@@ -303,14 +297,6 @@
           <t-select
             v-model="form.invoiceType"
             :options="invoiceTypes"
-            :disabled="disabled"
-            clearable
-          />
-        </label>
-        <label>计价方式
-          <t-select
-            v-model="form.pricingMode"
-            :options="pricingModes"
             :disabled="disabled"
             clearable
           />
@@ -433,6 +419,13 @@ import {
   type SimpleOriginalContractSummary
 } from "../../../api/simple-contract-workbench.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import {
+  CONTRACT_PRICING_MODE_OPTIONS,
+  FIXED_CONTRACT_PRICING_MODE_OPTIONS,
+  UNCAPPED_PRICING_MODE,
+  pricingModeToAmountNature,
+  resolvePricingModeValue
+} from "../../../lib/contract-pricing-mode";
 import NotionBillTable from "./NotionBillTable.vue";
 import SimpleContractAttachments from "./SimpleContractAttachments.vue";
 import { contractTypeOptions } from "./use-simple-contract-workbench";
@@ -536,6 +529,14 @@ const effectiveAmountNature = computed<"fixed" | "uncapped">(() =>
   !isChangeSupplement.value && form.value.amountNature === "uncapped" ? "uncapped" : "fixed"
 );
 const isUncapped = computed(() => effectiveAmountNature.value === "uncapped");
+const pricingModes = computed(() =>
+  isChangeSupplement.value ? FIXED_CONTRACT_PRICING_MODE_OPTIONS : CONTRACT_PRICING_MODE_OPTIONS
+);
+const effectivePricingMode = computed(() =>
+  isChangeSupplement.value
+    ? (form.value.pricingMode === UNCAPPED_PRICING_MODE ? "" : form.value.pricingMode)
+    : resolvePricingModeValue(form.value.pricingMode, form.value.amountNature)
+);
 const effectiveChangeDirection = computed<SimpleContractChangeDirection>(() => {
   if (form.value.changeDirection === "increase" || form.value.changeDirection === "decrease" || form.value.changeDirection === "unchanged") {
     return form.value.changeDirection;
@@ -586,11 +587,18 @@ function onChangeDirectionSelect(value: unknown) {
   }
 }
 
-function onAmountNatureSelect(value: unknown) {
+function onPricingModeChange(value: unknown) {
   if (props.disabled) return;
-  if (value !== "fixed" && value !== "uncapped") return;
-  form.value.amountNature = value;
-  if (value === "uncapped") {
+  const next = typeof value === "string" ? value.trim() : "";
+  if (isChangeSupplement.value) {
+    form.value.pricingMode = next === UNCAPPED_PRICING_MODE ? "" : next;
+    form.value.amountNature = "fixed";
+    return;
+  }
+  form.value.pricingMode = next;
+  const nextNature = pricingModeToAmountNature(next);
+  form.value.amountNature = nextNature;
+  if (nextNature === "uncapped") {
     form.value.amountYuan = null;
   } else {
     form.value.advanceLimitYuan = null;
@@ -617,7 +625,6 @@ const taxRates = computed(() => {
   return [...rates].map(rate => ({ label: rate ? `${rate}%` : "0% 免税", value: String(rate) }));
 });
 const invoiceTypes = ["增值税专用发票", "增值税普通发票", "无票"].map(value => ({ value, label: value }));
-const pricingModes = ["固定单价", "固定总价", "暂定总价"].map(value => ({ value, label: value }));
 const dates = [
   { key: "signDate", label: "签订日期" }, { key: "startDate", label: "计划开工或供货日期" }, { key: "endDate", label: "计划竣工或结束日期" }
 ] as const;

@@ -34,6 +34,11 @@ import {
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import {
+  CONTRACT_PRICING_MODE_OPTIONS,
+  pricingModeToAmountNature,
+  resolvePricingModeValue
+} from "../../../lib/contract-pricing-mode";
 
 const props = defineProps<{
   projectId: string;
@@ -111,10 +116,7 @@ const basisOptions = [
   { label: "书面依据", value: "written" },
   { label: "口头通知", value: "oral" }
 ];
-const amountNatureOptions = [
-  { label: "固定金额 / 最高限额", value: "fixed" },
-  { label: "无固定总价", value: "uncapped" }
-];
+const pricingModeOptions = CONTRACT_PRICING_MODE_OPTIONS;
 const paymentKindOptions = [
   { label: "正常结算付款", value: "normal" },
   { label: "合同预付款", value: "advance" },
@@ -286,7 +288,7 @@ function openAdjustment(target: ConfirmTarget, mode: "correction" | "reversal") 
       externalContractReference: fact.externalContractReference,
       counterpartyName: fact.counterpartyName,
       signedAt: dateText(fact.signedAt),
-      amountNature: fact.amountNature,
+      pricingMode: resolvePricingModeValue(undefined, fact.amountNature, "固定总价"),
       amountYuan: fact.amountCents ? centsTextToYuanText(fact.amountCents) : "",
       basisType: fact.basisType,
       advanceAllowed: fact.advanceAllowed,
@@ -372,6 +374,7 @@ async function submitRecord() {
             )
           ).id
         : undefined;
+      const derivedAmountNature = pricingModeToAmountNature(form.pricingMode);
       await recordProjectAffiliateContractFactWithCapability(props.projectId, {
         contractType: form.contractType,
         externalContractReference: required(form.externalContractReference, "外部合同编号"),
@@ -380,8 +383,8 @@ async function submitRecord() {
           ? { counterpartyVersionId: counterpartyVersionId.value.trim() }
           : {}),
         signedAt: required(form.signedAt, "合同签订日期"),
-        amountNature: form.amountNature,
-        ...(form.amountNature === "fixed"
+        amountNature: derivedAmountNature,
+        ...(derivedAmountNature === "fixed"
           ? { amountCents: positiveCents(form.amountYuan, "合同金额") }
           : {}),
         basisType: form.basisType,
@@ -882,7 +885,7 @@ function createContractForm() {
     externalContractReference: "",
     counterpartyName: "",
     signedAt: todayText(),
-    amountNature: "fixed" as "fixed" | "uncapped",
+    pricingMode: "固定总价",
     amountYuan: "",
     basisType: "written" as "written" | "oral",
     advanceAllowed: false,
@@ -1302,13 +1305,13 @@ function errorMessage(error: unknown, fallback: string) {
             :disabled="recordMode !== 'original'"
           />
           <t-select
-            v-model="contractForm.amountNature"
-            label="金额性质"
-            :options="amountNatureOptions"
+            v-model="contractForm.pricingMode"
+            label="计价方式"
+            :options="pricingModeOptions"
             :disabled="recordMode !== 'original'"
           />
           <t-input
-            v-if="contractForm.amountNature === 'fixed'"
+            v-if="pricingModeToAmountNature(contractForm.pricingMode) === 'fixed'"
             v-model="contractForm.amountYuan"
             label="合同金额（元）"
           />
