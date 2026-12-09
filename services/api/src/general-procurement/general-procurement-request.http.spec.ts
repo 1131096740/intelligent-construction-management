@@ -36,7 +36,7 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
     const final = await harness.request(`${root}/review`, { revision: 3, expectedNodeIndex: 0, decision: "approve" }, harness.directorId);
     expect(final).toMatchObject({ status: 201, body: { status: "approved_pending_procurement", revision: 4 } });
     const approved = await harness.request(root, undefined, harness.directorId);
-    expect(approved.body).toMatchObject({ canArchive: false, canRequestPayment: false, canProcure: true, canReview: false });
+    expect(approved.body).toMatchObject({ canArchive: false, canRequestPayment: true, canAdvanceReimburse: true, canClose: true, canProcure: true, canReview: false });
   });
 
   it("退回后可修订清单，未知仍为空，过期保存和旧轮审批不能覆盖重提", async () => {

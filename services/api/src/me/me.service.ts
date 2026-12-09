@@ -10,7 +10,7 @@ import {
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { SpotProcurementPilotService } from "../spot-procurement/spot-procurement-pilot.service";
 import { IndependentApprovalProgressService } from "../approval/independent-approval-progress.service";
-import { isPureExpenseReimbursement, parallelLoanWhere, projectIncidentalExpenseWhere, pureExpenseReimbursementWhere, resolveExpenseParallelDutyIdentity, supportsExpenseParallelApproval } from "../expense-claim/expense-claim-parallel-approval";
+import { parallelLoanWhere, parallelReimbursementWhere, projectIncidentalExpenseWhere, resolveExpenseParallelDutyIdentity, supportsExpenseParallelApproval } from "../expense-claim/expense-claim-parallel-approval";
 import { expenseClaimFundingDuty, expenseFundingFacets } from "../expense-claim/expense-claim-funding-duty";
 import { workItemNoticeAt } from "./work-item-notice-order";
 import { contractParallelDutyIdentity, contractRoundSubmissionSnapshot, hasActiveContractGlobalRole } from "../contract/contract-parallel-duty-access";
@@ -3673,18 +3673,18 @@ export class MeService {
     const claimIds = instances.filter(instance => instance.businessType === "expense_claim").map(instance => instance.businessId);
     if (!claimIds.length) return result;
     const claimRows = await this.prisma.expenseClaim.findMany({
-      where: { id: { in: claimIds }, OR: [pureExpenseReimbursementWhere, parallelLoanWhere, projectIncidentalExpenseWhere,
+      where: { id: { in: claimIds }, OR: [parallelReimbursementWhere, parallelLoanWhere, projectIncidentalExpenseWhere,
         ...(!expenseOnly ? [{ generalProcurementId: { not: null } }] : [])] },
       select: { id: true, projectId: true, code: true, reason: true, requestedAmountCents: true,
         claimType: true, generalProcurementId: true, actualPurchaseBatchId: true, approvalInstanceId: true, status: true }
     });
     const projectNames = await this.projectNames(claimRows.flatMap(row => row.projectId ? [row.projectId] : []));
     for (const row of claimRows) {
-      const pure = isPureExpenseReimbursement(row);
+      const isReimbursement = row.claimType === "reimbursement";
       const isLoan = row.claimType === "loan";
-      if (!pure && !isLoan && !row.projectId) continue;
-      const title = isLoan ? "暂支备用金审批" : pure ? "报销审批" : row.generalProcurementId ? "综合采购付款" : "零星费用审批";
-      const countKey = pure || isLoan ? "reimbursement" : row.generalProcurementId ? "procurementPayment" : "incidentalExpense";
+      if (!isReimbursement && !isLoan && !row.projectId && !row.generalProcurementId) continue;
+      const title = isLoan ? "暂支备用金审批" : isReimbursement ? "报销审批" : row.generalProcurementId ? "综合采购付款" : "零星费用审批";
+      const countKey = isReimbursement || isLoan ? "reimbursement" : row.generalProcurementId ? "procurementPayment" : "incidentalExpense";
       result.set(`expense_claim:${row.id}`, {
         projectId: row.projectId, projectName: row.projectId ? projectNames.get(row.projectId) ?? "所属项目" : "公司日常",
         businessCode: row.code, title: `${title}：${row.reason}`,

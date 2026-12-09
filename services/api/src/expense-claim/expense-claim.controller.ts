@@ -89,6 +89,14 @@ export class ExpenseClaimController {
     return this.claims.selectableAdvanceBatches(user.id, { companyEntityId, projectId });
   }
 
+  @Get("selectable-procurements")
+  selectableProcurements(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("projectId") projectId?: string
+  ) {
+    return this.claims.selectableAdvanceProcurements(user.id, { projectId });
+  }
+
   @Get(":claimId")
   detail(@Param("claimId") claimId: string, @CurrentUser() user: AuthenticatedUser) {
     return this.claims.getMine(claimId, user.id);

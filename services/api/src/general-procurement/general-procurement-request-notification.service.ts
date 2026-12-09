@@ -54,7 +54,7 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
     for (const index of indexes) for (const user of users) {
       const authorized = approval ? Boolean(await generalRequestDutyIdentity(tx, this.visibility, row, round, index, user.id))
         : correction ? user.id === row.applicantUserId
-        : (await generalRequestActor(tx, this.visibility, user.id, null)).globalRoleKeys.includes("comprehensive_director");
+        : (await generalRequestActor(tx, this.visibility, user.id, null)).globalRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role));
       if (!authorized) continue;
       intents.push({ id: digest(KIND, round.id, stage, index, user.id), approvalInstanceId: round.id, actorUserId: row.applicantUserId, action: "system_notification",
         metadata: { kind: KIND, event: "queued", stage, nodeIndex: index, recipientId: user.id, businessCode: row.code, dutyName: approval ? String(nodes[index].name) : correction ? "修改退回的申请" : "综合部采购" } });
@@ -178,7 +178,7 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
     if (!Array.isArray(round.frozenNodes) || data.nodeIndex !== round.frozenNodes.length) return false;
     if (data.stage === "procurement") {
       return row.status === "approved_pending_procurement" && round.status === "approved"
-        && (await generalRequestActor(tx, this.visibility, data.recipientId, null)).globalRoleKeys.includes("comprehensive_director");
+        && (await generalRequestActor(tx, this.visibility, data.recipientId, null)).globalRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role));
     }
     return data.stage === "correction" && row.status === "returned" && round.status === "returned" && data.recipientId === row.applicantUserId
       && (!row.projectId || (await this.visibility.visibleRequestedProjectIdsInTransaction(tx, row.applicantUserId, [row.projectId])).includes(row.projectId));

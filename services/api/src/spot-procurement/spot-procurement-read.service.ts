@@ -847,7 +847,7 @@ export class SpotProcurementReadService {
       : null;
 
 
-    const [approvalInstances, accessiblePaymentIds] = await Promise.all([
+    const [approvalInstances, accessiblePaymentIds, linkedAdvanceClaims] = await Promise.all([
       this.prisma.approvalInstance.findMany({
         where: {
           businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.application,
@@ -858,7 +858,23 @@ export class SpotProcurementReadService {
       this.access.accessiblePaymentIds(
         allPayments.map((payment) => payment.id),
         actorUserId
-      )
+      ),
+      typeof this.prisma.expenseClaim?.findMany === "function"
+        ? this.prisma.expenseClaim.findMany({
+            where: { spotProcurementId: procurement.id },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              applicantNameSnapshot: true,
+              payeeNameSnapshot: true,
+              requestedAmountCents: true,
+              fundedAmountCents: true,
+              createdAt: true
+            }
+          })
+        : Promise.resolve([])
     ]);
     const accessiblePayments = allPayments.filter((payment) =>
       accessiblePaymentIds.has(payment.id)
@@ -1128,6 +1144,16 @@ export class SpotProcurementReadService {
       withdrawApprovalContext,
       approvalTimeline: currentApprovalTimeline,
       payments: paymentRows,
+      advanceReimbursements: linkedAdvanceClaims.map((claim) => ({
+        id: claim.id,
+        code: claim.code,
+        status: claim.status,
+        applicantName: claim.applicantNameSnapshot,
+        payeeName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot,
+        requestedAmountCents: claim.requestedAmountCents.toString(),
+        fundedAmountCents: claim.fundedAmountCents.toString(),
+        createdAt: claim.createdAt.toISOString()
+      })),
       paymentSummary: usesRealProcurementForm
         ? {
             paymentId: currentPaymentId,

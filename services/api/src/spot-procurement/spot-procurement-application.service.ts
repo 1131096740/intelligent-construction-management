@@ -1050,8 +1050,14 @@ export class SpotProcurementApplicationService {
         const pendingApprovalPayments = await tx.spotProcurementPayment.count({
           where: { procurementId: procurement.id, status: "approval_pending" }
         });
-        if (pendingApprovalPayments > 0) {
-          throw new ConflictException("当前仍有审批中的零星材料付款，请等待审批结束后再标记办结");
+        const pendingApprovalReimbursements =
+          typeof tx.expenseClaim?.count === "function"
+            ? await tx.expenseClaim.count({
+                where: { spotProcurementId: procurement.id, status: "approval_pending" }
+              })
+            : 0;
+        if (pendingApprovalPayments > 0 || pendingApprovalReimbursements > 0) {
+          throw new ConflictException("当前仍有审批中的零星材料付款或垫付报销，请等待审批结束后再标记办结");
         }
         const now = new Date();
         await tx.spotProcurement.update({

@@ -226,11 +226,59 @@ export class GeneralProcurementRequestService {
     return result;
   }
 
+  async close(id: string, actorUserId: string, input: { revision: number; reason?: string }) {
+    const reason = input.reason?.trim() || null;
+    return this.prisma.$transaction(async tx => {
+      const row = await this.lock(tx, id, input.revision);
+      if (row.status === "closed") {
+        return { id: row.id, status: "closed", revision: row.revision, closedAt: row.closedAt };
+      }
+      if (row.status !== "approved_pending_procurement") {
+        throw new ConflictException("只有审批通过并待采购办理的综合采购申请可以标记办结");
+      }
+      const actor = await generalRequestActor(tx, this.visibility, actorUserId, row.projectId);
+      const isAllowed =
+        row.applicantUserId === actorUserId ||
+        actor.globalRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role)) ||
+        actor.projectRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff", "project_manager"].includes(role));
+      if (!isAllowed) {
+        throw new ForbiddenException("只有综合部（综合主管/综合员）、原申请发起人或项目经理可以标记综合采购办结");
+      }
+      const pendingApprovalClaims = typeof tx.expenseClaim?.count === "function"
+        ? await tx.expenseClaim.count({ where: { generalProcurementId: row.id, status: "approval_pending" } })
+        : 0;
+      if (pendingApprovalClaims > 0) {
+        throw new ConflictException("当前仍有审批中的关联付款或报销，请待审批完成后再标记办结");
+      }
+      const now = new Date();
+      const updated = await tx.generalProcurement.update({
+        where: { id: row.id },
+        data: { status: "closed", closedAt: now, closedByUserId: actorUserId, revision: { increment: 1 } }
+      });
+      await this.audit.record(tx, {
+        actorUserId,
+        action: "general_procurement.close",
+        businessType: "general_procurement",
+        businessId: row.id,
+        metadata: { code: row.code, reason, revision: updated.revision }
+      });
+      return { id: updated.id, status: updated.status, revision: updated.revision, closedAt: updated.closedAt };
+    });
+  }
+
   async detail(source: GeneralProcurement, actorUserId: string) {
     return this.prisma.$transaction(async tx => {
       const row = await tx.generalProcurement.findUniqueOrThrow({ where: { id: source.id } });
       const actor = await generalRequestActor(tx, this.visibility, actorUserId, row.projectId);
-      const round = row.approvalInstanceId ? await tx.approvalInstance.findUnique({ where: { id: row.approvalInstanceId } }) : null;
+      const allRounds = await tx.approvalInstance.findMany({
+        where: { businessType: "general_procurement", businessId: row.id },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+      });
+      const round = row.approvalInstanceId
+        ? allRounds.find(item => item.id === row.approvalInstanceId) ??
+          await tx.approvalInstance.findUnique({ where: { id: row.approvalInstanceId } })
+        : null;
+      const rounds = round && !allRounds.some(item => item.id === round.id) ? [...allRounds, round] : allRounds;
       const reviewDuties: Array<{ nodeIndex: number; name: string }> = [];
       if (row.status === "approval_pending" && round?.status === "in_progress") {
         for (const index of activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex)) {
@@ -239,33 +287,163 @@ export class GeneralProcurementRequestService {
         }
       }
       if (!generalRequestCanRead(row, actor) && !reviewDuties.length) throw new ForbiddenException("当前账号无权查看该采购申请");
-      const actions = round ? await tx.approvalActionLog.findMany({ where: { approvalInstanceId: round.id }, orderBy: { createdAt: "asc" } }) : [];
-      const actionUsers = actions.length ? await tx.user.findMany({ where: { id: { in: actions.map(action => action.actorUserId) } }, select: { id: true, name: true } }) : [];
+      const actions = rounds.length
+        ? await tx.approvalActionLog.findMany({
+            where: { approvalInstanceId: { in: rounds.map(item => item.id) } },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+          })
+        : [];
+      const userIds = [
+        ...new Set([
+          ...actions.map(action => action.actorUserId),
+          ...(row.closedByUserId ? [row.closedByUserId] : [])
+        ])
+      ];
+      const actionUsers = userIds.length
+        ? await tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
+        : [];
+      const userNameById = new Map(actionUsers.map(user => [user.id, user.name]));
       const project = row.projectId ? await tx.project.findUnique({ where: { id: row.projectId }, select: { name: true } }) : null;
+      const linkedClaims = typeof tx.expenseClaim?.findMany === "function"
+        ? await tx.expenseClaim.findMany({
+            where: { generalProcurementId: row.id },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              code: true,
+              claimType: true,
+              status: true,
+              payeeNameSnapshot: true,
+              applicantNameSnapshot: true,
+              handledByUserId: true,
+              applicantUserId: true,
+              requestedAmountCents: true,
+              fundedAmountCents: true,
+              createdAt: true
+            }
+          })
+        : [];
+      const activeLinkedClaims = linkedClaims.filter(
+        claim => !["rejected", "voided", "withdrawn"].includes(claim.status)
+      );
+      const totalRequestedAmountCents = activeLinkedClaims.reduce(
+        (sum, claim) => sum + claim.requestedAmountCents,
+        0n
+      );
+      const totalPaidAmountCents = activeLinkedClaims.reduce(
+        (sum, claim) => sum + claim.fundedAmountCents,
+        0n
+      );
+      const hasPendingApprovalPayments = linkedClaims.some(
+        claim => claim.status === "approval_pending"
+      );
       const canEdit = row.applicantUserId === actorUserId && ["draft", "returned"].includes(row.status);
       const isSuperAdmin = actor.globalRoleKeys.includes("super_admin");
       const hasSubmittedHistory = Boolean(row.approvalInstanceId) || (Array.isArray(row.submissions) && row.submissions.length > 0);
       const canAbandon =
-        ((row.status === "returned" || (row.status === "draft" && hasSubmittedHistory)) &&
-          (row.applicantUserId === actorUserId || isSuperAdmin)) ||
-        (isSuperAdmin && row.status === "draft" && row.applicantUserId !== actorUserId);
+        !activeLinkedClaims.length && (
+          ((row.status === "returned" || (row.status === "draft" && hasSubmittedHistory)) &&
+            (row.applicantUserId === actorUserId || isSuperAdmin)) ||
+          (isSuperAdmin && row.status === "draft" && row.applicantUserId !== actorUserId)
+        );
+      const isComprehensiveActor =
+        actor.globalRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role)) ||
+        actor.projectRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role));
+      const canRequestPayment =
+        row.status === "approved_pending_procurement" &&
+        (row.applicantUserId === actorUserId || isComprehensiveActor);
+      const canAdvanceReimburse = row.status === "approved_pending_procurement";
+      const canClose =
+        row.status === "approved_pending_procurement" &&
+        !hasPendingApprovalPayments &&
+        (row.applicantUserId === actorUserId ||
+          isComprehensiveActor ||
+          actor.projectRoleKeys.includes("project_manager"));
+      const canOpenAnyLinkedClaim =
+        actor.globalRoleKeys.some(role =>
+          [
+            "chairman",
+            "general_manager",
+            "deputy_general_manager",
+            "comprehensive_director",
+            "comprehensive_staff",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director"
+          ].includes(role)
+        ) ||
+        actor.projectRoleKeys.some(role =>
+          ["project_manager", "finance_staff", "finance_accountant", "finance_director"].includes(role)
+        );
       const latest = Array.isArray(row.submissions) ? row.submissions.at(-1) : null;
       const frozenDefinition = latest && typeof latest === "object" && !Array.isArray(latest) ? latest.definitionSnapshot : null;
       const entryDefinition = ["draft", "returned"].includes(row.status)
         ? GENERAL_PROCUREMENT_REQUEST_ENTRY_DEFINITION
-        : frozenDefinition ?? (row.status === "abandoned" ? GENERAL_PROCUREMENT_REQUEST_ENTRY_DEFINITION : null);
+        : frozenDefinition ?? (["abandoned", "closed"].includes(row.status) ? GENERAL_PROCUREMENT_REQUEST_ENTRY_DEFINITION : null);
       if (!entryDefinition || typeof entryDefinition !== "object" || Array.isArray(entryDefinition) || entryDefinition.key !== "general_procurement.request" || entryDefinition.version !== 2) throw new ConflictException("提交字段定义已失效，请联系管理员核对");
       return { id: row.id, code: row.code, entryDefinition, requestProtocolVersion: 2, scope: row.scope, projectId: row.projectId, projectName: project?.name ?? "公司日常",
         companyEntityId: row.companyEntityId, companyName: row.companyNameSnapshot, applicantName: row.applicantNameSnapshot,
         category: row.category, categoryLabel: GENERAL_PROCUREMENT_CATEGORIES.find(item => item.key === row.category)?.label ?? "其他物资或服务",
         reason: row.reason, lines: row.lines, estimatedAmount: generalRequestEstimateText(row.estimatedAmount), lineSummary: generalRequestLineSummary(row.lines as unknown as GeneralProcurementRequestLine[]), requestedAmountCents: row.requestedAmountCents?.toString() ?? null, status: row.status,
-        statusLabel: GENERAL_PROCUREMENT_STATUS_LABELS[row.status], revision: row.revision, canEdit, canSubmit: canEdit,
+        statusLabel: GENERAL_PROCUREMENT_STATUS_LABELS[row.status], revision: row.revision,
+        closedAt: row.closedAt ?? null,
+        closedByName: row.closedByUserId ? userNameById.get(row.closedByUserId) ?? null : null,
+        canEdit, canSubmit: canEdit,
         canDeleteDraft: row.status === "draft" && row.applicantUserId === actorUserId && !row.approvalInstanceId,
         canAbandon,
-        canReview: reviewDuties.length > 0, reviewDuties, canProcure: row.status === "approved_pending_procurement" && actor.globalRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role)), canWithdraw: row.applicantUserId === actorUserId && row.status === "approval_pending",
-        canArchive: false, canRequestPayment: false, canCancelPayment: false, archive: null, payments: [],
-        paymentSummary: { reservedAmountCents: null, availableAmountCents: null }, currentNodeName: row.status === "approval_pending" ? "并联审批" : null, requiresSelfReviewConfirmation: reviewDuties.length > 0 && row.applicantUserId === actorUserId,
-        submissions: row.submissions, approvals: round ? [{ id: round.id, status: round.status, nodes: Array.isArray(round.frozenNodes) ? (round.frozenNodes as Array<Record<string, unknown>>).map(node => ({ name: String(node.name), approved: Array.isArray(node.approvedRoleKeys) && node.approvedRoleKeys.length > 0 })) : [], actions: actions.filter(action => ["approve", "return_to_applicant", "withdraw"].includes(action.action)).map(action => ({ action: action.action, actorName: actionUsers.find(user => user.id === action.actorUserId)?.name ?? "原办理人", comment: action.comment, createdAt: action.createdAt, signed: Boolean(action.signatureFileIdSnapshot) })) }] : [], createdAt: row.createdAt, updatedAt: row.updatedAt };
+        canReview: reviewDuties.length > 0, reviewDuties,
+        canProcure: row.status === "approved_pending_procurement" && isComprehensiveActor,
+        canWithdraw: row.applicantUserId === actorUserId && row.status === "approval_pending",
+        canArchive: false,
+        canRequestPayment,
+        canAdvanceReimburse,
+        canClose,
+        canCancelPayment: false, archive: null,
+        payments: linkedClaims.map(claim => ({
+          id: claim.id,
+          code: claim.code,
+          claimType: claim.claimType,
+          status: claim.status,
+          payeeName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot ?? null,
+          applicantName: claim.applicantNameSnapshot ?? null,
+          requestedAmountCents: claim.requestedAmountCents.toString(),
+          fundedAmountCents: claim.fundedAmountCents.toString(),
+          createdAt: claim.createdAt,
+          canOpen:
+            canOpenAnyLinkedClaim ||
+            claim.handledByUserId === actorUserId ||
+            claim.applicantUserId === actorUserId,
+          canCancel: false
+        })),
+        paymentSummary: {
+          paymentCount: activeLinkedClaims.length,
+          totalRequestedAmountCents: totalRequestedAmountCents.toString(),
+          totalPaidAmountCents: totalPaidAmountCents.toString(),
+          reservedAmountCents: totalRequestedAmountCents.toString(),
+          availableAmountCents: null
+        },
+        currentNodeName: row.status === "approval_pending" ? "并联审批" : null, requiresSelfReviewConfirmation: reviewDuties.length > 0 && row.applicantUserId === actorUserId,
+        submissions: row.submissions,
+        approvals: rounds.map(item => ({
+          id: item.id,
+          status: item.status,
+          nodes: Array.isArray(item.frozenNodes)
+            ? (item.frozenNodes as Array<Record<string, unknown>>).map(node => ({
+                name: String(node.name),
+                approved: Array.isArray(node.approvedRoleKeys) && node.approvedRoleKeys.length > 0
+              }))
+            : [],
+          actions: actions
+            .filter(action => action.approvalInstanceId === item.id && ["approve", "return_to_applicant", "withdraw"].includes(action.action))
+            .map(action => ({
+              action: action.action,
+              actorName: userNameById.get(action.actorUserId) ?? "原办理人",
+              comment: action.comment,
+              createdAt: action.createdAt,
+              signed: Boolean(action.signatureFileIdSnapshot)
+            }))
+        })),
+        createdAt: row.createdAt, updatedAt: row.updatedAt };
     });
   }
 
