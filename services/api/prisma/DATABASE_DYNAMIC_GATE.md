@@ -3,8 +3,7 @@
 本入口把当前受 `RUN_*` 控制的数据库测试纳入一次性本机 PostgreSQL 16 runner。清单以
 `database-dynamic-gate-manifest.json` 为机器真相；可编排不等于已经通过，必须以执行收据为准。
 
-当前迁移基线由 `migrations/` 实际目录确定，目前是 169 个目录，终点为
-`20260912100000_pol284_participant_history_integrity`。
+当前迁移基线（目录数、终点迁移与 SHA-256）由 `migrations/` 实际目录动态派生，并以同目录 `database-dynamic-gate-manifest.json` 为机器真相；新增迁移后通过下方 `pnpm sync:migration-baseline` 同步，不再在本文手写静态基线数字。
 
 ## 迁移基线检查与同步
 
@@ -45,7 +44,7 @@ node --test services/api/prisma/run-database-dynamic-gate-local.test.cjs
 - 进程没有继承 `DATABASE_URL` 或任何 `*_DATABASE_URL`；
 - Docker context 解析为本机 Unix socket 或 Windows named pipe；
 - 本机已经缓存 `postgres:16`，入口不会拉取镜像；
-- 源码仍精确包含 169 个迁移目录及当前终点迁移。
+- 源码迁移目录数量及终点迁移与 `database-dynamic-gate-manifest.json` 精确一致。
 
 执行格式如下，`<CURRENT_40_CHAR_SHA>` 必须手工替换为已核验候选：
 
@@ -83,7 +82,7 @@ PostgreSQL 或子测试 runner 的情况下预览同一选择。
 
 ## 当前覆盖
 
-canonical manifest 当前登记 67 个文件、346 条 pending tests，全部已有本机 PostgreSQL 16 runner，`remaining=0`。POL-108 分为 `operating_projection_pol108`（普通 12 项）、`operating_projection_pol108_facts`（20,001 facts，1 项）及 `operating_projection_pol108_impacts`（100,001 impacts，1 项），CI 三组并行，每组使用独立临时数据库。三组均为必要门禁，Jest 实际结果须逐一匹配用例名称、数量及通过状态，漏跑、跳过、重复或未知分组均失败。原无参数 POL-108 本机入口仍执行全部 14 项，但每组各自建库，避免共享 seed 项目污染。分段计时只输出阶段、查询类别、数量及耗时，不输出 SQL 参数或密钥。压力数据仍逐笔经过原受控写入 API；90 分钟仅为测试 runner 上限，业务 API 的 15/30 秒限制不变。
+全部分组、测试文件数与覆盖用例数以同目录 `database-dynamic-gate-manifest.json` 为机器真相（实时查看可执行 `node services/api/prisma/run-database-dynamic-gate-local.cjs --list`），不再在此硬编码历史计数。POL-108 分为 `operating_projection_pol108`（普通 12 项）、`operating_projection_pol108_facts`（20,001 facts，1 项）及 `operating_projection_pol108_impacts`（100,001 impacts，1 项），CI 三组并行，每组使用独立临时数据库。三组均为必要门禁，Jest 实际结果须逐一匹配用例名称、数量及通过状态，漏跑、跳过、重复或未知分组均失败。原无参数 POL-108 本机入口仍执行全部 14 项，但每组各自建库，避免共享 seed 项目污染。分段计时只输出阶段、查询类别、数量及耗时，不输出 SQL 参数或密钥。压力数据仍逐笔经过原受控写入 API；90 分钟仅为测试 runner 上限，业务 API 的 15/30 秒限制不变。
 
 #284 的 `participant_history_integrity` 子组使用独立数据库 `jiangkong_participant_history_integrity_test`，在同一文件内执行原有经营档案 17 条与参与公司历史完整性 13 条，共登记 30 条；完整 Jest 文件另含 2 条非 pending 的错误映射守卫，因此专组执行时显示 32/32。其中包含激活时拒绝未来覆盖断点、允许半开区间无缝接续，以及以最小运行时角色 `SET ROLE` 执行合法停止/删除、拒绝直接写 fence 表的权限回归：
 

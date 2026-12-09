@@ -160,8 +160,7 @@ GitHub workflow 只接受手动触发，会串行排队且不会取消进行中�
 检查和恢复链保持不变。workflow 最长 90 分钟，且不创建 Actions cache 或 artifact。
 
 默认 `full` 发布保持 `manual` 确认模式与 1800 秒健康检查后窗口，不能改为
-`immediate`。确认窗口仍由服务器脚本控制：按
-[Release B 延迟确认部署](contract-workbench-release-a-b-cutover.md#4-release-b-延迟确认部署)
+`immediate`。确认窗口仍由服务器脚本控制：按延迟确认协议（历史切换手册已归档至 Git 标签 `archive/pre-docs-governance-20261209`）
 在第二终端针对该精确 SHA 写入 `CONFIRM` 或 `ROLLBACK`；超时、错误确认或健康失败会
 触发现有运行时恢复。等待确认的时间也会占用本次 Actions 分钟，所以完成冒烟检查后应
 立即确认或回滚。API-only 仅在已有单独批准时可显式传入 `--scope api-only
