@@ -1023,6 +1023,15 @@ function reimbursementCostImpacts(
     totalCents += amountCents;
     if (exactAmountYuan !== null) exactLines.push(exactAmountYuan);
     const sortOrder = requiredJsonText(line, "sortOrder", "报销费用明细");
+    const categoryName = requiredJsonText(line, "expenseCategory", "报销费用明细");
+    const costCategoryCode: PrimaryCostCategoryCode =
+      categoryName === "零星材料"
+        ? "material"
+        : categoryName === "零星机械"
+          ? "machinery_and_rental"
+          : categoryName === "零星人工"
+            ? "crew_and_labor"
+            : "project_daily_expense";
     return {
       idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:confirmed_cost:${sortOrder}`,
       sourceImpactKey: `confirmed_cost:${sortOrder}`,
@@ -1030,8 +1039,8 @@ function reimbursementCostImpacts(
       ...expenseOperatingMoney(amountCents, exactAmountYuan),
       direction: "increase",
       ...(company ? { subjectRole: "cost_bearing_company" as const, subject: company } : {}),
-      costCategoryCode: "project_daily_expense",
-      description: `报销费用确认：${requiredJsonText(line, "expenseCategory", "报销费用明细")}`,
+      costCategoryCode,
+      description: `报销费用确认：${categoryName}`,
       impactSnapshot: sourceJson({
         lineId: requiredJsonText(line, "id", "报销费用明细"),
         occurredOn: requiredJsonText(line, "occurredOn", "报销费用明细"),
@@ -1060,6 +1069,9 @@ function incidentalCostImpacts(
     other_incidental: "other_project_cost",
     procurement_office_supplies: "project_daily_expense",
     procurement_construction_tools: "site_construction_and_measures",
+    procurement_equipment: "machinery_and_rental",
+    procurement_software: "project_daily_expense",
+    procurement_services: "site_construction_and_measures",
     procurement_gifts: "project_daily_expense",
     procurement_logistics: "project_daily_expense",
     procurement_meals: "project_daily_expense",

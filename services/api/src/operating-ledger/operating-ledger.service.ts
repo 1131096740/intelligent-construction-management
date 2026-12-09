@@ -769,7 +769,6 @@ export class OperatingLedgerService {
         projectId: input.projectId,
         claimType,
         actualPurchaseBatchId: null,
-        generalProcurementId: null,
         voidedAt: null,
         status: { in: claimType === "reimbursement"
           ? ["approved_pending_payment", "partially_paid", "paid", "offset_completed"]

@@ -4704,6 +4704,7 @@ model SpotProcurementPayment {
   invalidatedByUserId                  String?
   invalidatedReason                    String?
   draftOrigin                          String?
+  actualLines                          Json?
   sourcePaymentId                      String?
   sourcePayment                        SpotProcurementPayment?  @relation("SpotProcurementPaymentSource", fields: [sourcePaymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   derivedPayments                      SpotProcurementPayment[] @relation("SpotProcurementPaymentSource")
@@ -5491,6 +5492,7 @@ model ExpenseClaim {
   actualPurchaseBatchId           String?
   actualPurchaseBatch             ActualPurchaseBatch?        @relation(fields: [actualPurchaseBatchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   generalProcurementId            String?
+  spotProcurementId               String?
   generalProcurementRequestKey    String?                     @unique
   generalProcurementFingerprint   String?
   id                              String                      @id @default(uuid())
@@ -5546,6 +5548,7 @@ model ExpenseClaim {
   entrySnapshots                  ExpenseClaimEntrySnapshot[]
 
   @@index([generalProcurementId])
+  @@index([spotProcurementId])
   @@index([claimType, status, updatedAt])
   @@index([projectId, status])
   @@index([applicantUserId, status])
@@ -7701,6 +7704,8 @@ model GeneralProcurement {
   archivedAt             DateTime?
   archiveFileId          String?
   archiveNote            String?
+  closedAt               DateTime?
+  closedByUserId         String?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
 

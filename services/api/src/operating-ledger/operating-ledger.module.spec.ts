@@ -32,6 +32,7 @@ describe("OperatingLedgerModule formal source registry", () => {
       "expense_claim_payment_execution",
       "employee_project_loan_entry",
       "spot_procurement_receipt_review",
+      "spot_procurement_payment_approval",
       "spot_procurement_payment_execution",
       "spot_procurement_refund",
       "spot_procurement_invoice_record",
