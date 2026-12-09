@@ -7,7 +7,7 @@ const migrationPath = resolve(
   "migrations/20261209150000_finance_accountant_role_and_cashier_label/migration.sql"
 );
 
-describe("Migration #372: finance_accountant role and cashier label", () => {
+describe("Migration #373: finance_accountant role and cashier label", () => {
   const migrationSql = readFileSync(migrationPath, "utf8");
 
   it("idempotently inserts finance_accountant ('会计') and updates finance_staff display name to '出纳'", () => {

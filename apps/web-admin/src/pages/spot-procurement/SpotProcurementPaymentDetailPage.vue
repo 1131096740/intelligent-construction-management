@@ -1342,6 +1342,33 @@ function payerAccountOptions(paidAt: string) {
   });
 }
 
+function displayFundingScopeKey(paidAt: string) {
+  return payerAccountOptions(paidAt).some(account => account.scopeKey === fundingScopeKey.value)
+    ? fundingScopeKey.value
+    : "";
+}
+
+function handleFundingScopeChange(value: unknown) {
+  fundingScopeKey.value = String(value ?? "");
+}
+
+function emptyFundingAccountsHint(paidAt: string) {
+  const scoped = fundingAccounts.value.filter(account =>
+    account.kind === "public_cash"
+      ? canRecordPublicCashPayment.value
+      : account.kind === "company" && Boolean(account.companyEntityId) && canRecordCompanyPayment.value
+  );
+  const suffix = cashOnlyExecution.value ? "。" : "，或取消勾选改用原流程登记。";
+  if (!scoped.some(account => account.active && account.currentRegistrationId && account.balanceYuan !== null)) {
+    return `当前尚未在「资金账户」完成公司或公共现金期初余额登记；请先登记期初（核对日期须早于本次付款日期）${suffix}`;
+  }
+  if (!scoped.some(account => account.active && account.currentRegistrationId && account.balanceYuan !== null &&
+    account.asOfDate && account.asOfDate.slice(0, 10) < paidAt.slice(0, 10))) {
+    return `当前付款日期不晚于已登记资金账户的核对日期；请核对付款日期与期初核对日期${suffix}`;
+  }
+  return `已登记资金账户中暂无适用于当前项目的可用资金来源；请前往「资金账户」核对来源归属${suffix}`;
+}
+
 async function loadFundingAccounts() {
   const coordinate = executionOpenedPaymentId;
   const request = ++latestFundingRequest;
@@ -1351,7 +1378,24 @@ async function loadFundingAccounts() {
   fundingLoading.value = true;
   try {
     const response = await fetchFundAccounts(isCurrent, { includeSourceOwnership: true });
-    if (isCurrent()) fundingAccounts.value = response.accounts;
+    if (isCurrent()) {
+      fundingAccounts.value = response.accounts;
+      const options = payerAccountOptions(chinaDateOnly());
+      if (fundingScopeKey.value && !options.some(account => account.scopeKey === fundingScopeKey.value)) {
+        fundingScopeKey.value = "";
+      }
+      if (!fundingScopeKey.value && !executionAttempt.value?.registeredFunding) {
+        const preferPublicCash = Boolean(
+          cashOnlyExecution.value ||
+          (detail.value?.payment.payerAccountKind === "public_cash" && canRecordPublicCashPayment.value)
+        );
+        if (preferPublicCash && options.some(account => account.scopeKey === "public_cash")) {
+          fundingScopeKey.value = "public_cash";
+        } else if (options.length === 1) {
+          fundingScopeKey.value = options[0]!.scopeKey;
+        }
+      }
+    }
   } catch (error) {
     if (isCurrent()) fundingError.value = formatUnknownApiError(error, "已登记资金账户读取失败");
   } finally {
@@ -1421,7 +1465,7 @@ function openExecution(trigger: HTMLElement | null = null) {
   executionAttempt.value ??= readRegisteredAttempt(current.payment.id);
   registeredFundingMode.value = Boolean(executionAttempt.value?.registeredFunding) || preferPublicCash;
   fundingAccounts.value = [];
-  fundingScopeKey.value = preferPublicCash ? "public_cash" : "";
+  fundingScopeKey.value = "";
   fundingAmounts.value = {};
   fundingLoading.value = false;
   fundingError.value = "";
@@ -2146,12 +2190,14 @@ watch(
             </t-checkbox>
             <template v-if="registeredFundingMode">
               <p v-if="!workbenchAction">原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待付款时确定" }}</p>
-              <label><span>实际付款账户</span><t-select v-model="fundingScopeKey"
+              <label><span>实际付款账户</span><t-select :model-value="displayFundingScopeKey(paidAt)"
+                @update:model-value="handleFundingScopeChange"
                 :loading="fundingLoading"
                 :options="payerAccountOptions(paidAt).map(account => ({label: account.name, value: account.scopeKey}))"
                 placeholder="选择适用于付款日期的登记账户"
               /></label>
               <t-alert v-if="fundingError" theme="warning" :message="fundingError" />
+              <t-alert v-if="!fundingLoading && !fundingError && !payerAccountOptions(paidAt).length" theme="warning" :message="emptyFundingAccountsHint(paidAt)" />
               <label v-for="source in (fundingAccount ? eligibleFundingSources(fundingAccount) : [])" :key="source.id">
                 <span>{{ fundingSourceLabel(source) }} · 可用 ¥{{ source.amountYuan }}</span>
                 <t-input v-model="fundingAmounts[source.id!]" placeholder="本次使用金额（元）" />

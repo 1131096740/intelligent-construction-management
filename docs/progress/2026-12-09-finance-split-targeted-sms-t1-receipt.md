@@ -1,8 +1,8 @@
 # 会计/出纳职责拆分、全站精准短信催办收口与资金账户直接复核入口（T1 验收回执）
 
 - **日期**：2026-12-09
-- **变更分档**：`T1`（新增数据库迁移 `#372`、调整资金与账务岗位权限矩阵、收口全站短信待办与逾期催办接收人、增强资金账户复核入口）
-- **分支 / 候选 SHA**：`feat/finance-split-targeted-sms`（基于 `origin/main` `082c3b9f8`，代码提交 `5083beaea` → `fd63144c4` → `fe3b353f9` → `8908b3b29` → `8d708c4c5`；数据库迁移基线 `371 -> 372`）
+- **变更分档**：`T1`（新增数据库迁移 `#373`、调整资金与账务岗位权限矩阵、收口全站短信待办与逾期催办接收人、增强资金账户复核入口）
+- **分支 / 候选 SHA**：`feat/finance-split-targeted-sms`（合入最新 `origin/main` `408bfaa27` / PR `#616` 后，数据库迁移基线推进为 `372 -> 373`）
 
 ## 1. 交付范围与对齐口径
 
@@ -35,7 +35,7 @@
   - 各账户卡片同步显示 `待财务主管复核` 标签、原 E2E 提示语及直达 **「处理复核」** 按钮（无复核权仅显示「查看核对记录」）；
   - 「流水与核对记录」页签展示待复核数量标签，同时保留原有精确选择器文本与页签内「复核余额更正」按钮。
 
-### 1.4 数据库迁移 `#372`（`20261209150000_finance_accountant_role_and_cashier_label`）
+### 1.4 数据库迁移 `#373`（`20261209150000_finance_accountant_role_and_cashier_label`）
 - 幂等写入 `Position` 记录 `('finance_accountant', '会计')`，并将 `finance_staff` 名称更新为 `'出纳'`；
 - 将约束 `ProjectFinancingQuota_request_snapshot_check` 放宽为允许 `'finance_staff' | 'finance_accountant' | 'finance_director'`，保留既有数据兼容；
 - 不在迁移脚本内静默改写 `UserPosition`，生产账号岗位调整留待上线后按确认清单执行。
@@ -50,11 +50,11 @@
 | 全仓 Typecheck（含 E2E）与 Lint | `pnpm typecheck && pnpm --filter @jiangkong/web-admin exec tsc --project tsconfig.e2e.json --noEmit && pnpm lint` | **0 错误通过** |
 | 前端 UI 与业务语言规则 | `pnpm --filter @jiangkong/web-admin check:ui && node scripts/check-business-language.mjs && node services/api/scripts/check-business-errors.self-test.cjs && pnpm --filter @jiangkong/api check:business-errors` | **0 错误通过** |
 | 前后端生产编译构建 | `pnpm --filter @jiangkong/api build && pnpm --filter @jiangkong/web-admin build` | **0 错误通过** |
-| 迁移基线与 CI 编排契约 | `pnpm check:migration-baseline && pnpm test:ci-orchestration` | **372 基线 clean（0 drift），266/266 通过** |
+| 迁移基线与 CI 编排契约 | `pnpm check:migration-baseline && pnpm test:ci-orchestration` | **373 基线 clean（0 drift），266/266 通过** |
 | 全站发布清单与能力矩阵 | `pnpm inspect:release-manifests --skip-build` | **838 路由、736 封装、424 动作、0 阻塞、POL-21 15/15、POL-23 ready** |
 | 业务清理安全校验 | `env -u NODE_PATH node --test services/api/scripts/business-zeroing-tool.test.cjs` | **74/74 通过** |
 | 隔离 PG16 核心门禁（3 组） | `node services/api/prisma/run-contract-simple-takeover-local.cjs && node services/api/prisma/run-issue420-approval-center-local.cjs && node services/api/prisma/run-issue421-ledger-local.cjs` | **全部 PASSED（4/4 + 3/3 + 6/6，`worktreeClean: true`，容器自动清理）** |
-| 隔离 PG16 迁移 `#372` 幂等、约束与权限完整性实测 | 一次性 `postgres:16` 容器（`runId: dc7c4bf6-f4d8-49fe-948c-3dbab7984fde`）：验证迁移前 `finance_accountant` 触发 `23514` → 连续执行迁移 `#372` 两次幂等通过 → 核验 `Position` 为 `出纳`/`会计` → 核验新约束放行 `finance_accountant` 并拦截 `employee` → 实跑编译后 `OrganizationService.evaluatePermissionIntegrity` 含全局+项目双范围出纳/会计账号 | **PASSED（`blockingIssues: 0`, `warningIssues: 0`, `containerRemoved: true`, `leakedVolumes: 0`）** |
+| 隔离 PG16 迁移 `#373` 幂等、约束与权限完整性实测 | 一次性 `postgres:16` 容器（`runId: dc7c4bf6-f4d8-49fe-948c-3dbab7984fde`）：验证迁移前 `finance_accountant` 触发 `23514` → 连续执行迁移 `#373` 两次幂等通过 → 核验 `Position` 为 `出纳`/`会计` → 核验新约束放行 `finance_accountant` 并拦截 `employee` → 实跑编译后 `OrganizationService.evaluatePermissionIntegrity` 含全局+项目双范围出纳/会计账号 | **PASSED（`blockingIssues: 0`, `warningIssues: 0`, `containerRemoved: true`, `leakedVolumes: 0`）** |
 | 官方浏览器 P0 烟雾测试 | `CI=true pnpm --filter @jiangkong/web-admin test:e2e:p0` | **15/15 活动用例通过（Desktop Chrome + WebKit Mobile，2 skipped，15.8s）** |
 | 变更分档校验 | `node scripts/verify-verification-tier.mjs --base origin/main --explain` | **自动计算 T1（PR 正文须声明 `验证分档: T1`）** |
 
@@ -65,5 +65,5 @@
 3. **尚未触碰生产与远端**：本分支尚未推送远端、未提 PR，也未对腾讯云 `jgzg-prod`、生产数据库或腾讯云 COS 执行任何写入、重启或账号角色变更。
 4. **生产上线与账号切换计划（待所有者拍板）**：
    - 第一步：推送分支、创建带 `验证分档: T1` 的 PR，等待 GitHub Actions 全量门禁全绿并合入 `main`；
-   - 第二步：按标准流程对 `jgzg-prod` 执行上线前全量备份、同机隔离演练 `371 -> 372`、保留完整回滚目录并发布前后端；
+   - 第二步：按标准流程对 `jgzg-prod` 执行上线前全量备份、同机隔离演练 `372 -> 373`（或按届时线上基线演练至 `373`）、保留完整回滚目录并发布前后端；
    - 第三步：上线验收健康后，将生产账号 **曾颖** 从「出纳（`finance_staff`）」调整为 **会计（`finance_accountant`）**（全公司 + 全部启用项目），核验 **梁昆艳** 为 **出纳（`finance_staff`）**（全公司 + 全部启用项目），并复查 `/organization/permission-integrity` 为 0 阻塞 / 0 警告。
