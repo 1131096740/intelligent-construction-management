@@ -16,7 +16,7 @@ import {
 } from "../../lib/registered-operational-funding";
 import {
   abandonSpotProcurementPaymentDraft,
-  attachSpotPaymentInvoice,
+  executeSpotProcurementInvoiceAppend,
   executeSpotProcurementPaymentReviewAction,
   fetchSpotProcurementPaymentDetail,
   fetchSpotProcurementPayments,
@@ -47,7 +47,10 @@ import {
 } from "../../api/company-entity.api";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import { downloadApprovalForm } from "../../api/core-flow-read.api";
-import { downloadPrivateFileByTicket } from "../../api/private-file.api";
+import {
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../api/private-file.api";
 import { useAuthStore } from "../../auth/auth.store";
 import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
@@ -285,6 +288,93 @@ const invoiceError = ref("");
 const invoiceInvalidatingId = ref<string | null>(null);
 const invoiceInvalidateReason = ref("");
 
+async function uploadSpotPaymentInvoiceFileWithCapability(
+  paymentIdCoordinate: string,
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string
+) {
+  const capability = await fetchSpotProcurementPaymentDetail(paymentIdCoordinate);
+  const matchesRequestedPayment = capability.payment.id === paymentIdCoordinate;
+  if (!matchesRequestedPayment) throw new Error("付款坐标已变化，请刷新详情后重试");
+  const operationAllowed = capability.canAppendInvoice;
+  if (!operationAllowed) throw new Error("当前付款单不可上传发票资料，请刷新后重试");
+  return uploadSpotPaymentInvoiceFile(paymentIdCoordinate, file, fileName, idempotencyKey);
+}
+
+async function appendSpotPaymentInvoiceWithCapability(
+  paymentIdCoordinate: string,
+  procurementIdCoordinate: string,
+  file: File
+) {
+  const capability = await fetchSpotProcurementPaymentDetail(paymentIdCoordinate);
+  const matchesRequestedPayment = capability.payment.id === paymentIdCoordinate;
+  if (!matchesRequestedPayment) throw new Error("付款坐标已变化，请刷新详情后重试");
+  const operationAllowed = capability.canAppendInvoice;
+  if (!operationAllowed) throw new Error("当前付款单不可关联发票资料，请刷新后重试");
+  return executeSpotProcurementInvoiceAppend({
+    preflightMode: "payment",
+    capture: () => ({
+      procurementId: procurementIdCoordinate,
+      paymentId: paymentIdCoordinate,
+      file,
+      fileName: file.name,
+      uploadIdempotencyKey: crypto.randomUUID()
+    }),
+    upload: (blob, fileName, idempotencyKey) =>
+      uploadSpotPaymentInvoiceFileWithCapability(
+        paymentIdCoordinate,
+        blob,
+        fileName,
+        idempotencyKey
+      ),
+    current: () => detail.value?.payment.id === paymentIdCoordinate,
+    stale: () => {
+      invoiceError.value = "付款详情已切换，本次发票上传已停止";
+    },
+    complete: async () => {
+      invoiceUploadFiles.value = [];
+      showSuccess(`发票资料「${file.name}」已上传并归档。`);
+      await loadDetail();
+    },
+    completionFail: (_context, error) => {
+      invoiceError.value = formatUnknownApiError(error, "发票已上传，刷新列表失败");
+    },
+    fail: (_context, error) => {
+      invoiceError.value = formatUnknownApiError(error, "补传发票资料失败");
+      invoiceUploadFiles.value = [];
+    },
+    finish: () => {
+      invoiceBusy.value = false;
+    }
+  });
+}
+
+async function downloadPrivateFileByTicketWithCapability(
+  fileId: string,
+  body: Parameters<typeof downloadPrivateFileByTicket>[1]
+) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes(
+    "create_private_file_download_ticket"
+  );
+  if (!operationAllowed) throw new Error("当前账号无权下载该发票文件");
+  return downloadPrivateFileByTicket(fileId, body);
+}
+
+async function invalidateSpotProcurementPaymentInvoiceWithCapability(
+  paymentIdCoordinate: string,
+  invoiceId: string,
+  body: { reason: string }
+) {
+  const capability = await fetchSpotProcurementPaymentDetail(paymentIdCoordinate);
+  const matchesRequestedPayment = capability.payment.id === paymentIdCoordinate;
+  if (!matchesRequestedPayment) throw new Error("付款坐标已变化，请刷新详情后重试");
+  const operationAllowed = capability.canInvalidateInvoice;
+  if (!operationAllowed) throw new Error("当前发票不可作废，请刷新后重试");
+  return invalidateSpotProcurementPaymentInvoice(paymentIdCoordinate, invoiceId, body);
+}
+
 async function onInvoiceFileChange(files: UploadFile[]) {
   invoiceUploadFiles.value = files;
   const raw = files.at(-1)?.raw;
@@ -293,20 +383,14 @@ async function onInvoiceFileChange(files: UploadFile[]) {
   invoiceBusy.value = true;
   invoiceError.value = "";
   try {
-    const uploaded = await uploadSpotPaymentInvoiceFile(
+    await appendSpotPaymentInvoiceWithCapability(
       current.payment.id,
-      raw,
-      raw.name,
-      crypto.randomUUID()
+      current.payment.procurement.id,
+      raw
     );
-    await attachSpotPaymentInvoice(current.payment.id, uploaded.id);
-    invoiceUploadFiles.value = [];
-    showSuccess(`发票资料「${raw.name}」已上传并归档。`);
-    await loadDetail();
   } catch (error) {
     invoiceError.value = formatUnknownApiError(error, "补传发票资料失败");
     invoiceUploadFiles.value = [];
-  } finally {
     invoiceBusy.value = false;
   }
 }
@@ -314,7 +398,7 @@ async function onInvoiceFileChange(files: UploadFile[]) {
 async function downloadInvoiceFile(fileId: string) {
   invoiceError.value = "";
   try {
-    await downloadPrivateFileByTicket(fileId, {
+    await downloadPrivateFileByTicketWithCapability(fileId, {
       downloadReason: "查阅零星材料付款发票资料"
     });
   } catch (error) {
@@ -333,7 +417,11 @@ async function confirmInvalidateInvoice(invoiceId: string) {
   invoiceBusy.value = true;
   invoiceError.value = "";
   try {
-    await invalidateSpotProcurementPaymentInvoice(current.payment.id, invoiceId, { reason });
+    await invalidateSpotProcurementPaymentInvoiceWithCapability(
+      current.payment.id,
+      invoiceId,
+      { reason }
+    );
     invoiceInvalidatingId.value = null;
     invoiceInvalidateReason.value = "";
     showSuccess("已作废该发票资料。");
@@ -351,7 +439,7 @@ async function submitDirectV2DraftDirectly() {
   actionBusy.value = true;
   actionMessage.value = "";
   try {
-    await submitSpotProcurementPayment(current.payment.id);
+    await submitSpotProcurementPaymentWithCapability(current.payment.id);
     showSuccess("零星材料付款已提交 4 岗并联审批。");
     await loadDetail();
   } catch (error) {

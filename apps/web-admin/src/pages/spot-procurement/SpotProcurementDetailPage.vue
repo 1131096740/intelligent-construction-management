@@ -1425,7 +1425,7 @@ async function confirmAction(values: { reason: string; password: string }) {
   actionBusy.value = true;
   try {
     if (confirmation.kind === "close") {
-      await closeSpotProcurement(current.procurement.id, values.reason);
+      await closeSpotProcurementWithCapability(current.procurement.id, values.reason);
       showSuccess("零星采购已标记办结。");
     } else if (confirmation.kind === "void") {
       await voidSpotProcurementWithCapability(current.procurement.id, {
@@ -1545,6 +1545,22 @@ async function recreateSpotProcurementPaymentDraftWithCapability(
   );
   if (!operationAllowed) throw new Error("当前零星采购不可重新创建付款草稿");
   return recreateSpotProcurementPaymentDraft(procurementId);
+}
+
+async function closeSpotProcurementWithCapability(
+  procurementId: string,
+  reason?: string
+) {
+  const capability = await fetchSpotProcurementDetail(procurementId);
+  const matchesRequestedProcurement = capability.procurement.id === procurementId;
+  if (!matchesRequestedProcurement) {
+    throw new Error("零星采购坐标已变化，请刷新详情后重试");
+  }
+  const operationAllowed = capability.availableActions.some(
+    (action) => action.key === "close_procurement" && action.enabled
+  );
+  if (!operationAllowed) throw new Error("当前零星采购不可标记办结，请刷新后重试");
+  return closeSpotProcurement(procurementId, reason);
 }
 
 async function voidSpotProcurementWithCapability(

@@ -7,7 +7,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import type { UploadFile } from "tdesign-vue-next";
 import { abandonProcurement, closeProcurement, deleteProcurementDraft, cancelProcurementPayment, archiveProcurement, fetchProcurementDetail, reviewProcurement, submitProcurement, uploadProcurementArchive, withdrawProcurement, type ProcurementDetail } from "../../api/general-procurement.api";
-import { createExpenseClaim, submitExpenseClaim, type ExpensePaymentSubjectKind } from "../../api/expense-claim.api";
+import { createExpenseClaim, fetchExpenseClaimActionCapability, submitExpenseClaim, type ExpensePaymentSubjectKind } from "../../api/expense-claim.api";
 import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -195,14 +195,14 @@ async function savePayment(submitImmediately = false) { await run(async () => {
     ...(form.payeeBankAccount.trim() ? { payeeBankAccount: form.payeeBankAccount.trim() } : {})
   });
   if (submitImmediately) {
-    await submitExpenseClaim(saved.id);
+    await submitExpenseClaimWithCapability(saved.id);
   }
   paymentVisible.value = false;
   await router.push(`/费用与报销/${encodeURIComponent(saved.id)}`);
 }); }
 async function confirmClose() {
   await run(async () => {
-    await closeProcurement(detail.value!.id, detail.value!.revision, closeReason.value);
+    await closeProcurementWithCapability(detail.value!.id, detail.value!.revision, closeReason.value);
     closeVisible.value = false;
     closeReason.value = "";
   });
@@ -250,6 +250,18 @@ async function createExpenseClaimWithCapability(body: Parameters<typeof createEx
   const operationAllowed = capability.canRequestPayment;
   if (!operationAllowed) throw new Error("当前申请不能继续请款，请刷新后重试");
   return createExpenseClaim(body);
+}
+async function submitExpenseClaimWithCapability(claimId: string) {
+  const capability = await fetchExpenseClaimActionCapability(claimId);
+  const operationAllowed = capability.availableActions.includes("submit_expense_claim");
+  if (!operationAllowed) throw new Error("当前付款申请不可提交审批，请刷新后重试");
+  return submitExpenseClaim(claimId);
+}
+async function closeProcurementWithCapability(id: string, revision: number, reason?: string) {
+  const capability = await fetchProcurementDetail(id);
+  const operationAllowed = capability.canClose;
+  if (!operationAllowed) throw new Error("当前综合采购单不可标记办结，请刷新后重试");
+  return closeProcurement(id, revision, reason);
 }
 async function downloadPrivateFileByTicketWithCapability(fileId: string, body: Parameters<typeof downloadPrivateFileByTicket>[1]) {
   const capability = await getPrivateFileDownloadTicketCapability(fileId);

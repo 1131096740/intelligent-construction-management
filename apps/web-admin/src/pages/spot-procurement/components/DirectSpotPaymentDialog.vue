@@ -6,6 +6,7 @@ import { fetchActiveCompanyEntities } from "../../../api/company-entity.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
   createDirectSpotPayment,
+  fetchSpotProcurementDetail,
   uploadSpotProcurementDirectPaymentFile,
   type DirectSpotPaymentLinePayload,
   type SpotPaymentPayerAccountKind,
@@ -185,6 +186,37 @@ function recomputeTotalFromLines() {
   }
 }
 
+async function uploadSpotProcurementDirectPaymentFileWithCapability(
+  procurementIdCoordinate: string,
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string
+) {
+  const capability = await fetchSpotProcurementDetail(procurementIdCoordinate);
+  const operationAllowed = capability.availableActions.some(
+    (action) => action.key === "create_direct_payment" && action.enabled
+  );
+  if (!operationAllowed) throw new Error("当前零星采购单不可发起付款审批，请刷新后重试");
+  return uploadSpotProcurementDirectPaymentFile(
+    procurementIdCoordinate,
+    file,
+    fileName,
+    idempotencyKey
+  );
+}
+
+async function createDirectSpotPaymentWithCapability(
+  procurementIdCoordinate: string,
+  payload: Parameters<typeof createDirectSpotPayment>[1]
+) {
+  const capability = await fetchSpotProcurementDetail(procurementIdCoordinate);
+  const operationAllowed = capability.availableActions.some(
+    (action) => action.key === "create_direct_payment" && action.enabled
+  );
+  if (!operationAllowed) throw new Error("当前零星采购单不可发起付款审批，请刷新后重试");
+  return createDirectSpotPayment(procurementIdCoordinate, payload);
+}
+
 async function onUploadChange(files: UploadFile[]) {
   uploadFiles.value = files;
   const raw = files.at(-1)?.raw;
@@ -192,7 +224,7 @@ async function onUploadChange(files: UploadFile[]) {
   uploading.value = true;
   errorMessage.value = "";
   try {
-    const uploaded = await uploadSpotProcurementDirectPaymentFile(
+    const uploaded = await uploadSpotProcurementDirectPaymentFileWithCapability(
       props.procurementId,
       raw,
       raw.name,
@@ -287,7 +319,7 @@ async function submit(submitImmediately: boolean) {
 
   busy.value = true;
   try {
-    const created = await createDirectSpotPayment(props.procurementId, {
+    const created = await createDirectSpotPaymentWithCapability(props.procurementId, {
       requestedAmountCents,
       paymentType: form.paymentType,
       merchantName,

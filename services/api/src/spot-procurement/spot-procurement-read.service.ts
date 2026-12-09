@@ -1695,23 +1695,35 @@ export class SpotProcurementReadService {
         roleKeys.includes("finance_accountant") ||
         roleKeys.includes("finance_director"))
     );
-    const paymentInvoice = paymentInvoiceSummary
-      ? {
-          ...paymentInvoiceSummary,
-          canAppend: canAppendInvoice,
-          invoices: paymentInvoiceSummary.invoices.map((invoice) => ({
-            ...invoice,
-            availableActions: this.paymentInvoiceActions({
-              procurement,
-              payment,
-              invoice,
-              actorUserId,
-              roleKeys,
-              pilotEnabled: this.pilot.isEnabled(payment.projectId)
-            })
-          }))
-        }
+    const paymentInvoicesWithActions = paymentInvoiceSummary
+      ? paymentInvoiceSummary.invoices.map((invoice) => ({
+          ...invoice,
+          availableActions: this.paymentInvoiceActions({
+            procurement,
+            payment,
+            invoice,
+            actorUserId,
+            roleKeys,
+            pilotEnabled: this.pilot.isEnabled(payment.projectId)
+          })
+        }))
       : null;
+    const canInvalidateInvoice = Boolean(
+      paymentInvoicesWithActions?.some((invoice) =>
+        invoice.availableActions.some(
+          (action) => action.key === "invalidate_invoice" && action.enabled
+        )
+      )
+    );
+    const paymentInvoice =
+      paymentInvoiceSummary && paymentInvoicesWithActions
+        ? {
+            ...paymentInvoiceSummary,
+            canAppend: canAppendInvoice,
+            canInvalidate: canInvalidateInvoice,
+            invoices: paymentInvoicesWithActions
+          }
+        : null;
     const materialIds = paymentLines.map((line) => line.procurementLineId);
     const materials = materialIds.length
       ? await this.prisma.spotProcurementLine.findMany({
@@ -1945,6 +1957,8 @@ export class SpotProcurementReadService {
           }),
       canRecordCompanyPayment: isProjectFinanceStaff,
       canRecordPublicCashPayment,
+      canAppendInvoice,
+      canInvalidateInvoice,
       needsPublicCashCustodianSetup,
       originalDebtorCompanyId: payment.originalDebtorCompanyId ?? null,
       originalDebtorCompanyName: payment.originalDebtorCompanyName ?? null,

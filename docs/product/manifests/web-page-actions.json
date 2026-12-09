@@ -9,359 +9,29 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 440,
-    "pageActionCount": 103,
-    "backgroundActionCount": 337,
-    "reachableVueFileCount": 242,
-    "routeRootCount": 91,
-    "totalVueFileCount": 242,
-    "parsedVueFileCount": 242,
-    "reachableProductionModuleCount": 417,
-    "templateEventDirectiveCount": 1508,
+    "registeredActionCount": 437,
+    "pageActionCount": 95,
+    "backgroundActionCount": 342,
+    "reachableVueFileCount": 238,
+    "routeRootCount": 88,
+    "totalVueFileCount": 243,
+    "parsedVueFileCount": 243,
+    "reachableProductionModuleCount": 412,
+    "templateEventDirectiveCount": 1498,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 442,
-    "candidateProductionMutationConsumerCount": 442,
-    "acceptedProductionMutationConsumerCount": 442,
-    "productionMutationConsumerPairCount": 442,
+    "coveredProductionMutationConsumerCount": 439,
+    "candidateProductionMutationConsumerCount": 439,
+    "acceptedProductionMutationConsumerCount": 439,
+    "productionMutationConsumerPairCount": 439,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 422,
-    "reachableProductionModuleCount": 417,
-    "totalVueFileCount": 242,
-    "parsedVueFileCount": 242
+    "totalProductionModuleCount": 423,
+    "reachableProductionModuleCount": 412,
+    "totalVueFileCount": 243,
+    "parsedVueFileCount": 243
   },
   "actions": [
-    {
-      "id": "actual-purchase-batch.correction-confirm",
-      "usage": "page_action",
-      "routePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "ownerRoutePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue",
-      "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
-        "handler": "confirmCorrection",
-        "kind": "event",
-        "sourceLine": 540,
-        "sourceColumn": 6
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "correction.status === 'pending_confirm'",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/actual-purchase-batch.api.ts",
-          "wrapper": "confirmActualPurchaseBatchCorrection",
-          "method": "POST",
-          "path": "/actual-purchase-batches/:param/corrections/:param/confirmation",
-          "normalizedKey": "POST /actual-purchase-batches/:param/corrections/:param/confirmation",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/confirmation",
-            "normalizedKey": "POST /actual-purchase-batches/:param/corrections/:param/confirmation",
-            "controller": "ActualPurchaseBatchController",
-            "handler": "confirmCorrection",
-            "sourceFile": "services/api/src/actual-purchase/actual-purchase-batch.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmCorrection",
-              "confirmActualPurchaseBatchCorrection"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "actual-purchase-batch.correction-request",
-      "usage": "page_action",
-      "routePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "ownerRoutePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue",
-      "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
-        "handler": "requestCorrection",
-        "kind": "event",
-        "sourceLine": 526,
-        "sourceColumn": 6
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "batch.costVersion > 0",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/actual-purchase-batch.api.ts",
-          "wrapper": "requestActualPurchaseBatchCorrection",
-          "method": "POST",
-          "path": "/actual-purchase-batches/:param/corrections",
-          "normalizedKey": "POST /actual-purchase-batches/:param/corrections",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/actual-purchase-batches/:batchId/corrections",
-            "normalizedKey": "POST /actual-purchase-batches/:param/corrections",
-            "controller": "ActualPurchaseBatchController",
-            "handler": "requestCorrection",
-            "sourceFile": "services/api/src/actual-purchase/actual-purchase-batch.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "requestCorrection",
-              "requestActualPurchaseBatchCorrection"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "actual-purchase-batch.create",
-      "usage": "page_action",
-      "routePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "ownerRoutePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue",
-      "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
-        "handler": "createBatch",
-        "kind": "event",
-        "sourceLine": 480,
-        "sourceColumn": 6
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "canCreate",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/actual-purchase-batch.api.ts",
-          "wrapper": "createActualPurchaseBatch",
-          "method": "POST",
-          "path": "/actual-purchase-batches",
-          "normalizedKey": "POST /actual-purchase-batches",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/actual-purchase-batches",
-            "normalizedKey": "POST /actual-purchase-batches",
-            "controller": "ActualPurchaseBatchController",
-            "handler": "create",
-            "sourceFile": "services/api/src/actual-purchase/actual-purchase-batch.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "createBatch",
-              "createActualPurchaseBatch"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "actual-purchase-batch.refund-record",
-      "usage": "page_action",
-      "routePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "ownerRoutePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue",
-      "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
-        "handler": "recordRefund",
-        "kind": "event",
-        "sourceLine": 556,
-        "sourceColumn": 6
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "Number(batch.capacity.paidAmountCents) > 0",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/actual-purchase-batch.api.ts",
-          "wrapper": "recordActualPurchaseBatchRefund",
-          "method": "POST",
-          "path": "/actual-purchase-batches/:param/refunds",
-          "normalizedKey": "POST /actual-purchase-batches/:param/refunds",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/actual-purchase-batches/:batchId/refunds",
-            "normalizedKey": "POST /actual-purchase-batches/:param/refunds",
-            "controller": "ActualPurchaseBatchController",
-            "handler": "recordRefund",
-            "sourceFile": "services/api/src/actual-purchase/actual-purchase-batch.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "recordRefund",
-              "recordActualPurchaseBatchRefund"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "actual-purchase-batch.spot-payment",
-      "usage": "page_action",
-      "routePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "ownerRoutePaths": [
-        "/综合采购申请/:procurementId",
-        "/零星采购/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue",
-      "trigger": {
-        "element": "t-dialog",
-        "event": "confirm",
-        "handler": "createPayment",
-        "kind": "event",
-        "sourceLine": 508,
-        "sourceColumn": 6
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "canPay",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/actual-purchase-batch.api.ts",
-          "wrapper": "createActualPurchaseBatchSpotPayment",
-          "method": "POST",
-          "path": "/actual-purchase-batches/:param/spot-payments",
-          "normalizedKey": "POST /actual-purchase-batches/:param/spot-payments",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/actual-purchase-batches/:batchId/spot-payments",
-            "normalizedKey": "POST /actual-purchase-batches/:param/spot-payments",
-            "controller": "ActualPurchaseBatchController",
-            "handler": "createSpotPayment",
-            "sourceFile": "services/api/src/actual-purchase/actual-purchase-batch.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "authenticated_only",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": null
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/components/ActualPurchaseBatchPanel.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "createPayment",
-              "createActualPurchaseBatchSpotPayment"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
     {
       "id": "affiliate-company-contract.confirm",
       "usage": "page_action",
@@ -9944,7 +9614,7 @@
         "event": "call",
         "handler": "abandonExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 635,
+        "sourceLine": 645,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10049,7 +9719,7 @@
         "event": "call",
         "handler": "appendExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 547,
+        "sourceLine": 557,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10118,7 +9788,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimAppendAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 611,
+        "sourceLine": 621,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10187,7 +9857,7 @@
         "event": "call",
         "handler": "attachExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 536,
+        "sourceLine": 546,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10256,7 +9926,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 603,
+        "sourceLine": 613,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10446,7 +10116,7 @@
         "event": "call",
         "handler": "removeExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 558,
+        "sourceLine": 568,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10511,7 +10181,7 @@
         "event": "call",
         "handler": "createExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 589,
+        "sourceLine": 687,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10580,7 +10250,7 @@
         "event": "call",
         "handler": "deleteExpenseClaimDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 627,
+        "sourceLine": 637,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10685,7 +10355,7 @@
         "event": "call",
         "handler": "generateExpenseClaimFinalPaymentPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 595,
+        "sourceLine": 605,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11244,7 +10914,7 @@
         "event": "call",
         "handler": "adjustExpenseClaimPaymentSubjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 573,
+        "sourceLine": 583,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11317,7 +10987,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 619,
+        "sourceLine": 629,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11386,7 +11056,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 584,
+        "sourceLine": 594,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11455,7 +11125,7 @@
         "event": "call",
         "handler": "editReturnedExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 490,
+        "sourceLine": 500,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11524,7 +11194,7 @@
         "event": "call",
         "handler": "reviewExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 514,
+        "sourceLine": 524,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11593,7 +11263,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 449,
+        "sourceLine": 459,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11662,7 +11332,7 @@
         "event": "call",
         "handler": "withdrawExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 466,
+        "sourceLine": 476,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14802,7 +14472,7 @@
         "event": "call",
         "handler": "abandonProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 95,
+        "sourceLine": 96,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14902,7 +14572,7 @@
         "event": "call",
         "handler": "archiveProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 188,
+        "sourceLine": 230,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15002,7 +14672,7 @@
         "event": "call",
         "handler": "cancelProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 200,
+        "sourceLine": 242,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15088,6 +14758,106 @@
       ]
     },
     {
+      "id": "general-procurement.close",
+      "usage": "background",
+      "routePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "ownerRoutePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "closeProcurementWithCapability",
+        "kind": "background_call",
+        "sourceLine": 260,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canClose",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
+          "wrapper": "closeProcurement",
+          "method": "GET",
+          "path": "/general-procurements/:param",
+          "normalizedKey": "GET /general-procurements/:param",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/general-procurements/:id",
+            "normalizedKey": "GET /general-procurements/:param",
+            "controller": "GeneralProcurementController",
+            "handler": "detail",
+            "sourceFile": "services/api/src/general-procurement/general-procurement.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "closeProcurementWithCapability",
+              "closeProcurement"
+            ]
+          },
+          "ticketFollowups": []
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/general-procurement.api.ts",
+          "wrapper": "closeProcurement",
+          "method": "POST",
+          "path": "/general-procurements/:param/close",
+          "normalizedKey": "POST /general-procurements/:param/close",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/general-procurements/:id/close",
+            "normalizedKey": "POST /general-procurements/:param/close",
+            "controller": "GeneralProcurementController",
+            "handler": "close",
+            "sourceFile": "services/api/src/general-procurement/general-procurement.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "closeProcurementWithCapability",
+              "closeProcurement"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "general-procurement.createExpenseClaim",
       "usage": "background",
       "routePaths": [
@@ -15102,7 +14872,7 @@
         "event": "call",
         "handler": "createExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 206,
+        "sourceLine": 248,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15268,7 +15038,7 @@
         "event": "call",
         "handler": "deleteProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 76,
+        "sourceLine": 77,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15368,7 +15138,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 212,
+        "sourceLine": 266,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15586,7 +15356,7 @@
         "event": "call",
         "handler": "reviewProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 176,
+        "sourceLine": 218,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15672,6 +15442,71 @@
       ]
     },
     {
+      "id": "general-procurement.submitExpenseClaim",
+      "usage": "background",
+      "routePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "ownerRoutePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "submitExpenseClaimWithCapability",
+        "kind": "background_call",
+        "sourceLine": 254,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "submit_expense_claim",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "submitExpenseClaim",
+          "method": "POST",
+          "path": "/expense-claims/:param/submission",
+          "normalizedKey": "POST /expense-claims/:param/submission",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/submission",
+            "normalizedKey": "POST /expense-claims/:param/submission",
+            "controller": "ExpenseClaimController",
+            "handler": "submit",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "submitExpenseClaimWithCapability",
+              "submitExpenseClaim"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "general-procurement.submitProcurement",
       "usage": "background",
       "routePaths": [
@@ -15686,7 +15521,7 @@
         "event": "call",
         "handler": "submitProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 170,
+        "sourceLine": 212,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15892,7 +15727,7 @@
         "event": "call",
         "handler": "uploadProcurementArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 194,
+        "sourceLine": 236,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15992,7 +15827,7 @@
         "event": "call",
         "handler": "withdrawProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 182,
+        "sourceLine": 224,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28895,6 +28730,123 @@
       ]
     },
     {
+      "id": "spot-procurement-payment.downloadPrivateFileByTicket",
+      "usage": "background",
+      "routePaths": [
+        "/零星材料付款/:paymentId"
+      ],
+      "ownerRoutePaths": [
+        "/零星材料付款/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadPrivateFileByTicketWithCapability",
+        "kind": "background_call",
+        "sourceLine": 353,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadPrivateFileByTicketWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 124,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadPrivateFileByTicketWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 124,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "spot-procurement-payment.draft-file.upload",
       "usage": "background",
       "routePaths": [
@@ -28909,7 +28861,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementPaymentDraftFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1672,
+        "sourceLine": 1844,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28974,7 +28926,7 @@
         "event": "call",
         "handler": "abandonSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1588,
+        "sourceLine": 1760,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29039,7 +28991,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1560,
+        "sourceLine": 1732,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29104,7 +29056,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementExecutionVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 1691,
+        "sourceLine": 1863,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29169,7 +29121,7 @@
         "event": "call",
         "handler": "recordSpotProcurementPaymentExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1615,
+        "sourceLine": 1787,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29220,6 +29172,70 @@
       ]
     },
     {
+      "id": "spot-procurement-payment.invoice-file.upload",
+      "usage": "background",
+      "routePaths": [
+        "/零星材料付款/:paymentId"
+      ],
+      "ownerRoutePaths": [
+        "/零星材料付款/:paymentId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadSpotPaymentInvoiceFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 291,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canAppendInvoice",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "wrapper": "uploadSpotPaymentInvoiceFile",
+          "method": "POST",
+          "path": "/spot-procurement-payments/:param/invoice-file-uploads",
+          "normalizedKey": "POST /spot-procurement-payments/:param/invoice-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/spot-procurement-payments/:paymentId/invoice-file-uploads",
+            "normalizedKey": "POST /spot-procurement-payments/:param/invoice-file-uploads",
+            "controller": "SpotProcurementPaymentController",
+            "handler": "uploadInvoiceFile",
+            "sourceFile": "services/api/src/spot-procurement/spot-procurement-payment.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "spot_procurement.invoice.append"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadSpotPaymentInvoiceFileWithCapability",
+              "uploadSpotPaymentInvoiceFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "spot-procurement-payment.legacy-review-approve",
       "usage": "page_action",
       "routePaths": [
@@ -29234,7 +29250,7 @@
         "event": "confirm",
         "handler": "confirmLegacyPaymentApprove",
         "kind": "event",
-        "sourceLine": 2774,
+        "sourceLine": 3072,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -29300,7 +29316,7 @@
         "event": "confirm",
         "handler": "confirmLegacyPaymentReturn",
         "kind": "event",
-        "sourceLine": 2803,
+        "sourceLine": 3101,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -29366,7 +29382,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentPayerWithCapability",
         "kind": "background_call",
-        "sourceLine": 1574,
+        "sourceLine": 1746,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29431,7 +29447,7 @@
         "event": "call",
         "handler": "downloadSpotProcurementPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 1656,
+        "sourceLine": 1828,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29498,7 +29514,7 @@
         "event": "confirm",
         "handler": "submitRefund",
         "kind": "event",
-        "sourceLine": 2335,
+        "sourceLine": 2520,
         "sourceColumn": 59
       },
       "semantic": "business_write",
@@ -29671,7 +29687,7 @@
         "event": "approve",
         "handler": "confirmA5PaymentApprove",
         "kind": "event",
-        "sourceLine": 2757,
+        "sourceLine": 3055,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -29737,7 +29753,7 @@
         "event": "return-to-applicant",
         "handler": "confirmA5PaymentReturn",
         "kind": "event",
-        "sourceLine": 2758,
+        "sourceLine": 3056,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -29803,7 +29819,7 @@
         "event": "call",
         "handler": "submitSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1629,
+        "sourceLine": 1801,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29868,7 +29884,7 @@
         "event": "call",
         "handler": "voidSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1642,
+        "sourceLine": 1814,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29933,7 +29949,7 @@
         "event": "call",
         "handler": "withdrawSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1602,
+        "sourceLine": 1774,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29984,266 +30000,6 @@
       ]
     },
     {
-      "id": "spot-procurement-receipt.discrepancy.confirm",
-      "usage": "background",
-      "routePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "ownerRoutePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "confirmSpotProcurementDiscrepancyWithCapability",
-        "kind": "background_call",
-        "sourceLine": 340,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "confirm_discrepancy",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "wrapper": "createSpotProcurementDiscrepancy",
-          "method": "POST",
-          "path": "/spot-procurements/:param/discrepancy",
-          "normalizedKey": "POST /spot-procurements/:param/discrepancy",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/spot-procurements/:procurementId/discrepancy",
-            "normalizedKey": "POST /spot-procurements/:param/discrepancy",
-            "controller": "SpotProcurementController",
-            "handler": "createOrConfirmDiscrepancy",
-            "sourceFile": "services/api/src/spot-procurement/spot-procurement.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "spot_procurement.discrepancy.create"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "confirmSpotProcurementDiscrepancyWithCapability",
-              "createSpotProcurementDiscrepancy"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "spot-procurement-receipt.invoice-file.upload",
-      "usage": "background",
-      "routePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "ownerRoutePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadSpotProcurementInvoiceFileWithCapability",
-        "kind": "background_call",
-        "sourceLine": 391,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "append_invoice",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "wrapper": "uploadSpotProcurementInvoiceFile",
-          "method": "POST",
-          "path": "/spot-procurements/:param/invoice-file-uploads",
-          "normalizedKey": "POST /spot-procurements/:param/invoice-file-uploads",
-          "bodyKind": "form_data",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/spot-procurements/:procurementId/invoice-file-uploads",
-            "normalizedKey": "POST /spot-procurements/:param/invoice-file-uploads",
-            "controller": "SpotProcurementReceiptController",
-            "handler": "uploadInvoiceFile",
-            "sourceFile": "services/api/src/spot-procurement/spot-procurement-receipt.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "spot_procurement.invoice.append"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "uploadSpotProcurementInvoiceFileWithCapability",
-              "uploadSpotProcurementInvoiceFile"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "spot-procurement-receipt.refund-voucher.upload",
-      "usage": "background",
-      "routePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "ownerRoutePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadSpotProcurementRefundVoucherWithCapability",
-        "kind": "background_call",
-        "sourceLine": 372,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "record_refund",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "wrapper": "uploadSpotProcurementRefundVoucherFile",
-          "method": "POST",
-          "path": "/spot-procurements/:param/refund-voucher-file-uploads",
-          "normalizedKey": "POST /spot-procurements/:param/refund-voucher-file-uploads",
-          "bodyKind": "form_data",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/spot-procurements/:procurementId/refund-voucher-file-uploads",
-            "normalizedKey": "POST /spot-procurements/:param/refund-voucher-file-uploads",
-            "controller": "SpotProcurementReceiptController",
-            "handler": "uploadRefundVoucherFile",
-            "sourceFile": "services/api/src/spot-procurement/spot-procurement-receipt.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "spot_procurement.refund.record"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "uploadSpotProcurementRefundVoucherWithCapability",
-              "uploadSpotProcurementRefundVoucherFile"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
-      "id": "spot-procurement-receipt.refund.record",
-      "usage": "background",
-      "routePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "ownerRoutePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "recordSpotProcurementRefundWithCapability",
-        "kind": "background_call",
-        "sourceLine": 358,
-        "sourceColumn": 0
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "capability.availableActions",
-        "key": "record_refund",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "wrapper": "recordSpotProcurementRefund",
-          "method": "POST",
-          "path": "/spot-procurements/:param/refunds",
-          "normalizedKey": "POST /spot-procurements/:param/refunds",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/spot-procurements/:procurementId/refunds",
-            "normalizedKey": "POST /spot-procurements/:param/refunds",
-            "controller": "SpotProcurementController",
-            "handler": "recordRefund",
-            "sourceFile": "services/api/src/spot-procurement/spot-procurement.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "spot_procurement.refund.record"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "recordSpotProcurementRefundWithCapability",
-              "recordSpotProcurementRefund"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
       "id": "spot-procurement.abnormal-termination-confirm",
       "usage": "page_action",
       "routePaths": [
@@ -30258,7 +30014,7 @@
         "event": "confirm",
         "handler": "confirmAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 2467,
+        "sourceLine": 2583,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -30323,7 +30079,7 @@
         "event": "confirm",
         "handler": "requestAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 2454,
+        "sourceLine": 2570,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -30388,7 +30144,7 @@
         "event": "call",
         "handler": "downloadSpotProcurementApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 1560,
+        "sourceLine": 1582,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30441,6 +30197,71 @@
       ]
     },
     {
+      "id": "spot-procurement.close",
+      "usage": "background",
+      "routePaths": [
+        "/零星采购/:procurementId"
+      ],
+      "ownerRoutePaths": [
+        "/零星采购/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "closeSpotProcurementWithCapability",
+        "kind": "background_call",
+        "sourceLine": 1550,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "detail_action",
+        "source": "capability.availableActions",
+        "key": "close_procurement",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "wrapper": "closeSpotProcurement",
+          "method": "POST",
+          "path": "/spot-procurements/:param/close",
+          "normalizedKey": "POST /spot-procurements/:param/close",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/spot-procurements/:procurementId/close",
+            "normalizedKey": "POST /spot-procurements/:param/close",
+            "controller": "SpotProcurementController",
+            "handler": "closeProcurement",
+            "sourceFile": "services/api/src/spot-procurement/spot-procurement.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "closeSpotProcurementWithCapability",
+              "closeSpotProcurement"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "spot-procurement.create",
       "usage": "background",
       "routePaths": [
@@ -30455,7 +30276,7 @@
         "event": "call",
         "handler": "createSpotProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 746,
+        "sourceLine": 754,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30520,7 +30341,7 @@
         "event": "call",
         "handler": "updateSpotProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 763,
+        "sourceLine": 771,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30585,7 +30406,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementCreateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 783,
+        "sourceLine": 791,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30636,6 +30457,136 @@
       ]
     },
     {
+      "id": "spot-procurement.direct-payment.create",
+      "usage": "background",
+      "routePaths": [
+        "/零星采购/:procurementId"
+      ],
+      "ownerRoutePaths": [
+        "/零星采购/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/components/DirectSpotPaymentDialog.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createDirectSpotPaymentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 208,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "detail_action",
+        "source": "capability.availableActions",
+        "key": "create_direct_payment",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "wrapper": "createDirectSpotPayment",
+          "method": "POST",
+          "path": "/spot-procurements/:param/payments",
+          "normalizedKey": "POST /spot-procurements/:param/payments",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/spot-procurements/:procurementId/payments",
+            "normalizedKey": "POST /spot-procurements/:param/payments",
+            "controller": "SpotProcurementController",
+            "handler": "createDirectPayment",
+            "sourceFile": "services/api/src/spot-procurement/spot-procurement.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "spot_procurement.payment.submit"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/spot-procurement/components/DirectSpotPaymentDialog.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/spot-procurement/components/DirectSpotPaymentDialog.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "createDirectSpotPaymentWithCapability",
+              "createDirectSpotPayment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "spot-procurement.direct-payment.upload-file",
+      "usage": "background",
+      "routePaths": [
+        "/零星采购/:procurementId"
+      ],
+      "ownerRoutePaths": [
+        "/零星采购/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/components/DirectSpotPaymentDialog.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadSpotProcurementDirectPaymentFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 189,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "detail_action",
+        "source": "capability.availableActions",
+        "key": "create_direct_payment",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
+          "wrapper": "uploadSpotProcurementDirectPaymentFile",
+          "method": "POST",
+          "path": "/spot-procurements/:param/payment-file-uploads",
+          "normalizedKey": "POST /spot-procurements/:param/payment-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/spot-procurements/:procurementId/payment-file-uploads",
+            "normalizedKey": "POST /spot-procurements/:param/payment-file-uploads",
+            "controller": "SpotProcurementController",
+            "handler": "uploadDirectPaymentFile",
+            "sourceFile": "services/api/src/spot-procurement/spot-procurement.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "project_action",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": "spot_procurement.payment.submit"
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/spot-procurement/components/DirectSpotPaymentDialog.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/spot-procurement/components/DirectSpotPaymentDialog.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadSpotProcurementDirectPaymentFileWithCapability",
+              "uploadSpotProcurementDirectPaymentFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "spot-procurement.draft-file.upload",
       "usage": "background",
       "routePaths": [
@@ -30650,7 +30601,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementDraftFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1578,
+        "sourceLine": 1600,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30715,7 +30666,7 @@
         "event": "call",
         "handler": "abandonSpotProcurementApplicationWithCapability",
         "kind": "background_call",
-        "sourceLine": 1510,
+        "sourceLine": 1516,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30781,7 +30732,7 @@
         "event": "call",
         "handler": "deletePristineSpotProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1491,
+        "sourceLine": 1497,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30847,7 +30798,7 @@
         "event": "call",
         "handler": "updateSpotProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1450,
+        "sourceLine": 1456,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30899,27 +30850,26 @@
     },
     {
       "id": "spot-procurement.invoice-append",
-      "usage": "page_action",
+      "usage": "background",
       "routePaths": [
-        "/零星采购收货/:procurementId"
+        "/零星材料付款/:paymentId"
       ],
       "ownerRoutePaths": [
-        "/零星采购收货/:procurementId"
+        "/零星材料付款/:paymentId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
       "trigger": {
-        "element": "t-button",
-        "event": "click",
-        "handler": "appendInvoice",
-        "kind": "event",
-        "sourceLine": 1059,
-        "sourceColumn": 14
+        "element": "module",
+        "event": "call",
+        "handler": "appendSpotPaymentInvoiceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 305,
+        "sourceColumn": 0
       },
       "semantic": "business_write",
       "capability": {
-        "kind": "detail_action",
-        "source": "spotReceiptCapability.availableActions",
-        "key": "append_invoice",
+        "kind": "server_boolean",
+        "source": "capability.canAppendInvoice",
         "serverDerived": true,
         "dominatesTrigger": true
       },
@@ -30946,15 +30896,15 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
           ],
           "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "appendInvoice",
+              "appendSpotPaymentInvoiceWithCapability",
               "executeSpotProcurementInvoiceAppend"
             ]
           },
@@ -30982,15 +30932,15 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
           ],
           "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "appendInvoice",
+              "appendSpotPaymentInvoiceWithCapability",
               "executeSpotProcurementInvoiceAppend"
             ]
           },
@@ -31018,15 +30968,15 @@
             "requiredProjectAction": "spot_procurement.invoice.append"
           },
           "productionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
           ],
           "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "appendInvoice",
+              "appendSpotPaymentInvoiceWithCapability",
               "executeSpotProcurementInvoiceAppend"
             ]
           },
@@ -31036,27 +30986,26 @@
     },
     {
       "id": "spot-procurement.invoice-invalidate",
-      "usage": "page_action",
+      "usage": "background",
       "routePaths": [
-        "/零星采购收货/:procurementId"
+        "/零星材料付款/:paymentId"
       ],
       "ownerRoutePaths": [
-        "/零星采购收货/:procurementId"
+        "/零星材料付款/:paymentId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
+      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
-        "handler": "invalidateInvoice",
-        "kind": "event",
-        "sourceLine": 1093,
-        "sourceColumn": 8
+        "element": "module",
+        "event": "call",
+        "handler": "invalidateSpotProcurementPaymentInvoiceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 365,
+        "sourceColumn": 0
       },
       "semantic": "business_write",
       "capability": {
-        "kind": "detail_action",
-        "source": "spotPaymentCapability.invoice.invoices",
-        "key": "invalidate_invoice",
+        "kind": "server_boolean",
+        "source": "capability.canInvalidateInvoice",
         "serverDerived": true,
         "dominatesTrigger": true
       },
@@ -31083,15 +31032,15 @@
             "requiredProjectAction": "spot_procurement.invoice.append"
           },
           "productionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
+            "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
           ],
           "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "invalidateInvoice",
+              "invalidateSpotProcurementPaymentInvoiceWithCapability",
               "invalidateSpotProcurementPaymentInvoice"
             ]
           },
@@ -31114,7 +31063,7 @@
         "event": "call",
         "handler": "recreateSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1529,
+        "sourceLine": 1535,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31165,71 +31114,6 @@
       ]
     },
     {
-      "id": "spot-procurement.receipt-pdf-refresh",
-      "usage": "page_action",
-      "routePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "ownerRoutePaths": [
-        "/零星采购收货/:procurementId"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
-      "trigger": {
-        "element": "t-popconfirm",
-        "event": "confirm",
-        "handler": "refreshReceiptPdf",
-        "kind": "event",
-        "sourceLine": 1001,
-        "sourceColumn": 12
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "detail_action",
-        "source": "spotReceiptCapability.availableActions",
-        "key": "refresh_receipt_pdf",
-        "serverDerived": true,
-        "dominatesTrigger": true
-      },
-      "bindings": [
-        {
-          "apiFile": "apps/web-admin/src/api/spot-procurement.api.ts",
-          "wrapper": "refreshSpotProcurementReceiptPdf",
-          "method": "POST",
-          "path": "/spot-procurements/:param/receipt/pdf-refresh",
-          "normalizedKey": "POST /spot-procurements/:param/receipt/pdf-refresh",
-          "bodyKind": "json",
-          "nestRoute": {
-            "method": "POST",
-            "path": "/spot-procurements/:procurementId/receipt/pdf-refresh",
-            "normalizedKey": "POST /spot-procurements/:param/receipt/pdf-refresh",
-            "controller": "SpotProcurementReceiptController",
-            "handler": "retryFormalPdf",
-            "sourceFile": "services/api/src/spot-procurement/spot-procurement-receipt.controller.ts",
-            "authorizationScope": "guard_metadata_only",
-            "authentication": "authenticated",
-            "guardAuthorization": "project_action",
-            "isPublic": false,
-            "requiredPositions": [],
-            "requiredProjectAction": "spot_procurement.receipt.review"
-          },
-          "productionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
-          ],
-          "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue"
-          ],
-          "causalVerified": true,
-          "causalProof": {
-            "localCallChain": [
-              "refreshReceiptPdf",
-              "refreshSpotProcurementReceiptPdf"
-            ]
-          },
-          "ticketFollowups": []
-        }
-      ]
-    },
-    {
       "id": "spot-procurement.review-approve",
       "usage": "page_action",
       "routePaths": [
@@ -31244,7 +31128,7 @@
         "event": "confirm",
         "handler": "confirmReviewApprove",
         "kind": "event",
-        "sourceLine": 2366,
+        "sourceLine": 2482,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -31310,7 +31194,7 @@
         "event": "confirm",
         "handler": "confirmReviewReject",
         "kind": "event",
-        "sourceLine": 2386,
+        "sourceLine": 2502,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -31376,7 +31260,7 @@
         "event": "confirm",
         "handler": "confirmReviewReturn",
         "kind": "event",
-        "sourceLine": 2406,
+        "sourceLine": 2522,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -31442,7 +31326,7 @@
         "event": "click",
         "handler": "runSubmit",
         "kind": "event",
-        "sourceLine": 2087,
+        "sourceLine": 2170,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -31507,7 +31391,7 @@
         "event": "call",
         "handler": "createSpotProcurementVersionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1466,
+        "sourceLine": 1472,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31572,7 +31456,7 @@
         "event": "call",
         "handler": "voidSpotProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 1544,
+        "sourceLine": 1566,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31637,7 +31521,7 @@
         "event": "confirm",
         "handler": "confirmWithdrawal",
         "kind": "event",
-        "sourceLine": 2426,
+        "sourceLine": 2542,
         "sourceColumn": 6
       },
       "semantic": "business_write",

@@ -1036,7 +1036,7 @@ describe("spot procurement web pages", () => {
     expect(directDialog).toContain("createDirectSpotPayment");
     expect(directDialog).toContain("submitImmediately");
     expect(paymentDetail).toContain("uploadSpotPaymentInvoiceFile");
-    expect(paymentDetail).toContain("attachSpotPaymentInvoice");
+    expect(paymentDetail).toContain("executeSpotProcurementInvoiceAppend");
     expect(paymentDetail).toContain("submitDirectV2DraftDirectly");
     expect(paymentDetail).not.toContain("发起少货处理");
   });
@@ -1077,18 +1077,18 @@ describe("spot procurement web pages", () => {
     );
 
     expect(invoiceAppendRegistration).toMatchObject({
-      usage: "page_action",
-      routePaths: ["/零星采购收货/:procurementId"],
+      usage: "background",
+      routePaths: ["/零星材料付款/:paymentId"],
       sourceFile:
-        "apps/web-admin/src/pages/spot-procurement/SpotProcurementReceiptPage.vue",
+        "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
       trigger: {
-        element: "t-button",
-        event: "click",
-        handler: "appendInvoice"
+        element: "module",
+        event: "call",
+        handler: "appendSpotPaymentInvoiceWithCapability"
       },
       capability: {
-        source: "spotReceiptCapability.availableActions",
-        key: "append_invoice"
+        kind: "server_boolean",
+        source: "capability.canAppendInvoice"
       },
       wrappers: [
         {

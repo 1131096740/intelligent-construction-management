@@ -3,24 +3,24 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 863,
-    "classificationOverrideCount": 210,
-    "derivedProductionPageCount": 653,
-    "classificationOverrideSha256": "154fc0df0dc9f96983bba070dfda8b15032f1fbebbefe0fad0ce1e19c0c49d4a",
-    "consumerSurfaceOverrideSha256": "187b6f834c00fa455fcf83c16a2d63e9bc1c402eb6c7f64b709edfa18bf02f3e",
+    "routeCount": 869,
+    "classificationOverrideCount": 219,
+    "derivedProductionPageCount": 650,
+    "classificationOverrideSha256": "2656e0da475d8694173661e6568a840e95aab460a332292fddee73e4c4573bb1",
+    "consumerSurfaceOverrideSha256": "668ab4fb570a926a573ceb0cdb03d79a6f6bda59fe85c8a6261a2884000173e5",
     "usageCounts": {
-      "page": 672,
+      "page": 669,
       "external_takeover": 73,
       "exit_candidate": 13,
-      "internal_task": 105,
+      "internal_task": 114,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 685,
+      "web_api_wrapper": 682,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 103,
+      "operator_endpoint": 112,
       "none": 66
     }
   },
@@ -1284,6 +1284,60 @@
       "path": "/projects/:projectId/contract-takeovers/:takeoverId/finance-supplement-return",
       "usage": "external_takeover",
       "reason": "historical_contract_takeover_external_workbench"
+    },
+    {
+      "method": "GET",
+      "path": "/actual-purchase-batches",
+      "usage": "internal_task",
+      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/actual-purchase-batches",
+      "usage": "internal_task",
+      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/actual-purchase-batches/:batchId/corrections",
+      "usage": "internal_task",
+      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/confirmation",
+      "usage": "internal_task",
+      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/actual-purchase-batches/:batchId/refunds",
+      "usage": "internal_task",
+      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/actual-purchase-batches/:batchId/spot-payments",
+      "usage": "internal_task",
+      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/spot-procurements/:procurementId/discrepancy",
+      "usage": "internal_task",
+      "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
+    },
+    {
+      "method": "POST",
+      "path": "/spot-procurements/:procurementId/invoice-file-uploads",
+      "usage": "internal_task",
+      "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
+    },
+    {
+      "method": "POST",
+      "path": "/spot-procurements/:procurementId/receipt/pdf-refresh",
+      "usage": "internal_task",
+      "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
     }
   ],
   "consumerSurfaceOverrides": [
@@ -1944,6 +1998,60 @@
       "path": "/integrations/jxc/sso-ticket",
       "consumerSurface": "operator_endpoint",
       "reason": "issue_453_jxc_signed_sso_ticket_handoff"
+    },
+    {
+      "method": "GET",
+      "path": "/actual-purchase-batches",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/actual-purchase-batches",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/actual-purchase-batches/:batchId/corrections",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/actual-purchase-batches/:batchId/corrections/:correctionId/confirmation",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/actual-purchase-batches/:batchId/refunds",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/actual-purchase-batches/:batchId/spot-payments",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_actual_purchase_batch_route_retained_after_batch1_direct_payment_cutover"
+    },
+    {
+      "method": "POST",
+      "path": "/spot-procurements/:procurementId/discrepancy",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
+    },
+    {
+      "method": "POST",
+      "path": "/spot-procurements/:procurementId/invoice-file-uploads",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
+    },
+    {
+      "method": "POST",
+      "path": "/spot-procurements/:procurementId/receipt/pdf-refresh",
+      "consumerSurface": "operator_endpoint",
+      "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
     }
   ]
 }

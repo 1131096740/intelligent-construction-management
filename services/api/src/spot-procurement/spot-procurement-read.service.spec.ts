@@ -1710,6 +1710,7 @@ describe("SpotProcurementReadService", () => {
       statusLabel: "已上传发票",
       activeCount: 1,
       canAppend: true,
+      canInvalidate: true,
       invoices: [
         {
           id: "spot-invoice-1",

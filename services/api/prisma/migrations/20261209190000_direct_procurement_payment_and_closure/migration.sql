@@ -120,6 +120,24 @@ ALTER TABLE public."ExpenseClaim"
       )
     )
     OR (NOT "costBearingCompanySpecified" AND "costBearingCompanyEntityId" IS NULL)
+  ),
+  DROP CONSTRAINT IF EXISTS "ExpenseClaim_fact_witness_tuple_check",
+  ADD CONSTRAINT "ExpenseClaim_fact_witness_tuple_check" CHECK (
+    ("projectId" IS NOT NULL AND "factWitnessUserId" IS NULL AND "factWitnessNameSnapshot" IS NULL)
+    OR (
+      "projectId" IS NULL
+      AND (
+        ("factWitnessUserId" IS NOT NULL AND "factWitnessNameSnapshot" IS NOT NULL
+          AND btrim("factWitnessNameSnapshot") <> '')
+        OR (
+          (
+            ("claimType" = 'reimbursement' AND "actualPurchaseBatchId" IS NULL)
+            OR ("claimType" = 'incidental_expense' AND "generalProcurementId" IS NOT NULL AND "actualPurchaseBatchId" IS NULL)
+          )
+          AND "factWitnessUserId" IS NULL AND "factWitnessNameSnapshot" IS NULL
+        )
+      )
+    )
   );
 
 CREATE OR REPLACE FUNCTION public."guard_general_procurement_payment"() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -236,5 +254,198 @@ DROP TRIGGER IF EXISTS "ExpenseClaim_spot_procurement_guard" ON public."ExpenseC
 CREATE TRIGGER "ExpenseClaim_spot_procurement_guard"
   BEFORE INSERT OR UPDATE ON public."ExpenseClaim"
   FOR EACH ROW EXECUTE FUNCTION public."guard_spot_procurement_expense_claim"();
+
+-- Allow direct GP-linked and SP-linked project reimbursements (actualPurchaseBatchId IS NULL)
+-- to pass the exact reimbursement operating cost trigger on approval.
+CREATE OR REPLACE FUNCTION public.jg_validate_reimbursement_exact_cost_source()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  claim_record record;
+  source_lines jsonb;
+  expected_bearer text;
+BEGIN
+  SELECT c.*, r.id AS approved_round_id INTO STRICT claim_record
+  FROM public."ExpenseClaim" c
+  JOIN public."ApprovalInstance" r ON r.id = c."approvalInstanceId"
+    AND r."businessId" = c.id AND r."businessType" = 'expense_claim'
+    AND r."flowType" = 'expense_claim.approve' AND r.status = 'approved'
+  WHERE c.id = NEW."sourceBusinessId" AND c.code = NEW."sourceBusinessCode"
+    AND c."projectId" = NEW."projectId" AND c."approvedAt" = NEW."occurredAt"
+    AND c."claimType" = 'reimbursement' AND c."requestedAmountYuan" = NEW."amountYuan"
+    AND c."actualPurchaseBatchId" IS NULL
+    AND c."voidedAt" IS NULL AND c.status IN ('approved_pending_payment', 'partially_paid', 'paid', 'offset_completed');
+
+  expected_bearer := CASE WHEN claim_record."costBearingCompanySpecified"
+    THEN claim_record."costBearingCompanyEntityId" ELSE claim_record."companyEntityId" END;
+  SELECT jsonb_agg(jsonb_build_object(
+    'id', l.id, 'sortOrder', l."sortOrder"::text, 'expenseCategory', l."expenseCategory", 'purpose', l.purpose,
+    'amountCents', l."amountCents"::text, 'amountYuan', l."amountYuan"::text
+  ) ORDER BY l."sortOrder") INTO source_lines
+  FROM public."ExpenseClaimLine" l WHERE l."expenseClaimId" = claim_record.id;
+
+  IF NEW."sourceSnapshot"->>'formalStatus' IS DISTINCT FROM 'confirmed'
+    OR NEW."sourceSnapshot"->>'claimType' IS DISTINCT FROM 'reimbursement'
+    OR NEW."sourceSnapshot"->>'requestedAmountCents' IS DISTINCT FROM claim_record."requestedAmountCents"::text
+    OR NEW."sourceSnapshot"->>'companyPayableAmountCents' IS DISTINCT FROM claim_record."companyPayableAmountCents"::text
+    OR NEW."costBearingCompanySubjectId" IS DISTINCT FROM expected_bearer
+    OR NEW."costBearingCompanySubjectKind" IS DISTINCT FROM (CASE WHEN expected_bearer IS NULL THEN NULL ELSE 'participating_company' END)
+    OR NEW."idempotencyKey" IS DISTINCT FROM 'expense_claim_approval:' || claim_record.id
+    OR source_lines IS NULL
+    OR (SELECT jsonb_agg(item - 'occurredOn' ORDER BY ordinality)
+        FROM jsonb_array_elements(NEW."sourceSnapshot"->'reimbursementLines') WITH ORDINALITY AS lines(item, ordinality))
+      IS DISTINCT FROM source_lines
+    OR NOT EXISTS (
+      SELECT 1 FROM public."ApprovalActionLog" a
+      WHERE a."approvalInstanceId" = claim_record.approved_round_id AND a.action = 'approve'
+        AND a."actorUserId" = NEW."confirmedByUserId" AND a."createdAt" = NEW."confirmedAt"
+    )
+  THEN
+    RAISE EXCEPTION 'reimbursement exact operating source mismatch' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+EXCEPTION WHEN no_data_found THEN
+  RAISE EXCEPTION 'reimbursement exact operating source not approved' USING ERRCODE = '23514';
+END;
+$$;
+
+-- Extend SECURITY DEFINER construction-enterprise assignment lock triggers to cover:
+-- 1) Direct GP-linked / SP-linked ExpenseClaim approvals (actualPurchaseBatchId IS NULL)
+-- 2) Direct V2 SpotProcurementPayment approvals under restricted runtime DB roles.
+CREATE OR REPLACE FUNCTION public.jg_lock_standalone_expense_assignment_v1()
+RETURNS trigger
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $lock$
+DECLARE
+  assignment_id text;
+  fact_day date;
+BEGIN
+  IF TG_RELID <> 'public."ExpenseClaim"'::regclass OR TG_WHEN <> 'AFTER'
+    OR TG_LEVEL <> 'ROW' OR TG_OP NOT IN ('INSERT', 'UPDATE') OR TG_NARGS <> 0
+    OR current_setting('session_replication_role') <> 'origin'
+  THEN
+    RAISE EXCEPTION 'EXPENSE_STANDALONE_ASSIGNMENT_LOCK_TRIGGER' USING ERRCODE = '42501';
+  END IF;
+
+  IF NEW."projectId" IS NULL OR NEW."claimType" NOT IN ('reimbursement', 'incidental_expense')
+    OR NEW."actualPurchaseBatchId" IS NOT NULL
+    OR NEW."voidedAt" IS NOT NULL
+    OR NOT (
+      NEW."status" IN ('approved_pending_payment', 'partially_paid', 'paid')
+      OR (NEW."claimType" = 'reimbursement' AND NEW."status" = 'offset_completed')
+    )
+  THEN
+    RAISE EXCEPTION 'EXPENSE_STANDALONE_ASSIGNMENT_LOCK_SOURCE' USING ERRCODE = '42501';
+  END IF;
+
+  fact_day := COALESCE(NEW."approvedAt", NEW."createdAt")::date;
+  PERFORM 1 FROM public."Project" WHERE "id" = NEW."projectId" FOR UPDATE;
+  SELECT "id" INTO assignment_id
+  FROM public."ProjectAffiliateAssignment"
+  WHERE "projectId" = NEW."projectId" AND "effectiveFrom" <= fact_day AND "endedAt" IS NULL
+  FOR KEY SHARE;
+  IF assignment_id IS NULL THEN
+    RAISE EXCEPTION '正式经营事实发生前必须先设置唯一施工企业' USING ERRCODE = '23514';
+  END IF;
+
+  UPDATE public."Project"
+  SET "constructionEnterpriseLockedAt" = COALESCE("constructionEnterpriseLockedAt", CURRENT_TIMESTAMP)
+  WHERE "id" = NEW."projectId";
+  RETURN NEW;
+END;
+$lock$;
+
+CREATE OR REPLACE FUNCTION public.jg_lock_spot_payment_assignment_v1()
+RETURNS trigger
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $spot_lock$
+DECLARE
+  assignment_id text;
+  fact_day date;
+BEGIN
+  IF TG_RELID <> 'public."SpotProcurementPayment"'::regclass OR TG_WHEN <> 'AFTER'
+    OR TG_LEVEL <> 'ROW' OR TG_OP NOT IN ('INSERT', 'UPDATE') OR TG_NARGS <> 0
+    OR current_setting('session_replication_role') <> 'origin'
+  THEN
+    RAISE EXCEPTION 'SPOT_PAYMENT_ASSIGNMENT_LOCK_TRIGGER' USING ERRCODE = '42501';
+  END IF;
+
+  IF NEW."projectId" IS NULL
+    OR NEW."invalidatedAt" IS NOT NULL
+    OR NEW."status" NOT IN ('approved_pending_payment', 'partially_paid', 'paid')
+  THEN
+    RAISE EXCEPTION 'SPOT_PAYMENT_ASSIGNMENT_LOCK_SOURCE' USING ERRCODE = '42501';
+  END IF;
+
+  fact_day := COALESCE(NEW."approvedAt", NEW."createdAt")::date;
+  PERFORM 1 FROM public."Project" WHERE "id" = NEW."projectId" FOR UPDATE;
+  SELECT "id" INTO assignment_id
+  FROM public."ProjectAffiliateAssignment"
+  WHERE "projectId" = NEW."projectId" AND "effectiveFrom" <= fact_day AND "endedAt" IS NULL
+  FOR KEY SHARE;
+  IF assignment_id IS NULL THEN
+    RAISE EXCEPTION '正式经营事实发生前必须先设置唯一施工企业' USING ERRCODE = '23514';
+  END IF;
+
+  UPDATE public."Project"
+  SET "constructionEnterpriseLockedAt" = COALESCE("constructionEnterpriseLockedAt", CURRENT_TIMESTAMP)
+  WHERE "id" = NEW."projectId";
+  RETURN NEW;
+END;
+$spot_lock$;
+
+REVOKE ALL ON FUNCTION public.jg_lock_standalone_expense_assignment_v1() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.jg_lock_spot_payment_assignment_v1() FROM PUBLIC;
+
+DO $lock_triggers$
+DECLARE
+  has_legacy_lock boolean := to_regprocedure('public."lockProjectConstructionEnterpriseFromFormalFact"()') IS NOT NULL;
+BEGIN
+  DROP TRIGGER IF EXISTS "ExpenseClaim_lock_standalone_assignment" ON public."ExpenseClaim";
+  CREATE TRIGGER "ExpenseClaim_lock_standalone_assignment"
+    AFTER INSERT OR UPDATE ON public."ExpenseClaim"
+    FOR EACH ROW WHEN (
+      NEW."projectId" IS NOT NULL AND NEW."claimType" IN ('reimbursement', 'incidental_expense')
+      AND NEW."actualPurchaseBatchId" IS NULL
+      AND NEW."voidedAt" IS NULL AND (
+        NEW."status" IN ('approved_pending_payment', 'partially_paid', 'paid')
+        OR (NEW."claimType" = 'reimbursement' AND NEW."status" = 'offset_completed')
+      )
+    ) EXECUTE FUNCTION public.jg_lock_standalone_expense_assignment_v1();
+
+  DROP TRIGGER IF EXISTS "SpotProcurementPayment_lock_assignment" ON public."SpotProcurementPayment";
+  CREATE TRIGGER "SpotProcurementPayment_lock_assignment"
+    AFTER INSERT OR UPDATE ON public."SpotProcurementPayment"
+    FOR EACH ROW WHEN (
+      NEW."projectId" IS NOT NULL
+      AND NEW."invalidatedAt" IS NULL
+      AND NEW."status" IN ('approved_pending_payment', 'partially_paid', 'paid')
+    ) EXECUTE FUNCTION public.jg_lock_spot_payment_assignment_v1();
+
+  IF has_legacy_lock THEN
+    DROP TRIGGER IF EXISTS "ExpenseClaim_lock_construction_enterprise" ON public."ExpenseClaim";
+    CREATE TRIGGER "ExpenseClaim_lock_construction_enterprise"
+      AFTER INSERT OR UPDATE ON public."ExpenseClaim"
+      FOR EACH ROW WHEN (NOT (
+        NEW."projectId" IS NOT NULL AND NEW."claimType" IN ('reimbursement', 'incidental_expense')
+        AND NEW."actualPurchaseBatchId" IS NULL
+        AND NEW."voidedAt" IS NULL AND (
+          NEW."status" IN ('approved_pending_payment', 'partially_paid', 'paid')
+          OR (NEW."claimType" = 'reimbursement' AND NEW."status" = 'offset_completed')
+        )
+      )) EXECUTE FUNCTION public."lockProjectConstructionEnterpriseFromFormalFact"();
+
+    DROP TRIGGER IF EXISTS "SpotProcurementPayment_lock_construction_enterprise" ON public."SpotProcurementPayment";
+    CREATE TRIGGER "SpotProcurementPayment_lock_construction_enterprise"
+      AFTER INSERT OR UPDATE ON public."SpotProcurementPayment"
+      FOR EACH ROW WHEN (NOT (
+        NEW."projectId" IS NOT NULL
+        AND NEW."invalidatedAt" IS NULL
+        AND NEW."status" IN ('approved_pending_payment', 'partially_paid', 'paid')
+      )) EXECUTE FUNCTION public."lockProjectConstructionEnterpriseFromFormalFact"();
+  END IF;
+END;
+$lock_triggers$;
 
 COMMIT;
