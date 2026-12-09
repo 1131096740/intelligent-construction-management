@@ -929,11 +929,25 @@ let paymentApprovalCapabilityGeneration = 0;
 const detailLoading = ref(false);
 const paymentDetailLoadError = ref("");
 const props = defineProps<{ initialRecordTab?: "execution" }>();
-const selectedTab = ref<string | null>(props.initialRecordTab ?? (route.query?.tab === "execution" ? "execution" : null));
+const selectedTab = ref<string | null>(
+  props.initialRecordTab ??
+    (route.query?.tab === "execution" || route.query?.openPayment === "1" ? "execution" : null)
+);
 const activeTab = computed({
   get: () => selectedTab.value ?? (paymentReviewEnabled.value ? "process" : "overview"),
   set: (value: string) => { selectedTab.value = value; }
 });
+watch(
+  [() => route.query?.openPayment, () => paymentDetail.value?.id],
+  ([openFlag, loadedId]) => {
+    if (openFlag !== "1" || !loadedId) return;
+    selectedTab.value = "execution";
+    void nextTick(() => {
+      document.getElementById("registered-payment-entry")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  },
+  { immediate: true, flush: "post" }
+);
 const [paymentSourceTab, paymentProcessTab, ...paymentRecordTabs] = paymentDetailTabs;
 const visiblePaymentDetailTabs = computed(() => paymentReviewEnabled.value
   ? [{ ...paymentProcessTab, label: "审批办理" }, paymentSourceTab, ...paymentRecordTabs]

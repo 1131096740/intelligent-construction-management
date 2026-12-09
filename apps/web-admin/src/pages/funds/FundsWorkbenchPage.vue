@@ -13,6 +13,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
+import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import { useAuthStore } from "../../auth/auth.store";
 
@@ -30,6 +31,7 @@ const loading = ref(false);
 const loadError = ref("");
 const rows = ref<FundsWorkbenchItem[]>([]);
 const counts = ref<Record<FundsWorkbenchView, number> | null>(null);
+const publicCashCustodySetupRequired = ref(false);
 
 const viewOptions = [
   { label: "全部", value: "all" },
@@ -59,7 +61,7 @@ const columns = [
   { colKey: "progress", title: "金额进度", width: 190, align: "right" as const },
   { colKey: "status", title: "状态", width: 120 },
   { colKey: "updatedAt", title: "更新时间", width: 165 },
-  { colKey: "actions", title: "操作", width: 100, fixed: "right" as const }
+  { colKey: "actions", title: "操作", width: 155, fixed: "right" as const }
 ];
 const summary = computed(() => {
   const value = counts.value;
@@ -92,20 +94,27 @@ const mobileRows = computed(() => rows.value.map((row) => ({
     { label: "已付", value: amount(row.paidAmountCents) },
     { label: "待办金额", value: amount(row.remainingAmountCents) }
   ],
-  nextAction: "查看原单"
+  nextAction: row.canRecordPayment ? "登记实付" : "查看原单"
 })));
 function openMobileSource(id: string) {
   const row = rows.value.find((item) => item.id === id);
-  if (row) openSource(row);
+  if (row) openSource(row, Boolean(row.canRecordPayment));
 }
 function dateTime(value: string) { return value.replace("T", " ").slice(0, 16); }
-function openSource(row: FundsWorkbenchItem) {
+function openSource(row: FundsWorkbenchItem, autoOpenPayment = false) {
   const path = row.source === "contract_payment"
     ? `/付款管理/${encodeURIComponent(row.id)}`
     : row.source === "spot_procurement_payment"
       ? `/零星材料付款/${encodeURIComponent(row.id)}`
       : `/费用与报销/${encodeURIComponent(row.id)}`;
-  void router.push(path);
+  if (!autoOpenPayment) {
+    void router.push(path);
+    return;
+  }
+  const query = row.source === "spot_procurement_payment"
+    ? { tab: "current", openPayment: "1" }
+    : { openPayment: "1" };
+  void router.push({ path, query });
 }
 async function loadWorkbench() {
   loading.value = true;
@@ -114,6 +123,7 @@ async function loadWorkbench() {
     const result = await fetchFundsWorkbench({ view: view.value, source: source.value });
     rows.value = result.items;
     counts.value = result.viewCounts;
+    publicCashCustodySetupRequired.value = Boolean(result.publicCashCustodySetupRequired);
   } catch (error) {
     loadError.value = formatUnknownApiError(error, "统一资金工作台读取失败");
   } finally {
@@ -148,6 +158,11 @@ onMounted(() => void loadWorkbench());
         登记施工企业扣费
       </t-button>
     </template>
+
+    <PublicCashCustodianSetupAlert
+      :visible="publicCashCustodySetupRequired"
+      action-context="登记公共现金实付"
+    />
 
     <section class="jg-ledger-card funds-ledger">
       <div class="jg-ledger-card__tabs funds-ledger__head">
@@ -247,12 +262,23 @@ onMounted(() => void loadWorkbench());
                 <span class="jg-mono-code">{{ dateTime(row.updatedAt) }}</span>
               </template>
               <template #actions="{ row }">
-                <t-link
-                  theme="primary"
-                  @click="openSource(row)"
-                >
-                  查看办理
-                </t-link>
+                <div class="funds-row-actions">
+                  <t-button
+                    v-if="row.canRecordPayment"
+                    size="small"
+                    variant="text"
+                    theme="primary"
+                    @click="openSource(row, true)"
+                  >
+                    登记实付
+                  </t-button>
+                  <t-link
+                    :theme="row.canRecordPayment ? 'default' : 'primary'"
+                    @click="openSource(row)"
+                  >
+                    {{ row.canRecordPayment ? "查看原单" : "查看办理" }}
+                  </t-link>
+                </div>
               </template>
             </t-table>
           </div>
@@ -378,6 +404,13 @@ onMounted(() => void loadWorkbench());
 .funds-progress-cell span {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+}
+
+.funds-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  white-space: nowrap;
 }
 
 .funds-mobile-wrap {

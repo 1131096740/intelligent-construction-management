@@ -16,7 +16,7 @@ const kind = "expense_claim_funding_duty_notification";
 const approvalKind = "expense_claim_approval_duty_notification";
 const roles = ["finance_staff"];
 type Claim = Pick<ExpenseClaim, "id" | "code" | "projectId" | "claimType" | "status" | "requestedAmountCents" |
-  "companyPayableAmountCents" | "fundedAmountCents" | "voidedAt"> & { loanFundingChannel?: string | null };
+  "companyPayableAmountCents" | "fundedAmountCents" | "voidedAt"> & { loanFundingChannel?: string | null; paymentSubject?: string | null };
 
 @Injectable()
 export class ExpenseClaimFundingNotificationService extends DutyNotificationPollingBase {
@@ -34,10 +34,11 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
     const duty = expenseClaimFundingDuty(claim, false)?.duty;
     if (!duty || claim.voidedAt) return false;
     if (claim.projectId && !(await tx.project.findUnique({ where: { id: claim.projectId }, select: { isActive: true } }))?.isActive) return false;
-    if (!claim.projectId && claim.claimType !== "loan") return false;
-    const targetRoles = duty === "loan_public_cash_disbursement" ? ["comprehensive_director"] : roles;
+    const isPublicCashDuty = duty === "loan_public_cash_disbursement" || duty === "payment_public_cash";
+    if (!claim.projectId && claim.claimType !== "loan" && !isPublicCashDuty) return false;
+    const targetRoles = isPublicCashDuty ? ["comprehensive_director"] : roles;
     let recipients: Set<string>;
-    if (duty === "loan_public_cash_disbursement") {
+    if (isPublicCashDuty) {
       const cash = await tx.registeredFundAccount.findUnique({
         where: { scopeKey: "public_cash" },
         select: { publicCashCustody: { select: { currentCustodianId: true } } }
@@ -267,14 +268,15 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
     if (!id || typeof recipientId !== "string") return null;
     const claim = await tx.expenseClaim.findUnique({ where: { id } });
     if (!claim || claim.voidedAt) return null;
-    if (!claim.projectId && claim.claimType !== "loan") return null;
     const duty = expenseClaimFundingDuty(claim, true);
     if (!duty || duty.duty !== data?.duty) return null;
+    const isPublicCashDuty = duty.duty === "loan_public_cash_disbursement" || duty.duty === "payment_public_cash";
+    if (!claim.projectId && claim.claimType !== "loan" && !isPublicCashDuty) return null;
     const project = claim.projectId
       ? await tx.project.findUnique({ where: { id: claim.projectId }, select: { isActive: true, name: true } })
       : null;
     if (claim.projectId && !project?.isActive) return null;
-    if (duty.duty === "loan_public_cash_disbursement") {
+    if (isPublicCashDuty) {
       const cash = await tx.registeredFundAccount.findUnique({
         where: { scopeKey: "public_cash" },
         select: { publicCashCustody: { select: { currentCustodianId: true } } }

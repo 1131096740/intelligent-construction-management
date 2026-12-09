@@ -502,4 +502,48 @@ describe("registered fund accounts public HTTP (synthetic database)", () => {
     expect(await post(input, "delegate", path)).toEqual(first);
     expect((await get()).body.accounts[1].balanceYuan).toBe("8.0000");
   });
+
+  it("auto-claims initial public cash custodian on opening when claimInitialCustody is true, and surfaces needsCustodianSetup when omitted", async () => {
+    const openingWithoutClaim = await post(
+      {
+        scopeKey: "public_cash",
+        balanceYuan: "10738.26",
+        asOfDate: "2026-12-08",
+        evidenceReference: "现金盘点单",
+        reconciliationNote: "已核对",
+        reason: "启用期初",
+        idempotencyKey: "cash-opening-no-claim",
+        sources: [{ amountYuan: "10738.26", sourceStatus: "pending", projectStatus: "pending" }]
+      },
+      "keeper"
+    );
+    expect(openingWithoutClaim.status).toBe(201);
+    const listBeforeClaim = await get("keeper");
+    expect(listBeforeClaim.body.accounts.find((a: { scopeKey: string }) => a.scopeKey === "public_cash")).toMatchObject({
+      needsCustodianSetup: true,
+      canRegisterCashReturn: false
+    });
+
+    database.reset();
+    const openingWithClaim = await post(
+      {
+        scopeKey: "public_cash",
+        balanceYuan: "10738.26",
+        asOfDate: "2026-12-08",
+        evidenceReference: "现金盘点单",
+        reconciliationNote: "已核对",
+        reason: "启用期初并确认保管人",
+        idempotencyKey: "cash-opening-with-claim",
+        claimInitialCustody: true,
+        sources: [{ amountYuan: "10738.26", sourceStatus: "pending", projectStatus: "pending" }]
+      },
+      "keeper"
+    );
+    expect(openingWithClaim.status).toBe(201);
+    const listAfterClaim = await get("keeper");
+    expect(listAfterClaim.body.accounts.find((a: { scopeKey: string }) => a.scopeKey === "public_cash")).toMatchObject({
+      needsCustodianSetup: false,
+      canRegisterCashReturn: true
+    });
+  });
 });

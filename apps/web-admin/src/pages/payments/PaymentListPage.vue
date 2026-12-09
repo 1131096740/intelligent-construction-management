@@ -23,6 +23,26 @@
       </template>
     </BusinessPageHeader>
 
+    <t-alert
+      class="payment-ledger-guide"
+      theme="info"
+      message="本页仅展示合同付款申请；费用报销、综合采购付款、零星材料付款与暂支放款（含公共现金实付）请在「资金办理工作台」统一办理。"
+    >
+      <template
+        v-if="canOpenFundsWorkbench"
+        #operation
+      >
+        <t-button
+          size="small"
+          variant="text"
+          theme="primary"
+          @click="router.push('/统一资金办理工作台')"
+        >
+          前往资金办理工作台
+        </t-button>
+      </template>
+    </t-alert>
+
     <section
       class="jg-ledger-card payment-ledger-card"
       aria-label="付款台账"
@@ -385,7 +405,7 @@
 import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
-import type { DraftLedgerView } from "@jiangkong/shared-domain";
+import { hasNavigationEntryAccess, type DraftLedgerView } from "@jiangkong/shared-domain";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -431,6 +451,13 @@ import {
 const router = useRouter();
 const route = useRoute();
 const auth = useAuthStore();
+const canOpenFundsWorkbench = computed(() =>
+  hasNavigationEntryAccess(
+    "fund_handling_workbench",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  )
+);
 const errorMessage = ref("");
 const paymentLedgerRows = ref<(PaymentLedgerRow & PaymentLifecycleLedgerRow)[]>([]);
 const paymentFilters = reactive(emptyPaymentLedgerFilters());

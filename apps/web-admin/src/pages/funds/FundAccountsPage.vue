@@ -8,6 +8,7 @@ import { useAuthStore } from "../../auth/auth.store";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
+import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import FundAccountAdvanceReceipt from "./FundAccountAdvanceReceipt.vue";
 import FundProjectCashReturns from "./FundProjectCashReturns.vue";
 import FundPrincipalReturns from "./FundPrincipalReturns.vue";
@@ -21,7 +22,12 @@ const targetReview = ref<FundBalanceRegistration | null>(null);
 const data = ref<FundAccountsReadModel>({ accounts: [], projects: [], notice: "" });
 const loading = ref(false);
 const error = ref("");
-const activeView = ref("cash");
+const VALID_FUND_TABS = new Set(["cash", "cash-returns", "company", "transfers", "principal-returns", "handover", "history"]);
+const initialTab = typeof route.query.tab === "string" && VALID_FUND_TABS.has(route.query.tab) ? route.query.tab : "cash";
+const activeView = ref(initialTab);
+const publicCashNeedsCustodianSetup = computed(() =>
+  Boolean(data.value.accounts.find(account => account.kind === "public_cash")?.needsCustodianSetup)
+);
 const editing = ref<FundAccount | null>(null);
 const mode = ref<"opening" | "correction">("opening");
 const saving = ref(false);
@@ -42,7 +48,7 @@ function formatYuanWithCommas(value: string) {
 const availableAmount = (value: string | null) => value === null ? "可用金额待核对" : `¥${formatYuanWithCommas(value)}`;
 const lineageOptions = ref<Array<{label:string;value:string}>>([]);
 const today = () => chinaDateOnly();
-const form = reactive({ balanceYuan: "", asOfDate: today(), evidenceReference: "", reconciliationNote: "", reason: "", idempotencyKey: "" });
+const form = reactive({ balanceYuan: "", asOfDate: today(), evidenceReference: "", reconciliationNote: "", reason: "", idempotencyKey: "", claimInitialCustody: true });
 const review = ref<FundBalanceRegistration | null>(null);
 const reviewNote = ref("");
 const selfReviewReason = ref("");
@@ -98,7 +104,15 @@ async function open(account: FundAccount, kind: "opening" | "correction") {
     if (revision !== selectionRevision) return;
     lineageOptions.value = loadedAccount.sources.map((original, no) => ({label: `原来源${no + 1}：${original.sourceName || "出资方待核对"} · ${original.amountYuan ?? "可用分摊待核对"}元`, value: original.id!}));
     mode.value = kind; formError.value = ""; success.value = "";
-    Object.assign(form, { balanceYuan: kind === "correction" ? loadedAccount.balanceYuan ?? "" : "", asOfDate: today(), evidenceReference: "", reconciliationNote: "", reason: "", idempotencyKey: crypto.randomUUID() });
+    Object.assign(form, {
+      balanceYuan: kind === "correction" ? loadedAccount.balanceYuan ?? "" : "",
+      asOfDate: today(),
+      evidenceReference: "",
+      reconciliationNote: "",
+      reason: "",
+      idempotencyKey: crypto.randomUUID(),
+      claimInitialCustody: kind === "opening" && loadedAccount.kind === "public_cash" && Boolean(auth.user?.globalRoleKeys?.includes("comprehensive_director"))
+    });
     coveredExecutionIds.value = []; coverageConfirmed.value = false;
     sources.value = kind === "correction" ? loadedAccount.sources.map(source => ({ amountYuan: source.amountYuan ?? "", sourceStatus: source.sourceStatus, sourceName: source.sourceName, projectStatus: source.projectStatus, projectId: source.projectId, previousSourceBatchId: source.id })) : [];
     const permission = await fetchFundAccount(account.scopeKey);
@@ -112,6 +126,7 @@ const balanceInput = computed(() => ({
   ...form, scopeKey: editing.value!.scopeKey, balanceYuan: form.balanceYuan.trim() || null,
   sources: sources.value.map(source => ({ ...source, sourceName: source.sourceStatus === "known" ? source.sourceName : null, projectId: source.projectStatus === "project" ? source.projectId : null })),
   previousRegistrationId: editing.value!.currentRegistrationId ?? undefined,
+  ...(mode.value === "opening" && editing.value?.kind === "public_cash" && form.claimInitialCustody ? { claimInitialCustody: true } : { claimInitialCustody: undefined }),
   ...(mode.value === "correction" ? {coveredExecutionIds:[...coveredExecutionIds.value]} : {})
 }));
 async function submitOpeningBalance() {
@@ -200,6 +215,11 @@ async function refreshAfterReview() {
 function closeWithdrawal() { if (!saving.value) { reviewRevision++; withdrawal.value = null; } }
 function closeEditing() { if (!saving.value) { selectionRevision++; editing.value = null; } }
 function closeReview() { if (!saving.value) { reviewRevision++; review.value = null; } }
+watch(() => route.query.tab, (tab) => {
+  if (!isTargetReview.value && typeof tab === "string" && VALID_FUND_TABS.has(tab)) {
+    activeView.value = tab;
+  }
+});
 watch(() => route.params.registrationId, () => { selectionRevision++; reviewRevision++; editing.value = null; review.value = null; withdrawal.value = null; processedTarget.value = false; targetReview.value = null; data.value = { accounts: [], projects: [], notice: "" }; void load(); });
 onMounted(load);
 </script>
@@ -218,6 +238,12 @@ onMounted(load);
       v-if="success"
       theme="success"
       :message="success"
+    />
+    <PublicCashCustodianSetupAlert
+      :visible="!isTargetReview && publicCashNeedsCustodianSetup && activeView !== 'handover'"
+      action-context="登记公共现金实付和项目现金回流"
+      inline-action
+      @action="activeView = 'handover'"
     />
     <div
       class="fund-accounts__top-actions"
@@ -657,6 +683,14 @@ onMounted(load);
             aria-label="登记或更正原因"
             placeholder="例如：系统启用首次登记公司资金期初"
           />
+        </t-form-item>
+        <t-form-item
+          v-if="mode === 'opening' && editing?.kind === 'public_cash' && auth.user?.globalRoleKeys?.includes('comprehensive_director')"
+          label="首任保管人确认"
+        >
+          <t-checkbox v-model="form.claimInitialCustody">
+            同步登记本人为公共现金首任保管人（勾选后即可直接登记现金实付和项目现金回流）
+          </t-checkbox>
         </t-form-item>
         <t-form-item v-if="mode === 'correction' && coverageOptions.length" label="本次核对已包含的实付">
           <div>

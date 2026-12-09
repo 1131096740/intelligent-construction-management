@@ -744,6 +744,7 @@ export interface SpotProcurementPaymentDetailReadModel {
   originalDebtorCompanyName?: string | null;
   canRecordCompanyPayment?: boolean;
   canRecordPublicCashPayment?: boolean;
+  needsPublicCashCustodianSetup?: boolean;
   executions: SpotProcurementPaymentExecutionReadModel[];
   evidenceFiles: EvidenceFileReadModel[];
   invoiceCoverage?: SpotProcurementInvoiceCoverageReadModel;

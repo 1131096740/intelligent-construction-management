@@ -1571,6 +1571,12 @@ export class SpotProcurementReadService {
         : null;
     const canRecordPublicCashPayment =
       cashAccount?.publicCashCustody?.currentCustodianId === actorUserId;
+    const needsPublicCashCustodianSetup = Boolean(
+      PAYMENT_EXECUTABLE_STATUSES.has(payment.status) &&
+      roleKeys.includes("comprehensive_director") &&
+      !canRecordPublicCashPayment &&
+      !cashAccount?.publicCashCustody?.currentCustodianId
+    );
     const availableActions = this.paymentActions({
       payment,
       approval,
@@ -1706,6 +1712,7 @@ export class SpotProcurementReadService {
                     : null),
               canRecordCompanyPayment: isProjectFinanceStaff,
               canRecordPublicCashPayment,
+              needsPublicCashCustodianSetup,
               payee: {
                 name: payment.payeeNameSnapshot,
                 accountName: payment.payeeAccountNameSnapshot,
@@ -1864,6 +1871,9 @@ export class SpotProcurementReadService {
         reservationStatus: reservations[0]?.status ?? null
             }
           }),
+      canRecordCompanyPayment: isProjectFinanceStaff,
+      canRecordPublicCashPayment,
+      needsPublicCashCustodianSetup,
       originalDebtorCompanyId: payment.originalDebtorCompanyId ?? null,
       originalDebtorCompanyName: payment.originalDebtorCompanyName ?? null,
       executions: executions.map((execution) => ({

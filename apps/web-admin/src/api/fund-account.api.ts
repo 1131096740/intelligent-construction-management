@@ -71,6 +71,7 @@ export interface FundAccount {
   history: FundBalanceRegistration[];
   canRegisterAdvance?: boolean;
   canRegisterCashReturn?: boolean;
+  needsCustodianSetup?: boolean;
   canRegisterCompanyOwned?: boolean;
   canRecoverAdvance?: boolean;
   canRecoverCompanyOwned?: boolean;
@@ -92,6 +93,7 @@ export interface RegisterFundBalanceInput {
   idempotencyKey: string;
   sources: FundAccountSource[];
   previousRegistrationId?: string;
+  claimInitialCustody?: boolean;
 }
 async function result<T>(response: Response): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;

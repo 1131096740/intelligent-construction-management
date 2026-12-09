@@ -22,6 +22,7 @@ import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 const props = defineProps<{
   detail: ExpenseClaimDetailReadModel;
   mode?: "actions" | "ledger";
+  autoOpenDisburse?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -374,6 +375,21 @@ async function openDisburseDialog() {
     autoFillSingleSource();
   }
 }
+
+let autoOpenedDisburseClaimId = "";
+watch(
+  [() => props.autoOpenDisburse, () => props.detail.id, () => props.mode, canDisburse],
+  ([shouldOpen, claimId, mode, allowed]) => {
+    if (!shouldOpen || mode !== "actions") {
+      autoOpenedDisburseClaimId = "";
+      return;
+    }
+    if (!allowed || autoOpenedDisburseClaimId === claimId) return;
+    autoOpenedDisburseClaimId = claimId;
+    void openDisburseDialog();
+  },
+  { immediate: true, flush: "post" }
+);
 
 async function submitDisbursement() {
   if (disburseSubmitting.value) return;
