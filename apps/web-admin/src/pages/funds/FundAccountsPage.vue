@@ -3,6 +3,7 @@ import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { fetchFundReview, fetchFundAccount, fetchFundBalanceRegistration, fetchFundAccounts, registerFundOpening, requestFundCorrection, confirmFundCorrection, returnFundCorrection, withdrawFundCorrection, type FundAccount, type FundAccountSource, type FundRegisteredPayment, type FundAccountsReadModel, type FundBalanceRegistration } from "../../api/fund-account.api";
+import { fetchOfflinePaidBackfills, type OfflineBackfillListItem } from "../../api/offline-paid-backfill.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
@@ -22,11 +23,29 @@ const isTargetReview = computed(() => typeof route.params.registrationId === "st
 const processedTarget = ref(false);
 const targetReview = ref<FundBalanceRegistration | null>(null);
 const data = ref<FundAccountsReadModel>({ accounts: [], projects: [], notice: "" });
+const pendingBackfills = ref<OfflineBackfillListItem[]>([]);
 const loading = ref(false);
 const error = ref("");
+const userRoleSet = computed(() => new Set([
+  ...(auth.user?.globalRoleKeys ?? []),
+  ...(auth.user?.roleKeys ?? [])
+]));
+const canOperateFundTabs = computed(() =>
+  userRoleSet.value.has("finance_staff")
+  || userRoleSet.value.has("finance_director")
+  || userRoleSet.value.has("comprehensive_director")
+);
+const isAccountantReadonly = computed(() =>
+  !canOperateFundTabs.value && userRoleSet.value.has("finance_accountant")
+);
 const VALID_FUND_TABS = new Set(["cash", "cash-returns", "company", "transfers", "principal-returns", "handover", "history"]);
-const initialTab = typeof route.query.tab === "string" && VALID_FUND_TABS.has(route.query.tab) ? route.query.tab : "cash";
-const activeView = ref(initialTab);
+const READONLY_FUND_TABS = new Set(["cash", "cash-returns", "company", "history"]);
+function normalizeAllowedTab(tab: unknown): string {
+  if (typeof tab !== "string" || !VALID_FUND_TABS.has(tab)) return "cash";
+  if (!canOperateFundTabs.value && !READONLY_FUND_TABS.has(tab)) return "history";
+  return tab;
+}
+const activeView = ref(normalizeAllowedTab(route.query.tab));
 const ledgerScopeKey = ref(typeof route.query.account === "string" ? route.query.account : "");
 const ledgerIncludeNonEffective = ref(route.query.includeNonEffective === "1");
 const publicCashNeedsCustodianSetup = computed(() =>
@@ -69,6 +88,14 @@ const history = computed(() => data.value.accounts.flatMap(account =>
 ));
 const pendingReviewEntries = computed(() => history.value.filter(entry => entry.row.status === "pending_review"));
 const pendingReviewCount = computed(() => pendingReviewEntries.value.length);
+const totalPendingBannerCount = computed(() => pendingReviewEntries.value.length + pendingBackfills.value.length);
+const pendingBannerSummary = computed(() => {
+  const parts: string[] = [];
+  if (pendingReviewCount.value > 0) parts.push(`${pendingReviewCount.value} 条余额核对更正`);
+  if (pendingBackfills.value.length > 0) parts.push(`${pendingBackfills.value.length} 条线下已付补录单`);
+  const detail = parts.length > 0 ? `（含 ${parts.join("、")}）` : "";
+  return `当前共有 ${totalPendingBannerCount.value} 条待财务主管复核事项${detail}；复核通过前，系统余额仍按原有效登记显示。`;
+});
 const pendingReviewForAccount = (account: FundAccount) => account.history.find(row => row.status === "pending_review") ?? null;
 const targetMetrics = computed(() => {
   const row = targetReview.value;
@@ -96,8 +123,14 @@ async function load() {
       targetReview.value = receipt;
       data.value = { accounts: [receipt.account], projects: receipt.projects ?? [], notice: "本页仅显示本次复核和所需原有效登记，其他账户及无关历史不在本次办理范围内。" };
     } else {
+      const backfillPromise = fetchOfflinePaidBackfills({ status: "pending_review" }).catch(() => ({
+        items: [] as OfflineBackfillListItem[],
+        canCreate: false
+      }));
       const response = await fetchFundAccounts();
       if (ownLoad === loadRevision && !isTargetReview.value) data.value = response;
+      const backfillRes = await backfillPromise;
+      if (ownLoad === loadRevision && !isTargetReview.value) pendingBackfills.value = backfillRes.items;
     }
   } catch (failure) { if (ownLoad === loadRevision) error.value = formatUnknownApiError(failure, "资金账户读取失败"); } finally { if (ownLoad === loadRevision) loading.value = false; }
 }
@@ -222,6 +255,23 @@ function openAccountLedger(scopeKey: string, includeNonEffective = false) {
   ledgerIncludeNonEffective.value = includeNonEffective;
   activeView.value = "history";
 }
+function canBackfillAccount(account: FundAccount): boolean {
+  if (!account.currentRegistrationId) return false;
+  const roles = new Set([
+    ...(auth.user?.globalRoleKeys ?? []),
+    ...(auth.user?.roleKeys ?? [])
+  ]);
+  if (account.kind === "public_cash") {
+    return roles.has("comprehensive_director") || roles.has("finance_staff") || roles.has("finance_director");
+  }
+  return roles.has("finance_staff") || roles.has("finance_director");
+}
+function openOfflineBackfill(scopeKey: string) {
+  void router.push({ path: "/线下已付补录/新建", query: { account: scopeKey } });
+}
+function openOfflineBackfillDetail(id: string) {
+  void router.push(`/线下已付补录/${encodeURIComponent(id)}`);
+}
 function openEvidenceById(registrationId: string) {
   const row = findHistoryRowById(registrationId);
   if (row) void openEvidence(row);
@@ -237,10 +287,11 @@ function openWithdrawalById(registrationId: string) {
 function openLedgerDetail(detailPath: string) {
   if (detailPath.startsWith("/资金账户?tab=")) {
     const tab = detailPath.slice("/资金账户?tab=".length).split("&")[0];
-    if (VALID_FUND_TABS.has(tab)) {
+    if (VALID_FUND_TABS.has(tab) && (canOperateFundTabs.value || READONLY_FUND_TABS.has(tab))) {
       activeView.value = tab;
       return;
     }
+    return;
   }
   void router.push(detailPath);
 }
@@ -254,7 +305,7 @@ function closeEditing() { if (!saving.value) { selectionRevision++; editing.valu
 function closeReview() { if (!saving.value) { reviewRevision++; review.value = null; } }
 watch(() => [route.query.tab, route.query.account, route.query.includeNonEffective], ([tab, account, includeNonEffective]) => {
   if (!isTargetReview.value && typeof tab === "string" && VALID_FUND_TABS.has(tab)) {
-    activeView.value = tab;
+    activeView.value = normalizeAllowedTab(tab);
   }
   if (!isTargetReview.value && typeof account === "string") {
     ledgerScopeKey.value = account;
@@ -282,6 +333,11 @@ onMounted(load);
       theme="success"
       :message="success"
     />
+    <t-alert
+      v-if="!isTargetReview && isAccountantReadonly"
+      theme="info"
+      message="当前为会计只读查账视图：可查阅全部资金账户余额、项目现金回流及完整业务明细账并导出对账单。"
+    />
     <PublicCashCustodianSetupAlert
       :visible="!isTargetReview && publicCashNeedsCustodianSetup && activeView !== 'handover'"
       action-context="登记公共现金实付和项目现金回流"
@@ -307,7 +363,7 @@ onMounted(load);
       />
     </div>
     <section
-      v-if="!isTargetReview && pendingReviewEntries.length"
+      v-if="!isTargetReview && totalPendingBannerCount > 0"
       class="fund-accounts__pending-banner"
       aria-label="待财务主管复核提醒"
     >
@@ -319,7 +375,7 @@ onMounted(load);
         >
           待财务主管复核
         </t-tag>
-        <span>当前有 {{ pendingReviewCount }} 条资金余额更正待财务主管复核；复核通过前，系统余额仍按原有效登记显示。</span>
+        <span>{{ pendingBannerSummary }}</span>
       </header>
       <ul class="fund-accounts__pending-list">
         <li
@@ -350,6 +406,34 @@ onMounted(load);
             </t-button>
           </div>
         </li>
+        <li
+          v-for="item in pendingBackfills"
+          :key="`backfill:${item.id}`"
+          class="fund-accounts__pending-item"
+        >
+          <div class="fund-accounts__pending-meta">
+            <strong>{{ item.accountName }} · 线下补录（{{ item.code }}）</strong>
+            <span>{{ item.businessTypeLabel }} · 实付 ¥{{ formatYuanWithCommas(item.paidAmountYuan) }} · 付款日 {{ item.paidOn }} · 制单人：{{ item.createdByName }} · {{ item.summary }}</span>
+          </div>
+          <div class="fund-accounts__actions">
+            <t-button
+              v-if="item.canConfirm"
+              theme="primary"
+              size="small"
+              @click="openOfflineBackfillDetail(item.id)"
+            >
+              去复核补录单
+            </t-button>
+            <t-button
+              v-else
+              variant="outline"
+              size="small"
+              @click="openOfflineBackfillDetail(item.id)"
+            >
+              查看补录详情
+            </t-button>
+          </div>
+        </li>
       </ul>
     </section>
     <section
@@ -375,14 +459,17 @@ onMounted(load);
             label="各公司资金"
           />
           <t-tab-panel
+            v-if="canOperateFundTabs"
             value="transfers"
             label="资金转款"
           />
           <t-tab-panel
+            v-if="canOperateFundTabs"
             value="principal-returns"
             label="待归还本金"
           />
           <t-tab-panel
+            v-if="canOperateFundTabs"
             value="handover"
             label="现金保管交接"
           />
@@ -416,19 +503,19 @@ onMounted(load);
           @saved="load"
         />
         <FundAccountTransfers
-          v-if="activeView === 'transfers'"
+          v-if="canOperateFundTabs && activeView === 'transfers'"
           :accounts="data.accounts"
           :projects="data.projects"
           :account-loading="loading"
           @refresh-accounts="load"
         />
         <FundPrincipalReturns
-          v-if="activeView === 'principal-returns'"
+          v-if="canOperateFundTabs && activeView === 'principal-returns'"
           :accounts="data.accounts"
           :account-loading="loading"
           @refresh-accounts="load"
         />
-        <PublicCashHandoverPanel v-if="activeView === 'handover'" />
+        <PublicCashHandoverPanel v-if="canOperateFundTabs && activeView === 'handover'" />
         <div
           v-if="activeView === 'cash' || activeView === 'company'"
           class="fund-accounts__cards"
@@ -451,6 +538,14 @@ onMounted(load);
                   @click="openAccountLedger(account.scopeKey)"
                 >
                   查看本账户明细
+                </t-button>
+                <t-button
+                  v-if="canBackfillAccount(account)"
+                  variant="outline"
+                  size="small"
+                  @click="openOfflineBackfill(account.scopeKey)"
+                >
+                  补录线下已付单据
                 </t-button>
                 <t-button
                   v-if="account.canRegisterOpening"

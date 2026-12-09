@@ -35,6 +35,7 @@ type Tx = Prisma.TransactionClient;
 const READ_ROLES: readonly RoleKey[] = [
   "comprehensive_director",
   "finance_staff",
+  "finance_accountant",
   "finance_director",
   "chairman",
   "general_manager",

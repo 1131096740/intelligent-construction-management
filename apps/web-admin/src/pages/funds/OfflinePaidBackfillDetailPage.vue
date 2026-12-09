@@ -1,0 +1,722 @@
+<script setup lang="ts">
+import { chinaDateTimeInput } from "@jiangkong/shared-domain";
+import { computed, onMounted, reactive, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { MessagePlugin } from "tdesign-vue-next";
+import {
+  downloadPrivateFileByTicket,
+  getPrivateFileDownloadTicketCapability
+} from "../../api/core-flow-read.api";
+import {
+  confirmOfflinePaidBackfill,
+  fetchOfflinePaidBackfillDetail,
+  returnOfflinePaidBackfill,
+  reverseOfflinePaidBackfill,
+  type OfflineBackfillDetail,
+  type OfflineBackfillFileMeta
+} from "../../api/offline-paid-backfill.api";
+import { formatUnknownApiError } from "../../api/error-message";
+import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import { centsTextToYuanText } from "../../lib/money";
+import { formatLedgerMoney } from "./fund-account-ledger.helpers";
+
+const route = useRoute();
+const router = useRouter();
+
+const recordId = computed(() => String(route.params.id ?? ""));
+const loading = ref(true);
+const loadError = ref("");
+const actionError = ref("");
+const busy = ref(false);
+const detail = ref<OfflineBackfillDetail | null>(null);
+
+const confirmDialogVisible = ref(false);
+const confirmForm = reactive({
+  reviewNote: "",
+  selfReviewReason: "",
+  confirmationPassword: "",
+  idempotencyKey: ""
+});
+const confirmAllocationInputs = reactive<Record<string, string>>({});
+
+const returnDialogVisible = ref(false);
+const returnForm = reactive({
+  returnReason: "",
+  idempotencyKey: ""
+});
+
+const reverseDialogVisible = ref(false);
+const reverseForm = reactive({
+  reason: "",
+  confirmationPassword: "",
+  idempotencyKey: ""
+});
+
+const statusTone = computed(() => {
+  const s = detail.value?.status;
+  if (s === "confirmed") return "success" as const;
+  if (s === "pending_review") return "warning" as const;
+  if (s === "returned" || s === "reversed") return "danger" as const;
+  return "default" as const;
+});
+
+const eligibleConfirmSources = computed(() => {
+  const d = detail.value;
+  if (!d) return [];
+  return d.currentAccountSources.filter(source => {
+    if (Number(source.amountYuan) <= 0) return false;
+    if (source.projectStatus === "project") {
+      return d.projectId !== null && source.projectId === d.projectId;
+    }
+    return source.projectStatus === "pending" || source.projectStatus === "company_daily";
+  });
+});
+
+function parseYuanToCents(raw: string): bigint | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/u.exec(trimmed);
+  if (!match) return null;
+  return BigInt(match[1]) * 100n + BigInt((match[2] ?? "").padEnd(2, "0"));
+}
+
+async function load() {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    detail.value = await fetchOfflinePaidBackfillDetail(recordId.value);
+  } catch (failure) {
+    loadError.value = formatUnknownApiError(failure, "读取线下补录单据详情失败");
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function downloadOfflineBackfillFileWithCapability(
+  fileId: string,
+  body: Parameters<typeof downloadPrivateFileByTicket>[1]
+) {
+  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const operationAllowed = capability.availableActions.includes("create_private_file_download_ticket");
+  if (!operationAllowed) throw new Error("当前账号无权下载该凭据文件");
+  return downloadPrivateFileByTicket(fileId, body);
+}
+
+async function confirmOfflinePaidBackfillWithCapability(
+  id: string,
+  payload: Parameters<typeof confirmOfflinePaidBackfill>[1]
+) {
+  const capability = await fetchOfflinePaidBackfillDetail(id);
+  const operationAllowed = capability.canConfirm;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权复核确认");
+  return confirmOfflinePaidBackfill(id, payload);
+}
+
+async function returnOfflinePaidBackfillWithCapability(
+  id: string,
+  payload: Parameters<typeof returnOfflinePaidBackfill>[1]
+) {
+  const capability = await fetchOfflinePaidBackfillDetail(id);
+  const operationAllowed = capability.canReturn;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权退回");
+  return returnOfflinePaidBackfill(id, payload);
+}
+
+async function reverseOfflinePaidBackfillWithCapability(
+  id: string,
+  payload: Parameters<typeof reverseOfflinePaidBackfill>[1]
+) {
+  const capability = await fetchOfflinePaidBackfillDetail(id);
+  const operationAllowed = capability.canReverse;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权冲销作废");
+  return reverseOfflinePaidBackfill(id, payload);
+}
+
+async function downloadFile(file: OfflineBackfillFileMeta) {
+  actionError.value = "";
+  try {
+    await downloadOfflineBackfillFileWithCapability(file.id, {});
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "凭据下载失败");
+  }
+}
+
+function openConfirmDialog() {
+  if (!detail.value) return;
+  actionError.value = "";
+  confirmForm.reviewNote = "";
+  confirmForm.selfReviewReason = "";
+  confirmForm.confirmationPassword = "";
+  confirmForm.idempotencyKey = crypto.randomUUID();
+  for (const key of Object.keys(confirmAllocationInputs)) delete confirmAllocationInputs[key];
+  const planned = detail.value.plannedSourceAllocations ?? [];
+  const eligibleIds = new Set(eligibleConfirmSources.value.map(s => s.id));
+  let matchedAny = false;
+  for (const line of planned) {
+    if (eligibleIds.has(line.sourceBatchId)) {
+      confirmAllocationInputs[line.sourceBatchId] = centsTextToYuanText(line.amountCents);
+      matchedAny = true;
+    }
+  }
+  if (!matchedAny && eligibleConfirmSources.value.length === 1) {
+    confirmAllocationInputs[eligibleConfirmSources.value[0]!.id] = detail.value.paidAmountYuan;
+  }
+  confirmDialogVisible.value = true;
+}
+
+async function submitConfirm() {
+  if (!detail.value) return;
+  actionError.value = "";
+  let sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }> | undefined;
+  if (detail.value.openingTreatment === "post_opening_deduct") {
+    sourceAllocations = eligibleConfirmSources.value.flatMap(source => {
+      const cents = parseYuanToCents(confirmAllocationInputs[source.id] ?? "");
+      return cents && cents > 0n ? [{ sourceBatchId: source.id, amountCents: cents.toString() }] : [];
+    });
+  }
+  busy.value = true;
+  try {
+    detail.value = await confirmOfflinePaidBackfillWithCapability(detail.value.id, {
+      expectedRevision: detail.value.revision,
+      reviewNote: confirmForm.reviewNote.trim(),
+      expectedRegistrationId: detail.value.currentAccountRegistrationId,
+      sourceAllocations,
+      selfReviewReason: detail.value.requiresSelfReview ? confirmForm.selfReviewReason.trim() : undefined,
+      confirmationPassword: detail.value.requiresSelfReview ? confirmForm.confirmationPassword : undefined,
+      idempotencyKey: confirmForm.idempotencyKey
+    });
+    confirmDialogVisible.value = false;
+    MessagePlugin.success("财务主管复核确认完成，单据已正式生效");
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "复核确认失败");
+  } finally {
+    busy.value = false;
+  }
+}
+
+function openReturnDialog() {
+  actionError.value = "";
+  returnForm.returnReason = "";
+  returnForm.idempotencyKey = crypto.randomUUID();
+  returnDialogVisible.value = true;
+}
+
+async function submitReturn() {
+  if (!detail.value) return;
+  actionError.value = "";
+  busy.value = true;
+  try {
+    detail.value = await returnOfflinePaidBackfillWithCapability(detail.value.id, {
+      expectedRevision: detail.value.revision,
+      returnReason: returnForm.returnReason.trim(),
+      idempotencyKey: returnForm.idempotencyKey
+    });
+    returnDialogVisible.value = false;
+    MessagePlugin.success("已退回制单人修改");
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "退回失败");
+  } finally {
+    busy.value = false;
+  }
+}
+
+function openReverseDialog() {
+  actionError.value = "";
+  reverseForm.reason = "";
+  reverseForm.confirmationPassword = "";
+  reverseForm.idempotencyKey = crypto.randomUUID();
+  reverseDialogVisible.value = true;
+}
+
+async function submitReverse() {
+  if (!detail.value) return;
+  actionError.value = "";
+  busy.value = true;
+  try {
+    detail.value = await reverseOfflinePaidBackfillWithCapability(detail.value.id, {
+      reason: reverseForm.reason.trim(),
+      confirmationPassword: reverseForm.confirmationPassword,
+      expectedRegistrationId: detail.value.currentAccountRegistrationId,
+      idempotencyKey: reverseForm.idempotencyKey
+    });
+    reverseDialogVisible.value = false;
+    MessagePlugin.success("单据已冲销作废，对应资金余额与台账已同步冲回");
+  } catch (failure) {
+    actionError.value = formatUnknownApiError(failure, "冲销作废失败");
+  } finally {
+    busy.value = false;
+  }
+}
+
+function loanOffsetLabel(status: string | null): string {
+  if (status === "none") return "未冲抵（全额挂账）";
+  if (status === "partial") return "部分冲抵 / 部分退回";
+  if (status === "full") return "已全部发票冲抵结清";
+  return "—";
+}
+
+function formatBeijing(iso: string | null): string {
+  return iso ? chinaDateTimeInput(new Date(iso)) : "—";
+}
+
+onMounted(load);
+</script>
+
+<template>
+  <JgActionPageShell
+    :title="detail ? `${detail.businessTypeLabel} · 线下补录详情` : '线下已付补录详情'"
+    :business-code="detail?.code ?? ''"
+    :status-label="detail?.statusLabel ?? ''"
+    :status-tone="statusTone"
+    back-label="返回费用与报销"
+    :busy="busy"
+    @back="router.push('/费用与报销工作台')"
+  >
+    <template #header-extra>
+      <div
+        v-if="detail"
+        class="backfill-detail__header-actions"
+      >
+        <t-button
+          variant="outline"
+          size="small"
+          @click="router.push({ path: '/资金账户', query: { tab: 'history', account: detail.scopeKey } })"
+        >
+          查看资金明细账
+        </t-button>
+        <t-button
+          v-if="detail.canResubmit"
+          theme="primary"
+          size="small"
+          @click="router.push(`/线下已付补录/${encodeURIComponent(detail.id)}/修改`)"
+        >
+          修改并重新提交
+        </t-button>
+        <t-button
+          v-if="detail.canReturn"
+          variant="outline"
+          theme="danger"
+          size="small"
+          @click="openReturnDialog"
+        >
+          退回修改
+        </t-button>
+        <t-button
+          v-if="detail.canConfirm"
+          theme="primary"
+          size="small"
+          @click="openConfirmDialog"
+        >
+          复核确认生效
+        </t-button>
+        <t-button
+          v-if="detail.canReverse"
+          variant="outline"
+          theme="danger"
+          size="small"
+          @click="openReverseDialog"
+        >
+          冲销作废
+        </t-button>
+      </div>
+    </template>
+
+    <t-alert
+      v-if="loadError"
+      theme="error"
+      :message="loadError"
+    />
+    <t-alert
+      v-if="actionError"
+      theme="error"
+      :message="actionError"
+    />
+
+    <div
+      v-if="detail"
+      class="backfill-detail"
+    >
+      <t-alert
+        v-if="detail.status === 'returned' && detail.returnReason"
+        theme="warning"
+        :message="`财务主管退回原因（${detail.returnedByName || '财务主管'}）：${detail.returnReason}`"
+      />
+      <t-alert
+        v-if="detail.status === 'reversed' && detail.reversalReason"
+        theme="error"
+        :message="`已于 ${formatBeijing(detail.reversedAt)} 由 ${detail.reversedByName || '操作人'} 冲销作废：${detail.reversalReason}`"
+      />
+
+      <section class="jg-surface-panel backfill-detail__card">
+        <div class="backfill-detail__card-head">
+          <h3>单据核心信息</h3>
+          <t-tag
+            theme="warning"
+            variant="light"
+            size="small"
+          >
+            线下补录
+          </t-tag>
+        </div>
+        <dl class="backfill-detail__kv">
+          <div><dt>补录编号</dt><dd class="jg-mono-code">{{ detail.code }}</dd></div>
+          <div><dt>业务类型</dt><dd>{{ detail.businessTypeLabel }}</dd></div>
+          <div><dt>实际付款账户</dt><dd>{{ detail.accountName }}</dd></div>
+          <div><dt>余额归属口径</dt><dd>{{ detail.openingTreatment === 'post_opening_deduct' ? '最近余额核对之后实付（扣减当前余额）' : '已含在当前核对余额内（不重复扣减）' }}</dd></div>
+          <div><dt>实际付款日期</dt><dd class="jg-mono-code">{{ detail.paidOn }}</dd></div>
+          <div><dt>实际付款金额</dt><dd><strong class="backfill-detail__amount">{{ formatLedgerMoney(detail.paidAmountYuan) }}</strong></dd></div>
+          <div><dt>归属项目</dt><dd>{{ detail.projectName }}</dd></div>
+          <div><dt>费用分类</dt><dd>{{ detail.expenseCategory || '—' }}</dd></div>
+          <div><dt>收款方 / 借款人</dt><dd>{{ detail.payeeName }}</dd></div>
+          <div><dt>线下原始单号</dt><dd>{{ detail.offlineDocumentNo || '—' }}</dd></div>
+          <div class="is-wide"><dt>业务摘要</dt><dd>{{ detail.summary }}</dd></div>
+          <div class="is-wide"><dt>付款原因</dt><dd>{{ detail.reason }}</dd></div>
+          <div
+            v-if="detail.note"
+            class="is-wide"
+          >
+            <dt>补充备注</dt><dd>{{ detail.note }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section
+        v-if="detail.businessType === 'employee_loan'"
+        class="jg-surface-panel backfill-detail__card"
+      >
+        <h3>员工暂支冲抵与挂账明细</h3>
+        <dl class="backfill-detail__kv">
+          <div><dt>冲抵状态</dt><dd>{{ loanOffsetLabel(detail.loanOffsetStatus) }}</dd></div>
+          <div><dt>原暂支金额</dt><dd>{{ formatLedgerMoney(detail.paidAmountYuan) }}</dd></div>
+          <div><dt>已发票冲抵入成本</dt><dd>{{ formatLedgerMoney(detail.loanOffsetAmountYuan) }}</dd></div>
+          <div><dt>已退回现金</dt><dd>{{ formatLedgerMoney(detail.loanRepaidAmountYuan) }}</dd></div>
+          <div><dt>挂账员工暂支余额</dt><dd><strong>{{ formatLedgerMoney(detail.remainingLoanAmountYuan) }}</strong></dd></div>
+        </dl>
+      </section>
+
+      <section
+        v-if="detail.allocations.length"
+        class="jg-surface-panel backfill-detail__card"
+      >
+        <h3>扣减资金来源与项目池明细</h3>
+        <ul class="backfill-detail__list">
+          <li
+            v-for="item in detail.allocations"
+            :key="item.sourceBatchId"
+          >
+            <span>{{ item.sourceName }} · {{ item.projectName }}</span>
+            <strong>{{ formatLedgerMoney(item.amountYuan) }}</strong>
+          </li>
+        </ul>
+      </section>
+
+      <section class="jg-surface-panel backfill-detail__card">
+        <h3>线下签批与付款凭据档案</h3>
+        <ul class="backfill-detail__list">
+          <li>
+            <span>{{ detail.combinedApprovalAndPaymentProof ? '线下签批与付款/领款合并单据' : '线下已签批依据' }}：{{ detail.approvalProofFile.originalName }}</span>
+            <t-button
+              variant="text"
+              theme="primary"
+              size="small"
+              @click="downloadFile(detail.approvalProofFile)"
+            >
+              下载查看
+            </t-button>
+          </li>
+          <li v-if="detail.paymentVoucherFile">
+            <span>实际付款凭证：{{ detail.paymentVoucherFile.originalName }}</span>
+            <t-button
+              variant="text"
+              theme="primary"
+              size="small"
+              @click="downloadFile(detail.paymentVoucherFile)"
+            >
+              下载查看
+            </t-button>
+          </li>
+          <li v-if="detail.invoiceFile">
+            <span>发票与冲抵凭据：{{ detail.invoiceFile.originalName }}</span>
+            <t-button
+              variant="text"
+              theme="primary"
+              size="small"
+              @click="downloadFile(detail.invoiceFile)"
+            >
+              下载查看
+            </t-button>
+          </li>
+          <li v-if="detail.repaymentVoucherFile">
+            <span>退回凭据：{{ detail.repaymentVoucherFile.originalName }}</span>
+            <t-button
+              variant="text"
+              theme="primary"
+              size="small"
+              @click="downloadFile(detail.repaymentVoucherFile)"
+            >
+              下载查看
+            </t-button>
+          </li>
+        </ul>
+      </section>
+
+      <section class="jg-surface-panel backfill-detail__card">
+        <h3>办理与复核留痕</h3>
+        <dl class="backfill-detail__kv">
+          <div><dt>补录制单人</dt><dd>{{ detail.createdByName }}</dd></div>
+          <div><dt>提交时间（北京）</dt><dd class="jg-mono-code">{{ formatBeijing(detail.submittedAt) }}</dd></div>
+          <div v-if="detail.confirmedByName"><dt>确认 / 复核人</dt><dd>{{ detail.confirmedByName }}</dd></div>
+          <div v-if="detail.confirmedAt"><dt>生效时间（北京）</dt><dd class="jg-mono-code">{{ formatBeijing(detail.confirmedAt) }}</dd></div>
+          <div
+            v-if="detail.reviewNote"
+            class="is-wide"
+          >
+            <dt>复核意见</dt><dd>{{ detail.reviewNote }}</dd>
+          </div>
+          <div
+            v-if="detail.selfReviewReason"
+            class="is-wide"
+          >
+            <dt>自审说明</dt><dd>{{ detail.selfReviewReason }}</dd>
+          </div>
+        </dl>
+      </section>
+    </div>
+
+    <t-dialog
+      v-model:visible="confirmDialogVisible"
+      header="财务主管复核确认生效"
+      :confirm-btn="{ content: '确认复核生效', loading: busy }"
+      :cancel-btn="{ content: '取消', disabled: busy }"
+      @confirm="submitConfirm"
+    >
+      <t-form
+        v-if="detail"
+        label-align="top"
+        :disabled="busy"
+      >
+        <div
+          v-if="detail.openingTreatment === 'post_opening_deduct'"
+          class="backfill-dialog-sources"
+        >
+          <p class="backfill-dialog-hint">
+            本次确认将从「{{ detail.accountName }}」扣减 {{ formatLedgerMoney(detail.paidAmountYuan) }}，请核对扣减来源池：
+          </p>
+          <div
+            v-for="source in eligibleConfirmSources"
+            :key="source.id"
+            class="backfill-dialog-source-row"
+          >
+            <span>{{ source.sourceStatus === 'known' ? source.sourceName : '出资方待核对' }}（可用 {{ formatLedgerMoney(source.amountYuan) }}）</span>
+            <t-input
+              v-model="confirmAllocationInputs[source.id]"
+              placeholder="扣减金额（元）"
+            />
+          </div>
+        </div>
+        <t-form-item
+          label="复核意见"
+          required-mark
+        >
+          <t-textarea
+            v-model="confirmForm.reviewNote"
+            placeholder="例如：已核对线下签批件及付款回单原件，同意入账"
+          />
+        </t-form-item>
+        <t-form-item
+          v-if="detail.requiresSelfReview"
+          label="自审原因"
+          required-mark
+        >
+          <t-textarea
+            v-model="confirmForm.selfReviewReason"
+            placeholder="本人发起的补录单据须说明自审原因"
+          />
+        </t-form-item>
+        <t-form-item
+          v-if="detail.requiresSelfReview"
+          label="本人当前密码"
+          required-mark
+        >
+          <t-input
+            v-model="confirmForm.confirmationPassword"
+            type="password"
+            placeholder="请输入本人当前登录密码"
+          />
+        </t-form-item>
+      </t-form>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="returnDialogVisible"
+      header="退回补录单据"
+      :confirm-btn="{ content: '确认退回', theme: 'danger', loading: busy }"
+      :cancel-btn="{ content: '取消', disabled: busy }"
+      @confirm="submitReturn"
+    >
+      <t-form
+        label-align="top"
+        :disabled="busy"
+      >
+        <t-form-item
+          label="退回原因"
+          required-mark
+        >
+          <t-textarea
+            v-model="returnForm.returnReason"
+            placeholder="请说明需补充的凭据或修改的金额/项目信息"
+          />
+        </t-form-item>
+      </t-form>
+    </t-dialog>
+
+    <t-dialog
+      v-model:visible="reverseDialogVisible"
+      header="冲销作废已生效补录单据"
+      :confirm-btn="{ content: '确认冲销作废', theme: 'danger', loading: busy }"
+      :cancel-btn="{ content: '取消', disabled: busy }"
+      @confirm="submitReverse"
+    >
+      <t-alert
+        theme="warning"
+        message="冲销作废不会删除原记录，将生成红字回补流水把金额退回原账户与原来源池，并同步冲回项目成本与员工暂支挂账余额。"
+      />
+      <t-form
+        label-align="top"
+        :disabled="busy"
+      >
+        <t-form-item
+          label="冲销作废原因"
+          required-mark
+        >
+          <t-textarea
+            v-model="reverseForm.reason"
+            placeholder="例如：金额录错或重复补录，需冲销重录"
+          />
+        </t-form-item>
+        <t-form-item
+          label="本人当前密码"
+          required-mark
+        >
+          <t-input
+            v-model="reverseForm.confirmationPassword"
+            type="password"
+            placeholder="请输入本人当前登录密码确认冲销"
+          />
+        </t-form-item>
+      </t-form>
+    </t-dialog>
+  </JgActionPageShell>
+</template>
+
+<style scoped>
+.backfill-detail {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.backfill-detail__header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-xs);
+}
+
+.backfill-detail__card {
+  display: grid;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-lg);
+}
+
+.backfill-detail__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+
+.backfill-detail__card h3 {
+  margin: 0;
+  font-size: var(--jg-font-size-section-title);
+  font-weight: var(--jg-font-weight-semibold);
+  color: var(--jg-color-text-primary);
+}
+
+.backfill-detail__kv {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--jg-space-sm) var(--jg-space-lg);
+}
+
+.backfill-detail__kv > div {
+  display: grid;
+  gap: 2px;
+}
+
+.backfill-detail__kv > div.is-wide {
+  grid-column: 1 / -1;
+}
+
+.backfill-detail__kv dt {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+
+.backfill-detail__kv dd {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.backfill-detail__amount {
+  font-size: var(--jg-font-size-summary-value);
+  color: var(--jg-color-danger);
+  font-variant-numeric: tabular-nums;
+}
+
+.backfill-detail__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--jg-space-xs);
+}
+
+.backfill-detail__list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  padding: var(--jg-space-xs) 0;
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
+  font-size: var(--jg-font-size-body);
+}
+
+.backfill-detail__list li:last-child {
+  border-bottom: 0;
+}
+
+.backfill-dialog-sources {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin-bottom: var(--jg-space-md);
+}
+
+.backfill-dialog-hint {
+  margin: 0;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.backfill-dialog-source-row {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-subtle);
+  font-size: var(--jg-font-size-meta);
+}
+</style>

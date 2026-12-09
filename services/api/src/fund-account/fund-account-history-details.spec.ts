@@ -529,4 +529,139 @@ describe("buildFundAccountHistoryDetails", () => {
       payerName: "公共现金", payeeName: "兴盛安装队", businessCode: "FK-2026-099", detailPath: "/付款管理/pr-rf"
     });
   });
+
+  it("完整映射线下已付补录（期初后扣减、冲销回补及已含期初历史补录）并可一键跳转原单", async () => {
+    const tx = makeFakeTx({
+      offlinePaidBackfillRecord: [
+        {
+          id: "ob-post-1",
+          code: "BL-20261209-001",
+          accountId: "acc-cash",
+          businessType: "expense_reimbursement",
+          openingTreatment: "post_opening_deduct",
+          status: "reversed",
+          paidAmountCents: 120000n,
+          projectId: "proj-1",
+          projectNameSnapshot: "昆明示范项目",
+          payeeName: "李师傅",
+          paidOn: "2026-12-08",
+          summary: "工地临时维修现金报销",
+          reason: "线下老板已签批并付现金",
+          offlineDocumentNo: "PZ-2026-088",
+          paymentRegistrationId: "reg-ob-pay",
+          reversalRegistrationId: "reg-ob-rev",
+          createdByUserId: "u-keeper",
+          confirmedByUserId: "u-keeper",
+          confirmedAt: new Date("2026-12-09T02:00:00Z"),
+          createdAt: new Date("2026-12-09T02:00:00Z"),
+          reversedAt: new Date("2026-12-09T04:00:00Z"),
+          reversalReason: "金额录错需冲销重录"
+        },
+        {
+          id: "ob-hist-1",
+          code: "BL-20261209-002",
+          accountId: "acc-cash",
+          businessType: "incidental_expense",
+          openingTreatment: "included_in_opening",
+          status: "confirmed",
+          paidAmountCents: 68000n,
+          projectId: null,
+          projectNameSnapshot: null,
+          payeeName: "顺丰速运",
+          paidOn: "2026-12-05",
+          summary: "期初前历史快递杂费",
+          reason: "已在12月8日期初余额扣除，补录归档",
+          offlineDocumentNo: "KD-1205",
+          paymentRegistrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-09T03:00:00Z"),
+          createdAt: new Date("2026-12-09T02:30:00Z"),
+          reversedAt: null,
+          reversalReason: null
+        }
+      ]
+    });
+
+    const baseReg = {
+      accountId: "acc-cash", approvalInstanceId: null, coveredExecutionIds: [], transferId: null,
+      asOfDate: "2026-12-08", evidenceReference: "ref", reconciliationNote: "note", reason: "reason",
+      payloadFingerprint: "fp", createdByUserId: "u-keeper", confirmedByUserId: "u-keeper",
+      reviewNote: null, closedByUserId: null, closedAt: null, closeReason: null, sources: []
+    };
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-cash",
+          scopeKey: "public_cash",
+          kind: "public_cash",
+          companyEntityId: null,
+          registrations: [
+            { ...baseReg, id: "reg-open", version: 1, kind: "opening", status: "confirmed", previousRegistrationId: null, balanceYuan: dec("10000.0000"), idempotencyKey: "1", confirmedAt: new Date("2026-12-08T01:00:00Z"), createdAt: new Date("2026-12-08T01:00:00Z") },
+            { ...baseReg, id: "reg-ob-pay", version: 2, kind: "offline_backfill_payment", status: "confirmed", previousRegistrationId: "reg-open", balanceYuan: dec("8800.0000"), idempotencyKey: "2", confirmedAt: new Date("2026-12-09T02:00:00Z"), createdAt: new Date("2026-12-09T02:00:00Z") },
+            { ...baseReg, id: "reg-ob-rev", version: 3, kind: "offline_backfill_reversal", status: "confirmed", previousRegistrationId: "reg-ob-pay", balanceYuan: dec("10000.0000"), idempotencyKey: "3", confirmedAt: new Date("2026-12-09T04:00:00Z"), createdAt: new Date("2026-12-09T04:00:00Z") }
+          ]
+        }
+      ],
+      scopes: [{ scopeKey: "public_cash", name: "公共现金", companyEntityId: null, kind: "public_cash", active: true }],
+      companies: [],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: id => (id === "u-cashier" ? "梁出纳" : id === "u-fin-dir" ? "王主管" : "杨颖"),
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["comprehensive_director"],
+      actorUserId: "u-keeper"
+    });
+
+    const rows = result.ledgerEntriesByScope.get("public_cash") ?? [];
+    const byId = new Map(rows.map(row => [row.id, row]));
+
+    expect(byId.get("reg:reg-ob-pay")).toMatchObject({
+      businessKind: "offline_backfill_payment",
+      businessKindLabel: "线下已付补录",
+      direction: "outflow",
+      changeYuan: "-1200.0000",
+      balanceAfterYuan: "8800.0000",
+      occurredDate: "2026-12-08",
+      businessCode: "BL-20261209-001",
+      projectName: "昆明示范项目",
+      payerName: "公共现金",
+      payeeName: "李师傅",
+      evidenceReference: "PZ-2026-088",
+      detailPath: "/线下已付补录/ob-post-1",
+      detailActionLabel: "查看原单"
+    });
+
+    expect(byId.get("reg:reg-ob-rev")).toMatchObject({
+      businessKind: "offline_backfill_reversal",
+      businessKindLabel: "线下补录冲销",
+      direction: "inflow",
+      changeYuan: "+1200.0000",
+      balanceAfterYuan: "10000.0000",
+      payerName: "李师傅",
+      payeeName: "公共现金",
+      reason: "金额录错需冲销重录",
+      detailPath: "/线下已付补录/ob-post-1"
+    });
+
+    expect(byId.get("offline:ob-hist-1")).toMatchObject({
+      entrySource: "offline_backfill",
+      businessKind: "offline_backfill_payment",
+      affectsBalance: false,
+      includedInOpening: true,
+      changeYuan: null,
+      originalAmountYuan: "680.0000",
+      balanceAfterYuan: null,
+      occurredDate: "2026-12-05",
+      projectName: "公司日常",
+      payerName: "公共现金",
+      payeeName: "顺丰速运",
+      detailPath: "/线下已付补录/ob-hist-1"
+    });
+  });
 });

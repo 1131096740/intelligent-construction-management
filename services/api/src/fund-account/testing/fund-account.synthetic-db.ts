@@ -35,7 +35,7 @@ export function createFundAccountSyntheticDb() {
     registeredFundAccount: [], fundAccountBalanceRegistration: [], fundAccountSourceBatch: [], auditLog: [], approvalInstance: [], approvalActionLog: [], approvalDelegation: []
   };
   for (const model of Prisma.dmmf.datamodel.models) tables[model.name[0].toLowerCase() + model.name.slice(1)] ??= [];
-  const roles: Record<string, string> = { finance: "finance_staff", director: "finance_director", keeper: "comprehensive_director", admin: "super_admin", employee: "employee", project_finance: "finance_staff", delegate: "employee", other_director: "finance_director" };
+  const roles: Record<string, string> = { finance: "finance_staff", director: "finance_director", accountant: "finance_accountant", keeper: "comprehensive_director", admin: "super_admin", employee: "employee", project_finance: "finance_staff", delegate: "employee", other_director: "finance_director" };
   const initialRoles = { ...roles };
   const passwordHash = hashSync("Synthetic15Password!", 4);
   let failAudit = false;

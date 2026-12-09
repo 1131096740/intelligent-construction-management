@@ -28,6 +28,10 @@ describe("non-receipt file binding registry", () => {
         if (model === "ProjectCashReturnRegistration" && fieldMatch[1] === "evidenceFileId") continue;
         if (model === "ProjectOwnerContractSupplement" && fieldMatch[1] === "fileId") continue;
         if (model === "ExternalContractApplicationFile" && fieldMatch[1] === "fileId") continue;
+        if (
+          model === "OfflinePaidBackfillRecord" &&
+          ["approvalProofFileId", "paymentVoucherFileId", "invoiceFileId", "repaymentVoucherFileId"].includes(fieldMatch[1])
+        ) continue;
         schemaBindings.push(`${model}.${fieldMatch[1]}`);
       }
     }

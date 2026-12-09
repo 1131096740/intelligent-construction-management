@@ -57,6 +57,7 @@ interface WatermarkRow {
   fundAccountWm?: string | null;
   expenseCostBearingWm?: string | null;
   cashReturnWm?: string | null;
+  offlineBackfillWm?: string | null;
 }
 
 function canonicalFilters(filters: ProjectionFilters | undefined): Record<string, string | null> {
@@ -302,7 +303,12 @@ export async function readProjectionLedgerWatermark(
         FROM "ProjectCashReturnRegistration"
         WHERE "projectId" IN (${Prisma.join(sortedProjectIds)})
           AND "createdAt" <= ${input.readAt}
-      ) AS "cashReturnWm"
+      ) AS "cashReturnWm",
+      (SELECT COUNT(*)::text || ':' || COALESCE(MAX("updatedAt")::text, '') || ':' || COALESCE(MAX("confirmedAt")::text, '') || ':' || COALESCE(MAX("reversedAt")::text, '')
+        FROM "OfflinePaidBackfillRecord"
+        WHERE "projectId" IN (${Prisma.join(sortedProjectIds)})
+          AND "createdAt" <= ${input.readAt}
+      ) AS "offlineBackfillWm"
   `);
 
   const row = Array.isArray(rows) ? rows[0] : undefined;
@@ -334,6 +340,7 @@ export async function readProjectionLedgerWatermark(
         row.fundAccountWm ?? "",
         row.expenseCostBearingWm ?? "",
         row.cashReturnWm ?? "",
+        row.offlineBackfillWm ?? "",
         correctionWm
       ]),
       "utf8"

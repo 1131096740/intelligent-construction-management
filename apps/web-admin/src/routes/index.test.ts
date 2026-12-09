@@ -763,6 +763,7 @@ describe("web admin routes", () => {
         .find((group) => group.label === "财务岗")
         ?.items.map((item) => item.label)
     ).toEqual([
+      "资金账户",
       "资金流水",
       "付款工作台",
       "待补合同暂付款",
@@ -782,8 +783,8 @@ describe("web admin routes", () => {
     }
   });
 
-  it("shows the fixed funds account entry to company finance and comprehensive directors only", () => {
-    for (const role of ["finance_staff", "finance_director", "comprehensive_director"] as const) {
+  it("shows the fixed funds account entry to company finance (including readonly accountant) and comprehensive directors only", () => {
+    for (const role of ["finance_staff", "finance_accountant", "finance_director", "comprehensive_director"] as const) {
       expect(visibleAdminNavigationGroups([role], [role]).flatMap(group => group.items).some(item => item.path === "/资金账户")).toBe(true);
       expect(visibleAdminNavigationGroups([role], []).flatMap(group => group.items).some(item => item.path === "/资金账户")).toBe(true);
     }

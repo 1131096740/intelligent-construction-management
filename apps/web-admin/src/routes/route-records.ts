@@ -19,6 +19,7 @@ import {
  * 本身同样是派生值，不再新增岗位清单。
  */
 export const fundFlowRoleKeys = navigationEntryRoleKeys("fund_flow") ?? [];
+export const fundAccountRoleKeys = navigationEntryRoleKeys("fund_account") ?? [];
 export const fundsWorkbenchRoleKeys = navigationEntryRoleKeys("fund_handling_workbench") ?? [];
 export const otherProjectPaymentRoleKeys = navigationEntryRoleKeys("other_project_payment") ?? [];
 export const fundMovementRoleKeys = navigationEntryRoleKeys("fund_movement_workbench") ?? [];
@@ -509,7 +510,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       {
         path: "资金账户",
         component: () => import("../pages/funds/FundAccountsPage.vue"),
-        meta: { requiredGlobalRoleKeys: fundsWorkbenchRoleKeys, title: "资金账户" }
+        meta: { requiredGlobalRoleKeys: fundAccountRoleKeys, title: "资金账户" }
       },
       {
         path: "统一资金办理工作台",
@@ -666,6 +667,41 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         component: () => import("../pages/expense-claims/ExpenseClaimDetailPage.vue"),
         props: { actionPage: "record-payment" },
         meta: { title: "登记实际付款", activeNavigationPath: "/费用与报销工作台" }
+      },
+      {
+        path: "线下已付补录/新建",
+        component: () => import("../pages/funds/OfflinePaidBackfillCreatePage.vue"),
+        meta: {
+          requiredRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "补录线下已审批已付款单据",
+          activeNavigationPath: "/费用与报销工作台"
+        }
+      },
+      {
+        path: "线下已付补录/:id/修改",
+        component: () => import("../pages/funds/OfflinePaidBackfillCreatePage.vue"),
+        meta: {
+          requiredRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "修改线下已付补录单",
+          activeNavigationPath: "/费用与报销工作台"
+        }
+      },
+      {
+        path: "线下已付补录/:id",
+        component: () => import("../pages/funds/OfflinePaidBackfillDetailPage.vue"),
+        meta: {
+          requiredRoleKeys: [
+            "comprehensive_director",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager"
+          ],
+          title: "线下已付补录详情",
+          activeNavigationPath: "/费用与报销工作台"
+        }
       },
       {
         path: "其他项目付款",

@@ -23,7 +23,9 @@ export type FundAccountLedgerBusinessKind =
   | "advance_receipt"
   | "principal_return"
   | "payment_refund"
-  | "payment_correction";
+  | "payment_correction"
+  | "offline_backfill_payment"
+  | "offline_backfill_reversal";
 
 export interface FundAccountLedgerSourceChange {
   sourceStatus: "pending" | "known";
@@ -47,7 +49,7 @@ export interface FundAccountLedgerApprovalEvidence {
 
 export interface FundAccountLedgerEntry {
   id: string;
-  entrySource: "registration" | "contract_payment";
+  entrySource: "registration" | "contract_payment" | "offline_backfill";
   registrationId: string | null;
   executionId: string | null;
   scopeKey: string;
@@ -164,7 +166,9 @@ const BUSINESS_KIND_LABELS: Record<FundAccountLedgerBusinessKind, string> = {
   advance_receipt: "垫资/本金到账",
   principal_return: "本金归还",
   payment_refund: "付款退款回补",
-  payment_correction: "付款更正变动"
+  payment_correction: "付款更正变动",
+  offline_backfill_payment: "线下已付补录",
+  offline_backfill_reversal: "线下补录冲销"
 };
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -351,7 +355,8 @@ export async function buildFundAccountHistoryDetails(
     advanceReceipts,
     principalReturnPayments,
     refunds,
-    paymentCorrections
+    paymentCorrections,
+    offlineBackfills
   ] = await Promise.all([
     operationalRegIds.length
       ? safeFindMany<{
@@ -500,6 +505,26 @@ export async function buildFundAccountHistoryDetails(
         select: {
           id: true, fundRegistrationId: true, paymentExecutionId: true, paymentRequestId: true,
           projectId: true, correctionReason: true, amountDeltaCents: true, correctedPaidAt: true
+        }
+      })
+      : Promise.resolve([]),
+    accountIds.length
+      ? safeFindMany<{
+        id: string; code: string; accountId: string; businessType: string; openingTreatment: string; status: string;
+        paidAmountCents: bigint; projectId: string | null; projectNameSnapshot: string | null;
+        payeeName: string; paidOn: string; summary: string; reason: string; offlineDocumentNo: string | null;
+        paymentRegistrationId: string | null; reversalRegistrationId: string | null;
+        createdByUserId: string; confirmedByUserId: string | null; confirmedAt: Date | null; createdAt: Date;
+        reversedAt: Date | null; reversalReason: string | null;
+      }>(tx.offlinePaidBackfillRecord as never, {
+        where: { accountId: { in: accountIds } },
+        select: {
+          id: true, code: true, accountId: true, businessType: true, openingTreatment: true, status: true,
+          paidAmountCents: true, projectId: true, projectNameSnapshot: true,
+          payeeName: true, paidOn: true, summary: true, reason: true, offlineDocumentNo: true,
+          paymentRegistrationId: true, reversalRegistrationId: true,
+          createdByUserId: true, confirmedByUserId: true, confirmedAt: true, createdAt: true,
+          reversedAt: true, reversalReason: true
         }
       })
       : Promise.resolve([])
@@ -670,7 +695,8 @@ export async function buildFundAccountHistoryDetails(
     ...advanceReceipts.map(row => row.projectId),
     ...principalReturnApps.map(row => row.projectId),
     ...refunds.map(row => row.projectId),
-    ...paymentCorrections.map(row => row.projectId)
+    ...paymentCorrections.map(row => row.projectId),
+    ...offlineBackfills.map(row => row.projectId)
   ]);
 
   const [spotProcurements, contracts, affiliateContracts, extraUsers, allProjects] = await Promise.all([
@@ -736,6 +762,11 @@ export async function buildFundAccountHistoryDetails(
   const principalAppById = new Map(principalReturnApps.map(row => [row.id, row]));
   const refundByRegId = new Map(refunds.filter(row => row.fundRegistrationId).map(row => [row.fundRegistrationId!, row]));
   const paymentCorrByRegId = new Map(paymentCorrections.filter(row => row.fundRegistrationId).map(row => [row.fundRegistrationId!, row]));
+  const offlineBackfillByRegId = new Map<string, (typeof offlineBackfills)[number]>();
+  for (const row of offlineBackfills) {
+    if (row.paymentRegistrationId) offlineBackfillByRegId.set(row.paymentRegistrationId, row);
+    if (row.reversalRegistrationId) offlineBackfillByRegId.set(row.reversalRegistrationId, row);
+  }
   const allocationsByExecId = new Map<string, Array<(typeof contractAllocations)[number]>>();
   for (const alloc of contractAllocations) {
     const list = allocationsByExecId.get(alloc.executionId) ?? [];
@@ -1120,6 +1151,36 @@ export async function buildFundAccountHistoryDetails(
       };
     }
 
+    if (row.kind === "offline_backfill_payment" || row.kind === "offline_backfill_reversal") {
+      const isReversal = row.kind === "offline_backfill_reversal";
+      const rec = offlineBackfillByRegId.get(row.id);
+      const typeLabelMap: Record<string, string> = {
+        expense_reimbursement: "费用报销（线下补录）",
+        incidental_expense: "无合同直接付款（线下补录）",
+        spot_procurement_payment: "零星材料付款（线下补录）",
+        employee_loan: "员工暂支放款（线下补录）"
+      };
+      const code = rec?.code ?? cleanEvidenceReference(row.evidenceReference, null);
+      const projectId = rec?.projectId ?? null;
+      const projectName = rec?.projectNameSnapshot ?? (projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常");
+      const payee = rec?.payeeName || "原收款方";
+      const baseSummary = rec ? `${typeLabelMap[rec.businessType] ?? "线下已付补录"} · ${rec.summary}` : "线下已付补录";
+      return {
+        businessKind: isReversal ? "offline_backfill_reversal" : "offline_backfill_payment",
+        occurredDate: isReversal ? formatDateOnly(rec?.reversedAt, defaultDate) : formatDateOnly(rec?.paidOn, defaultDate),
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: isReversal ? `冲销作废 · ${baseSummary}` : baseSummary,
+        payerName: isReversal ? payee : accountName,
+        payeeName: isReversal ? accountName : payee,
+        reason: isReversal ? (rec?.reversalReason || row.reason) : (rec?.reason || row.reason),
+        evidenceReference: rec?.offlineDocumentNo || code || row.evidenceReference,
+        detailPath: rec ? `/线下已付补录/${encodeURIComponent(rec.id)}` : null,
+        detailActionLabel: rec ? "查看原单" : null
+      };
+    }
+
     return {
       businessKind: "correction",
       occurredDate: defaultDate,
@@ -1450,6 +1511,70 @@ export async function buildFundAccountHistoryDetails(
     for (const funding of sortFundingsAsc(includedInOpeningFundings)) {
       const entry = buildContractPaymentEntry(funding, false, null, ++sequence);
       if (entry) entriesAsc.push(entry);
+    }
+
+    // Add included_in_opening confirmed offline paid backfill vouchers (opt-in toggle, affectsBalance = false)
+    const includedOfflineBackfills = offlineBackfills
+      .filter(rec => rec.accountId === account.id && rec.openingTreatment === "included_in_opening" && rec.status === "confirmed")
+      .sort((a, b) => {
+        const dateDiff = a.paidOn.localeCompare(b.paidOn);
+        return dateDiff !== 0 ? dateDiff : a.createdAt.getTime() - b.createdAt.getTime();
+      });
+    const offlineTypeLabelMap: Record<string, string> = {
+      expense_reimbursement: "费用报销（线下补录）",
+      incidental_expense: "无合同直接付款（线下补录）",
+      spot_procurement_payment: "零星材料付款（线下补录）",
+      employee_loan: "员工暂支放款（线下补录）"
+    };
+    for (const rec of includedOfflineBackfills) {
+      const amountDecimal = centsToDecimal(rec.paidAmountCents);
+      const projectName = rec.projectNameSnapshot ?? (rec.projectId ? (projectNameById.get(rec.projectId) ?? "原登记项目") : "公司日常");
+      entriesAsc.push({
+        id: `offline:${rec.id}`,
+        entrySource: "offline_backfill",
+        registrationId: null,
+        executionId: null,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: "offline_backfill_payment",
+        businessKind: "offline_backfill_payment",
+        businessKindLabel: BUSINESS_KIND_LABELS.offline_backfill_payment,
+        status: "confirmed",
+        statusLabel: "已含核对余额（不重复扣减）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: amountDecimal.toFixed(4),
+        balanceAfterYuan: null,
+        occurredDate: rec.paidOn,
+        recordedAt: toIso(rec.confirmedAt ?? rec.createdAt),
+        sequenceOrder: ++sequence,
+        businessCode: rec.code,
+        projectId: rec.projectId,
+        projectName,
+        summary: `${offlineTypeLabelMap[rec.businessType] ?? "线下已付补录"} · ${rec.summary}`,
+        payerName: scope.name,
+        payeeName: rec.payeeName,
+        reason: rec.reason,
+        evidenceReference: rec.offlineDocumentNo || rec.code,
+        reconciliationNote: "历史支出已含在当前核对余额内，仅补录归档与台账，不重复扣减当前余额",
+        actorName: resolveUserName(rec.createdByUserId),
+        confirmedByName: rec.confirmedByUserId ? resolveUserName(rec.confirmedByUserId) : null,
+        confirmedAt: rec.confirmedAt ? toIso(rec.confirmedAt) : null,
+        reviewNote: null,
+        closeReason: null,
+        closedByName: null,
+        detailPath: `/线下已付补录/${encodeURIComponent(rec.id)}`,
+        detailActionLabel: "查看原单",
+        sourceChanges: [],
+        coveredPaymentCount: 0,
+        approvalEvidence: [],
+        canConfirm: false,
+        canWithdraw: false,
+        pendingConfiguration: false
+      });
     }
 
     // Return newest-first per account (for effective entries, strictly reverse sequenceOrder)

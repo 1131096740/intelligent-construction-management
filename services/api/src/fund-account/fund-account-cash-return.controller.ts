@@ -29,6 +29,7 @@ export class FundAccountCashReturnController {
   @RequirePositions(
     "comprehensive_director",
     "finance_staff",
+    "finance_accountant",
     "finance_director",
     "chairman",
     "general_manager",

@@ -2851,6 +2851,7 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -2873,6 +2874,7 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -2949,6 +2951,7 @@
       "isPublic": false,
       "requiredPositions": [
         "comprehensive_director",
+        "finance_accountant",
         "finance_director",
         "finance_staff"
       ],
@@ -3574,6 +3577,80 @@
       "guardAuthorization": "authenticated_only",
       "isPublic": false,
       "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "GET",
+      "path": "/offline-paid-backfills",
+      "normalizedKey": "GET /offline-paid-backfills",
+      "controller": "OfflinePaidBackfillController",
+      "handler": "list",
+      "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "chairman",
+        "comprehensive_director",
+        "deputy_general_manager",
+        "finance_accountant",
+        "finance_director",
+        "finance_staff",
+        "general_manager"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "GET",
+      "path": "/offline-paid-backfills/:id",
+      "normalizedKey": "GET /offline-paid-backfills/:param",
+      "controller": "OfflinePaidBackfillController",
+      "handler": "getById",
+      "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "chairman",
+        "comprehensive_director",
+        "deputy_general_manager",
+        "finance_accountant",
+        "finance_director",
+        "finance_staff",
+        "general_manager"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "GET",
+      "path": "/offline-paid-backfills/options",
+      "normalizedKey": "GET /offline-paid-backfills/options",
+      "controller": "OfflinePaidBackfillController",
+      "handler": "options",
+      "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
+      ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
       "contractCutoverSurface": false,
@@ -4466,6 +4543,7 @@
         "chairman",
         "comprehensive_director",
         "deputy_general_manager",
+        "finance_accountant",
         "finance_director",
         "finance_staff",
         "general_manager"
@@ -12010,6 +12088,133 @@
       "guardAuthorization": "authenticated_only",
       "isPublic": false,
       "requiredPositions": [],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/offline-paid-backfills",
+      "normalizedKey": "POST /offline-paid-backfills",
+      "controller": "OfflinePaidBackfillController",
+      "handler": "create",
+      "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/offline-paid-backfills/:id/confirmations",
+      "normalizedKey": "POST /offline-paid-backfills/:param/confirmations",
+      "controller": "OfflinePaidBackfillController",
+      "handler": "confirm",
+      "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "finance_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/offline-paid-backfills/:id/resubmissions",
+      "normalizedKey": "POST /offline-paid-backfills/:param/resubmissions",
+      "controller": "OfflinePaidBackfillController",
+      "handler": "resubmit",
+      "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/offline-paid-backfills/:id/returns",
+      "normalizedKey": "POST /offline-paid-backfills/:param/returns",
+      "controller": "OfflinePaidBackfillController",
+      "handler": "returnRecord",
+      "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "finance_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/offline-paid-backfills/:id/reversals",
+      "normalizedKey": "POST /offline-paid-backfills/:param/reversals",
+      "controller": "OfflinePaidBackfillController",
+      "handler": "reverse",
+      "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/offline-paid-backfills/proof-file-uploads",
+      "normalizedKey": "POST /offline-paid-backfills/proof-file-uploads",
+      "controller": "OfflinePaidBackfillController",
+      "handler": "uploadProofFile",
+      "sourceFile": "services/api/src/fund-account/offline-paid-backfill.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
+      ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
       "contractCutoverSurface": false,

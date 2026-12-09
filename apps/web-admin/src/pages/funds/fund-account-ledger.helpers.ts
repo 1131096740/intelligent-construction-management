@@ -17,6 +17,7 @@ export type LedgerBusinessKindFilter =
   | "transfer"
   | "advance_and_return"
   | "refund_and_correction"
+  | "offline_backfill"
   | "opening_and_correction";
 
 export interface FundAccountLedgerFilters {
@@ -50,6 +51,7 @@ export const LEDGER_BUSINESS_KIND_OPTIONS: Array<{ label: string; value: LedgerB
   { label: "资金转款（转入/转出）", value: "transfer" },
   { label: "垫资到账 / 本金归还", value: "advance_and_return" },
   { label: "付款退款 / 付款更正", value: "refund_and_correction" },
+  { label: "线下已付补录（含冲销）", value: "offline_backfill" },
   { label: "期初登记 / 余额更正", value: "opening_and_correction" }
 ];
 
@@ -72,7 +74,9 @@ const LEGACY_KIND_LABELS: Record<string, string> = {
   employee_loan_repayment: "暂支余款退回",
   employee_loan_repayment_reversal: "暂支退回冲销",
   cash_return_receipt: "项目现金回流",
-  cash_return_reversal: "现金回流冲销"
+  cash_return_reversal: "现金回流冲销",
+  offline_backfill_payment: "线下已付补录",
+  offline_backfill_reversal: "线下补录冲销"
 };
 
 const LEGACY_STATUS_LABELS: Record<string, string> = {
@@ -144,6 +148,8 @@ function mapLegacyKindToBusinessKind(kind: string, changeUnits: bigint | null): 
   if (kind === "employee_loan_repayment_reversal") return "employee_loan_repayment_reversal";
   if (kind === "cash_return_receipt") return "cash_return_receipt";
   if (kind === "cash_return_reversal") return "cash_return_reversal";
+  if (kind === "offline_backfill_payment") return "offline_backfill_payment";
+  if (kind === "offline_backfill_reversal") return "offline_backfill_reversal";
   return "expense_reimbursement";
 }
 
@@ -264,6 +270,9 @@ function matchesBusinessKindGroup(kind: FundAccountLedgerBusinessKind, group: Le
   }
   if (group === "refund_and_correction") {
     return kind === "payment_refund" || kind === "payment_correction";
+  }
+  if (group === "offline_backfill") {
+    return kind === "offline_backfill_payment" || kind === "offline_backfill_reversal";
   }
   if (group === "opening_and_correction") {
     return kind === "opening" || kind === "correction";

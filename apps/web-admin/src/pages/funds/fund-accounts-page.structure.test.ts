@@ -45,7 +45,9 @@ async function flush() {
 function compileFundAccountsPage(mocks: {
   fetchFundAccounts: ReturnType<typeof vi.fn>;
   fetchFundReview: ReturnType<typeof vi.fn>;
+  fetchOfflinePaidBackfills?: ReturnType<typeof vi.fn>;
   routeQuery?: Record<string, string>;
+  globalRoleKeys?: string[];
 }): Vue.Component {
   const source = fs.readFileSync(path.join(srcRoot, "pages/funds/FundAccountsPage.vue"), "utf8");
   const { descriptor } = parse(source, { filename: "FundAccountsPage.vue" });
@@ -73,8 +75,13 @@ function compileFundAccountsPage(mocks: {
         withdrawFundCorrection: vi.fn()
       };
     }
+    if (name === "../../api/offline-paid-backfill.api") {
+      return {
+        fetchOfflinePaidBackfills: mocks.fetchOfflinePaidBackfills ?? vi.fn().mockResolvedValue({ items: [], canCreate: false })
+      };
+    }
     if (name === "../../api/error-message") return { formatUnknownApiError: (_e: unknown, fallback: string) => fallback };
-    if (name === "../../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-fd", globalRoleKeys: ["finance_director"] } }) };
+    if (name === "../../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-fd", globalRoleKeys: mocks.globalRoleKeys ?? ["finance_director"] } }) };
     if (name === "../../components/JgWorkbenchShell.vue") return { default: shell };
     if (name.endsWith(".vue")) return { default: noop };
     throw new Error(`Unexpected dependency: ${name}`);
@@ -283,6 +290,7 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     const cashCard = findNodes(root, (node) => node.tag === "article" && node.props["data-account"] === "public_cash")[0];
     expect(cashCard).toBeDefined();
     expect(findNodes(cashCard, (node) => node.tag === "TButton" && collectText(node).includes("查看本账户明细"))).toHaveLength(1);
+    expect(findNodes(cashCard, (node) => node.tag === "TButton" && collectText(node).includes("补录线下已付单据"))).toHaveLength(1);
     app.unmount();
 
     const panelSource = fs.readFileSync(path.join(srcRoot, "pages/funds/components/FundAccountLedgerPanel.vue"), "utf8");
@@ -290,5 +298,81 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     expect(panelSource).toContain("#expandedRow");
     expect(panelSource).not.toContain("<t-drawer");
     expect(panelSource).toContain("导出对账单");
+  });
+
+  it("顶部待复核提醒区同时提示待复核线下已付补录单，且会计进入时为只读查账视图（隐藏办理写页签）", async () => {
+    const PageDirector = compileFundAccountsPage({
+      fetchFundAccounts: vi.fn().mockResolvedValue(makeReadModel()),
+      fetchFundReview: vi.fn(),
+      fetchOfflinePaidBackfills: vi.fn().mockResolvedValue({
+        canCreate: true,
+        items: [
+          {
+            id: "ob-pending-1",
+            code: "BL-20261209-001",
+            status: "pending_review",
+            statusLabel: "待财务主管复核",
+            businessType: "incidental_expense",
+            businessTypeLabel: "无合同日常直接付款",
+            scopeKey: "public_cash",
+            accountKind: "public_cash",
+            accountName: "公共现金",
+            openingTreatment: "included_in_opening",
+            paidOn: "2026-12-05",
+            paidAmountCents: "68000",
+            paidAmountYuan: "680.00",
+            projectId: null,
+            projectName: "公司日常",
+            expenseCategory: null,
+            payeeName: "顺丰速运",
+            loanOffsetStatus: null,
+            loanOffsetAmountCents: "0",
+            loanRepaidAmountCents: "0",
+            remainingLoanAmountCents: "0",
+            summary: "历史快递费",
+            reason: "历史快递费",
+            offlineDocumentNo: null,
+            createdByUserId: "u-cashier",
+            createdByName: "梁出纳",
+            confirmedByName: null,
+            confirmedAt: null,
+            reversedAt: null,
+            updatedAt: "2026-12-09T02:00:00Z",
+            revision: 1,
+            canConfirm: true,
+            canReturn: true,
+            canResubmit: false,
+            canReverse: false
+          }
+        ]
+      })
+    });
+    const dirRoot = makeNode("root");
+    const dirApp = testRenderer.createApp(PageDirector);
+    registerTDesignStubs(dirApp);
+    dirApp.mount(dirRoot);
+    await flush();
+
+    const banner = findNodes(dirRoot, (node) => node.tag === "section" && node.props["aria-label"] === "待财务主管复核提醒")[0];
+    expect(banner).toBeDefined();
+    expect(collectText(banner)).toContain("BL-20261209-001");
+    expect(collectText(banner)).toContain("去复核补录单");
+    dirApp.unmount();
+
+    const PageAccountant = compileFundAccountsPage({
+      fetchFundAccounts: vi.fn().mockResolvedValue(makeReadModel()),
+      fetchFundReview: vi.fn(),
+      globalRoleKeys: ["finance_accountant"]
+    });
+    const accRoot = makeNode("root");
+    const accApp = testRenderer.createApp(PageAccountant);
+    registerTDesignStubs(accApp);
+    accApp.mount(accRoot);
+    await flush();
+
+    expect(findNodes(accRoot, (node) => node.tag === "TAlert" && String(node.props.message ?? "").includes("会计只读查账视图"))).toHaveLength(1);
+    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "transfers")).toHaveLength(0);
+    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "history")).toHaveLength(1);
+    accApp.unmount();
   });
 });

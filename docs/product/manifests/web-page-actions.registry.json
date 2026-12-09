@@ -11110,6 +11110,178 @@
           "name": "submitExpenseClaim"
         }
       ]
+    },
+    {
+      "id": "offline-paid-backfill.proof.upload",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/新建",
+        "/线下已付补录/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadOfflineBackfillProofWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "name": "uploadOfflinePaidBackfillProofFile"
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.create",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/新建",
+        "/线下已付补录/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "createOfflinePaidBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCreate"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "name": "createOfflinePaidBackfill"
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/新建",
+        "/线下已付补录/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillCreatePage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitOfflinePaidBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "name": "resubmitOfflinePaidBackfill"
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmOfflinePaidBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "name": "confirmOfflinePaidBackfill"
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.return",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnOfflinePaidBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "name": "returnOfflinePaidBackfill"
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseOfflinePaidBackfillWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/offline-paid-backfill.api.ts",
+          "name": "reverseOfflinePaidBackfill"
+        }
+      ]
+    },
+    {
+      "id": "offline-paid-backfill.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/线下已付补录/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadOfflineBackfillFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
     }
   ]
 }
