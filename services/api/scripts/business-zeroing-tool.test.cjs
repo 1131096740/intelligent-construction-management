@@ -1298,7 +1298,7 @@ test("POL-23 后新增业务模型默认受保护且不扩大归零删除面", (
     (item) => item.disposition === "protected" && !legacyProtected.has(item.name)
   );
 
-  assert.equal(addedProtected.length, 165);
+  assert.equal(addedProtected.length, 167);
   for (const representative of [
     "ActualPurchaseBatch",
     "ActualPurchaseBatchCorrection",
@@ -1328,6 +1328,8 @@ test("POL-23 后新增业务模型默认受保护且不扩大归零删除面", (
     "RegisteredFundPaymentAllocation",
     "RegisteredFundAdvanceReceipt",
     "ProjectCashReturnRegistration",
+    "OfflinePaidBackfillRecord",
+    "OfflinePaidBackfillAllocation",
     "RegisteredFundCompanyOwnedReceipt",
     "RegisteredPaymentProjectAdvance",
     "RegisteredFundTransfer",
