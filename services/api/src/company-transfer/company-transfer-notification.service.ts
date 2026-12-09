@@ -9,7 +9,7 @@ import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { loadProjectApprovalAssignments } from "../approval/project-approval-assignments";
-import { companyTransferCashAccess, companyTransferFinanceRoles, companyTransferRoles } from "./company-transfer.access";
+import { companyTransferRoles } from "./company-transfer.access";
 import { companyTransferCorrectionDutyLabel, currentCompanyTransferCorrectionDuties } from "./company-transfer-correction-duty";
 import { companyRepaymentApprovals } from "./company-transfer-repayment-approval";
 import { companyTransferFinalReviewer, currentCompanyTransferCashDuties, lockCompanyTransfers } from "./company-transfer.domain";
@@ -17,6 +17,7 @@ import { companyTransferFinalReviewer, currentCompanyTransferCashDuties, lockCom
 const finalReviewKind = "company_transfer_final_review_duty_notification";
 const cashDutyKind = "company_transfer_cash_duty_notification";
 const correctionKind = "company_transfer_correction_duty_notification";
+const cashNoticeRoles = ["finance_staff"];
 type NoticeKind = typeof finalReviewKind | typeof cashDutyKind | typeof correctionKind;
 type CompanyTransferNotice = AuditDutyNoticeStatus & { dutyName:string };
 const noticeMetadata = (row:AuditLog|null|undefined) => (row?.metadata ?? {}) as Prisma.JsonObject;
@@ -112,18 +113,18 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
   }
 
   async queueCashDuty(tx: Prisma.TransactionClient, transfer: TransferCashDuty, key: string, actorId: string) {
-    const roles = transfer.requiresParallelRepaymentApproval && key==="outgoing"
-      ? [...companyTransferFinanceRoles,"comprehensive_director"] : companyTransferFinanceRoles;
-    const positions = await tx.position.findMany({where:{key:{in:roles}},select:{id:true}});
+    // 公司互转均走公司银行账户，实际出款/核对到账待办短信仅定向通知出纳（finance_staff），
+    // 不向财务主管、会计或综合部主管群发；兜底办理权限仍由服务层保留。
+    const positions = await tx.position.findMany({where:{key:{in:cashNoticeRoles}},select:{id:true}});
     const globals = await tx.userPosition.findMany({where:{projectId:null,positionId:{in:positions.map(row=>row.id)}},select:{userId:true}});
     const scoped = transfer.sourceProjectId && transfer.destinationProjectId
-      ? await loadProjectApprovalAssignments(tx,transfer.sourceProjectId,companyTransferFinanceRoles) : [];
+      ? await loadProjectApprovalAssignments(tx,transfer.sourceProjectId,cashNoticeRoles) : [];
     const candidates = new Set([...globals,...scoped].map(row=>row.userId));
     const events=await tx.companyTransferEvent.findMany({where:{transferId:transfer.id},select:cashEventSelect});
     const recipients = [];
     for (const recipientId of candidates) {
       if (currentCompanyTransferCashDuties(transfer,events,recipientId).some(duty=>duty.key===key) &&
-        await this.canHandleCashDuty(tx,transfer,recipientId,key)) recipients.push(recipientId);
+        await this.canHandleCashDuty(tx,transfer,recipientId)) recipients.push(recipientId);
     }
     if (recipients.length) await tx.auditLog.createMany({skipDuplicates:true,data:recipients.map(recipientId=>({
       id:auditDutyNoticeId(cashDutyKind,transfer.id,key,recipientId),actorUserId:actorId,action:"queued",
@@ -261,16 +262,16 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
     return result.notice;
   }
 
-  private async canHandleCash(tx: Prisma.TransactionClient, transfer: TransferCashDuty, recipientId: string) {
-    return companyTransferCashAccess(tx,this.visibility,recipientId,[transfer.sourceProjectId,transfer.destinationProjectId],
-      await companyTransferRoles(tx,recipientId));
-  }
-
-  private async canHandleCashDuty(tx: Prisma.TransactionClient,transfer: TransferCashDuty,recipientId: string,key: string) {
-    if (await this.canHandleCash(tx,transfer,recipientId)) return true;
-    return key==="outgoing" && transfer.requiresParallelRepaymentApproval && !!transfer.sourceProjectId &&
-      (await companyTransferRoles(tx,recipientId)).includes("comprehensive_director") &&
-      (await this.visibility.visibleProjectIdsInTransaction(tx,recipientId)).includes(transfer.sourceProjectId);
+  private async canHandleCashDuty(tx: Prisma.TransactionClient, transfer: TransferCashDuty, recipientId: string) {
+    const roles = await companyTransferRoles(tx, recipientId);
+    if (roles.includes("finance_staff")) return true;
+    const projects = [transfer.sourceProjectId, transfer.destinationProjectId];
+    if (projects.some(id => !id)) return false;
+    const ids = [...new Set(projects.filter((id): id is string => Boolean(id)))];
+    const visible = await this.visibility.visibleProjectIdsInTransaction(tx, recipientId);
+    if (ids.some(id => !visible.includes(id))) return false;
+    const byProject = await this.visibility.effectiveRoleKeysByProjectInTransaction(tx, recipientId, ids);
+    return ids.every(id => (byProject.get(id) ?? []).includes("finance_staff"));
   }
 
   private async currentParallelMessage(tx: Prisma.TransactionClient,intent: AuditLog) {
@@ -293,7 +294,7 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
     const {recipientId,key} = (intent.metadata ?? {}) as Prisma.JsonObject;
     if (!intent.businessId || typeof recipientId !== "string" || typeof key !== "string") return null;
     const transfer=await tx.companyTransfer.findUnique({where:{id:intent.businessId},select:transferSelect});
-    if (!transfer || transfer.status !== "approved" || !await this.canHandleCashDuty(tx,transfer,recipientId,key)) return null;
+    if (!transfer || transfer.status !== "approved" || !await this.canHandleCashDuty(tx,transfer,recipientId)) return null;
     const events=await tx.companyTransferEvent.findMany({where:{transferId:transfer.id},select:cashEventSelect});
     const duty=currentCompanyTransferCashDuties(transfer,events,recipientId).find(item=>item.key===key);
     if (!duty) return null;

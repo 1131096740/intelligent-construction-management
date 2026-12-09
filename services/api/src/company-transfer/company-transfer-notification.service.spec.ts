@@ -241,3 +241,62 @@ it("出款与两个独立到账职责各自重试，旧凭据不跨腿、当前�
  expect(await notifier.notificationStatus(transfer.id,"reviewer")).toHaveLength(2);
  await expect(notifier.retry(transfer.id,"reviewer",a.id)).rejects.toThrow("当前待办");
 });
+
+it("公司互转出款与到账待办短信仅发给出纳（finance_staff），不发给财务主管、会计或综合部主管", async () => {
+  const createdAt = new Date();
+  const transfer = {
+    id: "transfer-targeted", status: "approved", code: "HZ-TARGETED", applicantUserId: "keeper", approvalInstanceId: "round",
+    amountCents: 500n, createdAt, approvedAt: createdAt, sourceProjectId: "p1", destinationProjectId: "p1",
+    requiresParallelRepaymentApproval: true,
+    frozenParties: { source: { name: "公司甲" }, destination: { name: "公司乙" } }
+  };
+  const roleByUser: Record<string, string> = {
+    cashier: "finance_staff",
+    director: "finance_director",
+    accountant: "finance_accountant",
+    keeper: "comprehensive_director"
+  };
+  const events = new Map<string, { id: string; action: string; businessType: string; businessId: string; metadata: { recipientId?: string; key?: string } }>();
+  const tx = {
+    position: {
+      findMany: async ({ where }: { where: { key?: { in?: string[] } } }) =>
+        (where.key?.in ?? []).map(key => ({ id: `pos-${key}`, key }))
+    },
+    userPosition: {
+      findMany: async ({ where }: { where: { positionId?: { in?: string[] } } }) => {
+        const allowed = new Set(where.positionId?.in ?? []);
+        return Object.entries(roleByUser)
+          .filter(([, role]) => allowed.has(`pos-${role}`))
+          .map(([userId]) => ({ userId }));
+      }
+    },
+    companyTransfer: { findUnique: async () => transfer },
+    companyTransferEvent: { findMany: async () => [] },
+    user: { findUnique: async ({ where }: { where: { id: string } }) => ({ name: where.id, isActive: true, phone: `138-${where.id}` }) },
+    auditLog: {
+      createMany: async ({ data }: { data: Array<NonNullable<ReturnType<typeof events.get>>> }) => {
+        let count = 0;
+        for (const item of data) if (!events.has(item.id)) { events.set(item.id, item); count++; }
+        return { count };
+      },
+      findFirst: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map(id => events.get(id)).find(Boolean)
+    },
+    $executeRaw: async () => 0,
+    $queryRaw: async ({ strings, values }: { strings: string[]; values: unknown[] }) => {
+      const sql = strings.join("");
+      if (sql.includes("SELECT queued.*")) return values.includes("company_transfer_cash_duty_notification")
+        ? [...events.values()].filter(event => event.action === "queued") : [];
+      if (sql.includes('FROM "ProjectMember"')) return [];
+      const userId = String(values[0]);
+      return roleByUser[userId] ? [{ key: roleByUser[userId] }] : [];
+    }
+  };
+  const prisma = { ...tx, $transaction: async (run: (db: typeof tx) => unknown) => run(tx) };
+  const sms = { available: () => true, sendDutyIntent: jest.fn().mockResolvedValue({ status: "accepted" }) };
+  const service = new CompanyTransferNotificationService(prisma as never, sms as never);
+  await service.queueCashDuty(tx as never, transfer, "outgoing", "keeper");
+  expect([...events.values()].map(item => item.metadata.recipientId)).toEqual(["cashier"]);
+  await service.afterCommit();
+  expect(sms.sendDutyIntent).toHaveBeenCalledTimes(1);
+  expect(sms.sendDutyIntent).toHaveBeenCalledWith("138-cashier", expect.objectContaining({ businessCode: "HZ-TARGETED" }));
+});

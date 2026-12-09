@@ -91,3 +91,47 @@ it.each(["partial","blocked","revoked","fully-paid","unknown","failed-retry"] as
     }));
     expect([...notices.values()].map(row=>row.action)).toEqual(emitted?["queued","dispatch_claimed",scenario==="unknown"?"unknown":"accepted"]:["queued","cancelled"]);
   });
+
+it("公共现金零采实付仅通知当前公共现金保管人（综合部主管），不通知出纳", async () => {
+  const payment = {
+    id: "payment-cash", projectId: "project", procurementId: "procurement", procurementVersionId: "version", code: "LX-CASH",
+    status: "approved_pending_payment", payerAccountKind: "public_cash",
+    companyPaymentAmountCents: 500n, canceledCompanyPaymentAmountCents: 0n, paidAmountCents: 0n,
+    updatedAt: new Date(), handlerUserId: "author", payeeNameSnapshot: "现金收款人", payerCompanyNameSnapshot: null
+  };
+  const notices = new Map<string, { id: string; action: string; businessType: string; businessId: string; metadata: { recipientId?: string } }>();
+  const tx = {
+    spotProcurement: { findUnique: async () => ({ projectId: "project", currentVersionId: "version", status: "approved_in_progress" }) },
+    spotProcurementVersion: { findUnique: async () => ({ id: "version", procurementId: "procurement", status: "approved" }) },
+    spotProcurementDiscrepancy: { findFirst: async () => null },
+    spotProcurementPayment: { findUnique: async () => payment },
+    approvalInstance: { findUnique: async () => ({ businessId: payment.id, businessType: "spot_procurement_payment", flowType: "spot_procurement.payment.approve", status: "approved", applicantUserId: "author" }) },
+    registeredFundAccount: { findUnique: async () => ({ publicCashCustody: { currentCustodianId: "keeper-1" } }) },
+    position: { findMany: async () => [{ id: "pos-comp" }] },
+    userPosition: { findFirst: async ({ where }: { where: { userId: string } }) => (where.userId === "keeper-1" ? { id: "up-1" } : null) },
+    user: { findUnique: async ({ where }: { where: { id: string } }) => ({ name: where.id, isActive: true, phone: where.id === "keeper-1" ? "13900000001" : "13800000000" }) },
+    project: { findUnique: async () => ({ name: "公共现金项目" }) },
+    auditLog: {
+      createMany: async ({ data }: { data: Array<NonNullable<ReturnType<typeof notices.get>>> }) => {
+        let count = 0;
+        for (const item of data) if (!notices.has(item.id)) { notices.set(item.id, item); count++; }
+        return { count };
+      },
+      findUnique: async ({ where }: { where: { id: string } }) => notices.get(where.id),
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.flatMap(id => notices.has(id) ? [notices.get(id)!] : []),
+      findFirst: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map(id => notices.get(id)).find(Boolean)
+    },
+    $queryRaw: async ({ strings }: { strings: string[] }) => {
+      if (strings.join("").includes("SELECT queued.*")) return [...notices.values()].filter(row => row.action === "queued");
+      return [{ projectId: "project", userId: "cashier-1", roleKey: "finance_staff", userIsActive: true }];
+    }
+  };
+  const prisma = { ...tx, $transaction: (run: (db: typeof tx) => unknown) => run(tx) };
+  const sms = { available: () => true, sendDutyIntent: jest.fn().mockResolvedValue({ status: "accepted" }) };
+  const service = new SpotPaymentExecutionNotificationService(prisma as never, sms as never, { isEnabled: () => true } as never);
+  await service.queue(tx as never, payment, "round-cash", "approver");
+  expect([...notices.values()].map(row => row.metadata.recipientId)).toEqual(["keeper-1"]);
+  await service.afterCommit();
+  expect(sms.sendDutyIntent).toHaveBeenCalledTimes(1);
+  expect(sms.sendDutyIntent).toHaveBeenCalledWith("13900000001", expect.objectContaining({ businessCode: "LX-CASH" }));
+});

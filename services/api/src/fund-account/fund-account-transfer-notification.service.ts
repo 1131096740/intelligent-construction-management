@@ -26,7 +26,11 @@ export class FundAccountTransferNotificationService extends DutyNotificationPoll
     const row = await tx.registeredFundTransfer.findUnique({where: {id: transferId}, include: accounts});
     if (!row || !["pending_receipt", "rejected_held"].includes(row.status)) return;
     const account = row.status === "pending_receipt" ? row.destinationAccount : row.sourceAccount;
-    const roles = fundTransferRoles(account.kind);
+    // 公司账户待实收核对仅通知出纳（finance_staff）；财务主管保留页面兜底复核权限，不收日常核对短信。
+    // 驳回退回场景（rejected_held）由 currentFundTransferDuty 仅定向通知原发起人（或公共现金接任保管人）。
+    const roles = row.status === "pending_receipt" && account.kind !== "public_cash"
+      ? ["finance_staff"] as const
+      : fundTransferRoles(account.kind);
     const positions = await tx.position.findMany({where: {key: {in: [...roles]}}, select: {id: true}});
     const assignments = await tx.userPosition.findMany({
       where: {projectId: null, positionId: {in: positions.map(position => position.id)}}, select: {userId: true}
@@ -83,9 +87,12 @@ export class FundAccountTransferNotificationService extends DutyNotificationPoll
 
   private async currentDuty(tx: Prisma.TransactionClient, row: Transfer, recipientId: string) {
     const roles = await currentFundCompanyRoles(tx, recipientId);
+    const effectiveRoles = row.status === "pending_receipt" && row.destinationAccount.kind !== "public_cash"
+      ? roles.filter(role => role === "finance_staff")
+      : roles;
     const cashId = row.sourceAccount.kind === "public_cash" ? row.sourceAccount.id : row.destinationAccount.id;
     const cash = await fundTransferCashAccess(tx, recipientId, cashId);
-    return currentFundTransferDuty(row, recipientId, roles, cash);
+    return currentFundTransferDuty(row, recipientId, effectiveRoles, cash);
   }
 
   private async currentMessage(tx: Prisma.TransactionClient, intent: AuditLog): Promise<AuditDutySmsMessage | null> {

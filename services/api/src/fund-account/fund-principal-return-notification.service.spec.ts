@@ -74,20 +74,57 @@ it("cancels after recipient eligibility is revoked and records unknown once with
   expect(sms.sendDutyIntent).toHaveBeenCalledTimes(1);
 });
 
-it("queues the approved outstanding payment duty only for a current payable actor and cancels on payment completion", async () => {
+it("queues the approved outstanding payment duty only for a current payable actor by origin channel and cancels on payment completion", async () => {
   const {tx, prisma, sms, service} = fixture();
-  const approved = {...row, status: "approved"};
+  const roleByUser: Record<string, string> = {
+    recipient: "comprehensive_director",
+    cashier: "finance_staff",
+    director: "finance_director",
+    accountant: "finance_accountant"
+  };
+  Object.assign(tx, {
+    registeredFundAdvanceReceipt: { findUnique: jest.fn().mockResolvedValue({ account: { kind: "public_cash" } }) },
+    registeredFundAccount: { findUnique: jest.fn().mockResolvedValue({ id: "cash-1" }) },
+    publicCashCustody: { findUnique: jest.fn().mockResolvedValue({ currentCustodianId: "recipient" }) }
+  });
+  tx.position.findMany.mockImplementation(async ({ where }: { where?: { key?: { in?: string[] }; id?: { in?: string[] } } }) => {
+    if (where?.key?.in) return where.key.in.map(key => ({ id: `pos-${key}`, key }));
+    if (where?.id?.in) return where.id.in.map(id => ({ id, key: id.replace(/^pos-/, "") }));
+    return [];
+  });
+  tx.userPosition.findMany.mockImplementation(async ({ where }: { where?: { userId?: string; OR?: Array<{ positionId?: { in?: string[] } }> } }) => {
+    if (where?.userId) {
+      const role = roleByUser[where.userId];
+      return role ? [{ positionId: `pos-${role}` }] : [];
+    }
+    const allowed = new Set((where?.OR ?? []).flatMap(item => item.positionId?.in ?? []));
+    return Object.entries(roleByUser)
+      .filter(([, role]) => allowed.has(`pos-${role}`))
+      .map(([userId]) => ({ userId }));
+  });
+  const approved = {...row, sourceKind: "advance_receipt", sourceId: "adv-cash", status: "approved"};
   tx.approvalInstance.findUnique.mockResolvedValue({...round, status: "approved"});
-  mockPayable.mockImplementation(async (_tx, actor) => actor === "recipient" ? ["public_cash"] : []);
+  mockPayable.mockImplementation(async (_tx, actor) => actor === "recipient" ? ["public_cash"] : ["company:c1"]);
   await service.queuePayment(tx as never, approved, "keeper");
   expect(tx.auditLog.createMany).toHaveBeenCalledTimes(1);
   const intent = tx.auditLog.createMany.mock.calls[0]![0].data[0];
+  expect(tx.auditLog.createMany.mock.calls[0]![0].data).toHaveLength(1);
   expect(intent.metadata).toEqual({roundId: "round", recipientId: "recipient", kind: "pay"});
   prisma.$queryRaw.mockResolvedValue([intent]);
   tx.registeredPrincipalReturnApplication.findUnique.mockResolvedValue({...approved, status: "paid"});
   await service.afterCommit();
   expect(sms.sendDutyIntent).not.toHaveBeenCalled();
   expect(tx.auditLog.createMany.mock.calls.at(-1)![0].data[0].action).toBe("cancelled");
+
+  // 公司账户来源本金归还仅通知出纳（finance_staff），不通知财务主管、会计或综合部主管
+  tx.auditLog.createMany.mockClear();
+  (tx as unknown as { registeredFundAdvanceReceipt: { findUnique: jest.Mock } }).registeredFundAdvanceReceipt.findUnique
+    .mockResolvedValue({ account: { kind: "company" } });
+  const companyApproved = {...row, sourceKind: "advance_receipt", sourceId: "adv-company", status: "approved"};
+  await service.queuePayment(tx as never, companyApproved, "keeper");
+  expect(tx.auditLog.createMany).toHaveBeenCalledTimes(1);
+  expect(tx.auditLog.createMany.mock.calls[0]![0].data.map((item: { metadata: { recipientId: string } }) => item.metadata.recipientId))
+    .toEqual(["cashier"]);
 });
 
 it.each(["unknown", "accepted"])("shows %s without offering a retry or enqueuing one", async status => {

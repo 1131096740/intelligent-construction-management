@@ -35,9 +35,14 @@ async function pendingPayment(tx: Prisma.TransactionClient, paymentId: string, r
   return {payment,round,version:domain.version};
 }
 
-async function mayRegister(tx: Prisma.TransactionClient, actorUserId: string) {
-  try { await assertRegisteredPaymentActor(tx, actorUserId); return true; }
-  catch (error) { if (error instanceof ForbiddenException) return false; throw error; }
+async function mayReceivePaymentNotice(tx: Prisma.TransactionClient, actorUserId: string) {
+  try {
+    const roles = await assertRegisteredPaymentActor(tx, actorUserId);
+    return roles.includes("finance_staff");
+  } catch (error) {
+    if (error instanceof ForbiddenException) return false;
+    throw error;
+  }
 }
 
 const dispatchKey = (intentId:string, event:string) => key(KIND,intentId,event);
@@ -159,7 +164,7 @@ export async function queueApprovedRegisteredPaymentNotifications(tx: Prisma.Tra
   if (!anchor || object(anchor.metadata).finalActionFingerprint !== finalActionFingerprint) throw new ConflictException("付款通知已有不同的正式批准依据，请核对原轮次");
   const users = await tx.user.findMany({ where: { isActive: true }, select: { id: true } });
   const intents: Prisma.ApprovalActionLogCreateManyInput[] = [];
-  for (const user of users) if (await mayRegister(tx, user.id)) intents.push({
+  for (const user of users) if (await mayReceivePaymentNotice(tx, user.id)) intents.push({
     id: originKey(paymentId,roundId,user.id), approvalInstanceId: roundId, action: "system_notification", actorUserId: action.actorUserId,
     metadata: { kind: KIND, event: "queued", paymentId, roundId, duty: DUTY, recipientId: user.id, anchorId, origin: "approval_transaction" }
   });
@@ -183,7 +188,7 @@ export class RegisteredPaymentNotificationService {
       if ((attemptId && row.id!==attemptId) || data.event !== "queued" || data.paymentId !== paymentId || typeof data.recipientId !== "string") continue;
       const recipientId = data.recipientId;
       const claim = await this.prisma.$transaction(async tx => {
-        if (!(await mayRegister(tx,recipientId))) return null;
+        if (!(await mayReceivePaymentNotice(tx,recipientId))) return null;
         const source = await notificationPayment(tx,row,recipientId);
         if (!source) return null;
         if (data.origin==="manual_retry") {
@@ -247,6 +252,7 @@ export class RegisteredPaymentNotificationService {
 
   private async currentNotice(tx:Prisma.TransactionClient,paymentId:string,actorId:string) {
     const roles=await assertRegisteredPaymentActor(tx,actorId);
+    if (!roles.includes("finance_staff")) return null;
     const round=await currentRegisteredPaymentApproval(tx,paymentId);
     if(!round)return null;
     const rows=new Map((await this.noticeRows(tx,round.id)).map(row=>[row.id,row]));
@@ -292,7 +298,8 @@ export class RegisteredPaymentNotificationService {
 
   async forCurrentActor(actorUserId: string) {
     return this.prisma.$transaction(async tx => {
-      await assertRegisteredPaymentActor(tx, actorUserId);
+      const roles = await assertRegisteredPaymentActor(tx, actorUserId);
+      if (!roles.includes("finance_staff")) return { items: [], total: 0 };
       const rows = await this.noticeRows(tx);
       const byId=new Map(rows.map(row=>[row.id,row]));
       const items = [];

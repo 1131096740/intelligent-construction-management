@@ -7,11 +7,12 @@ import { DutyNotificationPollingBase } from "../approval/duty-notification-polli
 import type { FrozenApprovalNode } from "../approval/approval-review-identity";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { PrismaService } from "../database/prisma.service";
+import { currentFundCompanyRoles } from "./fund-account-duty";
+import { currentPublicCashCustodian } from "./public-cash-custodian";
 import { PRINCIPAL_RETURN_BUSINESS_TYPE, PRINCIPAL_RETURN_REVIEW_ACTION,
   principalReturnPayableScopeKeys, resolvePrincipalReturnReviewIdentity } from "./fund-principal-return.service";
 
 const KIND = "principal_return_duty_notification";
-const PAY_ROLES = ["finance_staff", "finance_director", "comprehensive_director"];
 type Tx = Prisma.TransactionClient;
 type Duty = { kind: "review"; nodeIndex: number } | { kind: "pay" };
 
@@ -47,7 +48,29 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
   async queuePayment(tx: Tx, row: RegisteredPrincipalReturnApplication, actorId: string) {
     const round = await tx.approvalInstance.findUnique({where: {id: row.approvalInstanceId}});
     if (!round || round.businessType !== PRINCIPAL_RETURN_BUSINESS_TYPE || round.businessId !== row.id) return;
-    await this.queue(tx, row, round, {kind: "pay"}, await this.assigned(tx, PAY_ROLES, null), actorId);
+    const originKind = await this.originAccountKind(tx, row);
+    const payRoles = originKind === "public_cash" ? ["comprehensive_director"] : ["finance_staff"];
+    await this.queue(tx, row, round, {kind: "pay"}, await this.assigned(tx, payRoles, null), actorId);
+  }
+
+  private async originAccountKind(tx: Tx, row: Pick<RegisteredPrincipalReturnApplication, "sourceKind" | "sourceId">): Promise<"public_cash" | "company"> {
+    if (row.sourceKind === "advance_receipt" && typeof tx.registeredFundAdvanceReceipt?.findUnique === "function") {
+      const receipt = await tx.registeredFundAdvanceReceipt.findUnique({
+        where: { id: row.sourceId },
+        select: { account: { select: { kind: true } } }
+      });
+      if (receipt?.account?.kind === "public_cash") return "public_cash";
+      return "company";
+    }
+    if (row.sourceKind === "payment_advance" && typeof tx.registeredPaymentProjectAdvance?.findUnique === "function") {
+      const advance = await tx.registeredPaymentProjectAdvance.findUnique({
+        where: { executionId: row.sourceId },
+        select: { account: { select: { kind: true } } }
+      });
+      if (advance?.account?.kind === "public_cash") return "public_cash";
+      return "company";
+    }
+    return "company";
   }
 
   async status(applicationId: string, actorId: string, key: string) {
@@ -125,9 +148,26 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
 
   private async currentDuty(tx: Tx, row: RegisteredPrincipalReturnApplication, round: ApprovalInstance, duty: Duty, recipientId: string) {
     if (duty.kind === "pay") {
-      return round.status === "approved" && ["approved", "partially_paid"].includes(row.status) &&
-        row.approvedYuan?.gt(row.paidYuan) && (await principalReturnPayableScopeKeys(tx, recipientId)).length > 0
-        ? "登记实际归还" : null;
+      if (round.status !== "approved" || !["approved", "partially_paid"].includes(row.status) || !row.approvedYuan?.gt(row.paidYuan)) {
+        return null;
+      }
+      const roles = await currentFundCompanyRoles(tx, recipientId);
+      const originKind = await this.originAccountKind(tx, row);
+      if (originKind === "public_cash") {
+        if (!roles.includes("comprehensive_director")) return null;
+        if (typeof tx.registeredFundAccount?.findUnique === "function") {
+          const cashAccount = await tx.registeredFundAccount.findUnique({ where: { scopeKey: "public_cash" }, select: { id: true } });
+          if (cashAccount) {
+            const custodian = await currentPublicCashCustodian(tx, cashAccount.id);
+            if (custodian && custodian !== recipientId) return null;
+          }
+        }
+        const payable = await principalReturnPayableScopeKeys(tx, recipientId, roles);
+        return payable.includes("public_cash") ? "登记实际归还" : null;
+      }
+      if (!roles.includes("finance_staff")) return null;
+      const payable = await principalReturnPayableScopeKeys(tx, recipientId, roles);
+      return payable.some(scope => scope !== "public_cash") ? "登记实际归还" : null;
     }
     if (row.status !== "pending" || round.status !== "approval_pending" || !isParallelApprovalRound(round.frozenNodes) ||
         !activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex).includes(duty.nodeIndex)) return null;

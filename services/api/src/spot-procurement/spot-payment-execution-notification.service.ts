@@ -6,11 +6,11 @@ import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { AuditDutyNotificationServiceBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsPlainYuan } from "../money/decimal-money";
-import { currentSpotPaymentDuty, spotPaymentDutyAssignments, spotPaymentDutySelect } from "./spot-payment-execution-duty";
+import { currentSpotPaymentDuty, spotPaymentDutySelect, spotPaymentNoticeRecipientIds } from "./spot-payment-execution-duty";
 import { SpotProcurementPilotService } from "./spot-procurement-pilot.service";
 
 const kind="spot_payment_execution_duty_notification";
-type Payment=Prisma.SpotProcurementPaymentGetPayload<{select:typeof spotPaymentDutySelect}>;
+type Payment=Omit<Prisma.SpotProcurementPaymentGetPayload<{select:typeof spotPaymentDutySelect}>,"payerAccountKind"> & { payerAccountKind?: string | null };
 
 @Injectable()
 export class SpotPaymentExecutionNotificationService extends AuditDutyNotificationServiceBase {
@@ -27,9 +27,8 @@ export class SpotPaymentExecutionNotificationService extends AuditDutyNotificati
 
   async queue(tx:Prisma.TransactionClient,payment:Payment,roundId:string,actorUserId:string) {
     if (!await currentSpotPaymentDuty(tx,this.pilot,payment)) return;
-    const assignments=await spotPaymentDutyAssignments(tx,payment.projectId);
-    const recipients=new Set(assignments.filter(row=>row.userIsActive && row.projectId===payment.projectId && row.roleKey==="finance_staff").map(row=>row.userId));
-    if (recipients.size) await tx.auditLog.createMany({skipDuplicates:true,data:[...recipients].map(recipientId=>({
+    const recipients=await spotPaymentNoticeRecipientIds(tx,payment.projectId,payment.payerAccountKind);
+    if (recipients.length) await tx.auditLog.createMany({skipDuplicates:true,data:recipients.map(recipientId=>({
       id:auditDutyNoticeId(kind,payment.id,roundId,recipientId),actorUserId,action:"queued",businessType:kind,
       businessId:payment.id,metadata:{recipientId,roundId}
     }))});
@@ -57,8 +56,7 @@ export class SpotPaymentExecutionNotificationService extends AuditDutyNotificati
     if (!payment || round?.businessId!==payment.id || round.businessType!=="spot_procurement_payment" ||
         round.flowType!=="spot_procurement.payment.approve" || round.status!=="approved") return null;
     const remaining=await currentSpotPaymentDuty(tx,this.pilot,payment);
-    if (remaining===null || !(await spotPaymentDutyAssignments(tx,payment.projectId,recipientId))
-      .some(row=>row.userIsActive && row.projectId===payment.projectId && row.roleKey==="finance_staff" && row.userId===recipientId)) return null;
+    if (remaining===null || !(await spotPaymentNoticeRecipientIds(tx,payment.projectId,payment.payerAccountKind,recipientId)).includes(recipientId)) return null;
     const [recipient,applicant,project]=await Promise.all([
       tx.user.findUnique({where:{id:recipientId},select:{isActive:true,phone:true}}),
       tx.user.findUnique({where:{id:round.applicantUserId},select:{name:true}}),
