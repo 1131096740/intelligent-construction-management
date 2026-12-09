@@ -1318,7 +1318,7 @@
       "reason": "backend_authorized_short_lived_download_ticket_delivery",
       "ticketFollowups": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "GET",
           "ticketField": "downloadUrl"

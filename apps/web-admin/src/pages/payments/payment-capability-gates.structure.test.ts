@@ -6,7 +6,7 @@ const read = (relativePath: string) =>
 
 const detailPage = read("./PaymentDetailPage.vue");
 const workbenchPage = read("./PaymentWorkbenchPage.vue");
-const coreApi = read("../../api/core-flow-read.api.ts");
+const coreApi = read("../../api/payment-core.api.ts");
 
 describe("payment capability gates", () => {
   it("uses payment-scoped capability and archive upload APIs", () => {

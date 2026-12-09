@@ -520,7 +520,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "createPrivateFileDownloadTicket"
         }
       ]
@@ -545,11 +545,11 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "getArchiveDownloadPackageCapability"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "createArchiveDownloadPackage"
         }
       ]
@@ -698,7 +698,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadCanvasSignature"
         }
       ]
@@ -723,7 +723,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "createCanvasSignatureHandoff"
         }
       ]
@@ -748,7 +748,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "completeCanvasSignatureHandoff"
         }
       ]
@@ -922,7 +922,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "confirmContractSealV2"
         }
       ]
@@ -946,7 +946,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "confirmContractSealV2"
         }
       ]
@@ -970,7 +970,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "fetchContractDetail"
         }
       ]
@@ -1121,7 +1121,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "executeContractSigningMaterialChange"
         }
       ]
@@ -1146,7 +1146,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "executeContractApprovalReviewAction",
           "variant": "approve"
         }
@@ -1172,7 +1172,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "executeContractApprovalReviewAction",
           "variant": "reject"
         }
@@ -1198,7 +1198,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "executeContractApprovalWithdrawalAction"
         }
       ]
@@ -1223,7 +1223,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadApprovalForm"
         }
       ]
@@ -1248,7 +1248,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "transferContractApproval"
         }
       ]
@@ -1273,7 +1273,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "delegateContractApproval"
         }
       ]
@@ -1298,7 +1298,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -1323,7 +1323,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "uploadMutuallySignedContract"
         }
       ]
@@ -1348,7 +1348,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "returnMutuallySignedContractForCorrection"
         }
       ]
@@ -1373,7 +1373,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "confirmMutuallySignedContract"
         }
       ]
@@ -1398,7 +1398,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -1423,7 +1423,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "uploadContractArchiveFile"
         }
       ]
@@ -1448,7 +1448,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "confirmContractArchive"
         }
       ]
@@ -1473,7 +1473,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "generateContractPdfArchive"
         }
       ]
@@ -1498,7 +1498,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "createPrivateFileDownloadTicket"
         }
       ]
@@ -1523,7 +1523,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadPrivateFileByTicket"
         }
       ]
@@ -1773,7 +1773,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadPrivateFileByTicket"
         }
       ]
@@ -1948,7 +1948,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "executePaymentApprovalReviewAction"
         }
       ]
@@ -1973,7 +1973,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "executePaymentApprovalReviewAction"
         }
       ]
@@ -1998,7 +1998,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "executePaymentApprovalReviewAction"
         }
       ]
@@ -2023,7 +2023,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "recordPaymentExecutionWithUpload"
         }
       ]
@@ -2048,7 +2048,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "reviseAndSubmitPaymentRequest"
         }
       ]
@@ -2073,7 +2073,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "withdrawPaymentRemainder"
         }
       ]
@@ -2098,7 +2098,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "abandonPaymentRequest"
         }
       ]
@@ -2123,7 +2123,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "delegatePaymentApproval"
         }
       ]
@@ -2148,7 +2148,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadApprovalForm"
         }
       ]
@@ -2173,7 +2173,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "generatePaymentPdfArchive"
         }
       ]
@@ -2198,7 +2198,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "recordPaymentFinance"
         }
       ]
@@ -2223,11 +2223,11 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "uploadPaymentPdfArchivePrivateFile"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "recordPaymentPdfArchive"
         }
       ]
@@ -2252,7 +2252,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "transferPaymentApproval"
         }
       ]
@@ -2277,7 +2277,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "withdrawPaymentApproval"
         }
       ]
@@ -2302,7 +2302,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "createPrivateFileDownloadTicket"
         }
       ]
@@ -2327,7 +2327,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "name": "createPaymentRequest"
         }
       ]
@@ -3164,7 +3164,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadApprovalForm"
         }
       ]
@@ -3389,7 +3389,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadApprovalForm"
         }
       ]
@@ -3564,7 +3564,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "name": "downloadSettlementLatestApprovalPdf"
         }
       ]
@@ -3589,11 +3589,11 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "name": "uploadSettlementArchivePrivateFile"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "name": "uploadSettlementArchiveFile"
         }
       ]
@@ -3618,7 +3618,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "name": "confirmSettlementArchive"
         }
       ]
@@ -3643,7 +3643,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "name": "regenerateSettlementSignedDocument"
         }
       ]
@@ -3668,7 +3668,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "name": "retrySettlementSignedDocumentGeneration"
         }
       ]
@@ -3693,7 +3693,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "name": "generateSettlementPdfArchive"
         }
       ]
@@ -3718,7 +3718,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "createPrivateFileDownloadTicket"
         }
       ]
@@ -3743,7 +3743,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "createPrivateFileDownloadTicket"
         }
       ]
@@ -3768,7 +3768,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "name": "uploadSettlementRecoveryPrivateFile"
         },
         {
@@ -3797,7 +3797,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "name": "uploadSettlementRecoveryPrivateFile"
         },
         {
@@ -5114,7 +5114,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -5258,7 +5258,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -5644,7 +5644,7 @@
           "name": "createSettlementTemplate"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -5674,7 +5674,7 @@
           "name": "updateSettlementTemplateVersion"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -6488,7 +6488,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadPrivateFileByTicket"
         }
       ]
@@ -6782,7 +6782,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -6806,7 +6806,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadPrivateFileByTicket"
         }
       ]
@@ -6950,7 +6950,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -7022,7 +7022,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -7214,7 +7214,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -7238,7 +7238,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadPrivateFileByTicket"
         }
       ]
@@ -7263,7 +7263,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadPrivateFileByTicket"
         }
       ]
@@ -7603,7 +7603,7 @@
           "name": "createLayoutTemplate"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -7632,7 +7632,7 @@
           "name": "updateLayoutTemplateVersion"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -8482,11 +8482,11 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "archiveSignedContractV2"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -8510,7 +8510,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "archiveSignedContractV2"
         }
       ]
@@ -8534,11 +8534,11 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "submitSignedContractArchiveV2"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         }
       ]
@@ -8562,7 +8562,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "confirmSignedContractArchiveV2Review"
         }
       ]
@@ -8586,7 +8586,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "returnSignedContractArchiveV2Review"
         }
       ]
@@ -8610,7 +8610,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "saveWorkCompletionDraft"
         }
       ]
@@ -8634,7 +8634,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "reviseWorkCompletionDraft"
         }
       ]
@@ -8658,7 +8658,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "submitWorkCompletion"
         }
       ]
@@ -8682,7 +8682,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "reviewWorkCompletion"
         }
       ]
@@ -8706,7 +8706,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "submitContractTaxRevision"
         }
       ]
@@ -8730,7 +8730,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "reviewContractTaxRevision"
         }
       ]
@@ -8754,11 +8754,11 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "uploadPrivateFile"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "submitSignedContractChange"
         }
       ]
@@ -8782,7 +8782,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "name": "reviewSignedContractChange"
         }
       ]
@@ -8806,7 +8806,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadPrivateFileByTicket"
         }
       ]
@@ -8934,7 +8934,7 @@
           "name": "readSignedSettlementAttachment"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadPrivateFileByTicket"
         }
       ]
@@ -10307,7 +10307,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadPrivateFileByTicket"
         }
       ]
@@ -10692,7 +10692,7 @@
       },
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "name": "downloadPrivateFileByTicket"
         }
       ]

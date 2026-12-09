@@ -16,7 +16,7 @@
     "routeRootCount": 89,
     "totalVueFileCount": 229,
     "parsedVueFileCount": 229,
-    "reachableProductionModuleCount": 398,
+    "reachableProductionModuleCount": 402,
     "templateEventDirectiveCount": 1445,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 416,
@@ -26,8 +26,8 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 403,
-    "reachableProductionModuleCount": 398,
+    "totalProductionModuleCount": 407,
+    "reachableProductionModuleCount": 402,
     "totalVueFileCount": 229,
     "parsedVueFileCount": 229
   },
@@ -983,7 +983,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "createArchiveDownloadPackage",
           "method": "POST",
           "path": "/files/download-package",
@@ -1019,7 +1019,7 @@
           "ticketFollowups": []
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "getArchiveDownloadPackageCapability",
           "method": "GET",
           "path": "/files/download-package-capability?fileIds=:param",
@@ -1082,7 +1082,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "createPrivateFileDownloadTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -2574,7 +2574,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
@@ -2612,7 +2612,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -2620,7 +2620,7 @@
           ]
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -2658,7 +2658,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -2822,7 +2822,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -2894,7 +2894,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "delegateContractApproval",
           "method": "POST",
           "path": "/contracts/:param/approval-delegation",
@@ -2959,7 +2959,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadApprovalForm",
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
@@ -3026,7 +3026,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "executeContractApprovalReviewAction",
           "method": "POST",
           "path": "/contracts/:param/approval",
@@ -3094,7 +3094,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "executeContractApprovalReviewAction",
           "method": "POST",
           "path": "/contracts/:param/approval",
@@ -3162,7 +3162,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "transferContractApproval",
           "method": "POST",
           "path": "/contracts/:param/approval-transfer",
@@ -3227,7 +3227,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "executeContractApprovalWithdrawalAction",
           "method": "POST",
           "path": "/contracts/:param/approval-withdrawal",
@@ -3294,7 +3294,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "uploadContractArchiveFile",
           "method": "POST",
           "path": "/contracts/:param/archive-files",
@@ -3359,7 +3359,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "confirmContractArchive",
           "method": "POST",
           "path": "/contracts/:param/archive-confirmation",
@@ -3424,7 +3424,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "generateContractPdfArchive",
           "method": "POST",
           "path": "/contracts/:param/pdf-generation",
@@ -3489,7 +3489,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -3640,7 +3640,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
@@ -3676,7 +3676,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -3684,7 +3684,7 @@
           ]
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -3720,7 +3720,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -3838,7 +3838,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -5133,7 +5133,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
@@ -5171,7 +5171,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -5179,7 +5179,7 @@
           ]
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -5217,7 +5217,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -5254,7 +5254,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "createPrivateFileDownloadTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -5319,7 +5319,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "uploadMutuallySignedContract",
           "method": "POST",
           "path": "/contracts/:param/formal-files/final",
@@ -5384,7 +5384,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "confirmMutuallySignedContract",
           "method": "POST",
           "path": "/contracts/:param/formal-files/final/confirmation",
@@ -5449,7 +5449,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "returnMutuallySignedContractForCorrection",
           "method": "POST",
           "path": "/contracts/:param/formal-files/final/return",
@@ -5514,7 +5514,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -5583,7 +5583,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "archiveSignedContractV2",
           "method": "POST",
           "path": "/contracts/:param/signed-archive",
@@ -5619,7 +5619,7 @@
           "ticketFollowups": []
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -5688,7 +5688,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "confirmSignedContractArchiveV2Review",
           "method": "POST",
           "path": "/contracts/:param/signed-archive-submissions/:param/confirm",
@@ -5752,7 +5752,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "returnSignedContractArchiveV2Review",
           "method": "POST",
           "path": "/contracts/:param/signed-archive-submissions/:param/return",
@@ -5816,7 +5816,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "archiveSignedContractV2",
           "method": "POST",
           "path": "/contracts/:param/signed-archive",
@@ -5880,7 +5880,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "submitSignedContractArchiveV2",
           "method": "POST",
           "path": "/contracts/:param/signed-archive-submissions",
@@ -5916,7 +5916,7 @@
           "ticketFollowups": []
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -6137,7 +6137,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -6407,7 +6407,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "confirmContractSealV2",
           "method": "POST",
           "path": "/contracts/:param/seal-confirmation",
@@ -6471,7 +6471,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "fetchContractDetail",
           "method": "GET",
           "path": "/contracts/:param",
@@ -6533,7 +6533,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "confirmContractSealV2",
           "method": "POST",
           "path": "/contracts/:param/seal-confirmation",
@@ -6597,7 +6597,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
@@ -6633,7 +6633,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -6641,7 +6641,7 @@
           ]
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -6677,7 +6677,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -6713,7 +6713,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "reviewSignedContractChange",
           "method": "POST",
           "path": "/contracts/:param/signed-changes/:param/review",
@@ -6777,7 +6777,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "submitSignedContractChange",
           "method": "POST",
           "path": "/contracts/:param/signed-changes",
@@ -6813,7 +6813,7 @@
           "ticketFollowups": []
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -7730,7 +7730,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "reviewContractTaxRevision",
           "method": "POST",
           "path": "/contracts/:param/tax-revisions/:param/review",
@@ -7794,7 +7794,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "submitContractTaxRevision",
           "method": "POST",
           "path": "/contracts/:param/tax-revisions",
@@ -7858,7 +7858,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "reviewWorkCompletion",
           "method": "POST",
           "path": "/contracts/:param/work-completions/:param/approval",
@@ -7922,7 +7922,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "reviseWorkCompletionDraft",
           "method": "PATCH",
           "path": "/contracts/:param/work-completions/:param",
@@ -7986,7 +7986,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "saveWorkCompletionDraft",
           "method": "POST",
           "path": "/contracts/:param/work-completion-drafts",
@@ -8050,7 +8050,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "submitWorkCompletion",
           "method": "POST",
           "path": "/contracts/:param/work-completions/:param/submission",
@@ -8182,7 +8182,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "executeContractSigningMaterialChange",
           "method": "GET",
           "path": "/contracts/:param",
@@ -8220,7 +8220,7 @@
           "ticketFollowups": []
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "executeContractSigningMaterialChange",
           "method": "POST",
           "path": "/contracts/:param/signing/material-change",
@@ -10326,7 +10326,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
@@ -10362,7 +10362,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -10370,7 +10370,7 @@
           ]
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -10406,7 +10406,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -12281,7 +12281,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
@@ -12317,7 +12317,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -12325,7 +12325,7 @@
           ]
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -12361,7 +12361,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -14436,7 +14436,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
@@ -14472,7 +14472,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -14480,7 +14480,7 @@
           ]
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -14516,7 +14516,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -15876,7 +15876,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
@@ -15912,7 +15912,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -15920,7 +15920,7 @@
           ]
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -15956,7 +15956,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -16097,7 +16097,7 @@
           "ticketFollowups": []
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -16540,7 +16540,7 @@
           "ticketFollowups": []
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -17177,7 +17177,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -18595,7 +18595,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "executePaymentApprovalReviewAction",
           "method": "POST",
           "path": "/payments/:param/approval",
@@ -18660,7 +18660,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "executePaymentApprovalReviewAction",
           "method": "POST",
           "path": "/payments/:param/approval",
@@ -18725,7 +18725,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "executePaymentApprovalReviewAction",
           "method": "POST",
           "path": "/payments/:param/approval",
@@ -18789,7 +18789,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
@@ -18825,7 +18825,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -18833,7 +18833,7 @@
           ]
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -18869,7 +18869,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -18994,7 +18994,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "abandonPaymentRequest",
           "method": "POST",
           "path": "/payments/:param/abandonment",
@@ -19059,7 +19059,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadApprovalForm",
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
@@ -19126,7 +19126,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "delegatePaymentApproval",
           "method": "POST",
           "path": "/payments/:param/approval-delegation",
@@ -19191,7 +19191,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "createPrivateFileDownloadTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -19256,7 +19256,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "recordPaymentFinance",
           "method": "POST",
           "path": "/payments/:param/finance-records",
@@ -19321,7 +19321,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "recordPaymentPdfArchive",
           "method": "POST",
           "path": "/payments/:param/pdf-archive",
@@ -19357,7 +19357,7 @@
           "ticketFollowups": []
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "uploadPaymentPdfArchivePrivateFile",
           "method": "POST",
           "path": "/payments/:param/pdf-archive-file-uploads",
@@ -19422,7 +19422,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "generatePaymentPdfArchive",
           "method": "POST",
           "path": "/payments/:param/pdf-generation",
@@ -19487,7 +19487,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "reviseAndSubmitPaymentRequest",
           "method": "POST",
           "path": "/payments/:param/revision-submission",
@@ -19552,7 +19552,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "transferPaymentApproval",
           "method": "POST",
           "path": "/payments/:param/approval-transfer",
@@ -19617,7 +19617,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "withdrawPaymentApproval",
           "method": "POST",
           "path": "/payments/:param/approval-withdrawal",
@@ -19682,7 +19682,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "withdrawPaymentRemainder",
           "method": "POST",
           "path": "/payments/:param/remainder-withdrawal",
@@ -19747,7 +19747,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "recordPaymentExecutionWithUpload",
           "method": "GET",
           "path": "/payments/:param",
@@ -19783,7 +19783,7 @@
           "ticketFollowups": []
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "recordPaymentExecutionWithUpload",
           "method": "POST",
           "path": "/payments/:param/execution-voucher-file-uploads",
@@ -19819,7 +19819,7 @@
           "ticketFollowups": []
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "recordPaymentExecutionWithUpload",
           "method": "POST",
           "path": "/payments/:param/executions",
@@ -19884,7 +19884,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "createPaymentRequest",
           "method": "POST",
           "path": "/payments",
@@ -22386,7 +22386,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -25983,7 +25983,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "wrapper": "downloadSettlementLatestApprovalPdf",
           "method": "POST",
           "path": "/settlements/:param/approval-pdf/latest",
@@ -26048,7 +26048,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "wrapper": "confirmSettlementArchive",
           "method": "POST",
           "path": "/settlements/:param/archive-confirmation",
@@ -26113,7 +26113,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "wrapper": "uploadSettlementArchiveFile",
           "method": "POST",
           "path": "/settlements/:param/archive-files",
@@ -26149,7 +26149,7 @@
           "ticketFollowups": []
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "wrapper": "uploadSettlementArchivePrivateFile",
           "method": "POST",
           "path": "/settlements/:param/archive-file-uploads",
@@ -26214,7 +26214,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "createPrivateFileDownloadTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -26279,7 +26279,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "wrapper": "retrySettlementSignedDocumentGeneration",
           "method": "POST",
           "path": "/settlements/:param/signed-document-generation-retry",
@@ -26344,7 +26344,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "wrapper": "generateSettlementPdfArchive",
           "method": "POST",
           "path": "/settlements/:param/pdf-generation",
@@ -26409,7 +26409,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "wrapper": "regenerateSettlementSignedDocument",
           "method": "POST",
           "path": "/settlements/:param/signed-document-regeneration",
@@ -26474,7 +26474,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "createPrivateFileDownloadTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -26539,7 +26539,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "wrapper": "uploadSettlementRecoveryPrivateFile",
           "method": "POST",
           "path": "/settlements/:param/recovery-file-uploads",
@@ -26644,7 +26644,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
           "wrapper": "uploadSettlementRecoveryPrivateFile",
           "method": "POST",
           "path": "/settlements/:param/recovery-file-uploads",
@@ -26749,7 +26749,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "completeCanvasSignatureHandoff",
           "method": "POST",
           "path": "/me/signature/canvas-handoffs/:param/complete",
@@ -26814,7 +26814,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "createCanvasSignatureHandoff",
           "method": "POST",
           "path": "/me/signature/canvas-handoffs",
@@ -26879,7 +26879,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadCanvasSignature",
           "method": "POST",
           "path": "/me/signature/canvas",
@@ -27846,7 +27846,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadApprovalForm",
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
@@ -28803,7 +28803,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadApprovalForm",
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
@@ -30259,7 +30259,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -30844,7 +30844,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",
@@ -31605,7 +31605,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
@@ -31641,7 +31641,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -31649,7 +31649,7 @@
           ]
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "downloadPrivateFileByTicket",
           "method": "POST",
           "path": "/files/:param/download-ticket",
@@ -31685,7 +31685,7 @@
           "ticketFollowups": [
             {
               "kind": "ticket_followup",
-              "sourceLine": 1378,
+              "sourceLine": 124,
               "method": "GET",
               "ticketField": "downloadUrl",
               "bodyKind": "none"
@@ -32257,7 +32257,7 @@
       },
       "bindings": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
           "wrapper": "uploadPrivateFile",
           "method": "POST",
           "path": "/files",

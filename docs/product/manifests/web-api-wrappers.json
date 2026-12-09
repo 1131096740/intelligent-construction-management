@@ -7,7 +7,7 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 67,
+    "apiModuleCount": 71,
     "exportedFunctionCount": 755,
     "transportWrapperCount": 736,
     "pureExportCount": 19,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 403,
-    "reachableProductionModuleCount": 398
+    "productionModuleCount": 407,
+    "reachableProductionModuleCount": 402
   },
   "wrappers": [
     {
@@ -2168,6 +2168,1130 @@
         "apps/web-admin/src/components/ContractBankVerificationPanel.vue"
       ],
       "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "archiveSignedContractV2",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive",
+          "normalizedPath": "/contracts/:param/signed-archive",
+          "normalizedKey": "POST /contracts/:param/signed-archive",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "archiveSignedContractV2",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmContractArchive",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/archive-confirmation",
+          "normalizedPath": "/contracts/:param/archive-confirmation",
+          "normalizedKey": "POST /contracts/:param/archive-confirmation",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmContractArchive",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmContractSealV2",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/seal-confirmation",
+          "normalizedPath": "/contracts/:param/seal-confirmation",
+          "normalizedKey": "POST /contracts/:param/seal-confirmation",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmContractSealV2",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmMutuallySignedContract",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/formal-files/final/confirmation",
+          "normalizedPath": "/contracts/:param/formal-files/final/confirmation",
+          "normalizedKey": "POST /contracts/:param/formal-files/final/confirmation",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmMutuallySignedContract",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmSignedContractArchiveV2Review",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive-submissions/:param/confirm",
+          "normalizedPath": "/contracts/:param/signed-archive-submissions/:param/confirm",
+          "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/confirm",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmSignedContractArchiveV2Review",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "delegateContractApproval",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/approval-delegation",
+          "normalizedPath": "/contracts/:param/approval-delegation",
+          "normalizedKey": "POST /contracts/:param/approval-delegation",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "delegateContractApproval",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "downloadContractLedgerExport",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "none",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 121,
+          "method": "GET",
+          "path": "/contracts/ledger-export?:param",
+          "normalizedPath": "/contracts/ledger-export",
+          "normalizedKey": "GET /contracts/ledger-export",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "downloadContractLedgerExport",
+              "downloadWorkbook"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "executeContractApprovalReviewAction",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/approval",
+          "normalizedPath": "/contracts/:param/approval",
+          "normalizedKey": "POST /contracts/:param/approval",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "executeContractApprovalReviewAction",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "executeContractApprovalWithdrawalAction",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/approval-withdrawal",
+          "normalizedPath": "/contracts/:param/approval-withdrawal",
+          "normalizedKey": "POST /contracts/:param/approval-withdrawal",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "executeContractApprovalWithdrawalAction",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/pages/contracts/contract-approval-withdrawal-api.test.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "executeContractSigningMaterialChange",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contracts/:param",
+          "normalizedPath": "/contracts/:param",
+          "normalizedKey": "GET /contracts/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "executeContractSigningMaterialChange",
+              "fetchContractDetail",
+              "readJson"
+            ]
+          ]
+        },
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/signing/material-change",
+          "normalizedPath": "/contracts/:param/signing/material-change",
+          "normalizedKey": "POST /contracts/:param/signing/material-change",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "executeContractSigningMaterialChange",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchActiveContractNumberRules",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contract-number-rules",
+          "normalizedPath": "/contract-number-rules",
+          "normalizedKey": "GET /contract-number-rules",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchActiveContractNumberRules",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractChangeEligibility",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contracts/:param/change-eligibility",
+          "normalizedPath": "/contracts/:param/change-eligibility",
+          "normalizedKey": "GET /contracts/:param/change-eligibility",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractChangeEligibility",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractDetail",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contracts/:param",
+          "normalizedPath": "/contracts/:param",
+          "normalizedKey": "GET /contracts/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractDetail",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+        "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
+        "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractLedger",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contracts",
+          "normalizedPath": "/contracts",
+          "normalizedKey": "GET /contracts",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractLedger",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractLifecycleLedger",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contracts/lifecycle-ledger?:param",
+          "normalizedPath": "/contracts/lifecycle-ledger",
+          "normalizedKey": "GET /contracts/lifecycle-ledger",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractLifecycleLedger",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractTaxRevisions",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contracts/:param/tax-revisions",
+          "normalizedPath": "/contracts/:param/tax-revisions",
+          "normalizedKey": "GET /contracts/:param/tax-revisions",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractTaxRevisions",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/EffectiveContractTaxFacts.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractWorkbenchLedger",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contracts/workbench?:param",
+          "normalizedPath": "/contracts/workbench",
+          "normalizedKey": "GET /contracts/workbench",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractWorkbenchLedger",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchSignedContractArchiveV2Result",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contracts/:param/archive-requests/:param",
+          "normalizedPath": "/contracts/:param/archive-requests/:param",
+          "normalizedKey": "GET /contracts/:param/archive-requests/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSignedContractArchiveV2Result",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchSignedContractChanges",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contracts/:param/signed-changes",
+          "normalizedPath": "/contracts/:param/signed-changes",
+          "normalizedKey": "GET /contracts/:param/signed-changes",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSignedContractChanges",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchWorkCompletions",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contracts/:param/work-completions",
+          "normalizedPath": "/contracts/:param/work-completions",
+          "normalizedKey": "GET /contracts/:param/work-completions",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchWorkCompletions",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "generateContractPdfArchive",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/pdf-generation",
+          "normalizedPath": "/contracts/:param/pdf-generation",
+          "normalizedKey": "POST /contracts/:param/pdf-generation",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "generateContractPdfArchive",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "prepareContractApprovalReviewAction",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contracts/:param",
+          "normalizedPath": "/contracts/:param",
+          "normalizedKey": "GET /contracts/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "prepareContractApprovalReviewAction",
+              "fetchContractDetail",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "prepareContractApprovalWithdrawalAction",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 78,
+          "method": "GET",
+          "path": "/contracts/:param",
+          "normalizedPath": "/contracts/:param",
+          "normalizedKey": "GET /contracts/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "prepareContractApprovalWithdrawalAction",
+              "fetchContractDetail",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/pages/contracts/contract-approval-withdrawal-api.test.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "returnMutuallySignedContractForCorrection",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/formal-files/final/return",
+          "normalizedPath": "/contracts/:param/formal-files/final/return",
+          "normalizedKey": "POST /contracts/:param/formal-files/final/return",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "returnMutuallySignedContractForCorrection",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "returnSignedContractArchiveV2Review",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive-submissions/:param/return",
+          "normalizedPath": "/contracts/:param/signed-archive-submissions/:param/return",
+          "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/return",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "returnSignedContractArchiveV2Review",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reviewContractTaxRevision",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/tax-revisions/:param/review",
+          "normalizedPath": "/contracts/:param/tax-revisions/:param/review",
+          "normalizedKey": "POST /contracts/:param/tax-revisions/:param/review",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reviewContractTaxRevision",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/EffectiveContractTaxFacts.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reviewSignedContractChange",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/signed-changes/:param/review",
+          "normalizedPath": "/contracts/:param/signed-changes/:param/review",
+          "normalizedKey": "POST /contracts/:param/signed-changes/:param/review",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reviewSignedContractChange",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reviewWorkCompletion",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/work-completions/:param/approval",
+          "normalizedPath": "/contracts/:param/work-completions/:param/approval",
+          "normalizedKey": "POST /contracts/:param/work-completions/:param/approval",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reviewWorkCompletion",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reviseWorkCompletionDraft",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 95,
+          "method": "PATCH",
+          "path": "/contracts/:param/work-completions/:param",
+          "normalizedPath": "/contracts/:param/work-completions/:param",
+          "normalizedKey": "PATCH /contracts/:param/work-completions/:param",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reviseWorkCompletionDraft",
+              "patchJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "saveWorkCompletionDraft",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/work-completion-drafts",
+          "normalizedPath": "/contracts/:param/work-completion-drafts",
+          "normalizedKey": "POST /contracts/:param/work-completion-drafts",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "saveWorkCompletionDraft",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "submitContractTaxRevision",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/tax-revisions",
+          "normalizedPath": "/contracts/:param/tax-revisions",
+          "normalizedKey": "POST /contracts/:param/tax-revisions",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "submitContractTaxRevision",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/EffectiveContractTaxFacts.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "submitSignedContractArchiveV2",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/signed-archive-submissions",
+          "normalizedPath": "/contracts/:param/signed-archive-submissions",
+          "normalizedKey": "POST /contracts/:param/signed-archive-submissions",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "submitSignedContractArchiveV2",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "submitSignedContractChange",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/signed-changes",
+          "normalizedPath": "/contracts/:param/signed-changes",
+          "normalizedKey": "POST /contracts/:param/signed-changes",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "submitSignedContractChange",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "submitWorkCompletion",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/work-completions/:param/submission",
+          "normalizedPath": "/contracts/:param/work-completions/:param/submission",
+          "normalizedKey": "POST /contracts/:param/work-completions/:param/submission",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "submitWorkCompletion",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "transferContractApproval",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/approval-transfer",
+          "normalizedPath": "/contracts/:param/approval-transfer",
+          "normalizedKey": "POST /contracts/:param/approval-transfer",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "transferContractApproval",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadContractArchiveFile",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/archive-files",
+          "normalizedPath": "/contracts/:param/archive-files",
+          "normalizedKey": "POST /contracts/:param/archive-files",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "uploadContractArchiveFile",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadMutuallySignedContract",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "POST",
+          "path": "/contracts/:param/formal-files/final",
+          "normalizedPath": "/contracts/:param/formal-files/final",
+          "normalizedKey": "POST /contracts/:param/formal-files/final",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "uploadMutuallySignedContract",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
       "unreachableConsumers": []
     },
     {
@@ -5937,2355 +7061,6 @@
       "unreachableConsumers": []
     },
     {
-      "name": "abandonPaymentRequest",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments/:param/abandonment",
-          "normalizedPath": "/payments/:param/abandonment",
-          "normalizedKey": "POST /payments/:param/abandonment",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "abandonPaymentRequest",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "archiveSignedContractV2",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/signed-archive",
-          "normalizedPath": "/contracts/:param/signed-archive",
-          "normalizedKey": "POST /contracts/:param/signed-archive",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "archiveSignedContractV2",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "completeCanvasSignatureHandoff",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 144,
-          "method": "POST",
-          "path": "/me/signature/canvas-handoffs/:param/complete",
-          "normalizedPath": "/me/signature/canvas-handoffs/:param/complete",
-          "normalizedKey": "POST /me/signature/canvas-handoffs/:param/complete",
-          "bodyKind": "form_data",
-          "localCallChains": [
-            [
-              "completeCanvasSignatureHandoff",
-              "postForm"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settings/HandwrittenSignaturePage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "confirmContractArchive",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/archive-confirmation",
-          "normalizedPath": "/contracts/:param/archive-confirmation",
-          "normalizedKey": "POST /contracts/:param/archive-confirmation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "confirmContractArchive",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "confirmContractSealV2",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/seal-confirmation",
-          "normalizedPath": "/contracts/:param/seal-confirmation",
-          "normalizedKey": "POST /contracts/:param/seal-confirmation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "confirmContractSealV2",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "confirmMutuallySignedContract",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/formal-files/final/confirmation",
-          "normalizedPath": "/contracts/:param/formal-files/final/confirmation",
-          "normalizedKey": "POST /contracts/:param/formal-files/final/confirmation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "confirmMutuallySignedContract",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "confirmSettlementArchive",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/settlements/:param/archive-confirmation",
-          "normalizedPath": "/settlements/:param/archive-confirmation",
-          "normalizedKey": "POST /settlements/:param/archive-confirmation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "confirmSettlementArchive",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "confirmSignedContractArchiveV2Review",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/signed-archive-submissions/:param/confirm",
-          "normalizedPath": "/contracts/:param/signed-archive-submissions/:param/confirm",
-          "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/confirm",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "confirmSignedContractArchiveV2Review",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createArchiveDownloadPackage",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 1414,
-          "method": "POST",
-          "path": "/files/download-package",
-          "normalizedPath": "/files/download-package",
-          "normalizedKey": "POST /files/download-package",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createArchiveDownloadPackage"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/archives/ArchiveListPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createCanvasSignatureHandoff",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/me/signature/canvas-handoffs",
-          "normalizedPath": "/me/signature/canvas-handoffs",
-          "normalizedKey": "POST /me/signature/canvas-handoffs",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createCanvasSignatureHandoff",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/JgSignatureHandoff.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createPaymentExecutionRecordAttemptState",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "pure",
-      "returnProvenance": "unverified",
-      "requests": [],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createPaymentRequest",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments",
-          "normalizedPath": "/payments",
-          "normalizedKey": "POST /payments",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createPaymentRequest",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "createPrivateFileDownloadTicket",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/files/:param/download-ticket",
-          "normalizedPath": "/files/:param/download-ticket",
-          "normalizedKey": "POST /files/:param/download-ticket",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "createPrivateFileDownloadTicket",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
-        "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "delegateContractApproval",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/approval-delegation",
-          "normalizedPath": "/contracts/:param/approval-delegation",
-          "normalizedKey": "POST /contracts/:param/approval-delegation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "delegateContractApproval",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "delegatePaymentApproval",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments/:param/approval-delegation",
-          "normalizedPath": "/payments/:param/approval-delegation",
-          "normalizedKey": "POST /payments/:param/approval-delegation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "delegatePaymentApproval",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "downloadApprovalForm",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 2346,
-          "method": "POST",
-          "path": "/approval-forms/:param/:param/download",
-          "normalizedPath": "/approval-forms/:param/:param/download",
-          "normalizedKey": "POST /approval-forms/:param/:param/download",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "downloadApprovalForm"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
-        "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
-        "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/pages/approval-center/approval-documents-download.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "downloadContractLedgerExport",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "none",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 2326,
-          "method": "GET",
-          "path": "/contracts/ledger-export?:param",
-          "normalizedPath": "/contracts/ledger-export",
-          "normalizedKey": "GET /contracts/ledger-export",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "downloadContractLedgerExport",
-              "downloadWorkbook"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractListPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "downloadPaymentLedgerExport",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "none",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 2326,
-          "method": "GET",
-          "path": "/payments/ledger-export?:param",
-          "normalizedPath": "/payments/ledger-export",
-          "normalizedKey": "GET /payments/ledger-export",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "downloadPaymentLedgerExport",
-              "downloadWorkbook"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentListPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "downloadPrivateFileByTicket",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/files/:param/download-ticket-capability",
-          "normalizedPath": "/files/:param/download-ticket-capability",
-          "normalizedKey": "GET /files/:param/download-ticket-capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "downloadPrivateFileByTicket",
-              "getPrivateFileDownloadTicketCapability",
-              "readJson"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/files/:param/download-ticket",
-          "normalizedPath": "/files/:param/download-ticket",
-          "normalizedKey": "POST /files/:param/download-ticket",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "downloadPrivateFileByTicket",
-              "createPrivateFileDownloadTicket",
-              "postJson"
-            ]
-          ]
-        },
-        {
-          "kind": "ticket_followup",
-          "sourceLine": 1378,
-          "method": "GET",
-          "ticketField": "downloadUrl",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "downloadPrivateFileByTicket"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-        "apps/web-admin/src/components/files/PrivatePdfActions.vue",
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-        "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
-        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
-        "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
-        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
-        "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
-        "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
-        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "downloadSettlementAttachmentTemplate",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "none",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 2378,
-          "method": "GET",
-          "path": "/settlements/:param/attachment-templates/:param/download",
-          "normalizedPath": "/settlements/:param/attachment-templates/:param/download",
-          "normalizedKey": "GET /settlements/:param/attachment-templates/:param/download",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "downloadSettlementAttachmentTemplate"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "downloadSettlementDraftExcel",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "none",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 2365,
-          "method": "GET",
-          "path": "/settlements/:param/draft-excel",
-          "normalizedPath": "/settlements/:param/draft-excel",
-          "normalizedKey": "GET /settlements/:param/draft-excel",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "downloadSettlementDraftExcel"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "downloadSettlementLatestApprovalPdf",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "none",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 2393,
-          "method": "POST",
-          "path": "/settlements/:param/approval-pdf/latest",
-          "normalizedPath": "/settlements/:param/approval-pdf/latest",
-          "normalizedKey": "POST /settlements/:param/approval-pdf/latest",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "downloadSettlementLatestApprovalPdf"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "downloadSettlementLedgerExport",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "none",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 2326,
-          "method": "GET",
-          "path": "/settlements/ledger-export",
-          "normalizedPath": "/settlements/ledger-export",
-          "normalizedKey": "GET /settlements/ledger-export",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "downloadSettlementLedgerExport",
-              "downloadWorkbook"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementListPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "downloadSignedSettlementLedgerExport",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "none",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 2326,
-          "method": "GET",
-          "path": "/settlements/signed-ledger-export?:param",
-          "normalizedPath": "/settlements/signed-ledger-export",
-          "normalizedKey": "GET /settlements/signed-ledger-export",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "downloadSignedSettlementLedgerExport",
-              "downloadWorkbook"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
-        "apps/web-admin/src/pages/settlements/SignedSettlementLedgerPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "executeContractApprovalReviewAction",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/approval",
-          "normalizedPath": "/contracts/:param/approval",
-          "normalizedKey": "POST /contracts/:param/approval",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "executeContractApprovalReviewAction",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "executeContractApprovalWithdrawalAction",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/approval-withdrawal",
-          "normalizedPath": "/contracts/:param/approval-withdrawal",
-          "normalizedKey": "POST /contracts/:param/approval-withdrawal",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "executeContractApprovalWithdrawalAction",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/pages/contracts/contract-approval-withdrawal-api.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "executeContractSigningMaterialChange",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/:param",
-          "normalizedPath": "/contracts/:param",
-          "normalizedKey": "GET /contracts/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "executeContractSigningMaterialChange",
-              "fetchContractDetail",
-              "readJson"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/signing/material-change",
-          "normalizedPath": "/contracts/:param/signing/material-change",
-          "normalizedKey": "POST /contracts/:param/signing/material-change",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "executeContractSigningMaterialChange",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "executePaymentApprovalReviewAction",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments/:param/approval",
-          "normalizedPath": "/payments/:param/approval",
-          "normalizedKey": "POST /payments/:param/approval",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "executePaymentApprovalReviewAction",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchActiveContractNumberRules",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contract-number-rules",
-          "normalizedPath": "/contract-number-rules",
-          "normalizedKey": "GET /contract-number-rules",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchActiveContractNumberRules",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchContractChangeEligibility",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/:param/change-eligibility",
-          "normalizedPath": "/contracts/:param/change-eligibility",
-          "normalizedKey": "GET /contracts/:param/change-eligibility",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchContractChangeEligibility",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchContractDetail",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/:param",
-          "normalizedPath": "/contracts/:param",
-          "normalizedKey": "GET /contracts/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchContractDetail",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
-        "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
-        "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchContractLedger",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts",
-          "normalizedPath": "/contracts",
-          "normalizedKey": "GET /contracts",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchContractLedger",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchContractLifecycleLedger",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/lifecycle-ledger?:param",
-          "normalizedPath": "/contracts/lifecycle-ledger",
-          "normalizedKey": "GET /contracts/lifecycle-ledger",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchContractLifecycleLedger",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-        "apps/web-admin/src/pages/contracts/ContractListPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchContractPaymentApplication",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/payments/contract-application?contractVersionId=:param",
-          "normalizedPath": "/payments/contract-application",
-          "normalizedKey": "GET /payments/contract-application",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchContractPaymentApplication",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchContractTaxRevisions",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/:param/tax-revisions",
-          "normalizedPath": "/contracts/:param/tax-revisions",
-          "normalizedKey": "GET /contracts/:param/tax-revisions",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchContractTaxRevisions",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/EffectiveContractTaxFacts.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchContractWorkbenchLedger",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/workbench?:param",
-          "normalizedPath": "/contracts/workbench",
-          "normalizedKey": "GET /contracts/workbench",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchContractWorkbenchLedger",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchPaymentActionCapability",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/payments/:param/capability",
-          "normalizedPath": "/payments/:param/capability",
-          "normalizedKey": "GET /payments/:param/capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchPaymentActionCapability",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchPaymentContractOptions",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/payment-create-options?projectId=:param",
-          "normalizedPath": "/contracts/payment-create-options",
-          "normalizedKey": "GET /contracts/payment-create-options",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchPaymentContractOptions",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchPaymentCreateCapability",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/payments/create-capability?projectId=:param",
-          "normalizedPath": "/payments/create-capability",
-          "normalizedKey": "GET /payments/create-capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchPaymentCreateCapability",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchPaymentDetail",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/payments/:param",
-          "normalizedPath": "/payments/:param",
-          "normalizedKey": "GET /payments/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchPaymentDetail",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchPaymentLedger",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/payments",
-          "normalizedPath": "/payments",
-          "normalizedKey": "GET /payments",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchPaymentLedger",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchPaymentLifecycleLedger",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/payments?:param",
-          "normalizedPath": "/payments",
-          "normalizedKey": "GET /payments",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchPaymentLifecycleLedger",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentListPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchSettlementActionCapability",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/settlements/:param/capability",
-          "normalizedPath": "/settlements/:param/capability",
-          "normalizedKey": "GET /settlements/:param/capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchSettlementActionCapability",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
-        "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchSettlementContractOptions",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/settlement-create-options?projectId=:param",
-          "normalizedPath": "/contracts/settlement-create-options",
-          "normalizedKey": "GET /contracts/settlement-create-options",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchSettlementContractOptions",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchSettlementDetail",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/settlements/:param",
-          "normalizedPath": "/settlements/:param",
-          "normalizedKey": "GET /settlements/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchSettlementDetail",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchSettlementLedger",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/settlements",
-          "normalizedPath": "/settlements",
-          "normalizedKey": "GET /settlements",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchSettlementLedger",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchSettlementLifecycleLedger",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/settlements/lifecycle-ledger?:param",
-          "normalizedPath": "/settlements/lifecycle-ledger",
-          "normalizedKey": "GET /settlements/lifecycle-ledger",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchSettlementLifecycleLedger",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchSettlementWorkbenchLedger",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/settlements/workbench?:param",
-          "normalizedPath": "/settlements/workbench",
-          "normalizedKey": "GET /settlements/workbench",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchSettlementWorkbenchLedger",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementListPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchSignedContractArchiveV2Result",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/:param/archive-requests/:param",
-          "normalizedPath": "/contracts/:param/archive-requests/:param",
-          "normalizedKey": "GET /contracts/:param/archive-requests/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchSignedContractArchiveV2Result",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchSignedContractChanges",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/:param/signed-changes",
-          "normalizedPath": "/contracts/:param/signed-changes",
-          "normalizedKey": "GET /contracts/:param/signed-changes",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchSignedContractChanges",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchSignedSettlementLedger",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/settlements/signed-ledger",
-          "normalizedPath": "/settlements/signed-ledger",
-          "normalizedKey": "GET /settlements/signed-ledger",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchSignedSettlementLedger",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
-        "apps/web-admin/src/pages/settlements/SignedSettlementLedgerPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchWorkCompletions",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/:param/work-completions",
-          "normalizedPath": "/contracts/:param/work-completions",
-          "normalizedKey": "GET /contracts/:param/work-completions",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchWorkCompletions",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "generateContractPdfArchive",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/pdf-generation",
-          "normalizedPath": "/contracts/:param/pdf-generation",
-          "normalizedKey": "POST /contracts/:param/pdf-generation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "generateContractPdfArchive",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "generatePaymentPdfArchive",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments/:param/pdf-generation",
-          "normalizedPath": "/payments/:param/pdf-generation",
-          "normalizedKey": "POST /payments/:param/pdf-generation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "generatePaymentPdfArchive",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "generateSettlementPdfArchive",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/settlements/:param/pdf-generation",
-          "normalizedPath": "/settlements/:param/pdf-generation",
-          "normalizedKey": "POST /settlements/:param/pdf-generation",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "generateSettlementPdfArchive",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "getArchiveDownloadPackageCapability",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/files/download-package-capability?fileIds=:param",
-          "normalizedPath": "/files/download-package-capability",
-          "normalizedKey": "GET /files/download-package-capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "getArchiveDownloadPackageCapability",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/archives/ArchiveListPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "getCanvasSignatureCapabilities",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/me/signature/canvas-capabilities",
-          "normalizedPath": "/me/signature/canvas-capabilities",
-          "normalizedKey": "GET /me/signature/canvas-capabilities",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "getCanvasSignatureCapabilities",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/JgSignatureHandoff.vue",
-        "apps/web-admin/src/pages/settings/SettingsPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "getCanvasSignatureHandoff",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/me/signature/canvas-handoffs/:param",
-          "normalizedPath": "/me/signature/canvas-handoffs/:param",
-          "normalizedKey": "GET /me/signature/canvas-handoffs/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "getCanvasSignatureHandoff",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/JgSignatureHandoff.vue",
-        "apps/web-admin/src/pages/settings/HandwrittenSignaturePage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "getPrivateFileDownloadTicketCapability",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/files/:param/download-ticket-capability",
-          "normalizedPath": "/files/:param/download-ticket-capability",
-          "normalizedKey": "GET /files/:param/download-ticket-capability",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "getPrivateFileDownloadTicketCapability",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/files/PrivatePdfActions.vue",
-        "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
-        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
-        "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
-        "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
-        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "getSignatureTicket",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/me/signature/ticket",
-          "normalizedPath": "/me/signature/ticket",
-          "normalizedKey": "GET /me/signature/ticket",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "getSignatureTicket",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settings/SettingsPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "prepareContractApprovalReviewAction",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/:param",
-          "normalizedPath": "/contracts/:param",
-          "normalizedKey": "GET /contracts/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "prepareContractApprovalReviewAction",
-              "fetchContractDetail",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "prepareContractApprovalWithdrawalAction",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/contracts/:param",
-          "normalizedPath": "/contracts/:param",
-          "normalizedKey": "GET /contracts/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "prepareContractApprovalWithdrawalAction",
-              "fetchContractDetail",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/pages/contracts/contract-approval-withdrawal-api.test.ts"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "preparePaymentApprovalReviewAction",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/payments/:param",
-          "normalizedPath": "/payments/:param",
-          "normalizedKey": "GET /payments/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "preparePaymentApprovalReviewAction",
-              "fetchPaymentDetail",
-              "readJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "recordPaymentExecution",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments/:param/executions",
-          "normalizedPath": "/payments/:param/executions",
-          "normalizedKey": "POST /payments/:param/executions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordPaymentExecution",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "recordPaymentExecutionWithUpload",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "unverified",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 117,
-          "method": "GET",
-          "path": "/payments/:param",
-          "normalizedPath": "/payments/:param",
-          "normalizedKey": "GET /payments/:param",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "recordPaymentExecutionWithUpload",
-              "executePaymentExecutionRecord",
-              "verifyPaymentExecutionPreflight",
-              "fetchPaymentDetail",
-              "readJson"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 144,
-          "method": "POST",
-          "path": "/payments/:param/execution-voucher-file-uploads",
-          "normalizedPath": "/payments/:param/execution-voucher-file-uploads",
-          "normalizedKey": "POST /payments/:param/execution-voucher-file-uploads",
-          "bodyKind": "form_data",
-          "localCallChains": [
-            [
-              "recordPaymentExecutionWithUpload",
-              "executePaymentExecutionRecord",
-              "uploadPaymentExecutionPrivateFile",
-              "postForm"
-            ]
-          ]
-        },
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments/:param/executions",
-          "normalizedPath": "/payments/:param/executions",
-          "normalizedKey": "POST /payments/:param/executions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordPaymentExecutionWithUpload",
-              "executePaymentExecutionRecord",
-              "recordPaymentExecution",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "recordPaymentFinance",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments/:param/finance-records",
-          "normalizedPath": "/payments/:param/finance-records",
-          "normalizedKey": "POST /payments/:param/finance-records",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordPaymentFinance",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "recordPaymentPdfArchive",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments/:param/pdf-archive",
-          "normalizedPath": "/payments/:param/pdf-archive",
-          "normalizedKey": "POST /payments/:param/pdf-archive",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "recordPaymentPdfArchive",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "regenerateSettlementSignedDocument",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/settlements/:param/signed-document-regeneration",
-          "normalizedPath": "/settlements/:param/signed-document-regeneration",
-          "normalizedKey": "POST /settlements/:param/signed-document-regeneration",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "regenerateSettlementSignedDocument",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "retrySettlementSignedDocumentGeneration",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/settlements/:param/signed-document-generation-retry",
-          "normalizedPath": "/settlements/:param/signed-document-generation-retry",
-          "normalizedKey": "POST /settlements/:param/signed-document-generation-retry",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "retrySettlementSignedDocumentGeneration",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "returnMutuallySignedContractForCorrection",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/formal-files/final/return",
-          "normalizedPath": "/contracts/:param/formal-files/final/return",
-          "normalizedKey": "POST /contracts/:param/formal-files/final/return",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "returnMutuallySignedContractForCorrection",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "returnSignedContractArchiveV2Review",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/signed-archive-submissions/:param/return",
-          "normalizedPath": "/contracts/:param/signed-archive-submissions/:param/return",
-          "normalizedKey": "POST /contracts/:param/signed-archive-submissions/:param/return",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "returnSignedContractArchiveV2Review",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "reviewContractTaxRevision",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/tax-revisions/:param/review",
-          "normalizedPath": "/contracts/:param/tax-revisions/:param/review",
-          "normalizedKey": "POST /contracts/:param/tax-revisions/:param/review",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "reviewContractTaxRevision",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/EffectiveContractTaxFacts.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "reviewSignedContractChange",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/signed-changes/:param/review",
-          "normalizedPath": "/contracts/:param/signed-changes/:param/review",
-          "normalizedKey": "POST /contracts/:param/signed-changes/:param/review",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "reviewSignedContractChange",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "reviewWorkCompletion",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/work-completions/:param/approval",
-          "normalizedPath": "/contracts/:param/work-completions/:param/approval",
-          "normalizedKey": "POST /contracts/:param/work-completions/:param/approval",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "reviewWorkCompletion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "reviseAndSubmitPaymentRequest",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments/:param/revision-submission",
-          "normalizedPath": "/payments/:param/revision-submission",
-          "normalizedKey": "POST /payments/:param/revision-submission",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "reviseAndSubmitPaymentRequest",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "reviseWorkCompletionDraft",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 134,
-          "method": "PATCH",
-          "path": "/contracts/:param/work-completions/:param",
-          "normalizedPath": "/contracts/:param/work-completions/:param",
-          "normalizedKey": "PATCH /contracts/:param/work-completions/:param",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "reviseWorkCompletionDraft",
-              "patchJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "saveBlob",
       "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
       "kind": "pure",
@@ -8300,547 +7075,6 @@
         "apps/web-admin/src/pages/contracts/workbench/use-simple-contract-workbench.ts",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
         "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "saveWorkCompletionDraft",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/work-completion-drafts",
-          "normalizedPath": "/contracts/:param/work-completion-drafts",
-          "normalizedKey": "POST /contracts/:param/work-completion-drafts",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "saveWorkCompletionDraft",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "submitContractTaxRevision",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/tax-revisions",
-          "normalizedPath": "/contracts/:param/tax-revisions",
-          "normalizedKey": "POST /contracts/:param/tax-revisions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "submitContractTaxRevision",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/EffectiveContractTaxFacts.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "submitSignedContractArchiveV2",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/signed-archive-submissions",
-          "normalizedPath": "/contracts/:param/signed-archive-submissions",
-          "normalizedKey": "POST /contracts/:param/signed-archive-submissions",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "submitSignedContractArchiveV2",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "submitSignedContractChange",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/signed-changes",
-          "normalizedPath": "/contracts/:param/signed-changes",
-          "normalizedKey": "POST /contracts/:param/signed-changes",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "submitSignedContractChange",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/SignedContractChanges.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "submitWorkCompletion",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/work-completions/:param/submission",
-          "normalizedPath": "/contracts/:param/work-completions/:param/submission",
-          "normalizedKey": "POST /contracts/:param/work-completions/:param/submission",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "submitWorkCompletion",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractWorkCompletionSection.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "transferContractApproval",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/approval-transfer",
-          "normalizedPath": "/contracts/:param/approval-transfer",
-          "normalizedKey": "POST /contracts/:param/approval-transfer",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "transferContractApproval",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "transferPaymentApproval",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments/:param/approval-transfer",
-          "normalizedPath": "/payments/:param/approval-transfer",
-          "normalizedKey": "POST /payments/:param/approval-transfer",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "transferPaymentApproval",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadCanvasSignature",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 144,
-          "method": "POST",
-          "path": "/me/signature/canvas",
-          "normalizedPath": "/me/signature/canvas",
-          "normalizedKey": "POST /me/signature/canvas",
-          "bodyKind": "form_data",
-          "localCallChains": [
-            [
-              "uploadCanvasSignature",
-              "postForm"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settings/SettingsPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadContractArchiveFile",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/archive-files",
-          "normalizedPath": "/contracts/:param/archive-files",
-          "normalizedKey": "POST /contracts/:param/archive-files",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "uploadContractArchiveFile",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadMutuallySignedContract",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/contracts/:param/formal-files/final",
-          "normalizedPath": "/contracts/:param/formal-files/final",
-          "normalizedKey": "POST /contracts/:param/formal-files/final",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "uploadMutuallySignedContract",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadPaymentExecutionPrivateFile",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 144,
-          "method": "POST",
-          "path": "/payments/:param/execution-voucher-file-uploads",
-          "normalizedPath": "/payments/:param/execution-voucher-file-uploads",
-          "normalizedKey": "POST /payments/:param/execution-voucher-file-uploads",
-          "bodyKind": "form_data",
-          "localCallChains": [
-            [
-              "uploadPaymentExecutionPrivateFile",
-              "postForm"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadPaymentPdfArchivePrivateFile",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 144,
-          "method": "POST",
-          "path": "/payments/:param/pdf-archive-file-uploads",
-          "normalizedPath": "/payments/:param/pdf-archive-file-uploads",
-          "normalizedKey": "POST /payments/:param/pdf-archive-file-uploads",
-          "bodyKind": "form_data",
-          "localCallChains": [
-            [
-              "uploadPaymentPdfArchivePrivateFile",
-              "postForm"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadPrivateFile",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 144,
-          "method": "POST",
-          "path": "/files",
-          "normalizedPath": "/files",
-          "normalizedKey": "POST /files",
-          "bodyKind": "form_data",
-          "localCallChains": [
-            [
-              "uploadPrivateFile",
-              "postForm"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
-        "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
-        "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
-        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
-        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
-        "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
-        "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
-        "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
-        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
-        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
-        "apps/web-admin/src/pages/settlement-templates/SettlementTemplateEditorPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadSettlementArchiveFile",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/settlements/:param/archive-files",
-          "normalizedPath": "/settlements/:param/archive-files",
-          "normalizedKey": "POST /settlements/:param/archive-files",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "uploadSettlementArchiveFile",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadSettlementArchivePrivateFile",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 144,
-          "method": "POST",
-          "path": "/settlements/:param/archive-file-uploads",
-          "normalizedPath": "/settlements/:param/archive-file-uploads",
-          "normalizedKey": "POST /settlements/:param/archive-file-uploads",
-          "bodyKind": "form_data",
-          "localCallChains": [
-            [
-              "uploadSettlementArchivePrivateFile",
-              "uploadSettlementPrivateFile",
-              "postForm"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "uploadSettlementRecoveryPrivateFile",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 144,
-          "method": "POST",
-          "path": "/settlements/:param/recovery-file-uploads",
-          "normalizedPath": "/settlements/:param/recovery-file-uploads",
-          "normalizedKey": "POST /settlements/:param/recovery-file-uploads",
-          "bodyKind": "form_data",
-          "localCallChains": [
-            [
-              "uploadSettlementRecoveryPrivateFile",
-              "uploadSettlementPrivateFile",
-              "postForm"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"
-      ],
-      "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "withdrawPaymentApproval",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments/:param/approval-withdrawal",
-          "normalizedPath": "/payments/:param/approval-withdrawal",
-          "normalizedKey": "POST /payments/:param/approval-withdrawal",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "withdrawPaymentApproval",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/core-flow-read.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "withdrawPaymentRemainder",
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 123,
-          "method": "POST",
-          "path": "/payments/:param/remainder-withdrawal",
-          "normalizedPath": "/payments/:param/remainder-withdrawal",
-          "normalizedKey": "POST /payments/:param/remainder-withdrawal",
-          "bodyKind": "json",
-          "localCallChains": [
-            [
-              "withdrawPaymentRemainder",
-              "postJson"
-            ]
-          ]
-        }
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -14727,6 +12961,760 @@
       "unreachableConsumers": []
     },
     {
+      "name": "abandonPaymentRequest",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments/:param/abandonment",
+          "normalizedPath": "/payments/:param/abandonment",
+          "normalizedKey": "POST /payments/:param/abandonment",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "abandonPaymentRequest",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createPaymentExecutionRecordAttemptState",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "pure",
+      "returnProvenance": "unverified",
+      "requests": [],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createPaymentRequest",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments",
+          "normalizedPath": "/payments",
+          "normalizedKey": "POST /payments",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createPaymentRequest",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "delegatePaymentApproval",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments/:param/approval-delegation",
+          "normalizedPath": "/payments/:param/approval-delegation",
+          "normalizedKey": "POST /payments/:param/approval-delegation",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "delegatePaymentApproval",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "downloadPaymentLedgerExport",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "none",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 107,
+          "method": "GET",
+          "path": "/payments/ledger-export?:param",
+          "normalizedPath": "/payments/ledger-export",
+          "normalizedKey": "GET /payments/ledger-export",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "downloadPaymentLedgerExport",
+              "downloadWorkbook"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentListPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "executePaymentApprovalReviewAction",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments/:param/approval",
+          "normalizedPath": "/payments/:param/approval",
+          "normalizedKey": "POST /payments/:param/approval",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "executePaymentApprovalReviewAction",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractPaymentApplication",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 68,
+          "method": "GET",
+          "path": "/payments/contract-application?contractVersionId=:param",
+          "normalizedPath": "/payments/contract-application",
+          "normalizedKey": "GET /payments/contract-application",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractPaymentApplication",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentActionCapability",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 68,
+          "method": "GET",
+          "path": "/payments/:param/capability",
+          "normalizedPath": "/payments/:param/capability",
+          "normalizedKey": "GET /payments/:param/capability",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentActionCapability",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentContractOptions",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 68,
+          "method": "GET",
+          "path": "/contracts/payment-create-options?projectId=:param",
+          "normalizedPath": "/contracts/payment-create-options",
+          "normalizedKey": "GET /contracts/payment-create-options",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentContractOptions",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentCreateCapability",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 68,
+          "method": "GET",
+          "path": "/payments/create-capability?projectId=:param",
+          "normalizedPath": "/payments/create-capability",
+          "normalizedKey": "GET /payments/create-capability",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentCreateCapability",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentWorkbenchPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentDetail",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 68,
+          "method": "GET",
+          "path": "/payments/:param",
+          "normalizedPath": "/payments/:param",
+          "normalizedKey": "GET /payments/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentDetail",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentLedger",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 68,
+          "method": "GET",
+          "path": "/payments",
+          "normalizedPath": "/payments",
+          "normalizedKey": "GET /payments",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentLedger",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchPaymentLifecycleLedger",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 68,
+          "method": "GET",
+          "path": "/payments?:param",
+          "normalizedPath": "/payments",
+          "normalizedKey": "GET /payments",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchPaymentLifecycleLedger",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "generatePaymentPdfArchive",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments/:param/pdf-generation",
+          "normalizedPath": "/payments/:param/pdf-generation",
+          "normalizedKey": "POST /payments/:param/pdf-generation",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "generatePaymentPdfArchive",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "preparePaymentApprovalReviewAction",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 68,
+          "method": "GET",
+          "path": "/payments/:param",
+          "normalizedPath": "/payments/:param",
+          "normalizedKey": "GET /payments/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "preparePaymentApprovalReviewAction",
+              "fetchPaymentDetail",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "recordPaymentExecution",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments/:param/executions",
+          "normalizedPath": "/payments/:param/executions",
+          "normalizedKey": "POST /payments/:param/executions",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordPaymentExecution",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "recordPaymentExecutionWithUpload",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 68,
+          "method": "GET",
+          "path": "/payments/:param",
+          "normalizedPath": "/payments/:param",
+          "normalizedKey": "GET /payments/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "recordPaymentExecutionWithUpload",
+              "executePaymentExecutionRecord",
+              "verifyPaymentExecutionPreflight",
+              "fetchPaymentDetail",
+              "readJson"
+            ]
+          ]
+        },
+        {
+          "kind": "main",
+          "sourceLine": 85,
+          "method": "POST",
+          "path": "/payments/:param/execution-voucher-file-uploads",
+          "normalizedPath": "/payments/:param/execution-voucher-file-uploads",
+          "normalizedKey": "POST /payments/:param/execution-voucher-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "recordPaymentExecutionWithUpload",
+              "executePaymentExecutionRecord",
+              "uploadPaymentExecutionPrivateFile",
+              "postForm"
+            ]
+          ]
+        },
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments/:param/executions",
+          "normalizedPath": "/payments/:param/executions",
+          "normalizedKey": "POST /payments/:param/executions",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordPaymentExecutionWithUpload",
+              "executePaymentExecutionRecord",
+              "recordPaymentExecution",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "recordPaymentFinance",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments/:param/finance-records",
+          "normalizedPath": "/payments/:param/finance-records",
+          "normalizedKey": "POST /payments/:param/finance-records",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordPaymentFinance",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "recordPaymentPdfArchive",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments/:param/pdf-archive",
+          "normalizedPath": "/payments/:param/pdf-archive",
+          "normalizedKey": "POST /payments/:param/pdf-archive",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordPaymentPdfArchive",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reviseAndSubmitPaymentRequest",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments/:param/revision-submission",
+          "normalizedPath": "/payments/:param/revision-submission",
+          "normalizedKey": "POST /payments/:param/revision-submission",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reviseAndSubmitPaymentRequest",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "transferPaymentApproval",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments/:param/approval-transfer",
+          "normalizedPath": "/payments/:param/approval-transfer",
+          "normalizedKey": "POST /payments/:param/approval-transfer",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "transferPaymentApproval",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadPaymentExecutionPrivateFile",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 85,
+          "method": "POST",
+          "path": "/payments/:param/execution-voucher-file-uploads",
+          "normalizedPath": "/payments/:param/execution-voucher-file-uploads",
+          "normalizedKey": "POST /payments/:param/execution-voucher-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadPaymentExecutionPrivateFile",
+              "postForm"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadPaymentPdfArchivePrivateFile",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 85,
+          "method": "POST",
+          "path": "/payments/:param/pdf-archive-file-uploads",
+          "normalizedPath": "/payments/:param/pdf-archive-file-uploads",
+          "normalizedKey": "POST /payments/:param/pdf-archive-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadPaymentPdfArchivePrivateFile",
+              "postForm"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "withdrawPaymentApproval",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments/:param/approval-withdrawal",
+          "normalizedPath": "/payments/:param/approval-withdrawal",
+          "normalizedKey": "POST /payments/:param/approval-withdrawal",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "withdrawPaymentApproval",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "withdrawPaymentRemainder",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/payments/:param/remainder-withdrawal",
+          "normalizedPath": "/payments/:param/remainder-withdrawal",
+          "normalizedKey": "POST /payments/:param/remainder-withdrawal",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "withdrawPaymentRemainder",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "fetchFinancialCorrectionCapability",
       "apiFile": "apps/web-admin/src/api/payment-financial.api.ts",
       "kind": "transport",
@@ -14751,6 +13739,460 @@
         "apps/web-admin/src/pages/corrections/FinancialCorrectionEntryPage.vue"
       ],
       "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "completeCanvasSignatureHandoff",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 61,
+          "method": "POST",
+          "path": "/me/signature/canvas-handoffs/:param/complete",
+          "normalizedPath": "/me/signature/canvas-handoffs/:param/complete",
+          "normalizedKey": "POST /me/signature/canvas-handoffs/:param/complete",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "completeCanvasSignatureHandoff",
+              "postForm"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settings/HandwrittenSignaturePage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createArchiveDownloadPackage",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 160,
+          "method": "POST",
+          "path": "/files/download-package",
+          "normalizedPath": "/files/download-package",
+          "normalizedKey": "POST /files/download-package",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createArchiveDownloadPackage"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/archives/ArchiveListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createCanvasSignatureHandoff",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 50,
+          "method": "POST",
+          "path": "/me/signature/canvas-handoffs",
+          "normalizedPath": "/me/signature/canvas-handoffs",
+          "normalizedKey": "POST /me/signature/canvas-handoffs",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createCanvasSignatureHandoff",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/JgSignatureHandoff.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "createPrivateFileDownloadTicket",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 50,
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedPath": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "createPrivateFileDownloadTicket",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
+        "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "downloadApprovalForm",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 198,
+          "method": "POST",
+          "path": "/approval-forms/:param/:param/download",
+          "normalizedPath": "/approval-forms/:param/:param/download",
+          "normalizedKey": "POST /approval-forms/:param/:param/download",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "downloadApprovalForm"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/approval/ApprovalDocumentDownload.vue",
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
+        "apps/web-admin/src/pages/spot-procurement/SpotProcurementDetailPage.vue",
+        "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/pages/approval-center/approval-documents-download.test.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "downloadPrivateFileByTicket",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 44,
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedPath": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "downloadPrivateFileByTicket",
+              "getPrivateFileDownloadTicketCapability",
+              "readJson"
+            ]
+          ]
+        },
+        {
+          "kind": "main",
+          "sourceLine": 50,
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedPath": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "downloadPrivateFileByTicket",
+              "createPrivateFileDownloadTicket",
+              "postJson"
+            ]
+          ]
+        },
+        {
+          "kind": "ticket_followup",
+          "sourceLine": 124,
+          "method": "GET",
+          "ticketField": "downloadUrl",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "downloadPrivateFileByTicket"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
+        "apps/web-admin/src/components/files/PrivatePdfActions.vue",
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+        "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
+        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
+        "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+        "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+        "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "getArchiveDownloadPackageCapability",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 44,
+          "method": "GET",
+          "path": "/files/download-package-capability?fileIds=:param",
+          "normalizedPath": "/files/download-package-capability",
+          "normalizedKey": "GET /files/download-package-capability",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "getArchiveDownloadPackageCapability",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/archives/ArchiveListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "getCanvasSignatureCapabilities",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 44,
+          "method": "GET",
+          "path": "/me/signature/canvas-capabilities",
+          "normalizedPath": "/me/signature/canvas-capabilities",
+          "normalizedKey": "GET /me/signature/canvas-capabilities",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "getCanvasSignatureCapabilities",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/JgSignatureHandoff.vue",
+        "apps/web-admin/src/pages/settings/SettingsPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "getCanvasSignatureHandoff",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 44,
+          "method": "GET",
+          "path": "/me/signature/canvas-handoffs/:param",
+          "normalizedPath": "/me/signature/canvas-handoffs/:param",
+          "normalizedKey": "GET /me/signature/canvas-handoffs/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "getCanvasSignatureHandoff",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/JgSignatureHandoff.vue",
+        "apps/web-admin/src/pages/settings/HandwrittenSignaturePage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "getPrivateFileDownloadTicketCapability",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 44,
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedPath": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "getPrivateFileDownloadTicketCapability",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/files/PrivatePdfActions.vue",
+        "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+        "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
+        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+        "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+        "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",
+        "apps/web-admin/src/pages/settlements/HistoricalSettlementDraftPage.vue",
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
+        "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "getSignatureTicket",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 44,
+          "method": "GET",
+          "path": "/me/signature/ticket",
+          "normalizedPath": "/me/signature/ticket",
+          "normalizedKey": "GET /me/signature/ticket",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "getSignatureTicket",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settings/SettingsPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadCanvasSignature",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 61,
+          "method": "POST",
+          "path": "/me/signature/canvas",
+          "normalizedPath": "/me/signature/canvas",
+          "normalizedKey": "POST /me/signature/canvas",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadCanvasSignature",
+              "postForm"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settings/SettingsPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadPrivateFile",
+      "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 61,
+          "method": "POST",
+          "path": "/files",
+          "normalizedPath": "/files",
+          "normalizedKey": "POST /files",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadPrivateFile",
+              "postForm"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
+        "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
+        "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
+        "apps/web-admin/src/pages/contract-templates/LayoutTemplateEditorPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
+        "apps/web-admin/src/pages/contracts/ContractSignedArchiveDualReviewSection.vue",
+        "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
+        "apps/web-admin/src/pages/contracts/use-contract-signed-archive.ts",
+        "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+        "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
+        "apps/web-admin/src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue",
+        "apps/web-admin/src/pages/settlement-templates/SettlementTemplateEditorPage.vue"
+      ],
       "unreachableConsumers": []
     },
     {
@@ -18557,6 +17999,564 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
       ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmSettlementArchive",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 63,
+          "method": "POST",
+          "path": "/settlements/:param/archive-confirmation",
+          "normalizedPath": "/settlements/:param/archive-confirmation",
+          "normalizedKey": "POST /settlements/:param/archive-confirmation",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmSettlementArchive",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "downloadSettlementAttachmentTemplate",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "none",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 377,
+          "method": "GET",
+          "path": "/settlements/:param/attachment-templates/:param/download",
+          "normalizedPath": "/settlements/:param/attachment-templates/:param/download",
+          "normalizedKey": "GET /settlements/:param/attachment-templates/:param/download",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "downloadSettlementAttachmentTemplate"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "downloadSettlementDraftExcel",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "none",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 364,
+          "method": "GET",
+          "path": "/settlements/:param/draft-excel",
+          "normalizedPath": "/settlements/:param/draft-excel",
+          "normalizedKey": "GET /settlements/:param/draft-excel",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "downloadSettlementDraftExcel"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "downloadSettlementLatestApprovalPdf",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "none",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 392,
+          "method": "POST",
+          "path": "/settlements/:param/approval-pdf/latest",
+          "normalizedPath": "/settlements/:param/approval-pdf/latest",
+          "normalizedKey": "POST /settlements/:param/approval-pdf/latest",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "downloadSettlementLatestApprovalPdf"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "downloadSettlementLedgerExport",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "none",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 96,
+          "method": "GET",
+          "path": "/settlements/ledger-export",
+          "normalizedPath": "/settlements/ledger-export",
+          "normalizedKey": "GET /settlements/ledger-export",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "downloadSettlementLedgerExport",
+              "downloadWorkbook"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "downloadSignedSettlementLedgerExport",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "none",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 96,
+          "method": "GET",
+          "path": "/settlements/signed-ledger-export?:param",
+          "normalizedPath": "/settlements/signed-ledger-export",
+          "normalizedKey": "GET /settlements/signed-ledger-export",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "downloadSignedSettlementLedgerExport",
+              "downloadWorkbook"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
+        "apps/web-admin/src/pages/settlements/SignedSettlementLedgerPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchSettlementActionCapability",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 57,
+          "method": "GET",
+          "path": "/settlements/:param/capability",
+          "normalizedPath": "/settlements/:param/capability",
+          "normalizedKey": "GET /settlements/:param/capability",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSettlementActionCapability",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue",
+        "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchSettlementContractOptions",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 57,
+          "method": "GET",
+          "path": "/contracts/settlement-create-options?projectId=:param",
+          "normalizedPath": "/contracts/settlement-create-options",
+          "normalizedKey": "GET /contracts/settlement-create-options",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSettlementContractOptions",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchSettlementDetail",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 57,
+          "method": "GET",
+          "path": "/settlements/:param",
+          "normalizedPath": "/settlements/:param",
+          "normalizedKey": "GET /settlements/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSettlementDetail",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchSettlementLedger",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 57,
+          "method": "GET",
+          "path": "/settlements",
+          "normalizedPath": "/settlements",
+          "normalizedKey": "GET /settlements",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSettlementLedger",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/search/GlobalSearchPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchSettlementLifecycleLedger",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 57,
+          "method": "GET",
+          "path": "/settlements/lifecycle-ledger?:param",
+          "normalizedPath": "/settlements/lifecycle-ledger",
+          "normalizedKey": "GET /settlements/lifecycle-ledger",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSettlementLifecycleLedger",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchSettlementWorkbenchLedger",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 57,
+          "method": "GET",
+          "path": "/settlements/workbench?:param",
+          "normalizedPath": "/settlements/workbench",
+          "normalizedKey": "GET /settlements/workbench",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSettlementWorkbenchLedger",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementListPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchSignedSettlementLedger",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 57,
+          "method": "GET",
+          "path": "/settlements/signed-ledger",
+          "normalizedPath": "/settlements/signed-ledger",
+          "normalizedKey": "GET /settlements/signed-ledger",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSignedSettlementLedger",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
+        "apps/web-admin/src/pages/settlements/SignedSettlementLedgerPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "generateSettlementPdfArchive",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 63,
+          "method": "POST",
+          "path": "/settlements/:param/pdf-generation",
+          "normalizedPath": "/settlements/:param/pdf-generation",
+          "normalizedKey": "POST /settlements/:param/pdf-generation",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "generateSettlementPdfArchive",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "regenerateSettlementSignedDocument",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 63,
+          "method": "POST",
+          "path": "/settlements/:param/signed-document-regeneration",
+          "normalizedPath": "/settlements/:param/signed-document-regeneration",
+          "normalizedKey": "POST /settlements/:param/signed-document-regeneration",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "regenerateSettlementSignedDocument",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "retrySettlementSignedDocumentGeneration",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 63,
+          "method": "POST",
+          "path": "/settlements/:param/signed-document-generation-retry",
+          "normalizedPath": "/settlements/:param/signed-document-generation-retry",
+          "normalizedKey": "POST /settlements/:param/signed-document-generation-retry",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "retrySettlementSignedDocumentGeneration",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadSettlementArchiveFile",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 63,
+          "method": "POST",
+          "path": "/settlements/:param/archive-files",
+          "normalizedPath": "/settlements/:param/archive-files",
+          "normalizedKey": "POST /settlements/:param/archive-files",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "uploadSettlementArchiveFile",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/core-flow-read.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadSettlementArchivePrivateFile",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/settlements/:param/archive-file-uploads",
+          "normalizedPath": "/settlements/:param/archive-file-uploads",
+          "normalizedKey": "POST /settlements/:param/archive-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadSettlementArchivePrivateFile",
+              "uploadSettlementPrivateFile",
+              "postForm"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/SettlementDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadSettlementRecoveryPrivateFile",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 74,
+          "method": "POST",
+          "path": "/settlements/:param/recovery-file-uploads",
+          "normalizedPath": "/settlements/:param/recovery-file-uploads",
+          "normalizedKey": "POST /settlements/:param/recovery-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadSettlementRecoveryPrivateFile",
+              "uploadSettlementPrivateFile",
+              "postForm"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue"
+      ],
+      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -23061,26 +23061,26 @@
       "reason": "No production consumer; retained only by API unit tests."
     },
     {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
       "wrapper": "fetchActiveContractNumberRules",
       "classification": "test_only",
       "reason": "No production consumer; retained only by API unit tests."
     },
     {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
       "wrapper": "fetchContractWorkbenchLedger",
       "classification": "test_only",
       "reason": "No production consumer; retained only by API unit tests."
     },
     {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "wrapper": "fetchSettlementLifecycleLedger",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
+      "wrapper": "recordPaymentExecution",
       "classification": "test_only",
       "reason": "No production consumer; retained only by API unit tests."
     },
     {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-      "wrapper": "recordPaymentExecution",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
+      "wrapper": "fetchSettlementLifecycleLedger",
       "classification": "test_only",
       "reason": "No production consumer; retained only by API unit tests."
     },
@@ -23145,7 +23145,7 @@
       "reason": "No production consumer; retained only by API unit tests."
     },
     {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "wrapper": "uploadPaymentExecutionPrivateFile",
       "classification": "unreferenced",
       "reason": "No production or test consumer; not part of the active Phase 1 UI surface."
@@ -23175,7 +23175,7 @@
       "reason": "Task09 CON09 requires manual template selection without recommendations; these two wrappers have no production consumer after removing the former scenario recommendation flow. Retained API unit tests and backend APIs pending task43 retirement."
     },
     {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
       "wrapper": "fetchContractChangeEligibility",
       "classification": "test_only",
       "reason": "The signed-supplement workflow (SignedContractChanges, #395) replaces legacy contract change drafts; the remaining eligibility wrapper covers only the historical read."
@@ -23193,7 +23193,7 @@
       "reason": "#403 返工的批次读/改适配器暂无生产消费者（批次面板只用创建/付款/更正/退款）；由 #405 合入集成分支时按既有退休登记机制显式登记，避免整站门禁把 #403 残留算作 #405 回归。"
     },
     {
-      "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+      "apiFile": "apps/web-admin/src/api/settlement-core.api.ts",
       "wrapper": "fetchSettlementContractOptions",
       "classification": "test_only",
       "reason": "Issue #425 removes the old settlement editor from authenticated Web routes; historical test adapters stay available without a production consumer."
@@ -23794,12 +23794,12 @@
       "normalizedKey": "GET /contract-number-rules",
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
-          "wrapper": "listContractNumberRules"
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
+          "wrapper": "fetchActiveContractNumberRules"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
-          "wrapper": "fetchActiveContractNumberRules"
+          "apiFile": "apps/web-admin/src/api/contract-workbench.api.ts",
+          "wrapper": "listContractNumberRules"
         }
       ]
     },
@@ -23820,19 +23820,19 @@
       "normalizedKey": "GET /contracts/:param",
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "executeContractSigningMaterialChange"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "fetchContractDetail"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "prepareContractApprovalReviewAction"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/contract-core.api.ts",
           "wrapper": "prepareContractApprovalWithdrawalAction"
         }
       ]
@@ -23929,11 +23929,11 @@
       "normalizedKey": "GET /payments",
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "fetchPaymentLedger"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "fetchPaymentLifecycleLedger"
         }
       ]
@@ -23942,15 +23942,15 @@
       "normalizedKey": "GET /payments/:param",
       "wrappers": [
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "fetchPaymentDetail"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "preparePaymentApprovalReviewAction"
         },
         {
-          "apiFile": "apps/web-admin/src/api/core-flow-read.api.ts",
+          "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
           "wrapper": "recordPaymentExecutionWithUpload"
         }
       ]

@@ -9,7 +9,8 @@ import { inspectWholeSitePageActionManifest } from "./lib/whole-site-page-action
 const sourceRoot = fileURLToPath(new URL("../", import.meta.url));
 const web = "apps/web-admin/src";
 const page = `${web}/pages/contracts/ContractDetailPage.vue`;
-const api = `${web}/api/core-flow-read.api.ts`;
+const barrelApi = `${web}/api/core-flow-read.api.ts`;
+const api = `${web}/api/contract-core.api.ts`;
 const routePath = "/合同管理/:contractId";
 const ids = ["contract-approval.review-approve", "contract-approval.review-reject", "contract-approval.withdraw"];
 const registryPath = "docs/product/manifests/web-page-actions.registry.json";
@@ -51,19 +52,13 @@ async function fixture(t, { pageEdit = text => text, routeEdit = route => route,
     write(registryPath, { schemaVersion: 1, actions }),
     write(webManifestPath, {
       schemaVersion: 1, status: "ready", wrappers, blockers: {}, authTransportExceptions: [],
-      evidence: { productionModuleCount: splitApiFile ? 9 : 8, reachableProductionModuleCount: splitApiFile ? 9 : 8 },
+      evidence: { productionModuleCount: 9, reachableProductionModuleCount: 9 },
       scope: webManifest.scope
     }),
-    write(nestManifestPath, { schemaVersion: 1, authorizationScope: "guard_metadata_only", routes })
+    write(nestManifestPath, { schemaVersion: 1, authorizationScope: "guard_metadata_only", routes }),
+    source(api).then(text => write(targetApi, text)),
+    write(barrelApi, `export * from "./${targetApi.split("/").at(-1).replace(/\.ts$/, "")}";\n`)
   ];
-  if (splitApiFile) {
-    writes.push(
-      source(api).then(text => write(splitApiFile, text)),
-      write(api, `export * from "./${splitApiFile.split("/").at(-1).replace(/\.ts$/, "")}";\n`)
-    );
-  } else {
-    writes.push(source(api).then(text => write(api, text)));
-  }
   await Promise.all(writes);
   return inspectWholeSitePageActionManifest({ root });
 }
