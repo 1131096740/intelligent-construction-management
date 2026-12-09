@@ -506,6 +506,10 @@ jobs:
               ;;
           esac
 
+      - name: Verify jiangkong_runtime least-privilege SQL grants (PostgreSQL 16)
+        if: matrix.group == 'contract_simple_takeover'
+        run: node services/api/prisma/run-runtime-role-grants-local.cjs
+
   release-gates:
     name: Release gates
     if: ${{ always() }}
