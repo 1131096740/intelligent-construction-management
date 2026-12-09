@@ -1181,7 +1181,10 @@
         label="施工企业业务接管"
       >
         <AffiliateCompanyContractPanel :project-id="selectedProjectId" />
-        <AffiliateBusinessLedgerPanel :project-id="selectedProjectId" />
+        <AffiliateBusinessLedgerPanel
+          :project-id="selectedProjectId"
+          :initial-payment-request-id="routeAffiliatePaymentRequestId"
+        />
       </t-tab-panel>
       <t-tab-panel
         v-if="selectedProjectId"
@@ -1542,7 +1545,14 @@ const overviewRequestOwner = createProjectOverviewRequestOwner();
 const selectedProjectId = ref("");
 const loadedProjectId = ref("");
 const projectSwitching = ref(false);
-const activeTab = ref("overview");
+const routeAffiliatePaymentRequestId = computed(() =>
+  typeof route.query.affiliatePaymentRequestId === "string"
+    ? route.query.affiliatePaymentRequestId.trim()
+    : ""
+);
+const activeTab = ref(
+  routeAffiliatePaymentRequestId.value ? "affiliate-business" : "overview"
+);
 const loadingProjects = ref(false);
 const loadingOverview = ref(false);
 const loadingExecutiveOverview = ref(false);

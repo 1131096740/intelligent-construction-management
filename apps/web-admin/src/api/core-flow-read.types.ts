@@ -674,10 +674,19 @@ export interface CreateSettlementReadModel {
 }
 
 export interface CreatePaymentRequestPayload {
-  sourceType?: "settlement" | "signed_settlement" | "contract_advance" | "contract_due";
+  sourceType?:
+    | "settlement"
+    | "signed_settlement"
+    | "contract_advance"
+    | "contract_due"
+    | "affiliate_settlement_fact"
+    | "affiliate_direct_payment";
+  paymentSubjectType?: "our_company" | "affiliate";
   settlementId?: string;
   signedSettlementId?: string;
   contractVersionId?: string;
+  affiliateContractFactId?: string;
+  affiliateSettlementFactId?: string;
   paymentTermsVersionId?: string;
   expectedAgreementFingerprint?: string;
   paymentTermsStageId?: string;

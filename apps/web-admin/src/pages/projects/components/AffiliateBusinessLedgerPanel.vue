@@ -35,7 +35,12 @@ import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue
 import { formatUnknownApiError } from "../../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
 
-const props = defineProps<{ projectId: string; startWithUpwardSettlement?: boolean }>();
+const props = defineProps<{
+  projectId: string;
+  startWithUpwardSettlement?: boolean;
+  initialPaymentRequestId?: string;
+  initialQuickAction?: "contract" | "settlement" | "payment";
+}>();
 
 type RecordType = ProjectAffiliateBusinessFactType;
 type AdjustmentMode = ProjectAffiliateEntryKind;
@@ -203,7 +208,30 @@ const drawerTitle = computed(() => {
 });
 const canSubmitRecord = computed(() => !recordBusy.value);
 
-onMounted(async () => { await load(); if (props.startWithUpwardSettlement) { openRecord("settlement"); settlementRelationship.value = "upward"; activeTab.value = "settlement"; } });
+onMounted(async () => {
+  await load();
+  if (props.startWithUpwardSettlement) {
+    openRecord("settlement");
+    settlementRelationship.value = "upward";
+    activeTab.value = "settlement";
+  } else if (props.initialPaymentRequestId?.trim()) {
+    activeTab.value = "payment";
+    openRecord("payment");
+    paymentForm.value.paymentRequestCode = props.initialPaymentRequestId.trim();
+  } else if (props.initialQuickAction) {
+    activeTab.value = props.initialQuickAction;
+    openRecord(props.initialQuickAction);
+  }
+});
+watch(
+  () => props.initialPaymentRequestId,
+  (nextId) => {
+    if (!nextId?.trim()) return;
+    activeTab.value = "payment";
+    openRecord("payment");
+    paymentForm.value.paymentRequestCode = nextId.trim();
+  }
+);
 watch(
   () => props.projectId,
   () => {

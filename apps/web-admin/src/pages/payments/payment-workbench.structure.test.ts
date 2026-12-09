@@ -185,4 +185,13 @@ describe("payment workbench structure", () => {
     expect(fundExecutionApi).not.toContain('"payment_execution"');
     expect(detail).not.toMatch(/payableRef|bankAccountReference/u);
   });
+
+  it("supports off-book construction-enterprise payment requests with explicit non-cashier warning", () => {
+    expect(workbench).toContain("fetchAffiliateContractPaymentApplication");
+    expect(workbench).toContain("affiliate_settlement_fact");
+    expect(workbench).toContain("affiliate_direct_payment");
+    expect(workbench).toContain("施工企业直接付款需求（由施工企业对外支付，非我方出纳出款）");
+    expect(detail).toContain("施工企业直接付款需求（由施工企业对外支付，非我方出纳出款）");
+    expect(detail).toContain("affiliatePaymentRequestId=");
+  });
 });

@@ -36,7 +36,13 @@ export interface GenericDirectCapacityItem {
   value: string;
 }
 
-export type PaymentCreateSourceType = "settlement" | "signed_settlement" | "contract_due" | "contract_advance";
+export type PaymentCreateSourceType =
+  | "settlement"
+  | "signed_settlement"
+  | "contract_due"
+  | "contract_advance"
+  | "affiliate_settlement_fact"
+  | "affiliate_direct_payment";
 
 export interface PaymentCreateSourceOption {
   value: PaymentCreateSourceType;
@@ -145,6 +151,12 @@ export const paymentCreateSourceOptions: PaymentCreateSourceOption[] = [
   { value: "contract_advance", label: "合同预付款（先款后货）" },
   { value: "signed_settlement", label: "已签结算最近确认一期" },
   { value: "settlement", label: "单张结算付款" }
+];
+
+export const affiliatePaymentCreateSourceOptions: PaymentCreateSourceOption[] = [
+  { value: "affiliate_settlement_fact", label: "表外合同已确认结算" },
+  { value: "signed_settlement", label: "已签结算最近确认一期" },
+  { value: "affiliate_direct_payment", label: "表外通用直接付款（无结算）" }
 ];
 
 export const paymentLedgerColumns: PrimaryTableCol<PaymentLedgerRow>[] = [
