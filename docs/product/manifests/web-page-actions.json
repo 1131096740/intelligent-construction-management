@@ -12,12 +12,12 @@
     "registeredActionCount": 439,
     "pageActionCount": 95,
     "backgroundActionCount": 344,
-    "reachableVueFileCount": 237,
-    "routeRootCount": 87,
-    "totalVueFileCount": 243,
-    "parsedVueFileCount": 243,
-    "reachableProductionModuleCount": 410,
-    "templateEventDirectiveCount": 1513,
+    "reachableVueFileCount": 239,
+    "routeRootCount": 88,
+    "totalVueFileCount": 245,
+    "parsedVueFileCount": 245,
+    "reachableProductionModuleCount": 412,
+    "templateEventDirectiveCount": 1531,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 441,
     "candidateProductionMutationConsumerCount": 441,
@@ -26,10 +26,10 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 423,
-    "reachableProductionModuleCount": 410,
-    "totalVueFileCount": 243,
-    "parsedVueFileCount": 243
+    "totalProductionModuleCount": 425,
+    "reachableProductionModuleCount": 412,
+    "totalVueFileCount": 245,
+    "parsedVueFileCount": 245
   },
   "actions": [
     {
@@ -43,6 +43,7 @@
         "/历史经营接管",
         "/合同台账",
         "/合同工作台",
+        "/合同工作台/已签补录",
         "/清分工作台",
         "/结算工作台",
         "/统一资金办理工作台",
@@ -116,6 +117,7 @@
         "/历史经营接管",
         "/合同台账",
         "/合同工作台",
+        "/合同工作台/已签补录",
         "/清分工作台",
         "/结算工作台",
         "/统一资金办理工作台",
@@ -6551,7 +6553,7 @@
         "event": "call",
         "handler": "abandonTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 919,
+        "sourceLine": 973,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6619,7 +6621,7 @@
         "event": "call",
         "handler": "approveTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 901,
+        "sourceLine": 955,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6683,7 +6685,7 @@
         "event": "call",
         "handler": "createTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 808,
+        "sourceLine": 862,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6748,7 +6750,7 @@
         "event": "call",
         "handler": "deleteTakeoverDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 910,
+        "sourceLine": 964,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6816,7 +6818,7 @@
         "event": "call",
         "handler": "exportTakeoverBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 853,
+        "sourceLine": 907,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -6888,7 +6890,7 @@
         "event": "call",
         "handler": "confirmTakeoverFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 871,
+        "sourceLine": 925,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6952,7 +6954,7 @@
         "event": "call",
         "handler": "rejectTakeoverFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 883,
+        "sourceLine": 937,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7016,7 +7018,7 @@
         "event": "call",
         "handler": "importTakeoverBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 844,
+        "sourceLine": 898,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7080,7 +7082,7 @@
         "event": "call",
         "handler": "rejectTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 892,
+        "sourceLine": 946,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7144,7 +7146,7 @@
         "event": "call",
         "handler": "removeSignedScanWithCapability",
         "kind": "background_call",
-        "sourceLine": 835,
+        "sourceLine": 889,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7208,7 +7210,7 @@
         "event": "call",
         "handler": "saveTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 817,
+        "sourceLine": 871,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7272,7 +7274,7 @@
         "event": "call",
         "handler": "submitTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 862,
+        "sourceLine": 916,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7336,7 +7338,7 @@
         "event": "call",
         "handler": "uploadSignedScanWithCapability",
         "kind": "background_call",
-        "sourceLine": 826,
+        "sourceLine": 880,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19548,6 +19550,7 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
+        "/合同工作台/已签补录",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
@@ -19865,6 +19868,7 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
+        "/合同工作台/已签补录",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
@@ -19982,6 +19986,7 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
+        "/合同工作台/已签补录",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
@@ -20083,6 +20088,7 @@
         "/项目经营"
       ],
       "ownerRoutePaths": [
+        "/合同工作台/已签补录",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/OwnerContractPanel.vue",
@@ -24722,6 +24728,7 @@
         "/历史经营接管",
         "/合同台账",
         "/合同工作台",
+        "/合同工作台/已签补录",
         "/清分工作台",
         "/结算工作台",
         "/统一资金办理工作台",
@@ -24734,7 +24741,7 @@
         "event": "call",
         "handler": "confirmProjectAffiliateContractFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 694,
+        "sourceLine": 695,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24795,6 +24802,7 @@
         "/历史经营接管",
         "/合同台账",
         "/合同工作台",
+        "/合同工作台/已签补录",
         "/清分工作台",
         "/结算工作台",
         "/统一资金办理工作台",
@@ -24807,7 +24815,7 @@
         "event": "call",
         "handler": "uploadProjectAffiliateContractEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 572,
+        "sourceLine": 573,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24868,6 +24876,7 @@
         "/历史经营接管",
         "/合同台账",
         "/合同工作台",
+        "/合同工作台/已签补录",
         "/清分工作台",
         "/结算工作台",
         "/统一资金办理工作台",
@@ -24880,7 +24889,7 @@
         "event": "call",
         "handler": "recordProjectAffiliateContractFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 497,
+        "sourceLine": 498,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24941,6 +24950,7 @@
         "/历史经营接管",
         "/合同台账",
         "/合同工作台",
+        "/合同工作台/已签补录",
         "/清分工作台",
         "/结算工作台",
         "/统一资金办理工作台",
@@ -24953,7 +24963,7 @@
         "event": "call",
         "handler": "supplementProjectAffiliateBusinessEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 790,
+        "sourceLine": 791,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25050,6 +25060,7 @@
         "/历史经营接管",
         "/合同台账",
         "/合同工作台",
+        "/合同工作台/已签补录",
         "/清分工作台",
         "/结算工作台",
         "/统一资金办理工作台",
@@ -25062,7 +25073,7 @@
         "event": "call",
         "handler": "confirmProjectAffiliatePaymentFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 736,
+        "sourceLine": 737,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25123,6 +25134,7 @@
         "/历史经营接管",
         "/合同台账",
         "/合同工作台",
+        "/合同工作台/已签补录",
         "/清分工作台",
         "/结算工作台",
         "/统一资金办理工作台",
@@ -25135,7 +25147,7 @@
         "event": "call",
         "handler": "uploadProjectAffiliatePaymentEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 622,
+        "sourceLine": 623,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25196,6 +25208,7 @@
         "/历史经营接管",
         "/合同台账",
         "/合同工作台",
+        "/合同工作台/已签补录",
         "/清分工作台",
         "/结算工作台",
         "/统一资金办理工作台",
@@ -25208,7 +25221,7 @@
         "event": "call",
         "handler": "recordProjectAffiliatePaymentFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 547,
+        "sourceLine": 548,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25269,6 +25282,7 @@
         "/历史经营接管",
         "/合同台账",
         "/合同工作台",
+        "/合同工作台/已签补录",
         "/清分工作台",
         "/结算工作台",
         "/统一资金办理工作台",
@@ -25281,7 +25295,7 @@
         "event": "call",
         "handler": "confirmProjectAffiliateSettlementFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 715,
+        "sourceLine": 716,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25342,6 +25356,7 @@
         "/历史经营接管",
         "/合同台账",
         "/合同工作台",
+        "/合同工作台/已签补录",
         "/清分工作台",
         "/结算工作台",
         "/统一资金办理工作台",
@@ -25354,7 +25369,7 @@
         "event": "call",
         "handler": "uploadProjectAffiliateSettlementEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 597,
+        "sourceLine": 598,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25415,6 +25430,7 @@
         "/历史经营接管",
         "/合同台账",
         "/合同工作台",
+        "/合同工作台/已签补录",
         "/清分工作台",
         "/结算工作台",
         "/统一资金办理工作台",
@@ -25427,7 +25443,7 @@
         "event": "call",
         "handler": "recordProjectAffiliateSettlementFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 522,
+        "sourceLine": 523,
         "sourceColumn": 0
       },
       "semantic": "business_write",
