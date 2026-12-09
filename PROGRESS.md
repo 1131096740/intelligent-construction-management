@@ -1,11 +1,11 @@
 # 建工智管当前状态
 
-## 2026-12-08 生产上线 `96b4af8a4`（370 迁移基线 + 项目现金回流登记、待补合同暂付款与退回单据清理上线）
+## 2026-12-09 生产上线 `7419cc1e6`（370 迁移基线不变 + 四维体检第 9 批首波上线）
 
-- **线上版本**：`96b4af8a472be05e5757a9f32ffb4e8b455b5a8a`（`main`，在 `efc0208cc` 基础上合入 PR `#584`、`#581`、`#586`；数据库迁移升级至 **370 条**，新增 `#368` 退回单据放弃清理、`#369` 待补合同暂付款、`#370` 项目现金回流登记）。
-- **核心发布**：资金账户上线「项目现金回流登记」台账与三套账实时联动（支持表内/表外/无结算特例、整笔与部分混合回流、综合部主管登记及原登记人受护直接冲销）；同步上线待补合同暂付款全流程与全站退回单据放弃清理及「已结束」视图。详见回执 [2026-12-08-prod-96b4af8a4-370-cash-return-and-temp-advance.md](docs/progress/2026-12-08-prod-96b4af8a4-370-cash-return-and-temp-advance.md)。
-- **备份与回滚点**：发版前全库与文件备份 `20261208-215510`（884K + 78K）；旧前后端目录 `/srv/jiangkong/apps/.rollback-20261208-pre-96b4af8a4/{api,web-admin}`（完整保留上一版 `efc0208cc`）。
-- **上线验收**：`main` CI 13/13 全绿，同机隔离演练 `367 -> 370` 零报错；上线后 `jiangkong-api` / `nginx` / `postgresql` 及 3 个守护定时任务均为 `active`，5 秒探活通过且启动零告警，`runtime health ok`，`https://jgzg.site/` 返回 `200`，7 组受控接口（含 `/api/project-cash-returns`、`/api/temporary-contract-advances`）未鉴权均返回 `401`，剩余内存 `2.7Gi`、磁盘占用 `55%`（剩余 `26G`）。
+- **线上版本**：`7419cc1e6cc73c3881c5f9cf2e181790348794e7`（`main` CI `13/13` 全绿；数据库迁移保持 **370 条基线**不变，0 新增迁移）。
+- **核心发布**：在 `96b4af8a4` 基础上合入四维体检母单 `#510` 第 9 批首波成果——费用资金通知服务接入 `DutyNotificationPollingBase`（`#589`）、清单校验单进程提速 61.1% 并移除 4 份派生快照（`#593`）、前端 `core-flow-read.api.ts` 拆解瘦身 66.2%（`#595`）、7 大审批详情页全部接入共用壳 `JgApprovalDetailShell` 与共享布局样式（`#599`）。详见回执 [2026-12-09-prod-7419cc1e6-370-batch9-wave1-receipt.md](docs/progress/2026-12-09-prod-7419cc1e6-370-batch9-wave1-receipt.md)。
+- **备份与回滚点**：发版前全库与文件备份 `20261209-081555`（895K + 78K）；旧前后端目录 `/srv/jiangkong/apps/.rollback-20261209-pre-7419cc1e6/{api,web-admin}`（完整保留上一版 `96b4af8a4`）。
+- **上线验收**：`jiangkong-api` / `nginx` / `postgresql` 及 3 个守护定时任务均为 `active`，5 秒探活返回 `runtime health ok`，`GET /health` 返回 `200`，启动零告警（`+289ms`），`https://jgzg.site/` 返回 `200`，7 组受控接口未鉴权均返回 `401`，剩余内存 `2.7Gi`、磁盘占用 `55%`（剩余 `26G`）。
 - **下一步**：
-  1. 业务方在生产环境调整 `BX-20261208-004` 为「公共现金付款 + 归属本项目」并登记现金实付，结合真实业务试用「项目现金回流登记」与「待补合同暂付款」；
-  2. 历史上线回执归档见 [2026-12-08-prod-efc0208cc-367-public-cash-payment-subject.md](docs/progress/2026-12-08-prod-efc0208cc-367-public-cash-payment-subject.md) 与 [2026-12-08-prod-3699f075d-365-unified-approval-rejection-ux.md](docs/progress/2026-12-08-prod-3699f075d-365-unified-approval-rejection-ux.md)。
+  1. 合入 PR `#598`（B2a 短信清单瘦身），按需继续推进第 9 批剩余 `B2b -> 3b -> 4b` 与第 10 批线上观察尾项；
+  2. 历史上线回执归档见 [2026-12-08-prod-96b4af8a4-370-cash-return-and-temp-advance.md](docs/progress/2026-12-08-prod-96b4af8a4-370-cash-return-and-temp-advance.md) 与 [2026-12-08-prod-efc0208cc-367-public-cash-payment-subject.md](docs/progress/2026-12-08-prod-efc0208cc-367-public-cash-payment-subject.md)。
