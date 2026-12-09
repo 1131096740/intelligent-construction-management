@@ -32,7 +32,6 @@ model User {
   phone                              String?                                 @unique
   name                               String
   departmentId                       String?
-  wxOpenid                           String?                                 @unique
   passwordHash                       String?
   mustChangePassword                 Boolean                                 @default(true)
   sessionVersion                     Int                                     @default(0)
