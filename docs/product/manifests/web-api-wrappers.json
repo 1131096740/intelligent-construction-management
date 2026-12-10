@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 74,
-    "exportedFunctionCount": 796,
-    "transportWrapperCount": 777,
+    "apiModuleCount": 72,
+    "exportedFunctionCount": 789,
+    "transportWrapperCount": 770,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 862,
+    "mainRequestBindingCount": 855,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 803,
-    "productionConsumerCount": 652,
+    "requestEdgeCount": 796,
+    "productionConsumerCount": 645,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 440,
-    "reachableProductionModuleCount": 426
+    "productionModuleCount": 436,
+    "reachableProductionModuleCount": 422
   },
   "wrappers": [
     {
@@ -13506,126 +13506,6 @@
       "testConsumers": []
     },
     {
-      "name": "fetchInterEntityRelationships",
-      "apiFile": "apps/web-admin/src/api/payable-settlement.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 77,
-          "method": "GET",
-          "path": "/payable-settlements/inter-entity-relationships",
-          "normalizedPath": "/payable-settlements/inter-entity-relationships",
-          "normalizedKey": "GET /payable-settlements/inter-entity-relationships",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchInterEntityRelationships",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/payable-settlement.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payable-settlements/PayableSettlementWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchPayableSettlementCapabilities",
-      "apiFile": "apps/web-admin/src/api/payable-settlement.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 77,
-          "method": "GET",
-          "path": "/payable-settlements/capabilities",
-          "normalizedPath": "/payable-settlements/capabilities",
-          "normalizedKey": "GET /payable-settlements/capabilities",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchPayableSettlementCapabilities",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/payable-settlement.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payable-settlements/PayableSettlementWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchPayableSettlementWorkbench",
-      "apiFile": "apps/web-admin/src/api/payable-settlement.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 77,
-          "method": "GET",
-          "path": "/payable-settlements/workbench",
-          "normalizedPath": "/payable-settlements/workbench",
-          "normalizedKey": "GET /payable-settlements/workbench",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchPayableSettlementWorkbench",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/payable-settlement.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payable-settlements/PayableSettlementWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchWagePayableCases",
-      "apiFile": "apps/web-admin/src/api/payable-settlement.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 77,
-          "method": "GET",
-          "path": "/payable-settlements/wage-payable-cases",
-          "normalizedPath": "/payable-settlements/wage-payable-cases",
-          "normalizedKey": "GET /payable-settlements/wage-payable-cases",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchWagePayableCases",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/payable-settlement.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/payable-settlements/PayableSettlementWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
       "name": "abandonPaymentRequest",
       "apiFile": "apps/web-admin/src/api/payment-core.api.ts",
       "kind": "transport",
@@ -23853,96 +23733,6 @@
         "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue"
       ],
       "testConsumers": [],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchWageStatementImportPreview",
-      "apiFile": "apps/web-admin/src/api/wage-statement.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 98,
-          "method": "GET",
-          "path": "/wage-statements/:param/import-preview",
-          "normalizedPath": "/wage-statements/:param/import-preview",
-          "normalizedKey": "GET /wage-statements/:param/import-preview",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchWageStatementImportPreview",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/wage-statement.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/wage/WageStatementWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchWageStatementSummary",
-      "apiFile": "apps/web-admin/src/api/wage-statement.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 98,
-          "method": "GET",
-          "path": "/wage-statements/:param/summary",
-          "normalizedPath": "/wage-statements/:param/summary",
-          "normalizedKey": "GET /wage-statements/:param/summary",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchWageStatementSummary",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/wage-statement.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/wage/WageStatementWorkbenchPage.vue"
-      ],
-      "unreachableConsumers": []
-    },
-    {
-      "name": "fetchWageStatementWorkbench",
-      "apiFile": "apps/web-admin/src/api/wage-statement.api.ts",
-      "kind": "transport",
-      "returnProvenance": "transparent_main_response",
-      "requests": [
-        {
-          "kind": "main",
-          "sourceLine": 98,
-          "method": "GET",
-          "path": "/wage-statements/workbench?page=1&pageSize=20",
-          "normalizedPath": "/wage-statements/workbench",
-          "normalizedKey": "GET /wage-statements/workbench",
-          "bodyKind": "none",
-          "localCallChains": [
-            [
-              "fetchWageStatementWorkbench",
-              "read"
-            ]
-          ]
-        }
-      ],
-      "testConsumers": [
-        "apps/web-admin/src/api/wage-statement.api.test.ts"
-      ],
-      "productionConsumers": [
-        "apps/web-admin/src/pages/wage/WageStatementWorkbenchPage.vue"
-      ],
       "unreachableConsumers": []
     },
     {

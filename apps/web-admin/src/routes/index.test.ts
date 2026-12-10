@@ -658,8 +658,6 @@ describe("web admin routes", () => {
       { label: "资金执行案件", path: "/资金执行案件" },
       { label: "公司互转台账", path: "/公司互转台账" },
       { label: "资金移动工作台", path: "/资金移动工作台" },
-      { label: "历史工资承担", path: "/工资承担工作台" },
-      { label: "历史工资应付核销", path: "/工资应付核销工作台" },
       { label: "统一更正", path: "/更正中心" },
       { label: "合同台账", path: "/合同台账" },
       { label: "结算台账", path: "/结算台账" },
@@ -769,10 +767,11 @@ describe("web admin routes", () => {
       "待补合同暂付款",
       "公司互转台账",
       "资金移动工作台",
-      "历史工资承担",
-      "历史工资应付核销",
       "统一更正"
     ]);
+    const shellChildren = webAdminRoutes.find((route) => route.path === "/")?.children ?? [];
+    expect(shellChildren.some((route) => route.path === "工资承担工作台")).toBe(false);
+    expect(shellChildren.some((route) => route.path === "工资应付核销工作台")).toBe(false);
   });
 
   it("derives each fixed entry from backend capabilities instead of a per-entry role list", () => {

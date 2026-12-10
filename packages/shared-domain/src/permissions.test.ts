@@ -90,14 +90,11 @@ describe("permission policy table", () => {
       expect(canPerform(cashierAction, ["finance_staff"])).toBe(true);
       expect(canPerform(cashierAction, ["finance_accountant"])).toBe(false);
     }
-    // 会计独占账务入账、发票、清账、工资、历史接管财务侧、垫资额度申请与成本归集申请
+    // 会计独占账务入账、发票、清账、历史接管财务侧、垫资额度申请与成本归集申请
     for (const accountantAction of [
       "payment.finance_record",
       "project_expense.finance_record",
       "clearing.prepare",
-      "payable_settlement.allocate",
-      "wage_statement.prepare",
-      "wage_sensitive_read",
       "necessary_expense_reserve.prepare",
       "project_fund_dispute.prepare",
       "history_expense.verify",
@@ -171,45 +168,23 @@ describe("permission policy table", () => {
     expect(canPerform("operating_projection.detail.read", ["super_admin"])).toBe(false);
   });
 
-  it("limits payable settlement reads and writes to the frozen global finance duties", () => {
-    for (const action of [
+  it("retires historical wage statement and payable settlement business actions", () => {
+    for (const retiredAction of [
       "payable_settlement.read",
       "payable_settlement.allocate",
-      "payable_settlement.submit"
-    ] as const) {
-      expect(ACTION_REQUIRED_ROLES[action]).toEqual([
-        "finance_accountant",
-        "finance_director"
-      ]);
-    }
-    for (const action of [
+      "payable_settlement.submit",
       "payable_settlement.confirm",
-      "payable_settlement.return"
-    ] as const) {
-      expect(ACTION_REQUIRED_ROLES[action]).toEqual(["finance_director"]);
-    }
-    expect(canPerform("payable_settlement.allocate", ["finance_accountant"])).toBe(true);
-    expect(canPerform("payable_settlement.allocate", ["finance_staff"])).toBe(false);
-    expect(canPerform("payable_settlement.confirm", ["finance_accountant"])).toBe(false);
-    expect(canPerform("payable_settlement.confirm", ["finance_director"])).toBe(true);
-    expect(canPerform("payable_settlement.allocate", ["super_admin"])).toBe(false);
-  });
-
-  it("requires independent explicit authority for wage-sensitive reads, downloads, and exports", () => {
-    for (const action of [
+      "payable_settlement.return",
+      "wage_statement.prepare",
+      "wage_statement.submit",
+      "wage_statement.confirm",
+      "wage_statement.return",
       "wage_sensitive_read",
       "wage_sensitive_download",
       "wage_sensitive_export"
-    ] as const) {
-      expect(ACTION_REQUIRED_ROLES[action]).toEqual([
-        "finance_accountant",
-        "finance_director"
-      ]);
-      expect(canPerform(action, ["finance_accountant"])).toBe(true);
-      expect(canPerform(action, ["finance_staff"])).toBe(false);
-      expect(canPerform(action, ["finance_director"])).toBe(true);
-      expect(canPerform(action, ["project_manager"])).toBe(false);
-      expect(canPerform(action, ["super_admin"])).toBe(false);
+    ]) {
+      expect(BUSINESS_ACTIONS as readonly string[]).not.toContain(retiredAction);
+      expect(Object.prototype.hasOwnProperty.call(ACTION_REQUIRED_ROLES, retiredAction)).toBe(false);
     }
   });
 
