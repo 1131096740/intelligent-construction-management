@@ -284,6 +284,28 @@
         </t-button>
       </nav>
     </t-layout>
+    <div
+      v-if="screenWatermarkContent"
+      class="jg-screen-watermark-layer"
+      aria-hidden="true"
+    >
+      <t-watermark
+        class="jg-screen-watermark"
+        :watermark-content="screenWatermarkContent"
+        :movable="false"
+        :removable="false"
+        :is-repeat="true"
+        :alpha="1"
+        :rotate="-22"
+        :x="140"
+        :y="110"
+        :width="176"
+        :height="56"
+        :line-space="20"
+        :z-index="1"
+        layout="hexagonal"
+      />
+    </div>
   </t-layout>
 </template>
 
@@ -303,6 +325,7 @@ import { roleLabels } from "../pages/settings/approval-flow-readonly.config";
 import { visibleAdminNavigationGroups, type AdminNavigationItem } from "../routes/route-records";
 import { clearLegacyRecentBusinessRoutes } from "./legacy-layout-storage";
 import { navigationWorkItemBadgeCounts } from "./navigation-work-item-badges";
+import { buildScreenWatermarkContent } from "./screen-watermark";
 import WorkItemNotifications from "./WorkItemNotifications.vue";
 import {
   addedWorkItemNoticeKeys, collectWorkItemNotices, persistWorkItemNoticeIndex, readWorkItemNoticeIndex, type WorkItemNoticeIndex
@@ -366,6 +389,9 @@ const currentUserText = computed(() => {
   const roles = auth.user.roleKeys.map((role) => roleLabels[role]).filter(Boolean);
   return roles.length ? auth.user.name + " · " + roles.join("、") : auth.user.name;
 });
+const screenWatermarkContent = computed(() =>
+  buildScreenWatermarkContent(auth.user, route.path)
+);
 const headerUserDropdownOptions = computed<DropdownOption[]>(() => [
   { content: currentUserText.value, value: "identity", disabled: true, divider: true },
   { content: "账号与安全", value: "settings" },
@@ -812,5 +838,18 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   .mobile-bottom .t-button { flex: 1; padding: var(--jg-space-sm) var(--jg-space-xs); min-height: var(--jg-layout-table-row-height); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
   .mobile-bottom .is-active { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); background: var(--jg-color-bg-brand-soft); }
   html[data-keyboard="open"] .mobile-bottom { display: none; }
+}
+.jg-screen-watermark-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2600;
+  pointer-events: none;
+}
+.jg-screen-watermark {
+  width: 100%;
+  height: 100%;
+}
+@media print {
+  .jg-screen-watermark-layer { display: none; }
 }
 </style>
