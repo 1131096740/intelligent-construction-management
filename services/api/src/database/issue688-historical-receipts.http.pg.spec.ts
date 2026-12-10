@@ -1928,7 +1928,6 @@ testFn(
           companyEntityIdSnapshot: companyA.id,
           companyEntityNameSnapshot: companyA.name,
           amountCents: 120_000_000n,
-          settlementMode: "settlement_required",
           effectiveAt: start,
           draftData: { historicalTakeover: true, relationship: "upward" },
           templateSnapshot: {},
@@ -1959,7 +1958,6 @@ testFn(
           companyEntityIdSnapshot: companyA.id,
           companyEntityNameSnapshot: companyA.name,
           amountCents: 5_000_000n,
-          settlementMode: "settlement_required",
           effectiveAt: start,
           draftData: {
             simpleOriginalContractConvergence: {
@@ -1994,7 +1992,6 @@ testFn(
           affiliateNameSnapshot: affiliateParty.name,
           affiliateCreditCodeSnapshot: affiliateParty.unifiedSocialCreditCode,
           amountCents: 4_000_000n,
-          settlementMode: "settlement_required",
           effectiveAt: start,
           draftData: {
             simpleOriginalContractConvergence: {
