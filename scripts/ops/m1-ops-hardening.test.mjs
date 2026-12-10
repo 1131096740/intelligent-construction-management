@@ -76,10 +76,11 @@ test("prune-old-releases.sh defaults to dry-run, prunes excess on --apply, and p
     await symlink(activeRelease, join(root, "current"));
 
     // 1. Default --dry-run must NOT delete anything.
+    const pruneEnv = { ...process.env, PRUNE_SERVICE_NAME: "" };
     const dryRun = spawnSync(
       "bash",
       [PRUNE_SCRIPT, "--root", root, "--apps-dir", appsDir, "--keep", "2", "--protect", evidences[0]],
-      { encoding: "utf8" }
+      { encoding: "utf8", env: pruneEnv }
     );
     assert.equal(dryRun.status, 0, dryRun.stderr);
     assert.match(dryRun.stdout, /\[dry-run\] would remove/u);
@@ -91,7 +92,7 @@ test("prune-old-releases.sh defaults to dry-run, prunes excess on --apply, and p
     const apply = spawnSync(
       "bash",
       [PRUNE_SCRIPT, "--apply", "--root", root, "--apps-dir", appsDir, "--keep", "2", "--protect", evidences[0]],
-      { encoding: "utf8" }
+      { encoding: "utf8", env: pruneEnv }
     );
     assert.equal(apply.status, 0, apply.stderr);
     // Protected oldest evidence + newest evidence kept; excess old2 & mid3 trimmed depending on keep=2
@@ -234,6 +235,12 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/vda1 10
 `,
       { mode: 0o755 }
     );
+
+    // Stub systemctl & journalctl so Linux CI runners (which have /usr/bin/systemctl) do not fail on missing jiangkong-api unit.
+    const fakeSystemctl = join(fakeBin, "systemctl");
+    await writeFile(fakeSystemctl, "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+    const fakeJournalctl = join(fakeBin, "journalctl");
+    await writeFile(fakeJournalctl, "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
 
     const baseEnv = {
       ...process.env,
