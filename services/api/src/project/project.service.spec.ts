@@ -3326,4 +3326,822 @@ describe("ProjectService", () => {
     }
   });
 
+  describe("#668 getOperatingFundsOverview V2 metrics and full active contracts drilldown", () => {
+    const cutoffAt = new Date("2026-12-10T15:59:59.999Z");
+    const readAt = new Date("2026-12-10T05:00:00.000Z");
+
+    function baseAggregate(overrides: Record<string, unknown> = {}) {
+      return {
+        schema: "operating_projection/V2",
+        numericProtocolVersion: 2,
+        scope: { label: "单项目口径", projectCount: 1 },
+        asOf: {
+          businessDate: "2026-12-10",
+          readAt: readAt.toISOString(),
+          retroactiveFactCount: 0
+        },
+        integrity: { statusLabel: "已确认收支及资金金额完整", moneyComplete: true, notices: [] },
+        commitments: {
+          contractCommitmentCents: null,
+          contractCommitmentYuan: null,
+          knownContractCommitmentYuan: "625000.5000",
+          unknownContractCommitmentCount: 1
+        },
+        relationshipTotals: [
+          {
+            relationship: "inside",
+            label: "表内（我方签约）",
+            contractCommitmentCents: null,
+            contractCommitmentYuan: "100000.0000",
+            knownContractCommitmentYuan: "100000.0000",
+            unknownContractCommitmentCount: 0
+          },
+          {
+            relationship: "outside",
+            label: "表外（施工企业签约）",
+            contractCommitmentCents: null,
+            contractCommitmentYuan: "25000.5000",
+            knownContractCommitmentYuan: "25000.5000",
+            unknownContractCommitmentCount: 0
+          },
+          {
+            relationship: "upward",
+            label: "对上（施工企业—我方）",
+            contractCommitmentCents: null,
+            contractCommitmentYuan: null,
+            knownContractCommitmentYuan: "500000.0000",
+            unknownContractCommitmentCount: 1
+          }
+        ],
+        operating: {
+          confirmedIncomeCents: "0",
+          confirmedIncomeYuan: "0.0000",
+          confirmedCostCents: "16000",
+          confirmedCostYuan: "160.0000",
+          receivableCents: "0",
+          payableCents: "0"
+        },
+        actualFunds: {
+          confirmedProjectInflowsCents: "0",
+          confirmedProjectOutflowsCents: "0",
+          constructionEnterprisePaidCents: "0",
+          projectExternalPaidCents: "0"
+        },
+        restrictions: { openUncoveredReconciliationCents: "0" },
+        profitAndLoss: {
+          currentOperatingProfitCents: "-16000",
+          currentOperatingProfitYuan: "-160.0000"
+        },
+        distribution: { cashCeilingCents: "0" },
+        evidence: { gapFactCount: 0 },
+        sources: [],
+        contractDrilldown: [],
+        ...overrides
+      };
+    }
+
+    function baseTx(overrides: Record<string, unknown> = {}) {
+      return {
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        project: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "project-1",
+            code: "JG-668",
+            name: "测试经营总览项目"
+          })
+        },
+        projectUpstreamFundFact: {
+          count: jest.fn().mockResolvedValue(0),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        projectAffiliatePaymentFact: { findMany: jest.fn().mockResolvedValue([]) },
+        projectAffiliateSettlementFact: { findMany: jest.fn().mockResolvedValue([]) },
+        projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+        projectAffiliateCompanyContract: { findMany: jest.fn().mockResolvedValue([]) },
+        contract: {
+          count: jest.fn().mockResolvedValue(0),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        settlement: { count: jest.fn().mockResolvedValue(0) },
+        paymentRequest: {
+          count: jest.fn().mockResolvedValue(0),
+          findMany: jest.fn().mockResolvedValue([])
+        },
+        ...overrides
+      };
+    }
+
+    it("computes V2 downstream commitment totals from inside + outside strictly excluding upward", async () => {
+      const tx = baseTx();
+      const aggregate = baseAggregate();
+      const projection = {
+        readProjectCompatibilitySnapshot: jest.fn().mockImplementation(
+          async (_actorUserId, _input, readAdditional) => ({
+            projection: aggregate,
+            additional: await readAdditional(tx, ["project-1"], { moneyComplete: true, cutoffAt, readAt }),
+            canExportDetail: true
+          })
+        )
+      };
+      const service = new ProjectService(tx as never, undefined, undefined, undefined, undefined, projection as never);
+
+      const result = await service.getOperatingFundsOverview("project-1", "finance-1");
+
+      expect(result.business).toEqual(expect.objectContaining({
+        effectiveContractAmountCents: "12500050",
+        effectiveContractAmountYuan: "125000.5000",
+        knownEffectiveContractAmountYuan: "125000.5000",
+        unknownContractCount: 0,
+        upwardContractAmountYuan: null,
+        upwardKnownContractAmountYuan: "500000.0000",
+        upwardUnknownContractCount: 1,
+        effectiveSettlementAmountCents: null
+      }));
+    });
+
+    it("returns null effectiveContractAmountYuan/Cents when uncapped downstream contracts exist and handles sub-cent 4-decimal precision", async () => {
+      const tx = baseTx();
+      const uncappedAggregate = baseAggregate({
+        relationshipTotals: [
+          {
+            relationship: "inside",
+            label: "表内（我方签约）",
+            contractCommitmentCents: null,
+            contractCommitmentYuan: null,
+            knownContractCommitmentYuan: "100000.1234",
+            unknownContractCommitmentCount: 1
+          },
+          {
+            relationship: "outside",
+            label: "表外（施工企业签约）",
+            contractCommitmentCents: null,
+            contractCommitmentYuan: null,
+            knownContractCommitmentYuan: "25000.0000",
+            unknownContractCommitmentCount: 1
+          }
+        ]
+      });
+      const projection = {
+        readProjectCompatibilitySnapshot: jest.fn()
+          .mockImplementationOnce(async (_actorUserId, _input, readAdditional) => ({
+            projection: uncappedAggregate,
+            additional: await readAdditional(tx, ["project-1"], { moneyComplete: true, cutoffAt, readAt }),
+            canExportDetail: true
+          }))
+          .mockImplementationOnce(async (_actorUserId, _input, readAdditional) => ({
+            projection: baseAggregate({
+              relationshipTotals: [
+                {
+                  relationship: "inside",
+                  label: "表内（我方签约）",
+                  contractCommitmentCents: null,
+                  contractCommitmentYuan: "100.1234",
+                  knownContractCommitmentYuan: "100.1234",
+                  unknownContractCommitmentCount: 0
+                }
+              ]
+            }),
+            additional: await readAdditional(tx, ["project-1"], { moneyComplete: true, cutoffAt, readAt }),
+            canExportDetail: true
+          }))
+      };
+      const service = new ProjectService(tx as never, undefined, undefined, undefined, undefined, projection as never);
+
+      const uncappedResult = await service.getOperatingFundsOverview("project-1", "finance-1");
+      expect(uncappedResult.business).toEqual(expect.objectContaining({
+        effectiveContractAmountCents: null,
+        effectiveContractAmountYuan: null,
+        knownEffectiveContractAmountYuan: "125000.1234",
+        unknownContractCount: 2,
+        upwardContractAmountYuan: "0.0000",
+        upwardKnownContractAmountYuan: "0.0000",
+        upwardUnknownContractCount: 0
+      }));
+
+      const subCentResult = await service.getOperatingFundsOverview("project-1", "finance-1");
+      expect(subCentResult.business).toEqual(expect.objectContaining({
+        effectiveContractAmountCents: null,
+        effectiveContractAmountYuan: "100.1234",
+        knownEffectiveContractAmountYuan: "100.1234",
+        unknownContractCount: 0
+      }));
+    });
+
+    it("enriches full active contracts drilldown, excludes bridged change supplement carriers, separates upward, and sums downstream effectiveSettlementAmountCents", async () => {
+      const executeRawUnsafe = jest.fn().mockResolvedValue(0);
+      const queryRaw = jest.fn().mockImplementation(async (strings: TemplateStringsArray) => {
+        const sql = Array.isArray(strings) ? strings.join("") : String(strings);
+        if (sql.includes("jg_list_contract_signed_changes_v1")) {
+          return [
+            {
+              contractId: "c-zero",
+              baseVersionId: "v-zero",
+              status: "approved",
+              amountDeltaYuan: "5000.0000",
+              reviewedAt: new Date("2026-12-01T00:00:00.000Z")
+            }
+          ];
+        }
+        return [];
+      });
+      const signedChangeFindMany = jest.fn().mockResolvedValue([]);
+      const contractTakeoverFindMany = jest.fn().mockResolvedValue([
+        {
+          id: "to-adv",
+          contractId: "c-adv",
+          contractVersionId: "v-adv",
+          historicalSettledCents: 10000n,
+          historicalPaidCents: 10000n,
+          historicalAdvancePaidCents: 5000n,
+          historicalAdvanceDeductedCents: 0n
+        },
+        {
+          id: "to-generic",
+          contractId: "c-generic",
+          contractVersionId: "v-generic",
+          historicalSettledCents: 0n,
+          historicalPaidCents: 6000n,
+          historicalAdvancePaidCents: 0n,
+          historicalAdvanceDeductedCents: 0n
+        },
+        {
+          id: "to-upward",
+          contractId: "c-upward",
+          contractVersionId: "v-upward",
+          historicalSettledCents: 80000n,
+          historicalPaidCents: 30000n,
+          historicalAdvancePaidCents: 0n,
+          historicalAdvanceDeductedCents: 0n
+        }
+      ]);
+      const tx = baseTx({
+        $executeRawUnsafe: executeRawUnsafe,
+        $queryRaw: queryRaw,
+        contract: {
+          count: jest.fn().mockResolvedValue(5),
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "c-zero",
+              code: "HT-001",
+              name: "零结算表内主材合同",
+              counterparty: "甲材料公司",
+              source: "system",
+              contractTypeKey: "material_purchase"
+            },
+            {
+              id: "c-carrier",
+              code: "BG-001",
+              name: "已归并补充协议载体",
+              counterparty: "甲材料公司",
+              source: "system",
+              contractTypeKey: "change_supplement"
+            },
+            {
+              id: "c-adv",
+              code: "HT-002",
+              name: "劳务历史接管含预付",
+              counterparty: "乙劳务公司",
+              source: "historical_takeover",
+              contractTypeKey: "labor_subcontract"
+            },
+            {
+              id: "c-generic",
+              code: "HT-003",
+              name: "通用咨询历史合同",
+              counterparty: "丙咨询公司",
+              source: "historical_takeover",
+              contractTypeKey: "generic"
+            },
+            {
+              id: "c-upward",
+              code: "DS-001",
+              name: "对上历史接管合同",
+              counterparty: "我方参与公司",
+              source: "historical_takeover",
+              contractTypeKey: "professional_subcontract"
+            }
+          ])
+        },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "v-zero",
+              contractId: "c-zero",
+              versionNo: 1,
+              status: "effective",
+              signingSubjectType: "our_company",
+              amountLimitType: "capped",
+              numericProtocolVersion: 2,
+              amountCents: 0n,
+              amountYuan: { toFixed: () => "100000.0000", toString: () => "100000" },
+              draftData: {}
+            },
+            {
+              id: "v-carrier",
+              contractId: "c-carrier",
+              versionNo: 1,
+              status: "effective",
+              signingSubjectType: "our_company",
+              amountLimitType: "capped",
+              numericProtocolVersion: 2,
+              amountCents: 0n,
+              amountYuan: "5000.0000",
+              draftData: {
+                simpleOriginalContractConvergence: {
+                  originalContractId: "c-zero",
+                  signedChangeId: "sc-1"
+                }
+              }
+            },
+            {
+              id: "v-adv",
+              contractId: "c-adv",
+              versionNo: 1,
+              status: "effective",
+              signingSubjectType: "affiliate",
+              amountLimitType: "capped",
+              numericProtocolVersion: 1,
+              amountCents: 50000n,
+              amountYuan: null,
+              draftData: {}
+            },
+            {
+              id: "v-generic",
+              contractId: "c-generic",
+              versionNo: 1,
+              status: "effective",
+              signingSubjectType: "our_company",
+              amountLimitType: "unlimited",
+              numericProtocolVersion: 2,
+              amountCents: 0n,
+              amountYuan: null,
+              draftData: {}
+            },
+            {
+              id: "v-upward",
+              contractId: "c-upward",
+              versionNo: 1,
+              status: "effective",
+              signingSubjectType: "upward",
+              amountLimitType: "capped",
+              numericProtocolVersion: 2,
+              amountCents: 0n,
+              amountYuan: "500000.0000",
+              draftData: {}
+            }
+          ])
+        },
+        contractSignedChange: {
+          findMany: signedChangeFindMany
+        },
+        contractTakeover: {
+          findMany: contractTakeoverFindMany
+        },
+        contractTakeoverBalanceAccount: {
+          findMany: jest.fn().mockResolvedValue([
+            { takeoverId: "to-adv", balanceCents: 4000n }
+          ])
+        },
+        settlement: {
+          count: jest.fn().mockResolvedValue(2),
+          findMany: jest.fn().mockResolvedValue([
+            { contractId: "c-upward", amountCents: 10000n }
+          ])
+        },
+        projectAffiliateCompanyContract: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "cc-upward",
+              contractReference: "DS-002",
+              contractName: "对上补录合同",
+              companyEntityNameSnapshot: "我方二公司",
+              amountNature: "fixed",
+              amountCents: 200000n,
+              sourceMode: "post_sign_record",
+              approvalApplicationId: null
+            }
+          ])
+        },
+        upwardContractAmountRevision: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              contractId: "cc-upward",
+              amountNature: "fixed",
+              amountCents: 250000n
+            }
+          ])
+        },
+        projectAffiliateSettlementFact: {
+          findMany: jest.fn().mockImplementation(async (args?: { where?: { affiliateCompanyContractId?: unknown } }) => {
+            if (args?.where?.affiliateCompanyContractId) {
+              return [
+                { affiliateCompanyContractId: "cc-upward", amountCents: 20000n, effectDirection: "increase" }
+              ];
+            }
+            return [];
+          })
+        },
+        projectUpstreamFundFact: {
+          count: jest.fn().mockResolvedValue(0),
+          findMany: jest.fn().mockImplementation(async (args?: { where?: { affiliateCompanyContractId?: unknown } }) => {
+            if (args?.where?.affiliateCompanyContractId) {
+              return [
+                { affiliateCompanyContractId: "cc-upward", amountCents: 5000n, effectDirection: "increase" }
+              ];
+            }
+            return [];
+          })
+        }
+      });
+
+      const aggregate = baseAggregate({
+        contractDrilldown: [
+          { contractKey: "c-adv", settledCents: "10000", paidCents: "10000", unpaidCents: "0" }
+        ]
+      });
+      const projection = {
+        readProjectCompatibilitySnapshot: jest.fn().mockImplementation(
+          async (_actorUserId, _input, readAdditional) => ({
+            projection: aggregate,
+            additional: await readAdditional(tx, ["project-1"], { moneyComplete: true, cutoffAt, readAt }),
+            canExportDetail: true
+          })
+        )
+      };
+      const service = new ProjectService(tx as never, undefined, undefined, undefined, undefined, projection as never);
+
+      const result = await service.getOperatingFundsOverview("project-1", "finance-1");
+
+      // Bridged change supplement carrier excluded; downstream sorted before upward
+      expect(result.contractDrilldown.map((r) => r.contractKey)).toEqual([
+        "c-zero",
+        "c-adv",
+        "c-generic",
+        "c-upward",
+        "cc-upward"
+      ]);
+      expect(result.contractDrilldown.find((r) => r.contractKey === "c-carrier")).toBeUndefined();
+      expect(result.contractDrilldown.find((r) => r.contractKey === "c-zero")).toMatchObject({
+        contractKindLabel: "表内合同",
+        contractRelationship: "inside",
+        isInternalUpward: false,
+        amountNature: "fixed",
+        contractAmountYuan: "105000.0000",
+        settledCents: "0",
+        paidCents: "0",
+        unpaidCents: "0"
+      });
+      expect(result.contractDrilldown.find((r) => r.contractKey === "c-adv")).toMatchObject({
+        contractKindLabel: "表外合同",
+        contractRelationship: "outside",
+        settledCents: "10000",
+        paidCents: "15000",
+        unpaidCents: "0",
+        historicalAdvanceBalanceCents: "4000",
+        historicalDirectCostCents: "0"
+      });
+      expect(result.contractDrilldown.find((r) => r.contractKey === "c-generic")).toMatchObject({
+        contractKindLabel: "表内合同",
+        amountNature: "uncapped",
+        contractAmountYuan: null,
+        settledCents: "0",
+        paidCents: "6000",
+        unpaidCents: "0",
+        historicalAdvanceBalanceCents: "0",
+        historicalDirectCostCents: "6000"
+      });
+      expect(result.contractDrilldown.find((r) => r.contractKey === "c-upward")).toMatchObject({
+        contractKindLabel: "对上合同",
+        contractRelationship: "upward",
+        isInternalUpward: true,
+        settledCents: "90000",
+        paidCents: "30000",
+        unpaidCents: "60000"
+      });
+      expect(result.contractDrilldown.find((r) => r.contractKey === "cc-upward")).toMatchObject({
+        contractKindLabel: "对上合同",
+        contractRelationship: "upward",
+        isInternalUpward: true,
+        contractAmountYuan: "2500.0000",
+        settledCents: "20000",
+        paidCents: "5000",
+        unpaidCents: "15000"
+      });
+      // effectiveSettlementAmountCents sums ONLY downstream projection rows (c-adv = 10000), excluding upward
+      expect(result.business.effectiveSettlementAmountCents).toBe("10000");
+      // RPC-first: never touches direct ContractSignedChange table when RPC succeeds, avoiding 42501 under jiangkong_runtime
+      expect(signedChangeFindMany).not.toHaveBeenCalled();
+      expect(executeRawUnsafe).toHaveBeenNthCalledWith(1, "SAVEPOINT jg_read_signed_changes_v1");
+      expect(executeRawUnsafe).toHaveBeenNthCalledWith(2, "RELEASE SAVEPOINT jg_read_signed_changes_v1");
+      // Only activated confirmed takeovers enter drilldown balances
+      expect(contractTakeoverFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            takeoverStatus: "confirmed",
+            activatedAt: { not: null }
+          })
+        })
+      );
+    });
+
+    it("falls back to direct ContractSignedChange table only on 42883 inside SAVEPOINT and rethrows 42501", async () => {
+      const executeRawUnsafe = jest.fn().mockResolvedValue(0);
+      const signedChangeFindMany = jest.fn().mockResolvedValue([
+        {
+          contractId: "c-1",
+          baseVersionId: "v-1",
+          status: "approved",
+          amountDeltaYuan: "1500.2500",
+          reviewedAt: new Date("2026-12-01T00:00:00.000Z")
+        }
+      ]);
+      const queryRaw42883 = jest.fn().mockImplementation(async (strings: TemplateStringsArray) => {
+        const sql = Array.isArray(strings) ? strings.join("") : String(strings);
+        if (sql.includes("jg_list_contract_signed_changes_v1")) {
+          const err = new Error("function public.jg_list_contract_signed_changes_v1 does not exist");
+          Object.assign(err, { code: "P2010", meta: { code: "42883" } });
+          throw err;
+        }
+        return [];
+      });
+      const makeTx = ($queryRaw: jest.Mock | undefined) =>
+        baseTx({
+          ...($queryRaw ? { $queryRaw } : { $queryRaw: undefined }),
+          $executeRawUnsafe: executeRawUnsafe,
+          contract: {
+            count: jest.fn().mockResolvedValue(1),
+            findMany: jest.fn().mockResolvedValue([
+              {
+                id: "c-1",
+                code: "HT-1",
+                name: "补充协议回退测试合同",
+                counterparty: "供应方",
+                source: "system",
+                contractTypeKey: "material_purchase"
+              }
+            ])
+          },
+          contractVersion: {
+            findMany: jest.fn().mockResolvedValue([
+              {
+                id: "v-1",
+                contractId: "c-1",
+                versionNo: 1,
+                status: "effective",
+                signingSubjectType: "our_company",
+                amountLimitType: "capped",
+                numericProtocolVersion: 2,
+                amountCents: 0n,
+                amountYuan: "10000.0000",
+                draftData: {}
+              }
+            ])
+          },
+          contractSignedChange: { findMany: signedChangeFindMany }
+        });
+
+      const tx42883 = makeTx(queryRaw42883);
+      const projection42883 = {
+        readProjectCompatibilitySnapshot: jest.fn().mockImplementation(
+          async (_actorUserId, _input, readAdditional) => ({
+            projection: baseAggregate(),
+            additional: await readAdditional(tx42883, ["project-1"], { moneyComplete: true, cutoffAt, readAt }),
+            canExportDetail: true
+          })
+        )
+      };
+      const service42883 = new ProjectService(tx42883 as never, undefined, undefined, undefined, undefined, projection42883 as never);
+      const fallbackResult = await service42883.getOperatingFundsOverview("project-1", "finance-1");
+
+      expect(fallbackResult.contractDrilldown[0]).toMatchObject({
+        contractKey: "c-1",
+        contractAmountYuan: "11500.2500"
+      });
+      expect(executeRawUnsafe).toHaveBeenNthCalledWith(1, "SAVEPOINT jg_read_signed_changes_v1");
+      expect(executeRawUnsafe).toHaveBeenNthCalledWith(2, "ROLLBACK TO SAVEPOINT jg_read_signed_changes_v1");
+      expect(executeRawUnsafe).toHaveBeenNthCalledWith(3, "RELEASE SAVEPOINT jg_read_signed_changes_v1");
+      expect(signedChangeFindMany).toHaveBeenCalledTimes(1);
+
+      // 42501 permission error must NOT fall back and must propagate after rolling back savepoint
+      executeRawUnsafe.mockClear();
+      signedChangeFindMany.mockClear();
+      const queryRaw42501 = jest.fn().mockImplementation(async (strings: TemplateStringsArray) => {
+        const sql = Array.isArray(strings) ? strings.join("") : String(strings);
+        if (sql.includes("jg_list_contract_signed_changes_v1")) {
+          const err = new Error("permission denied (42501)");
+          Object.assign(err, { code: "P2010", meta: { code: "42501" } });
+          throw err;
+        }
+        return [];
+      });
+      const tx42501 = makeTx(queryRaw42501);
+      const projection42501 = {
+        readProjectCompatibilitySnapshot: jest.fn().mockImplementation(
+          async (_actorUserId, _input, readAdditional) => ({
+            projection: baseAggregate(),
+            additional: await readAdditional(tx42501, ["project-1"], { moneyComplete: true, cutoffAt, readAt }),
+            canExportDetail: true
+          })
+        )
+      };
+      const service42501 = new ProjectService(tx42501 as never, undefined, undefined, undefined, undefined, projection42501 as never);
+      await expect(service42501.getOperatingFundsOverview("project-1", "finance-1")).rejects.toThrow("42501");
+      expect(executeRawUnsafe).toHaveBeenNthCalledWith(1, "SAVEPOINT jg_read_signed_changes_v1");
+      expect(executeRawUnsafe).toHaveBeenNthCalledWith(2, "ROLLBACK TO SAVEPOINT jg_read_signed_changes_v1");
+      expect(executeRawUnsafe).toHaveBeenNthCalledWith(3, "RELEASE SAVEPOINT jg_read_signed_changes_v1");
+      expect(signedChangeFindMany).not.toHaveBeenCalled();
+
+      // Minimal mock without $queryRaw falls back cleanly to direct findMany
+      executeRawUnsafe.mockClear();
+      signedChangeFindMany.mockClear();
+      const txNoRaw = makeTx(undefined);
+      const projectionNoRaw = {
+        readProjectCompatibilitySnapshot: jest.fn().mockImplementation(
+          async (_actorUserId, _input, readAdditional) => ({
+            projection: baseAggregate(),
+            additional: await readAdditional(txNoRaw, ["project-1"], { moneyComplete: false, cutoffAt, readAt }),
+            canExportDetail: true
+          })
+        )
+      };
+      const serviceNoRaw = new ProjectService(txNoRaw as never, undefined, undefined, undefined, undefined, projectionNoRaw as never);
+      const noRawResult = await serviceNoRaw.getOperatingFundsOverview("project-1", "finance-1");
+      expect(noRawResult.contractDrilldown[0]).toMatchObject({
+        contractKey: "c-1",
+        contractAmountYuan: "11500.2500"
+      });
+      expect(signedChangeFindMany).toHaveBeenCalledTimes(1);
+    });
+
+    it("returns null effectiveSettlementAmountCents when any downstream settlement is uncertain and survives minimal Prisma mocks without optional delegates", async () => {
+      const tx = baseTx({
+        contract: {
+          count: jest.fn().mockResolvedValue(1),
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "c-1",
+              code: "HT-1",
+              name: "极简模拟合同",
+              counterparty: "供应方",
+              source: "system",
+              contractTypeKey: "material_purchase"
+            }
+          ])
+        }
+      });
+      const aggregate = baseAggregate({
+        contractDrilldown: [
+          { contractKey: "c-1", settledCents: null, paidCents: "1000", unpaidCents: null }
+        ]
+      });
+      const projection = {
+        readProjectCompatibilitySnapshot: jest.fn().mockImplementation(
+          async (_actorUserId, _input, readAdditional) => ({
+            projection: aggregate,
+            additional: await readAdditional(tx, ["project-1"], { moneyComplete: true, cutoffAt, readAt }),
+            canExportDetail: true
+          })
+        )
+      };
+      const service = new ProjectService(tx as never, undefined, undefined, undefined, undefined, projection as never);
+
+      const result = await service.getOperatingFundsOverview("project-1", "finance-1");
+
+      expect(result.business.effectiveSettlementAmountCents).toBeNull();
+      expect(result.contractDrilldown).toHaveLength(1);
+      expect(result.contractDrilldown[0]).toMatchObject({
+        contractKey: "c-1",
+        settledCents: null,
+        paidCents: "1000",
+        unpaidCents: null
+      });
+    });
+
+    it("classifies production-valid legacy historical upward takeovers (isHistoricalUpwardDraft with non-upward signingSubjectType) as upward", async () => {
+      const settlementFindMany = jest.fn().mockResolvedValue([
+        { contractId: "c-legacy-upward", amountCents: 15000n }
+      ]);
+      const tx = baseTx({
+        contract: {
+          count: jest.fn().mockResolvedValue(2),
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "c-legacy-upward",
+              code: "AA-UP-1",
+              name: "生产合规旧对上接管合同",
+              counterparty: "施工企业甲",
+              source: "historical_takeover",
+              contractTypeKey: "professional_subcontract"
+            },
+            {
+              id: "c-down-1",
+              code: "ZZ-DN-1",
+              name: "下游表内合同",
+              counterparty: "下游乙",
+              source: "system",
+              contractTypeKey: "labor_subcontract"
+            }
+          ])
+        },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "v-legacy-upward",
+              contractId: "c-legacy-upward",
+              versionNo: 1,
+              status: "effective",
+              signingSubjectType: "our_company",
+              amountLimitType: "capped",
+              numericProtocolVersion: 1,
+              amountCents: 400000n,
+              amountYuan: null,
+              draftData: {
+                historicalTakeover: true,
+                relationship: "upward",
+                historicalUpwardAuthority: {
+                  companyEntityId: "company-1",
+                  companyEntityVersionId: "company-v1",
+                  companyName: "我方参与公司",
+                  affiliate: {
+                    assignmentId: "aff-1",
+                    businessPartyVersionId: "bp-v1",
+                    name: "施工企业甲"
+                  }
+                }
+              }
+            },
+            {
+              id: "v-down-1",
+              contractId: "c-down-1",
+              versionNo: 1,
+              status: "effective",
+              signingSubjectType: "our_company",
+              amountLimitType: "capped",
+              numericProtocolVersion: 1,
+              amountCents: 100000n,
+              amountYuan: null,
+              draftData: {}
+            }
+          ])
+        },
+        contractTakeover: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "to-legacy-upward",
+              contractId: "c-legacy-upward",
+              contractVersionId: "v-legacy-upward",
+              historicalSettledCents: 60000n,
+              historicalPaidCents: 20000n,
+              historicalAdvancePaidCents: 0n,
+              historicalAdvanceDeductedCents: 0n
+            }
+          ])
+        },
+        settlement: {
+          count: jest.fn().mockResolvedValue(2),
+          findMany: settlementFindMany
+        }
+      });
+      const aggregate = baseAggregate({
+        contractDrilldown: [
+          { contractKey: "c-down-1", settledCents: "30000", paidCents: "10000", unpaidCents: "20000" }
+        ]
+      });
+      const projection = {
+        readProjectCompatibilitySnapshot: jest.fn().mockImplementation(
+          async (_actorUserId, _input, readAdditional) => ({
+            projection: aggregate,
+            additional: await readAdditional(tx, ["project-1"], { moneyComplete: true, cutoffAt, readAt }),
+            canExportDetail: true
+          })
+        )
+      };
+      const service = new ProjectService(tx as never, undefined, undefined, undefined, undefined, projection as never);
+
+      const result = await service.getOperatingFundsOverview("project-1", "finance-1");
+
+      expect(result.contractDrilldown.map((row) => row.contractKey)).toEqual([
+        "c-down-1",
+        "c-legacy-upward"
+      ]);
+      expect(result.contractDrilldown[1]).toMatchObject({
+        contractKey: "c-legacy-upward",
+        contractKindLabel: "对上合同",
+        contractRelationship: "upward",
+        isInternalUpward: true,
+        settledCents: "75000",
+        paidCents: "20000",
+        unpaidCents: "55000"
+      });
+      expect(settlementFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            contractId: { in: ["c-legacy-upward"] }
+          })
+        })
+      );
+      expect(result.business.effectiveSettlementAmountCents).toBe("30000");
+    });
+  });
+
 });
