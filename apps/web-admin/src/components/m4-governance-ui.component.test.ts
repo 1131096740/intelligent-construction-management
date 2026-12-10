@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createPinia, setActivePinia } from "pinia";
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
@@ -7,6 +9,7 @@ import type { CounterpartyStatementReadModel } from "../api/counterparty-stateme
 import type { SystemHealthOverviewReadModel } from "../api/system-health.api";
 import JgIdleLockDialog from "./JgIdleLockDialog.vue";
 import JgSystemHealthCard from "./JgSystemHealthCard.vue";
+import { canGenerateCounterpartyStatementEligibility } from "../pages/contracts/contract-detail.config";
 import ContractCounterpartyStatementDialog from "../pages/contracts/components/ContractCounterpartyStatementDialog.vue";
 import JgActiveSessionsPanel from "../pages/settings/components/JgActiveSessionsPanel.vue";
 import { readonlyConfigGroups } from "../pages/settings/system-governance-readonly.config";
@@ -303,5 +306,71 @@ describe("M4 Governance & Statement UI components", () => {
     const serialized = JSON.stringify(readonlyConfigGroups);
     expect(serialized).not.toContain("小程序登录");
     expect(serialized).toContain("移动端访问");
+  });
+
+  it("mounts JgActiveSessionsPanel strictly once in SettingsPage and enforces 44px mobile tap targets", () => {
+    const settingsSource = readFileSync(
+      fileURLToPath(new URL("../pages/settings/SettingsPage.vue", import.meta.url)),
+      "utf8"
+    );
+    const panelMounts = settingsSource.match(/<JgActiveSessionsPanel\b/g) ?? [];
+    expect(panelMounts).toHaveLength(1);
+
+    const panelSource = readFileSync(
+      fileURLToPath(new URL("../pages/settings/components/JgActiveSessionsPanel.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(panelSource).toContain("jg-session-revoke-others-btn");
+    expect(panelSource).toMatch(/\.jg-session-action-btn,\s*\.jg-session-revoke-others-btn\s*\{\s*min-height:\s*44px;/);
+  });
+
+  it("gates idle lock bypasses (Cmd/Ctrl+K, inert shell, 401 redirect, user-switch reset) and statement role visibility", () => {
+    const layoutSource = readFileSync(
+      fileURLToPath(new URL("../app/AdminLayout.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(layoutSource).toContain(':disabled="screenLocked"');
+    expect(layoutSource).toContain(':inert="navigationOpen || screenLocked ? true : undefined"');
+    expect(layoutSource).toContain('v-else-if="auth.isAuthenticated"');
+    expect(layoutSource).toContain("if (previousUserId && !explicitLogoutInFlight && route.path !== \"/login\")");
+    expect(layoutSource).toContain("if (previousUserId && previousUserId !== userId)");
+
+    const paletteSource = readFileSync(
+      fileURLToPath(new URL("./JgCommandPalette.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(paletteSource).toContain("disabled?: boolean;");
+    expect(paletteSource).toContain("if (props.disabled)");
+    expect(paletteSource).toContain(':visible="visible && !disabled"');
+
+    const idleDialogSource = readFileSync(
+      fileURLToPath(new URL("./JgIdleLockDialog.vue", import.meta.url)),
+      "utf8"
+    );
+    expect(idleDialogSource).toContain("error instanceof AuthRequestError && error.status === 401");
+    expect(idleDialogSource).toContain('emit("logout")');
+
+    // Counterparty statement button role gate mirrors backend RBAC
+    for (const allowed of [
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      "finance_director",
+      "finance_accountant",
+      "finance_staff",
+      "comprehensive_director",
+      "project_manager"
+    ] as const) {
+      expect(canGenerateCounterpartyStatementEligibility([allowed])).toBe(true);
+    }
+    for (const denied of [
+      "contract_staff",
+      "contract_director",
+      "super_admin",
+      "employee",
+      "budget_staff"
+    ] as const) {
+      expect(canGenerateCounterpartyStatementEligibility([denied])).toBe(false);
+    }
   });
 });

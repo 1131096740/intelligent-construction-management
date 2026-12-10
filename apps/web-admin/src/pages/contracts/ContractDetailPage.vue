@@ -53,7 +53,7 @@
           一键打包电子归档 (ZIP)
         </t-button>
         <t-button
-          v-if="isEffectiveContract"
+          v-if="canGenerateCounterpartyStatement"
           variant="outline"
           @click="counterpartyStatementDialog = true"
         >
@@ -117,7 +117,7 @@
     </t-dialog>
 
     <ContractCounterpartyStatementDialog
-      v-if="isEffectiveContract && contractDetail"
+      v-if="canGenerateCounterpartyStatement && contractDetail"
       v-model:visible="counterpartyStatementDialog"
       :contract-key="contractDetail.id"
     />
@@ -995,6 +995,7 @@ import { contractDetailChainLinks } from "../business-chain-links.config";
 import {
   buildContractDetailHeader,
   buildContractFundTimeline,
+  canGenerateCounterpartyStatementEligibility,
   canRequestContractChangeEligibility,
   contractActionLabel,
   contractBaseInfo,
@@ -1673,6 +1674,9 @@ const isEffectiveContract = computed(() =>
   contractDetailMetaView.value.some(item => item.label === "当前状态" && item.value === "已生效")
 );
 const canDraftSupplement = computed(() => canRequestContractChangeEligibility(auth.user?.roleKeys ?? []));
+const canGenerateCounterpartyStatement = computed(
+  () => isEffectiveContract.value && canGenerateCounterpartyStatementEligibility(auth.user?.roleKeys ?? [])
+);
 const canInitiateContractPayment = computed(() =>
   Boolean(
     contractDetail.value?.canCreatePayment &&

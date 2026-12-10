@@ -1,6 +1,6 @@
 import * as bcrypt from "bcryptjs";
 import { createHmac, randomUUID } from "node:crypto";
-import { BadRequestException, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, HttpException, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { configureApiSecurity } from "../api-security";
 import { runWithRequestContext } from "../common/request-id";
 import { AuthController } from "./auth.controller";
@@ -16,6 +16,7 @@ import {
 } from "./auth-cookies";
 import { AuthRateLimitService } from "./auth-rate-limit.service";
 import { AuthService } from "./auth.service";
+import { AccountRateLimitGuard } from "./guards/account-rate-limit.guard";
 import { JwtTokenService } from "./jwt-token.service";
 import { SmsVerificationService } from "./sms-verification.service";
 
@@ -256,11 +257,13 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
     it("revokes a specific session with audit log and rejects unknown/foreign session", async () => {
       const targetId = randomUUID();
       const currentId = randomUUID();
-      prisma.refreshToken.findFirst.mockResolvedValueOnce({
-        id: targetId,
-        userId: "user-1",
-        revokedAt: null
-      });
+      prisma.refreshToken.findFirst
+        .mockResolvedValueOnce({ id: currentId })
+        .mockResolvedValueOnce({
+          id: targetId,
+          userId: "user-1",
+          revokedAt: null
+        });
 
       const revoked = await authService.revokeSession(
         { id: "user-1", name: "测试", phone: "13800000001", sessionId: currentId },
@@ -284,7 +287,9 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
         })
       });
 
-      prisma.refreshToken.findFirst.mockResolvedValueOnce(null);
+      prisma.refreshToken.findFirst
+        .mockResolvedValueOnce({ id: currentId })
+        .mockResolvedValueOnce(null);
       await expect(
         authService.revokeSession(
           { id: "user-1", name: "测试", phone: "13800000001", sessionId: currentId },
@@ -295,6 +300,7 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
 
     it("revokes all other devices while keeping current session intact and recording audit", async () => {
       const currentId = randomUUID();
+      prisma.refreshToken.findFirst.mockResolvedValueOnce({ id: currentId });
       prisma.refreshToken.updateMany.mockResolvedValue({ count: 3 });
 
       const result = await authService.revokeOtherSessions({
@@ -324,6 +330,80 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
           metadata: { keptSessionId: currentId, revokedCount: 3 }
         })
       });
+    });
+
+    it("rejects session revocation with 401 when caller session was already revoked in DB", async () => {
+      const revokedSessionId = randomUUID();
+      const victimSessionId = randomUUID();
+      prisma.refreshToken.findFirst.mockResolvedValue(null);
+
+      await expect(
+        authService.revokeOtherSessions({
+          id: "user-1",
+          name: "测试",
+          phone: "13800000001",
+          sessionId: revokedSessionId
+        })
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+
+      await expect(
+        authService.revokeSession(
+          {
+            id: "user-1",
+            name: "测试",
+            phone: "13800000001",
+            sessionId: revokedSessionId
+          },
+          victimSessionId
+        )
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(prisma.refreshToken.update).not.toHaveBeenCalled();
+    });
+
+    it("records auth.login.failed audit log with masked phone and never logs raw passwords", async () => {
+      prisma.user.findUnique.mockResolvedValueOnce(null);
+      await expect(
+        authService.login({ phone: "13800138999", password: "SecretWrongPassword!99" })
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(prisma.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorUserId: null,
+          action: "auth.login.failed",
+          metadata: expect.objectContaining({
+            maskedPhone: "138****8999",
+            reason: "user_not_found"
+          })
+        })
+      });
+
+      prisma.auditLog.create.mockClear();
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: "user-wrong-pw",
+        name: "测试",
+        phone: "13800138999",
+        passwordHash: await bcrypt.hash("CorrectPassword!88", 10),
+        isActive: true,
+        temporaryPasswordExpiresAt: null
+      });
+      await expect(
+        authService.login({ phone: "13800138999", password: "SecretWrongPassword!99" })
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(prisma.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorUserId: "user-wrong-pw",
+          action: "auth.login.failed",
+          businessId: "user-wrong-pw",
+          metadata: expect.objectContaining({
+            maskedPhone: "138****8999",
+            reason: "invalid_password"
+          })
+        })
+      });
+      expect(JSON.stringify(prisma.auditLog.create.mock.calls)).not.toContain("SecretWrongPassword!99");
+      expect(JSON.stringify(prisma.auditLog.create.mock.calls)).not.toContain("13800138999");
     });
   });
 
@@ -569,6 +649,44 @@ describe("M4 Auth Security (Active Sessions, Top-Role 2FA, HttpOnly Cookies, Scr
           { password: "wrong-password" }
         )
       ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it("rate-limits POST /auth/verify-password per-user and per-IP and rejects with 429 on brute-force", async () => {
+      const rateLimitService = new AuthRateLimitService(prisma as never);
+      const guard = new AccountRateLimitGuard(rateLimitService);
+      const makeContext = (userId: string) =>
+        ({
+          switchToHttp: () => ({
+            getRequest: () => ({
+              method: "POST",
+              route: { path: "/auth/verify-password" },
+              socket: { remoteAddress: "118.112.9.8" },
+              headers: {},
+              body: { password: "guess" },
+              user: { id: userId }
+            })
+          })
+        }) as never;
+
+      // Within limit -> allowed
+      prisma.authRateLimit.upsert.mockResolvedValue({ hits: 1 });
+      await expect(guard.canActivate(makeContext("user-unlock-1"))).resolves.toBe(true);
+
+      // Exceeding per-user unlock limit (>10) -> 429 Too Many Requests
+      prisma.authRateLimit.upsert
+        .mockResolvedValueOnce({ hits: 11 }) // account-ip (max 300) ok
+        .mockResolvedValueOnce({ hits: 11 }); // unlock-password-user (max 10) exceeded
+      await expect(guard.canActivate(makeContext("user-unlock-1"))).rejects.toMatchObject({
+        status: 429
+      });
+      await expect(
+        (async () => {
+          prisma.authRateLimit.upsert
+            .mockResolvedValueOnce({ hits: 12 })
+            .mockResolvedValueOnce({ hits: 12 });
+          return guard.canActivate(makeContext("user-unlock-1"));
+        })()
+      ).rejects.toBeInstanceOf(HttpException);
     });
 
     it("parses cookie headers and formats HttpOnly cookie attributes cleanly", () => {

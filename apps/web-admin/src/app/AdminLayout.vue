@@ -5,13 +5,14 @@
   >
     <a
       class="skip-link"
-      :inert="navigationOpen ? true : undefined"
+      :inert="navigationOpen || screenLocked ? true : undefined"
       href="#main-content"
     >跳到主内容</a>
     <t-aside
       v-if="!compactNavigation"
       class="aside"
       :class="{ 'aside--collapsed': sidebarCollapsed }"
+      :inert="navigationOpen || screenLocked ? true : undefined"
       :width="sidebarCollapsed ? 'var(--jg-layout-sidebar-collapsed-width)' : 'var(--jg-layout-sidebar-width)'"
     >
       <div class="brand">
@@ -91,7 +92,7 @@
     </t-drawer>
     <t-layout
       class="main-shell"
-      :inert="navigationOpen ? true : undefined"
+      :inert="navigationOpen || screenLocked ? true : undefined"
     >
       <t-header class="header">
         <div
@@ -239,7 +240,7 @@
             </div>
           </t-card>
           <router-view
-            v-else
+            v-else-if="auth.isAuthenticated"
             :key="routeRecoveryKey"
           />
         </div>
@@ -306,6 +307,7 @@
     </t-layout>
     <JgCommandPalette
       v-model:visible="commandPaletteOpen"
+      :disabled="screenLocked"
       :user-id="auth.user?.id"
       :role-keys="auth.user?.roleKeys"
       :global-role-keys="auth.user?.globalRoleKeys"
@@ -389,6 +391,7 @@ const workbenchChrome = computed(() => true);
 const navigationOpen = ref(false);
 const commandPaletteOpen = ref(false);
 const screenLocked = ref(false);
+let explicitLogoutInFlight = false;
 const idleLockController: IdleLockController = createIdleLockController({
   timeoutMs: resolveConfiguredIdleLockMs(
     (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_IDLE_LOCK_MINUTES
@@ -503,7 +506,18 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
     commandPaletteOpen.value = false;
     screenLocked.value = false;
     idleLockController.stop();
+    if (previousUserId && !explicitLogoutInFlight && route.path !== "/login") {
+      void router.replace({
+        path: "/login",
+        ...(route.fullPath && route.fullPath !== "/" ? { query: { redirect: route.fullPath } } : {})
+      });
+    }
   } else {
+    if (previousUserId && previousUserId !== userId) {
+      commandPaletteOpen.value = false;
+      screenLocked.value = false;
+      idleLockController.stop();
+    }
     sidebarCollapsed.value = readSidebarCollapsed(userId);
     idleLockController.start();
   }
@@ -666,13 +680,18 @@ function handleScreenUnlocked() {
   idleLockController.unlock();
 }
 async function logoutAndRedirect() {
-  screenLocked.value = false;
-  idleLockController.stop();
-  closeNavigation();
-  commandPaletteOpen.value = false;
-  clearRecentCommandRecords();
-  await auth.logout();
-  await router.replace("/login");
+  explicitLogoutInFlight = true;
+  try {
+    screenLocked.value = false;
+    idleLockController.stop();
+    closeNavigation();
+    commandPaletteOpen.value = false;
+    clearRecentCommandRecords();
+    await auth.logout();
+    await router.replace("/login");
+  } finally {
+    explicitLogoutInFlight = false;
+  }
 }
 function refreshVisibleWorkItems() {
   loadWorkItemPage(workItemNoticePage.value.offset);

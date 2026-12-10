@@ -16,6 +16,8 @@ DRY_RUN="false"
 COS_KEY=""
 BACKUP_ENV_FILE=""
 LOCAL_DUMP=""
+EXPECTED_SHA256=""
+SHA256_FILE=""
 PASSPHRASE_FILE=""
 RECEIPT_FILE=""
 PG_IMAGE="${MONTHLY_DRILL_PG_IMAGE:-postgres:16-alpine}"
@@ -38,9 +40,11 @@ usage() {
 
 选项:
   --dry-run                   演练预检模式：校验参数与本地备份 SHA-256，不拉起容器，不下载远程文件
-  --local-dump <路径>         指定本地 pg_dump 备份文件（需同目录存在 <路径>.sha256）
-  --cos-key <对象键>          指定腾讯云 COS 私有桶中的备份对象键（默认读取 BACKUP_ENV 中的前缀最新键）
+  --local-dump <路径>         指定本地 pg_dump 备份文件（默认读取同目录 <路径>.sha256，或配合 --expected-sha256 / --sha256-file）
+  --cos-key <对象键>          指定腾讯云 COS 私有桶中的备份对象键
   --backup-env <路径>         COS 备份凭证环境文件（绝对路径、非软链、0600 权限）
+  --expected-sha256 <摘要>    指定备份文件预期的 64 位 SHA-256 摘要（与 COS 下载强校验匹配）
+  --sha256-file <路径>        指定包含预期 64 位 SHA-256 摘要的本地校验文件（如 latest.dump.sha256）
   --passphrase-file <路径>    若备份为 .enc 加密包，提供解密口令文件路径（绝不通过命令行传明文口令）
   --receipt-file <路径>       输出结构化 JSON 回执路径（原子写入，供 /system-health/overview 读取）
   --pg-image <镜像>           临时 PG16 镜像（默认 postgres:16-alpine）
@@ -65,6 +69,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --backup-env)
       BACKUP_ENV_FILE="${2:-}"
+      shift 2
+      ;;
+    --expected-sha256)
+      EXPECTED_SHA256="${2:-}"
+      shift 2
+      ;;
+    --sha256-file)
+      SHA256_FILE="${2:-}"
       shift 2
       ;;
     --passphrase-file)
@@ -174,25 +186,55 @@ cleanup() {
 
 trap cleanup EXIT INT TERM
 
+normalize_and_validate_sha256() {
+  local raw=$1
+  local normalized
+  normalized="$(printf '%s' "$raw" | awk '{print $1}' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+  if [[ ! "$normalized" =~ ^[0-9a-f]{64}$ ]]; then
+    DRILL_SUMMARY="备份校验摘要格式无效，期望 64 位十六进制 SHA-256"
+    echo "$DRILL_SUMMARY" >&2
+    return 1
+  fi
+  printf '%s\n' "$normalized"
+  return 0
+}
+
+resolve_expected_sha256() {
+  if [[ -n "$EXPECTED_SHA256" ]]; then
+    normalize_and_validate_sha256 "$EXPECTED_SHA256"
+    return $?
+  fi
+  if [[ -n "$SHA256_FILE" ]]; then
+    if [[ ! -f "$SHA256_FILE" ]]; then
+      DRILL_SUMMARY="未找到指定的 SHA-256 校验文件：$(basename -- "$SHA256_FILE")"
+      echo "$DRILL_SUMMARY" >&2
+      return 1
+    fi
+    normalize_and_validate_sha256 "$(cat "$SHA256_FILE")"
+    return $?
+  fi
+  return 0
+}
+
 verify_dump_sha256() {
   local dump_path=$1
-  local checksum_path="${dump_path}.sha256"
+  local explicit_expected=${2:-}
   if [[ ! -f "$dump_path" ]]; then
     DRILL_SUMMARY="未找到备份文件：$(basename -- "$dump_path")"
     echo "$DRILL_SUMMARY" >&2
     return 1
   fi
-  if [[ ! -f "$checksum_path" ]]; then
-    DRILL_SUMMARY="缺少备份校验文件：$(basename -- "$checksum_path")"
-    echo "$DRILL_SUMMARY" >&2
-    return 1
-  fi
   local expected actual
-  expected="$(awk '{print $1}' "$checksum_path" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
-  if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
-    DRILL_SUMMARY="备份校验文件格式无效，期望 64 位 SHA-256 摘要"
-    echo "$DRILL_SUMMARY" >&2
-    return 1
+  if [[ -n "$explicit_expected" ]]; then
+    expected="$(normalize_and_validate_sha256 "$explicit_expected")" || return 1
+  else
+    local checksum_path="${dump_path}.sha256"
+    if [[ ! -f "$checksum_path" ]]; then
+      DRILL_SUMMARY="缺少备份校验文件：$(basename -- "$checksum_path")"
+      echo "$DRILL_SUMMARY" >&2
+      return 1
+    fi
+    expected="$(normalize_and_validate_sha256 "$(cat "$checksum_path")")" || return 1
   fi
   actual="$(sha256_file "$dump_path" | tr '[:upper:]' '[:lower:]')"
   if [[ "$expected" != "$actual" ]]; then
@@ -206,9 +248,14 @@ verify_dump_sha256() {
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/jg-monthly-cos-drill.XXXXXX")"
 
+RESOLVED_EXPECTED_SHA256=""
+if [[ -n "$EXPECTED_SHA256" || -n "$SHA256_FILE" ]]; then
+  RESOLVED_EXPECTED_SHA256="$(resolve_expected_sha256)"
+fi
+
 if [[ -n "$LOCAL_DUMP" ]]; then
   BACKUP_LABEL="$(basename -- "$LOCAL_DUMP")"
-  verify_dump_sha256 "$LOCAL_DUMP"
+  verify_dump_sha256 "$LOCAL_DUMP" "$RESOLVED_EXPECTED_SHA256"
 else
   BACKUP_LABEL="${COS_KEY:-cos-latest-backup}"
 fi
@@ -227,8 +274,8 @@ fi
 
 ACTIVE_DUMP="$LOCAL_DUMP"
 if [[ -z "$ACTIVE_DUMP" ]]; then
-  if [[ -z "$BACKUP_ENV_FILE" || -z "$COS_KEY" ]]; then
-    DRILL_SUMMARY="正式演练模式下必须提供 --local-dump 或同时提供 --backup-env 与 --cos-key"
+  if [[ -z "$BACKUP_ENV_FILE" || -z "$COS_KEY" || -z "$RESOLVED_EXPECTED_SHA256" ]]; then
+    DRILL_SUMMARY="正式演练模式下必须提供 --local-dump，或同时提供 --backup-env、--cos-key 及 --expected-sha256（或 --sha256-file）"
     echo "$DRILL_SUMMARY" >&2
     exit 2
   fi
@@ -242,12 +289,9 @@ if [[ -z "$ACTIVE_DUMP" ]]; then
   node "$cos_helper" download \
     --env-file "$BACKUP_ENV_FILE" \
     --object-key "$COS_KEY" \
-    --output-file "$ACTIVE_DUMP"
-  node "$cos_helper" download \
-    --env-file "$BACKUP_ENV_FILE" \
-    --object-key "${COS_KEY}.sha256" \
-    --output-file "${ACTIVE_DUMP}.sha256"
-  verify_dump_sha256 "$ACTIVE_DUMP"
+    --file "$ACTIVE_DUMP" \
+    --sha256 "$RESOLVED_EXPECTED_SHA256"
+  verify_dump_sha256 "$ACTIVE_DUMP" "$RESOLVED_EXPECTED_SHA256"
 fi
 
 RESTORE_SOURCE="$ACTIVE_DUMP"
@@ -280,14 +324,14 @@ RESTORE_DB="jiangkong_restore_monthly_${STAMP}"
 CONTAINER_NAME="jiangkong-cos-restore-drill-${STAMP}-$$"
 EPHEMERAL_PASS="drill_${STAMP}_$$"
 
-docker run -d \
+POSTGRES_PASSWORD="$EPHEMERAL_PASS" docker run -d \
   --name "$CONTAINER_NAME" \
+  --network none \
   --label "jiangkong.ephemeral=true" \
   --label "jiangkong.purpose=monthly-cos-restore-drill" \
   -e "POSTGRES_USER=postgres" \
-  -e "POSTGRES_PASSWORD=${EPHEMERAL_PASS}" \
+  -e POSTGRES_PASSWORD \
   -e "POSTGRES_DB=${RESTORE_DB}" \
-  -p "127.0.0.1::5432" \
   "$PG_IMAGE" >/dev/null
 
 ready="false"

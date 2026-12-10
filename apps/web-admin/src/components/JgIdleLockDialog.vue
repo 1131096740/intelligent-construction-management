@@ -67,7 +67,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useAuthStore } from "../auth/auth.store";
+import { AuthRequestError, useAuthStore } from "../auth/auth.store";
 import { formatUnknownApiError } from "../api/error-message";
 
 const props = defineProps<{
@@ -116,6 +116,10 @@ async function submitUnlock() {
     password.value = "";
     emit("unlocked");
   } catch (error) {
+    if (error instanceof AuthRequestError && error.status === 401) {
+      emit("logout");
+      return;
+    }
     errorMessage.value = formatUnknownApiError(error, "密码不正确，请重新输入");
   } finally {
     busy.value = false;

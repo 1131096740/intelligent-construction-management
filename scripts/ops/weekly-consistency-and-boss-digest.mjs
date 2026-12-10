@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -53,7 +53,8 @@ export const CONSISTENCY_SQL_CHECKS = Object.freeze([
     severity: "warning",
     sql: `SELECT "id" AS "ref", "originalName" AS "name"
           FROM "FileObject"
-          WHERE "storageKey" IS NULL OR btrim("storageKey") = '' OR "sizeBytes" <= 0
+          WHERE "storageStatus" = 'active'
+            AND ("objectKey" IS NULL OR btrim("objectKey") = '' OR "sizeBytes" <= 0)
           ORDER BY "createdAt" DESC
           LIMIT 20;`
   },
@@ -198,19 +199,48 @@ export function formatBossWeeklyDigest(report) {
   };
 }
 
-function queryReadOnlyJsonViaPsql(databaseUrl, sql) {
-  assertReadOnlySqlOnly(sql);
-  const wrapped = `BEGIN TRANSACTION READ ONLY; SELECT COALESCE(json_agg(t), '[]'::json) FROM (${sql.replace(/;\s*$/u, "")}) t; COMMIT;`;
-  const output = execFileSync(
-    "psql",
-    [databaseUrl, "--no-password", "--tuples-only", "--no-align", "--set=ON_ERROR_STOP=1", "--command", wrapped],
-    { encoding: "utf8", env: { ...process.env } }
-  );
-  const jsonLine = output
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .find((line) => line.startsWith("[") || line.startsWith("{"));
-  return jsonLine ? JSON.parse(jsonLine) : [];
+/**
+ * 从 services/api 解析仓库标准 @prisma/client 驱动，避免调用外部 psql 并在进程参数中暴露数据库连接串。
+ */
+export function resolvePrismaClientModule() {
+  const apiPkgUrl = new URL("../../services/api/package.json", import.meta.url);
+  const apiRequire = createRequire(apiPkgUrl);
+  const mod = apiRequire("@prisma/client");
+  if (!mod || typeof mod.PrismaClient !== "function") {
+    throw new Error("无法从 services/api 解析 @prisma/client 的 PrismaClient");
+  }
+  return mod;
+}
+
+export async function queryReadOnlySnapshotViaPrisma(databaseUrl, { PrismaClientClass } = {}) {
+  for (const check of CONSISTENCY_SQL_CHECKS) {
+    assertReadOnlySqlOnly(check.sql);
+  }
+  assertReadOnlySqlOnly(SECURITY_SUMMARY_SQL);
+
+  const ClientCtor = PrismaClientClass ?? resolvePrismaClientModule().PrismaClient;
+  const prisma = new ClientCtor({
+    datasources: { db: { url: databaseUrl } }
+  });
+  await prisma.$connect();
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
+      const consistency = {};
+      for (const check of CONSISTENCY_SQL_CHECKS) {
+        const rows = await tx.$queryRawUnsafe(check.sql);
+        consistency[check.key] = Array.isArray(rows) ? rows : [];
+      }
+      const secRows = await tx.$queryRawUnsafe(SECURITY_SUMMARY_SQL);
+      return {
+        generatedAt: new Date().toISOString(),
+        consistency,
+        security: Array.isArray(secRows) && secRows[0] ? secRows[0] : {}
+      };
+    });
+  } finally {
+    await prisma.$disconnect().catch(() => undefined);
+  }
 }
 
 function writeReceiptAtomic(receiptFile, payload) {
@@ -252,7 +282,7 @@ export function parseCliArgs(argv) {
   return options;
 }
 
-export async function runWatchdogCli(argv = process.argv.slice(2), env = process.env) {
+export async function runWatchdogCli(argv = process.argv.slice(2), env = process.env, deps = {}) {
   const options = parseCliArgs(argv);
   if (options.help) {
     return {
@@ -290,16 +320,9 @@ export async function runWatchdogCli(argv = process.argv.slice(2), env = process
     if (!databaseUrl) {
       throw new Error("正式巡检模式需要配置只读数据库连接 WATCHDOG_READONLY_DATABASE_URL");
     }
-    const consistency = {};
-    for (const check of CONSISTENCY_SQL_CHECKS) {
-      consistency[check.key] = queryReadOnlyJsonViaPsql(databaseUrl, check.sql);
-    }
-    const secRows = queryReadOnlyJsonViaPsql(databaseUrl, SECURITY_SUMMARY_SQL);
-    snapshot = {
-      generatedAt: new Date().toISOString(),
-      consistency,
-      security: Array.isArray(secRows) && secRows[0] ? secRows[0] : {}
-    };
+    snapshot = await queryReadOnlySnapshotViaPrisma(databaseUrl, {
+      PrismaClientClass: deps.PrismaClientClass
+    });
   }
 
   const report = evaluateConsistencySnapshot(snapshot);

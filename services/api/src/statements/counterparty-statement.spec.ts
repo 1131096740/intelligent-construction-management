@@ -28,6 +28,7 @@ describe("CounterpartyStatementService & PDF rendering", () => {
         findFirst: jest.fn().mockResolvedValue({
           id: "contract-1",
           projectId: "proj-1",
+          ownerUserId: "user-contract-owner",
           code: "HT-2026-018",
           name: "成都项目钢筋采购合同",
           counterparty: "四川华兴建材有限公司",
@@ -200,6 +201,21 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     expect(statement.payments).toHaveLength(2);
     expect(statement.payments[0].voucherStatus).toBe("已上传凭证");
     expect(statement.payments[1].voucherStatus).toBe("待补凭证");
+    expect(prisma.contractSignedChange.findMany).toHaveBeenCalledWith({
+      where: {
+        contractId: "contract-1",
+        baseVersionId: "ver-1",
+        status: "approved"
+      },
+      orderBy: { sequenceNo: "asc" }
+    });
+    expect(prisma.paymentRequest.findMany).toHaveBeenCalledWith({
+      where: {
+        contractId: "contract-1",
+        status: { notIn: ["voided", "abandoned"] }
+      },
+      orderBy: { createdAt: "asc" }
+    });
     expect(prisma.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         actorUserId: actor.id,
@@ -224,10 +240,28 @@ describe("CounterpartyStatementService & PDF rendering", () => {
       ForbiddenException
     );
 
-    // Non-effective contract -> 400 BadRequest
-    const nonEffective = buildFixture("chairman");
-    nonEffective.prisma.contractVersion.findFirst.mockResolvedValue(null);
-    await expect(nonEffective.service.getStatement("HT-2026-018", actor)).rejects.toBeInstanceOf(
+    // Private unsubmitted draft owned by another user -> 404 (no existence leak!)
+    const foreignDraft = buildFixture("chairman");
+    foreignDraft.prisma.contractVersion.findFirst.mockResolvedValue(null);
+    await expect(foreignDraft.service.getStatement("HT-2026-018", actor)).rejects.toBeInstanceOf(
+      NotFoundException
+    );
+
+    // Non-effective contract owned by caller with financial read authority -> 400 BadRequest
+    const ownNonEffective = buildFixture("chairman");
+    ownNonEffective.prisma.contract.findFirst.mockResolvedValue({
+      id: "contract-1",
+      projectId: "proj-1",
+      ownerUserId: actor.id,
+      code: "HT-2026-018",
+      name: "自有非生效合同",
+      counterparty: "四川华兴建材有限公司",
+      companyEntityName: "四川建工建设有限公司",
+      contractTypeKey: "material_purchase",
+      voidedAt: null
+    });
+    ownNonEffective.prisma.contractVersion.findFirst.mockResolvedValue(null);
+    await expect(ownNonEffective.service.getStatement("HT-2026-018", actor)).rejects.toBeInstanceOf(
       BadRequestException
     );
 

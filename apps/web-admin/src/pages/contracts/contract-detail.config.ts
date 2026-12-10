@@ -112,6 +112,21 @@ export function canRequestContractChangeEligibility(roleKeys: readonly RoleKey[]
   return canPerform("contract.create", roleKeys);
 }
 
+const COUNTERPARTY_STATEMENT_ROLE_KEYS = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "finance_director",
+  "finance_accountant",
+  "finance_staff",
+  "comprehensive_director",
+  "project_manager"
+]);
+
+export function canGenerateCounterpartyStatementEligibility(roleKeys: readonly RoleKey[]) {
+  return roleKeys.some((role) => COUNTERPARTY_STATEMENT_ROLE_KEYS.has(role));
+}
+
 export const contractDetailTitle = "HT-2026-001 · 钢材采购合同";
 
 export const contractDetailMeta: DetailMetaItem[] = [

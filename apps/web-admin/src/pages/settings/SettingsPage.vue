@@ -218,8 +218,6 @@
               {{ signatureMessage }}
             </div>
           </t-card>
-
-          <JgActiveSessionsPanel />
         </div>
 
         <div v-show="activeTab === 'governance'" class="settings-pane settings-pane--stack">
@@ -257,8 +255,6 @@
               </section>
             </div>
           </t-card>
-
-          <JgActiveSessionsPanel />
         </div>
 
         <div v-show="activeTab === 'policy'" class="settings-pane">
@@ -295,8 +291,6 @@
               </section>
             </div>
           </t-card>
-
-          <JgActiveSessionsPanel />
         </div>
 
         <div v-if="canViewSystemHealth" v-show="activeTab === 'health'" class="settings-pane">

@@ -222,22 +222,64 @@ export class AuthService implements OnApplicationShutdown {
     return `login2fa:${userId}:${sessionVersion}:${nonce}`;
   }
 
+  private async recordFailedLoginAudit(
+    user: Pick<User, "id"> | null,
+    phone: string,
+    reason:
+      | "user_not_found"
+      | "user_inactive"
+      | "no_password"
+      | "temporary_password_expired"
+      | "invalid_password"
+  ): Promise<void> {
+    if (typeof this.prisma.auditLog?.create !== "function") {
+      return;
+    }
+    try {
+      await this.audit.record(this.prisma, {
+        actorUserId: user?.id ?? null,
+        action: "auth.login.failed",
+        businessType: "user",
+        businessId: user?.id ?? null,
+        metadata: {
+          maskedPhone: maskPhoneForTwoFactor(phone),
+          reason
+        }
+      });
+    } catch {
+      // 审计写入异常不得泄露内部细节或影响统一认证错误返回
+    }
+  }
+
   private async authenticatePasswordCredentials(input: LoginDto) {
     const user = await this.prisma.user.findUnique({
       where: { phone: input.phone }
     });
 
-    if (
-      !user?.isActive ||
-      !user.passwordHash ||
-      (user.temporaryPasswordExpiresAt && user.temporaryPasswordExpiresAt <= new Date())
-    ) {
+    if (!user) {
+      await this.recordFailedLoginAudit(null, input.phone, "user_not_found");
+      throw new UnauthorizedException("手机号或密码不正确");
+    }
+
+    if (!user.isActive) {
+      await this.recordFailedLoginAudit(user, input.phone, "user_inactive");
+      throw new UnauthorizedException("手机号或密码不正确");
+    }
+
+    if (!user.passwordHash) {
+      await this.recordFailedLoginAudit(user, input.phone, "no_password");
+      throw new UnauthorizedException("手机号或密码不正确");
+    }
+
+    if (user.temporaryPasswordExpiresAt && user.temporaryPasswordExpiresAt <= new Date()) {
+      await this.recordFailedLoginAudit(user, input.phone, "temporary_password_expired");
       throw new UnauthorizedException("手机号或密码不正确");
     }
 
     const passwordMatched = await bcryptCompareAsync(input.password, user.passwordHash);
 
     if (!passwordMatched) {
+      await this.recordFailedLoginAudit(user, input.phone, "invalid_password");
       throw new UnauthorizedException("手机号或密码不正确");
     }
 
@@ -551,6 +593,11 @@ export class AuthService implements OnApplicationShutdown {
     sessionId: string,
     cookieRefreshToken?: string
   ): Promise<{ ok: true; revokedSessionId: string; revokedCurrent: boolean }> {
+    const currentSessionId = await this.resolveCurrentSessionId(user, cookieRefreshToken);
+    if (user.sessionId && !currentSessionId) {
+      throw new UnauthorizedException("当前登录会话已失效，请重新登录");
+    }
+
     const existing = await this.prisma.refreshToken.findFirst({
       where: {
         id: sessionId,
@@ -561,7 +608,6 @@ export class AuthService implements OnApplicationShutdown {
       throw new NotFoundException("未找到对应的在线设备会话");
     }
 
-    const currentSessionId = await this.resolveCurrentSessionId(user, cookieRefreshToken);
     const revokedCurrent = Boolean(currentSessionId && currentSessionId === existing.id);
 
     if (!existing.revokedAt) {
@@ -595,6 +641,9 @@ export class AuthService implements OnApplicationShutdown {
     const refreshToken = options.bodyRefreshToken?.trim() || options.cookieRefreshToken?.trim();
     const currentSessionId = await this.resolveCurrentSessionId(user, refreshToken);
     if (!currentSessionId) {
+      if (user.sessionId || refreshToken) {
+        throw new UnauthorizedException("当前登录会话已失效，请重新登录");
+      }
       throw new BadRequestException("无法识别当前设备会话，请重新登录后再执行下线其他设备");
     }
 
@@ -643,8 +692,24 @@ export class AuthService implements OnApplicationShutdown {
     refreshToken?: string,
     activeTokens?: Array<{ id: string; tokenHash: string }>
   ): Promise<string | null> {
+    const now = new Date();
     if (user.sessionId) {
-      return user.sessionId;
+      if (activeTokens) {
+        return activeTokens.some((row) => row.id === user.sessionId) ? user.sessionId : null;
+      }
+      if (typeof this.prisma.refreshToken?.findFirst === "function") {
+        const active = await this.prisma.refreshToken.findFirst({
+          where: {
+            id: user.sessionId,
+            userId: user.id,
+            revokedAt: null,
+            expiresAt: { gt: now }
+          },
+          select: { id: true }
+        });
+        return active?.id ?? null;
+      }
+      return null;
     }
     const candidate = refreshToken?.trim();
     if (!candidate) return null;
@@ -653,7 +718,7 @@ export class AuthService implements OnApplicationShutdown {
       return activeTokens.find((row) => row.tokenHash === tokenHash)?.id ?? null;
     }
     const stored = await this.prisma.refreshToken.findUnique({ where: { tokenHash } });
-    if (!stored || stored.userId !== user.id || stored.revokedAt) {
+    if (!stored || stored.userId !== user.id || stored.revokedAt || stored.expiresAt <= now) {
       return null;
     }
     return stored.id;

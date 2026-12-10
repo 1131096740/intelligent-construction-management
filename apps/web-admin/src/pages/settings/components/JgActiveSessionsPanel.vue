@@ -10,6 +10,7 @@
         theme="danger"
         variant="outline"
         size="small"
+        class="jg-session-revoke-others-btn"
         :loading="revokeOthersBusy"
         @click="revokeOthersDialogOpen = true"
       >
@@ -306,7 +307,8 @@ onMounted(() => {
 }
 
 @media (max-width: 720px) {
-  .jg-session-action-btn {
+  .jg-session-action-btn,
+  .jg-session-revoke-others-btn {
     min-height: 44px;
   }
 }

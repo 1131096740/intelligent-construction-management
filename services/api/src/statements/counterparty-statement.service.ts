@@ -6,6 +6,7 @@ import {
   Optional
 } from "@nestjs/common";
 import {
+  CONTRACT_DRAFT_PRIVATE_READ_ROLES,
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
   downstreamContractRelationship,
@@ -207,6 +208,28 @@ export class CounterpartyStatementService {
     }
 
     const roleKeys = await this.loadEffectiveProjectRoles(actor.id, contract.projectId);
+    const effectiveVersion = await this.prisma.contractVersion.findFirst({
+      where: { contractId: contract.id, status: "effective" },
+      orderBy: { versionNo: "desc" }
+    });
+    if (!effectiveVersion) {
+      const canSeePrivateDraft =
+        contract.ownerUserId === actor.id ||
+        roleKeys.some((role) => CONTRACT_DRAFT_PRIVATE_READ_ROLES.has(role));
+      if (!canSeePrivateDraft) {
+        throw new NotFoundException("未找到有权查看的合同");
+      }
+      const canViewFullContract = roleKeys.some(
+        (role) => FULL_CONTRACT_GLOBAL_ROLES.has(role) || FULL_CONTRACT_PROJECT_ROLES.has(role)
+      );
+      const canReadSettlements = hasSensitiveLedgerReadRole("settlement", roleKeys);
+      const canReadPayments = hasSensitiveLedgerReadRole("payment_request", roleKeys);
+      if (!canViewFullContract || !canReadSettlements || !canReadPayments) {
+        throw new ForbiddenException("当前账号无权生成该合同的《工程款对账单》");
+      }
+      throw new BadRequestException("仅已生效合同支持生成《工程款对账单》");
+    }
+
     const canViewFullContract = roleKeys.some(
       (role) => FULL_CONTRACT_GLOBAL_ROLES.has(role) || FULL_CONTRACT_PROJECT_ROLES.has(role)
     );
@@ -218,7 +241,6 @@ export class CounterpartyStatementService {
 
     const [
       project,
-      effectiveVersion,
       signedChanges,
       settlements,
       signedSettlements,
@@ -229,13 +251,13 @@ export class CounterpartyStatementService {
         where: { id: contract.projectId },
         select: { id: true, name: true, code: true }
       }),
-      this.prisma.contractVersion.findFirst({
-        where: { contractId: contract.id, status: "effective" },
-        orderBy: { versionNo: "desc" }
-      }),
       typeof this.prisma.contractSignedChange?.findMany === "function"
         ? this.prisma.contractSignedChange.findMany({
-            where: { contractId: contract.id, status: "approved" },
+            where: {
+              contractId: contract.id,
+              baseVersionId: effectiveVersion.id,
+              status: "approved"
+            },
             orderBy: { sequenceNo: "asc" }
           })
         : Promise.resolve([]),
@@ -253,7 +275,10 @@ export class CounterpartyStatementService {
           })
         : Promise.resolve([]),
       this.prisma.paymentRequest.findMany({
-        where: { contractId: contract.id },
+        where: {
+          contractId: contract.id,
+          status: { notIn: ["voided", "abandoned"] }
+        },
         orderBy: { createdAt: "asc" }
       }),
       typeof this.prisma.contractTakeover?.findFirst === "function"
@@ -273,10 +298,6 @@ export class CounterpartyStatementService {
           })
         : Promise.resolve(null)
     ]);
-
-    if (!effectiveVersion) {
-      throw new BadRequestException("仅已生效合同支持生成《工程款对账单》");
-    }
 
     const [allowedSettlementIds, allowedPaymentIds] = await Promise.all([
       sensitiveBusinessReadAllowedBatch(

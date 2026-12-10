@@ -11,6 +11,8 @@ import {
   CONSISTENCY_SQL_CHECKS,
   evaluateConsistencySnapshot,
   formatBossWeeklyDigest,
+  queryReadOnlySnapshotViaPrisma,
+  resolvePrismaClientModule,
   runWatchdogCli,
   SECURITY_SUMMARY_SQL
 } from "./weekly-consistency-and-boss-digest.mjs";
@@ -19,12 +21,20 @@ const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const DRILL_SCRIPT = join(REPO_ROOT, "deploy/ops/monthly-cos-restore-drill.sh");
 const WATCHDOG_SCRIPT = join(REPO_ROOT, "scripts/ops/weekly-consistency-and-boss-digest.mjs");
 
-test("monthly-cos-restore-drill.sh passes bash syntax check and enforces cleanup trap", () => {
+test("monthly-cos-restore-drill.sh passes bash syntax check, isolates container, and uses exact COS flags", () => {
   execFileSync("bash", ["-n", DRILL_SCRIPT], { encoding: "utf8" });
   const source = readFileSync(DRILL_SCRIPT, "utf8");
   assert.match(source, /trap cleanup EXIT INT TERM/);
   assert.match(source, /docker rm --force --volumes/);
   assert.match(source, /--dry-run/);
+  assert.match(source, /--network none/);
+  assert.doesNotMatch(source, /-p "127\.0\.0\.1::5432"/);
+  assert.match(source, /POSTGRES_PASSWORD="\$EPHEMERAL_PASS" docker run -d/);
+  assert.match(source, /-e POSTGRES_PASSWORD\b/);
+  assert.doesNotMatch(source, /-e "POSTGRES_PASSWORD=/);
+  assert.match(source, /--file "\$ACTIVE_DUMP"/);
+  assert.match(source, /--sha256 "\$RESOLVED_EXPECTED_SHA256"/);
+  assert.doesNotMatch(source, /--output-file/);
 });
 
 test("monthly-cos-restore-drill.sh validates local dump SHA-256 and writes atomic JSON receipt in --dry-run", () => {
@@ -51,6 +61,14 @@ test("monthly-cos-restore-drill.sh validates local dump SHA-256 and writes atomi
     assert.equal(receipt.sha256Verified, true);
     assert.match(receipt.summary, /SHA-256/);
 
+    // Explicit --expected-sha256 and --sha256-file work cleanly in --dry-run
+    const explicitOut = execFileSync(
+      "bash",
+      [DRILL_SCRIPT, "--dry-run", "--local-dump", dumpFile, "--expected-sha256", digest, "--receipt-file", receiptFile],
+      { encoding: "utf8" }
+    );
+    assert.match(explicitOut, /\[DRY-RUN\]/);
+
     // Tampered checksum must fail closed and record failed receipt
     writeFileSync(checksumFile, `${"0".repeat(64)}  sample-20261210.dump\n`);
     assert.throws(() => {
@@ -68,14 +86,70 @@ test("monthly-cos-restore-drill.sh validates local dump SHA-256 and writes atomi
   }
 });
 
-test("weekly-consistency-and-boss-digest.mjs enforces read-only SQL on every built-in check", () => {
+test("weekly-consistency-and-boss-digest.mjs enforces read-only SQL, valid schema columns, and Prisma read-only execution", async () => {
   assert.equal(CONSISTENCY_SQL_CHECKS.length, 5);
   for (const check of CONSISTENCY_SQL_CHECKS) {
     assert.doesNotThrow(() => assertReadOnlySqlOnly(check.sql));
   }
+  const fileCheck = CONSISTENCY_SQL_CHECKS.find((c) => c.key === "orphaned_active_files");
+  assert.ok(fileCheck);
+  assert.match(fileCheck.sql, /"objectKey"/);
+  assert.match(fileCheck.sql, /"storageStatus" = 'active'/);
+  assert.doesNotMatch(fileCheck.sql, /"storageKey"/);
+
+  const scriptSource = readFileSync(WATCHDOG_SCRIPT, "utf8");
+  assert.doesNotMatch(scriptSource, /execFileSync\("psql"/);
+  assert.doesNotMatch(scriptSource, /node:child_process/);
+
   assert.doesNotThrow(() => assertReadOnlySqlOnly(SECURITY_SUMMARY_SQL));
   assert.throws(() => assertReadOnlySqlOnly("DELETE FROM \"AuditLog\";"));
   assert.throws(() => assertReadOnlySqlOnly("SELECT * FROM \"User\"; DROP TABLE \"User\";"));
+
+  // Verify real @prisma/client resolves cleanly from services/api
+  const prismaMod = resolvePrismaClientModule();
+  assert.equal(typeof prismaMod.PrismaClient, "function");
+
+  // Verify --execute queries via PrismaClient inside SET TRANSACTION READ ONLY and always disconnects
+  const executedRaw = [];
+  const queriedRaw = [];
+  let connected = false;
+  let disconnected = false;
+  let receivedUrl = "";
+  class FakePrismaClient {
+    constructor(opts) {
+      receivedUrl = opts?.datasources?.db?.url ?? "";
+    }
+    async $connect() {
+      connected = true;
+    }
+    async $disconnect() {
+      disconnected = true;
+    }
+    async $transaction(fn) {
+      return fn({
+        $executeRawUnsafe: async (sql) => {
+          executedRaw.push(sql);
+          return 0;
+        },
+        $queryRawUnsafe: async (sql) => {
+          queriedRaw.push(sql);
+          if (sql.includes("FROM \"AuditLog\"")) {
+            return [{ loginCount: 15, failedLoginCount: 1, twoFactorVerifiedCount: 2, sessionRevokeCount: 0, massDownloadAlertCount: 0, exportAndDownloadCount: 4, privilegeAndPasswordChanges: 0 }];
+          }
+          return [];
+        }
+      });
+    }
+  }
+
+  const fakeUrl = "postgresql://readonly@127.0.0.1:5432/jiangkong_test";
+  const snapshot = await queryReadOnlySnapshotViaPrisma(fakeUrl, { PrismaClientClass: FakePrismaClient });
+  assert.equal(receivedUrl, fakeUrl);
+  assert.equal(connected, true);
+  assert.equal(disconnected, true);
+  assert.deepEqual(executedRaw, ["SET TRANSACTION READ ONLY"]);
+  assert.equal(queriedRaw.length, CONSISTENCY_SQL_CHECKS.length + 1);
+  assert.equal(snapshot.security.loginCount, 15);
 });
 
 test("evaluateConsistencySnapshot & formatBossWeeklyDigest render green and red plain-Chinese digests", () => {

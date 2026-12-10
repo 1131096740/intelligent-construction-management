@@ -68,6 +68,7 @@ WorkingDirectory=/srv/jiangkong/current
 ExecStart=/usr/bin/bash /srv/jiangkong/current/deploy/ops/monthly-cos-restore-drill.sh \
   --backup-env /etc/jiangkong/db-backup.env \
   --cos-key db-backups/latest.dump \
+  --sha256-file /var/lib/jiangkong/backups/latest.dump.sha256 \
   --receipt-file /var/lib/jiangkong/status/monthly-restore-drill.json
 ```
 

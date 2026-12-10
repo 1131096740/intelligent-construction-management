@@ -12,11 +12,23 @@ export class AccountRateLimitGuard implements CanActivate {
       "/auth/login",
       "/auth/login/verify-2fa",
       "/auth/login/resend-2fa",
+      "/auth/verify-password",
       "/employee-onboarding/login",
       "/employee-onboarding/register",
       "/account-security/recover",
       "/account-security/reset-with-sms"
     ].includes(path)) return true;
+    if (path === "/auth/verify-password") {
+      const userKey =
+        typeof req.user?.id === "string" && req.user.id.trim()
+          ? req.user.id.trim().slice(0, 64)
+          : "anonymous";
+      await this.limits.take([
+        { scope: "account-ip", value: accountClientAddress(req), seconds: 900, max: 300 },
+        { scope: "unlock-password-user", value: userKey, seconds: 900, max: 10 }
+      ], req);
+      return true;
+    }
     const registration = path.endsWith("/register");
     const twoFactor = path.startsWith("/auth/login/");
     const keySource = twoFactor
