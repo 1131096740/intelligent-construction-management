@@ -18,6 +18,7 @@ const image = "postgres:16";
 const database = "jiangkong_issue403";
 const specFile = "src/database/issue403-actual-purchase-batch.pg.spec.ts";
 const migrationFile = path.join(root, "services/api/prisma/migrations/20261123220000_actual_purchase_batch/migration.sql");
+const concurrencyGuardMigrationFile = path.join(root, "services/api/prisma/migrations/20261210060000_actual_purchase_batch_concurrency_guards/migration.sql");
 const runId = randomUUID();
 const containerName = `jiangkong-issue403-line-ac-${runId}`;
 const password = randomUUID();
@@ -40,7 +41,8 @@ function enforcementSql() {
   const marker = "-- ENFORCEMENT-BEGIN";
   const index = sql.indexOf(marker);
   if (index < 0) throw new Error("迁移缺少 ENFORCEMENT-BEGIN 段");
-  return sql.slice(index);
+  const concurrencySql = readFileSync(concurrencyGuardMigrationFile, "utf8");
+  return `${sql.slice(index)}\n\n${concurrencySql}`;
 }
 
 async function main() {
