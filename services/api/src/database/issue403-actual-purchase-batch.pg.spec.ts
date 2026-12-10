@@ -691,8 +691,8 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
           amountCents: 500_000n,
           paidAt: new Date("2026-11-21T00:00:00.000Z"),
           paymentMethod: "bank_transfer",
-          executedByUserId: fixture.financeStaffUserId,
-          idempotencyKey: `race-claim-over-${fixture.prefix}`
+          voucherFileId: `voucher-race-over-${fixture.prefix}`,
+          recordedByUserId: fixture.financeStaffUserId
         }
       })).rejects.toThrow(/actual_purchase_batch_overpay/u);
 
@@ -703,8 +703,8 @@ describe("issue 403 actual purchase batches and split payments PostgreSQL", () =
           amountCents: 400_000n,
           paidAt: new Date("2026-11-21T00:00:00.000Z"),
           paymentMethod: "bank_transfer",
-          executedByUserId: fixture.financeStaffUserId,
-          idempotencyKey: `race-claim-ok-${fixture.prefix}`
+          voucherFileId: `voucher-race-ok-${fixture.prefix}`,
+          recordedByUserId: fixture.financeStaffUserId
         }
       });
 

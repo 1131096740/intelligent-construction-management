@@ -276,10 +276,13 @@ export class DraftRetentionService {
     await this.prisma.$transaction(
       async (tx) => {
         let cursor: { createdAt: Date; id: string } | null = null;
-        let pages = 0;
 
-        while (true) {
-          const files = await tx.fileObject.findMany({
+        for (let pages = 0; pages <= UNBOUND_FILE_SCAN_MAX_PAGES; pages += 1) {
+          const files: Array<{
+            id: string;
+            createdAt: Date;
+            supersedesFileObjectId: string | null;
+          }> = await tx.fileObject.findMany({
             where: {
               storageStatus: { in: ["active", "deleting"] },
               createdAt: { lt: cutoff },
@@ -308,7 +311,6 @@ export class DraftRetentionService {
             oldest = oldest ?? files[0]?.createdAt ?? null;
             break;
           }
-          pages += 1;
 
           const chainBound = new Set(
             files.flatMap((file) =>

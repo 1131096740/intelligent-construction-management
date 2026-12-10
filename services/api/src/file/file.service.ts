@@ -721,7 +721,7 @@ export class PrivateFileStorage implements OnModuleInit {
           ...(sessionToken ? { "x-cos-security-token": sessionToken } : {}),
           ...(versioned ? { "Accept-Encoding": "identity" } : {})
         },
-        body: body ? new Uint8Array(body.buffer, body.byteOffset, body.byteLength) : undefined,
+        body: body ? new Uint8Array(body.buffer as ArrayBuffer, body.byteOffset, body.byteLength) : undefined,
         ...(versioned || sessionToken ? { redirect: "error" as const } : {}),
         signal: AbortSignal.timeout(this.cosRequestTimeoutMs())
       });
