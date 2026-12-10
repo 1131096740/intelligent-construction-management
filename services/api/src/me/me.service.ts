@@ -3873,7 +3873,7 @@ export class MeService {
       where: { id: { in: claimIds }, OR: [parallelReimbursementWhere, parallelLoanWhere, projectIncidentalExpenseWhere,
         ...(!expenseOnly ? [{ generalProcurementId: { not: null } }] : [])] },
       select: { id: true, projectId: true, code: true, reason: true, requestedAmountCents: true,
-        claimType: true, generalProcurementId: true, actualPurchaseBatchId: true, approvalInstanceId: true, status: true }
+        claimType: true, generalProcurementId: true, linkedProcurementKind: true, actualPurchaseBatchId: true, approvalInstanceId: true, status: true }
     });
     const projectNames = await this.projectNames(claimRows.flatMap(row => row.projectId ? [row.projectId] : []));
     for (const row of claimRows) {

@@ -450,7 +450,7 @@ export class PermissionGuard implements CanActivate {
       const [claim, actor] = await Promise.all([
         this.prisma.expenseClaim.findUnique({
           where: { id: target.businessId },
-          select: { claimType: true, status: true, projectId: true, approvalInstanceId: true, generalProcurementId: true, actualPurchaseBatchId: true }
+          select: { claimType: true, status: true, projectId: true, approvalInstanceId: true, generalProcurementId: true, linkedProcurementKind: true, actualPurchaseBatchId: true }
         }),
         this.prisma.user.findUnique({ where: { id: userId }, select: { isActive: true } })
       ]);

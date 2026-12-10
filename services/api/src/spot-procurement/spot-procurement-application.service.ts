@@ -1056,7 +1056,17 @@ export class SpotProcurementApplicationService {
                 where: { spotProcurementId: procurement.id, status: "approval_pending" }
               })
             : 0;
-        if (pendingApprovalPayments > 0 || pendingApprovalReimbursements > 0) {
+        const pendingLinkedReimbursements =
+          typeof (tx as { expenseClaimProcurementLink?: { count?: unknown } }).expenseClaimProcurementLink?.count === "function"
+            ? await tx.expenseClaimProcurementLink.count({
+                where: {
+                  spotProcurementId: procurement.id,
+                  isActive: true,
+                  expenseClaim: { status: "approval_pending" }
+                }
+              })
+            : 0;
+        if (pendingApprovalPayments > 0 || pendingApprovalReimbursements > 0 || pendingLinkedReimbursements > 0) {
           throw new ConflictException("当前仍有审批中的零星材料付款或垫付报销，请等待审批结束后再标记办结");
         }
         const now = new Date();

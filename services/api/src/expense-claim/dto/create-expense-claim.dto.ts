@@ -61,6 +61,16 @@ export class CreateExpenseClaimDto {
   generalProcurementId?: string;
   @IsOptional() @IsUUID("4", { message: "零星材料采购申请编号不正确" })
   spotProcurementId?: string;
+  @IsOptional()
+  @IsArray({ message: "综合采购单列表格式不正确" })
+  @ArrayMaxSize(20, { message: "单张报销单最多只能合并关联 20 笔综合采购单" })
+  @IsUUID("4", { each: true, message: "综合采购申请编号不正确" })
+  generalProcurementIds?: string[];
+  @IsOptional()
+  @IsArray({ message: "零星材料采购单列表格式不正确" })
+  @ArrayMaxSize(20, { message: "单张报销单最多只能合并关联 20 笔零星材料采购单" })
+  @IsUUID("4", { each: true, message: "零星材料采购申请编号不正确" })
+  spotProcurementIds?: string[];
   @IsOptional() @IsUUID("4", { message: "请款提交标识不正确" })
   generalProcurementRequestKey?: string;
   @IsOptional() @IsUUID("4", { message: "实际采购批次编号不正确" })

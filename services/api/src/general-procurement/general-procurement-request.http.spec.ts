@@ -554,8 +554,8 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
         scope: "project",
         closedAt: null,
         closedByName: null,
-        canRequestPayment: true,
-        canAdvanceReimburse: true,
+        canRequestPayment: false,
+        canAdvanceReimburse: false,
         canClose: true,
         canCancelPayment: false,
         paymentSummary: {
@@ -593,7 +593,7 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
 
     // Employee reimbursement drafts cannot be cancelled via V1 cancelPayment (even by comprehensive_director)
     const directorReimbOnly = await harness.request(root, undefined, harness.directorId);
-    expect(directorReimbOnly.body).toMatchObject({ canRequestPayment: true, canAdvanceReimburse: true, canClose: true, canCancelPayment: false });
+    expect(directorReimbOnly.body).toMatchObject({ canRequestPayment: false, canAdvanceReimburse: false, canClose: true, canCancelPayment: false });
     expect((await harness.request(`${root}/payments/${draftClaimId}/cancellation`, { reason: "无权撤销" }, harness.managerId)).status).toBe(403);
     expect((await harness.request(`${root}/payments/${draftClaimId}/cancellation`, { reason: "不应撤销员工垫付报销草稿" }, harness.directorId)).status).toBe(409);
 
@@ -615,9 +615,9 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
       updatedAt: t2
     });
     const directorDetail = await harness.request(root, undefined, harness.directorId);
-    expect(directorDetail.body).toMatchObject({ canRequestPayment: true, canAdvanceReimburse: true, canClose: true, canCancelPayment: true });
+    expect(directorDetail.body).toMatchObject({ canRequestPayment: false, canAdvanceReimburse: false, canClose: true, canCancelPayment: true });
     const ownerDetail = await harness.request(root, undefined, harness.userId);
-    expect(ownerDetail.body).toMatchObject({ canRequestPayment: true, canAdvanceReimburse: true, canClose: true, canCancelPayment: true });
+    expect(ownerDetail.body).toMatchObject({ canRequestPayment: false, canAdvanceReimburse: false, canClose: true, canCancelPayment: true });
     expect((await harness.request(`${root}/payments/${draftPaymentId}/cancellation`, { reason: "无权撤销" }, harness.managerId)).status).toBe(403);
     expect((await harness.request(`${root}/payments/${draftPaymentId}/cancellation`, { reason: "本人撤销误录付款草稿" }, harness.userId))).toMatchObject({
       status: 201,

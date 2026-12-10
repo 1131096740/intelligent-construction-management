@@ -918,7 +918,14 @@ export class ApprovalRiskSummaryService {
         ? this.prisma.project.findUnique({ where: { id: procurement.projectId }, select: { name: true } })
         : Promise.resolve(null),
       this.prisma.expenseClaim.findMany({
-        where: { generalProcurementId: procurement.id, voidedAt: null, status: { notIn: ["voided", "rejected", "abandoned"] } },
+        where: {
+          OR: [
+            { generalProcurementId: procurement.id },
+            { procurementLinks: { some: { generalProcurementId: procurement.id, isActive: true } } }
+          ],
+          voidedAt: null,
+          status: { notIn: ["voided", "rejected", "withdrawn", "abandoned"] }
+        },
         select: { requestedAmountCents: true, fundedAmountCents: true }
       }),
       this.duplicateRadar.check(actorUserId, { businessType: "general_procurement", businessId: procurement.id })
@@ -1006,6 +1013,7 @@ export class ApprovalRiskSummaryService {
         status: true,
         projectId: true,
         generalProcurementId: true,
+        linkedProcurementKind: true,
         applicantUserId: true,
         handledByUserId: true,
         applicantNameSnapshot: true,

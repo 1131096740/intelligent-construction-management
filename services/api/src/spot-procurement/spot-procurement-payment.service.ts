@@ -4,6 +4,10 @@ import {
   type OperationalPaymentResult
 } from "../fund-account/registered-operational-payment";
 import { assertRegisteredPaymentActor } from "../payment/registered-payment-funding";
+import {
+  assertProcurementFreeOfActiveReimbursementLinks,
+  lockProcurementsInCanonicalOrder
+} from "../expense-claim/expense-claim-procurement-links";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import { SpotPaymentExecutionNotificationService } from "./spot-payment-execution-notification.service";
 import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
@@ -929,6 +933,13 @@ export class SpotProcurementPaymentService {
           procurementId
         );
         this.pilot.assertEnabled(version.projectId);
+        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
+          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
+            kind: "spot_material",
+            procurementId: version.procurementId,
+            actionLabel: "创建付款草稿"
+          });
+        }
         const payments = await this.lockProcurementPayments(tx, version.procurementId);
         const { payment, suggestion, amountCents } = await this.createLegacyNextDraft(
           tx,
@@ -970,6 +981,13 @@ export class SpotProcurementPaymentService {
           procurementId
         );
         this.pilot.assertEnabled(version.projectId);
+        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
+          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
+            kind: "spot_material",
+            procurementId: version.procurementId,
+            actionLabel: "发起零星材料付款"
+          });
+        }
         const procurement = await tx.spotProcurement.findUnique({
           where: { id: version.procurementId },
           select: { id: true, projectId: true, applicantUserId: true, handlerUserId: true, status: true, code: true }
@@ -1203,6 +1221,13 @@ export class SpotProcurementPaymentService {
       this.runSerializable(async (tx) => {
         const version = await this.requireLockedCurrentApprovedVersion(tx, procurementId);
         this.pilot.assertEnabled(version.projectId);
+        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
+          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
+            kind: "spot_material",
+            procurementId: version.procurementId,
+            actionLabel: "重新创建付款草稿"
+          });
+        }
         const payments = await this.lockProcurementPayments(tx, version.procurementId);
         await this.requireHandler(tx, version, actorUserId);
         if (payments.some((payment) => payment.status === "draft" || ACTIVE_CAPACITY_STATUSES.has(payment.status))) {
@@ -1371,6 +1396,13 @@ export class SpotProcurementPaymentService {
           paymentId
         );
         this.pilot.assertEnabled(version.projectId);
+        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
+          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
+            kind: "spot_material",
+            procurementId: version.procurementId,
+            actionLabel: "编辑付款草稿"
+          });
+        }
         const payments = await this.lockProcurementPayments(
           tx,
           version.procurementId
@@ -1781,6 +1813,13 @@ export class SpotProcurementPaymentService {
           paymentId
         );
         this.pilot.assertEnabled(version.projectId);
+        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
+          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
+            kind: "spot_material",
+            procurementId: version.procurementId,
+            actionLabel: "提交付款审批"
+          });
+        }
         const payments = await this.lockProcurementPayments(
           tx,
           version.procurementId
@@ -4198,11 +4237,32 @@ export class SpotProcurementPaymentService {
   ) {
     return this.runWrite(() =>
       this.runSerializable(async (tx) => {
+        const hasLinkCheck =
+          typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function";
+        const prePayment = hasLinkCheck
+          ? await tx.spotProcurementPayment.findUnique({
+              where: { id: paymentId },
+              select: { procurementId: true }
+            })
+          : null;
+        if (prePayment?.procurementId) {
+          await lockProcurementsInCanonicalOrder(tx, "spot_material", [prePayment.procurementId]);
+        }
         const payment = await tx.spotProcurementPayment.findUnique({
           where: { id: paymentId }
         });
         if (!payment) throw new NotFoundException("零星材料付款申请不存在");
         this.pilot.assertEnabled(payment.projectId);
+        if (prePayment && prePayment.procurementId !== payment.procurementId) {
+          throw new ConflictException("付款单关联的零星采购申请已变化，请刷新后重试");
+        }
+        if (hasLinkCheck) {
+          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
+            kind: "spot_material",
+            procurementId: payment.procurementId,
+            actionLabel: "编辑付款草稿"
+          });
+        }
         if (payment.status !== "draft") {
           throw new ConflictException("当前付款申请不是可编辑草稿");
         }
@@ -4546,6 +4606,13 @@ export class SpotProcurementPaymentService {
       const result = await this.runSerializable(async (tx) => {
         const version = await this.requireLockedVersionForPayment(tx, paymentId);
         this.pilot.assertEnabled(version.projectId);
+        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
+          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
+            kind: "spot_material",
+            procurementId: version.procurementId,
+            actionLabel: "提交付款审批"
+          });
+        }
         const payment = await tx.spotProcurementPayment.findUnique({
           where: { id: paymentId }
         });

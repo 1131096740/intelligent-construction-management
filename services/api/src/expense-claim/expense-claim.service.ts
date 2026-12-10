@@ -1,6 +1,23 @@
 import { migrateLegacyExpenseApprovalRound } from "./expense-claim-approval-cutover";
 import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
 import { EXPENSE_CURRENT_ROLE_SCOPE, supportsExpenseParallelApproval, loadExpenseApprovalRoleScopes, resolveExpenseParallelDutyIdentity } from "./expense-claim-parallel-approval";
+import {
+  assertClaimProcurementLinksUnchangedAfterLock,
+  autoCloseLinkedProcurementsOnApproval,
+  createProcurementLinksForClaim,
+  hasComprehensiveProxyRole,
+  hasProcurementLinkPatch,
+  loadLinkedProcurementsForClaims,
+  lockProcurementsInCanonicalOrder,
+  normalizeProcurementLinkInput,
+  readActiveProcurementLinksForClaim,
+  releaseActiveProcurementLinksInTransaction,
+  syncDraftProcurementLinksInTransaction,
+  UNTOUCHED_SPOT_PLACEHOLDER_SQL,
+  userHasAnyComprehensiveProxyRole,
+  validateEligibleProcurementsForReimbursement,
+  type ProcurementLinkKind
+} from "./expense-claim-procurement-links";
 import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-notification.service";
 import { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
 import { prepareProcurementPayment } from "../general-procurement/general-procurement-payment";
@@ -194,6 +211,10 @@ export class ExpenseClaimService {
     const currentUser = await this.prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
     if (!currentUser?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
     const canProxy = true;
+    const canProxyProcurementReimbursement = await userHasAnyComprehensiveProxyRole(
+      this.prisma,
+      actorUserId
+    );
     const selfProjectIds = await this.selfApplicationProjectIds(this.prisma, actorUserId);
     const visibleProjectIds = selfProjectIds;
     const [companyEntities, projects, activeUsers] = await Promise.all([
@@ -222,6 +243,7 @@ export class ExpenseClaimService {
       selfProjectIds: selfProjectIds.filter((id) => projects.some((project) => project.id === id)),
       selfApplicantUserId: actorUserId,
       canProxy,
+      canProxyProcurementReimbursement,
       entryDefinition: EXPENSE_CLAIM_ENTRY_DEFINITION,
       reimbursementEntryDefinition: REIMBURSEMENT_ENTRY_DEFINITION,
       availableActions: ["create_expense_claim"],
@@ -673,6 +695,10 @@ export class ExpenseClaimService {
       const lineAmountCents = lines.reduce((total, line) => total + positiveCents(line.amountCents, "费用明细金额必须大于零"), 0n);
       if (lineAmountCents !== requestedAmountCents) throw new BadRequestException("费用明细合计必须等于申请金额");
     }
+    const normalizedLinks = normalizeProcurementLinkInput(input);
+    if (normalizedLinks && input.generalProcurementRequestKey) {
+      throw new BadRequestException("员工垫付报销不需要请款提交标识");
+    }
     if (input.generalProcurementId && input.spotProcurementId) {
       throw new BadRequestException("不能同时关联综合采购申请和零星材料采购申请");
     }
@@ -717,6 +743,9 @@ export class ExpenseClaimService {
             : null;
       if (requestedProjectId) await lockMasterDataRow(tx, "Project", requestedProjectId, "share");
       if (companyLookupId) await lockMasterDataRow(tx, "CompanyEntity", companyLookupId, "share");
+      if (normalizedLinks) {
+        await lockProcurementsInCanonicalOrder(tx, normalizedLinks.kind, normalizedLinks.ids);
+      }
       const [actor, company, project] = await Promise.all([
         tx.user.findUnique({ where: { id: actorUserId }, select: { id: true, name: true, phone: true, isActive: true } }),
         companyLookupId
@@ -733,7 +762,7 @@ export class ExpenseClaimService {
       const directProcurementReimbursement =
         claimType === "reimbursement" &&
         !input.actualPurchaseBatchId &&
-        Boolean(input.generalProcurementId || input.spotProcurementId);
+        Boolean(normalizedLinks);
       const procurementPayment =
         employeeAdvanceBatch || directProcurementReimbursement
           ? null
@@ -750,28 +779,49 @@ export class ExpenseClaimService {
       const advance = employeeAdvanceBatch
         ? await this.resolveEmployeeAdvanceSource(tx, actorUserId, input, requestedAmountCents)
         : null;
-      if (directProcurementReimbursement) {
-        await this.validateDirectProcurementReimbursementSource(
-          tx,
-          actorUserId,
-          input,
-          requestedProjectId
-        );
+      const isComprehensiveProxy = directProcurementReimbursement
+        ? await hasComprehensiveProxyRole(tx, actorUserId, requestedProjectId)
+        : false;
+      if (directProcurementReimbursement && normalizedLinks) {
+        const requestedApplicantId = input.applicantUserId?.trim();
+        if (!requestedApplicantId && (input.applicantName?.trim() || input.applicantPhone?.trim())) {
+          throw new BadRequestException("综合部代填采购合并报销时，实际报销人必须选择系统内在职员工");
+        }
+        if (requestedApplicantId && requestedApplicantId !== actorUserId && !isComprehensiveProxy) {
+          throw new ForbiddenException("关联采购申请的员工垫付报销只能由垫付人本人发起，或由综合部（综合主管/综合员）代填");
+        }
+        await validateEligibleProcurementsForReimbursement(tx, {
+          kind: normalizedLinks.kind,
+          procurementIds: normalizedLinks.ids,
+          expectedProjectId: requestedProjectId,
+          allowSameScopeCompanyDaily: true
+        });
       }
       if (procurementPayment?.existing) {
         const existing = procurementPayment.existing;
         return { id: existing.id, code: existing.code, status: existing.status, requestedAmountCents: moneyCentsToApi(existing.requestedAmountCents) };
       }
       const actorRoles = await this.loadRoleKeys(tx, actorUserId, project?.id);
-      const applicant = procurementPayment ? { userId: actor.id, name: actor.name, phone: actor.phone } : await this.applicantSnapshot(tx, actor, input);
+      const applicant = procurementPayment
+        ? { userId: actor.id, name: actor.name, phone: actor.phone }
+        : directProcurementReimbursement && !input.applicantUserId?.trim()
+          ? { userId: actor.id, name: actor.name, phone: actor.phone }
+          : await this.applicantSnapshot(tx, actor, input);
+      if (directProcurementReimbursement && !applicant.userId) {
+        throw new BadRequestException("综合部代填采购合并报销时，实际报销人必须选择系统内在职员工");
+      }
       if (claimType === "loan" && !applicant.userId) {
         throw new BadRequestException("暂支备用金/借款的借款人必须选择系统内的在职员工，以便记录个人余额与后续报销冲账");
       }
       if (project) {
-        const projectIds = procurementPayment
-          ? await (this.visibility ?? new ProjectVisibilityService(this.prisma)).visibleProjectIdsInTransaction(tx, actorUserId)
-          : await this.selfApplicationProjectIds(tx, actorUserId);
-        if (!projectIds.includes(project.id)) throw new ForbiddenException("当前账号无权选择该项目");
+        if (directProcurementReimbursement && isComprehensiveProxy) {
+          // 综合部代填或经办采购合并报销，已确认项目有效且具综合部权限
+        } else {
+          const projectIds = procurementPayment
+            ? await (this.visibility ?? new ProjectVisibilityService(this.prisma)).visibleProjectIdsInTransaction(tx, actorUserId)
+            : await this.selfApplicationProjectIds(tx, actorUserId);
+          if (!projectIds.includes(project.id)) throw new ForbiddenException("当前账号无权选择该项目");
+        }
       }
       const effectiveCostBearingInput =
         input.costBearingCompanyEntityId !== undefined
@@ -783,7 +833,7 @@ export class ExpenseClaimService {
         ? undefined
         : await expenseCostBearingCompanySelection(tx, {
             companyId: effectiveCostBearingInput, projectId: project?.id,
-            linkedPurchase: Boolean(input.actualPurchaseBatchId || input.generalProcurementId || input.spotProcurementId)
+            linkedPurchase: Boolean(input.actualPurchaseBatchId || normalizedLinks || input.generalProcurementId || input.spotProcurementId)
           });
       const factWitness = await this.factWitnessSnapshot(tx, input, project?.id);
       const code = await this.numbering.allocateDaily(
@@ -801,9 +851,10 @@ export class ExpenseClaimService {
       const claim = await tx.expenseClaim.create({
         data: {
           actualPurchaseBatchId: advance?.batch.id ?? input.actualPurchaseBatchId ?? null,
-          generalProcurementId: input.generalProcurementId ?? null,
-          spotProcurementId: input.spotProcurementId ?? null,
-          generalProcurementRequestKey: input.generalProcurementRequestKey ?? null,
+          generalProcurementId: claimType === "reimbursement" ? null : (input.generalProcurementId ?? null),
+          spotProcurementId: null,
+          linkedProcurementKind: normalizedLinks?.kind ?? null,
+          generalProcurementRequestKey: claimType === "reimbursement" ? null : (input.generalProcurementRequestKey ?? null),
           generalProcurementFingerprint: procurementPayment?.fingerprint ?? null,
           code,
           claimType,
@@ -824,7 +875,7 @@ export class ExpenseClaimService {
           applicantPhoneSnapshot: applicant.phone,
           handledByUserId: actor.id,
           handledByNameSnapshot: actor.name,
-          proxyReason: applicant.userId === actor.id ? null : actorRoles.includes(COMPREHENSIVE_ROLE) ? "由综合部代办" : "由经办人代办",
+          proxyReason: applicant.userId === actor.id ? null : (isComprehensiveProxy || actorRoles.includes(COMPREHENSIVE_ROLE)) ? "由综合部代办" : "由经办人代办",
           reason: requiredText(input.reason, "事由不能为空"),
           requestedAmountCents,
           ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan }),
@@ -836,6 +887,13 @@ export class ExpenseClaimService {
           loanExpectedClearanceAt: input.loanExpectedClearanceOn ? dateOnly(input.loanExpectedClearanceOn, "预计清账日期") : null
         }
       });
+      if (normalizedLinks) {
+        await createProcurementLinksForClaim(tx, {
+          claimId: claim.id,
+          kind: normalizedLinks.kind,
+          procurementIds: normalizedLinks.ids
+        });
+      }
       if (lines.length) {
         await tx.expenseClaimLine.createMany({
           data: await this.prepareExpenseLines(tx, claim.id, company?.id ?? null, lines, advance?.sourceCategory, exactAmounts?.lineAmounts)
@@ -859,8 +917,10 @@ export class ExpenseClaimService {
           incidentalExpenseCategory,
           projectId: project?.id ?? null,
           actualPurchaseBatchId: advance?.batch.id ?? null,
-          generalProcurementId: input.generalProcurementId ?? null,
-          spotProcurementId: input.spotProcurementId ?? null,
+          generalProcurementId: claimType === "reimbursement" ? null : (input.generalProcurementId ?? null),
+          spotProcurementId: null,
+          linkedProcurementKind: normalizedLinks?.kind ?? null,
+          linkedProcurementIds: normalizedLinks?.ids ?? [],
           requestedAmountCents: requestedAmountCents.toString(),
           ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan, numericProtocolVersion: 2 })
         }
@@ -873,7 +933,7 @@ export class ExpenseClaimService {
     const claim = await this.prisma.expenseClaim.findFirst({
       where: { id: claimId },
       select: {
-        generalProcurementId: true, spotProcurementId: true, actualPurchaseBatchId: true, id: true, code: true, claimType: true, incidentalExpenseCategory: true, status: true, projectId: true, applicantUserId: true, handledByUserId: true, companyEntityId: true, companyEntityNameSnapshot: true,
+        generalProcurementId: true, spotProcurementId: true, linkedProcurementKind: true, actualPurchaseBatchId: true, id: true, code: true, claimType: true, incidentalExpenseCategory: true, status: true, projectId: true, applicantUserId: true, handledByUserId: true, companyEntityId: true, companyEntityNameSnapshot: true,
         costBearingCompanySpecified: true, costBearingCompanyEntityId: true, approvalInstanceId: true,
         paymentSubject: true, paymentSubjectCompanyEntityId: true, paymentSubjectNameSnapshot: true, paymentSubjectAdjustmentReason: true, paymentSubjectAdjustedAt: true, paymentSubjectAdjustedByUserId: true, paymentSubjectAdjustedByRoleKey: true,
         loanFundingChannel: true, loanFundingChannelAdjustmentReason: true, loanFundingChannelAdjustedAt: true, loanFundingChannelAdjustedByUserId: true, loanFundingChannelAdjustedByRoleKey: true,
@@ -944,7 +1004,10 @@ export class ExpenseClaimService {
       claim.status === "approved_pending_payment" &&
       claim.fundedAmountCents === 0n &&
       roles.some((role) => PAYMENT_SUBJECT_ADJUSTMENT_ROLES.includes(role));
-    const procurementActor = claim.generalProcurementId
+    const linkedProcurements = claim.linkedProcurementKind
+      ? (await loadLinkedProcurementsForClaims(this.prisma, [claim.id])).get(claim.id) ?? []
+      : [];
+    const procurementActor = claim.generalProcurementId || claim.linkedProcurementKind === "general"
       ? await generalRequestActor(
           this.prisma,
           this.visibility ?? new ProjectVisibilityService(this.prisma),
@@ -952,7 +1015,10 @@ export class ExpenseClaimService {
           claim.projectId
         )
       : null;
-    const canReadProcurementPayment = procurementActor && (
+    const canReadProcurementPayment = (
+      Boolean(claim.generalProcurementId) ||
+      (claim.linkedProcurementKind === "general" && claim.status !== "draft")
+    ) && procurementActor && (
       procurementActor.globalRoleKeys.some((role) => [
         "chairman",
         "general_manager",
@@ -972,8 +1038,24 @@ export class ExpenseClaimService {
         "finance_director"
       ].includes(role))
     );
+    const canReadLinkedSpotOrGeneralStakeholder =
+      claim.status !== "draft" &&
+      (
+        (claim.linkedProcurementKind === "spot_material" &&
+          (roles.some((role) =>
+            ["material_director", "material_staff", "comprehensive_director", "comprehensive_staff"].includes(role)
+          ) ||
+            linkedProcurements.some(
+              (lp) => lp.applicantUserId === actorUserId || lp.handlerUserId === actorUserId
+            ))) ||
+        (claim.linkedProcurementKind === "general" &&
+          linkedProcurements.some((lp) => lp.applicantUserId === actorUserId))
+      );
+    const canComprehensiveProxy = claim.linkedProcurementKind
+      ? await hasComprehensiveProxyRole(this.prisma, actorUserId, claim.projectId)
+      : false;
     const isSuperAdmin = await isActiveSuperAdmin(this.prisma, actorUserId);
-    const existingDetailAccess = isOwner || isSuperAdmin || duties.length > 0 || canReadExistingExpenseEvidence || canReadByOversightRole || Boolean(canReadProcurementPayment);
+    const existingDetailAccess = isOwner || isSuperAdmin || duties.length > 0 || canReadExistingExpenseEvidence || canReadByOversightRole || Boolean(canReadProcurementPayment) || canReadLinkedSpotOrGeneralStakeholder;
     if (!existingDetailAccess && !(claim.status !== "draft" && await this.approvalProgress?.canViewBusiness("expense_claim", claim.id, actorUserId))) throw new NotFoundException("费用申请不存在或当前账号无权读取");
     const canEditReturnedDraft = claim.handledByUserId === actorUserId && isEditableExpenseDraft(claim);
     const canPayClaim = ["reimbursement", "incidental_expense"].includes(claim.claimType) &&
@@ -1223,7 +1305,7 @@ export class ExpenseClaimService {
       latestRejection,
       costBearingCompanyName,
       cashCostAllocationOptions,
-      bearingCompanyOptions: canEditReturnedDraft && claim.projectId && !claim.actualPurchaseBatchId && !claim.generalProcurementId && !claim.spotProcurementId && claim.claimType !== "loan"
+      bearingCompanyOptions: canEditReturnedDraft && claim.projectId && !claim.actualPurchaseBatchId && !claim.generalProcurementId && !claim.spotProcurementId && !claim.linkedProcurementKind && claim.claimType !== "loan"
         ? await expenseBearingCompanyOptions(this.prisma, [claim.projectId]) : [],
       canEditReturnedDraft,
       canAbandonReturnedDraft,
@@ -1234,19 +1316,41 @@ export class ExpenseClaimService {
       ...((claim.claimType === "reimbursement" || claim.claimType === "incidental_expense") ? {
         originalDebtorCompanyId: claim.companyEntityNameSnapshot?.trim() ? companyEntityId : null
       } : {}),
-      canDeleteDraft: claim.status === "draft" && !claim.submittedAt && claim.handledByUserId === actorUserId,
+      canDeleteDraft:
+        claim.status === "draft" &&
+        !claim.submittedAt &&
+        claim.handledByUserId === actorUserId &&
+        (!claim.linkedProcurementKind ||
+          claim.applicantUserId === actorUserId ||
+          canComprehensiveProxy),
+      linkedProcurementKind: claim.linkedProcurementKind ?? null,
+      linkedProcurementCount: linkedProcurements.length,
+      linkedProcurements,
       generalProcurement: claim.generalProcurementId
         ? await this.prisma.generalProcurement.findUnique({
             where: { id: claim.generalProcurementId },
             select: { id: true, code: true, scope: true, reason: true }
           })
-        : null,
+        : claim.linkedProcurementKind === "general" && linkedProcurements.length === 1
+          ? {
+              id: linkedProcurements[0].procurementId,
+              code: linkedProcurements[0].code,
+              scope: linkedProcurements[0].scope,
+              reason: linkedProcurements[0].reason
+            }
+          : null,
       spotProcurement: claim.spotProcurementId
         ? await this.prisma.spotProcurement.findUnique({
             where: { id: claim.spotProcurementId },
             select: { id: true, code: true, projectId: true }
           })
-        : null,
+        : claim.linkedProcurementKind === "spot_material" && linkedProcurements.length === 1
+          ? {
+              id: linkedProcurements[0].procurementId,
+              code: linkedProcurements[0].code,
+              projectId: linkedProcurements[0].projectId ?? claim.projectId!
+            }
+          : null,
       project,
       entrySnapshots: await this.prisma.expenseClaimEntrySnapshot.findMany({ where: { expenseClaimId: claim.id }, orderBy: [{ frozenAt: "asc" }, { id: "asc" }] }),
       requestedAmountCents: moneyCentsToApi(claim.requestedAmountCents),
@@ -1258,7 +1362,10 @@ export class ExpenseClaimService {
       approval: currentNode ? {
         currentNodeName: currentNode.name,
         canReview,
-        requiresSelfReviewConfirmation: canReview && instance?.applicantUserId === actorUserId,
+        requiresSelfReviewConfirmation:
+          canReview &&
+          (instance?.applicantUserId === actorUserId ||
+            (claim.applicantUserId !== null && claim.applicantUserId === actorUserId)),
         ...(reviewBlockedReason ? { reviewBlockedReason } : {}),
         ...(parallel ? { approvalInstanceId: instance?.id, actionableDuties: duties } : {})
       } : null,
@@ -1798,18 +1905,53 @@ export class ExpenseClaimService {
 
   async deleteUnsubmittedDraft(claimId: string, actorUserId: string, expectedUpdatedAt: string) {
     return this.prisma.$transaction(async (tx) => {
-      const source = await tx.expenseClaim.findUnique({ where: { id: claimId }, select: { generalProcurementId: true } });
-      if (source?.generalProcurementId) await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${source.generalProcurementId} FOR UPDATE`);
+      const [source, preLinks] = await Promise.all([
+        tx.expenseClaim.findUnique({
+          where: { id: claimId },
+          select: { generalProcurementId: true, spotProcurementId: true, linkedProcurementKind: true }
+        }),
+        readActiveProcurementLinksForClaim(tx, claimId)
+      ]);
+      const preGpIds = [
+        ...new Set([
+          ...(source?.generalProcurementId ? [source.generalProcurementId] : []),
+          ...preLinks.map((l) => l.generalProcurementId).filter((v): v is string => Boolean(v))
+        ])
+      ];
+      const preSpIds = [
+        ...new Set([
+          ...(source?.spotProcurementId ? [source.spotProcurementId] : []),
+          ...preLinks.map((l) => l.spotProcurementId).filter((v): v is string => Boolean(v))
+        ])
+      ];
+      if (preGpIds.length) await lockProcurementsInCanonicalOrder(tx, "general", preGpIds);
+      if (preSpIds.length) await lockProcurementsInCanonicalOrder(tx, "spot_material", preSpIds);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = await tx.expenseClaim.findUnique({ where: { id: claimId } });
       if (!claim) throw new NotFoundException("费用草稿不存在或已删除");
+      await assertClaimProcurementLinksUnchangedAfterLock(
+        tx,
+        claim.id,
+        (claim.linkedProcurementKind as ProcurementLinkKind | null) ?? null,
+        [...preGpIds, ...preSpIds]
+      );
       if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有经办人可以删除费用草稿");
       const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
       if (!actor?.isActive) throw new ForbiddenException("当前账号不存在或已停用");
-      if (claim.generalProcurementId) {
+      if (claim.linkedProcurementKind) {
+        if (claim.applicantUserId !== actorUserId) {
+          const isProxyAllowed = await hasComprehensiveProxyRole(tx, actorUserId, claim.projectId);
+          if (!isProxyAllowed) {
+            throw new ForbiddenException("代填采购合并报销草稿只能由具备综合部权限的经办人删除");
+          }
+        }
+      } else if (claim.generalProcurementId) {
         if (claim.claimType === "reimbursement") {
           if (claim.applicantUserId !== actorUserId) {
-            throw new ForbiddenException("关联综合采购的员工垫付报销草稿只能由垫付人本人删除");
+            const isProxyAllowed = await hasComprehensiveProxyRole(tx, actorUserId, claim.projectId);
+            if (!isProxyAllowed) {
+              throw new ForbiddenException("关联综合采购的员工垫付报销草稿只能由垫付人本人或具备综合部权限的代填人删除");
+            }
           }
         } else {
           const gp = await tx.generalProcurement.findUnique({
@@ -1840,16 +1982,36 @@ export class ExpenseClaimService {
   ) {
     const reason = requiredText(input.reason, "请填写放弃申请的原因");
     return this.prisma.$transaction(async (tx) => {
-      const source = await tx.expenseClaim.findUnique({
-        where: { id: claimId },
-        select: { generalProcurementId: true }
-      });
-      if (source?.generalProcurementId) {
-        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${source.generalProcurementId} FOR UPDATE`);
-      }
+      const [source, preLinks] = await Promise.all([
+        tx.expenseClaim.findUnique({
+          where: { id: claimId },
+          select: { generalProcurementId: true, spotProcurementId: true, linkedProcurementKind: true }
+        }),
+        readActiveProcurementLinksForClaim(tx, claimId)
+      ]);
+      const preGpIds = [
+        ...new Set([
+          ...(source?.generalProcurementId ? [source.generalProcurementId] : []),
+          ...preLinks.map((l) => l.generalProcurementId).filter((v): v is string => Boolean(v))
+        ])
+      ];
+      const preSpIds = [
+        ...new Set([
+          ...(source?.spotProcurementId ? [source.spotProcurementId] : []),
+          ...preLinks.map((l) => l.spotProcurementId).filter((v): v is string => Boolean(v))
+        ])
+      ];
+      if (preGpIds.length) await lockProcurementsInCanonicalOrder(tx, "general", preGpIds);
+      if (preSpIds.length) await lockProcurementsInCanonicalOrder(tx, "spot_material", preSpIds);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = await tx.expenseClaim.findUnique({ where: { id: claimId } });
       if (!claim) throw new NotFoundException("费用申请不存在");
+      await assertClaimProcurementLinksUnchangedAfterLock(
+        tx,
+        claim.id,
+        (claim.linkedProcurementKind as ProcurementLinkKind | null) ?? null,
+        [...preGpIds, ...preSpIds]
+      );
       const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
       if (!actor?.isActive) throw new ForbiddenException("当前账号不存在或已停用");
       const isSuperAdmin = await isActiveSuperAdmin(tx, actorUserId);
@@ -1903,6 +2065,11 @@ export class ExpenseClaimService {
           approvalInstanceId: null
         }
       });
+      await releaseActiveProcurementLinksInTransaction(tx, {
+        claimId: claim.id,
+        actorUserId,
+        reason: "voided"
+      });
       await this.audit.record(tx, {
         actorUserId,
         action: "expense_claim.application.abandon",
@@ -1922,9 +2089,36 @@ export class ExpenseClaimService {
 
   async withdrawApproval(claimId: string, actorUserId: string, expectedRoundId: string) {
     return this.prisma.$transaction(async (tx) => {
+      const [source, preLinks] = await Promise.all([
+        tx.expenseClaim.findUnique({
+          where: { id: claimId },
+          select: { generalProcurementId: true, spotProcurementId: true, linkedProcurementKind: true }
+        }),
+        readActiveProcurementLinksForClaim(tx, claimId)
+      ]);
+      const preGpIds = [
+        ...new Set([
+          ...(source?.generalProcurementId ? [source.generalProcurementId] : []),
+          ...preLinks.map((l) => l.generalProcurementId).filter((v): v is string => Boolean(v))
+        ])
+      ];
+      const preSpIds = [
+        ...new Set([
+          ...(source?.spotProcurementId ? [source.spotProcurementId] : []),
+          ...preLinks.map((l) => l.spotProcurementId).filter((v): v is string => Boolean(v))
+        ])
+      ];
+      if (preGpIds.length) await lockProcurementsInCanonicalOrder(tx, "general", preGpIds);
+      if (preSpIds.length) await lockProcurementsInCanonicalOrder(tx, "spot_material", preSpIds);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ExpenseClaim" WHERE id = ${claimId} FOR UPDATE`);
       const claim = await tx.expenseClaim.findUnique({ where: { id: claimId } });
       if (!claim) throw new NotFoundException("费用申请不存在");
+      await assertClaimProcurementLinksUnchangedAfterLock(
+        tx,
+        claim.id,
+        (claim.linkedProcurementKind as ProcurementLinkKind | null) ?? null,
+        [...preGpIds, ...preSpIds]
+      );
       if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有原经办人可以撤回费用审批");
       await this.assertActiveExpenseActor(tx, actorUserId);
       if (claim.status !== "approval_pending" || claim.approvedAt || claim.voidedAt || claim.fundedAmountCents !== 0n ||
@@ -1950,23 +2144,76 @@ export class ExpenseClaimService {
 
   async editReturnedDraft(claimId: string, actorUserId: string, input: EditReturnedExpenseClaimDto) {
     const reason = requiredText(input.reason, "事由不能为空");
+    const hasLinkPatch = hasProcurementLinkPatch(input);
+    const patchedLinks = hasLinkPatch
+      ? normalizeProcurementLinkInput({ claimType: "reimbursement", ...input })
+      : null;
     return this.prisma.$transaction(async (tx) => {
-      const source = await tx.expenseClaim.findUnique({
-        where: { id: claimId }, select: { generalProcurementId: true, spotProcurementId: true, actualPurchaseBatchId: true }
-      });
-      if (source?.generalProcurementId && !source.actualPurchaseBatchId) {
-        await tx.$queryRaw(Prisma.sql`SELECT id FROM "GeneralProcurement" WHERE id = ${source.generalProcurementId} FOR UPDATE`);
+      const [source, preLinks] = await Promise.all([
+        tx.expenseClaim.findUnique({
+          where: { id: claimId },
+          select: {
+            claimType: true,
+            generalProcurementId: true,
+            spotProcurementId: true,
+            linkedProcurementKind: true,
+            actualPurchaseBatchId: true
+          }
+        }),
+        readActiveProcurementLinksForClaim(tx, claimId)
+      ]);
+      if (source && hasLinkPatch) {
+        normalizeProcurementLinkInput({
+          claimType: source.claimType,
+          ...input,
+          actualPurchaseBatchId: source.actualPurchaseBatchId
+        });
       }
-      if (source?.spotProcurementId) {
-        await tx.$queryRaw(Prisma.sql`SELECT id FROM "SpotProcurement" WHERE id = ${source.spotProcurementId} FOR UPDATE`);
+      if (input.paymentSubjectKind === "company" && input.companyEntityId?.trim()) {
+        await lockMasterDataRow(tx, "CompanyEntity", input.companyEntityId.trim(), "share");
       }
+      const preGpIds = [
+        ...new Set([
+          ...(source?.generalProcurementId && !source.actualPurchaseBatchId ? [source.generalProcurementId] : []),
+          ...preLinks.map((l) => l.generalProcurementId).filter((v): v is string => Boolean(v)),
+          ...(patchedLinks?.kind === "general" ? patchedLinks.ids : [])
+        ])
+      ];
+      const preSpIds = [
+        ...new Set([
+          ...(source?.spotProcurementId ? [source.spotProcurementId] : []),
+          ...preLinks.map((l) => l.spotProcurementId).filter((v): v is string => Boolean(v)),
+          ...(patchedLinks?.kind === "spot_material" ? patchedLinks.ids : [])
+        ])
+      ];
+      if (preGpIds.length) await lockProcurementsInCanonicalOrder(tx, "general", preGpIds);
+      if (preSpIds.length) await lockProcurementsInCanonicalOrder(tx, "spot_material", preSpIds);
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "ExpenseClaim" WHERE id = ${claimId} FOR UPDATE`);
       const claim = await tx.expenseClaim.findUnique({ where: { id: claimId } });
       if (!claim) throw new NotFoundException("费用申请不存在");
+      const currentActiveLinks = await assertClaimProcurementLinksUnchangedAfterLock(
+        tx,
+        claim.id,
+        (claim.linkedProcurementKind as ProcurementLinkKind | null) ?? null,
+        [...preGpIds, ...preSpIds]
+      );
       if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有原经办人可以修改退回的费用申请");
       await this.assertActiveExpenseActor(tx, actorUserId);
       if (!isEditableExpenseDraft(claim) || claim.updatedAt.getTime() !== new Date(input.expectedUpdatedAt).getTime()) {
         throw new ConflictException("费用草稿状态或版本已变化，请刷新后重试");
+      }
+      if (hasLinkPatch) {
+        normalizeProcurementLinkInput({
+          claimType: claim.claimType,
+          ...input,
+          actualPurchaseBatchId: claim.actualPurchaseBatchId
+        });
+        if (claim.applicantUserId !== actorUserId) {
+          const isProxy = await hasComprehensiveProxyRole(tx, actorUserId, claim.projectId);
+          if (!isProxy) {
+            throw new ForbiddenException("只有具备综合部权限的经办人可以修改代填报销关联的采购单");
+          }
+        }
       }
 
       let paymentSubjectUpdate: Record<string, unknown> = {};
@@ -2027,6 +2274,33 @@ export class ExpenseClaimService {
           requestedAmountCents = positiveCents(input.requestedAmountCents, "申请金额必须大于零");
         }
       }
+      if (hasLinkPatch) {
+        if (patchedLinks) {
+          await validateEligibleProcurementsForReimbursement(tx, {
+            kind: patchedLinks.kind,
+            procurementIds: patchedLinks.ids,
+            expectedProjectId: claim.projectId,
+            excludeClaimId: claim.id,
+            allowSameScopeCompanyDaily: true
+          });
+        }
+        await syncDraftProcurementLinksInTransaction(tx, {
+          claimId: claim.id,
+          actorUserId,
+          targetLinks: patchedLinks
+        });
+      } else if (claim.linkedProcurementKind && currentActiveLinks.length > 0) {
+        const retainedIds = currentActiveLinks
+          .map((link) => link.generalProcurementId ?? link.spotProcurementId)
+          .filter((value): value is string => Boolean(value));
+        await validateEligibleProcurementsForReimbursement(tx, {
+          kind: claim.linkedProcurementKind as ProcurementLinkKind,
+          procurementIds: retainedIds,
+          expectedProjectId: claim.projectId,
+          excludeClaimId: claim.id,
+          allowSameScopeCompanyDaily: true
+        });
+      }
       if (claim.generalProcurementId) {
         if (claim.actualPurchaseBatchId) {
           if (requestedAmountCents !== claim.requestedAmountCents) {
@@ -2055,6 +2329,9 @@ export class ExpenseClaimService {
           throw new ConflictException("关联的零星材料采购申请已办结或状态已变化，不能修改报销草稿");
         }
       }
+      const nextLinkedProcurementKind = hasLinkPatch
+        ? patchedLinks?.kind ?? null
+        : claim.linkedProcurementKind ?? null;
       const effectiveCostBearingUpdate =
         input.costBearingCompanyEntityId !== undefined
           ? input.costBearingCompanyEntityId
@@ -2065,7 +2342,7 @@ export class ExpenseClaimService {
         ? undefined
         : await expenseCostBearingCompanySelection(tx, {
             companyId: effectiveCostBearingUpdate, projectId: claim.projectId,
-            linkedPurchase: Boolean(claim.actualPurchaseBatchId || claim.generalProcurementId || claim.spotProcurementId)
+            linkedPurchase: Boolean(claim.actualPurchaseBatchId || claim.generalProcurementId || claim.spotProcurementId || nextLinkedProcurementKind)
           });
       const payeeDraftPatch = {
         ...(input.paymentMethod !== undefined ? { paymentMethod: optionalText(input.paymentMethod) } : {}),
@@ -2086,7 +2363,7 @@ export class ExpenseClaimService {
         if (claim.claimType !== "incidental_expense") {
           throw new BadRequestException("只有无合同直接付款可以修改费用分类");
         }
-        if (claim.generalProcurementId || claim.actualPurchaseBatchId) {
+        if (claim.generalProcurementId || claim.actualPurchaseBatchId || nextLinkedProcurementKind) {
           throw new BadRequestException("关联采购申请的付款单不能修改费用分类");
         }
         const nextCategory = input.incidentalExpenseCategory?.trim() || "";
@@ -2108,7 +2385,18 @@ export class ExpenseClaimService {
         : {};
       const updated = await tx.expenseClaim.update({
         where: { id: claimId },
-        data: { reason, requestedAmountCents, ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan }), ...paymentSubjectUpdate, ...costBearingCompany, ...payeeDraftPatch, ...incidentalCategoryPatch, ...loanDraftPatch, updatedAt: new Date(Math.max(Date.now(), claim.updatedAt.getTime() + 1)) },
+        data: {
+          reason,
+          requestedAmountCents,
+          ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan }),
+          ...(hasLinkPatch ? { linkedProcurementKind: nextLinkedProcurementKind } : {}),
+          ...paymentSubjectUpdate,
+          ...costBearingCompany,
+          ...payeeDraftPatch,
+          ...incidentalCategoryPatch,
+          ...loanDraftPatch,
+          updatedAt: new Date(Math.max(Date.now(), claim.updatedAt.getTime() + 1))
+        },
         select: { id: true, status: true, updatedAt: true, requestedAmountCents: true, requestedAmountYuan: true }
       });
       await this.audit.record(tx, {
@@ -2150,44 +2438,111 @@ export class ExpenseClaimService {
   async submit(claimId: string, actorUserId: string) {
     let approvalNoticesQueued = false;
     const result = await this.prisma.$transaction(async (tx) => {
-      const source = await tx.expenseClaim.findUnique({
-        where: { id: claimId },
-        select: {
-          generalProcurementId: true,
-          spotProcurementId: true,
-          actualPurchaseBatchId: true,
-          costBearingCompanySpecified: true,
-          costBearingCompanyEntityId: true
-        }
-      });
-      if (source?.generalProcurementId && !source.actualPurchaseBatchId) {
-        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${source.generalProcurementId} FOR UPDATE`);
+      const [source, preLinks] = await Promise.all([
+        tx.expenseClaim.findUnique({
+          where: { id: claimId },
+          select: {
+            projectId: true,
+            generalProcurementId: true,
+            spotProcurementId: true,
+            linkedProcurementKind: true,
+            actualPurchaseBatchId: true,
+            costBearingCompanySpecified: true,
+            costBearingCompanyEntityId: true
+          }
+        }),
+        readActiveProcurementLinksForClaim(tx, claimId)
+      ]);
+      const preGpIds = [
+        ...new Set([
+          ...(source?.generalProcurementId && !source.actualPurchaseBatchId ? [source.generalProcurementId] : []),
+          ...preLinks.map((l) => l.generalProcurementId).filter((v): v is string => Boolean(v))
+        ])
+      ];
+      const preSpIds = [
+        ...new Set([
+          ...(source?.spotProcurementId ? [source.spotProcurementId] : []),
+          ...preLinks.map((l) => l.spotProcurementId).filter((v): v is string => Boolean(v))
+        ])
+      ];
+      if (!source?.generalProcurementId && source?.projectId && preLinks.length > 0) {
+        await lockMasterDataRow(tx, "Project", source.projectId, "share");
       }
-      if (source?.spotProcurementId) {
-        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SpotProcurement" WHERE "id" = ${source.spotProcurementId} FOR UPDATE`);
+      if (preGpIds.length) {
+        if (preGpIds.length === 1 && preLinks.length === 0 && source?.generalProcurementId) {
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${source.generalProcurementId} FOR UPDATE`);
+        } else {
+          await lockProcurementsInCanonicalOrder(tx, "general", preGpIds);
+        }
+      }
+      if (preSpIds.length) {
+        if (preSpIds.length === 1 && preLinks.length === 0 && source?.spotProcurementId) {
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SpotProcurement" WHERE "id" = ${source.spotProcurementId} FOR UPDATE`);
+        } else {
+          await lockProcurementsInCanonicalOrder(tx, "spot_material", preSpIds);
+        }
       }
       const rows = await tx.$queryRaw<Array<{
-        id: string; claimType: string; status: string; projectId: string | null; actualPurchaseBatchId: string | null; applicantUserId: string | null; companyEntityId: string | null; requestedAmountCents: bigint; handledByUserId: string; factWitnessUserId: string | null;
-      }>>(Prisma.sql`SELECT "id", "claimType", "status", "projectId", "actualPurchaseBatchId", "applicantUserId", "companyEntityId", "requestedAmountCents", "handledByUserId", "factWitnessUserId" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+        id: string; claimType: string; status: string; projectId: string | null; actualPurchaseBatchId: string | null; linkedProcurementKind?: string | null; applicantUserId: string | null; companyEntityId: string | null; requestedAmountCents: bigint; handledByUserId: string; factWitnessUserId: string | null;
+      }>>(Prisma.sql`SELECT "id", "claimType", "status", "projectId", "actualPurchaseBatchId", "linkedProcurementKind", "applicantUserId", "companyEntityId", "requestedAmountCents", "handledByUserId", "factWitnessUserId" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = rows[0];
       if (!claim) throw new NotFoundException("费用申请不存在");
+      const activeLinks = await assertClaimProcurementLinksUnchangedAfterLock(
+        tx,
+        claim.id,
+        (claim.linkedProcurementKind as ProcurementLinkKind | null) ?? null,
+        [...preGpIds, ...preSpIds]
+      );
+      if (source?.projectId !== undefined && source.projectId !== claim.projectId) {
+        throw new ConflictException("费用申请所属项目已发生变化，请刷新后重试");
+      }
       if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有经办人可以提交费用申请");
       if (claim.status !== "draft") throw new BadRequestException("当前费用申请不可提交");
       if (source?.costBearingCompanySpecified) {
         await expenseCostBearingCompanySelection(tx, { companyId: source.costBearingCompanyEntityId, projectId: claim.projectId,
-          linkedPurchase: Boolean(claim.actualPurchaseBatchId || source.generalProcurementId || source.spotProcurementId) });
+          linkedPurchase: Boolean(claim.actualPurchaseBatchId || source.generalProcurementId || source.spotProcurementId || claim.linkedProcurementKind) });
       }
       const currentActor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
       if (!currentActor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
+      const isComprehensiveProxy = claim.linkedProcurementKind
+        ? await hasComprehensiveProxyRole(tx, actorUserId, claim.projectId)
+        : false;
       if (!source?.generalProcurementId && claim.projectId) {
-        await lockMasterDataRow(tx, "Project", claim.projectId, "share");
+        if (!(claim.linkedProcurementKind && preLinks.length > 0)) {
+          await lockMasterDataRow(tx, "Project", claim.projectId, "share");
+        }
         const project = await tx.project.findFirst({ where: { id: claim.projectId, isActive: true }, select: { id: true } });
         if (!project) throw new ForbiddenException("申请所属项目不存在或已停用");
-        const projectIds = await this.selfApplicationProjectIds(tx, actorUserId);
-        if (!projectIds.includes(claim.projectId)) throw new ForbiddenException("当前账号已不属于申请项目，不能提交");
+        if (!(claim.linkedProcurementKind && isComprehensiveProxy)) {
+          const projectIds = await this.selfApplicationProjectIds(tx, actorUserId);
+          if (!projectIds.includes(claim.projectId)) throw new ForbiddenException("当前账号已不属于申请项目，不能提交");
+        }
       }
       if (claim.actualPurchaseBatchId && !source?.generalProcurementId && claim.applicantUserId !== actorUserId) {
         throw new ForbiddenException("原采购批次垫付报销只能由垫付人本人提交");
+      }
+      if (claim.linkedProcurementKind) {
+        if (claim.claimType !== "reimbursement" || activeLinks.length === 0) {
+          throw new ConflictException("合并采购报销关联记录无效，请刷新后重试");
+        }
+        if (claim.applicantUserId !== actorUserId) {
+          if (!claim.applicantUserId) {
+            throw new ForbiddenException("代填采购合并报销的实际报销人必须为系统内在职员工");
+          }
+          if (!isComprehensiveProxy) {
+            throw new ForbiddenException("代填采购合并报销只能由具备综合部权限的经办人提交");
+          }
+        }
+        const targetIds = activeLinks
+          .map((link) => link.generalProcurementId ?? link.spotProcurementId)
+          .filter((value): value is string => Boolean(value));
+        await validateEligibleProcurementsForReimbursement(tx, {
+          kind: claim.linkedProcurementKind as ProcurementLinkKind,
+          procurementIds: targetIds,
+          expectedProjectId: claim.projectId,
+          excludeClaimId: claim.id,
+          allowSameScopeCompanyDaily: true
+        });
       }
       if (source?.generalProcurementId) {
         const gp = await tx.generalProcurement.findUnique({
@@ -2239,7 +2594,11 @@ export class ExpenseClaimService {
         });
       }
       const offset = await this.reserveLoanOffsets(tx, claim, actorUserId);
-      const claimWithSource = { ...claim, generalProcurementId: source?.generalProcurementId ?? null };
+      const claimWithSource = {
+        ...claim,
+        generalProcurementId: source?.generalProcurementId ?? null,
+        linkedProcurementKind: claim.linkedProcurementKind ?? null
+      };
       const parallel = supportsExpenseParallelApproval(claimWithSource);
       const nodes = await this.freezeApprovalNodes(tx, claimWithSource, parallel);
       const instance = await tx.approvalInstance.create({
@@ -2325,11 +2684,36 @@ export class ExpenseClaimService {
     let notificationQueued = false;
     const result = await translateProjectOperatingSerializationConflict(
       this.prisma.$transaction(async (tx) => {
+      const preLinks = await readActiveProcurementLinksForClaim(tx, claimId);
+      let preProjectId: string | null | undefined;
+      const preGpIds = preLinks.map((l) => l.generalProcurementId).filter((v): v is string => Boolean(v));
+      const preSpIds = preLinks.map((l) => l.spotProcurementId).filter((v): v is string => Boolean(v));
+      if (preLinks.length > 0) {
+        const preClaim = await tx.expenseClaim.findUnique({
+          where: { id: claimId },
+          select: { projectId: true }
+        });
+        preProjectId = preClaim?.projectId ?? null;
+        if (preProjectId) {
+          await lockMasterDataRow(tx, "Project", preProjectId, "share");
+        }
+        if (preGpIds.length) await lockProcurementsInCanonicalOrder(tx, "general", preGpIds);
+        if (preSpIds.length) await lockProcurementsInCanonicalOrder(tx, "spot_material", preSpIds);
+      }
       const claims = await tx.$queryRaw<Array<{
-        id: string; claimType: string; status: string; projectId: string | null; actualPurchaseBatchId: string | null; generalProcurementId: string | null; approvalInstanceId: string | null; applicantUserId: string | null; handledByUserId: string; factWitnessUserId: string | null; requestedAmountCents: bigint; loanOffsetAmountCents: bigint; companyPayableAmountCents: bigint; approvedAt: Date | null; voidedAt: Date | null; fundedAmountCents: bigint; costBearingCompanySpecified: boolean; costBearingCompanyEntityId: string | null;
-      }>>(Prisma.sql`SELECT "id", "claimType", "status", "projectId", "actualPurchaseBatchId", "generalProcurementId", "approvalInstanceId", "applicantUserId", "handledByUserId", "factWitnessUserId", "requestedAmountCents", "loanOffsetAmountCents", "companyPayableAmountCents", "approvedAt", "voidedAt", "fundedAmountCents", "costBearingCompanySpecified", "costBearingCompanyEntityId" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
+        id: string; code?: string; claimType: string; status: string; projectId: string | null; actualPurchaseBatchId: string | null; generalProcurementId: string | null; linkedProcurementKind?: string | null; approvalInstanceId: string | null; applicantUserId: string | null; handledByUserId: string; factWitnessUserId: string | null; requestedAmountCents: bigint; loanOffsetAmountCents: bigint; companyPayableAmountCents: bigint; approvedAt: Date | null; voidedAt: Date | null; fundedAmountCents: bigint; costBearingCompanySpecified: boolean; costBearingCompanyEntityId: string | null;
+      }>>(Prisma.sql`SELECT "id", "code", "claimType", "status", "projectId", "actualPurchaseBatchId", "generalProcurementId", "linkedProcurementKind", "approvalInstanceId", "applicantUserId", "handledByUserId", "factWitnessUserId", "requestedAmountCents", "loanOffsetAmountCents", "companyPayableAmountCents", "approvedAt", "voidedAt", "fundedAmountCents", "costBearingCompanySpecified", "costBearingCompanyEntityId" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = claims[0];
       if (!claim) throw new NotFoundException("费用申请不存在");
+      if (preProjectId !== undefined && preProjectId !== claim.projectId) {
+        throw new ConflictException("费用申请所属项目已发生变化，请刷新后重试");
+      }
+      await assertClaimProcurementLinksUnchangedAfterLock(
+        tx,
+        claim.id,
+        (claim.linkedProcurementKind as ProcurementLinkKind | null) ?? null,
+        [...preGpIds, ...preSpIds]
+      );
       if (claim.status !== "approval_pending") throw new BadRequestException("当前费用申请不可审批");
       const instances = await this.lockActiveExpenseRounds(tx, claim.id);
       const instance = instances[0];
@@ -2351,7 +2735,12 @@ export class ExpenseClaimService {
         throw new ForbiddenException("当前用户不是费用申请的冻结审批人");
       }
       if (parallel && input.decision === "reject") await this.assertActiveExpenseActor(tx, actorUserId);
-      const selfReview = this.selfReviewMetadata(instance.applicantUserId, actorUserId, identity, input);
+      const selfReview = this.selfReviewMetadata(
+        { instanceApplicantUserId: instance.applicantUserId, claimApplicantUserId: claim.applicantUserId },
+        actorUserId,
+        identity,
+        input
+      );
       if (selfReview.isSelfReview) {
         const [current] = await tx.$queryRaw<Array<{ isActive: boolean; passwordHash: string | null }>>(Prisma.sql`
           SELECT "isActive", "passwordHash" FROM "User" WHERE "id" = ${actorUserId} FOR UPDATE
@@ -2373,6 +2762,11 @@ export class ExpenseClaimService {
         } else {
           releasedAmountCents = await this.releaseLoanOffsetReservations(tx, claim.id, actorUserId, "审批驳回");
           await tx.expenseClaim.update({ where: { id: claim.id }, data: { status: "rejected" } });
+          await releaseActiveProcurementLinksInTransaction(tx, {
+            claimId: claim.id,
+            actorUserId,
+            reason: "rejected"
+          });
           await tx.approvalInstance.update({ where: { id: instance.id }, data: { status: "rejected" } });
         }
         await tx.approvalActionLog.create({
@@ -2409,7 +2803,7 @@ export class ExpenseClaimService {
       if (approvedAt && claim.costBearingCompanySpecified) {
         await expenseCostBearingCompanySelection(tx, {
           companyId: claim.costBearingCompanyEntityId, projectId: claim.projectId,
-          linkedPurchase: Boolean(claim.actualPurchaseBatchId || claim.generalProcurementId), occurredAt: approvedAt
+          linkedPurchase: Boolean(claim.actualPurchaseBatchId || claim.generalProcurementId || claim.linkedProcurementKind), occurredAt: approvedAt
         });
       }
       const postedAmountCents = completed && claim.claimType === "reimbursement"
@@ -2445,6 +2839,14 @@ export class ExpenseClaimService {
           signatureVersionIdSnapshot: signature.versionId
         }, signature)
       });
+      if (completed && claim.claimType === "reimbursement" && claim.linkedProcurementKind) {
+        await autoCloseLinkedProcurementsOnApproval(tx, this.audit, {
+          claimId: claim.id,
+          claimCode: claim.code ?? updated.code,
+          actorUserId,
+          linkedProcurementKind: claim.linkedProcurementKind as ProcurementLinkKind
+        });
+      }
       if (completed && claim.actualPurchaseBatchId) {
         await this.actualBatches?.assertClaimCommitInTransaction(tx, {
           batchId: claim.actualPurchaseBatchId,
@@ -3754,66 +4156,161 @@ export class ExpenseClaimService {
    */
   async selectableAdvanceProcurements(
     actorUserId: string,
-    filter: { projectId?: string }
+    filter: { projectId?: string; excludeClaimId?: string; kind?: string; scope?: string }
   ) {
     const actor = await this.prisma.user.findUnique({
       where: { id: actorUserId },
       select: { isActive: true }
     });
     if (!actor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
-    const projectId = filter.projectId?.trim() || null;
+    const kind = filter.kind?.trim() || null;
+    if (kind && kind !== "general" && kind !== "spot_material") {
+      throw new BadRequestException("采购类型筛选参数不正确");
+    }
+    const scope = filter.scope?.trim() || null;
+    if (scope && scope !== "project" && scope !== "company_daily") {
+      throw new BadRequestException("采购范围筛选参数不正确");
+    }
+    const excludeClaimId = filter.excludeClaimId?.trim() || null;
+    const rawProjectId = filter.projectId?.trim() || null;
+    const projectId = scope === "company_daily" ? null : rawProjectId;
     let visibleProjectIds: string[];
     if (projectId) {
       const allowed = await this.selfApplicationProjectIds(this.prisma, actorUserId);
-      if (!allowed.includes(projectId)) throw new ForbiddenException("当前账号无权选择该项目");
+      if (!allowed.includes(projectId) && !(await hasComprehensiveProxyRole(this.prisma, actorUserId, projectId))) {
+        throw new ForbiddenException("当前账号无权选择该项目");
+      }
       visibleProjectIds = [projectId];
     } else {
       visibleProjectIds = await this.selfApplicationProjectIds(this.prisma, actorUserId);
     }
 
+    const canQueryGeneral = kind !== "spot_material";
+    const canQuerySpot = kind !== "general" && scope !== "company_daily" && visibleProjectIds.length > 0;
+
+    const [occupiedGpRows, occupiedSpRows] = await Promise.all([
+      canQueryGeneral && typeof this.prisma.$queryRaw === "function"
+        ? this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+            SELECT DISTINCT gp."id"
+            FROM "GeneralProcurement" gp
+            WHERE (
+              (gp."requestProtocolVersion" = 2 AND gp."status" = 'approved_pending_procurement')
+              OR (gp."requestProtocolVersion" = 1 AND gp."status" = 'archived')
+            )
+            AND (
+              EXISTS (
+                SELECT 1 FROM "ActualPurchaseBatch" b
+                WHERE b."kind" = 'general' AND b."procurementId" = gp."id" AND b."status" <> 'voided'
+              )
+              OR EXISTS (
+                SELECT 1 FROM "ExpenseClaim" ec
+                WHERE ec."generalProcurementId" = gp."id"
+                  AND ec."voidedAt" IS NULL
+                  AND ec."status" NOT IN ('voided', 'rejected', 'withdrawn')
+                  AND (${excludeClaimId}::text IS NULL OR ec."id" <> ${excludeClaimId})
+              )
+              OR EXISTS (
+                SELECT 1 FROM "ExpenseClaimProcurementLink" l
+                WHERE l."generalProcurementId" = gp."id"
+                  AND l."isActive" = true
+                  AND (${excludeClaimId}::text IS NULL OR l."expenseClaimId" <> ${excludeClaimId})
+              )
+            )
+          `)
+        : Promise.resolve([]),
+      canQuerySpot && typeof this.prisma.$queryRaw === "function"
+        ? this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+            SELECT DISTINCT sp."id"
+            FROM "SpotProcurement" sp
+            WHERE sp."status" = 'approved_in_progress'
+              AND (
+                EXISTS (
+                  SELECT 1 FROM "ActualPurchaseBatch" b
+                  WHERE b."kind" = 'spot_material' AND b."procurementId" = sp."id" AND b."status" <> 'voided'
+                )
+                OR EXISTS (
+                  SELECT 1 FROM "ExpenseClaim" ec
+                  WHERE ec."spotProcurementId" = sp."id"
+                    AND ec."voidedAt" IS NULL
+                    AND ec."status" NOT IN ('voided', 'rejected', 'withdrawn')
+                    AND (${excludeClaimId}::text IS NULL OR ec."id" <> ${excludeClaimId})
+                )
+                OR EXISTS (
+                  SELECT 1 FROM "ExpenseClaimProcurementLink" l
+                  WHERE l."spotProcurementId" = sp."id"
+                    AND l."isActive" = true
+                    AND (${excludeClaimId}::text IS NULL OR l."expenseClaimId" <> ${excludeClaimId})
+                )
+                OR EXISTS (
+                  SELECT 1 FROM "SpotProcurementPayment" spp
+                  WHERE spp."procurementId" = sp."id"
+                    AND spp."status" NOT IN ('voided', 'invalidated', 'rejected')
+                    AND NOT ${UNTOUCHED_SPOT_PLACEHOLDER_SQL}
+                )
+              )
+          `)
+        : Promise.resolve([])
+    ]);
+
+    const occupiedGpIds = occupiedGpRows.map((row) => row.id);
+    const occupiedSpIds = occupiedSpRows.map((row) => row.id);
+
     const [generalRows, spotRows] = await Promise.all([
-      this.prisma.generalProcurement.findMany({
-        where: {
-          AND: [
-            {
-              OR: [
-                { requestProtocolVersion: 2, status: "approved_pending_procurement" },
-                { requestProtocolVersion: 1, status: "archived" }
+      canQueryGeneral
+        ? this.prisma.generalProcurement.findMany({
+            where: {
+              AND: [
+                {
+                  OR: [
+                    { requestProtocolVersion: 2, status: "approved_pending_procurement" },
+                    { requestProtocolVersion: 1, status: "archived" }
+                  ]
+                },
+                scope === "company_daily"
+                  ? { scope: "company_daily", projectId: null }
+                  : projectId
+                    ? { scope: "project", projectId }
+                    : scope === "project"
+                      ? visibleProjectIds.length
+                        ? { scope: "project", projectId: { in: visibleProjectIds } }
+                        : { id: { in: [] } }
+                      : {
+                          OR: [
+                            { scope: "company_daily", projectId: null },
+                            ...(visibleProjectIds.length
+                              ? [{ scope: "project", projectId: { in: visibleProjectIds } }]
+                              : [])
+                          ]
+                        },
+                ...(occupiedGpIds.length ? [{ id: { notIn: occupiedGpIds } }] : [])
               ]
             },
-            projectId
-              ? { scope: "project", projectId }
-              : {
-                  OR: [
-                    { scope: "company_daily", projectId: null },
-                    ...(visibleProjectIds.length
-                      ? [{ scope: "project", projectId: { in: visibleProjectIds } }]
-                      : [])
-                  ]
-                }
-          ]
-        },
-        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-        take: 100,
-        select: {
-          id: true,
-          code: true,
-          requestProtocolVersion: true,
-          scope: true,
-          projectId: true,
-          category: true,
-          reason: true,
-          estimatedAmount: true,
-          requestedAmountCents: true,
-          applicantNameSnapshot: true,
-          updatedAt: true
-        }
-      }),
-      visibleProjectIds.length
+            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              requestProtocolVersion: true,
+              scope: true,
+              projectId: true,
+              category: true,
+              reason: true,
+              estimatedAmount: true,
+              requestedAmountCents: true,
+              applicantNameSnapshot: true,
+              updatedAt: true
+            }
+          })
+        : Promise.resolve([]),
+      canQuerySpot
         ? this.prisma.spotProcurement.findMany({
             where: {
               status: "approved_in_progress",
-              projectId: { in: visibleProjectIds }
+              projectId: { in: visibleProjectIds },
+              closedAt: null,
+              abandonedAt: null,
+              voidedAt: null,
+              ...(occupiedSpIds.length ? { id: { notIn: occupiedSpIds } } : {})
             },
             orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
             take: 100,
@@ -4010,68 +4507,6 @@ export class ExpenseClaimService {
     return { batch, sourceCategory };
   }
 
-  private async validateDirectProcurementReimbursementSource(
-    tx: Prisma.TransactionClient,
-    actorUserId: string,
-    input: CreateExpenseClaimDto,
-    requestedProjectId: string | null
-  ) {
-    if (input.generalProcurementRequestKey) {
-      throw new BadRequestException("员工垫付报销不需要请款提交标识");
-    }
-    if (
-      (input.applicantUserId && input.applicantUserId.trim() !== actorUserId) ||
-      input.applicantName ||
-      input.applicantPhone
-    ) {
-      throw new ForbiddenException("关联采购申请的员工垫付报销只能由垫付人本人发起");
-    }
-    if (input.generalProcurementId) {
-      await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${input.generalProcurementId} FOR UPDATE`
-      );
-      const gp = await tx.generalProcurement.findUnique({
-        where: { id: input.generalProcurementId },
-        select: { id: true, requestProtocolVersion: true, status: true, scope: true, projectId: true }
-      });
-      const isValidV2 = gp?.requestProtocolVersion === 2 && gp.status === "approved_pending_procurement";
-      const isValidV1 = gp?.requestProtocolVersion === 1 && gp.status === "archived";
-      if (!gp || (!isValidV2 && !isValidV1)) {
-        throw new ConflictException("只有审批通过并待采购办理（或已归档）的综合采购申请可以关联员工垫付报销");
-      }
-      if (gp.requestProtocolVersion === 1 || gp.scope === "project") {
-        if (!gp.projectId || requestedProjectId !== gp.projectId) {
-          throw new BadRequestException("关联综合采购报销的项目必须与原综合采购申请一致");
-        }
-      } else if (requestedProjectId !== null) {
-        throw new BadRequestException("关联公司日常综合采购报销不应选择项目");
-      }
-      return;
-    }
-    if (input.spotProcurementId) {
-      await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "SpotProcurement" WHERE "id" = ${input.spotProcurementId} FOR UPDATE`
-      );
-      const sp = await tx.spotProcurement.findUnique({
-        where: { id: input.spotProcurementId },
-        select: { id: true, status: true, projectId: true, currentVersionId: true }
-      });
-      if (!sp || sp.status !== "approved_in_progress" || !sp.currentVersionId) {
-        throw new ConflictException("只有审批通过并办理中的零星材料采购申请可以关联员工垫付报销");
-      }
-      const version = await tx.spotProcurementVersion.findUnique({
-        where: { id: sp.currentVersionId },
-        select: { requestProtocolVersion: true }
-      });
-      if (!version || ![1, 2].includes(version.requestProtocolVersion)) {
-        throw new ConflictException("关联的零星材料采购版本无效，请刷新后重试");
-      }
-      if (!requestedProjectId || requestedProjectId !== sp.projectId) {
-        throw new BadRequestException("关联零星材料采购报销的项目必须与原零星采购申请一致");
-      }
-    }
-  }
-
   // Company business positions apply to every active project; project positions
   // and roster membership stay local. Technical administrator alone is not a business position.
   private async selfApplicationProjectIds(tx: Prisma.TransactionClient, userId: string): Promise<string[]> {
@@ -4102,7 +4537,7 @@ export class ExpenseClaimService {
 
   private async freezeApprovalNodes(
     tx: Prisma.TransactionClient,
-    claim: { claimType: string; projectId: string | null; factWitnessUserId: string | null; handledByUserId: string; generalProcurementId?: string | null },
+    claim: { claimType: string; projectId: string | null; factWitnessUserId: string | null; handledByUserId: string; generalProcurementId?: string | null; linkedProcurementKind?: string | null },
     parallel: boolean
   ): Promise<ExpenseClaimApprovalNode[]> {
     if (
@@ -4149,7 +4584,8 @@ export class ExpenseClaimService {
       if (!parallel && !candidateUserIds.length) throw new BadRequestException(`${name}缺少当前有效审批人，请先完成组织配置`);
       return { name, mode: "any", roleKeys, candidateUserIds, candidateUserIdsByRole, ...(selectedUserId ? { selectedUserId } : {}) };
     };
-    const includeDeputyGm = Boolean(claim.generalProcurementId);
+    const includeDeputyGm =
+      claim.linkedProcurementKind === "general" || Boolean(claim.generalProcurementId);
     if (parallel) {
       const nodes = [
         node("综合部主管", [COMPREHENSIVE_ROLE]),
@@ -4376,12 +4812,20 @@ export class ExpenseClaimService {
   }
 
   private selfReviewMetadata(
-    applicantUserId: string,
+    applicant:
+      | string
+      | { instanceApplicantUserId: string; claimApplicantUserId?: string | null },
     actorUserId: string,
     identity: { representedUserId: string; viaAssignment: boolean },
     input: ReviewExpenseClaimDto
   ) {
-    if (applicantUserId !== actorUserId) return { isSelfReview: false as const, metadata: {} };
+    const isApplicant =
+      typeof applicant === "string"
+        ? applicant === actorUserId
+        : applicant.instanceApplicantUserId === actorUserId ||
+          (applicant.claimApplicantUserId != null &&
+            applicant.claimApplicantUserId === actorUserId);
+    if (!isApplicant) return { isSelfReview: false as const, metadata: {} };
     if (identity.representedUserId !== actorUserId || identity.viaAssignment) {
       throw new ForbiddenException("申请人不能通过转交或委托审批自己发起的费用申请");
     }
@@ -4394,14 +4838,19 @@ export class ExpenseClaimService {
 
   private async prepareSelfReviewConfirmation(claimId: string, actorUserId: string, input: ReviewExpenseClaimDto) {
     if (!input.confirmationPassword?.trim()) return;
-    const instance = await this.prisma.approvalInstance.findFirst({
-      where: { businessType: "expense_claim", businessId: claimId, flowType: "expense_claim.approve", status: "in_progress" },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, applicantUserId: true, currentNodeIndex: true, frozenNodes: true }
-    });
-    if (instance?.applicantUserId !== actorUserId) return;
-    const claim = await this.prisma.expenseClaim.findUnique({ where: { id: claimId }, select: { status: true, projectId: true, claimType: true } });
-    if (claim?.status !== "approval_pending") return;
+    const [instance, claim] = await Promise.all([
+      this.prisma.approvalInstance.findFirst({
+        where: { businessType: "expense_claim", businessId: claimId, flowType: "expense_claim.approve", status: "in_progress" },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, applicantUserId: true, currentNodeIndex: true, frozenNodes: true }
+      }),
+      this.prisma.expenseClaim.findUnique({
+        where: { id: claimId },
+        select: { status: true, projectId: true, claimType: true, applicantUserId: true }
+      })
+    ]);
+    if (!instance || claim?.status !== "approval_pending") return;
+    if (instance.applicantUserId !== actorUserId && claim.applicantUserId !== actorUserId) return;
     const nodeIndex = resolveExpenseReviewNodeIndex(instance, input);
     const nodes = instance.frozenNodes as unknown as ExpenseClaimApprovalNode[];
     const node = nodes[nodeIndex];
@@ -4414,7 +4863,12 @@ export class ExpenseClaimService {
     const identity = roleScopes ? resolveExpenseParallelDutyIdentity({ node, actorUserId, actorRoleScopes: roleScopes })
       : resolveApprovalReviewIdentity({ node, actorUserId, actorRoleKeys: roles });
     if (!identity) return;
-    const selfReview = this.selfReviewMetadata(instance.applicantUserId, actorUserId, identity, input);
+    const selfReview = this.selfReviewMetadata(
+      { instanceApplicantUserId: instance.applicantUserId, claimApplicantUserId: claim.applicantUserId },
+      actorUserId,
+      identity,
+      input
+    );
     if (!selfReview.isSelfReview) return;
     const account = await this.prisma.user.findUnique({
       where: { id: actorUserId },
@@ -4477,7 +4931,7 @@ function groupReservationAmounts(reservations: Array<{ loanAccountId: string; am
 }
 
 function isReturnedExpenseDraft(claim: {
-  claimType: string; projectId: string | null; actualPurchaseBatchId: string | null; generalProcurementId: string | null;
+  claimType: string; projectId: string | null; actualPurchaseBatchId: string | null; generalProcurementId: string | null; linkedProcurementKind?: string | null;
   status: string; submittedAt: Date | null; approvalInstanceId: string | null; approvedAt: Date | null; voidedAt: Date | null; fundedAmountCents: bigint;
 }): boolean {
   return supportsExpenseParallelApproval(claim) && claim.status === "draft" && Boolean(claim.submittedAt) &&
@@ -4485,7 +4939,7 @@ function isReturnedExpenseDraft(claim: {
 }
 
 function isEditableExpenseDraft(claim: {
-  claimType: string; projectId: string | null; actualPurchaseBatchId: string | null; generalProcurementId: string | null;
+  claimType: string; projectId: string | null; actualPurchaseBatchId: string | null; generalProcurementId: string | null; linkedProcurementKind?: string | null;
   status: string; submittedAt: Date | null; approvalInstanceId: string | null; approvedAt: Date | null; voidedAt: Date | null; fundedAmountCents: bigint;
 }): boolean {
   return supportsExpenseParallelApproval(claim) && claim.status === "draft" &&

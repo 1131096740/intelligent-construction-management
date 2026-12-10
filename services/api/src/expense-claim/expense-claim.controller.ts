@@ -92,9 +92,17 @@ export class ExpenseClaimController {
   @Get("selectable-procurements")
   selectableProcurements(
     @CurrentUser() user: AuthenticatedUser,
-    @Query("projectId") projectId?: string
+    @Query("projectId") projectId?: string,
+    @Query("excludeClaimId") excludeClaimId?: string,
+    @Query("kind") kind?: string,
+    @Query("scope") scope?: string
   ) {
-    return this.claims.selectableAdvanceProcurements(user.id, { projectId });
+    return this.claims.selectableAdvanceProcurements(user.id, {
+      projectId,
+      excludeClaimId,
+      kind,
+      scope
+    });
   }
 
   @Get(":claimId")

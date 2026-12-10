@@ -10,12 +10,33 @@ export async function freezeExpenseClaimEntryInTransaction(tx: Prisma.Transactio
   assertExpenseClaimEntrySubmission(claim, actorUserId, approvalInstanceId);
   const lines = await tx.expenseClaimLine.findMany({ where: { expenseClaimId: claimId }, orderBy: { sortOrder: "asc" } });
   const attachments = await tx.expenseClaimAttachment.findMany({ where: { expenseClaimId: claimId, stage: "approval_frozen", removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, fileId: true, category: true, expenseCategory: true } });
+  const procurementLinks = typeof (tx as { expenseClaimProcurementLink?: { findMany?: unknown } }).expenseClaimProcurementLink?.findMany === "function"
+    ? await tx.expenseClaimProcurementLink.findMany({
+        where: { expenseClaimId: claimId, isActive: true },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        select: {
+          procurementKind: true,
+          generalProcurementId: true,
+          spotProcurementId: true,
+          generalProcurement: { select: { code: true } },
+          spotProcurement: { select: { code: true } }
+        }
+      })
+    : [];
+  const linkedProcurementIds = procurementLinks
+    .map((link) => link.generalProcurementId ?? link.spotProcurementId)
+    .filter((value): value is string => Boolean(value));
+  const linkedProcurementCodes = procurementLinks
+    .map((link) => link.generalProcurement?.code ?? link.spotProcurement?.code ?? null)
+    .filter((value): value is string => Boolean(value));
   const definition = claim.requestedAmountYuan == null ? EXPENSE_CLAIM_ENTRY_DEFINITION : REIMBURSEMENT_ENTRY_DEFINITION;
   return tx.expenseClaimEntrySnapshot.create({ data: {
     expenseClaimId: claimId, sceneKey: definition.key, businessAction: "expense_claim.submit", operationObjectType: "approval_instance", operationObjectId: approvalInstanceId, submissionRevision: approvalInstanceId,
     definitionVersion: definition.version, definitionSnapshot: definition as unknown as Prisma.InputJsonValue, frozenByUserId: actorUserId,
     valuesSnapshot: {
       generalProcurementId: claim.generalProcurementId,
+      linkedProcurementKind: claim.linkedProcurementKind ?? null,
+      ...(linkedProcurementIds.length > 0 ? { linkedProcurementIds, linkedProcurementCodes } : {}),
       claimType: claim.claimType, companyEntityId: claim.companyEntityId, companyEntityName: claim.companyEntityNameSnapshot,
       paymentSubject: claim.paymentSubject, paymentSubjectCompanyEntityId: claim.paymentSubjectCompanyEntityId, paymentSubjectName: claim.paymentSubjectNameSnapshot,
       projectId: claim.projectId,

@@ -97,21 +97,30 @@ export async function loadExpenseApprovalCandidateIds(
 export function isPureExpenseReimbursement(claim: {
   claimType: string;
   generalProcurementId?: string | null;
+  linkedProcurementKind?: string | null;
   actualPurchaseBatchId?: string | null;
 }): boolean {
-  return claim.claimType === "reimbursement" &&
-    claim.generalProcurementId == null && claim.actualPurchaseBatchId == null;
+  return (
+    claim.claimType === "reimbursement" &&
+    claim.generalProcurementId == null &&
+    claim.linkedProcurementKind == null &&
+    claim.actualPurchaseBatchId == null
+  );
 }
 
 export function isParallelReimbursement(claim: {
   claimType: string;
   generalProcurementId?: string | null;
+  linkedProcurementKind?: string | null;
 }): boolean {
   return claim.claimType === "reimbursement";
 }
 
 export const pureExpenseReimbursementWhere = {
-  claimType: "reimbursement", generalProcurementId: null, actualPurchaseBatchId: null
+  claimType: "reimbursement",
+  generalProcurementId: null,
+  linkedProcurementKind: null,
+  actualPurchaseBatchId: null
 } satisfies Prisma.ExpenseClaimWhereInput;
 
 export const parallelReimbursementWhere = {

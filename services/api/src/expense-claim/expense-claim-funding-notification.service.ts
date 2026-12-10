@@ -205,7 +205,7 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
         const claim = await tx.expenseClaim.findUnique({
           where: { id },
           select: { id: true, status: true, claimType: true, projectId: true, approvalInstanceId: true,
-            actualPurchaseBatchId: true, generalProcurementId: true, voidedAt: true }
+            actualPurchaseBatchId: true, generalProcurementId: true, linkedProcurementKind: true, voidedAt: true }
         });
         if (!claim?.approvalInstanceId || claim.status !== "approval_pending" || claim.voidedAt ||
             !supportsExpenseParallelApproval(claim)) return;
@@ -296,7 +296,7 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
     if (!intent.businessId || typeof recipientId !== "string" || typeof instanceId !== "string") return null;
     const claim = await tx.expenseClaim.findUnique({
       where: { id: intent.businessId },
-      select: { id: true, projectId: true, claimType: true, generalProcurementId: true, actualPurchaseBatchId: true,
+      select: { id: true, projectId: true, claimType: true, generalProcurementId: true, linkedProcurementKind: true, actualPurchaseBatchId: true,
         approvalInstanceId: true, status: true, voidedAt: true }
     });
     if (data?.duty === "correction") {

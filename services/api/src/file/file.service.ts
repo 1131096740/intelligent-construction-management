@@ -4900,12 +4900,18 @@ export class FileService {
         findUnique?: (args: {
           where: { id: string };
           select: {
+            id?: true;
+            status?: true;
+            linkedProcurementKind?: true;
             projectId: true;
             applicantUserId: true;
             handledByUserId: true;
             approvalInstanceId: true;
           };
         }) => Promise<{
+          id?: string;
+          status?: string;
+          linkedProcurementKind?: string | null;
           projectId: string | null;
           applicantUserId: string | null;
           handledByUserId: string;
@@ -4917,6 +4923,9 @@ export class FileService {
       ? await claimClient.findUnique({
           where: { id: attachment.expenseClaimId },
           select: {
+            id: true,
+            status: true,
+            linkedProcurementKind: true,
             projectId: true,
             applicantUserId: true,
             handledByUserId: true,
@@ -4925,7 +4934,13 @@ export class FileService {
         })
       : null;
     if (!claim) return false;
-    return this.canActorReadExpenseClaimFile(tx, claim, actorUserId, attachment.attachedByUserId);
+    return this.canActorReadExpenseClaimFile(
+      tx,
+      { ...claim, id: claim.id ?? attachment.expenseClaimId },
+      actorUserId,
+      attachment.attachedByUserId,
+      fileId
+    );
   }
 
   private async resolveExpenseClaimBusinessFileAccess(
@@ -5065,13 +5080,17 @@ export class FileService {
   private async canActorReadExpenseClaimFile(
     tx: Prisma.TransactionClient,
     claim: {
+      id?: string;
+      status?: string;
+      linkedProcurementKind?: string | null;
       projectId: string | null;
       applicantUserId: string | null;
       handledByUserId: string;
       approvalInstanceId: string | null;
     },
     actorUserId: string,
-    uploaderUserId?: string
+    uploaderUserId?: string,
+    attachmentFileId?: string
   ): Promise<boolean> {
     if (
       claim.applicantUserId === actorUserId ||
@@ -5106,6 +5125,117 @@ export class FileService {
       : await this.loadActorRoleKeys(tx, actorUserId, "__company_scope__");
     if (roles.some((role) => readerRoles.includes(role))) {
       return true;
+    }
+    if (
+      claim.id &&
+      claim.status &&
+      claim.status !== "draft" &&
+      claim.linkedProcurementKind &&
+      attachmentFileId
+    ) {
+      const attClient = (tx as unknown as {
+        expenseClaimAttachment?: {
+          findFirst?: (args: unknown) => Promise<{ category: string } | null>;
+        };
+      }).expenseClaimAttachment;
+      const att =
+        typeof attClient?.findFirst === "function"
+          ? await attClient.findFirst({
+              where: {
+                expenseClaimId: claim.id,
+                fileId: attachmentFileId,
+                removedAt: null
+              },
+              select: { category: true }
+            })
+          : null;
+      if (att?.category === "invoice") {
+        const linkClient = (tx as unknown as {
+          expenseClaimProcurementLink?: {
+            findMany?: (args: unknown) => Promise<
+              Array<{
+                generalProcurementId: string | null;
+                spotProcurementId: string | null;
+              }>
+            >;
+          };
+        }).expenseClaimProcurementLink;
+        const links =
+          typeof linkClient?.findMany === "function"
+            ? await linkClient.findMany({
+                where: { expenseClaimId: claim.id, isActive: true },
+                select: { generalProcurementId: true, spotProcurementId: true }
+              })
+            : [];
+        if (claim.linkedProcurementKind === "general" && links.length > 0) {
+          const gpIds = links
+            .map((l) => l.generalProcurementId)
+            .filter((v): v is string => Boolean(v));
+          const gps =
+            gpIds.length > 0 &&
+            typeof (tx as { generalProcurement?: { findMany?: unknown } }).generalProcurement?.findMany === "function"
+              ? await tx.generalProcurement.findMany({
+                  where: { id: { in: gpIds } }
+                })
+              : [];
+          const visibility = new ProjectVisibilityService(this.prisma);
+          for (const gp of gps) {
+            if (gp.applicantUserId === actorUserId) return true;
+            if (gp.requestProtocolVersion === 1 && gp.projectId) {
+              const actor = await generalProcurementActor(tx, visibility, actorUserId, gp.projectId);
+              if (canReadGeneralProcurement(gp, actor)) return true;
+            } else {
+              const actor = await generalRequestActor(tx, visibility, actorUserId, gp.projectId);
+              if (generalRequestCanRead(gp, actor)) return true;
+            }
+          }
+        } else if (claim.linkedProcurementKind === "spot_material" && links.length > 0) {
+          const spIds = links
+            .map((l) => l.spotProcurementId)
+            .filter((v): v is string => Boolean(v));
+          const sps =
+            spIds.length > 0 &&
+            typeof (tx as { spotProcurement?: { findMany?: unknown } }).spotProcurement?.findMany === "function"
+              ? await tx.spotProcurement.findMany({
+                  where: { id: { in: spIds } },
+                  select: {
+                    id: true,
+                    projectId: true,
+                    status: true,
+                    applicantUserId: true,
+                    handlerUserId: true
+                  }
+                })
+              : [];
+          for (const sp of sps) {
+            if (sp.applicantUserId === actorUserId || sp.handlerUserId === actorUserId) {
+              return true;
+            }
+            if (sp.status !== "draft") {
+              const spRoles = await this.loadActorRoleKeys(tx, actorUserId, sp.projectId);
+              if (
+                spRoles.some((role) =>
+                  [
+                    "comprehensive_staff",
+                    "comprehensive_director",
+                    "material_staff",
+                    "material_director",
+                    "project_manager",
+                    "finance_director",
+                    "finance_accountant",
+                    "finance_staff",
+                    "deputy_general_manager",
+                    "general_manager",
+                    "chairman"
+                  ].includes(role)
+                )
+              ) {
+                return true;
+              }
+            }
+          }
+        }
+      }
     }
     const approvalClient = (tx as unknown as {
       approvalInstance?: {

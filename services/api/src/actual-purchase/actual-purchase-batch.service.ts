@@ -11,6 +11,10 @@ import { normalizeBusinessAmount, normalizeBusinessQuantity, type RoleKey } from
 import { AuthService } from "../auth/auth.service";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
+import {
+  assertProcurementFreeOfActiveReimbursementLinks,
+  lockProcurementsInCanonicalOrder
+} from "../expense-claim/expense-claim-procurement-links";
 import { loadPositionsByIdsCached } from "../auth/position-catalog-cache";
 import { parseMoneyCentsInput, moneyCentsToApi } from "../money/decimal-money";
 import { requiredPastChinaDate, chinaDateOnly } from "@jiangkong/shared-domain";
@@ -233,6 +237,14 @@ export class ActualPurchaseBatchService {
       let companyEntityId: string | null;
       let procurementVersionId: string | null = null;
       if (input.kind === "spot_material") {
+        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
+          await lockProcurementsInCanonicalOrder(tx, "spot_material", [input.procurementId]);
+          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
+            kind: "spot_material",
+            procurementId: input.procurementId,
+            actionLabel: "登记实际采购批次"
+          });
+        }
         const { procurement, version } = await this.loadSpotProcurement(tx, input.procurementId);
         const roles = await this.requireAnyRole(tx, actorUserId, procurement.projectId, ["material_staff", "material_director"], "只有项目物资员或物资部主管可以记录实际采购批次");
         if (actorUserId !== version.handlerUserId && !roles.includes("material_director")) throw new ForbiddenException("只有采购经办人或物资部主管可以记录实际采购批次");
@@ -241,6 +253,14 @@ export class ActualPurchaseBatchService {
         procurementVersionId = version.id;
       } else {
         await this.requireAnyRole(tx, actorUserId, null, ["comprehensive_director", "comprehensive_staff"], "只有综合部主管或综合部综合员可以记录综合采购实际批次");
+        if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
+          await lockProcurementsInCanonicalOrder(tx, "general", [input.procurementId]);
+          await assertProcurementFreeOfActiveReimbursementLinks(tx, {
+            kind: "general",
+            procurementId: input.procurementId,
+            actionLabel: "登记实际采购批次"
+          });
+        }
         const procurement = await tx.generalProcurement.findUnique({ where: { id: input.procurementId } });
         if (!procurement) throw new NotFoundException("综合采购申请不存在");
         if (procurement.requestProtocolVersion !== 2) throw new ConflictException("历史综合采购请沿用原付款入口");
@@ -989,10 +1009,31 @@ export class ActualPurchaseBatchService {
     const requestedAmountCents = parseMoneyCentsInput(input.requestedAmountCents, "本次付款申请金额", "本次付款申请金额必须按分填写为大于 0 的整数");
     if (requestedAmountCents <= 0n) throw new BadRequestException("本次付款申请金额必须大于 0");
     return this.prisma.$transaction(async (tx) => {
+      const hasLinkCheck =
+        typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function";
+      const batchPreRead = hasLinkCheck
+        ? await tx.actualPurchaseBatch.findUnique({
+            where: { id: batchId },
+            select: { kind: true, procurementId: true }
+          })
+        : null;
+      if (batchPreRead?.kind === "spot_material") {
+        await lockProcurementsInCanonicalOrder(tx, "spot_material", [batchPreRead.procurementId]);
+      }
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatch" WHERE "id" = ${batchId} FOR UPDATE`);
       const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
       if (!batch) throw new NotFoundException("实际采购批次不存在");
       if (batch.kind !== "spot_material") throw new ConflictException("综合采购批次请从报销/付款入口发起");
+      if (batchPreRead && batchPreRead.procurementId !== batch.procurementId) {
+        throw new ConflictException("采购批次关联的采购单已变化，请刷新后重试");
+      }
+      if (hasLinkCheck) {
+        await assertProcurementFreeOfActiveReimbursementLinks(tx, {
+          kind: "spot_material",
+          procurementId: batch.procurementId,
+          actionLabel: "发起零星采购付款"
+        });
+      }
       const { procurement, version } = await this.loadSpotProcurement(tx, batch.procurementId);
       const roles = await this.requireAnyRole(tx, actorUserId, procurement.projectId, ["material_staff", "material_director"], "只有项目物资员或物资部主管可以发起采购付款");
       if (actorUserId !== version.handlerUserId && !roles.includes("material_director")) throw new ForbiddenException("只有采购经办人或物资部主管可以发起采购付款");

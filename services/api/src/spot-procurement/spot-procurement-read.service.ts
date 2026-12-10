@@ -7,6 +7,11 @@ import {
 import {scopedSpotDutyNodeIndexes} from "../approval/spot-approval-duty-access";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import {
+  isUntouchedSpotPlaceholderPayment,
+  loadProcurementInvoiceAttachmentsForClaims,
+  loadSpotProcurementLinkedClaims
+} from "../expense-claim/expense-claim-procurement-links";
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -847,7 +852,7 @@ export class SpotProcurementReadService {
       : null;
 
 
-    const [approvalInstances, accessiblePaymentIds, linkedAdvanceClaims] = await Promise.all([
+    const [approvalInstances, accessiblePaymentIds, linkedAdvanceClaims, activeBatch] = await Promise.all([
       this.prisma.approvalInstance.findMany({
         where: {
           businessType: SPOT_PROCUREMENT_BUSINESS_TYPES.application,
@@ -859,23 +864,44 @@ export class SpotProcurementReadService {
         allPayments.map((payment) => payment.id),
         actorUserId
       ),
-      typeof this.prisma.expenseClaim?.findMany === "function"
-        ? this.prisma.expenseClaim.findMany({
-            where: { spotProcurementId: procurement.id },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            select: {
-              id: true,
-              code: true,
-              status: true,
-              applicantNameSnapshot: true,
-              payeeNameSnapshot: true,
-              requestedAmountCents: true,
-              fundedAmountCents: true,
-              createdAt: true
-            }
+      loadSpotProcurementLinkedClaims(this.prisma, procurement.id),
+      typeof (this.prisma as { actualPurchaseBatch?: { findFirst?: unknown } }).actualPurchaseBatch?.findFirst === "function"
+        ? this.prisma.actualPurchaseBatch.findFirst({
+            where: { kind: "spot_material", procurementId: procurement.id, status: { not: "voided" } },
+            select: { id: true }
           })
-        : Promise.resolve([])
+        : Promise.resolve(null)
     ]);
+    const invoiceAttachments = await loadProcurementInvoiceAttachmentsForClaims(
+      this.prisma,
+      linkedAdvanceClaims.map((claim) => ({ id: claim.id, code: claim.code, status: claim.status }))
+    );
+    const activeAdvanceClaims = linkedAdvanceClaims.filter(
+      (claim) => !["rejected", "voided", "withdrawn"].includes(claim.status)
+    );
+    const blockingSpotPayment = allPayments.find(
+      (payment) =>
+        !["voided", "invalidated", "rejected"].includes(payment.status) &&
+        !isUntouchedSpotPlaceholderPayment(payment)
+    );
+    const advanceReimburseBlockedReason =
+      procurement.status !== "approved_in_progress" ||
+      procurement.closedAt != null ||
+      procurement.abandonedAt != null ||
+      procurement.voidedAt != null
+        ? "当前零星采购状态不可发起垫付报销"
+        : activeBatch
+          ? "已登记实际采购批次，请走对应批次报销"
+          : activeAdvanceClaims.length > 0
+            ? `已关联合并报销单 ${activeAdvanceClaims[0].code}，不可重复发起`
+            : blockingSpotPayment
+              ? `已存在有效付款单 ${blockingSpotPayment.code}，不能同时发起垫付报销`
+              : null;
+    const canAdvanceReimburse = advanceReimburseBlockedReason === null;
+    const mergedReimbursementClaim =
+      activeAdvanceClaims.find((claim) => claim.viaProcurementLink) ??
+      activeAdvanceClaims[0] ??
+      null;
     const accessiblePayments = allPayments.filter((payment) =>
       accessiblePaymentIds.has(payment.id)
     );
@@ -1003,7 +1029,7 @@ export class SpotProcurementReadService {
       paymentArchives,
       abnormalTermination,
       hasActualPayment: Boolean(actualPayment),
-      hasPendingApprovalReimbursement: linkedAdvanceClaims.some(
+      hasPendingApprovalReimbursement: activeAdvanceClaims.some(
         (claim) => claim.status === "approval_pending"
       ),
       pilotEnabled: this.pilot.isEnabled(procurement.projectId),
@@ -1147,6 +1173,29 @@ export class SpotProcurementReadService {
       withdrawApprovalContext,
       approvalTimeline: currentApprovalTimeline,
       payments: paymentRows,
+      canAdvanceReimburse,
+      advanceReimburseBlockedReason,
+      isMergedReimbursement: Boolean(
+        mergedReimbursementClaim && mergedReimbursementClaim.linkedProcurementCount > 1
+      ),
+      mergedProcurementCount: mergedReimbursementClaim?.linkedProcurementCount ?? null,
+      mergedProcurementCodes: mergedReimbursementClaim?.linkedProcurementCodes ?? [],
+      mergedReimbursement: mergedReimbursementClaim
+        ? {
+            claimId: mergedReimbursementClaim.id,
+            claimCode: mergedReimbursementClaim.code,
+            claimStatus: mergedReimbursementClaim.status,
+            applicantName: mergedReimbursementClaim.applicantNameSnapshot,
+            payeeName:
+              mergedReimbursementClaim.payeeNameSnapshot ??
+              mergedReimbursementClaim.applicantNameSnapshot,
+            totalAmountCents: mergedReimbursementClaim.requestedAmountCents.toString(),
+            linkedProcurementCount: mergedReimbursementClaim.linkedProcurementCount,
+            linkedProcurementCodes: mergedReimbursementClaim.linkedProcurementCodes,
+            isMergedReimbursement: mergedReimbursementClaim.linkedProcurementCount > 1
+          }
+        : null,
+      invoiceAttachments,
       advanceReimbursements: linkedAdvanceClaims.map((claim) => ({
         id: claim.id,
         code: claim.code,
@@ -1155,6 +1204,9 @@ export class SpotProcurementReadService {
         payeeName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot,
         requestedAmountCents: claim.requestedAmountCents.toString(),
         fundedAmountCents: claim.fundedAmountCents.toString(),
+        linkedProcurementCount: claim.linkedProcurementCount,
+        linkedProcurementCodes: claim.linkedProcurementCodes,
+        isMergedReimbursement: claim.linkedProcurementCount > 1,
         createdAt: claim.createdAt.toISOString()
       })),
       paymentSummary: usesRealProcurementForm
@@ -2057,21 +2109,43 @@ export class SpotProcurementReadService {
     projectIds: string[],
     keyword: string
   ) {
-    const versions = await this.prisma.spotProcurementVersion.findMany({
-      where: {
-        OR: [
-          { reason: { contains: keyword, mode: "insensitive" } },
-          { note: { contains: keyword, mode: "insensitive" } }
-        ]
-      },
-      select: { procurementId: true },
-      orderBy: [{ updatedAt: "desc" }, { id: "desc" }]
-    });
+    const [versions, linkedClaims] = await Promise.all([
+      this.prisma.spotProcurementVersion.findMany({
+        where: {
+          OR: [
+            { reason: { contains: keyword, mode: "insensitive" } },
+            { note: { contains: keyword, mode: "insensitive" } }
+          ]
+        },
+        select: { procurementId: true },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }]
+      }),
+      typeof (this.prisma as { expenseClaimProcurementLink?: { findMany?: unknown } }).expenseClaimProcurementLink?.findMany === "function"
+        ? this.prisma.expenseClaimProcurementLink.findMany({
+            where: {
+              spotProcurementId: { not: null },
+              isActive: true,
+              spotProcurement: { projectId: { in: projectIds } },
+              expenseClaim: {
+                OR: [
+                  { code: { contains: keyword, mode: "insensitive" } },
+                  { applicantNameSnapshot: { contains: keyword, mode: "insensitive" } },
+                  { handledByNameSnapshot: { contains: keyword, mode: "insensitive" } },
+                  { payeeNameSnapshot: { contains: keyword, mode: "insensitive" } }
+                ]
+              }
+            },
+            select: { spotProcurementId: true }
+          })
+        : Promise.resolve([])
+    ]);
     const candidateIds = [
-      ...new Set(
-        versions
-          .map((version) => version.procurementId)
-      )
+      ...new Set([
+        ...versions.map((version) => version.procurementId),
+        ...linkedClaims
+          .map((link) => link.spotProcurementId)
+          .filter((id): id is string => Boolean(id))
+      ])
     ];
     if (!candidateIds.length) {
       return [];
@@ -2215,7 +2289,10 @@ export class SpotProcurementReadService {
       approvals,
       receipts,
       discrepancies,
-      refunds
+      refunds,
+      activeProcurementLinks,
+      activeLegacyClaims,
+      activeBatches
     ] =
       await Promise.all([
         this.prisma.project.findMany({
@@ -2266,8 +2343,84 @@ export class SpotProcurementReadService {
         this.prisma.spotProcurementRefund.findMany({
           where: { procurementId: { in: procurementIds } },
           orderBy: [{ receivedAt: "asc" }, { id: "asc" }]
-        })
+        }),
+        typeof (this.prisma as { expenseClaimProcurementLink?: { findMany?: unknown } }).expenseClaimProcurementLink?.findMany === "function"
+          ? this.prisma.expenseClaimProcurementLink.findMany({
+              where: { spotProcurementId: { in: procurementIds }, isActive: true },
+              select: {
+                spotProcurementId: true,
+                expenseClaimId: true,
+                expenseClaim: {
+                  select: {
+                    id: true,
+                    code: true,
+                    status: true,
+                    applicantNameSnapshot: true,
+                    payeeNameSnapshot: true,
+                    requestedAmountCents: true
+                  }
+                }
+              }
+            })
+          : Promise.resolve([]),
+        typeof (this.prisma as { expenseClaim?: { findMany?: unknown } }).expenseClaim?.findMany === "function"
+          ? this.prisma.expenseClaim.findMany({
+              where: {
+                spotProcurementId: { in: procurementIds },
+                voidedAt: null,
+                status: { notIn: ["rejected", "voided", "withdrawn"] }
+              },
+              select: {
+                id: true,
+                code: true,
+                status: true,
+                spotProcurementId: true,
+                applicantNameSnapshot: true,
+                payeeNameSnapshot: true,
+                requestedAmountCents: true
+              }
+            })
+          : Promise.resolve([]),
+        typeof (this.prisma as { actualPurchaseBatch?: { findMany?: unknown } }).actualPurchaseBatch?.findMany === "function"
+          ? this.prisma.actualPurchaseBatch.findMany({
+              where: {
+                kind: "spot_material",
+                procurementId: { in: procurementIds },
+                status: { not: "voided" }
+              },
+              select: { procurementId: true }
+            })
+          : Promise.resolve([])
       ]);
+    const listClaimIds = [
+      ...new Set(activeProcurementLinks.map((link) => link.expenseClaimId))
+    ];
+    const siblingListLinks =
+      listClaimIds.length > 0 &&
+      typeof (this.prisma as { expenseClaimProcurementLink?: { findMany?: unknown } }).expenseClaimProcurementLink?.findMany === "function"
+        ? await this.prisma.expenseClaimProcurementLink.findMany({
+            where: { expenseClaimId: { in: listClaimIds }, isActive: true },
+            select: { expenseClaimId: true }
+          })
+        : [];
+    const listLinkedCountByClaimId = new Map<string, number>();
+    for (const s of siblingListLinks) {
+      listLinkedCountByClaimId.set(
+        s.expenseClaimId,
+        (listLinkedCountByClaimId.get(s.expenseClaimId) ?? 0) + 1
+      );
+    }
+    const activeLinkBySpotId = new Map(
+      activeProcurementLinks
+        .filter((l): l is typeof l & { spotProcurementId: string } => Boolean(l.spotProcurementId))
+        .map((l) => [l.spotProcurementId, l])
+    );
+    const activeLegacyBySpotId = new Map(
+      activeLegacyClaims
+        .filter((c): c is typeof c & { spotProcurementId: string } => Boolean(c.spotProcurementId))
+        .map((c) => [c.spotProcurementId, c])
+    );
+    const activeBatchSpotIds = new Set(activeBatches.map((b) => b.procurementId));
     const delegations = receipts.length
       ? await this.prisma.spotProcurementReceiptDelegation.findMany({
           where: {
@@ -2376,6 +2529,32 @@ export class SpotProcurementReadService {
         : null;
       const receiptResponsibleUserId =
         receipt?.handlerUserId ?? row.handlerUserId;
+      const activeLink = activeLinkBySpotId.get(row.id);
+      const activeLegacy = activeLegacyBySpotId.get(row.id);
+      const hasActiveBatch = activeBatchSpotIds.has(row.id);
+      const blockingPayment = allRowPayments.find(
+        (payment) =>
+          !["voided", "invalidated", "rejected"].includes(payment.status) &&
+          !isUntouchedSpotPlaceholderPayment(payment)
+      );
+      const rowAdvanceBlockedReason =
+        row.status !== "approved_in_progress" ||
+        row.closedAt != null ||
+        row.abandonedAt != null ||
+        row.voidedAt != null
+          ? "当前零星采购状态不可发起垫付报销"
+          : hasActiveBatch
+            ? "已登记实际采购批次，请走对应批次报销"
+            : activeLink
+              ? `已关联合并报销单 ${activeLink.expenseClaim.code}，不可重复发起`
+              : activeLegacy
+                ? `已关联报销单 ${activeLegacy.code}，不可重复发起`
+                : blockingPayment
+                  ? `已存在有效付款单 ${blockingPayment.code}，不能同时发起垫付报销`
+                  : null;
+      const mergedLinkCount = activeLink
+        ? listLinkedCountByClaimId.get(activeLink.expenseClaim.id) ?? 1
+        : null;
       const receiptWorkbench = {
         materialSummary: procurementMaterialSummary(rowLines),
         approvedQuantitySummary: procurementQuantitySummary(rowLines),
@@ -2420,6 +2599,22 @@ export class SpotProcurementReadService {
             approvalByBusinessId.get(version.id) ?? null
           ),
           receiptWorkbench,
+          canAdvanceReimburse: rowAdvanceBlockedReason === null,
+          advanceReimburseBlockedReason: rowAdvanceBlockedReason,
+          mergedReimbursement: activeLink
+            ? {
+                claimId: activeLink.expenseClaim.id,
+                claimCode: activeLink.expenseClaim.code,
+                claimStatus: activeLink.expenseClaim.status,
+                applicantName: activeLink.expenseClaim.applicantNameSnapshot,
+                payeeName:
+                  activeLink.expenseClaim.payeeNameSnapshot ??
+                  activeLink.expenseClaim.applicantNameSnapshot,
+                totalAmountCents: activeLink.expenseClaim.requestedAmountCents.toString(),
+                linkedProcurementCount: mergedLinkCount ?? 1,
+                isMergedReimbursement: (mergedLinkCount ?? 1) > 1
+              }
+            : null,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
           ...(isRealApplication

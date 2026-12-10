@@ -15,6 +15,10 @@ import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { BusinessNumberingService } from "../business-number/business-numbering.service";
 import { AuditService } from "../audit/audit.service";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
+import {
+  loadGeneralProcurementLinkedClaims,
+  loadProcurementInvoiceAttachmentsForClaims
+} from "../expense-claim/expense-claim-procurement-links";
 import type { CreateGeneralProcurementDto, GeneralProcurementDraftDto, ReviewGeneralProcurementDto } from "./general-procurement.dto";
 
 @Injectable()
@@ -256,10 +260,21 @@ export class GeneralProcurementRequestService {
             : "只有已归档的综合采购申请可以标记办结"
         );
       }
-      const pendingApprovalClaims = typeof tx.expenseClaim?.count === "function"
-        ? await tx.expenseClaim.count({ where: { generalProcurementId: row.id, status: "approval_pending" } })
-        : 0;
-      if (pendingApprovalClaims > 0) {
+      const [pendingDirectClaims, pendingLinkedClaims] = await Promise.all([
+        typeof tx.expenseClaim?.count === "function"
+          ? tx.expenseClaim.count({ where: { generalProcurementId: row.id, status: "approval_pending" } })
+          : Promise.resolve(0),
+        typeof tx.expenseClaimProcurementLink?.count === "function"
+          ? tx.expenseClaimProcurementLink.count({
+              where: {
+                generalProcurementId: row.id,
+                isActive: true,
+                expenseClaim: { status: "approval_pending" }
+              }
+            })
+          : Promise.resolve(0)
+      ]);
+      if (pendingDirectClaims + pendingLinkedClaims > 0) {
         throw new ConflictException("当前仍有审批中的关联付款或报销，请待审批完成后再标记办结");
       }
       const now = new Date();
@@ -316,44 +331,44 @@ export class GeneralProcurementRequestService {
         : [];
       const userNameById = new Map(actionUsers.map(user => [user.id, user.name]));
       const project = row.projectId ? await tx.project.findUnique({ where: { id: row.projectId }, select: { name: true } }) : null;
-      const linkedClaims = typeof tx.expenseClaim?.findMany === "function"
-        ? await tx.expenseClaim.findMany({
-            where: { generalProcurementId: row.id },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            select: {
-              id: true,
-              code: true,
-              claimType: true,
-              status: true,
-              payeeNameSnapshot: true,
-              applicantNameSnapshot: true,
-              handledByUserId: true,
-              applicantUserId: true,
-              requestedAmountCents: true,
-              fundedAmountCents: true,
-              createdAt: true
-            }
-          })
-        : [];
+      const [{ claims: linkedClaims }, activeBatch] = await Promise.all([
+        loadGeneralProcurementLinkedClaims(tx, row.id),
+        typeof tx.actualPurchaseBatch?.findFirst === "function"
+          ? tx.actualPurchaseBatch.findFirst({
+              where: { kind: "general", procurementId: row.id, status: { not: "voided" } },
+              select: { id: true }
+            })
+          : Promise.resolve(null)
+      ]);
+      const invoiceAttachments = await loadProcurementInvoiceAttachmentsForClaims(
+        tx,
+        linkedClaims.map((claim) => ({ id: claim.id, code: claim.code, status: claim.status }))
+      );
       const activeLinkedClaims = linkedClaims.filter(
         claim => !["rejected", "voided", "withdrawn"].includes(claim.status)
       );
-      const totalRequestedAmountCents = activeLinkedClaims.reduce(
+      const singleLinkedClaims = activeLinkedClaims.filter(
+        claim => claim.linkedProcurementCount <= 1
+      );
+      const totalRequestedAmountCents = singleLinkedClaims.reduce(
         (sum, claim) => sum + claim.requestedAmountCents,
         0n
       );
-      const totalPaidAmountCents = activeLinkedClaims.reduce(
+      const totalPaidAmountCents = singleLinkedClaims.reduce(
         (sum, claim) => sum + claim.fundedAmountCents,
         0n
       );
-      const hasPendingApprovalPayments = linkedClaims.some(
+      const hasPendingApprovalPayments = activeLinkedClaims.some(
         claim => claim.status === "approval_pending"
+      );
+      const mergedReimbursementClaim = activeLinkedClaims.find(
+        claim => claim.viaProcurementLink || claim.claimType === "reimbursement"
       );
       const canEdit = row.applicantUserId === actorUserId && ["draft", "returned"].includes(row.status);
       const isSuperAdmin = actor.globalRoleKeys.includes("super_admin");
       const hasSubmittedHistory = Boolean(row.approvalInstanceId) || (Array.isArray(row.submissions) && row.submissions.length > 0);
       const canAbandon =
-        !activeLinkedClaims.length && (
+        !activeLinkedClaims.length && !activeBatch && (
           ((row.status === "returned" || (row.status === "draft" && hasSubmittedHistory)) &&
             (row.applicantUserId === actorUserId || isSuperAdmin)) ||
           (isSuperAdmin && row.status === "draft" && row.applicantUserId !== actorUserId)
@@ -363,8 +378,16 @@ export class GeneralProcurementRequestService {
         actor.projectRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role));
       const canRequestPayment =
         row.status === "approved_pending_procurement" &&
+        !mergedReimbursementClaim &&
         (row.applicantUserId === actorUserId || isComprehensiveActor);
-      const canAdvanceReimburse = row.status === "approved_pending_procurement";
+      const advanceReimburseBlockedReason = row.status !== "approved_pending_procurement"
+        ? "当前采购申请状态不可发起垫付报销"
+        : activeBatch
+          ? "已登记实际采购批次，请走对应批次报销"
+          : activeLinkedClaims.length > 0
+            ? `已关联费用单 ${activeLinkedClaims[0].code}，不可重复发起垫付报销`
+            : null;
+      const canAdvanceReimburse = advanceReimburseBlockedReason === null;
       const canClose =
         row.status === "approved_pending_procurement" &&
         !hasPendingApprovalPayments &&
@@ -409,8 +432,27 @@ export class GeneralProcurementRequestService {
         canArchive: false,
         canRequestPayment,
         canAdvanceReimburse,
+        advanceReimburseBlockedReason,
         canClose,
         canCancelPayment: false, archive: null,
+        mergedReimbursement: mergedReimbursementClaim
+          ? {
+              claimId: mergedReimbursementClaim.id,
+              claimCode: mergedReimbursementClaim.code,
+              claimStatus: mergedReimbursementClaim.status,
+              applicantName: mergedReimbursementClaim.applicantNameSnapshot,
+              payeeName: mergedReimbursementClaim.payeeNameSnapshot ?? mergedReimbursementClaim.applicantNameSnapshot,
+              totalAmountCents: mergedReimbursementClaim.requestedAmountCents.toString(),
+              linkedProcurementCount: mergedReimbursementClaim.linkedProcurementCount,
+              linkedProcurementCodes: mergedReimbursementClaim.linkedProcurementCodes,
+              isMergedReimbursement: mergedReimbursementClaim.linkedProcurementCount > 1,
+              canOpen:
+                canOpenAnyLinkedClaim ||
+                mergedReimbursementClaim.handledByUserId === actorUserId ||
+                mergedReimbursementClaim.applicantUserId === actorUserId
+            }
+          : null,
+        invoiceAttachments,
         payments: linkedClaims.map(claim => ({
           id: claim.id,
           code: claim.code,
@@ -420,6 +462,9 @@ export class GeneralProcurementRequestService {
           applicantName: claim.applicantNameSnapshot ?? null,
           requestedAmountCents: claim.requestedAmountCents.toString(),
           fundedAmountCents: claim.fundedAmountCents.toString(),
+          linkedProcurementCount: claim.linkedProcurementCount,
+          linkedProcurementCodes: claim.linkedProcurementCodes,
+          isMergedReimbursement: claim.linkedProcurementCount > 1,
           createdAt: claim.createdAt,
           canOpen:
             canOpenAnyLinkedClaim ||

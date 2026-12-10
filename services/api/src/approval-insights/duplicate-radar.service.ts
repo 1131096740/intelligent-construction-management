@@ -246,6 +246,7 @@ export class DuplicateRadarService {
           projectId: true,
           status: true,
           generalProcurementId: true,
+          linkedProcurementKind: true,
           applicantUserId: true,
           handledByUserId: true,
           payeeNameSnapshot: true,
@@ -526,7 +527,8 @@ export class DuplicateRadarService {
               voidedAt: true,
               applicantUserId: true,
               handledByUserId: true,
-              generalProcurementId: true
+              generalProcurementId: true,
+              linkedProcurementKind: true
             }
           })
         : [],
@@ -768,7 +770,8 @@ export class DuplicateRadarService {
               voidedAt: true,
               applicantUserId: true,
               handledByUserId: true,
-              generalProcurementId: true
+              generalProcurementId: true,
+              linkedProcurementKind: true
             }
           })
         : [],
@@ -992,6 +995,7 @@ export class DuplicateRadarService {
           applicantUserId: true,
           handledByUserId: true,
           generalProcurementId: true,
+          linkedProcurementKind: true,
           payeeNameSnapshot: true,
           applicantNameSnapshot: true,
           requestedAmountCents: true,

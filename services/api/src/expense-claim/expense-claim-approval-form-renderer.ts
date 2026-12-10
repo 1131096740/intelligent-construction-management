@@ -22,6 +22,8 @@ export type ExpenseClaimApprovalFormInput = {
   incidentalExpenseCategory?: string | null;
   generalProcurementId?: string | null;
   generalProcurementCode?: string | null;
+  linkedProcurementKind?: string | null;
+  linkedProcurementCodes?: string[];
   code: string;
   companyName: string;
   loanFundingChannel?: string | null;
@@ -81,10 +83,10 @@ export async function renderExpenseClaimApprovalForm(
     throw new BadRequestException("实际签批记录或手写签名不完整，不能生成正式审批单");
   }
 
-  const title = input.generalProcurementId
-    ? "综合采购付款申请单"
-    : input.claimType === "reimbursement"
-      ? "费用报销单"
+  const title = input.claimType === "reimbursement"
+    ? "费用报销单"
+    : input.generalProcurementId
+      ? "综合采购付款申请单"
       : input.claimType === "incidental_expense"
         ? "零星费用支付申请单"
         : "借款申请单";
@@ -113,7 +115,17 @@ export async function renderExpenseClaimApprovalForm(
     { label: input.claimType === "reimbursement" ? "报销人" : "申请人", value: applicantLabel }
   ];
 
-  if (input.generalProcurementCode) {
+  if (input.linkedProcurementCodes?.length) {
+    const label =
+      input.linkedProcurementKind === "spot_material"
+        ? "关联零星材料采购"
+        : "关联综合采购";
+    const summary =
+      input.linkedProcurementCodes.length === 1
+        ? input.linkedProcurementCodes[0]
+        : `${input.linkedProcurementCodes[0]} 等共 ${input.linkedProcurementCodes.length} 单（${input.linkedProcurementCodes.join("、")}）`;
+    infoFields.push({ label, value: summary });
+  } else if (input.generalProcurementCode) {
     infoFields.push({ label: "关联综合采购", value: input.generalProcurementCode });
   }
   if (input.claimType === "incidental_expense") {

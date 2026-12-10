@@ -5,6 +5,7 @@ import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
 import type { CreateExpenseClaimDto } from "../expense-claim/dto/create-expense-claim.dto";
 import { generalRequestActor } from "./general-procurement-request-access";
+import { assertProcurementFreeOfActiveReimbursementLinks } from "../expense-claim/expense-claim-procurement-links";
 
 export function procurementPaymentFingerprint(input: CreateExpenseClaimDto, actorUserId: string) {
   return createHash("sha256").update(JSON.stringify([actorUserId, input.generalProcurementId, input.actualPurchaseBatchId ?? null, input.claimType, input.incidentalExpenseCategory,
@@ -58,6 +59,13 @@ export async function prepareProcurementPayment(
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${id} FOR UPDATE`);
   const source = await tx.generalProcurement.findUnique({ where: { id } });
   if (!source) throw new ConflictException("关联的综合采购申请不存在");
+  if (typeof (tx as { expenseClaimProcurementLink?: { findFirst?: unknown } }).expenseClaimProcurementLink?.findFirst === "function") {
+    await assertProcurementFreeOfActiveReimbursementLinks(tx, {
+      kind: "general",
+      procurementId: source.id,
+      actionLabel: "综合采购直付请款"
+    });
+  }
 
   if (source.requestProtocolVersion === 2) {
     if (source.status !== "approved_pending_procurement") {

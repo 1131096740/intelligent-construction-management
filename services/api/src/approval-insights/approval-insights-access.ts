@@ -390,6 +390,8 @@ export async function canReadExpenseClaimRecord(
     applicantUserId?: string | null;
     handledByUserId?: string | null;
     generalProcurementId?: string | null;
+    linkedProcurementKind?: string | null;
+    spotProcurementId?: string | null;
   },
   actorUserId: string,
   visibleProjectSet: ReadonlySet<string>,
@@ -414,7 +416,9 @@ export async function canReadExpenseClaimRecord(
   const hasGlobalOversight = scopes.globalRoleKeys.some(
     (role) =>
       EXPENSE_GLOBAL_OVERSIGHT_ROLES.has(role) ||
-      (Boolean(claim.generalProcurementId) && role === "comprehensive_staff")
+      (Boolean(claim.generalProcurementId || claim.linkedProcurementKind || claim.spotProcurementId) && role === "comprehensive_staff") ||
+      ((claim.linkedProcurementKind === "spot_material" || Boolean(claim.spotProcurementId)) &&
+        (role === "material_director" || role === "material_staff"))
   );
   if (hasGlobalOversight) {
     return true;
@@ -424,7 +428,9 @@ export async function canReadExpenseClaimRecord(
     const hasProjectOversight = scopes.projectRoleKeys.some(
       (role) =>
         EXPENSE_PROJECT_OVERSIGHT_ROLES.has(role) ||
-        (Boolean(claim.generalProcurementId) && role === "comprehensive_staff")
+        (Boolean(claim.generalProcurementId || claim.linkedProcurementKind || claim.spotProcurementId) && role === "comprehensive_staff") ||
+        ((claim.linkedProcurementKind === "spot_material" || Boolean(claim.spotProcurementId)) &&
+          (role === "material_director" || role === "material_staff"))
     );
     if (hasProjectOversight) {
       return true;

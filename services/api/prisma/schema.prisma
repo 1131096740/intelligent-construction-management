@@ -4700,6 +4700,7 @@ model SpotProcurement {
   abandonReason        String?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
+  expenseClaimLinks    ExpenseClaimProcurementLink[]
 
   @@unique([projectId, id])
   @@index([projectId, status])
@@ -5625,6 +5626,7 @@ model ExpenseClaim {
   actualPurchaseBatch             ActualPurchaseBatch?        @relation(fields: [actualPurchaseBatchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   generalProcurementId            String?
   spotProcurementId               String?
+  linkedProcurementKind           String?
   generalProcurementRequestKey    String?                     @unique
   generalProcurementFingerprint   String?
   id                              String                      @id @default(uuid())
@@ -5678,9 +5680,11 @@ model ExpenseClaim {
   createdAt                       DateTime                    @default(now())
   updatedAt                       DateTime                    @updatedAt
   entrySnapshots                  ExpenseClaimEntrySnapshot[]
+  procurementLinks                ExpenseClaimProcurementLink[]
 
   @@index([generalProcurementId])
   @@index([spotProcurementId])
+  @@index([linkedProcurementKind, status], map: "ExpenseClaim_linkedProcurementKind_idx")
   @@index([actualPurchaseBatchId], map: "ExpenseClaim_actual_batch_idx")
   @@index([claimType, status, updatedAt])
   @@index([projectId, status])
@@ -5688,6 +5692,29 @@ model ExpenseClaim {
   @@index([companyEntityId, status])
   @@index([paymentSubjectCompanyEntityId, status])
   @@index([loanFundingChannel, status])
+}
+
+model ExpenseClaimProcurementLink {
+  id                   String              @id @default(uuid())
+  expenseClaimId       String
+  procurementKind      String
+  generalProcurementId String?
+  spotProcurementId    String?
+  sortOrder            Int                 @default(1)
+  isActive             Boolean             @default(true)
+  releasedAt           DateTime?
+  releasedByUserId     String?
+  releaseReason        String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @default(now()) @updatedAt
+
+  expenseClaim       ExpenseClaim        @relation(fields: [expenseClaimId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  generalProcurement GeneralProcurement? @relation(fields: [generalProcurementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  spotProcurement    SpotProcurement?    @relation(fields: [spotProcurementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([expenseClaimId, isActive, sortOrder], map: "ExpenseClaimProcurementLink_claim_idx")
+  @@index([generalProcurementId], map: "ExpenseClaimProcurementLink_gp_idx")
+  @@index([spotProcurementId], map: "ExpenseClaimProcurementLink_sp_idx")
 }
 
 // 费用领域提交快照：项目和非项目费用共用，审批实例标识提交修订。
@@ -7933,6 +7960,7 @@ model GeneralProcurement {
   closedByUserId         String?
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
+  expenseClaimLinks      ExpenseClaimProcurementLink[]
 
   @@index([projectId, status])
   @@index([applicantUserId, updatedAt])
