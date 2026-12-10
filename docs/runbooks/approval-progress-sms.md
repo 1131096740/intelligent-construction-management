@@ -33,16 +33,24 @@
 | `APPROVAL_SMS_APP_ID` | 短信应用 ID |
 | `APPROVAL_SMS_SIGN_NAME` | 已审核的短信签名 |
 | `APPROVAL_SMS_GENERIC_TEMPLATE_ID` | 已审核的国内纯文字通用待办模板，无链接、无参数（同时作为兜底模板） |
-| `APPROVAL_SMS_TEMPLATE_*_DUTY_ID` | 可选：6 大业务域纯文字待办模板（`CONTRACT` / `SETTLEMENT` / `PAYMENT` / `PROCUREMENT` / `EXPENSE` / `FUND_LEDGER`） |
-| `APPROVAL_SMS_TEMPLATE_*_REJECTED_ID` | 可选：6 大业务域 + `GENERIC` 纯文字退回通知模板；未配置时逐级回退至通用退回模板或 `APPROVAL_SMS_GENERIC_TEMPLATE_ID` |
+| `APPROVAL_SMS_TEMPLATE_*_DUTY_ID` | 可选：6 大业务域（`CONTRACT` / `SETTLEMENT` / `PAYMENT` / `PROCUREMENT` / `EXPENSE` / `FUND_LEDGER`）+ 3 个岗位细分（`PAYMENT_EXECUTION` / `SEAL_ARCHIVE` / `EMPLOYEE_ONBOARDING`）纯文字待办模板；未配置时按级回退 |
+| `APPROVAL_SMS_TEMPLATE_*_REJECTED_ID` | 可选：6 大业务域 + `GENERIC` 纯文字退回通知模板；被退回/驳回修改保持**立刻发送**，未配置时逐级回退至通用退回模板或 `APPROVAL_SMS_GENERIC_TEMPLATE_ID` |
+| `APPROVAL_SMS_TEMPLATE_*_REMIND_ID` | 可选：9 条人工手动「短信催办」专属纯文字模板（`CONTRACT` / `SETTLEMENT` / `PAYMENT` / `PROCUREMENT` / `EXPENSE` / `FUND_LEDGER` / `SEAL_ARCHIVE` / `EMPLOYEE_ONBOARDING` / `GENERIC`），点击催办**立刻发送**；未配置时逐级回退至 `GENERIC_REMIND` → 对应 `duty` 模板 → `APPROVAL_SMS_GENERIC_TEMPLATE_ID` |
+| `APPROVAL_SMS_TEMPLATE_MORNING_DIGEST_ID` | 可选：工作日 `09:30` 上午多项待办合并汇总纯文字模板；未配置时回退至 `APPROVAL_SMS_GENERIC_TEMPLATE_ID` |
+| `APPROVAL_SMS_TEMPLATE_AFTERNOON_DIGEST_ID` | 可选：工作日 `14:30` 下午多项待办合并汇总纯文字模板；未配置时回退至 `APPROVAL_SMS_GENERIC_TEMPLATE_ID` |
+| `APPROVAL_SMS_TEMPLATE_OVERDUE_WITH_NEW_ID` | 可选：工作日 `09:30` 既有超期又有新待办合并纯文字模板；未配置时回退至 `APPROVAL_SMS_TEMPLATE_OVERDUE_ID` → `APPROVAL_SMS_GENERIC_TEMPLATE_ID` |
 | `APPROVAL_SMS_TEMPLATE_OVERDUE_ID` | 可选：超期待办纯文字汇总催办模板；未配置时回退至 `APPROVAL_SMS_GENERIC_TEMPLATE_ID` |
-| `APPROVAL_SMS_OVERDUE_ENABLED` | 超期自动催办开关，默认 `true`（仅在 `APPROVAL_SMS_ENABLED=true` 时生效） |
-| `APPROVAL_SMS_OVERDUE_SEND_HOUR_MINUTE` | 超期催办北京时间窗口，默认 `09:30`（含周末，按人每日合并最多 1 条） |
+| `APPROVAL_SMS_DIGEST_ENABLED` | 自动新待办定时合并汇总总开关，默认 `true`（仅在 `APPROVAL_SMS_ENABLED=true` 时生效；设 `false` 时回退逐笔实时与独立超期扫描） |
+| `APPROVAL_SMS_DIGEST_WINDOWS` | 工作日北京时间汇总窗口，默认 `09:30,14:30`（第 1 档上午档与超期合流，第 2 档下午档） |
+| `APPROVAL_SMS_DIGEST_WEEKDAYS_ONLY` | 是否仅自然周一至周五发送汇总与超期短信，默认 `true`（周六、周日静音，周末新待办顺延至周一 `09:30` 合并） |
+| `APPROVAL_SMS_DIGEST_GRACE_MINUTES` | 汇总窗口重启宽限期（分钟），默认 `60`（窗口内重启仍补发，超宽限期不深夜误补发） |
+| `APPROVAL_SMS_OVERDUE_ENABLED` | 超期自动催办开关，默认 `true`（仅在 `APPROVAL_SMS_ENABLED=true` 时生效；默认合并模式下并入工作日 `09:30` 同一聚合出口，同窗口每人最多 1 条） |
+| `APPROVAL_SMS_OVERDUE_SEND_HOUR_MINUTE` | 仅当 `APPROVAL_SMS_DIGEST_ENABLED=false` 回退独立模式时的超期催办北京时间窗口，默认 `09:30` |
 | `APPROVAL_SMS_OVERDUE_THRESHOLDS_HOURS` | 超期催办阶梯小时数，默认 `24,72,144`（封顶 3 次；仅催当前待办人，不催被退回发起人） |
 | `APPROVAL_SMS_REGION` | 供应商支持的地域 |
 | `APPROVAL_SMS_SESSION_TOKEN` | 使用临时凭证时的可选令牌 |
 
-2026-11-19 用户确认采用已生效的纯文字通用模板；2026-12-07（#494）在不引入变量和链接的前提下扩展为按业务大类与退回/超期拆分的 15 条纯文字模板，并补齐全链路退回、已签结算通知与定时超期催办。详见 [2026-12-07 短信规格](../specs/2026-12-07-sms-domain-templates-rejection-coverage-overdue-reminder.md)。正文始终无链接、无参数，用户登录后在站内按权限查看待办及退回原因。
+2026-11-19 用户确认采用已生效的纯文字通用模板；2026-12-07（#494）在不引入变量和链接的前提下扩展为按业务大类与退回/超期拆分的 15 条纯文字模板；2026-12-10（#714 / #715）升级为 **30 条纯文字无变量模板矩阵**（新增 3 条汇总 + 3 条岗位细分 + 9 条人工手动催办）并落地快慢双轨分流：自动新待办与超期统一于工作日北京时间 `09:30 / 14:30` 按人合并（每窗口每人严格最多 1 条、周末静音、发前复核并排除已手动催办职责），被退回修改、手动催办、安全验证码与异常下载告警保持立刻发送。详见 [2026-12-10 短信升级规格](../specs/2026-12-10-sms-twice-daily-digest-and-expanded-templates.md) 与 [2026-12-07 短信规格](../specs/2026-12-07-sms-domain-templates-rejection-coverage-overdue-reminder.md)。正文始终无链接、无参数，用户登录后在站内按权限查看待办及退回原因。
 
 通用模板缺失或复用旧三参、五参模板标识时停止发送。现有业务内部意图和旧参数调用继续服务原待办流程，供应商边界只接受通用模板。账号验证码由独立服务发送。业务复验使用模拟供应商。真实非生产验收仅引用已授权的单条测试记录，无需为补回执重发。单独记录供应商受理与手机送达。只有接收端确认才能记为已送达。缺失的结果按实际记录为未核实。
 

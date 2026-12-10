@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog } from "@prisma/client";
-import { auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import { auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
@@ -26,7 +27,7 @@ export class FundAccountTransferNotificationService extends DutyNotificationPoll
     return this.afterCommit();
   }
 
-  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
     const access = this.noticeAccess();
     return dispatchAuditDutyNotices(
       access.prisma,
@@ -36,6 +37,16 @@ export class FundAccountTransferNotificationService extends DutyNotificationPoll
       access.currentMessage,
       undefined,
       intentIds
+    );
+  }
+
+  protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    const access = this.noticeAccess();
+    return collectAuditDutyDigestCandidates(
+      access.prisma,
+      access.kind,
+      access.lockDuty,
+      access.currentMessage
     );
   }
 
@@ -56,9 +67,10 @@ export class FundAccountTransferNotificationService extends DutyNotificationPoll
     for (const recipientId of new Set(assignments.map(assignment => assignment.userId))) {
       if (await this.currentDuty(tx, row, recipientId)) eligible.push(recipientId);
     }
+    const phase = row.status === "rejected_held" ? "correction" : "duty";
     if (eligible.length) await tx.auditLog.createMany({skipDuplicates: true, data: eligible.map(recipientId => ({
       id: auditDutyNoticeId(kind, row.id, String(row.revision), recipientId), actorUserId, action: "queued", businessType: kind,
-      businessId: row.id, metadata: {recipientId, revision: row.revision}
+      businessId: row.id, metadata: {recipientId, revision: row.revision, phase}
     }))});
   }
 
@@ -96,9 +108,9 @@ export class FundAccountTransferNotificationService extends DutyNotificationPoll
   }
 
   afterCommit() {
-    return this.runAfterCommit("资金账户转款通知暂未完成，保留记录以供核对", () => {
+    return this.runAfterCommit("资金账户转款通知暂未完成，保留记录以供核对", async () => {
       const access = this.noticeAccess();
-      return dispatchAuditDutyNotices(access.prisma, access.sms, access.kind, access.lockDuty, access.currentMessage);
+      await dispatchAuditDutyNotices(access.prisma, access.sms, access.kind, access.lockDuty, access.currentMessage);
     });
   }
 
@@ -127,11 +139,15 @@ export class FundAccountTransferNotificationService extends DutyNotificationPoll
     const accountLabel = (account: Transfer["sourceAccount"]) => account.kind === "public_cash"
       ? "公共现金" : account.company?.name ?? "公司资金账户";
     const dutyName = fundTransferDutyLabel(duty);
-    return {phone: recipient.phone ?? "", intent: {
-      businessLabel: "资金账户转款", dutyName, businessCode: "资金账户转款", scopeName: "资金账户",
-      initiatorName: applicant?.name ?? "发起人待核对", subject: dutyName,
-      participants: [accountLabel(row.sourceAccount), accountLabel(row.destinationAccount)],
-      amountText: `${row.amountYuan.toFixed(4)} 元`, targetPath: FUND_TRANSFER_TARGET
-    }};
+    return {
+      phone: recipient.phone ?? "",
+      smsRoute: { domain: "fund_ledger", kind: duty === "resolve_rejection" ? "rejected" : "duty" },
+      intent: {
+        businessLabel: "资金账户转款", dutyName, businessCode: "资金账户转款", scopeName: "资金账户",
+        initiatorName: applicant?.name ?? "发起人待核对", subject: dutyName,
+        participants: [accountLabel(row.sourceAccount), accountLabel(row.destinationAccount)],
+        amountText: `${row.amountYuan.toFixed(4)} 元`, targetPath: FUND_TRANSFER_TARGET
+      }
+    };
   }
 }

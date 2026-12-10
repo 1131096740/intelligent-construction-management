@@ -5,6 +5,7 @@ import { Prisma, type AuditLog, type Settlement } from "@prisma/client";
 import { auditDutyNoticeId, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { AuditDutyNotificationServiceBase } from "../approval/duty-notification-polling.base";
+import type { DutyManualRemindMatch } from "../approval/duty-notification-outbox-dispatcher";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { PrismaService } from "../database/prisma.service";
 
@@ -53,6 +54,11 @@ export class SettlementArchiveNotificationService extends AuditDutyNotificationS
     return this.retryAuditNotice(id, actorId, attemptId);
   }
 
+  protected override resolveManualRemindMatch(intent: AuditLog): DutyManualRemindMatch | undefined {
+    if (!intent.businessId) return undefined;
+    return { kind: "independent_review", independentId: `independent:settlement_archive:${intent.businessId}` };
+  }
+
   protected async buildNoticeMessage(tx: Prisma.TransactionClient, intent: AuditLog): Promise<AuditDutySmsMessage | null> {
     const settlementId = intent.businessId;
     const recipientId = (intent.metadata as Prisma.JsonObject | null)?.recipientId;
@@ -64,7 +70,11 @@ export class SettlementArchiveNotificationService extends AuditDutyNotificationS
         .some(row => row.userIsActive && row.userId === recipientId)) return null;
     const recipient = await tx.user.findUnique({ where: { id: recipientId }, select: { phone: true, isActive: true } });
     if (!recipient?.isActive) return null;
-    return {phone:recipient.phone ?? "",intent:await settlementArchiveDutySmsIntent(tx,settlement,project.name,"结算待办","确认最终结算文件")};
+    return {
+      phone: recipient.phone ?? "",
+      intent: await settlementArchiveDutySmsIntent(tx, settlement, project.name, "结算待办", "确认最终结算文件"),
+      smsRoute: { domain: "seal_archive", kind: "duty" }
+    };
   }
 }
 

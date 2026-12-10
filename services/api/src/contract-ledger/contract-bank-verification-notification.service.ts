@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog, type ContractBankVerificationRequest } from "@prisma/client";
-import { auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import { auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { approvalIndependentDutyTarget } from "../approval/approval-duty-sms-intent";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
@@ -32,7 +33,7 @@ export class ContractBankVerificationNotificationService extends DutyNotificatio
     return this.afterCommit();
   }
 
-  protected override dispatchOutboxBatch(kind: string, intentIds: readonly string[]): Promise<void> {
+  protected override dispatchOutboxBatch(kind: string, intentIds: readonly string[]): Promise<void | DutyBatchDispatchResult> {
     if (kind !== ownedKind && kind !== projectKind) return Promise.resolve();
     const access = this.noticeAccess(kind);
     return dispatchAuditDutyNotices(
@@ -44,6 +45,25 @@ export class ContractBankVerificationNotificationService extends DutyNotificatio
       undefined,
       intentIds
     );
+  }
+
+  protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    const results = await Promise.all(
+      ([ownedKind, projectKind] as const).map(kind => {
+        const access = this.noticeAccess(kind);
+        return collectAuditDutyDigestCandidates(
+          access.prisma,
+          access.kind,
+          access.lockDuty,
+          access.currentMessage,
+          undefined,
+          (intent) => intent.businessId
+            ? { kind: "independent_review", independentId: `independent:contract_bank_verification:${intent.businessId}` }
+            : undefined
+        );
+      })
+    );
+    return results.flat();
   }
 
   async queue(tx: Prisma.TransactionClient, row: Duty) {

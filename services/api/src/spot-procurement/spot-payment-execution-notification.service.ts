@@ -63,13 +63,17 @@ export class SpotPaymentExecutionNotificationService extends AuditDutyNotificati
       tx.project.findUnique({where:{id:payment.projectId},select:{name:true}})
     ]);
     if (!recipient?.isActive) return null;
-    return {phone:recipient.phone??"",intent:{
-      businessLabel:"零星材料待实付",dutyName:"登记实付并上传凭证",businessCode:payment.code,
-      scopeName:project?.name??"所属项目",initiatorName:applicant?.name??"申请人待核对",
-      subject:"登记零星材料实际付款",participants:[payment.payerCompanyNameSnapshot,payment.payeeNameSnapshot].filter((name):name is string=>!!name),
-      amountText:`待实付 ${formatMoneyCentsAsPlainYuan(remaining)} 元`,
-      details:[`已实付 ${formatMoneyCentsAsPlainYuan(payment.paidAmountCents)} 元`],
-      targetPath:approvalDutyTarget("spotPayment",payment.id)
-    }};
+    return {
+      phone: recipient.phone ?? "",
+      smsRoute: { domain: "payment_execution", kind: "duty" },
+      intent: {
+        businessLabel: "零星材料待实付", dutyName: "登记实付并上传凭证", businessCode: payment.code,
+        scopeName: project?.name ?? "所属项目", initiatorName: applicant?.name ?? "申请人待核对",
+        subject: "登记零星材料实际付款", participants: [payment.payerCompanyNameSnapshot, payment.payeeNameSnapshot].filter((name): name is string => !!name),
+        amountText: `待实付 ${formatMoneyCentsAsPlainYuan(remaining)} 元`,
+        details: [`已实付 ${formatMoneyCentsAsPlainYuan(payment.paidAmountCents)} 元`],
+        targetPath: approvalDutyTarget("spotPayment", payment.id)
+      }
+    };
   }
 }

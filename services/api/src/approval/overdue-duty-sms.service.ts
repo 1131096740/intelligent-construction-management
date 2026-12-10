@@ -15,6 +15,7 @@ import { PrismaService } from "../database/prisma.service";
 import { ApprovalProgressService } from "./approval-progress.service";
 import { ApprovalSmsService } from "./approval-sms.service";
 import { auditDutyNoticeId } from "./audit-duty-notification-delivery";
+import { isDutySmsDigestEnabled } from "./duty-digest-schedule";
 import { IndependentApprovalProgressService } from "./independent-approval-progress.service";
 import { loadEffectiveProjectApprovalAssignments } from "./project-approval-assignments";
 
@@ -123,6 +124,11 @@ export class OverdueDutySmsService implements OnModuleInit, OnModuleDestroy, OnA
   }
 
   onModuleInit() {
+    // When twice-daily digest mode is enabled (default), overdue reminders are
+    // consolidated into DutyDigestSmsService at weekday 09:30 so each user receives
+    // at most 1 SMS per window. Only run the standalone overdue loop if digest mode
+    // is explicitly disabled via APPROVAL_SMS_DIGEST_ENABLED=false.
+    if (isDutySmsDigestEnabled()) return;
     if (!shouldRunBackgroundWorkers() || !this.enabled()) return;
     if (this.loop?.isActive()) return;
     const baseIntervalMs = parseOverdueSweepIntervalMs(process.env.APPROVAL_SMS_OVERDUE_SWEEP_INTERVAL_MS);
@@ -161,6 +167,78 @@ export class OverdueDutySmsService implements OnModuleInit, OnModuleDestroy, OnA
     this.onModuleDestroy();
   }
 
+  async collectUnconsumedOverdueByRecipient(
+    now: Date = new Date()
+  ): Promise<Map<string, Array<{ dutyKey: string; tierIndex: number }>>> {
+    if (!this.enabled()) return new Map();
+    const thresholds = parseOverdueThresholdsHours(process.env.APPROVAL_SMS_OVERDUE_THRESHOLDS_HOURS);
+    const minElapsedMs = thresholds[0] * 3_600_000;
+    const candidates = await this.collectCandidates(minElapsedMs, now);
+    if (!candidates.length) return new Map();
+
+    const candidateEntries: Array<{ dutyKey: string; recipientId: string; tierIndex: number; consumedId: string }> = [];
+    for (const candidate of candidates) {
+      const tierIndex = highestReachedOverdueTier(now.getTime() - candidate.enteredAt.getTime(), thresholds);
+      if (tierIndex <= 0) continue;
+      for (const recipientId of new Set(candidate.recipientIds)) {
+        if (!recipientId) continue;
+        candidateEntries.push({
+          dutyKey: candidate.dutyKey,
+          recipientId,
+          tierIndex,
+          consumedId: auditDutyNoticeId(OVERDUE_TIER_CONSUMED_KIND, candidate.dutyKey, recipientId, String(tierIndex))
+        });
+      }
+    }
+    if (!candidateEntries.length) return new Map();
+
+    const existingConsumed = await this.prisma.auditLog.findMany({
+      where: { id: { in: candidateEntries.map(entry => entry.consumedId) } },
+      select: { id: true }
+    });
+    const consumedSet = new Set(existingConsumed.map(row => row.id));
+
+    const byRecipient = new Map<string, Array<{ dutyKey: string; tierIndex: number }>>();
+    for (const entry of candidateEntries) {
+      if (consumedSet.has(entry.consumedId)) continue;
+      const list = byRecipient.get(entry.recipientId) ?? [];
+      list.push({ dutyKey: entry.dutyKey, tierIndex: entry.tierIndex });
+      byRecipient.set(entry.recipientId, list);
+    }
+    return byRecipient;
+  }
+
+  async consumeOverdueTiers(
+    date: string,
+    recipientId: string,
+    duties: readonly { dutyKey: string; tierIndex: number }[],
+    outcomeStatus: "accepted" | "unknown",
+    digestId: string
+  ): Promise<void> {
+    const tierRows: Prisma.AuditLogCreateManyInput[] = [];
+    for (const duty of duties) {
+      for (let tier = 1; tier <= duty.tierIndex; tier++) {
+        tierRows.push({
+          id: auditDutyNoticeId(OVERDUE_TIER_CONSUMED_KIND, duty.dutyKey, recipientId, String(tier)),
+          action: outcomeStatus,
+          businessType: OVERDUE_TIER_CONSUMED_KIND,
+          businessId: duty.dutyKey,
+          actorUserId: recipientId,
+          metadata: {
+            date,
+            recipientId,
+            dutyKey: duty.dutyKey,
+            tierIndex: tier,
+            digestId
+          }
+        });
+      }
+    }
+    if (tierRows.length) {
+      await this.prisma.auditLog.createMany({ skipDuplicates: true, data: tierRows });
+    }
+  }
+
   async runDueSweep(now: Date = new Date()): Promise<{
     skipped: boolean;
     date: string;
@@ -174,46 +252,9 @@ export class OverdueDutySmsService implements OnModuleInit, OnModuleDestroy, OnA
     }
     this.running = true;
     try {
-      const thresholds = parseOverdueThresholdsHours(process.env.APPROVAL_SMS_OVERDUE_THRESHOLDS_HOURS);
-      const minElapsedMs = thresholds[0] * 3_600_000;
-      const candidates = await this.collectCandidates(minElapsedMs, now);
-      if (!candidates.length) {
+      const byRecipient = await this.collectUnconsumedOverdueByRecipient(now);
+      if (!byRecipient.size) {
         return { skipped: false, date: clock.date, sentCount: 0, recipientOutcomes: [] };
-      }
-
-      // Build all (dutyKey, recipientId, tierIndex) pairs that reached a tier
-      const candidateEntries: Array<{ dutyKey: string; recipientId: string; tierIndex: number; consumedId: string }> = [];
-      for (const candidate of candidates) {
-        const tierIndex = highestReachedOverdueTier(now.getTime() - candidate.enteredAt.getTime(), thresholds);
-        if (tierIndex <= 0) continue;
-        for (const recipientId of new Set(candidate.recipientIds)) {
-          if (!recipientId) continue;
-          candidateEntries.push({
-            dutyKey: candidate.dutyKey,
-            recipientId,
-            tierIndex,
-            consumedId: auditDutyNoticeId(OVERDUE_TIER_CONSUMED_KIND, candidate.dutyKey, recipientId, String(tierIndex))
-          });
-        }
-      }
-      if (!candidateEntries.length) {
-        return { skipped: false, date: clock.date, sentCount: 0, recipientOutcomes: [] };
-      }
-
-      // Filter out duties whose reached tier has already been consumed
-      const existingConsumed = await this.prisma.auditLog.findMany({
-        where: { id: { in: candidateEntries.map(entry => entry.consumedId) } },
-        select: { id: true }
-      });
-      const consumedSet = new Set(existingConsumed.map(row => row.id));
-
-      // Group unconsumed overdue duties per recipient (daily digest merges all duties into 1 SMS per user)
-      const byRecipient = new Map<string, Array<{ dutyKey: string; tierIndex: number }>>();
-      for (const entry of candidateEntries) {
-        if (consumedSet.has(entry.consumedId)) continue;
-        const list = byRecipient.get(entry.recipientId) ?? [];
-        list.push({ dutyKey: entry.dutyKey, tierIndex: entry.tierIndex });
-        byRecipient.set(entry.recipientId, list);
       }
 
       const recipientOutcomes: Array<{ recipientId: string; status: string; dutyCount: number }> = [];
@@ -279,28 +320,7 @@ export class OverdueDutySmsService implements OnModuleInit, OnModuleDestroy, OnA
 
         // Consume reached tiers (and all lower tiers) on accepted or unknown (never auto-resend unknown).
         if (outcome.status === "accepted" || outcome.status === "unknown") {
-          const tierRows: Prisma.AuditLogCreateManyInput[] = [];
-          for (const duty of duties) {
-            for (let tier = 1; tier <= duty.tierIndex; tier++) {
-              tierRows.push({
-                id: auditDutyNoticeId(OVERDUE_TIER_CONSUMED_KIND, duty.dutyKey, recipientId, String(tier)),
-                action: outcome.status,
-                businessType: OVERDUE_TIER_CONSUMED_KIND,
-                businessId: duty.dutyKey,
-                actorUserId: recipientId,
-                metadata: {
-                  date: clock.date,
-                  recipientId,
-                  dutyKey: duty.dutyKey,
-                  tierIndex: tier,
-                  digestId: terminalId
-                }
-              });
-            }
-          }
-          if (tierRows.length) {
-            await this.prisma.auditLog.createMany({ skipDuplicates: true, data: tierRows });
-          }
+          await this.consumeOverdueTiers(clock.date, recipientId, duties, outcome.status, terminalId);
           sentCount++;
         }
 

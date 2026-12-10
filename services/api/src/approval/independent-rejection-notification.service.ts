@@ -3,6 +3,7 @@ import { Prisma, type AuditLog } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
 import { ApprovalSmsService } from "./approval-sms.service";
 import {
+  isApprovalSmsDomain,
   resolveSmsDomainFromBusinessType,
   type ApprovalSmsDomain,
   type ApprovalSmsTemplateKind
@@ -11,6 +12,7 @@ import {
   auditDutyNoticeId,
   type DutyDispatchMessage
 } from "./audit-duty-notification-delivery";
+import type { DutyManualRemindMatch } from "./duty-notification-outbox-dispatcher";
 import { AuditDutyNotificationServiceBase } from "./duty-notification-polling.base";
 
 export const INDEPENDENT_REJECTION_NOTIFICATION_KIND = "independent_rejection_duty_notification";
@@ -29,8 +31,9 @@ export interface QueueIndependentDutyInput {
   reviewKind: string;
   businessId: string;
   recipientUserIds: readonly (string | null | undefined)[];
-  actorUserId: string;
+  actorUserId: string | null;
   eventKey: string;
+  stage?: string;
 }
 
 @Injectable()
@@ -97,7 +100,8 @@ export class IndependentRejectionNotificationService extends AuditDutyNotificati
           kind: "duty",
           reviewKind: input.reviewKind,
           recipientId,
-          eventKey: input.eventKey
+          eventKey: input.eventKey,
+          ...(input.stage ? { stage: input.stage } : {})
         }
       }))
     });
@@ -112,6 +116,32 @@ export class IndependentRejectionNotificationService extends AuditDutyNotificati
     return this.retryAuditNotice(businessId, actorId, attemptId, { awaitAfterCommit: true });
   }
 
+  protected override resolveManualRemindMatch(intent: AuditLog): DutyManualRemindMatch | undefined {
+    const data = intent.metadata as Prisma.JsonObject | null;
+    if (!intent.businessId || !data || data.kind !== "duty") return undefined;
+    const reviewKind = typeof data.reviewKind === "string" ? data.reviewKind : "";
+    if (reviewKind === "employee_registration") {
+      return {
+        kind: "independent_review",
+        independentId: `independent:employee_registration:${intent.businessId}`,
+        nodeIndex: data.stage === "chairman_review" ? 1 : 0
+      };
+    }
+    if (reviewKind === "contract_simple_takeover_review") {
+      return {
+        kind: "independent_review",
+        independentId: `independent:takeover_review:${intent.businessId}`
+      };
+    }
+    if (reviewKind === "contract_simple_takeover_finance") {
+      return {
+        kind: "independent_review",
+        independentId: `independent:takeover_finance_confirm:${intent.businessId}`
+      };
+    }
+    return undefined;
+  }
+
   protected async lockNoticeDuty(tx: Prisma.TransactionClient, businessId: string) {
     const key = `${INDEPENDENT_REJECTION_NOTIFICATION_KIND}:${businessId}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
@@ -120,24 +150,57 @@ export class IndependentRejectionNotificationService extends AuditDutyNotificati
   protected async buildNoticeMessage(tx: Prisma.TransactionClient, intent: AuditLog): Promise<DutyDispatchMessage | null> {
     const data = intent.metadata as Prisma.JsonObject | null;
     if (!intent.businessId || typeof data?.recipientId !== "string") return null;
+    const recipientId = data.recipientId;
     const reviewKind = typeof data.reviewKind === "string" ? data.reviewKind : "";
     const rawKind = data.kind === "duty" || data.kind === "rejected" ? (data.kind as ApprovalSmsTemplateKind) : "rejected";
-    const domain =
-      typeof data.domain === "string" &&
-      ["contract", "settlement", "payment", "procurement", "expense", "fund_ledger", "generic"].includes(data.domain)
-        ? (data.domain as ApprovalSmsDomain)
-        : resolveSmsDomainFromBusinessType(reviewKind);
+    const domain: ApprovalSmsDomain = isApprovalSmsDomain(data.domain)
+      ? data.domain
+      : resolveSmsDomainFromBusinessType(reviewKind);
 
-    if (rawKind === "duty" && reviewKind === "signed_settlement") {
-      const settlement = await tx.signedContractSettlement.findUnique({
-        where: { id: intent.businessId },
-        select: { state: true }
-      });
-      if (!settlement || settlement.state !== "pending_review") return null;
+    if (rawKind === "duty") {
+      if (reviewKind === "signed_settlement") {
+        const settlement = await tx.signedContractSettlement.findUnique({
+          where: { id: intent.businessId },
+          select: { state: true }
+        });
+        if (!settlement || settlement.state !== "pending_review") return null;
+      } else if (reviewKind === "contract_simple_takeover_finance") {
+        const takeover = await tx.contractTakeover.findUnique({
+          where: { id: intent.businessId },
+          select: { takeoverStatus: true }
+        });
+        if (!takeover || takeover.takeoverStatus !== "pending_finance") return null;
+      } else if (reviewKind === "contract_simple_takeover_review") {
+        const takeover = await tx.contractTakeover.findUnique({
+          where: { id: intent.businessId },
+          select: { takeoverStatus: true }
+        });
+        if (!takeover || takeover.takeoverStatus !== "pending_review") return null;
+      } else if (reviewKind === "employee_registration") {
+        const expectedStatus = data.stage === "chairman_review" ? "chairman_review" : "pending";
+        const reg = await tx.employeeRegistration.findUnique({
+          where: { id: intent.businessId },
+          select: { status: true }
+        });
+        if (!reg || reg.status !== expectedStatus) return null;
+        const requiredRole = expectedStatus === "chairman_review" ? "chairman" : "comprehensive_director";
+        if (typeof tx.position?.findUnique === "function" && typeof tx.userPosition?.findFirst === "function") {
+          const position = await tx.position.findUnique({
+            where: { key: requiredRole },
+            select: { id: true }
+          });
+          if (!position) return null;
+          const assigned = await tx.userPosition.findFirst({
+            where: { userId: recipientId, positionId: position.id, projectId: null },
+            select: { id: true }
+          });
+          if (!assigned) return null;
+        }
+      }
     }
 
     const user = await tx.user.findUnique({
-      where: { id: data.recipientId },
+      where: { id: recipientId },
       select: { isActive: true, phone: true }
     });
     if (!user?.isActive) return null;

@@ -24,6 +24,7 @@ import { assertOrdinaryApplicantCannotReview } from "./approval-self-review";
 import { IndependentApprovalProgressService } from "./independent-approval-progress.service";
 import { SpotProcurementPilotService } from "../spot-procurement/spot-procurement-pilot.service";
 import { ApprovalSmsService, approvalDutyRichTemplateEnabled } from "./approval-sms.service";
+import { resolveSmsDomainFromBusinessType, type ApprovalSmsRoute } from "./approval-sms-template-routing";
 import { FileService } from "../file/file.service";
 
 const ACTIVE = new Set(["in_progress", "approval_pending"]);
@@ -334,12 +335,22 @@ export class ApprovalProgressService {
         const dutyName = duties.map(duty=>duty.name).join("、");
         const legacy = [user.phone ?? "",label,dutyName,
           "code" in context.business ? context.business.code ?? undefined : `${context.project?.name ?? "项目"}额度申请`] as const;
+        const smsRoute: ApprovalSmsRoute = {
+          domain: resolveSmsDomainFromBusinessType(context.instance.businessType),
+          kind: "remind"
+        };
         const rich = approvalDutyRichTemplateEnabled() ? await this.reminderIntent(tx,context,label,dutyName) : null;
-        return {legacy,rich};
+        return {legacy,rich,smsRoute};
       });
       let outcome: { status: string; message: string };
       if (message) {
-        try { outcome = message.rich ? await this.sms.sendDutyIntent(message.legacy[0],message.rich) : await this.sms.send(...message.legacy); }
+        try {
+          outcome = message.rich
+            ? await this.sms.sendDutyIntent(message.legacy[0], { ...message.rich, smsRoute: message.smsRoute })
+            : typeof this.sms.sendForRoute === "function"
+              ? await this.sms.sendForRoute(message.legacy[0], message.smsRoute)
+              : await this.sms.send(...message.legacy);
+        }
         catch { outcome = { status: "unknown", message: "短信发送结果待确认，请勿重复发送" }; }
       } else {
         outcome = { status: "cancelled", message: "节点或待审批人已变化，本次未发送" };

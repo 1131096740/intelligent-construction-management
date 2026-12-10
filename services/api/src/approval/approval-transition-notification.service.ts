@@ -2,8 +2,9 @@ import { Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
 import {
-  auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice
+  auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice
 } from "./audit-duty-notification-delivery";
+import type { DutyBatchDispatchResult, DutyDigestCandidate } from "./duty-notification-outbox-dispatcher";
 import { ApprovalProgressService } from "./approval-progress.service";
 import { ApprovalSmsService } from "./approval-sms.service";
 import { DutyNotificationPollingBase } from "./duty-notification-polling.base";
@@ -28,7 +29,7 @@ export class ApprovalTransitionNotificationService extends DutyNotificationPolli
     return this.afterCommit();
   }
 
-  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
     return dispatchAuditDutyNotices(
       this.prisma,
       this.sms,
@@ -37,6 +38,25 @@ export class ApprovalTransitionNotificationService extends DutyNotificationPolli
       (tx, intent) => this.currentMessage(tx, intent),
       undefined,
       intentIds
+    );
+  }
+
+  protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    return collectAuditDutyDigestCandidates(
+      this.prisma,
+      kind,
+      (tx, id) => this.lockRound(tx, id),
+      (tx, intent) => this.currentMessage(tx, intent),
+      undefined,
+      (intent) => {
+        const data = intent.metadata as Prisma.JsonObject | null;
+        if (!intent.businessId || typeof data?.duty !== "number") return undefined;
+        return {
+          kind: "approval_instance",
+          approvalInstanceId: intent.businessId,
+          nodeIndex: data.duty
+        };
+      }
     );
   }
 
@@ -51,9 +71,10 @@ export class ApprovalTransitionNotificationService extends DutyNotificationPolli
   }
 
   afterCommit() {
-    return this.runAfterCommit("审批待办短信暂未完成，保留记录以供核对", () =>
-      dispatchAuditDutyNotices(this.prisma, this.sms, kind,
-        (tx, id) => this.lockRound(tx, id), (tx, intent) => this.currentMessage(tx, intent)));
+    return this.runAfterCommit("审批待办短信暂未完成，保留记录以供核对", async () => {
+      await dispatchAuditDutyNotices(this.prisma, this.sms, kind,
+        (tx, id) => this.lockRound(tx, id), (tx, intent) => this.currentMessage(tx, intent));
+    });
   }
 
   status(roundId: string, actorId: string) {

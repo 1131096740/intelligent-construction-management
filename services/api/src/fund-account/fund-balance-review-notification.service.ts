@@ -1,6 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
 import type { Prisma, AuditLog } from "@prisma/client";
-import { auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import { auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
@@ -37,9 +38,9 @@ export class FundBalanceReviewNotificationService extends DutyNotificationPollin
   protected override async dispatchOutboxBatch(
     _kind: string,
     intentIds: readonly string[]
-  ): Promise<void> {
+  ): Promise<void | DutyBatchDispatchResult> {
     if (!this.worker.client || intentIds.length === 0) return;
-    await dispatchAuditDutyNotices(
+    return dispatchAuditDutyNotices(
       this.worker.client,
       this.sms,
       kind,
@@ -50,6 +51,23 @@ export class FundBalanceReviewNotificationService extends DutyNotificationPollin
       (tx, intent) => this.currentMessage(tx, intent),
       prepareFundBalanceNoticeAudit,
       intentIds
+    );
+  }
+
+  protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (!this.worker.client) return Promise.resolve([]);
+    return collectAuditDutyDigestCandidates(
+      this.worker.client,
+      kind,
+      async (tx, id, intent) => {
+        const lock = this.locks(tx, "dispatch", id, intent);
+        return lock ? lock("round") : false;
+      },
+      (tx, intent) => this.currentMessage(tx, intent),
+      prepareFundBalanceNoticeAudit,
+      (intent) => intent.businessId
+        ? { kind: "independent_review", independentId: `independent:fund_balance_review:${intent.businessId}` }
+        : undefined
     );
   }
 

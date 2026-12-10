@@ -1,10 +1,20 @@
 import { ConflictException } from "@nestjs/common";
 import type { ApprovalDutySmsIntent } from "./approval-duty-sms-intent";
-import { resolveSmsDomainFromBusinessType, type ApprovalSmsRoute } from "./approval-sms-template-routing";
+import {
+  inferSmsRouteFromDutyIntent,
+  resolveSmsDomainFromBusinessType,
+  type ApprovalSmsRoute
+} from "./approval-sms-template-routing";
 import { Prisma, type AuditLog, type PrismaClient } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { DUTY_NOTIFICATION_OUTBOX_CHANNEL, emitLocalWorkerWake } from "../common/background-worker-runtime";
 import type { ApprovalSmsService } from "./approval-sms.service";
+import { isDutySmsDigestEnabled, nextDutyDigestWindowAt } from "./duty-digest-schedule";
+import type {
+  DutyBatchDispatchResult,
+  DutyDigestCandidate,
+  DutyManualRemindMatch
+} from "./duty-notification-outbox-dispatcher";
 
 export function auditDutyNoticeId(kind: string, ...identity: string[]) {
   return createHash("sha256").update(JSON.stringify([kind, ...identity])).digest("hex");
@@ -13,6 +23,47 @@ export function auditDutyNoticeId(kind: string, ...identity: string[]) {
 export type AuditDutySmsMessage = { phone: string; intent: ApprovalDutySmsIntent; smsRoute?: ApprovalSmsRoute };
 export type DutyDispatchMessage = AuditDutySmsMessage | { phone: string; intent?: never; smsRoute?: ApprovalSmsRoute };
 type PrepareNoticeAudit = (tx: Prisma.TransactionClient, intent: AuditLog, id: string, action: string) => Promise<void>;
+export type AuditManualRemindResolver = (intent: AuditLog) => DutyManualRemindMatch | undefined;
+
+export function isImmediateAuditDutyMetadata(
+  kind: string,
+  data: Prisma.JsonObject | null | undefined
+): boolean {
+  if (typeof data?.retryOf === "string") return true;
+  if (data?.kind === "rejected") return true;
+  if (data?.duty === "correction" || data?.phase === "correction" || data?.stage === "correction") {
+    return true;
+  }
+  if (kind === "independent_rejection_duty_notification" && data?.kind !== "duty") {
+    return true;
+  }
+  return false;
+}
+
+export function decorateAuditDutyNoticeStatus(
+  base: { attemptId: string; status: AuditDutyNoticeStatus["status"]; canRetry: boolean },
+  options: { available: boolean; isImmediate: boolean; now?: Date }
+): AuditDutyNoticeStatus {
+  if (
+    options.available &&
+    !options.isImmediate &&
+    isDutySmsDigestEnabled() &&
+    base.status === "queued"
+  ) {
+    return {
+      attemptId: base.attemptId,
+      status: "queued",
+      canRetry: false,
+      deliveryMode: "digest",
+      nextDigestAt: nextDutyDigestWindowAt(options.now ?? new Date()).toISOString()
+    };
+  }
+  return {
+    attemptId: base.attemptId,
+    status: base.status,
+    canRetry: options.available && base.status === "failed"
+  };
+}
 
 async function resolveDefaultAuditDutyRoute(
   tx: Prisma.TransactionClient,
@@ -20,7 +71,7 @@ async function resolveDefaultAuditDutyRoute(
   intent: AuditLog
 ): Promise<ApprovalSmsRoute> {
   const data = intent.metadata as Prisma.JsonObject | null;
-  const templateKind = data?.duty === "correction" || data?.phase === "correction" || data?.stage === "correction"
+  const templateKind = isImmediateAuditDutyMetadata(kind, data)
     ? ("rejected" as const)
     : ("duty" as const);
   if (kind === "approval_transition_duty_notification" && intent.businessId) {
@@ -33,6 +84,17 @@ async function resolveDefaultAuditDutyRoute(
   return { domain: resolveSmsDomainFromBusinessType(kind), kind: templateKind };
 }
 
+async function resolveAuditDutyRoute(
+  tx: Prisma.TransactionClient,
+  kind: string,
+  intent: AuditLog,
+  current: DutyDispatchMessage
+): Promise<ApprovalSmsRoute> {
+  if (current.smsRoute) return current.smsRoute;
+  if (current.intent) return inferSmsRouteFromDutyIntent(current.intent);
+  return resolveDefaultAuditDutyRoute(tx, kind, intent);
+}
+
 export async function dispatchAuditDutyNotices(
   prisma: PrismaClient,
   sms: ApprovalSmsService,
@@ -41,9 +103,11 @@ export async function dispatchAuditDutyNotices(
   currentMessage: (tx: Prisma.TransactionClient, intent: AuditLog) => Promise<DutyDispatchMessage | null>,
   prepareAudit?: PrepareNoticeAudit,
   intentIds?: readonly string[]
-) {
-  if (!sms.available()) return;
-  if (intentIds && intentIds.length === 0) return;
+): Promise<DutyBatchDispatchResult> {
+  const deferredIntentIds: string[] = [];
+  if (!sms.available()) return { deferredIntentIds };
+  if (intentIds && intentIds.length === 0) return { deferredIntentIds };
+  const digestEnabled = isDutySmsDigestEnabled();
   const intents = await prisma.$queryRaw<AuditLog[]>(Prisma.sql`
     SELECT queued.* FROM "AuditLog" queued
     WHERE queued."businessType" = ${kind} AND queued."action" = 'queued'
@@ -55,6 +119,17 @@ export async function dispatchAuditDutyNotices(
   for (const intent of intents) {
     const businessId = intent.businessId;
     if (!businessId) continue;
+    const meta = intent.metadata as Prisma.JsonObject | null;
+    const isMetaImmediate = isImmediateAuditDutyMetadata(kind, meta);
+    const needsDynamicKindCheck =
+      digestEnabled &&
+      !isMetaImmediate &&
+      kind === "registered_fund_transfer_duty_notification" &&
+      meta?.phase !== "duty";
+    if (digestEnabled && !isMetaImmediate && !needsDynamicKindCheck) {
+      deferredIntentIds.push(intent.id);
+      continue;
+    }
     const claimId = auditDutyNoticeId(kind, intent.id, "claim");
     const terminalId = auditDutyNoticeId(kind, intent.id, "terminal");
     const record = async (db: Prisma.TransactionClient, id: string, action: string) => {
@@ -64,20 +139,31 @@ export async function dispatchAuditDutyNotices(
         actorUserId: intent.actorUserId, metadata: { intentId: intent.id }
       }] });
     };
-    const message = await prisma.$transaction(async tx => {
+    const outcome = await prisma.$transaction(async tx => {
       const locked = await lockDuty(tx, businessId, intent);
       const previous = await tx.auditLog.findFirst({ where: { id: { in: [claimId, terminalId] } } });
-      if (previous) return null;
+      if (previous) return { action: "skip" as const };
       const current = locked === false ? null : await currentMessage(tx, intent);
       if (!current) {
         await record(tx, terminalId, "cancelled");
-        return null;
+        return { action: "skip" as const };
       }
-      const smsRoute = current.smsRoute ?? (current.intent ? undefined : await resolveDefaultAuditDutyRoute(tx, kind, intent));
+      const resolvedRoute = await resolveAuditDutyRoute(tx, kind, intent, current);
+      if (digestEnabled && resolvedRoute.kind !== "rejected") {
+        return { action: "defer" as const };
+      }
+      const smsRoute = current.smsRoute ?? (current.intent ? undefined : resolvedRoute);
       const claimed = (await record(tx, claimId, "dispatch_claimed")).count === 1;
-      return claimed ? { ...current, ...(smsRoute ? { smsRoute } : {}) } : null;
+      return claimed
+        ? { action: "send" as const, message: { ...current, ...(smsRoute ? { smsRoute } : {}) } }
+        : { action: "skip" as const };
     });
-    if (!message) continue;
+    if (outcome.action === "defer") {
+      deferredIntentIds.push(intent.id);
+      continue;
+    }
+    if (outcome.action !== "send") continue;
+    const message = outcome.message;
     const result = await (
       message.intent
         ? sms.sendDutyIntent(
@@ -94,6 +180,99 @@ export async function dispatchAuditDutyNotices(
       await record(prisma, terminalId, result.status);
     }
   }
+  return { deferredIntentIds };
+}
+
+export async function collectAuditDutyDigestCandidates(
+  prisma: PrismaClient,
+  kind: string,
+  lockDuty: (tx: Prisma.TransactionClient, businessId: string, intent: AuditLog) => Promise<boolean | void>,
+  currentMessage: (tx: Prisma.TransactionClient, intent: AuditLog) => Promise<DutyDispatchMessage | null>,
+  prepareAudit?: PrepareNoticeAudit,
+  resolveManualRemindMatch?: AuditManualRemindResolver
+): Promise<DutyDigestCandidate[]> {
+  const intents = await prisma.$queryRaw<AuditLog[]>(Prisma.sql`
+    SELECT queued.* FROM "AuditLog" queued
+    WHERE queued."businessType" = ${kind} AND queued."action" = 'queued'
+      AND NOT EXISTS (SELECT 1 FROM "AuditLog" outcome
+        WHERE outcome."businessType" = ${kind} AND outcome."metadata"->>'intentId' = queued."id")
+    ORDER BY queued."createdAt", queued."id" LIMIT 200
+  `);
+  const candidates: DutyDigestCandidate[] = [];
+  for (const intent of intents) {
+    const businessId = intent.businessId;
+    if (!businessId) continue;
+    const meta = intent.metadata as Prisma.JsonObject | null;
+    if (isImmediateAuditDutyMetadata(kind, meta)) continue;
+    const recipientId = typeof meta?.recipientId === "string" ? meta.recipientId : null;
+    const claimId = auditDutyNoticeId(kind, intent.id, "claim");
+    const terminalId = auditDutyNoticeId(kind, intent.id, "terminal");
+    const record = async (
+      db: Prisma.TransactionClient,
+      id: string,
+      action: string,
+      extra?: Record<string, unknown>
+    ) => {
+      await prepareAudit?.(db, intent, id, action);
+      return db.auditLog.createMany({
+        skipDuplicates: true,
+        data: [
+          {
+            id,
+            action,
+            businessType: kind,
+            businessId: intent.businessId,
+            actorUserId: intent.actorUserId,
+            metadata: { intentId: intent.id, ...(extra ?? {}) } as Prisma.InputJsonObject
+          }
+        ]
+      });
+    };
+    const evaluated = await prisma.$transaction(async tx => {
+      const locked = await lockDuty(tx, businessId, intent);
+      const previous = await tx.auditLog.findFirst({ where: { id: { in: [claimId, terminalId] } } });
+      if (previous) return null;
+      const current = locked === false ? null : await currentMessage(tx, intent);
+      if (!current || !recipientId) {
+        await record(tx, terminalId, "cancelled", { reason: "no_longer_pending" });
+        return null;
+      }
+      const route = await resolveAuditDutyRoute(tx, kind, intent, current);
+      if (route.kind === "rejected") return null;
+      return { phone: current.phone, domain: route.domain, recipientId };
+    });
+    if (!evaluated) continue;
+    const manualRemindMatch = resolveManualRemindMatch?.(intent);
+    candidates.push({
+      key: `AuditLog:${kind}:${intent.id}`,
+      sourceTable: "AuditLog",
+      noticeKind: kind,
+      intentId: intent.id,
+      recipientId: evaluated.recipientId,
+      phone: evaluated.phone,
+      domain: evaluated.domain,
+      createdAt: intent.createdAt,
+      ...(manualRemindMatch ? { manualRemindMatch } : {}),
+      finalize: async (outcome, extra) => {
+        if (outcome === "cancelled") {
+          const write = (db: Prisma.TransactionClient) =>
+            record(db, terminalId, "cancelled", extra?.reason ? { reason: extra.reason } : undefined);
+          if (prepareAudit) {
+            await prisma.$transaction(tx => write(tx));
+          } else {
+            await write(prisma);
+          }
+          return;
+        }
+        const metaExtra = extra?.digestId ? { digestId: extra.digestId } : undefined;
+        await prisma.$transaction(async tx => {
+          await record(tx, claimId, "dispatch_claimed", metaExtra);
+          await record(tx, terminalId, outcome, metaExtra);
+        });
+      }
+    });
+  }
+  return candidates;
 }
 
 type NoticeAccess = {
@@ -111,6 +290,8 @@ export type AuditDutyNoticeStatus = {
   attemptId: string;
   status: "queued" | "failed" | "unknown" | "accepted" | "cancelled";
   canRetry: boolean;
+  deliveryMode?: "digest" | "immediate";
+  nextDigestAt?: string | null;
 };
 
 async function currentAuditDutyAttempt(tx: Prisma.TransactionClient, access: NoticeAccess, businessId: string, actorId: string) {
@@ -135,7 +316,11 @@ async function readAuditDutyStatus(tx: Prisma.TransactionClient, kind: string, a
   const outcome = events.find(event => event.id === terminalId)?.action;
   const status = outcome === "failed" || outcome === "unknown" || outcome === "accepted" || outcome === "cancelled"
     ? outcome : events.length ? "unknown" : "queued";
-  return { attemptId: attempt.id, status, canRetry: available && status === "failed" };
+  const isImmediate = isImmediateAuditDutyMetadata(kind, attempt.metadata as Prisma.JsonObject | null);
+  return decorateAuditDutyNoticeStatus(
+    { attemptId: attempt.id, status, canRetry: available && status === "failed" },
+    { available, isImmediate }
+  );
 }
 
 function canAccessNotice(access: NoticeAccess, tx: Prisma.TransactionClient, intent: AuditLog) {

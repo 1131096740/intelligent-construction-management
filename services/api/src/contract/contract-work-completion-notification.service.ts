@@ -1,8 +1,9 @@
 import { approvalDutyTarget, type ApprovalDutySmsIntent } from "../approval/approval-duty-sms-intent";
 import {
-  auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice,
+  auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice,
   type AuditDutyNoticeStatus, type AuditDutySmsMessage
 } from "../approval/audit-duty-notification-delivery";
+import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { isApprovalDutyComplete, isParallelApprovalRound, activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
@@ -41,7 +42,7 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
     return this.afterCommit();
   }
 
-  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
     return dispatchAuditDutyNotices(
       this.prisma,
       this.sms,
@@ -50,6 +51,21 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
       (tx, intent) => this.currentMessage(tx, intent),
       undefined,
       intentIds
+    );
+  }
+
+  protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    return collectAuditDutyDigestCandidates(
+      this.prisma,
+      KIND,
+      (tx, businessId, intent) => this.lockCompletion(tx, businessId, intent),
+      (tx, intent) => this.currentMessage(tx, intent),
+      undefined,
+      (intent) => {
+        const data = object(intent.metadata);
+        if (data?.stage !== "duty" || typeof data.roundId !== "string" || typeof data.nodeIndex !== "number") return undefined;
+        return { kind: "approval_instance", approvalInstanceId: data.roundId, nodeIndex: data.nodeIndex };
+      }
     );
   }
 

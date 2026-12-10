@@ -3,6 +3,8 @@ import { Prisma, type ApprovalActionLog } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { appendCorrectionIntentInTransaction } from "../approval/correction-notification-intent";
+import { isDutySmsDigestEnabled } from "../approval/duty-digest-schedule";
+import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
 
@@ -30,13 +32,83 @@ export class ActualPurchaseBatchNotificationService extends DutyNotificationPoll
   }
 
   protected runPollingTick(): Promise<void> {
-    return this.runAfterCommit("实际采购更正待办短信暂未完成，保留记录以供核对", () =>
-      this.dispatchQueued()
-    );
+    return this.runAfterCommit("实际采购更正待办短信暂未完成，保留记录以供核对", async () => {
+      await this.dispatchQueued();
+    });
   }
 
-  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
-    return this.dispatchQueued(intentIds);
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
+    return this.dispatchQueuedInternal(intentIds);
+  }
+
+  protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    const queued =
+      typeof this.prisma.$queryRaw === "function"
+        ? await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
+            SELECT queued.* FROM "ApprovalActionLog" queued
+            WHERE queued."action" = 'system_notification'
+              AND queued."metadata"->>'kind' = ${KIND}
+              AND queued."metadata"->>'event' = 'queued'
+              AND NOT EXISTS (
+                SELECT 1 FROM "ApprovalActionLog" receipt
+                WHERE receipt."approvalInstanceId" = queued."approvalInstanceId"
+                  AND receipt."action" = 'system_notification'
+                  AND receipt."metadata"->>'kind' = ${KIND}
+                  AND receipt."metadata"->>'intentId' = queued."id"
+                  AND receipt."metadata"->>'event' IN ('dispatch_claimed', 'accepted', 'failed', 'unknown', 'cancelled')
+              )
+            ORDER BY queued."createdAt" ASC, queued."id" ASC
+            LIMIT 200
+          `)
+        : [];
+    const candidates: DutyDigestCandidate[] = [];
+    for (const intent of queued) {
+      const data = metadata(intent.metadata);
+      if (data.event !== "queued" || typeof data.recipientId !== "string") continue;
+      const recipientId = data.recipientId;
+      const evaluated = await this.prisma.$transaction(async tx => {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${intent.approvalInstanceId} FOR UPDATE`);
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalActionLog" WHERE "id" = ${intent.id} FOR UPDATE`);
+        const [claimed, terminal] = await Promise.all([
+          tx.approvalActionLog.findUnique({ where: { id: eventId(intent.id, "dispatch_claimed") } }),
+          tx.approvalActionLog.findUnique({ where: { id: eventId(intent.id, "terminal") } })
+        ]);
+        if (claimed || terminal) return null;
+        const correctionId = typeof data.correctionId === "string" ? data.correctionId : "";
+        const correction = correctionId
+          ? await tx.actualPurchaseBatchCorrection.findUnique({ where: { id: correctionId }, select: { status: true, batchId: true } })
+          : null;
+        const user = await tx.user.findUnique({ where: { id: recipientId }, select: { id: true, isActive: true, phone: true } });
+        if (!correction || correction.status !== "pending_confirm" || !user?.isActive) {
+          await this.appendEvent(tx, intent, "cancelled", { ...data, reason: "no_longer_pending" }, "更正已处理或收件人已停用");
+          return null;
+        }
+        return { phone: user.phone ?? "", data };
+      });
+      if (!evaluated) continue;
+      candidates.push({
+        key: `ApprovalActionLog:${KIND}:${intent.id}`,
+        sourceTable: "ApprovalActionLog",
+        noticeKind: KIND,
+        intentId: intent.id,
+        recipientId,
+        phone: evaluated.phone,
+        domain: "procurement",
+        createdAt: intent.createdAt,
+        finalize: async (outcome, extra) => {
+          if (outcome === "cancelled") {
+            await this.appendEvent(this.prisma, intent, "cancelled", { ...evaluated.data, ...(extra?.reason ? { reason: extra.reason } : {}) });
+            return;
+          }
+          const metaExtra = extra?.digestId ? { digestId: extra.digestId } : {};
+          await this.prisma.$transaction(async tx => {
+            await this.appendEvent(tx, intent, "dispatch_claimed", { ...evaluated.data, ...metaExtra });
+            await this.appendEvent(tx, intent, outcome, { ...evaluated.data, ...metaExtra });
+          });
+        }
+      });
+    }
+    return candidates;
   }
 
   async queueCorrectionInTransaction(
@@ -73,8 +145,14 @@ export class ActualPurchaseBatchNotificationService extends DutyNotificationPoll
   }
 
   async dispatchQueued(intentIds?: readonly string[]): Promise<void> {
-    if (!this.sms.available()) return;
-    if (intentIds && intentIds.length === 0) return;
+    await this.dispatchQueuedInternal(intentIds);
+  }
+
+  private async dispatchQueuedInternal(intentIds?: readonly string[]): Promise<DutyBatchDispatchResult> {
+    const deferredIntentIds: string[] = [];
+    if (!this.sms.available()) return { deferredIntentIds };
+    if (intentIds && intentIds.length === 0) return { deferredIntentIds };
+    const digestEnabled = isDutySmsDigestEnabled();
     const queued =
       typeof this.prisma.$queryRaw === "function"
         ? await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
@@ -106,6 +184,10 @@ export class ActualPurchaseBatchNotificationService extends DutyNotificationPoll
     for (const intent of queued) {
       const data = metadata(intent.metadata);
       if (data.event !== "queued" || typeof data.recipientId !== "string") continue;
+      if (digestEnabled) {
+        deferredIntentIds.push(intent.id);
+        continue;
+      }
       const recipientId: string = data.recipientId;
       const reservation = await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${intent.approvalInstanceId} FOR UPDATE`);
@@ -134,6 +216,7 @@ export class ActualPurchaseBatchNotificationService extends DutyNotificationPoll
       ).catch(() => ({ status: "unknown" as const, message: "短信发送结果待确认，请勿重复发送" }));
       await this.appendEvent(this.prisma, intent, outcome.status, reservation.data as Prisma.InputJsonObject, outcome.message);
     }
+    return { deferredIntentIds };
   }
 
   private async appendEvent(

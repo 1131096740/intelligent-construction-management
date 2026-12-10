@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { PrismaService } from '../database/prisma.service';
 import { SpotProcurementPilotService } from '../spot-procurement/spot-procurement-pilot.service';
 import { ApprovalSmsService, approvalDutyRichTemplateEnabled } from './approval-sms.service';
+import { resolveSmsDomainFromBusinessType, type ApprovalSmsRoute } from './approval-sms-template-routing';
 import { SOURCES, INDEPENDENT_REVIEW_LOCK_TABLES, type IndependentReviewNode, type IndependentReviewSubject } from './independent-approval-progress.sources';
 
 type Db = Prisma.TransactionClient;
@@ -198,12 +199,22 @@ export class IndependentApprovalProgressService {
         if (progress.reminderToken !== reservation.reminderToken || !context.pendingIds.includes(userId)) return null;
         const {subject} = context;
         const legacy = [context.directory.byId.get(userId)?.phone ?? "",subject.title,progress.currentNodeName,subject.businessCode] as const;
+        const smsRoute: ApprovalSmsRoute = {
+          domain: resolveSmsDomainFromBusinessType(subject.kind),
+          kind: "remind"
+        };
         const rich = approvalDutyRichTemplateEnabled() ? await this.reminderIntent(tx,context,progress.currentNodeName) : null;
-        return {legacy,rich};
+        return {legacy,rich,smsRoute};
       }, { maxWait: 15000, timeout: 20000 });
       let outcome: { status: string; message: string; receipt?: string };
       if (message) {
-        try { outcome = message.rich ? await this.sms.sendDutyIntent(message.legacy[0],message.rich) : await this.sms.send(...message.legacy); }
+        try {
+          outcome = message.rich
+            ? await this.sms.sendDutyIntent(message.legacy[0], { ...message.rich, smsRoute: message.smsRoute })
+            : typeof this.sms.sendForRoute === "function"
+              ? await this.sms.sendForRoute(message.legacy[0], message.smsRoute)
+              : await this.sms.send(...message.legacy);
+        }
         catch { outcome = { status: 'unknown', message: '短信发送结果待确认，请勿重复发送' }; }
       } else {
         outcome = { status: 'cancelled', message: '审核节点或待审核人已变化，本次未发送' };

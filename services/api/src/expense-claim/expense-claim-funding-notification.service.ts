@@ -7,7 +7,8 @@ import { expenseClaimFundingDuty } from "./expense-claim-funding-duty";
 import { Injectable } from "@nestjs/common";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { Prisma, type AuditLog, type ExpenseClaim } from "@prisma/client";
-import { auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage, type DutyDispatchMessage } from "../approval/audit-duty-notification-delivery";
+import { auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage, type DutyDispatchMessage } from "../approval/audit-duty-notification-delivery";
+import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
 import { PrismaService } from "../database/prisma.service";
@@ -37,7 +38,7 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
   protected override dispatchOutboxBatch(
     noticeKind: string,
     intentIds: readonly string[]
-  ): Promise<void> {
+  ): Promise<void | DutyBatchDispatchResult> {
     if (noticeKind === kind) {
       return dispatchAuditDutyNotices(
         this.prisma,
@@ -61,6 +62,34 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
       );
     }
     return Promise.resolve();
+  }
+
+  protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    const [funding, approval] = await Promise.all([
+      collectAuditDutyDigestCandidates(
+        this.prisma,
+        kind,
+        (tx, businessId) => this.lockDuty(tx, businessId),
+        (tx, intent) => this.currentMessage(tx, intent)
+      ),
+      collectAuditDutyDigestCandidates(
+        this.prisma,
+        approvalKind,
+        (tx, businessId) => this.lockDuty(tx, businessId),
+        (tx, intent) => this.currentApprovalMessage(tx, intent),
+        undefined,
+        (intent) => {
+          const data = intent.metadata as Prisma.JsonObject | null;
+          if (typeof data?.approvalInstanceId !== "string" || typeof data.approvalDutyIndex !== "number") return undefined;
+          return {
+            kind: "approval_instance",
+            approvalInstanceId: data.approvalInstanceId,
+            nodeIndex: data.approvalDutyIndex
+          };
+        }
+      )
+    ]);
+    return [...funding, ...approval];
   }
 
   protected override reconcilePendingDuties(): Promise<boolean> {
@@ -209,12 +238,14 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
   }
 
   async afterCommit() {
-    await this.runAfterCommit("费用资金办理通知暂未完成，保留记录以供核对", () =>
-      dispatchAuditDutyNotices(this.prisma, this.sms, kind,
-        (tx, businessId) => this.lockDuty(tx, businessId), (tx, intent) => this.currentMessage(tx, intent)));
-    await this.runAfterCommit("费用审批通知暂未完成，保留记录以供核对", () =>
-      dispatchAuditDutyNotices(this.prisma, this.sms, approvalKind,
-        (tx, businessId) => this.lockDuty(tx, businessId), (tx, intent) => this.currentApprovalMessage(tx, intent)));
+    await this.runAfterCommit("费用资金办理通知暂未完成，保留记录以供核对", async () => {
+      await dispatchAuditDutyNotices(this.prisma, this.sms, kind,
+        (tx, businessId) => this.lockDuty(tx, businessId), (tx, intent) => this.currentMessage(tx, intent));
+    });
+    await this.runAfterCommit("费用审批通知暂未完成，保留记录以供核对", async () => {
+      await dispatchAuditDutyNotices(this.prisma, this.sms, approvalKind,
+        (tx, businessId) => this.lockDuty(tx, businessId), (tx, intent) => this.currentApprovalMessage(tx, intent));
+    });
   }
 
   private noticeAccess() {
@@ -356,15 +387,19 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
     const payerLabel = claim.paymentSubjectNameSnapshot
       ?? claim.companyEntityNameSnapshot
       ?? (claim.loanFundingChannel === "public_cash" ? "公共现金" : claim.claimType === "loan" ? "公司账户" : "待付款时确定");
-    return { phone: user.phone ?? "", intent: {
-      businessLabel: claim.claimType === "loan" ? "暂支待办" : "费用待办", dutyName: duty.label, businessCode: claim.code,
-      scopeName: project?.name ?? "公司日常（无项目）", initiatorName: claim.applicantNameSnapshot,
-      subject: claim.claimType === "reimbursement" ? "费用报销" : claim.claimType === "loan" ? "暂支备用金" : "零星费用",
-      participants: [payerLabel, claim.payeeNameSnapshot ?? claim.applicantNameSnapshot],
-      amountText: `${formatMoneyCentsAsPlainYuan(duty.remaining)} 元`,
-      totalText: `${formatMoneyCentsAsPlainYuan(claim.requestedAmountCents)} 元`,
-      details: lines.map(line => `${line.expenseCategory.trim().replace(/\s+/gu, " ").slice(0, 24)} ${formatMoneyCentsAsPlainYuan(line.amountCents)} 元`),
-      targetPath: approvalDutyTarget("expense", claim.id)
-    } };
+    return {
+      phone: user.phone ?? "",
+      smsRoute: { domain: "payment_execution", kind: "duty" },
+      intent: {
+        businessLabel: claim.claimType === "loan" ? "暂支待办" : "费用待办", dutyName: duty.label, businessCode: claim.code,
+        scopeName: project?.name ?? "公司日常（无项目）", initiatorName: claim.applicantNameSnapshot,
+        subject: claim.claimType === "reimbursement" ? "费用报销" : claim.claimType === "loan" ? "暂支备用金" : "零星费用",
+        participants: [payerLabel, claim.payeeNameSnapshot ?? claim.applicantNameSnapshot],
+        amountText: `${formatMoneyCentsAsPlainYuan(duty.remaining)} 元`,
+        totalText: `${formatMoneyCentsAsPlainYuan(claim.requestedAmountCents)} 元`,
+        details: lines.map(line => `${line.expenseCategory.trim().replace(/\s+/gu, " ").slice(0, 24)} ${formatMoneyCentsAsPlainYuan(line.amountCents)} 元`),
+        targetPath: approvalDutyTarget("expense", claim.id)
+      }
+    };
   }
 }

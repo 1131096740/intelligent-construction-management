@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type ApprovalInstance, type AuditLog, type CompanyTransfer } from "@prisma/client";
-import { auditDutyNoticeId, dispatchAuditDutyNotices, type AuditDutySmsMessage, type AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
+import { auditDutyNoticeId, collectAuditDutyDigestCandidates, decorateAuditDutyNoticeStatus, dispatchAuditDutyNotices, type AuditDutySmsMessage, type AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
+import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { companyTransferDutyTarget } from "../approval/approval-duty-sms-intent";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { activeApprovalNodeIndexes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
@@ -74,7 +75,7 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
     return this.afterCommit();
   }
 
-  protected override dispatchOutboxBatch(kind: string, intentIds: readonly string[]): Promise<void> {
+  protected override dispatchOutboxBatch(kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
     const lock = async (tx: Prisma.TransactionClient) => {
       await lockCompanyTransfers(tx);
     };
@@ -87,6 +88,43 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
       undefined,
       intentIds
     );
+  }
+
+  protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    const lock = async (tx: Prisma.TransactionClient) => {
+      await lockCompanyTransfers(tx);
+    };
+    const [finalReview, cash, correction] = await Promise.all([
+      collectAuditDutyDigestCandidates(
+        this.prisma,
+        finalReviewKind,
+        lock,
+        (tx, intent) => this.dispatchTarget(tx, intent),
+        undefined,
+        (intent) => {
+          const data = noticeMetadata(intent);
+          if (typeof data.roundId !== "string") return undefined;
+          return {
+            kind: "approval_instance",
+            approvalInstanceId: data.roundId,
+            ...(typeof data.nodeIndex === "number" ? { nodeIndex: data.nodeIndex } : {})
+          };
+        }
+      ),
+      collectAuditDutyDigestCandidates(
+        this.prisma,
+        cashDutyKind,
+        lock,
+        (tx, intent) => this.dispatchTarget(tx, intent)
+      ),
+      collectAuditDutyDigestCandidates(
+        this.prisma,
+        correctionKind,
+        lock,
+        (tx, intent) => this.dispatchTarget(tx, intent)
+      )
+    ]);
+    return [...finalReview, ...cash, ...correction];
   }
 
   async queueFinalReview(tx: Prisma.TransactionClient, transfer: TransferDuty, round: ApprovalInstance, candidates: readonly string[]) {
@@ -250,8 +288,11 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
         if(!next || !matchesRetry(next,origin,attempt.id,kind))break;
         chain.push(next.id);attempt=next;status=await this.attemptStatus(tx,kind,next);
       }
-      notices.push({kind,origin,chain,notice:{attemptId:attempt.id,status,canRetry:status==="failed"&&this.sms.available(),
-        dutyName:message.intent.dutyName}});
+      const decorated = decorateAuditDutyNoticeStatus(
+        { attemptId: attempt.id, status, canRetry: status === "failed" && this.sms.available() },
+        { available: this.sms.available(), isImmediate: false }
+      );
+      notices.push({kind,origin,chain,notice:{...decorated, dutyName:message.intent.dutyName}});
     }
     return notices;
   }

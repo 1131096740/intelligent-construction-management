@@ -2,7 +2,9 @@ import { ConflictException, ForbiddenException, Injectable, Optional } from "@ne
 import { canPerform, GLOBAL_BUSINESS_ROLE_KEYS, resolveEffectiveRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
 import { Prisma, type ApprovalActionLog, type ApprovalInstance, type PaymentRequest } from "@prisma/client";
 import { activeApprovalDelegatorIds } from "../approval/active-approval-delegations";
-import { auditDutyNoticeId, type AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
+import { auditDutyNoticeId, decorateAuditDutyNoticeStatus, type AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
+import { isDutySmsDigestEnabled } from "../approval/duty-digest-schedule";
+import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { approvalDutyTarget, type ApprovalDutySmsIntent } from "../approval/approval-duty-sms-intent";
 import { paymentReminderIntent } from "../approval/approval-reminder-business-intent";
 import { frozenCandidateUserIds, resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
@@ -54,11 +56,13 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
     return this.afterCommit();
   }
 
-  protected override async dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
-    if (!this.sms.available() || intentIds.length === 0) return;
+  protected override async dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
+    const deferredIntentIds: string[] = [];
+    if (!this.sms.available() || intentIds.length === 0) return { deferredIntentIds };
     if (this.writeFreeze.isFrozen("payment")) {
       throw new Error("付款模块当前处于写入冻结状态，暂缓派发待办短信");
     }
+    const digestEnabled = isDutySmsDigestEnabled();
     const intents = await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
       SELECT queued.* FROM "ApprovalActionLog" queued
       WHERE queued."action" = 'system_notification' AND queued."metadata"->>'kind' = ${KIND}
@@ -70,6 +74,11 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
       ORDER BY queued."createdAt", queued."id" LIMIT 100
     `);
     for (const intent of intents) {
+      const data = intent.metadata as Prisma.JsonObject | null;
+      if (digestEnabled && data?.phase !== "correction") {
+        deferredIntentIds.push(intent.id);
+        continue;
+      }
       if (this.writeFreeze.isFrozen("payment")) {
         throw new Error("付款模块当前处于写入冻结状态，暂缓派发待办短信");
       }
@@ -80,6 +89,75 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
         : this.sms.send(dispatch.phone, dispatch.label, dispatch.dutyName, dispatch.code)).catch(() => ({ status: "unknown" }));
       await this.append(this.prisma, intent, result.status, "terminal");
     }
+    return { deferredIntentIds };
+  }
+
+  protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    if (this.writeFreeze.isFrozen("payment")) return [];
+    const intents = await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
+      SELECT queued.* FROM "ApprovalActionLog" queued
+      WHERE queued."action" = 'system_notification' AND queued."metadata"->>'kind' = ${KIND}
+        AND queued."metadata"->>'event' = 'queued'
+        AND NOT EXISTS (SELECT 1 FROM "ApprovalActionLog" receipt
+          WHERE receipt."approvalInstanceId" = queued."approvalInstanceId" AND receipt."action" = 'system_notification'
+            AND receipt."metadata"->>'kind' = ${KIND} AND receipt."metadata"->>'intentId' = queued."id")
+      ORDER BY queued."createdAt", queued."id" LIMIT 200
+    `);
+    const candidates: DutyDigestCandidate[] = [];
+    for (const intent of intents) {
+      const data = intent.metadata as Prisma.JsonObject | null;
+      if (!data || data.phase === "correction") continue;
+      const recipientId = typeof data.recipientId === "string" ? data.recipientId : null;
+      const evaluated = await this.prisma.$transaction(async tx => {
+        await this.lockRound(tx, intent.approvalInstanceId);
+        if ((await this.attemptStatus(tx, intent)).status !== "queued") return null;
+        let context = null;
+        if (this.isBaseAttempt(intent)) {
+          context = await this.currentContext(tx, intent);
+        } else if (typeof data.paymentId === "string" && recipientId) {
+          const current = await this.currentNotice(tx, data.paymentId, recipientId);
+          if (current?.attempt.id === intent.id) context = current.context;
+        }
+        if (!context || !recipientId) {
+          await this.append(tx, intent, "cancelled", "terminal", { reason: "no_longer_pending" });
+          return null;
+        }
+        const user = await tx.user.findUnique({ where: { id: recipientId }, select: { isActive: true, phone: true } });
+        if (!user?.isActive) {
+          await this.append(tx, intent, "cancelled", "terminal", { reason: "no_longer_pending" });
+          return null;
+        }
+        return { phone: user.phone ?? "", recipientId };
+      });
+      if (!evaluated) continue;
+      candidates.push({
+        key: `ApprovalActionLog:${KIND}:${intent.id}`,
+        sourceTable: "ApprovalActionLog",
+        noticeKind: KIND,
+        intentId: intent.id,
+        recipientId: evaluated.recipientId,
+        phone: evaluated.phone,
+        domain: "payment",
+        createdAt: intent.createdAt,
+        manualRemindMatch: {
+          kind: "approval_instance",
+          approvalInstanceId: intent.approvalInstanceId,
+          ...(typeof data.nodeIndex === "number" ? { nodeIndex: data.nodeIndex } : {})
+        },
+        finalize: async (outcome, extra) => {
+          if (outcome === "cancelled") {
+            await this.append(this.prisma, intent, "cancelled", "terminal", extra?.reason ? { reason: extra.reason } : undefined);
+            return;
+          }
+          const metaExtra = extra?.digestId ? { digestId: extra.digestId } : undefined;
+          await this.prisma.$transaction(async tx => {
+            await this.append(tx, intent, "dispatch_claimed", "claim", metaExtra);
+            await this.append(tx, intent, outcome, "terminal", metaExtra);
+          });
+        }
+      });
+    }
+    return candidates;
   }
 
   async queue(tx: Prisma.TransactionClient, payment: PendingPayment, round: ApprovalInstance, transition: ApprovalActionLog | null) {
@@ -324,11 +402,16 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
     const status = !claim && !terminal ? "queued"
       : isReceipt(terminal) && outcome === "cancelled" ? "cancelled"
       : claimed && isReceipt(terminal) && (outcome === "accepted" || outcome === "failed") ? outcome : "unknown";
-    return { attemptId: attempt.id, status, canRetry: status === "failed" && this.sms.available() };
+    const attemptMeta = attempt.metadata as Prisma.JsonObject | null;
+    return decorateAuditDutyNoticeStatus(
+      { attemptId: attempt.id, status, canRetry: status === "failed" && this.sms.available() },
+      { available: this.sms.available(), isImmediate: attemptMeta?.phase === "correction" }
+    );
   }
 
   async afterCommit(paymentId?: string, attemptId?: string) {
     if (!this.sms.available()) return;
+    const digestEnabled = isDutySmsDigestEnabled();
     try {
       if (this.writeFreeze.isFrozen("payment")) return;
       const intents = await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
@@ -343,6 +426,8 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
         ORDER BY queued."createdAt", queued."id" LIMIT 100
       `);
       for (const intent of intents) {
+        const data = intent.metadata as Prisma.JsonObject | null;
+        if (digestEnabled && !attemptId && data?.phase !== "correction") continue;
         if (this.writeFreeze.isFrozen("payment")) return;
         const dispatch = await this.prisma.$transaction(tx => this.claim(tx, intent));
         if (!dispatch) continue;
@@ -492,10 +577,16 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
       && await sensitiveBusinessReadAllowed(tx, "payment_request", payment.id, actorId, actorRoleKeys);
   }
 
-  private append(client: Pick<Prisma.TransactionClient, "approvalActionLog">, intent: ApprovalActionLog, event: string, key: "claim" | "terminal") {
+  private append(
+    client: Pick<Prisma.TransactionClient, "approvalActionLog">,
+    intent: ApprovalActionLog,
+    event: string,
+    key: "claim" | "terminal",
+    extra?: Record<string, unknown>
+  ) {
     return client.approvalActionLog.createMany({ skipDuplicates: true, data: [{
       id: idFor(intent.id, key), approvalInstanceId: intent.approvalInstanceId, actorUserId: intent.actorUserId,
-      action: "system_notification", metadata: { kind: KIND, intentId: intent.id, event }
+      action: "system_notification", metadata: { kind: KIND, intentId: intent.id, event, ...(extra ?? {}) } as Prisma.InputJsonObject
     }] });
   }
 }

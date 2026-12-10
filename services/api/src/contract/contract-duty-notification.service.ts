@@ -1,5 +1,7 @@
 import { approvalDutyTarget, type ApprovalDutySmsIntent } from "../approval/approval-duty-sms-intent";
-import type { AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
+import { decorateAuditDutyNoticeStatus, type AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
+import { isDutySmsDigestEnabled } from "../approval/duty-digest-schedule";
+import type { DutyBatchDispatchResult, DutyDigestCandidate, DutyManualRemindMatch } from "../approval/duty-notification-outbox-dispatcher";
 import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type AuditLog, type ApprovalInstance, type Contract, type ContractSealTask, type ContractVersion } from "@prisma/client";
 import { createHash } from "node:crypto";
@@ -31,8 +33,10 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
     return this.afterCommit();
   }
 
-  protected override async dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
-    if (!this.sms.available() || intentIds.length === 0) return;
+  protected override async dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
+    const deferredIntentIds: string[] = [];
+    if (!this.sms.available() || intentIds.length === 0) return { deferredIntentIds };
+    const digestEnabled = isDutySmsDigestEnabled();
     const events = await this.prisma.$queryRaw<AuditLog[]>(Prisma.sql`
       SELECT queued.* FROM "AuditLog" queued
       WHERE queued."businessType" = ${KIND} AND queued."action" = 'queued'
@@ -42,7 +46,83 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
             AND receipt."metadata"->>'intentId' = queued."id")
       ORDER BY queued."createdAt", queued."id" LIMIT 100
     `);
-    for (const intent of events) await this.dispatch(intent);
+    for (const intent of events) {
+      const data = intent.metadata as Prisma.JsonObject | null;
+      if (digestEnabled && data?.stage !== "correction") {
+        deferredIntentIds.push(intent.id);
+        continue;
+      }
+      await this.dispatch(intent);
+    }
+    return { deferredIntentIds };
+  }
+
+  protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    const events = await this.prisma.$queryRaw<AuditLog[]>(Prisma.sql`
+      SELECT queued.* FROM "AuditLog" queued
+      WHERE queued."businessType" = ${KIND} AND queued."action" = 'queued'
+        AND NOT EXISTS (SELECT 1 FROM "AuditLog" receipt
+          WHERE receipt."businessType" = ${KIND}
+            AND receipt."metadata"->>'intentId' = queued."id")
+      ORDER BY queued."createdAt", queued."id" LIMIT 200
+    `);
+    const candidates: DutyDigestCandidate[] = [];
+    for (const intent of events) {
+      const data = intent.metadata as Prisma.JsonObject | null;
+      if (!intent.businessId || typeof data?.contractVersionId !== "string" || data.stage === "correction") continue;
+      const versionId = data.contractVersionId;
+      const recipientId = typeof data.recipientId === "string" ? data.recipientId : null;
+      const evaluated = await this.prisma.$transaction(async tx => {
+        await this.lockVersion(tx, versionId);
+        const handled = await tx.auditLog.findMany({ where: { id: { in: [digest(intent.id, "claim"), digest(intent.id, "terminal")] } }, select: { id: true } });
+        if (handled.length) return null;
+        if (typeof data.retryOf === "string") {
+          const original = typeof data.originalId === "string" ? await tx.auditLog.findUnique({ where: { id: data.originalId } }) : null;
+          const prior = await tx.auditLog.findUnique({ where: { id: data.retryOf } });
+          if (!original || !prior || !this.sameDuty(original, prior) || !this.matchesRetry(intent, original, prior.id) ||
+            (await this.statusOf(tx, prior)).status !== "failed") return null;
+        }
+        const target = await this.currentMessage(tx, intent, typeof data.retryOf === "string");
+        if (!target || !recipientId) {
+          await this.record(tx, intent, "cancelled", { reason: "no_longer_pending" });
+          return null;
+        }
+        const domain = data.stage === "seal" || data.stage === "archive" ? ("seal_archive" as const) : ("contract" as const);
+        return { phone: target.phone, domain, recipientId };
+      });
+      if (!evaluated) continue;
+      let manualRemindMatch: DutyManualRemindMatch | undefined;
+      if (data.stage === "approval" && typeof data.nodeIndex === "number") {
+        manualRemindMatch = { kind: "approval_instance", approvalInstanceId: intent.businessId, nodeIndex: data.nodeIndex };
+      } else if (data.stage === "seal") {
+        manualRemindMatch = { kind: "independent_review", independentId: `independent:contract_seal:${versionId}` };
+      } else if (data.stage === "archive") {
+        manualRemindMatch = { kind: "independent_review", independentId: `independent:contract_archive:${versionId}` };
+      }
+      candidates.push({
+        key: `AuditLog:${KIND}:${intent.id}`,
+        sourceTable: "AuditLog",
+        noticeKind: KIND,
+        intentId: intent.id,
+        recipientId: evaluated.recipientId,
+        phone: evaluated.phone,
+        domain: evaluated.domain,
+        createdAt: intent.createdAt,
+        ...(manualRemindMatch ? { manualRemindMatch } : {}),
+        finalize: async (outcome, extra) => {
+          if (outcome === "cancelled") {
+            await this.record(this.prisma, intent, "cancelled", extra?.reason ? { reason: extra.reason } : undefined);
+            return;
+          }
+          const metaExtra = extra?.digestId ? { digestId: extra.digestId } : undefined;
+          await this.prisma.$transaction(async tx => {
+            await this.record(tx, intent, "dispatch_claimed", metaExtra);
+            await this.record(tx, intent, outcome, metaExtra);
+          });
+        }
+      });
+    }
+    return candidates;
   }
 
   static supports(version: Version) {
@@ -144,6 +224,7 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
 
   async afterCommit(attemptId?:string) {
     if (!this.sms.available()) return;
+    const digestEnabled = isDutySmsDigestEnabled();
     try {
       const events = await this.prisma.$queryRaw<AuditLog[]>(Prisma.sql`
         SELECT queued.* FROM "AuditLog" queued
@@ -154,7 +235,11 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
               AND receipt."metadata"->>'intentId' = queued."id")
         ORDER BY queued."createdAt", queued."id" LIMIT 100
       `);
-      for (const intent of events) await this.dispatch(intent);
+      for (const intent of events) {
+        const data = intent.metadata as Prisma.JsonObject | null;
+        if (digestEnabled && !attemptId && data?.stage !== "correction") continue;
+        await this.dispatch(intent);
+      }
     } catch {
       this.logger.warn("合同待办短信暂未完成，保留记录以供核对");
     }
@@ -209,7 +294,12 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
       scopeName:project.name,initiatorName:applicant?.name??"发起人待核对",subject:contract.name,
       participants:[version.companyEntityNameSnapshot??contract.companyEntityName,contract.counterparty].filter((name):name is string=>Boolean(name)),
       amountText:version.amountYuan!=null&&version.amountLimitType!=="uncapped"?`${version.amountYuan.toFixed(4)} 元`:"金额待确定",
-      targetPath:approvalDutyTarget("contract",contract.code)
+      targetPath:approvalDutyTarget("contract",contract.code),
+      smsRoute: stage === "correction"
+        ? { domain: "contract", kind: "rejected" }
+        : stage === "seal" || stage === "archive"
+          ? { domain: "seal_archive", kind: "duty" }
+          : { domain: "contract", kind: "duty" }
     };
     return {phone:user.phone??"",message};
   }
@@ -268,8 +358,12 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
     if(!events.length)status="queued";
     else if(terminal==="cancelled")status="cancelled";
     else if(event(claimId)==="dispatch_claimed" && (terminal==="failed" || terminal==="accepted"))status=terminal;
-    return {attemptId:attempt.id,status,canRetry:status==="failed"&&this.sms.available(),
-      dutyName:String((attempt.metadata as Prisma.JsonObject).dutyName)};
+    const attemptMeta = attempt.metadata as Prisma.JsonObject;
+    const decorated = decorateAuditDutyNoticeStatus(
+      { attemptId: attempt.id, status, canRetry: status === "failed" && this.sms.available() },
+      { available: this.sms.available(), isImmediate: attemptMeta.stage === "correction" }
+    );
+    return { ...decorated, dutyName: String(attemptMeta.dutyName) };
   }
 
   private async currentNoticeAttempts(tx:Prisma.TransactionClient,versionId:string,actor:string) {
@@ -323,10 +417,10 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
     return result.status;
   }
 
-  private record(tx: Pick<Prisma.TransactionClient, "auditLog">, intent: AuditLog, event: string) {
+  private record(tx: Pick<Prisma.TransactionClient, "auditLog">, intent: AuditLog, event: string, extra?: Record<string, unknown>) {
     return tx.auditLog.createMany({ skipDuplicates: true, data: [{
       id: digest(intent.id, event === "dispatch_claimed" ? "claim" : "terminal"), businessType: KIND, businessId: intent.businessId,
-      action: event, actorUserId: intent.actorUserId, metadata: { kind: KIND, event, intentId: intent.id }
+      action: event, actorUserId: intent.actorUserId, metadata: { kind: KIND, event, intentId: intent.id, ...(extra ?? {}) } as Prisma.InputJsonObject
     }] });
   }
 }

@@ -4,7 +4,6 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
-  Logger,
   NotFoundException,
   Optional
 } from "@nestjs/common";
@@ -22,6 +21,7 @@ import {
   type NotionBillRow
 } from "@jiangkong/shared-domain";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { AuditService } from "../audit/audit.service";
 import { ensureDownstreamBusinessPartyInTransaction } from "../business-party/business-party-auto-ingest";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
@@ -392,18 +392,17 @@ function parseOpeningAmounts(body: Record<string, unknown>, fallback?: SimpleTak
 
 @Injectable()
 export class ContractSimpleTakeoverService {
-  private readonly logger = new Logger(ContractSimpleTakeoverService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly visibility: ProjectVisibilityService,
     private readonly files: FileService,
     private readonly audit: AuditService,
     private readonly freeze: OperationalWriteFreezeService,
-    @Optional() private readonly sms?: ApprovalSmsService,
+    @Optional() _sms?: ApprovalSmsService,
     @Optional()
     @Inject(OperatingSourceReplayService)
-    private readonly operatingSources: OperatingSourceAppendPort = missingOperatingSourceReplayService()
+    private readonly operatingSources: OperatingSourceAppendPort = missingOperatingSourceReplayService(),
+    @Optional() private readonly independentNotices?: IndependentRejectionNotificationService
   ) {}
 
   async list(actor: string, filters: { projectId?: string; status?: string } = {}) {
@@ -1132,11 +1131,23 @@ export class ContractSimpleTakeoverService {
         }
       });
       const financeReviewers = await this.loadFinanceReviewers(tx, scope.takeover.projectId);
+      if (this.independentNotices && financeReviewers.length > 0) {
+        await this.independentNotices.queueDuty(tx, {
+          domain: "fund_ledger",
+          reviewKind: "contract_simple_takeover_finance",
+          businessId: scope.takeover.id,
+          recipientUserIds: financeReviewers.map(reviewer => reviewer.id),
+          actorUserId: actor,
+          eventKey: `submit:${now.toISOString()}`
+        });
+      }
       const updatedSnapshot = await this.snapshot(tx, { ...scope, takeover: updatedTakeover }, actor);
       return { snapshot: updatedSnapshot, financeReviewers };
     });
 
-    await this.notifyRecipientsBestEffort(takeoverId, result.financeReviewers, "历史合同期初金额核对", "财务");
+    if (this.independentNotices && result.financeReviewers.length > 0) {
+      void this.independentNotices.afterCommit();
+    }
     return result.snapshot;
   }
 
@@ -1194,6 +1205,16 @@ export class ContractSimpleTakeoverService {
         }
       });
       const directors = await this.loadContractDirectors(tx);
+      if (this.independentNotices && directors.length > 0) {
+        await this.independentNotices.queueDuty(tx, {
+          domain: "fund_ledger",
+          reviewKind: "contract_simple_takeover_review",
+          businessId: scope.takeover.id,
+          recipientUserIds: directors.map(director => director.id),
+          actorUserId: actor,
+          eventKey: `finance_confirm:${now.toISOString()}`
+        });
+      }
       const updatedSnapshot = await this.snapshot(
         tx,
         { ...scope, version: updatedVersion, takeover: updatedTakeover },
@@ -1202,7 +1223,9 @@ export class ContractSimpleTakeoverService {
       return { snapshot: updatedSnapshot, directors };
     });
 
-    await this.notifyRecipientsBestEffort(takeoverId, result.directors, "历史合同接管复核", "合同部主管");
+    if (this.independentNotices && result.directors.length > 0) {
+      void this.independentNotices.afterCommit();
+    }
     return result.snapshot;
   }
 
@@ -2419,23 +2442,6 @@ export class ContractSimpleTakeoverService {
       where: { id: { in: Array.from(new Set(assignments.map(a => a.userId))) }, isActive: true },
       select: { id: true, name: true, phone: true }
     });
-  }
-
-  private async notifyRecipientsBestEffort(
-    takeoverId: string,
-    recipients: Array<{ id: string; name: string; phone: string | null }>,
-    businessLabel: string,
-    nodeName: string
-  ) {
-    if (!this.sms?.available()) return;
-    for (const recipient of recipients) {
-      if (!recipient.phone?.trim()) continue;
-      try {
-        await this.sms.send(recipient.phone.trim(), businessLabel, nodeName);
-      } catch (error) {
-        this.logger.warn(`历史合同接管 ${takeoverId} 推送短信给${nodeName} ${recipient.id} 失败: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    }
   }
 
   private async snapshot(tx: Tx, { takeover, contract, version }: TakeoverScope, actor: string) {

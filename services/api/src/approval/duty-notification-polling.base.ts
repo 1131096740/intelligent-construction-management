@@ -9,13 +9,17 @@ import type { PrismaService } from "../database/prisma.service";
 import type { ApprovalSmsService } from "./approval-sms.service";
 import {
   auditDutyNoticeStatus,
+  collectAuditDutyDigestCandidates,
   dispatchAuditDutyNotices,
   retryFailedAuditDutyNotice,
   type DutyDispatchMessage
 } from "./audit-duty-notification-delivery";
 import {
   DUTY_OUTBOX_IDLE_BASE_MS,
-  getDutyNotificationOutboxDispatcher
+  getDutyNotificationOutboxDispatcher,
+  type DutyBatchDispatchResult,
+  type DutyDigestCandidate,
+  type DutyManualRemindMatch
 } from "./duty-notification-outbox-dispatcher";
 
 /** Base idle interval of the unified DutyNotificationOutbox dispatcher (backs off up to 5 min). */
@@ -64,7 +68,10 @@ export abstract class DutyNotificationPollingBase
    * Subclasses should let transient DB/runtime errors propagate so the unified
    * outbox dispatcher can apply retry backoff instead of prematurely marking dispatched.
    */
-  protected dispatchOutboxBatch(_kind: string, _intentIds: readonly string[]): Promise<void> {
+  protected dispatchOutboxBatch(
+    _kind: string,
+    _intentIds: readonly string[]
+  ): Promise<void | DutyBatchDispatchResult> {
     void _kind;
     void _intentIds;
     return this.runPollingTick();
@@ -72,6 +79,9 @@ export abstract class DutyNotificationPollingBase
 
   /** Optional low-frequency active-only roster reconciler (e.g. spot/general/expense). */
   protected reconcilePendingDuties?(): Promise<boolean | void>;
+
+  /** Optional digest candidate collector for weekday 09:30 / 14:30 consolidated SMS. */
+  protected collectDigestCandidates?(_now: Date): Promise<readonly DutyDigestCandidate[]>;
 
   onModuleInit() {
     if (!shouldRunBackgroundWorkers() || !this.canStartPolling()) {
@@ -86,6 +96,9 @@ export abstract class DutyNotificationPollingBase
       dispatchBatch: (kind, intentIds) => this.dispatchOutboxBatch(kind, intentIds),
       ...(this.reconcilePendingDuties
         ? { reconcilePending: () => this.reconcilePendingDuties!() }
+        : {}),
+      ...(this.collectDigestCandidates
+        ? { collectDigestCandidates: (now: Date) => this.collectDigestCandidates!(now) }
         : {})
     });
   }
@@ -137,6 +150,8 @@ export abstract class AuditDutyNotificationServiceBase extends DutyNotificationP
     action: string
   ): Promise<void>;
 
+  protected resolveManualRemindMatch?(_intent: AuditLog): DutyManualRemindMatch | undefined;
+
   protected noticeAccess(scope?: Readonly<Record<string, string | number>>) {
     const prepareAudit = this.prepareNoticeAudit
       ? (tx: Prisma.TransactionClient, intent: AuditLog, id: string, action: string) =>
@@ -162,7 +177,7 @@ export abstract class AuditDutyNotificationServiceBase extends DutyNotificationP
   protected override dispatchOutboxBatch(
     _kind: string,
     intentIds: readonly string[]
-  ): Promise<void> {
+  ): Promise<DutyBatchDispatchResult> {
     const access = this.noticeAccess();
     return dispatchAuditDutyNotices(
       this.prisma,
@@ -172,6 +187,18 @@ export abstract class AuditDutyNotificationServiceBase extends DutyNotificationP
       access.currentMessage,
       access.prepareAudit,
       intentIds
+    );
+  }
+
+  protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    const access = this.noticeAccess();
+    return collectAuditDutyDigestCandidates(
+      this.prisma,
+      this.noticeKind,
+      access.lockDuty,
+      access.currentMessage,
+      access.prepareAudit,
+      this.resolveManualRemindMatch ? (intent) => this.resolveManualRemindMatch!(intent) : undefined
     );
   }
 
