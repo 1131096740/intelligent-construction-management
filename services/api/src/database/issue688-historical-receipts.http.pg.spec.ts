@@ -2085,6 +2085,47 @@ testFn(
       });
 
       // P0-2: verify status + includeReversed=false filter combination on both list endpoints
+      const crPendingForFilter = await exchange(
+        "s6-cr-pending-for-filter-201",
+        "POST",
+        "/project-cash-returns",
+        201,
+        actors.financeStaff.token,
+        {
+          openingTreatment: "included_in_opening",
+          idempotencyKey: randomUUID(),
+          projectId: project1.id,
+          sourceKind: "other",
+          grossReturnedAmountYuan: "50.00",
+          netCashReceivedYuan: "50.00",
+          handlingFeeYuan: "0.00",
+          receivedOn: "2026-12-05",
+          evidenceReference: "待复核现金回流列表筛选探针"
+        }
+      );
+      expect(crPendingForFilter.body.status).toBe("pending_review");
+
+      const advPendingForFilter = await exchange(
+        "s6-adv-pending-for-filter-201",
+        "POST",
+        "/fund-account-advance-receipts",
+        201,
+        actors.financeStaff.token,
+        {
+          scopeKey: `company:${companyA.id}`,
+          openingTreatment: "included_in_opening",
+          idempotencyKey: randomUUID(),
+          contributorKind: "person",
+          contributorName: personParty.name,
+          projectId: project1.id,
+          amountYuan: "80.0000",
+          historicalRepaymentStatus: "unrepaid",
+          receivedOn: "2026-12-05",
+          evidenceReference: "待复核垫资列表筛选探针"
+        }
+      );
+      expect(advPendingForFilter.body.status).toBe("pending_review");
+
       const crPendingFiltered = await exchange(
         "s6-cr-list-pending-no-rev-200",
         "GET",
@@ -2092,9 +2133,9 @@ testFn(
         200,
         actors.financeAccountant.token
       );
-      expect(
-        (crPendingFiltered.body.items as Array<{ status: string }>).every((row) => row.status === "pending_review")
-      ).toBe(true);
+      const crPendingItems = crPendingFiltered.body.items as Array<{ id: string; status: string }>;
+      expect(crPendingItems.some((row) => row.id === crPendingForFilter.body.id)).toBe(true);
+      expect(crPendingItems.every((row) => row.status === "pending_review")).toBe(true);
       const crReversedExcluded = await exchange(
         "s6-cr-list-rev-excluded-200",
         "GET",
@@ -2111,10 +2152,9 @@ testFn(
         200,
         actors.financeAccountant.token
       );
-      expect(advPendingFiltered.body.items.length).toBeGreaterThan(0);
-      expect(
-        (advPendingFiltered.body.items as Array<{ status: string }>).every((row) => row.status === "pending_review")
-      ).toBe(true);
+      const advPendingItems = advPendingFiltered.body.items as Array<{ id: string; status: string }>;
+      expect(advPendingItems.some((row) => row.id === advPendingForFilter.body.id)).toBe(true);
+      expect(advPendingItems.every((row) => row.status === "pending_review")).toBe(true);
       const advReversedExcluded = await exchange(
         "s6-adv-list-rev-excluded-200",
         "GET",
