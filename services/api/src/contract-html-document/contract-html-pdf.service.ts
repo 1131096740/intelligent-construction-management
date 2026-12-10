@@ -1,11 +1,16 @@
-import { BadRequestException, Injectable, Logger, ServiceUnavailableException, type OnModuleDestroy } from "@nestjs/common";
-import { access, readFile } from "node:fs/promises";
-import { constants } from "node:fs";
+import { BadRequestException, Injectable, Logger, Optional, ServiceUnavailableException, type OnModuleDestroy } from "@nestjs/common";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
-import { chromium, type Browser, type BrowserContext } from "playwright-core";
+import PDFKitDocument = require("pdfkit");
 import sharpModule = require("sharp");
-import { sanitizeContractHtml, escapeContractHtml } from "./contract-html-sanitizer";
+import {
+  findSharedChromiumExecutable,
+  SharedChromiumService,
+  sharedChromiumPool,
+  type SharedChromiumPool
+} from "../pdf/shared-chromium.service";
+import { sanitizeContractHtml } from "./contract-html-sanitizer";
 
 const sharp = sharpModule as unknown as typeof import("sharp").default;
 
@@ -15,59 +20,58 @@ export interface ContractPdfAttachment {
   buffer: Buffer;
 }
 
-const SYSTEM_CHROMIUM = [
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/usr/bin/chromium",
-  "/usr/bin/chromium-browser",
-  "/usr/bin/google-chrome"
-];
 const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
 const PDF_EPOCH = new Date("2000-01-01T00:00:00.000Z");
 
-export async function findContractChromiumExecutable() {
-  const candidates = [process.env.CHROME_EXECUTABLE_PATH?.trim(), chromium.executablePath(), ...SYSTEM_CHROMIUM];
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    try {
-      await access(candidate, constants.X_OK);
-      return candidate;
-    } catch {
-      // Continue to the next installed executable.
-    }
+// Exact A4 dimensions in PDF points (72 pt/in) matching CSS `@page { size: A4; margin: 20mm }`.
+const A4_PORTRAIT_WIDTH_PT = 595.28;
+const A4_PORTRAIT_HEIGHT_PT = 841.89;
+const MM_TO_PT = 72 / 25.4;
+const APPENDIX_MARGIN_PT = 20 * MM_TO_PT;
+const APPENDIX_HEADER_HEIGHT_PT = 28;
+const APPENDIX_HEADER_GAP_PT = 6 * MM_TO_PT;
+
+let cachedAppendixFontBuffer: Buffer | null = null;
+function getAppendixFontBuffer(): Buffer {
+  if (!cachedAppendixFontBuffer) {
+    cachedAppendixFontBuffer = readFileSync(FONT_PATH);
   }
-  return null;
+  return cachedAppendixFontBuffer;
 }
 
-function printDocument(html: string, fontFace: string) {
+export async function findContractChromiumExecutable() {
+  return findSharedChromiumExecutable();
+}
+
+function printDocument(html: string) {
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src data:; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <style>
-    ${fontFace}
     @page {
       size: A4; margin: 25mm 30mm 25mm 30mm;
       @bottom-center {
         content: "第 " counter(page) " 页 / 共 " counter(pages) " 页";
-        font: 9pt "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Contract Chinese", serif;
+        font: 9pt "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Noto Sans SC", "Noto Sans CJK SC", "Songti SC", "PingFang SC", serif;
       }
     }
     * { box-sizing: border-box; }
     body {
       margin: 0; color: #000000;
-      font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", "Contract Chinese", serif;
+      font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif;
       font-size: 14pt; line-height: 25pt;
       font-synthesis: weight style; overflow-wrap: anywhere; -webkit-print-color-adjust: exact; print-color-adjust: exact;
     }
     h1,h2,h3,h4 { margin: 0; line-height: 25pt; break-after: avoid; font-weight: 400; }
     h1 {
-      font-family: "Times New Roman", "方正小标宋简体", "FZXiaoBiaoSong-B05S", "Songti SC", "STSong", "SimSun", "Contract Chinese", serif;
+      font-family: "Times New Roman", "方正小标宋简体", "FZXiaoBiaoSong-B05S", "Songti SC", "STSong", "SimSun", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif;
       font-size: 22pt; line-height: 25pt; text-align: center; text-indent: 0; margin: 0 0 12pt;
     }
     h2 {
-      font-family: "Times New Roman", "方正黑体简体", "FZHei-B01S", "黑体", "SimHei", "Heiti SC", "STHeiti", "Contract Chinese", sans-serif;
+      font-family: "Times New Roman", "方正黑体简体", "FZHei-B01S", "黑体", "SimHei", "Heiti SC", "STHeiti", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", sans-serif;
       font-size: 14pt; font-weight: 400; text-indent: 2em; margin-top: 6pt;
     }
     h3 {
-      font-family: "Times New Roman", "楷体_GB2312", "KaiTi_GB2312", "KaiTi", "Kaiti SC", "STKaiti", "Contract Chinese", serif;
+      font-family: "Times New Roman", "楷体_GB2312", "KaiTi_GB2312", "KaiTi", "Kaiti SC", "STKaiti", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif;
       font-size: 14pt; text-indent: 2em;
     }
     h4 { font-size: 14pt; text-indent: 2em; }
@@ -80,7 +84,7 @@ function printDocument(html: string, fontFace: string) {
     blockquote { border-left: 1pt solid #666; padding-left: 3mm; margin: 0; }
     table {
       width: 100%; max-width: 100%; table-layout: fixed; border-collapse: collapse; margin: 6pt 0;
-      font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", "Contract Chinese", serif;
+      font-family: "Times New Roman", "仿宋_GB2312", "FangSong_GB2312", "FangSong", "STFangsong", "Songti SC", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", serif;
       font-size: 10.5pt; line-height: 1.4;
     }
     thead { display: table-header-group; } tfoot { display: table-footer-group; }
@@ -114,102 +118,98 @@ function printDocument(html: string, fontFace: string) {
   </style></head><body>${html}</body></html>`;
 }
 
-function imageAppendixDocument(title: string, dataUri: string, landscape: boolean, fontFace: string) {
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; font-src data:; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-  <style>
-    ${fontFace}
-    @page { size: A4 ${landscape ? "landscape" : "portrait"}; margin: 20mm 20mm 20mm 20mm; }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; width: 100%; height: 100%; }
-    body { display: flex; flex-direction: column; align-items: center; color: #000000; font-synthesis: weight style; }
-    h2 {
-      width: 100%; margin: 0 0 6mm; text-align: center; font-weight: 400; font-size: 14pt; line-height: 25pt;
-      font-family: "Times New Roman", "方正黑体简体", "FZHei-B01S", "黑体", "SimHei", "Heiti SC", "STHeiti", "Contract Chinese", sans-serif;
+async function renderAppendixTitleOverlayPdf(
+  title: string,
+  pageWidth: number,
+  pageHeight: number
+): Promise<Buffer> {
+  const doc = new PDFKitDocument({
+    autoFirstPage: false,
+    compress: true,
+    info: {
+      CreationDate: PDF_EPOCH,
+      ModDate: PDF_EPOCH
     }
-    .frame { flex: 1; width: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; }
-    img { max-width: 100%; max-height: ${landscape ? "155mm" : "240mm"}; object-fit: contain; display: block; }
-  </style></head><body><h2>${escapeContractHtml(title)}</h2><div class="frame"><img src="${dataUri}" alt=""></div></body></html>`;
+  });
+  doc.registerFont("cn", getAppendixFontBuffer());
+  const chunks: Buffer[] = [];
+  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<Buffer>((resolveDone, rejectDone) => {
+    doc.on("end", () => resolveDone(Buffer.concat(chunks)));
+    doc.on("error", rejectDone);
+  });
+  doc.addPage({ size: [pageWidth, pageHeight], margin: 0 });
+  doc
+    .font("cn")
+    .fontSize(14)
+    .fillColor("#000000")
+    .text(title, APPENDIX_MARGIN_PT, APPENDIX_MARGIN_PT, {
+      width: pageWidth - APPENDIX_MARGIN_PT * 2,
+      align: "center",
+      lineBreak: false,
+      ellipsis: true
+    });
+  doc.end();
+  return done;
 }
 
 @Injectable()
 export class ContractHtmlPdfService implements OnModuleDestroy {
   private readonly logger = new Logger(ContractHtmlPdfService.name);
-  private browser: Browser | undefined;
-  private fontFace: Promise<string> | undefined;
-  private queue: Promise<void> = Promise.resolve();
-  private pending = 0;
-  private closing = false;
+  private readonly chromiumPool: SharedChromiumPool;
 
-  async render(html: string, attachments: readonly ContractPdfAttachment[] = []): Promise<Buffer> {
-    if (this.closing || this.pending >= 8) {
-      throw new ServiceUnavailableException("正文 PDF 正在处理，请稍后重试");
-    }
-    const sanitized = sanitizeContractHtml(html);
-    this.pending += 1;
-    const task = this.queue.then(() => this.renderQueued(sanitized.html, attachments));
-    this.queue = task.then(() => undefined, () => undefined);
-    try {
-      return await task;
-    } finally {
-      this.pending -= 1;
-    }
+  constructor(@Optional() sharedChromium?: SharedChromiumService) {
+    this.chromiumPool = sharedChromium?.pool ?? sharedChromiumPool;
   }
 
-  private async renderQueued(html: string, attachments: readonly ContractPdfAttachment[]) {
-    let context: BrowserContext | undefined;
-    let pdfTimeout: NodeJS.Timeout | undefined;
+  async render(html: string, attachments: readonly ContractPdfAttachment[] = []): Promise<Buffer> {
+    const sanitized = sanitizeContractHtml(html);
+    let bodyBytes: Uint8Array;
     try {
-      if (this.closing) throw new ServiceUnavailableException("正文 PDF 服务正在重启，请稍后重试");
-      if (!this.browser?.isConnected()) {
-        const executablePath = await findContractChromiumExecutable();
-        if (!executablePath) throw new ServiceUnavailableException("正文 PDF 服务暂未就绪，请联系管理员");
-        this.browser = await chromium.launch({
-          executablePath,
-          timeout: 15_000,
-          args: ["--disable-background-networking", "--disable-component-update", "--no-proxy-server"]
-        });
-      }
-      this.fontFace ??= readFile(FONT_PATH).then(
-        (font) => `@font-face { font-family: "Contract Chinese"; src: url(data:font/otf;base64,${font.toString("base64")}) format("opentype"); font-display: block; }`,
-        () => ""
+      bodyBytes = await this.chromiumPool.withContext(
+        async (context) => {
+          let pdfTimeout: NodeJS.Timeout | undefined;
+          const page = await context.newPage();
+          try {
+            await page.route("**/*", (route) => route.abort());
+            await page.setContent(printDocument(sanitized.html), { waitUntil: "load", timeout: 15_000 });
+            return await Promise.race([
+              page.pdf({ preferCSSPageSize: true, printBackground: true }),
+              new Promise<never>((_resolve, reject) => {
+                pdfTimeout = setTimeout(() => reject(new Error("正文 PDF 生成超时")), 20_000);
+              })
+            ]);
+          } finally {
+            clearTimeout(pdfTimeout);
+            await page.close().catch(() => undefined);
+          }
+        },
+        { unavailableMessage: "正文 PDF 服务暂未就绪，请联系管理员" }
       );
-      const fontFace = await this.fontFace;
-      context = await this.browser.newContext({ javaScriptEnabled: false, serviceWorkers: "block", offline: true });
-      const page = await context.newPage();
-      await page.route("**/*", (route) => route.abort());
-      await page.setContent(printDocument(html, fontFace), { waitUntil: "load", timeout: 15_000 });
-      const bytes = await Promise.race([
-        page.pdf({ preferCSSPageSize: true, printBackground: true }),
-        new Promise<never>((_resolve, reject) => {
-          pdfTimeout = setTimeout(() => reject(new Error("正文 PDF 生成超时")), 20_000);
-        })
-      ]);
-      const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
-      for (let index = 0; index < attachments.length; index++) {
-        await this.appendAttachment(pdf, context, fontFace, attachments[index], index + 1);
-      }
-      pdf.setCreationDate(PDF_EPOCH);
-      pdf.setModificationDate(PDF_EPOCH);
-      return Buffer.from(await pdf.save());
     } catch (error) {
-      await this.closeBrowser();
       if (error instanceof ServiceUnavailableException || error instanceof BadRequestException) throw error;
       this.logger.error("生成合同正文 PDF 失败");
       throw new ServiceUnavailableException("正文 PDF 生成失败，请稍后重试");
-    } finally {
-      clearTimeout(pdfTimeout);
-      await context?.close().catch(() => this.logger.warn("关闭合同正文打印页面失败"));
     }
+
+    const pdf = await PDFDocument.load(bodyBytes, { updateMetadata: false });
+    for (let index = 0; index < attachments.length; index += 1) {
+      await this.appendAttachment(pdf, attachments[index], index + 1);
+    }
+    pdf.setCreationDate(PDF_EPOCH);
+    pdf.setModificationDate(PDF_EPOCH);
+    return Buffer.from(await pdf.save());
   }
 
+  /**
+   * Appends PDF or image attachments directly via pdf-lib (zero Chromium browser pages for images).
+   * Preserves exact A4 portrait/landscape dimensions, 20mm margins, Chinese title header, and aspect ratio.
+   */
   private async appendAttachment(
     pdf: PDFDocument,
-    context: BrowserContext,
-    fontFace: string,
     attachment: ContractPdfAttachment,
     index: number
-  ) {
+  ): Promise<void> {
     try {
       if (attachment.mimeType === "application/pdf") {
         const source = await PDFDocument.load(attachment.buffer, { ignoreEncryption: true, updateMetadata: false });
@@ -218,39 +218,43 @@ export class ContractHtmlPdfService implements OnModuleDestroy {
         return;
       }
       if (/^image\/(jpeg|png|webp)$/iu.test(attachment.mimeType)) {
-        const pipeline = sharp(attachment.buffer).rotate().resize(2400, 2400, { fit: "inside", withoutEnlargement: true });
+        const pipeline = sharp(attachment.buffer)
+          .rotate()
+          .resize(2400, 2400, { fit: "inside", withoutEnlargement: true });
         const isJpeg = attachment.mimeType.toLowerCase() === "image/jpeg";
-        const { data, info } = await (isJpeg ? pipeline.jpeg({ quality: 88 }) : pipeline.png()).toBuffer({ resolveWithObject: true });
+        const { data, info } = await (isJpeg ? pipeline.jpeg({ quality: 88 }) : pipeline.png()).toBuffer({
+          resolveWithObject: true
+        });
         const landscape = info.width > info.height * 1.15;
-        const mime = isJpeg ? "image/jpeg" : "image/png";
-        const dataUri = `data:${mime};base64,${data.toString("base64")}`;
+        const pageWidth = landscape ? A4_PORTRAIT_HEIGHT_PT : A4_PORTRAIT_WIDTH_PT;
+        const pageHeight = landscape ? A4_PORTRAIT_WIDTH_PT : A4_PORTRAIT_HEIGHT_PT;
         const label = `附件${index}：${attachment.originalName.replace(/\.[^.]+$/u, "")}`;
-        const appendixPage = await context.newPage();
-        try {
-          await appendixPage.route("**/*", (route) => route.abort());
-          await appendixPage.setContent(imageAppendixDocument(label, dataUri, landscape, fontFace), { waitUntil: "load", timeout: 15_000 });
-          const appendixBytes = await appendixPage.pdf({ preferCSSPageSize: true, printBackground: true });
-          const appendixPdf = await PDFDocument.load(appendixBytes, { updateMetadata: false });
-          const pages = await pdf.copyPages(appendixPdf, appendixPdf.getPageIndices());
-          for (const item of pages) pdf.addPage(item);
-        } finally {
-          await appendixPage.close().catch(() => undefined);
-        }
+
+        const embeddedImage = isJpeg ? await pdf.embedJpg(data) : await pdf.embedPng(data);
+        const titlePdfBytes = await renderAppendixTitleOverlayPdf(label, pageWidth, pageHeight);
+        const [titleOverlay] = await pdf.embedPdf(titlePdfBytes, [0]);
+
+        const page = pdf.addPage([pageWidth, pageHeight]);
+        page.drawPage(titleOverlay, { x: 0, y: 0 });
+
+        const maxFrameWidth = pageWidth - APPENDIX_MARGIN_PT * 2;
+        const maxFrameHeight = Math.max(
+          72,
+          pageHeight - APPENDIX_MARGIN_PT * 2 - APPENDIX_HEADER_HEIGHT_PT - APPENDIX_HEADER_GAP_PT
+        );
+        const scale = Math.min(maxFrameWidth / embeddedImage.width, maxFrameHeight / embeddedImage.height);
+        const drawWidth = embeddedImage.width * scale;
+        const drawHeight = embeddedImage.height * scale;
+        const x = APPENDIX_MARGIN_PT + (maxFrameWidth - drawWidth) / 2;
+        const y = APPENDIX_MARGIN_PT + (maxFrameHeight - drawHeight) / 2;
+        page.drawImage(embeddedImage, { x, y, width: drawWidth, height: drawHeight });
       }
     } catch {
       throw new BadRequestException("资质附件无法合并进合同正文，请确认附件未加密且文件完好");
     }
   }
 
-  private async closeBrowser() {
-    const browser = this.browser;
-    this.browser = undefined;
-    await browser?.close().catch(() => this.logger.warn("关闭合同正文打印程序失败"));
-  }
-
   async onModuleDestroy() {
-    this.closing = true;
-    await this.queue;
-    await this.closeBrowser();
+    await this.chromiumPool.close();
   }
 }
