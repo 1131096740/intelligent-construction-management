@@ -23,7 +23,7 @@ export interface ProcurementDetail extends ProcurementListItem {
   approvals: Array<{ id: string; status: string; nodes: Array<{ name: string; approved: boolean }>; actions: Array<{ action: string; actorName: string; comment: string | null; createdAt: string }> }>;
   submissions: Array<{ approvalInstanceId: string; submittedAt: string; reason: string; category: string; requestProtocolVersion?: number; estimatedAmount?: string | null; requestedAmountCents: string | null; companyName?: string | null; companyNameSnapshot?: string | null }>;
   payments: Array<{ canOpen: boolean; canCancel: boolean; id: string; code: string; claimType?: string; payeeName?: string | null; applicantName?: string | null; status: string; requestedAmountCents: string; fundedAmountCents: string; createdAt?: string }>;
-  paymentSummary: { paymentCount?: number; totalRequestedAmountCents?: string; totalPaidAmountCents?: string; reservedAmountCents: string | null; availableAmountCents: string | null }; canRequestPayment: boolean;
+  paymentSummary: { paymentCount?: number; totalRequestedAmountCents?: string | null; totalPaidAmountCents?: string | null; reservedAmountCents: string | null; availableAmountCents: string | null }; canRequestPayment: boolean;
 }
 export interface ProcurementOptions {
   entryDefinition: BusinessEntrySceneDefinition; requestEntryDefinition?: BusinessEntrySceneDefinition; canCreate: boolean; canCreateCompanyDaily?: boolean;
