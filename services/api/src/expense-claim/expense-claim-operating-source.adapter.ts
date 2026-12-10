@@ -74,7 +74,9 @@ type ExpenseClaimPaymentExecutionRow = {
   amountCents: bigint;
   paidAt: Date;
   paymentMethod: string;
-  voucherFileId: string;
+  voucherFileId: string | null;
+  paymentBatchId?: string | null;
+  paymentBatch?: { id: string; code: string; voucherFileId: string } | null;
   recordedByUserId: string;
   note: string | null;
   createdAt: Date;
@@ -352,6 +354,7 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
     if (!claims.length) return [];
     const rows = await tx.expenseClaimPaymentExecution.findMany({
       where: { expenseClaimId: { in: claims.map((claim) => claim.id) } },
+      include: { paymentBatch: { select: { id: true, code: true, voucherFileId: true } } },
       orderBy: [{ paidAt: "asc" }, { id: "asc" }]
     });
     return Promise.all(
@@ -364,7 +367,8 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
     locator: OperatingSourceLocator
   ): Promise<OperatingSourceSnapshot | null> {
     const row = await tx.expenseClaimPaymentExecution.findUnique({
-      where: { id: locator.sourceBusinessId }
+      where: { id: locator.sourceBusinessId },
+      include: { paymentBatch: { select: { id: true, code: true, voucherFileId: true } } }
     });
     if (!row) return null;
     const claim = await tx.expenseClaim.findUnique({
@@ -486,6 +490,16 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
     if (!registeredFunding && !claim.paymentSubjectCompanyEntityId) {
       throw new BadRequestException("费用实际付款缺少冻结付款主体");
     }
+    const batch = row.paymentBatch ?? (row.paymentBatchId && typeof (tx as { expenseClaimPaymentBatch?: { findUnique?: unknown } }).expenseClaimPaymentBatch?.findUnique === "function"
+      ? await tx.expenseClaimPaymentBatch.findUnique({
+          where: { id: row.paymentBatchId },
+          select: { id: true, code: true, voucherFileId: true }
+        })
+      : null);
+    const effectiveVoucherFileId = row.voucherFileId ?? batch?.voucherFileId ?? null;
+    if (!effectiveVoucherFileId) {
+      throw new BadRequestException("费用实际付款缺少付款凭证文件");
+    }
     const [effectiveDate, affiliate] = await Promise.all([
       readOperatingLedgerEffectiveDate(tx, claim.projectId),
       readAffiliateSnapshot(tx, {
@@ -525,7 +539,13 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
         paidAt: row.paidAt.toISOString(),
         confirmedAt: row.createdAt.toISOString(),
         paymentMethod: row.paymentMethod,
-        voucherFileId: row.voucherFileId,
+        voucherFileId: effectiveVoucherFileId,
+        ...(row.paymentBatchId
+          ? {
+              paymentBatchId: row.paymentBatchId,
+              ...(batch?.code ? { paymentBatchCode: batch.code } : {})
+            }
+          : {}),
         recordedByUserId: row.recordedByUserId,
         note: row.note,
         operatingLedgerEffectiveDate: effectiveDate.toISOString(),

@@ -1,0 +1,725 @@
+import "reflect-metadata";
+
+import type { INestApplication } from "@nestjs/common";
+import { Test } from "@nestjs/testing";
+import { PrismaClient } from "@prisma/client";
+import { hash } from "bcryptjs";
+import { randomUUID } from "node:crypto";
+import { AppModule } from "../app.module";
+import { apiJsonReplacer } from "../api-json-replacer";
+import { ArchiveBundleService } from "../archive/archive-bundle.service";
+import { PrismaService } from "../database/prisma.service";
+import { createApiValidationPipe } from "../validation/api-validation";
+
+const acceptance =
+  process.env.EPIC707_PHASE2_PG16_RUN === "1" ? test : test.skip;
+
+const ONE_PIXEL_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=",
+  "base64"
+);
+
+acceptance(
+  "#710 M3 real PG16 HTTP/SQL verification: ExpenseClaimPaymentBatch, chained funding, public cash + #704 openingTreatment, exclusive voucher guard, ACL, archive ZIP & refund compatibility",
+  async () => {
+    const runtimeUrl = new URL(process.env.DATABASE_URL ?? "");
+    const ownerUrl = new URL(process.env.EPIC707_OWNER_DATABASE_URL ?? "");
+    if (
+      process.env.NODE_ENV !== "test" ||
+      runtimeUrl.hostname !== "127.0.0.1" ||
+      ownerUrl.hostname !== "127.0.0.1" ||
+      !runtimeUrl.port ||
+      process.env.FILE_STORAGE_DRIVER !== "local" ||
+      !process.env.FILE_STORAGE_ROOT
+    ) {
+      throw new Error("EPIC707_PHASE2_REQUIRES_ISOLATED_PG16");
+    }
+
+    const ownerDb = new PrismaClient({ datasources: { db: { url: ownerUrl.href } } });
+    const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const app: INestApplication = module.createNestApplication({ logger: ["error"] });
+
+    try {
+      app.getHttpAdapter().getInstance().set("json replacer", apiJsonReplacer);
+      app.useGlobalPipes(createApiValidationPipe());
+      await app.listen(0, "127.0.0.1");
+      const base = await app.getUrl();
+      const db = app.get(PrismaService);
+
+      // 0. Prove runtime identity is jiangkong_runtime (non-superuser), ExpenseClaimPaymentBatch is SELECT/INSERT only,
+      // and jg_expense_public_cash_batch_witness is completely inaccessible to jiangkong_runtime.
+      const [identity] = await db.$queryRaw<Array<{ actor: string; superuser: boolean }>>`
+        SELECT current_user::text AS actor,
+               (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS superuser
+      `;
+      expect(identity).toEqual({ actor: "jiangkong_runtime", superuser: false });
+      await expect(
+        db.$executeRawUnsafe(`DELETE FROM public."ExpenseClaimPaymentBatch" WHERE 1=0`)
+      ).rejects.toThrow(/permission denied|拒绝了权限/i);
+      await expect(
+        db.$executeRawUnsafe(`UPDATE public."ExpenseClaimPaymentBatch" SET note = 'x' WHERE 1=0`)
+      ).rejects.toThrow(/permission denied|拒绝了权限/i);
+      await expect(
+        db.$queryRawUnsafe(`SELECT count(*)::int FROM public."jg_expense_public_cash_batch_witness"`)
+      ).rejects.toThrow(/permission denied|拒绝了权限/i);
+
+      const suffix = randomUUID().slice(0, 8);
+      const password = `Pw-${randomUUID()}`;
+      const passwordHash = await hash(password, 4);
+
+      const effectiveFrom = new Date("2026-01-01T00:00:00.000Z");
+      const projectA = await ownerDb.project.create({
+        data: {
+          code: `BP-A-${suffix}`,
+          name: `合并付款项目A-${suffix}`,
+          isActive: true
+        }
+      });
+      const projectB = await ownerDb.project.create({
+        data: {
+          code: `BP-B-${suffix}`,
+          name: `合并付款项目B-${suffix}`,
+          isActive: true
+        }
+      });
+      const company = await ownerDb.companyEntity.create({
+        data: {
+          name: `测试建工主体-${suffix}`,
+          unifiedSocialCreditCode: `91530100B${suffix.toUpperCase()}01`,
+          dataStatus: "complete",
+          isActive: true
+        }
+      });
+
+      const request = async (
+        path: string,
+        method = "GET",
+        body?: unknown,
+        token = ""
+      ): Promise<{ status: number; body: Record<string, unknown>; rawText?: string }> => {
+        const headers: Record<string, string> = {};
+        if (token) headers.authorization = `Bearer ${token}`;
+        let payload: BodyInit | undefined;
+        if (body instanceof FormData) {
+          payload = body;
+        } else if (body !== undefined) {
+          headers["content-type"] = "application/json";
+          payload = JSON.stringify(body);
+        }
+        const response = await fetch(`${base}${path}`, { method, headers, body: payload });
+        const text = await response.text();
+        try {
+          return { status: response.status, body: JSON.parse(text) as Record<string, unknown>, rawText: text };
+        } catch {
+          return { status: response.status, body: {}, rawText: text };
+        }
+      };
+
+      const positionConfigs = [
+        { key: "employee", name: "普通员工" },
+        { key: "finance_staff", name: "出纳" },
+        { key: "finance_director", name: "财务主管" },
+        { key: "comprehensive_director", name: "综合部主管" },
+        { key: "project_manager", name: "项目经理" },
+        { key: "chairman", name: "董事长" },
+        { key: "material_staff", name: "项目物资员" }
+      ];
+      const posByKey = new Map<string, string>();
+      for (const spec of positionConfigs) {
+        const pos = await ownerDb.position.upsert({
+          where: { key: spec.key },
+          update: {},
+          create: { key: spec.key, name: spec.name }
+        });
+        posByKey.set(spec.key, pos.id);
+      }
+
+      let phoneSeed = 100;
+      const createUserAndLogin = async (
+        label: string,
+        assignments: Array<{ roleKey: string; projectId?: string | null }>
+      ) => {
+        phoneSeed += 1;
+        const phone = `186${String(10000000 + phoneSeed * 113 + (Number.parseInt(suffix.slice(0, 4), 16) % 90)).slice(0, 8)}`;
+        const user = await ownerDb.user.create({
+          data: {
+            name: label,
+            phone,
+            passwordHash,
+            mustChangePassword: false,
+            isActive: true
+          }
+        });
+        for (const a of assignments) {
+          await ownerDb.userPosition.create({
+            data: {
+              userId: user.id,
+              positionId: posByKey.get(a.roleKey)!,
+              projectId: a.projectId ?? null
+            }
+          });
+        }
+        const login = await request("/auth/login", "POST", { phone, password });
+        expect(login.status).toBe(201);
+        return { user, token: String((login.body.tokens as { accessToken: string }).accessToken) };
+      };
+
+      const applicant = await createUserAndLogin("张三报销人", [
+        { roleKey: "employee", projectId: projectA.id },
+        { roleKey: "employee", projectId: projectB.id }
+      ]);
+      const cashier = await createUserAndLogin("出纳", [
+        { roleKey: "finance_staff" },
+        { roleKey: "finance_staff", projectId: projectA.id },
+        { roleKey: "finance_staff", projectId: projectB.id }
+      ]);
+      const financeDirector = await createUserAndLogin("财务主管", [{ roleKey: "finance_director" }]);
+      const custodian = await createUserAndLogin("综合部主管保管人", [{ roleKey: "comprehensive_director" }]);
+      const projectManagerB = await createUserAndLogin("项目经理B", [{ roleKey: "project_manager", projectId: projectB.id }]);
+      const chairman = await createUserAndLogin("董事长", [{ roleKey: "chairman" }]);
+      const unrelatedB = await createUserAndLogin("项目B物资员", [{ roleKey: "material_staff", projectId: projectB.id }]);
+
+      const party = await ownerDb.businessParty.create({
+        data: {
+          name: `总包企业-${suffix}`,
+          normalizedName: `party-${suffix}`,
+          unifiedSocialCreditCode: `91530100P${suffix.toUpperCase()}01`,
+          createdByUserId: chairman.user.id
+        }
+      });
+      const partyVersion = await ownerDb.businessPartyVersion.create({
+        data: {
+          businessPartyId: party.id,
+          versionNo: 1,
+          snapshot: { name: party.name },
+          createdByUserId: chairman.user.id
+        }
+      });
+      const companyVersion = await ownerDb.companyEntityVersion.create({
+        data: {
+          companyEntityId: company.id,
+          versionNo: 1,
+          name: company.name,
+          unifiedSocialCreditCode: company.unifiedSocialCreditCode,
+          isActive: true,
+          action: "test_master",
+          actorUserId: chairman.user.id
+        }
+      });
+      for (const proj of [projectA, projectB]) {
+        await ownerDb.projectAffiliateAssignment.create({
+          data: {
+            projectId: proj.id,
+            businessPartyId: party.id,
+            businessPartyVersionId: partyVersion.id,
+            affiliateNameSnapshot: party.name,
+            affiliateCreditCodeSnapshot: party.unifiedSocialCreditCode,
+            effectiveFrom,
+            changeReason: "M3 真库验证",
+            assignedByUserId: chairman.user.id
+          }
+        });
+        await ownerDb.projectParticipatingCompany.create({
+          data: {
+            projectId: proj.id,
+            companyEntityId: company.id,
+            companyEntityVersionId: companyVersion.id,
+            companyNameSnapshot: company.name,
+            companyCreditCodeSnapshot: company.unifiedSocialCreditCode,
+            effectiveFrom,
+            changeReason: "M3 真库验证",
+            addedByUserId: chairman.user.id
+          }
+        });
+        await ownerDb.project.update({
+          where: { id: proj.id },
+          data: { operatingLedgerEffectiveDate: effectiveFrom }
+        });
+      }
+
+      for (const approver of [custodian, projectManagerB, financeDirector, chairman]) {
+        const sigForm = new FormData();
+        sigForm.append("file", new Blob([ONE_PIXEL_PNG], { type: "image/png" }), "sig.png");
+        const sigRes = await request("/me/signature/canvas", "POST", sigForm, approver.token);
+        expect(sigRes.status).toBe(201);
+      }
+
+      // Setup company & public_cash fund accounts + initial confirmed balance registrations
+      const companyScopeKey = `company:${company.id}`;
+      const companyAcc = await ownerDb.registeredFundAccount.create({
+        data: {
+          scopeKey: companyScopeKey,
+          kind: "company",
+          companyEntityId: company.id
+        }
+      });
+      const companyReg = await ownerDb.fundAccountBalanceRegistration.create({
+        data: {
+          accountId: companyAcc.id,
+          version: 1,
+          kind: "opening",
+          asOfDate: "2026-12-01",
+          balanceYuan: "5000.0000",
+          reason: "公司账户期初余额核对",
+          evidenceReference: "BANK-INIT-001",
+          reconciliationNote: "期初核对",
+          idempotencyKey: `init-co-${suffix}`,
+          payloadFingerprint: `fp-init-co-${suffix}`,
+          status: "confirmed",
+          createdByUserId: financeDirector.user.id,
+          confirmedByUserId: financeDirector.user.id,
+          confirmedAt: new Date("2026-12-01T00:00:00Z"),
+          sources: {
+            create: [
+              {
+                lineNo: 1,
+                projectId: projectA.id,
+                sourceStatus: "known",
+                sourceName: `${projectA.name}回款`,
+                projectStatus: "project",
+                amountYuan: "3000.0000"
+              },
+              {
+                lineNo: 2,
+                projectId: null,
+                sourceStatus: "known",
+                sourceName: "公司自有资金",
+                projectStatus: "company_daily",
+                amountYuan: "2000.0000"
+              }
+            ]
+          }
+        },
+        include: { sources: true }
+      });
+      const srcProjA = companyReg.sources.find((s) => s.projectId === projectA.id)!;
+      const srcCompanyOwned = companyReg.sources.find((s) => s.projectId === null)!;
+
+      const cashAcc = await ownerDb.registeredFundAccount.create({
+        data: {
+          scopeKey: "public_cash",
+          kind: "public_cash",
+          companyEntityId: null,
+          writeRevision: 1,
+          publicCashCustody: {
+            create: {
+              currentCustodianId: custodian.user.id,
+              initialCustodianId: custodian.user.id,
+              initialIdempotencyKey: `custody-${suffix}`,
+              initialRevision: 1
+            }
+          }
+        }
+      });
+      const cashReg = await ownerDb.fundAccountBalanceRegistration.create({
+        data: {
+          accountId: cashAcc.id,
+          version: 1,
+          kind: "opening",
+          asOfDate: "2026-12-05",
+          balanceYuan: "2000.0000",
+          reason: "公共现金核对余额",
+          evidenceReference: "CASH-INIT-001",
+          reconciliationNote: "公共现金核对",
+          idempotencyKey: `init-cash-${suffix}`,
+          payloadFingerprint: `fp-init-cash-${suffix}`,
+          status: "confirmed",
+          createdByUserId: custodian.user.id,
+          confirmedByUserId: custodian.user.id,
+          confirmedAt: new Date("2026-12-05T00:00:00Z"),
+          sources: {
+            create: [
+              {
+                lineNo: 1,
+                projectId: projectB.id,
+                sourceStatus: "known",
+                sourceName: `${projectB.name}回款`,
+                projectStatus: "project",
+                amountYuan: "2000.0000"
+              }
+            ]
+          }
+        },
+        include: { sources: true }
+      });
+      const srcCashProjB = cashReg.sources[0];
+
+      // Seed approved_pending_payment claims for 张三
+      const createApprovedClaim = async (opts: {
+        code: string;
+        projectId: string | null;
+        amountCents: bigint;
+        bankAccount?: string;
+        withApprovedCostFact?: boolean;
+      }) => {
+        const claim = await ownerDb.expenseClaim.create({
+          data: {
+            code: opts.code,
+            claimType: "reimbursement",
+            status: "approved_pending_payment",
+            projectId: opts.projectId,
+            companyEntityId: company.id,
+            companyEntityNameSnapshot: company.name,
+            applicantUserId: applicant.user.id,
+            applicantNameSnapshot: applicant.user.name,
+            applicantPhoneSnapshot: applicant.user.phone,
+            handledByUserId: applicant.user.id,
+            handledByNameSnapshot: applicant.user.name,
+            payeeNameSnapshot: applicant.user.name,
+            payeeAccountNameSnapshot: applicant.user.name,
+            payeeBankNameSnapshot: "建行昆明分行",
+            payeeBankAccountSnapshot: opts.bankAccount ?? "6227000100029999",
+            reason: `报销测试-${opts.code}`,
+            requestedAmountCents: opts.amountCents,
+            requestedAmountYuan: (Number(opts.amountCents) / 100).toFixed(4),
+            loanOffsetAmountCents: 0n,
+            companyPayableAmountCents: opts.amountCents,
+            fundedAmountCents: 0n,
+            paymentSubject: "pending",
+            submittedAt: new Date("2026-12-02T00:00:00Z"),
+            approvedAt: new Date("2026-12-03T00:00:00Z")
+          }
+        });
+        if (opts.withApprovedCostFact && opts.projectId) {
+          const createHttpClaim = await request(
+            "/expense-claims",
+            "POST",
+            {
+              claimType: "reimbursement",
+              applicantUserId: applicant.user.id,
+              projectId: opts.projectId,
+              companyEntityId: company.id,
+              requestedAmountCents: opts.amountCents.toString(),
+              payeeName: applicant.user.name,
+              payeeAccountName: applicant.user.name,
+              payeeBankName: "建行昆明分行",
+              payeeBankAccount: opts.bankAccount ?? "6227000100029999",
+              reason: `报销测试-${opts.code}`,
+              lines: [
+                {
+                  expenseCategory: "办公费",
+                  occurredOn: "2026-12-02",
+                  purpose: `报销测试-${opts.code}`,
+                  amountCents: opts.amountCents.toString(),
+                  receiptCount: 1,
+                  evidenceType: "invoice"
+                }
+              ]
+            },
+            applicant.token
+          );
+          expect(createHttpClaim.status).toBe(201);
+          const createdId = String(createHttpClaim.body.id);
+          await ownerDb.expenseClaim.delete({ where: { id: claim.id } });
+          const subRes = await request(`/expense-claims/${createdId}/submission`, "POST", {}, applicant.token);
+          expect(subRes.status).toBe(201);
+          const approvers = [custodian, projectManagerB, financeDirector, chairman];
+          for (let round = 0; round < 10; round += 1) {
+            const check = await request(`/expense-claims/${createdId}`, "GET", undefined, chairman.token);
+            if (check.body.status === "approved_pending_payment") {
+              return ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: createdId } });
+            }
+            for (const actor of approvers) {
+              const det = await request(`/expense-claims/${createdId}`, "GET", undefined, actor.token);
+              const approval = det.body.approval as { approvalInstanceId?: string; actionableDuties?: Array<{ index: number }> } | null;
+              const duty = approval?.actionableDuties?.[0];
+              if (duty && approval?.approvalInstanceId) {
+                const appRes = await request(
+                  `/expense-claims/${createdId}/approval`,
+                  "POST",
+                  {
+                    decision: "approve",
+                    approvalInstanceId: approval.approvalInstanceId,
+                    approvalDutyIndex: duty.index
+                  },
+                  actor.token
+                );
+                expect(appRes.status).toBe(201);
+              }
+            }
+          }
+          throw new Error(`Claim ${createdId} failed to approve`);
+        }
+        return claim;
+      };
+
+      const claimA1 = await createApprovedClaim({ code: `BX-A1-${suffix}`, projectId: projectA.id, amountCents: 12000n });
+      const claimDaily = await createApprovedClaim({ code: `BX-D1-${suffix}`, projectId: null, amountCents: 8000n });
+      const claimConflict = await createApprovedClaim({
+        code: `BX-BAD-${suffix}`,
+        projectId: projectA.id,
+        amountCents: 5000n,
+        bankAccount: "6228480099998888"
+      });
+      const claimCashB1 = await createApprovedClaim({
+        code: `BX-CB1-${suffix}`,
+        projectId: projectB.id,
+        amountCents: 6000n,
+        withApprovedCostFact: true
+      });
+      const claimCashB2 = await createApprovedClaim({
+        code: `BX-CB2-${suffix}`,
+        projectId: projectB.id,
+        amountCents: 4000n,
+        withApprovedCostFact: true
+      });
+      const claimOpening1 = await createApprovedClaim({
+        code: `BX-OP1-${suffix}`,
+        projectId: projectA.id,
+        amountCents: 3000n
+      });
+      const claimOpening2 = await createApprovedClaim({
+        code: `BX-OP2-${suffix}`,
+        projectId: projectB.id,
+        amountCents: 2000n
+      });
+
+      const uploadVoucher = async (token: string, scopeKey: string, name: string) => {
+        const fd = new FormData();
+        fd.append("file", new Blob([ONE_PIXEL_PNG], { type: "image/png" }), name);
+        fd.append("scopeKey", scopeKey);
+        const res = await request(
+          `/expense-claims/payment-batches/voucher-file-uploads?scopeKey=${encodeURIComponent(scopeKey)}`,
+          "POST",
+          fd,
+          token
+        );
+        expect(res.status).toBe(201);
+        return String(res.body.id);
+      };
+
+      // 1. Conflict check: mismatched bank account fails preview with 400
+      const badPreview = await request(
+        "/expense-claims/payment-batches/preview",
+        "POST",
+        { claimIds: [claimA1.id, claimConflict.id], scopeKey: companyScopeKey },
+        cashier.token
+      );
+      expect(badPreview.status).toBe(400);
+
+      // 2. Company account batch payment across projectA + company-daily (BX-A1 + BX-D1)
+      const okPreview = await request(
+        "/expense-claims/payment-batches/preview",
+        "POST",
+        { claimIds: [claimA1.id, claimDaily.id], scopeKey: companyScopeKey },
+        cashier.token
+      );
+      expect(okPreview.status).toBe(201);
+      expect(okPreview.body.totalAmountCents).toBe("20000");
+
+      const companyVoucherId = await uploadVoucher(cashier.token, companyScopeKey, "company-batch.png");
+      const batchPayload = {
+        idempotencyKey: `idem-co-${suffix}`,
+        voucherFileId: companyVoucherId,
+        paymentMethod: "bank_transfer",
+        paidAt: "2026-12-06",
+        confirmationPassword: password,
+        registeredFunding: {
+          scopeKey: companyScopeKey,
+          expectedRegistrationId: companyReg.id,
+          openingTreatment: "not_included"
+        },
+        items: [
+          {
+            expenseClaimId: claimA1.id,
+            amountCents: "12000",
+            sourceAllocations: [{ sourceBatchId: srcProjA.id, amountCents: "12000" }]
+          },
+          {
+            expenseClaimId: claimDaily.id,
+            amountCents: "8000",
+            sourceAllocations: [{ sourceBatchId: srcCompanyOwned.id, amountCents: "8000" }]
+          }
+        ]
+      };
+      const createdBatch = await request("/expense-claims/payment-batches", "POST", batchPayload, cashier.token);
+      expect(createdBatch.status).toBe(201);
+      expect(createdBatch.body.claimCount).toBe(2);
+
+      // Idempotency replay returns same batch without re-executing
+      const replayBatch = await request("/expense-claims/payment-batches", "POST", batchPayload, cashier.token);
+      expect(replayBatch.status).toBe(201);
+      expect(replayBatch.body.replayed).toBe(true);
+
+      // Same idempotencyKey with altered payload fails 409
+      const conflictReplay = await request(
+        "/expense-claims/payment-batches",
+        "POST",
+        { ...batchPayload, note: "altered" },
+        cashier.token
+      );
+      expect(conflictReplay.status).toBe(409);
+
+      // Shared voucher collision check: reusing companyVoucherId in another batch must be rejected
+      const reuseVoucherRes = await request(
+        "/expense-claims/payment-batches",
+        "POST",
+        {
+          idempotencyKey: `idem-reuse-${suffix}`,
+          voucherFileId: companyVoucherId,
+          paymentMethod: "bank_transfer",
+          paidAt: "2026-12-06",
+          confirmationPassword: password,
+          registeredFunding: {
+            scopeKey: companyScopeKey,
+            expectedRegistrationId: companyReg.id,
+            openingTreatment: "not_included"
+          },
+          items: [
+            { expenseClaimId: claimOpening1.id, amountCents: "3000", sourceAllocations: [] },
+            { expenseClaimId: claimOpening2.id, amountCents: "2000", sourceAllocations: [] }
+          ]
+        },
+        cashier.token
+      );
+      expect([400, 409]).toContain(reuseVoucherRes.status);
+
+      // 3. ACL isolation: unrelated projectB material_staff cannot get ticket for companyVoucherId (linked to projectA + company-daily)
+      const deniedDl = await request(`/files/${companyVoucherId}/download-ticket`, "POST", {}, unrelatedB.token);
+      expect(deniedDl.status).toBe(403);
+      const allowedDl = await request(`/files/${companyVoucherId}/download-ticket`, "POST", {}, applicant.token);
+      expect([200, 201]).toContain(allowedDl.status);
+
+      // 4. Public cash batch payment (#710 + public_cash witness) with costAllocations, then custodian final PDF
+      const cashPreview = await request(
+        "/expense-claims/payment-batches/preview",
+        "POST",
+        { claimIds: [claimCashB1.id, claimCashB2.id], scopeKey: "public_cash" },
+        custodian.token
+      );
+      expect(cashPreview.status).toBe(201);
+      const previewClaims = cashPreview.body.claims as Array<{
+        id: string;
+        cashCostAllocationOptions: Array<{ costImpactId: string }>;
+      }>;
+      const cashVoucherId = await uploadVoucher(custodian.token, "public_cash", "cash-batch.png");
+      const cashBatchRes = await request(
+        "/expense-claims/payment-batches",
+        "POST",
+        {
+          idempotencyKey: `idem-cash-${suffix}`,
+          voucherFileId: cashVoucherId,
+          paymentMethod: "cash",
+          paidAt: "2026-12-06",
+          confirmationPassword: password,
+          registeredFunding: {
+            scopeKey: "public_cash",
+            expectedRegistrationId: cashReg.id,
+            openingTreatment: "not_included"
+          },
+          items: [
+            {
+              expenseClaimId: claimCashB1.id,
+              amountCents: "6000",
+              sourceAllocations: [{ sourceBatchId: srcCashProjB.id, amountCents: "6000" }],
+              costAllocations: [{ costImpactId: previewClaims.find((c) => c.id === claimCashB1.id)!.cashCostAllocationOptions[0].costImpactId, amountCents: "6000" }]
+            },
+            {
+              expenseClaimId: claimCashB2.id,
+              amountCents: "4000",
+              sourceAllocations: [{ sourceBatchId: srcCashProjB.id, amountCents: "4000" }],
+              costAllocations: [{ costImpactId: previewClaims.find((c) => c.id === claimCashB2.id)!.cashCostAllocationOptions[0].costImpactId, amountCents: "4000" }]
+            }
+          ]
+        },
+        custodian.token
+      );
+      expect(cashBatchRes.status).toBe(201);
+
+      // Custodian can trigger final payment PDF for public-cash paid claim
+      const finalPdfRes = await request(
+        `/expense-claims/${claimCashB1.id}/final-payment-pdf`,
+        "POST",
+        undefined,
+        custodian.token
+      );
+      expect([200, 201]).toContain(finalPdfRes.status);
+
+      // 5. #704 included_in_opening batch payment on company account (dated <= 2026-12-01, no balance decrement)
+      const latestCompanyReg = await ownerDb.fundAccountBalanceRegistration.findFirstOrThrow({
+        where: { accountId: companyAcc.id, status: "confirmed" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+      });
+      const openingVoucherId = await uploadVoucher(cashier.token, companyScopeKey, "opening-batch.png");
+      const openingBatchRes = await request(
+        "/expense-claims/payment-batches",
+        "POST",
+        {
+          idempotencyKey: `idem-open-${suffix}`,
+          voucherFileId: openingVoucherId,
+          paymentMethod: "bank_transfer",
+          paidAt: "2026-11-28",
+          confirmationPassword: password,
+          registeredFunding: {
+            scopeKey: companyScopeKey,
+            expectedRegistrationId: latestCompanyReg.id,
+            openingTreatment: "included_in_opening",
+            openingReason: "期初余额核对前已合付核销",
+            openingEvidence: "HIST-BATCH-01"
+          },
+          items: [
+            { expenseClaimId: claimOpening1.id, amountCents: "3000", sourceAllocations: [] },
+            { expenseClaimId: claimOpening2.id, amountCents: "2000", sourceAllocations: [] }
+          ]
+        },
+        cashier.token
+      );
+      expect(openingBatchRes.status).toBe(201);
+
+      // Verify FundAccount ledger entries show paymentBatch metadata
+      const ledgerRes = await request(
+        `/fund-accounts/${encodeURIComponent(companyScopeKey)}`,
+        "GET",
+        undefined,
+        financeDirector.token
+      );
+      expect(ledgerRes.status).toBe(200);
+      const ledgerText = JSON.stringify(ledgerRes.body);
+      expect(ledgerText).toContain("paymentBatch");
+      expect(ledgerText).toContain("批量合付");
+
+      // 6. Verify Project B executions share 1 batch voucher and ArchiveBundleService deduplicates it
+      const projectBExecs = await ownerDb.expenseClaimPaymentExecution.findMany({
+        where: { expenseClaimId: { in: [claimCashB1.id, claimCashB2.id] } },
+        include: { paymentBatch: { select: { voucherFileId: true } } }
+      });
+      expect(projectBExecs).toHaveLength(2);
+      expect(projectBExecs.every((e) => e.voucherFileId === null && e.paymentBatch?.voucherFileId === cashVoucherId)).toBe(true);
+      const archiveBundle = app.get(ArchiveBundleService);
+      const projectBZip = await archiveBundle.downloadProject(projectB.id, financeDirector.user.id);
+      expect(projectBZip.buffer.length).toBeGreaterThan(0);
+
+      // 7. Single-execution refund compatibility on claimA1's execution from company batch (DB guard + detail capacity)
+      const claimA1Exec = await ownerDb.expenseClaimPaymentExecution.findFirstOrThrow({
+        where: { expenseClaimId: claimA1.id }
+      });
+      await ownerDb.paymentExecutionRefund.create({
+        data: {
+          idempotencyKey: `refund-${suffix}`,
+          executionType: "expense_claim_payment_execution",
+          expenseClaimPaymentExecutionId: claimA1Exec.id,
+          projectId: projectA.id,
+          accountId: companyAcc.id,
+          amountCents: 2000n,
+          receivedAt: new Date("2026-12-07T00:00:00Z"),
+          reason: "批量付款单笔部分退回测试",
+          evidenceReference: `RF-${suffix}`,
+          recordedByUserId: cashier.user.id,
+          payloadFingerprint: "a".repeat(64)
+        }
+      });
+      const detailAfterRefund = await request(`/expense-claims/${claimA1.id}`, "GET", undefined, cashier.token);
+      expect(detailAfterRefund.status).toBe(200);
+      expect(
+        (detailAfterRefund.body.paymentCapacity as { netPaidCents: string; refundedCents: string }).refundedCents
+      ).toBe("2000");
+      expect(
+        (detailAfterRefund.body.paymentCapacity as { netPaidCents: string }).netPaidCents
+      ).toBe("10000");
+    } finally {
+      await app.close();
+      await ownerDb.$disconnect();
+    }
+  },
+  120_000
+);

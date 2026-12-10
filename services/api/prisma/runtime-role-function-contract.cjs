@@ -276,6 +276,7 @@ const REDLINE_FORBIDDEN_RUNTIME_TABLES = Object.freeze([
   'public."OperatingLedgerWriteSecret"',
   'public."OperatingLedgerWriteContext"',
   "public.jg_expense_public_cash_voucher_witness",
+  "public.jg_expense_public_cash_batch_witness",
   "public.jg_contract_signed_change_submit_witness",
   "public.jg_contract_work_completion_witness",
   "public.jg_signed_settlement_attachment_witness_key",

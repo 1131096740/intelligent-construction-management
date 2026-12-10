@@ -257,3 +257,372 @@ export async function appendRegisteredOperationalPayment(
   }
   return result(row);
 }
+
+export interface RegisteredOperationalBatchItem {
+  executionId: string;
+  projectId: string | null;
+  originalDebtorCompanyId: string | null;
+  amountCents: bigint;
+  sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
+  costAllocations?: Array<{ costImpactId: string; amountCents: string }>;
+}
+
+export interface RegisteredOperationalBatchInput {
+  actorUserId: string;
+  paidAt: Date;
+  scopeKey: string;
+  expectedRegistrationId: string;
+  openingTreatment?: OperationalOpeningTreatment;
+  openingReason?: string;
+  openingEvidence?: string;
+  items: readonly RegisteredOperationalBatchItem[];
+}
+
+export async function appendRegisteredOperationalPaymentBatch(
+  tx: Prisma.TransactionClient,
+  input: RegisteredOperationalBatchInput
+): Promise<Map<string, OperationalPaymentResult>> {
+  if (input.items.length < 2 || input.items.length > 50) {
+    throw new BadRequestException("合并实付笔数须在 2 至 50 笔之间");
+  }
+  const rawOpeningTreatment = input.openingTreatment;
+  if (
+    rawOpeningTreatment !== undefined &&
+    rawOpeningTreatment !== "not_included" &&
+    rawOpeningTreatment !== "included_in_opening"
+  ) {
+    throw new BadRequestException("期初核对口径不正确");
+  }
+  const openingTreatment: OperationalOpeningTreatment =
+    rawOpeningTreatment === "included_in_opening" ? "included_in_opening" : "not_included";
+  const openingReason = input.openingReason?.trim() ?? "";
+  const openingEvidence = input.openingEvidence?.trim() || null;
+
+  if (openingTreatment === "included_in_opening") {
+    if (!openingReason) {
+      throw new BadRequestException("请填写已含在当前核对余额内的核对说明");
+    }
+    for (const item of input.items) {
+      if (item.sourceAllocations.length > 0) {
+        throw new BadRequestException("已含在当前核对余额内的历史付款不能填写资金来源扣减分摊");
+      }
+      if (item.costAllocations?.length) {
+        throw new BadRequestException("已含在当前核对余额内的历史付款不能填写公共现金费用分摊");
+      }
+    }
+  } else if (openingReason) {
+    throw new BadRequestException("非已含期初付款无需填写期初核对说明");
+  }
+
+  const isPublicCash = input.scopeKey === "public_cash";
+  const validatedItems = input.items.map((item) => {
+    const validated = validateFunding(
+      {
+        sourceType: "expense_claim_payment_execution",
+        executionId: item.executionId,
+        actorUserId: input.actorUserId,
+        projectId: item.projectId,
+        originalDebtorCompanyId: item.originalDebtorCompanyId,
+        amountCents: item.amountCents,
+        paidAt: input.paidAt
+      },
+      {
+        scopeKey: input.scopeKey,
+        expectedRegistrationId: input.expectedRegistrationId,
+        openingTreatment,
+        openingReason: openingTreatment === "included_in_opening" ? openingReason : undefined,
+        openingEvidence: openingTreatment === "included_in_opening" ? (openingEvidence ?? undefined) : undefined,
+        sourceAllocations: item.sourceAllocations,
+        ...(item.costAllocations ? { costAllocations: item.costAllocations } : {})
+      }
+    );
+    if (openingTreatment === "not_included" && item.costAllocations?.length && item.projectId === null) {
+      throw new BadRequestException("公司日常报销单不能填写项目原确认费用分摊");
+    }
+    return { item, ...validated };
+  });
+
+  const roles = await assertRegisteredPaymentActor(tx, input.actorUserId);
+  const account = await tx.registeredFundAccount.findUnique({
+    where: { scopeKey: input.scopeKey },
+    include: { company: true }
+  });
+  const company = account?.company;
+  if (
+    !account ||
+    (isPublicCash
+      ? account.kind !== "public_cash" || account.companyEntityId !== null
+      : account.kind !== "company" || !company?.isActive || !company.unifiedSocialCreditCode)
+  ) {
+    throw new ConflictException(isPublicCash ? "公共现金账户尚未核对登记" : "请选择具有有效法人资料的登记公司账户");
+  }
+
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAccount" WHERE id = ${account.id} FOR UPDATE`);
+  if (
+    isPublicCash &&
+    (!roles.includes("comprehensive_director") || (await currentPublicCashCustodian(tx, account.id)) !== input.actorUserId)
+  ) {
+    throw new ForbiddenException("只有当前具名公共现金保管人可以登记本笔付款");
+  }
+
+  const current = await tx.fundAccountBalanceRegistration.findFirst({
+    where: { accountId: account.id, status: "confirmed" },
+    orderBy: { version: "desc" },
+    include: { sources: true }
+  });
+  if (!current || current.id !== input.expectedRegistrationId) {
+    throw new ConflictException("登记余额版本已变化，请核对原实付结果并刷新");
+  }
+
+  const paidDay = chinaDateOnly(input.paidAt);
+  const results = new Map<string, OperationalPaymentResult>();
+
+  if (openingTreatment === "included_in_opening") {
+    if (paidDay > current.asOfDate) {
+      throw new ConflictException(
+        `付款日期（${paidDay}）晚于所选账户最近核对日期（${current.asOfDate}），尚未含在当前核对余额内，请按核对后实付登记`
+      );
+    }
+    await tx.registeredFundAccount.update({
+      where: { id: account.id },
+      data: { writeRevision: { increment: 1 } }
+    });
+    for (const entry of validatedItems) {
+      const id = randomUUID();
+      const row = await tx.registeredOperationalPayment.create({
+        data: {
+          id,
+          expenseExecutionId: entry.item.executionId,
+          accountId: account.id,
+          registrationId: null,
+          previousRegistrationId: current.id,
+          openingTreatment: "included_in_opening",
+          openingReason: entry.openingReason,
+          openingEvidence: entry.openingEvidence,
+          actualPayerCompanyId: isPublicCash ? null : company!.id,
+          originalDebtorCompanyId: entry.item.originalDebtorCompanyId,
+          actualPayerName: isPublicCash ? "公共现金" : company!.name,
+          projectId: entry.item.projectId,
+          actorUserId: input.actorUserId,
+          amountCents: entry.item.amountCents,
+          paidAt: input.paidAt,
+          payloadFingerprint: entry.payloadFingerprint
+        }
+      });
+      results.set(entry.item.executionId, result(row));
+    }
+    await tx.$executeRaw`SET CONSTRAINTS public."RegisteredOperationalPayment_conservation" IMMEDIATE`;
+    return results;
+  }
+
+  if (paidDay < current.asOfDate) {
+    throw new ConflictException(
+      "所选登记余额已覆盖付款日期，请先核对历史实付或改选「已含在当前核对余额内」，避免再次扣减"
+    );
+  }
+
+  const available = await availableRegisteredBalance(tx, current);
+  const totalAmountCents = validatedItems.reduce((sum, entry) => sum + entry.item.amountCents, 0n);
+  const totalAmountYuan = new RegisteredBalanceDecimal(totalAmountCents.toString()).div(100);
+  if (
+    available.balanceYuan === null ||
+    available.balanceYuan.lt(totalAmountYuan) ||
+    available.heldTransferAllocations.some((hold) => hold.candidateSourceIds.length !== 1)
+  ) {
+    throw new ConflictException("实际付款账户余额不足或待核对");
+  }
+
+  const unassignedIds = new Set<string>();
+  const totalDebitCentsBySource = new Map<string, bigint>();
+  for (const entry of validatedItems) {
+    for (const line of entry.lines) {
+      totalDebitCentsBySource.set(
+        line.sourceBatchId,
+        (totalDebitCentsBySource.get(line.sourceBatchId) ?? 0n) + line.amountCents
+      );
+      if (
+        company &&
+        entry.item.originalDebtorCompanyId &&
+        company.id !== entry.item.originalDebtorCompanyId
+      ) {
+        const source = available.sources.find((item) => item.id === line.sourceBatchId);
+        if (source && source.projectStatus !== "project") {
+          unassignedIds.add(source.id);
+        }
+      }
+    }
+  }
+
+  const provenOwned = await readRegisteredCompanyOwnedSources(tx, [...unassignedIds]);
+  const availableSourceById = new Map(available.sources.map((s) => [s.id, s]));
+
+  for (const [sourceBatchId, debitCents] of totalDebitCentsBySource) {
+    const source = availableSourceById.get(sourceBatchId);
+    const debitYuan = new RegisteredBalanceDecimal(debitCents.toString()).div(100);
+    if (
+      !source ||
+      source.amountYuan.lt(debitYuan) ||
+      available.pendingAllocations.some((pending) => pending.candidateSourceIds.includes(sourceBatchId))
+    ) {
+      throw new ConflictException("所选项目资金来源余额不足或待核对");
+    }
+  }
+
+  for (const entry of validatedItems) {
+    for (const line of entry.lines) {
+      const source = availableSourceById.get(line.sourceBatchId);
+      const sameCompanyPool = Boolean(
+        !isPublicCash &&
+          company &&
+          (!entry.item.originalDebtorCompanyId || company.id === entry.item.originalDebtorCompanyId) &&
+          (source?.projectStatus === "pending" || source?.projectStatus === "company_daily")
+      );
+      const eligible =
+        source &&
+        (entry.item.projectId !== null && source.projectStatus === "project"
+          ? source.projectId === entry.item.projectId
+          : source.projectStatus === "project"
+            ? false
+            : isPublicCash
+              ? source.projectStatus === "pending" || source.projectStatus === "company_daily"
+              : sameCompanyPool || provenOwned.get(source.id) === company?.id);
+      if (!eligible) {
+        throw new ConflictException("所选项目资金来源余额不足或待核对");
+      }
+    }
+  }
+
+  await tx.registeredFundAccount.update({
+    where: { id: account.id },
+    data: { writeRevision: { increment: 1 } }
+  });
+  const latest = await tx.fundAccountBalanceRegistration.findFirstOrThrow({
+    where: { accountId: account.id },
+    orderBy: { version: "desc" }
+  });
+
+  let prevRegistrationId = current.id;
+  let prevBalanceYuan = new RegisteredBalanceDecimal(current.balanceYuan!.toFixed(4));
+  let nextVersion = latest.version + 1;
+  const currentSourceState = new Map(
+    current.sources.map((source) => [
+      source.id,
+      {
+        currentBatchId: source.id,
+        amountYuan: new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)),
+        meta: source
+      }
+    ])
+  );
+  const confirmedAt = new Date();
+
+  for (const entry of validatedItems) {
+    const itemAmountYuan = new RegisteredBalanceDecimal(entry.item.amountCents.toString()).div(100);
+    const nextBalanceYuan = prevBalanceYuan.minus(itemAmountYuan);
+    const opId = randomUUID();
+    const registration = await tx.fundAccountBalanceRegistration.create({
+      data: {
+        kind: "operational_payment",
+        status: "confirmed",
+        accountId: account.id,
+        previousRegistrationId: prevRegistrationId,
+        version: nextVersion,
+        balanceYuan: nextBalanceYuan,
+        coveredExecutionIds: current.coveredExecutionIds,
+        asOfDate: current.asOfDate,
+        evidenceReference: entry.item.executionId,
+        reconciliationNote: "按原业务实际付款来源扣减",
+        reason: "登记资金实际付款",
+        idempotencyKey: `operational-payment:${opId}`,
+        payloadFingerprint: entry.payloadFingerprint,
+        createdByUserId: input.actorUserId,
+        confirmedByUserId: input.actorUserId,
+        confirmedAt
+      }
+    });
+
+    const itemDebitByOrigin = new Map(
+      entry.lines.map((line) => [
+        line.sourceBatchId,
+        new RegisteredBalanceDecimal(line.amountCents.toString()).div(100)
+      ])
+    );
+    const allocationCreates = entry.lines.map((line) => {
+      const parentState = currentSourceState.get(line.sourceBatchId);
+      if (!parentState) {
+        throw new ConflictException("所选项目资金来源余额不足或待核对");
+      }
+      return {
+        sourceBatchId: parentState.currentBatchId,
+        amountCents: line.amountCents
+      };
+    });
+
+    const nextSourceBatchesData = current.sources.map((originSource) => {
+      const state = currentSourceState.get(originSource.id)!;
+      const debit = itemDebitByOrigin.get(originSource.id) ?? 0;
+      const nextBatchId = randomUUID();
+      const nextAmountYuan = state.amountYuan.minus(debit);
+      return {
+        originId: originSource.id,
+        row: {
+          id: nextBatchId,
+          registrationId: registration.id,
+          lineNo: originSource.lineNo,
+          previousSourceBatchId: state.currentBatchId,
+          sourceStatus: originSource.sourceStatus,
+          sourceName: originSource.sourceName,
+          projectStatus: originSource.projectStatus,
+          projectId: originSource.projectId,
+          amountYuan: nextAmountYuan
+        },
+        nextAmountYuan
+      };
+    });
+
+    await tx.fundAccountSourceBatch.createMany({
+      data: nextSourceBatchesData.map((batch) => batch.row)
+    });
+
+    for (const batch of nextSourceBatchesData) {
+      const state = currentSourceState.get(batch.originId)!;
+      state.currentBatchId = batch.row.id;
+      state.amountYuan = batch.nextAmountYuan;
+    }
+
+    const row = await tx.registeredOperationalPayment.create({
+      data: {
+        id: opId,
+        expenseExecutionId: entry.item.executionId,
+        accountId: account.id,
+        registrationId: registration.id,
+        previousRegistrationId: prevRegistrationId,
+        openingTreatment: "not_included",
+        actualPayerCompanyId: isPublicCash ? null : company!.id,
+        originalDebtorCompanyId: entry.item.originalDebtorCompanyId,
+        actualPayerName: isPublicCash ? "公共现金" : company!.name,
+        projectId: entry.item.projectId,
+        actorUserId: input.actorUserId,
+        amountCents: entry.item.amountCents,
+        paidAt: input.paidAt,
+        payloadFingerprint: entry.payloadFingerprint,
+        allocations: { create: allocationCreates }
+      }
+    });
+
+    if (entry.costLines && entry.item.projectId) {
+      await linkExpensePublicCashCost(tx, row.id, entry.item.executionId, entry.item.projectId, entry.costLines);
+    }
+
+    results.set(entry.item.executionId, result(row));
+    prevRegistrationId = registration.id;
+    prevBalanceYuan = nextBalanceYuan;
+    nextVersion += 1;
+  }
+
+  await tx.$executeRaw`SET CONSTRAINTS public."RegisteredOperationalPayment_conservation", public."FundAccountBalanceRegistration_operational_payment" IMMEDIATE`;
+  if (isPublicCash) {
+    await tx.$executeRaw`SET CONSTRAINTS public."FundAccountBalanceRegistration_transfer_capacity" IMMEDIATE`;
+  }
+  return results;
+}

@@ -434,14 +434,27 @@ export class ArchiveBundleService {
         where: { expenseClaimId: { in: ids }, removedAt: null, frozenAt: { not: null } }, select: { fileId: true }
       }),
       this.prisma.expenseClaimPaymentExecution.findMany({
-        where: { expenseClaimId: { in: ids } }, select: { voucherFileId: true }
+        where: { expenseClaimId: { in: ids } },
+        select: {
+          voucherFileId: true,
+          paymentBatch: { select: { voucherFileId: true } }
+        }
       }),
       this.prisma.projectExpenseExecution.findMany({
         where: { projectId, projectExpenseRequestId: { in: legacyIds } }, select: { voucherFileId: true }
       }),
       this.approvalFiles("expense_claim", ids, actorUserId)
     ]);
-    return [...records, ...attachments, ...vouchers.map((row) => ({ fileId: row.voucherFileId })),
+    const voucherFiles: BundleFile[] = [];
+    const seenVoucherIds = new Set<string>();
+    for (const row of vouchers) {
+      const fileId = row.voucherFileId ?? row.paymentBatch?.voucherFileId ?? null;
+      if (fileId && !seenVoucherIds.has(fileId)) {
+        seenVoucherIds.add(fileId);
+        voucherFiles.push({ fileId });
+      }
+    }
+    return [...records, ...attachments, ...voucherFiles,
       ...legacyVouchers.map((row) => ({ fileId: row.voucherFileId })), ...approvals];
   }
 

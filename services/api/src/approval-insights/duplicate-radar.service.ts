@@ -272,7 +272,10 @@ export class DuplicateRadarService {
         }),
         this.prisma.expenseClaimPaymentExecution.findMany({
           where: { expenseClaimId: claim.id },
-          select: { voucherFileId: true }
+          select: {
+            voucherFileId: true,
+            paymentBatch: { select: { voucherFileId: true } }
+          }
         })
       ]);
       return {
@@ -283,7 +286,9 @@ export class DuplicateRadarService {
           amountCents: claim.requestedAmountCents,
           fileIds: [
             ...attachments.map((a) => a.fileId),
-            ...executions.map((e) => e.voucherFileId)
+            ...executions
+              .map((e) => e.voucherFileId ?? e.paymentBatch?.voucherFileId ?? null)
+              .filter((id): id is string => Boolean(id))
           ]
         }
       };
@@ -490,8 +495,17 @@ export class DuplicateRadarService {
         : Promise.resolve([]),
       typeof this.prisma.expenseClaimPaymentExecution?.findMany === "function"
         ? this.prisma.expenseClaimPaymentExecution.findMany({
-            where: { voucherFileId: { in: candidateFileIds } },
-            select: { expenseClaimId: true, voucherFileId: true }
+            where: {
+              OR: [
+                { voucherFileId: { in: candidateFileIds } },
+                { paymentBatch: { voucherFileId: { in: candidateFileIds } } }
+              ]
+            },
+            select: {
+              expenseClaimId: true,
+              voucherFileId: true,
+              paymentBatch: { select: { voucherFileId: true } }
+            }
           })
         : Promise.resolve([])
     ]);
@@ -594,8 +608,9 @@ export class DuplicateRadarService {
       }
     }
     for (const exec of expenseExecutions) {
-      if (allowedClaimIds.has(exec.expenseClaimId)) {
-        allowed.add(exec.voucherFileId);
+      const effectiveFileId = exec.voucherFileId ?? exec.paymentBatch?.voucherFileId ?? null;
+      if (effectiveFileId && allowedClaimIds.has(exec.expenseClaimId)) {
+        allowed.add(effectiveFileId);
       }
     }
 
@@ -733,8 +748,19 @@ export class DuplicateRadarService {
         select: { id: true, expenseClaimId: true, fileId: true, createdAt: true }
       }),
       this.prisma.expenseClaimPaymentExecution.findMany({
-        where: { voucherFileId: { in: peerFileIds } },
-        select: { id: true, expenseClaimId: true, voucherFileId: true, createdAt: true }
+        where: {
+          OR: [
+            { voucherFileId: { in: peerFileIds } },
+            { paymentBatch: { voucherFileId: { in: peerFileIds } } }
+          ]
+        },
+        select: {
+          id: true,
+          expenseClaimId: true,
+          voucherFileId: true,
+          paymentBatch: { select: { voucherFileId: true } },
+          createdAt: true
+        }
       })
     ]);
 
@@ -917,9 +943,11 @@ export class DuplicateRadarService {
     }
 
     for (const exec of expenseExecutions) {
+      const effectiveFileId = exec.voucherFileId ?? exec.paymentBatch?.voucherFileId ?? null;
+      if (!effectiveFileId) continue;
       const parent = claimById.get(exec.expenseClaimId);
       if (!parent || parent.voidedAt || !allowedClaimIds.has(parent.id)) continue;
-      pushMatch(exec.voucherFileId, "expense_claim", parent.id, parent.code, parent.status, exec.createdAt, "报销付款凭证");
+      pushMatch(effectiveFileId, "expense_claim", parent.id, parent.code, parent.status, exec.createdAt, "报销付款凭证");
     }
 
     return matches.slice(0, 10);

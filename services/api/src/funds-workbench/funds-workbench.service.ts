@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, PayloadTooLargeException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { computeExpensePayeeIdentity } from "@jiangkong/shared-domain";
 import { MeService, type FundsPendingReadBudget } from "../me/me.service";
 import { moneyCentsToApi } from "../money/decimal-money";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
@@ -48,6 +49,13 @@ type FundRow = {
   pendingMyAction: boolean;
   canRecordPayment: boolean;
   updatedAt: string;
+  paymentSubject?: string | null;
+  originalDebtorCompanyId?: string | null;
+  payeeIdentityKey?: string | null;
+  effectivePayeeName?: string | null;
+  payeeAccountNameSnapshot?: string | null;
+  payeeBankNameSnapshot?: string | null;
+  payeeBankAccountSnapshot?: string | null;
 };
 
 @Injectable()
@@ -169,7 +177,10 @@ export class FundsWorkbenchService {
                 },
                 select: {
                   id: true, code: true, claimType: true, loanFundingChannel: true, paymentSubject: true, status: true, projectId: true, reason: true,
-                  companyEntityNameSnapshot: true, paymentSubjectNameSnapshot: true, payeeNameSnapshot: true, applicantNameSnapshot: true, requestedAmountCents: true,
+                  companyEntityId: true, applicantUserId: true,
+                  companyEntityNameSnapshot: true, paymentSubjectNameSnapshot: true, payeeNameSnapshot: true, applicantNameSnapshot: true,
+                  payeeAccountNameSnapshot: true, payeeBankNameSnapshot: true, payeeBankAccountSnapshot: true,
+                  requestedAmountCents: true,
                   companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true
                 },
                 take: remaining + 1
@@ -456,7 +467,10 @@ export class FundsWorkbenchService {
 
   private expenseRows(expense: {
     id: string; code: string; claimType: string; loanFundingChannel?: string | null; paymentSubject?: string | null; status: string; projectId: string | null; reason: string;
-    companyEntityNameSnapshot: string | null; paymentSubjectNameSnapshot: string | null; payeeNameSnapshot: string | null; applicantNameSnapshot?: string; requestedAmountCents: bigint;
+    companyEntityId?: string | null; applicantUserId?: string | null;
+    companyEntityNameSnapshot: string | null; paymentSubjectNameSnapshot: string | null; payeeNameSnapshot: string | null; applicantNameSnapshot?: string;
+    payeeAccountNameSnapshot?: string | null; payeeBankNameSnapshot?: string | null; payeeBankAccountSnapshot?: string | null;
+    requestedAmountCents: bigint;
     companyPayableAmountCents: bigint; updatedAt: Date;
   }, paidAmountCents: bigint | null, projectById: Map<string, { id: string; code: string; name: string }>, pendingMyAction: boolean, canRecordPayment: boolean): FundRow[] {
     const project = expense.projectId ? projectById.get(expense.projectId) ?? null : null;
@@ -467,6 +481,21 @@ export class FundsWorkbenchService {
         : expense.paymentSubject === "pending"
           ? "待付款时确定"
           : expense.companyEntityNameSnapshot);
+    const payeeIdentity = computeExpensePayeeIdentity({
+      applicantUserId: expense.applicantUserId,
+      applicantNameSnapshot: expense.applicantNameSnapshot,
+      payeeNameSnapshot: expense.payeeNameSnapshot,
+      payeeAccountNameSnapshot: expense.payeeAccountNameSnapshot
+    });
+    const batchPaymentMeta = {
+      paymentSubject: expense.paymentSubject ?? null,
+      originalDebtorCompanyId: expense.companyEntityNameSnapshot?.trim() ? (expense.companyEntityId ?? null) : null,
+      payeeIdentityKey: payeeIdentity.payeeIdentityKey || null,
+      effectivePayeeName: payeeIdentity.effectivePayeeName || null,
+      payeeAccountNameSnapshot: expense.payeeAccountNameSnapshot ?? null,
+      payeeBankNameSnapshot: expense.payeeBankNameSnapshot ?? null,
+      payeeBankAccountSnapshot: expense.payeeBankAccountSnapshot ?? null
+    };
     if (expense.claimType === "reimbursement" && expense.companyPayableAmountCents > 0n) {
       return [this.row({
         id: expense.id,
@@ -482,7 +511,8 @@ export class FundsWorkbenchService {
         status: expense.status,
         pendingMyAction,
         canRecordPayment,
-        updatedAt: expense.updatedAt
+        updatedAt: expense.updatedAt,
+        extra: batchPaymentMeta
       })];
     }
     if (
@@ -503,7 +533,8 @@ export class FundsWorkbenchService {
         status: expense.status,
         pendingMyAction,
         canRecordPayment,
-        updatedAt: expense.updatedAt
+        updatedAt: expense.updatedAt,
+        extra: batchPaymentMeta
       })];
     }
     if (expense.claimType === "loan") {
@@ -532,6 +563,7 @@ export class FundsWorkbenchService {
     id: string; code: string; source: FundSource; project: { id: string; code: string; name: string } | null;
     sourceDocument: string; reason: string; payeeName: string | null; payerName: string | null;
     requested: bigint; paid: bigint | null; status: string; pendingRefund?: boolean; pendingEvidence?: boolean; pendingMyAction?: boolean; canRecordPayment?: boolean; updatedAt: Date;
+    extra?: Partial<FundRow>;
   }): FundRow {
     const remaining = input.paid === null
       ? null
@@ -554,7 +586,8 @@ export class FundsWorkbenchService {
       pendingEvidence: input.pendingEvidence ?? false,
       pendingMyAction: input.pendingMyAction ?? false,
       canRecordPayment: input.canRecordPayment ?? false,
-      updatedAt: input.updatedAt.toISOString()
+      updatedAt: input.updatedAt.toISOString(),
+      ...(input.extra ?? {})
     };
   }
 

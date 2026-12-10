@@ -1065,7 +1065,7 @@ export class ExpenseClaimService {
       claim.requestedAmountCents > claim.fundedAmountCents;
     const effectiveLoanChannel: LoanFundingChannel =
       claim.loanFundingChannel === "public_cash" ? "public_cash" : "company";
-    const cashAccount = (canPayClaim || claim.claimType === "loan") &&
+    const cashAccount = (canPayClaim || claim.claimType === "loan" || (claim.claimType === "reimbursement" && claim.status === "paid")) &&
       roles.includes("comprehensive_director") &&
       this.prisma.registeredFundAccount?.findUnique
       ? await this.prisma.registeredFundAccount.findUnique({
@@ -1146,9 +1146,19 @@ export class ExpenseClaimService {
           where: { expenseClaimId: claim.id },
           select: {
             id: true, amountCents: true, paidAt: true, paymentMethod: true, voucherFileId: true,
+            paymentBatchId: true,
+            paymentBatch: {
+              select: {
+                id: true, code: true, voucherFileId: true, scopeKey: true,
+                totalAmountCents: true, claimCount: true, paidAt: true
+              }
+            },
             recordedByUserId: true, note: true, createdAt: true,
             registeredOperationalPayment: {
-              select: { id: true, actualPayerCompanyId: true, actualPayerName: true, originalDebtorCompanyId: true }
+              select: {
+                id: true, actualPayerCompanyId: true, actualPayerName: true, originalDebtorCompanyId: true,
+                openingTreatment: true, openingReason: true, openingEvidence: true
+              }
             }
           },
           orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }]
@@ -1179,6 +1189,43 @@ export class ExpenseClaimService {
       })
       : [];
     const refundedCents = paymentRefunds.reduce((total, refund) => total + refund.amountCents, 0n);
+    const paymentBatchIds = [...new Set(
+      paymentExecutions
+        .map((execution) => execution.paymentBatchId)
+        .filter((batchId): batchId is string => Boolean(batchId))
+    )];
+    const batchSiblingExecutions = paymentBatchIds.length
+      ? await this.prisma.expenseClaimPaymentExecution.findMany({
+          where: { paymentBatchId: { in: paymentBatchIds } },
+          select: {
+            paymentBatchId: true,
+            expenseClaimId: true,
+            amountCents: true
+          },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+        })
+      : [];
+    const siblingClaimIds = [...new Set(batchSiblingExecutions.map((sibling) => sibling.expenseClaimId))];
+    const siblingClaimRows = siblingClaimIds.length
+      ? await this.prisma.expenseClaim.findMany({
+          where: { id: { in: siblingClaimIds } },
+          select: { id: true, code: true, projectId: true }
+        })
+      : [];
+    const siblingClaimById = new Map(siblingClaimRows.map((row) => [row.id, row]));
+    const siblingClaimsByBatchId = new Map<string, Array<{ id: string; code: string; projectId: string | null; amountCents: string }>>();
+    for (const sibling of batchSiblingExecutions) {
+      if (!sibling.paymentBatchId) continue;
+      const siblingClaim = siblingClaimById.get(sibling.expenseClaimId);
+      const list = siblingClaimsByBatchId.get(sibling.paymentBatchId) ?? [];
+      list.push({
+        id: sibling.expenseClaimId,
+        code: siblingClaim?.code ?? "",
+        projectId: siblingClaim?.projectId ?? null,
+        amountCents: moneyCentsToApi(sibling.amountCents)
+      });
+      siblingClaimsByBatchId.set(sibling.paymentBatchId, list);
+    }
     const paymentCapacity = projectClaimPaymentCapacity({
       payableCents: claim.companyPayableAmountCents,
       fundedCents: claim.fundedAmountCents,
@@ -1377,7 +1424,14 @@ export class ExpenseClaimService {
         canRecordPublicCashPayment,
         needsPublicCashCustodianSetup,
         canRecordReimbursementPayment: claim.claimType === "reimbursement" && ["approved_pending_payment", "partially_paid"].includes(claim.status) && roles.includes("finance_staff"),
-        canGenerateFinalPaymentPdf: claim.claimType === "reimbursement" && claim.status === "paid" && roles.includes("finance_staff"),
+        canGenerateFinalPaymentPdf:
+          claim.claimType === "reimbursement" &&
+          claim.status === "paid" &&
+          (roles.includes("finance_staff") ||
+            (isPublicCashCustodian &&
+              paymentExecutions.some(
+                (execution) => execution.registeredOperationalPayment?.actualPayerCompanyId === null
+              ))),
         canGenerateLoanFinalDisbursementPdf: claim.claimType === "loan" && claim.status === "disbursed" && (
           effectiveLoanChannel === "public_cash"
             ? isPublicCashCustodian
@@ -1411,15 +1465,31 @@ export class ExpenseClaimService {
         ...refund,
         amountCents: moneyCentsToApi(refund.amountCents)
       })),
-      paymentExecutions: paymentExecutions.map(({ registeredOperationalPayment, ...execution }) => ({
+      paymentExecutions: paymentExecutions.map(({ registeredOperationalPayment, paymentBatch, ...execution }) => ({
         ...execution,
+        effectiveVoucherFileId: execution.voucherFileId ?? paymentBatch?.voucherFileId ?? null,
         amountCents: moneyCentsToApi(execution.amountCents),
+        ...(paymentBatch ? {
+          paymentBatch: {
+            id: paymentBatch.id,
+            code: paymentBatch.code,
+            voucherFileId: paymentBatch.voucherFileId,
+            paymentChannel: paymentBatch.scopeKey === "public_cash" ? "public_cash" : "company_account",
+            totalAmountCents: moneyCentsToApi(paymentBatch.totalAmountCents),
+            claimCount: paymentBatch.claimCount,
+            paidAt: paymentBatch.paidAt,
+            siblingClaims: siblingClaimsByBatchId.get(paymentBatch.id) ?? []
+          }
+        } : {}),
         ...(registeredOperationalPayment ? {
           registeredFunding: {
             actualPayerCompanyId: registeredOperationalPayment.actualPayerCompanyId,
             ...(registeredOperationalPayment.actualPayerCompanyId === null ? { actualPayerKind: "public_cash" as const } : {}),
             actualPayerName: registeredOperationalPayment.actualPayerName,
             originalDebtorCompanyId: registeredOperationalPayment.originalDebtorCompanyId,
+            openingTreatment: registeredOperationalPayment.openingTreatment,
+            openingReason: registeredOperationalPayment.openingReason,
+            openingEvidence: registeredOperationalPayment.openingEvidence,
             relationshipEntryId: registeredOperationalPayment.actualPayerCompanyId !== null &&
               registeredOperationalPayment.originalDebtorCompanyId !== null &&
               registeredOperationalPayment.actualPayerCompanyId !== registeredOperationalPayment.originalDebtorCompanyId
@@ -3110,7 +3180,7 @@ export class ExpenseClaimService {
 
   private async ensureReimbursementFinalPaymentPdf(claimId: string, actorUserId: string) {
     if (!this.files) throw new ServiceUnavailableException("费用付讫归档文件服务暂不可用，请稍后重试");
-    const [claim, existingPdf, payments] = await Promise.all([
+    const [claim, existingPdf, payments, linkedProcurements] = await Promise.all([
       this.prisma.expenseClaim.findUnique({
         where: { id: claimId },
         select: {
@@ -3123,21 +3193,49 @@ export class ExpenseClaimService {
       this.prisma.expenseClaimPaymentExecution.findMany({
         where: { expenseClaimId: claimId },
         select: {
+          id: true,
           paidAt: true, paymentMethod: true, amountCents: true, note: true,
-          registeredOperationalPayment: { select: { actualPayerName: true } }
+          registeredOperationalPayment: { select: { actualPayerName: true } },
+          paymentBatch: { select: { code: true, claimCount: true, totalAmountCents: true } }
         },
         orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }]
-      })
+      }),
+      loadLinkedProcurementsForClaims(this.prisma, [claimId])
     ]);
     if (!claim || claim.claimType !== "reimbursement") throw new NotFoundException("费用报销申请不存在");
     if (existingPdf) return { pdfDocumentId: existingPdf.id, fileId: existingPdf.fileId, existed: true };
-    const paidAmount = payments.reduce((total, payment) => total + payment.amountCents, 0n);
-    if (claim.status !== "paid" || claim.companyPayableAmountCents <= 0n || claim.fundedAmountCents !== claim.companyPayableAmountCents || paidAmount !== claim.companyPayableAmountCents) {
+    const paymentIds = payments.map((payment) => payment.id);
+    const paymentRefunds = paymentIds.length
+      ? await this.prisma.paymentExecutionRefund.findMany({
+          where: {
+            executionType: "expense_claim_payment_execution",
+            expenseClaimPaymentExecutionId: { in: paymentIds }
+          },
+          select: { amountCents: true }
+        })
+      : [];
+    const refundedCents = paymentRefunds.reduce((total, refund) => total + refund.amountCents, 0n);
+    const capacity = projectClaimPaymentCapacity({
+      payableCents: claim.companyPayableAmountCents,
+      fundedCents: claim.fundedAmountCents,
+      refundedCents
+    });
+    const executionNetPaidCents = payments.reduce((total, payment) => total + payment.amountCents, 0n) - refundedCents;
+    if (
+      claim.status !== "paid" ||
+      claim.companyPayableAmountCents <= 0n ||
+      capacity.netPaidCents !== claim.companyPayableAmountCents ||
+      executionNetPaidCents !== claim.companyPayableAmountCents
+    ) {
       throw new BadRequestException("公司补付全部完成后才能生成付讫归档 PDF");
     }
     const project = claim.projectId
       ? await this.prisma.project.findUnique({ where: { id: claim.projectId }, select: { code: true, name: true } })
       : null;
+    const claimLinkedProcurements = linkedProcurements.get(claim.id) ?? [];
+    const linkedProcurementSummary = claimLinkedProcurements.length
+      ? claimLinkedProcurements.map((item) => item.code).join("、")
+      : undefined;
     const buffer = await renderExpenseClaimFinalPaymentPdf({
       code: claim.code,
       companyName: claim.companyEntityNameSnapshot ?? (claim.projectId ? "归属本项目" : expensePaymentSubjectDisplayName(claim)),
@@ -3149,10 +3247,15 @@ export class ExpenseClaimService {
       requestedAmountYuan: claim.requestedAmountYuan?.toFixed(4) ?? null,
       loanOffsetAmountCents: claim.loanOffsetAmountCents,
       companyPayableAmountCents: claim.companyPayableAmountCents,
-      paidAmountCents: paidAmount,
-      payments: payments.map(({ registeredOperationalPayment, ...payment }) => ({
-        ...payment,
-        ...(registeredOperationalPayment ? { actualPayerName: registeredOperationalPayment.actualPayerName } : {})
+      paidAmountCents: capacity.netPaidCents,
+      ...(linkedProcurementSummary ? { linkedProcurementSummary } : {}),
+      payments: payments.map((payment) => ({
+        paidAt: payment.paidAt,
+        paymentMethod: payment.paymentMethod,
+        amountCents: payment.amountCents,
+        note: payment.note,
+        ...(payment.registeredOperationalPayment ? { actualPayerName: payment.registeredOperationalPayment.actualPayerName } : {}),
+        ...(payment.paymentBatch ? { paymentBatch: payment.paymentBatch } : {})
       }))
     });
     const file = await this.files.uploadPrivateFile({ originalName: `${claim.code}-expense-claim-final-payment-a5.pdf`, mimeType: "application/pdf", sizeBytes: buffer.length, uploadedByUserId: actorUserId, buffer });

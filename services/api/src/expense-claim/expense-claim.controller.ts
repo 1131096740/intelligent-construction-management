@@ -2,7 +2,7 @@ import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { DeleteExpenseClaimDraftDto } from "./dto/delete-expense-claim-draft.dto";
 import { AbandonExpenseClaimDto } from "./dto/abandon-expense-claim.dto";
-import { BadRequestException, Body, Controller, Get, Optional, Param, ParseIntPipe, Patch, Post, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Optional, Param, ParseIntPipe, Patch, Post, Query, Res, ServiceUnavailableException, StreamableFile, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
@@ -16,9 +16,14 @@ import { AttachExpenseClaimAttachmentDto, RemoveExpenseClaimAttachmentDto } from
 import { AdjustExpenseClaimPaymentSubjectDto } from "./dto/adjust-expense-claim-payment-subject.dto";
 import { AdjustLoanFundingChannelDto } from "./dto/adjust-loan-funding-channel.dto";
 import { RecordExpenseClaimPaymentDto, ReverseEmployeeLoanRepaymentDto } from "./dto/record-expense-claim-payment.dto";
+import {
+  PreviewExpenseClaimPaymentBatchDto,
+  RecordExpenseClaimPaymentBatchDto
+} from "./dto/record-expense-claim-payment-batch.dto";
 import { RecordLoanDisbursementDto } from "./dto/record-loan-disbursement.dto";
 import { RecordEmployeeLoanRepaymentDto } from "./dto/record-employee-loan-repayment.dto";
 import { ledgerExportHeaders } from "../core-flow/business-ledger-export";
+import { ExpenseClaimPaymentBatchService } from "./expense-claim-payment-batch.service";
 import { ExpenseClaimService } from "./expense-claim.service";
 
 const approvalDutyIndexPipe = new ParseIntPipe({
@@ -31,7 +36,8 @@ export class ExpenseClaimController {
   constructor(
     private readonly claims: ExpenseClaimService,
     @Optional() private readonly files?: FileService,
-    @Optional() private readonly dutyNotifications?: ExpenseClaimFundingNotificationService
+    @Optional() private readonly dutyNotifications?: ExpenseClaimFundingNotificationService,
+    @Optional() private readonly paymentBatches?: ExpenseClaimPaymentBatchService
   ) {}
 
   // All active accounts may apply for themselves. JwtAuthGuard checks account state;
@@ -103,6 +109,62 @@ export class ExpenseClaimController {
       kind,
       scope
     });
+  }
+
+  @Post("payment-batches/preview")
+  @RequireProjectRole("expense_claim.payment.execute")
+  previewPaymentBatch(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: PreviewExpenseClaimPaymentBatchDto
+  ) {
+    if (!this.paymentBatches) {
+      throw new ServiceUnavailableException("合并实付服务暂不可用，请稍后重试");
+    }
+    return this.paymentBatches.preview(user.id, body);
+  }
+
+  @Post("payment-batches/voucher-file-uploads")
+  @RequireProjectRole("expense_claim.payment.execute")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600) }
+    })
+  )
+  async uploadPaymentBatchVoucherFile(
+    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: { idempotencyKey?: string; scopeKey?: string } = {},
+    @Query("scopeKey") queryScopeKey?: string
+  ) {
+    if (!this.paymentBatches) {
+      throw new ServiceUnavailableException("合并实付服务暂不可用，请稍后重试");
+    }
+    const scopeKey = body.scopeKey?.trim() || queryScopeKey?.trim() || undefined;
+    await this.paymentBatches.assertCanUploadBatchVoucher(user.id, scopeKey);
+    if (!file) throw new BadRequestException("请选择要上传的合并实付共同付款凭证");
+    if (!this.files) {
+      throw new BadRequestException("费用申请文件服务暂不可用，请稍后重试");
+    }
+    return this.files.uploadPrivateFile({
+      originalName: normalizeUploadedOriginalName(file.originalname),
+      mimeType: file.mimetype,
+      sizeBytes: file.size,
+      uploadedByUserId: user.id,
+      buffer: file.buffer,
+      ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey })
+    });
+  }
+
+  @Post("payment-batches")
+  @RequireProjectRole("expense_claim.payment.execute")
+  recordPaymentBatch(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: RecordExpenseClaimPaymentBatchDto
+  ) {
+    if (!this.paymentBatches) {
+      throw new ServiceUnavailableException("合并实付服务暂不可用，请稍后重试");
+    }
+    return this.paymentBatches.recordBatchPayment(user.id, body);
   }
 
   @Get(":claimId")

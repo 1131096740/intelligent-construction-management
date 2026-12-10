@@ -2832,6 +2832,7 @@ export class FileService {
         UNION ALL SELECT 1 FROM "ProjectExpenseRequest" WHERE "attachmentFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "GeneralProcurement" WHERE "archiveFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ExpenseClaimAttachment" WHERE "fileId" = ${fileId}
+        UNION ALL SELECT 1 FROM "ExpenseClaimPaymentExecution" WHERE "voucherFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ProjectExpenseExecution" WHERE "voucherFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ProjectReceipt" WHERE "voucherFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ProjectProxyPayment" WHERE "voucherFileId" = ${fileId}
@@ -2860,8 +2861,13 @@ export class FileService {
       temporaryContractAdvanceAttachment?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceAttachment"]["findFirst"] };
       temporaryContractAdvanceExecution?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceExecution"]["findFirst"] };
       temporaryContractAdvanceRefund?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceRefund"]["findFirst"] };
+      expenseClaimPaymentBatch?: { findFirst?: Prisma.TransactionClient["expenseClaimPaymentBatch"]["findFirst"] };
     };
     try {
+      if (typeof tempClient.expenseClaimPaymentBatch?.findFirst === "function") {
+        const hit = await tempClient.expenseClaimPaymentBatch.findFirst({ where: { voucherFileId: fileId }, select: { id: true } });
+        if (hit) return true;
+      }
       if (typeof tempClient.temporaryContractAdvanceAttachment?.findFirst === "function") {
         const hit = await tempClient.temporaryContractAdvanceAttachment.findFirst({ where: { fileId }, select: { id: true } });
         if (hit) return true;
@@ -4955,6 +4961,20 @@ export class FileService {
           select: { expenseClaimId: true; recordedByUserId: true };
         }) => Promise<{ expenseClaimId: string; recordedByUserId: string } | null>;
       };
+      expenseClaimPaymentBatch?: {
+        findFirst?: (args: {
+          where: { voucherFileId: string };
+          select: {
+            id: true;
+            recordedByUserId: true;
+            executions: { select: { expenseClaimId: true } };
+          };
+        }) => Promise<{
+          id: string;
+          recordedByUserId: string;
+          executions: Array<{ expenseClaimId: string }>;
+        } | null>;
+      };
       employeeProjectLoanEntry?: {
         findFirst?: (args: {
           where: { voucherFileId: string };
@@ -5008,6 +5028,20 @@ export class FileService {
       return this.canActorReadExpenseClaimFile(tx, claim, actorUserId, paymentExecution.recordedByUserId);
     }
 
+    const paymentBatch = typeof typedTx.expenseClaimPaymentBatch?.findFirst === "function"
+      ? await typedTx.expenseClaimPaymentBatch.findFirst({
+          where: { voucherFileId: fileId },
+          select: {
+            id: true,
+            recordedByUserId: true,
+            executions: { select: { expenseClaimId: true } }
+          }
+        })
+      : null;
+    if (paymentBatch) {
+      return this.canActorReadExpenseClaimPaymentBatchVoucher(tx, paymentBatch, actorUserId);
+    }
+
     const loanEntry = typeof typedTx.employeeProjectLoanEntry?.findFirst === "function"
       ? await typedTx.employeeProjectLoanEntry.findFirst({
           where: { voucherFileId: fileId },
@@ -5050,6 +5084,109 @@ export class FileService {
     }
 
     return null;
+  }
+
+  private async canActorReadExpenseClaimPaymentBatchVoucher(
+    tx: Prisma.TransactionClient,
+    batch: {
+      id: string;
+      recordedByUserId: string;
+      executions: Array<{ expenseClaimId: string }>;
+    },
+    actorUserId: string
+  ): Promise<boolean> {
+    if (batch.recordedByUserId === actorUserId) {
+      return true;
+    }
+    const claimIds = [...new Set(batch.executions.map((exec) => exec.expenseClaimId))];
+    if (!claimIds.length) {
+      return false;
+    }
+    const claimClient = (tx as unknown as {
+      expenseClaim?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: {
+            id: true;
+            projectId: true;
+            applicantUserId: true;
+            handledByUserId: true;
+            approvalInstanceId: true;
+          };
+        }) => Promise<
+          Array<{
+            id: string;
+            projectId: string | null;
+            applicantUserId: string | null;
+            handledByUserId: string;
+            approvalInstanceId: string | null;
+          }>
+        >;
+      };
+    }).expenseClaim;
+    const claims =
+      typeof claimClient?.findMany === "function"
+        ? await claimClient.findMany({
+            where: { id: { in: claimIds } },
+            select: {
+              id: true,
+              projectId: true,
+              applicantUserId: true,
+              handledByUserId: true,
+              approvalInstanceId: true
+            }
+          })
+        : [];
+
+    for (const claim of claims) {
+      if (claim.applicantUserId === actorUserId || claim.handledByUserId === actorUserId) {
+        return true;
+      }
+    }
+
+    const approvalInstanceIds = [
+      ...new Set(claims.map((claim) => claim.approvalInstanceId).filter((id): id is string => Boolean(id)))
+    ];
+    if (approvalInstanceIds.length > 0 && typeof tx.approvalActionLog?.findFirst === "function") {
+      const participated = await tx.approvalActionLog.findFirst({
+        where: {
+          approvalInstanceId: { in: approvalInstanceIds },
+          actorUserId,
+          action: { in: ["approve", "reject_previous", "return_to_applicant"] }
+        },
+        select: { id: true }
+      });
+      if (participated) {
+        return true;
+      }
+    }
+
+    const globalBatchReaderRoles: readonly RoleKey[] = [
+      "finance_staff",
+      "finance_director",
+      "finance_accountant",
+      "comprehensive_director"
+    ];
+    const companyRoles = await this.loadActorRoleKeys(tx, actorUserId, "__company_scope__");
+    if (companyRoles.some((role) => globalBatchReaderRoles.includes(role))) {
+      return true;
+    }
+
+    const projectIds = [
+      ...new Set(claims.map((claim) => claim.projectId).filter((id): id is string => Boolean(id)))
+    ];
+    for (const projectId of projectIds) {
+      const projectRoles = await this.loadActorRoleKeys(tx, actorUserId, projectId);
+      if (
+        projectRoles.some(
+          (role) => role === "project_manager" || globalBatchReaderRoles.includes(role)
+        )
+      ) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   private async canActorReadLoanAccountFile(

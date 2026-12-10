@@ -10,6 +10,7 @@ import { OperatingLedgerModule } from "../operating-ledger/operating-ledger.modu
 import { ProjectFundingModule } from "../project-funding/project-funding.module";
 import { ExpenseClaimController } from "./expense-claim.controller";
 import { ExpenseClaimCorrectionService } from "./expense-claim-correction.service";
+import { ExpenseClaimPaymentBatchService } from "./expense-claim-payment-batch.service";
 import { ExpenseClaimPaymentRefundService } from "./expense-claim-payment-refund.service";
 import { ExpenseClaimService } from "./expense-claim.service";
 import { OtherProjectPaymentController } from "./other-project-payment.controller";
@@ -29,6 +30,7 @@ import { OtherProjectPaymentController } from "./other-project-payment.controlle
   providers: [
     ExpenseClaimService,
     ExpenseClaimFundingNotificationService,
+    ExpenseClaimPaymentBatchService,
     ExpenseClaimPaymentRefundService,
     ExpenseClaimCorrectionService
   ]

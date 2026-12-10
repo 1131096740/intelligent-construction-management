@@ -124,6 +124,7 @@ export const NON_RECEIPT_FILE_BINDINGS = [
   },
   { table: "ExpenseClaimAttachment", columns: ["fileId"] },
   { table: "ExpenseClaimPaymentExecution", columns: ["voucherFileId"] },
+  { table: "ExpenseClaimPaymentBatch", columns: ["voucherFileId"] },
   {
     table: "ProjectExpenseExecution",
     columns: ["voucherFileId"]
@@ -241,7 +242,8 @@ export const FUND_VOUCHER_FILE_BINDING_CATALOG_KEYS = {
   ProjectCashReturnRegistration: "projectCashReturnFileBindings",
   OfflinePaidBackfillRecord: "offlinePaidBackfillFileBindings",
   RegisteredFundAdvanceReceipt: "registeredFundAdvanceFileBindings",
-  NonOperatingIncomeRegistration: "nonOperatingIncomeFileBindings"
+  NonOperatingIncomeRegistration: "nonOperatingIncomeFileBindings",
+  ExpenseClaimPaymentBatch: "expenseClaimPaymentBatchFileBindings"
 } as const;
 
 export interface NonReceiptFileBindingExclusion {

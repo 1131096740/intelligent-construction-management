@@ -41,6 +41,7 @@ model User {
   confirmedCashHandovers             PublicCashHandoverReceipt[]
   registeredFundTransfers            RegisteredFundTransfer[]                @relation("RegisteredFundTransferActor")
   registeredFundTransferActions      RegisteredFundTransferAction[]          @relation("RegisteredFundTransferActionActor")
+  expenseClaimPaymentBatches         ExpenseClaimPaymentBatch[]              @relation("ExpenseClaimPaymentBatchRecorder")
   id                                 String                                  @id @default(uuid())
   phone                              String?                                 @unique
   name                               String
@@ -212,6 +213,7 @@ model RegisteredFundAccount {
   incomingTransfers                RegisteredFundTransfer[]          @relation("RegisteredFundTransferDestination")
   publicCashCustody                PublicCashCustody?
   cashHandovers                    PublicCashHandover[]
+  expenseClaimPaymentBatches       ExpenseClaimPaymentBatch[]
   createdAt                        DateTime                          @default(now())
 }
 
@@ -595,6 +597,7 @@ model CompanyEntity {
   nonOperatingIncomes                 NonOperatingIncomeRegistration[]
   registeredProjectPaymentAdvances    RegisteredPaymentProjectAdvance[]
   registeredFundAccount               RegisteredFundAccount?
+  expenseClaimPaymentBatches          ExpenseClaimPaymentBatch[]          @relation("ExpenseClaimPaymentBatchActualPayer")
   id                                  String                              @id @default(uuid())
   name                                String
   unifiedSocialCreditCode             String?
@@ -5786,13 +5789,47 @@ model ExpenseClaimPaymentExecution {
   amountCents                  BigInt
   paidAt                       DateTime
   paymentMethod                String
-  voucherFileId                String                        @unique
+  voucherFileId                String?                       @unique
+  paymentBatchId               String?
+  paymentBatch                 ExpenseClaimPaymentBatch?     @relation(fields: [paymentBatchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   recordedByUserId             String
   note                         String?
   createdAt                    DateTime                      @default(now())
 
   @@index([expenseClaimId, paidAt])
   @@index([voucherFileId])
+  @@index([paymentBatchId])
+}
+
+// 多张已审批费用报销单合并实付总单（只追加不可变，共同回单由批次独占）。
+model ExpenseClaimPaymentBatch {
+  id                   String                         @id @default(uuid())
+  code                 String                         @unique
+  idempotencyKey       String                         @unique
+  payloadFingerprint   String
+  voucherFileId        String                         @unique
+  accountId            String
+  scopeKey             String
+  actualPayerCompanyId String?
+  actualPayerName      String
+  payeeIdentityKey     String
+  payeeDisplayName     String
+  paymentMethod        String
+  paidAt               DateTime
+  totalAmountCents     BigInt
+  claimCount           Int
+  note                 String?
+  recordedByUserId     String
+  createdAt            DateTime                       @default(now())
+  voucherFile          FileObject                     @relation("ExpenseClaimPaymentBatchVoucher", fields: [voucherFileId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account              RegisteredFundAccount          @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actualPayerCompany   CompanyEntity?                 @relation("ExpenseClaimPaymentBatchActualPayer", fields: [actualPayerCompanyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recordedByUser       User                           @relation("ExpenseClaimPaymentBatchRecorder", fields: [recordedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  executions           ExpenseClaimPaymentExecution[]
+
+  @@index([accountId, paidAt])
+  @@index([recordedByUserId])
+  @@index([payeeIdentityKey])
 }
 
 // 余额是不可变 EmployeeProjectLoanEntry 的受锁投影，只允许服务端在追加分录时更新。
@@ -6796,6 +6833,7 @@ model FileObject {
   projectCashReturnEvidence              ProjectCashReturnRegistration?
   fundAdvanceReceiptEvidence             RegisteredFundAdvanceReceipt?         @relation("FundAdvanceReceiptEvidence")
   nonOperatingIncomeEvidence             NonOperatingIncomeRegistration?       @relation("NonOperatingIncomeEvidence")
+  expenseClaimPaymentBatchVoucher        ExpenseClaimPaymentBatch?             @relation("ExpenseClaimPaymentBatchVoucher")
   id                                     String                                @id @default(uuid())
   bucket                                 String
   objectKey                              String

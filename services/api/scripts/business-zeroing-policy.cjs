@@ -183,7 +183,8 @@ const protectedTables = Object.freeze({
   NonOperatingIncomeRegistration: "营业外收入登记事实",
   ProjectLedgerWatermark: "项目经营投影事务水位线",
   ProjectOperatingProjectionSnapshot: "项目经营投影持久化汇总快照",
-  ExpenseClaimProcurementLink: "费用报销多采购单关联记录"
+  ExpenseClaimProcurementLink: "费用报销多采购单关联记录",
+  ExpenseClaimPaymentBatch: "费用报销合并实付总单"
 });
 
 const reviewedFoundationTables = Object.freeze({
