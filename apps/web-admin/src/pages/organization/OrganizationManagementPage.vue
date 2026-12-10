@@ -428,7 +428,7 @@
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useAuthStore } from "../../auth/auth.store";
 import { loadPendingPersonnel } from "./personnel-pending";
 import { usePersonnelMobile } from "./use-personnel-mobile";
@@ -597,8 +597,17 @@ const integrityIssueRows = computed(() =>
     : []
 );
 
+let permissionIntegrityLoaded = false;
+
+watch(activeSection, (section) => {
+  if (section === "integrity" && !permissionIntegrityLoaded) {
+    permissionIntegrityLoaded = true;
+    void loadPermissionIntegrity();
+  }
+});
+
 onMounted(() => {
-  void refreshPage();
+  void loadDirectory();
 });
 
 async function loadDirectory() {
@@ -644,7 +653,12 @@ async function refreshPage() {
   if (refreshing.value) return;
   refreshing.value = true;
   try {
-    await Promise.all([loadDirectory(), loadPermissionIntegrity()]);
+    const tasks: Array<Promise<void>> = [loadDirectory()];
+    if (activeSection.value === "integrity" || permissionIntegrityLoaded) {
+      permissionIntegrityLoaded = true;
+      tasks.push(loadPermissionIntegrity());
+    }
+    await Promise.all(tasks);
   } finally {
     refreshing.value = false;
   }

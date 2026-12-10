@@ -16,9 +16,11 @@ import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 
 const route = useRoute();
 const router = useRouter();
+const isCompact = useCompactViewport(720);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const companies = ref<ProjectParticipatingCompanyOption[]>([]);
 const projectId = ref(typeof route.query.project === "string" ? route.query.project : "");
@@ -115,24 +117,38 @@ function filters(): FundFlowFilters {
   };
 }
 
+let fundFlowRequestId = 0;
+let suppressCompanyFilterWatch = false;
+
 async function load() {
+  const requestId = ++fundFlowRequestId;
   loading.value = true;
   errorMessage.value = "";
   try {
-    result.value = await fetchFundFlows({
+    const next = await fetchFundFlows({
       ...filters(),
       page: page.value,
       pageSize
     });
+    if (requestId === fundFlowRequestId) {
+      result.value = next;
+    }
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "读取资金流水失败");
+    if (requestId === fundFlowRequestId) {
+      errorMessage.value = formatUnknownApiError(error, "读取资金流水失败");
+    }
   } finally {
-    loading.value = false;
+    if (requestId === fundFlowRequestId) {
+      loading.value = false;
+    }
   }
 }
 
 async function loadCompanies() {
-  companyEntityId.value = "";
+  if (companyEntityId.value) {
+    suppressCompanyFilterWatch = true;
+    companyEntityId.value = "";
+  }
   companies.value = [];
   if (!projectId.value) return;
   try {
@@ -188,16 +204,27 @@ function nextPage() {
 }
 
 onMounted(async () => {
-  projects.value = await fetchProjects().catch(() => []);
-  await loadCompanies();
-  await load();
+  await Promise.all([
+    fetchProjects()
+      .then((items) => {
+        projects.value = items;
+      })
+      .catch(() => {
+        projects.value = [];
+      }),
+    loadCompanies(),
+    load()
+  ]);
 });
 watch([projectId], async () => {
   page.value = 1;
-  await loadCompanies();
-  await load();
+  await Promise.all([loadCompanies(), load()]);
 });
 watch([companyEntityId, dateFrom, dateTo, type], () => {
+  if (suppressCompanyFilterWatch) {
+    suppressCompanyFilterWatch = false;
+    return;
+  }
   page.value = 1;
   void load();
 });
@@ -271,15 +298,24 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
         empty-title="当前筛选暂无可查看的资金流水"
         @retry="load"
       >
-        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <div v-if="isCompact" class="flow-mobile-wrap">
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="openMobileSource"
+          />
+        </div>
+        <div v-else class="jg-table-region jg-table-region--wide jg-desktop-record-list">
           <t-table
             row-key="id"
             size="small"
             table-layout="fixed"
+            table-content-width="1650px"
             :columns="columns"
             :data="displayRows"
             :loading="loading"
-            :scroll="{ x: 1650 }"
+            :max-height="displayRows.length >= 60 ? 640 : undefined"
+            :scroll="{ type: 'virtual', rowHeight: 44, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
             horizontal-scroll-affixed-bottom
           >
             <template #occurredText="{ row }">
@@ -312,13 +348,6 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
               </t-link>
             </template>
           </t-table>
-        </div>
-        <div class="flow-mobile-wrap">
-          <BusinessMobileCards
-            :items="mobileRows"
-            :loading="loading"
-            @open="openMobileSource"
-          />
         </div>
       </JgResultState>
 

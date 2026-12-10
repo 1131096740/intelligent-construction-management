@@ -4,6 +4,7 @@ import { MessagePlugin } from "tdesign-vue-next";
 
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import CashRestrictionEntryActions from "../necessary-expense-reserves/components/CashRestrictionEntryActions.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -42,6 +43,7 @@ const emptyCapabilities: ProjectFundDisputeCapabilities = {
   return: false
 };
 const loading = ref(false);
+const isCompact = useCompactViewport(720);
 const submitting = ref(false);
 const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
@@ -545,7 +547,7 @@ async function sha256File(file: File) {
         </div>
       </div>
 
-      <div class="jg-table-region desktop-table">
+      <div v-if="!isCompact" class="jg-table-region desktop-table">
         <t-table
           :data="rows"
           :columns="columns"
@@ -585,7 +587,7 @@ async function sha256File(file: File) {
           </template>
         </t-table>
       </div>
-      <div class="restriction-mobile-wrap">
+      <div v-else class="restriction-mobile-wrap">
         <BusinessMobileCards
           :items="mobileCards"
           :loading="loading"

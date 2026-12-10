@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 import { useRouter } from "vue-router";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgResultState from "../../components/JgResultState.vue";
@@ -21,6 +22,7 @@ import {
 import { centsTextToYuanText } from "../../lib/money";
 
 const router = useRouter();
+const isCompact = useCompactViewport(720);
 const loading = ref(false);
 const loadError = ref("");
 type OtherProjectPaymentRow = ExpenseClaimListItemReadModel & {
@@ -225,7 +227,7 @@ onMounted(() => void load());
         empty-description="登记无合同特殊项目支出后，将在这里看到审批、实付、退款和更正进度。"
         @retry="load"
       >
-        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <div v-if="!isCompact" class="jg-table-region jg-table-region--wide jg-desktop-record-list">
           <t-table
             row-key="id"
             size="small"
@@ -281,7 +283,7 @@ onMounted(() => void load());
             </template>
           </t-table>
         </div>
-        <div class="other-payment-mobile-wrap">
+        <div v-else class="other-payment-mobile-wrap">
           <BusinessMobileCards
             :items="mobileRows"
             :loading="loading"

@@ -9,6 +9,10 @@ export function formatApiErrorMessage(message: string, status: number, fallback:
     return "网络连接失败，请检查网络后重试。";
   }
 
+  if (/TimeoutError|signal timed out|request timed out/i.test(text)) {
+    return "请求超时，请检查网络或稍后重试。";
+  }
+
   if (/Invalid phone or password/i.test(text)) {
     return "手机号或密码错误";
   }

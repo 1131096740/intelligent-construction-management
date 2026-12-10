@@ -6,13 +6,20 @@ import "./app/responsive-layout.css";
 import "./app/business-layout.css";
 import "./app/approval-detail-layout.css";
 import { installMobileViewport } from "./app/mobile-viewport";
+import {
+  globalErrorHandlerPlugin,
+  installVitePreloadErrorHandler
+} from "./app/chunk-reload-guard";
 import App from "./app/App.vue";
 import { useAuthStore } from "./auth/auth.store";
 import { router } from "./routes";
 
+installVitePreloadErrorHandler();
+
 const app = createApp(App);
 const pinia = createPinia();
 
+app.use(globalErrorHandlerPlugin);
 app.use(pinia);
 useAuthStore().restore();
 

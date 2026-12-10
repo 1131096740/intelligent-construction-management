@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { fetchSpotProcurements, type SpotProcurementListItemReadModel, type SpotProcurementReceiptSummaryReadModel } from "../../api/spot-procurement.api";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { centsTextToYuanText } from "../../lib/money";
@@ -10,6 +11,7 @@ import ProcurementBusinessNav from "./components/ProcurementBusinessNav.vue";
 
 const route = useRoute();
 const router = useRouter();
+const isCompact = useCompactViewport(720);
 const rows = ref<SpotProcurementListItemReadModel[]>([]);
 const loading = ref(true);
 const error = ref("");
@@ -142,7 +144,7 @@ watch([currentPage, status], load, { immediate: true });
         empty-title="当前条件下没有收货记录"
         @retry="load"
       >
-        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <div v-if="!isCompact" class="jg-table-region jg-table-region--wide jg-desktop-record-list">
           <t-table
             row-key="id"
             size="small"
@@ -161,7 +163,7 @@ watch([currentPage, status], load, { immediate: true });
             </template>
           </t-table>
         </div>
-        <div class="receipt-ledger__mobile">
+        <div v-else class="receipt-ledger__mobile">
           <BusinessMobileCards
             :items="mobileRows"
             :loading="loading"

@@ -3,6 +3,59 @@ import { sanitizeContractDraftRecoverySnapshot } from "../pages/contracts/workbe
 const prefix = "jg:business-form:v1:";
 interface SavedForm<T> { value: T; revision: string; owner: string; savedAt: number; completed?: boolean; }
 
+export interface DebouncedRecoverySaver {
+  schedule: () => void;
+  flush: (force?: boolean) => boolean;
+  cancel: () => void;
+  hasPending: () => boolean;
+}
+
+export function createDebouncedRecoverySaver(
+  save: () => boolean,
+  delayMs = 350
+): DebouncedRecoverySaver {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let dirty = false;
+
+  const cancel = () => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    dirty = false;
+  };
+
+  const flush = (force = false) => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+    if (!force && !dirty) return true;
+    dirty = false;
+    return save();
+  };
+
+  const schedule = () => {
+    dirty = true;
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (!dirty) return;
+      dirty = false;
+      save();
+    }, delayMs);
+  };
+
+  return {
+    schedule,
+    flush,
+    cancel,
+    hasPending: () => dirty
+  };
+}
+
 export function localBusinessForm<T>(storage: Storage, owner: string, scene: string) {
   const key = prefix + encodeURIComponent(owner) + ":" + encodeURIComponent(scene);
   let revision: string | undefined;

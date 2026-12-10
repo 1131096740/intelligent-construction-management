@@ -16,6 +16,9 @@ export function installMobileViewport(win: Window = window, doc: Document = docu
   const viewport = win.visualViewport;
   let frame = 0;
   let open = false;
+  let prevHeight = "";
+  let prevTop = "";
+  let prevKeyboard = "";
   const update = () => {
     const layout = mobileViewportLayout({
       width: win.innerWidth,
@@ -27,9 +30,21 @@ export function installMobileViewport(win: Window = window, doc: Document = docu
       wasOpen: open
     });
     open = layout.keyboardOpen;
-    doc.documentElement.style.setProperty("--jg-visible-height", `${layout.height}px`);
-    doc.documentElement.style.setProperty("--jg-visible-top", `${layout.top}px`);
-    doc.documentElement.dataset.keyboard = open ? "open" : "closed";
+    const nextHeight = `${layout.height}px`;
+    const nextTop = `${layout.top}px`;
+    const nextKeyboard = open ? "open" : "closed";
+    if (nextHeight !== prevHeight) {
+      doc.documentElement.style.setProperty("--jg-visible-height", nextHeight);
+      prevHeight = nextHeight;
+    }
+    if (nextTop !== prevTop) {
+      doc.documentElement.style.setProperty("--jg-visible-top", nextTop);
+      prevTop = nextTop;
+    }
+    if (nextKeyboard !== prevKeyboard) {
+      doc.documentElement.dataset.keyboard = nextKeyboard;
+      prevKeyboard = nextKeyboard;
+    }
   };
   const schedule = () => { win.cancelAnimationFrame(frame); frame = win.requestAnimationFrame(update); };
   win.addEventListener("resize", schedule, { passive: true });

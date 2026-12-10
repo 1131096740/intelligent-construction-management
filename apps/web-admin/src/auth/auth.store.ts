@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { formatApiErrorMessage, formatUnknownApiError } from "../api/error-message";
+import { clearAllApiReadCaches } from "../api/read-cache";
 import { clearContractDraftLocalRecoveriesForUser } from "../pages/contracts/workbench/contract-draft-local-recovery";
 
 export const AUTH_STORAGE_KEY = "jiangkong-web-admin-auth";
@@ -114,6 +115,37 @@ async function sendSensitiveAccountChange(
   return response.json() as Promise<AuthenticatedSessionResponse>;
 }
 
+const refreshInFlightByStore = new WeakMap<
+  object,
+  { refreshToken: string; promise: Promise<boolean> }
+>();
+const crossTabSyncCleanupByWindow = new WeakMap<Window, () => void>();
+
+function parsePersistedSession(raw: string | null | undefined): PersistedSession | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PersistedSession>;
+    if (
+      typeof parsed.accessToken === "string" &&
+      parsed.accessToken &&
+      typeof parsed.refreshToken === "string" &&
+      parsed.refreshToken &&
+      parsed.user &&
+      typeof parsed.user === "object" &&
+      typeof parsed.user.id === "string"
+    ) {
+      return {
+        accessToken: parsed.accessToken,
+        refreshToken: parsed.refreshToken,
+        user: normalizeUser(parsed.user as AuthUser)
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export const useAuthStore = defineStore("auth", {
   state: (): AuthState => ({
     accessToken: null,
@@ -147,19 +179,67 @@ export const useAuthStore = defineStore("auth", {
         return;
       }
 
-      try {
-        const session = JSON.parse(raw) as PersistedSession;
-        this.accessToken = session.accessToken;
-        this.refreshToken = session.refreshToken;
-        this.user = normalizeUser(session.user);
-      } catch {
+      const session = parsePersistedSession(raw);
+      if (!session) {
         this.clearSession();
+        return;
       }
+      this.accessToken = session.accessToken;
+      this.refreshToken = session.refreshToken;
+      this.user = session.user;
+    },
+    syncFromStorageEvent(newValue: string | null) {
+      const previousUserId = this.user?.id ?? null;
+      if (!newValue) {
+        this.accessToken = null;
+        this.refreshToken = null;
+        this.user = null;
+        clearAllApiReadCaches();
+        return;
+      }
+      const session = parsePersistedSession(newValue);
+      if (!session) {
+        return;
+      }
+      this.accessToken = session.accessToken;
+      this.refreshToken = session.refreshToken;
+      this.user = session.user;
+      if (previousUserId && previousUserId !== session.user.id) {
+        clearAllApiReadCaches();
+      }
+    },
+    installCrossTabSync(
+      win: Window | undefined = typeof window === "undefined" ? undefined : window,
+      onExternalLogout?: () => void
+    ): () => void {
+      if (!win || typeof win.addEventListener !== "function") {
+        return () => undefined;
+      }
+      const existing = crossTabSyncCleanupByWindow.get(win);
+      if (existing) {
+        return existing;
+      }
+      const onStorage = (event: StorageEvent) => {
+        if (event.key !== AUTH_STORAGE_KEY) return;
+        const wasAuthenticated = this.isAuthenticated;
+        this.syncFromStorageEvent(event.newValue);
+        if (wasAuthenticated && !this.isAuthenticated) {
+          onExternalLogout?.();
+        }
+      };
+      win.addEventListener("storage", onStorage);
+      const cleanup = () => {
+        win.removeEventListener("storage", onStorage);
+        crossTabSyncCleanupByWindow.delete(win);
+      };
+      crossTabSyncCleanupByWindow.set(win, cleanup);
+      return cleanup;
     },
     clearSession() {
       this.accessToken = null;
       this.refreshToken = null;
       this.user = null;
+      clearAllApiReadCaches();
       this.persist();
     },
     async login(phone: string, password: string) {
@@ -172,30 +252,103 @@ export const useAuthStore = defineStore("auth", {
       this.refreshToken = result.tokens.refreshToken;
       const user = normalizeUser(result.user);
       this.user = user;
+      clearAllApiReadCaches();
       this.persist();
 
       return user;
     },
     async refreshTokens({ clearSessionOnFailure = true }: { clearSessionOnFailure?: boolean } = {}): Promise<boolean> {
+      const accessToken = this.accessToken;
       const refreshToken = this.refreshToken;
       const user = this.user;
       if (!refreshToken) {
         return false;
       }
 
-      try {
-        const result = await postAuth<{ tokens: AuthTokens }>("refresh", {
-          refreshToken
-        });
-        if (this.user !== user || this.refreshToken !== refreshToken) return false;
-        this.accessToken = result.tokens.accessToken;
-        this.refreshToken = result.tokens.refreshToken;
-        this.persist();
+      // Adopt a fresher session already rotated in another tab before burning the old refresh token.
+      const stored = parsePersistedSession(getStorage()?.getItem(AUTH_STORAGE_KEY));
+      if (
+        stored &&
+        user &&
+        stored.user.id === user.id &&
+        stored.refreshToken !== refreshToken &&
+        stored.accessToken !== accessToken
+      ) {
+        this.accessToken = stored.accessToken;
+        this.refreshToken = stored.refreshToken;
+        this.user = stored.user;
         return true;
-      } catch {
-        if (clearSessionOnFailure && this.user === user && this.refreshToken === refreshToken) this.clearSession();
-        return false;
       }
+
+      // Single-flight refresh lock shared across apiFetch and sendSensitiveAccountChange.
+      const inFlight = refreshInFlightByStore.get(this);
+      if (inFlight && inFlight.refreshToken === refreshToken) {
+        return inFlight.promise;
+      }
+
+      const entry: { refreshToken: string; promise: Promise<boolean> } = {
+        refreshToken,
+        promise: Promise.resolve(false)
+      };
+      entry.promise = (async () => {
+        try {
+          const result = await postAuth<{ tokens: AuthTokens }>("refresh", {
+            refreshToken
+          });
+          if (this.user?.id !== user?.id || this.refreshToken !== refreshToken) {
+            // Another tab or action rotated/changed the session while our refresh was in flight.
+            const latest = parsePersistedSession(getStorage()?.getItem(AUTH_STORAGE_KEY));
+            if (latest && user && latest.user.id === user.id && latest.accessToken) {
+              this.accessToken = latest.accessToken;
+              this.refreshToken = latest.refreshToken;
+              this.user = latest.user;
+              return true;
+            }
+            return false;
+          }
+          this.accessToken = result.tokens.accessToken;
+          this.refreshToken = result.tokens.refreshToken;
+          this.persist();
+          return true;
+        } catch {
+          // If a storage event already rotated this tab's session while our refresh was in flight, treat as refreshed.
+          if (
+            user &&
+            this.user?.id === user.id &&
+            this.refreshToken &&
+            this.refreshToken !== refreshToken &&
+            this.accessToken &&
+            this.accessToken !== accessToken
+          ) {
+            return true;
+          }
+          // Before clearing session, check if another tab rotated the token concurrently in storage.
+          const latest = parsePersistedSession(getStorage()?.getItem(AUTH_STORAGE_KEY));
+          if (
+            latest &&
+            user &&
+            latest.user.id === user.id &&
+            latest.refreshToken !== refreshToken &&
+            latest.accessToken !== accessToken
+          ) {
+            this.accessToken = latest.accessToken;
+            this.refreshToken = latest.refreshToken;
+            this.user = latest.user;
+            return true;
+          }
+          if (clearSessionOnFailure && this.user?.id === user?.id && this.refreshToken === refreshToken) {
+            this.clearSession();
+          }
+          return false;
+        } finally {
+          if (refreshInFlightByStore.get(this) === entry) {
+            refreshInFlightByStore.delete(this);
+          }
+        }
+      })();
+
+      refreshInFlightByStore.set(this, entry);
+      return entry.promise;
     },
     async changePassword(oldPassword: string, newPassword: string, name?: string) {
       const result = await sendSensitiveAccountChange(this, () => fetch("/api/auth/change-password", {

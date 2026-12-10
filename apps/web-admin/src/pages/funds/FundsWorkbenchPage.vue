@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -18,6 +19,7 @@ import { centsTextToYuanText } from "../../lib/money";
 import { useAuthStore } from "../../auth/auth.store";
 
 const router = useRouter();
+const isCompact = useCompactViewport(720);
 const auth = useAuthStore();
 const canRegisterConstructionPayment = computed(
   () =>
@@ -214,7 +216,7 @@ onMounted(() => void loadWorkbench());
           empty-description="本页不产生付款或放款事实；请在来源单据完成受控业务操作。"
           @retry="loadWorkbench"
         >
-          <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+          <div v-if="!isCompact" class="jg-table-region jg-table-region--wide jg-desktop-record-list">
             <t-table
               row-key="id"
               size="small"
@@ -282,7 +284,7 @@ onMounted(() => void loadWorkbench());
               </template>
             </t-table>
           </div>
-          <div class="funds-mobile-wrap">
+          <div v-else class="funds-mobile-wrap">
             <BusinessMobileCards
               :items="mobileRows"
               :loading="loading"

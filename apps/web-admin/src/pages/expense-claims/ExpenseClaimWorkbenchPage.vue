@@ -18,6 +18,7 @@ import {
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { displayExpenseAmount } from "./expense-claim-money";
 import {
   mergeAddedDefaultColumns,
@@ -80,6 +81,7 @@ const returnQuery = returnPosition?.query;
 const view = ref<ExpenseClaimWorkbenchView>(returnQuery?.view ?? "all");
 const results = ref<HTMLElement | null>(null);
 const mobileResults = ref<HTMLElement | null>(null);
+const isCompact = useCompactViewport(720);
 const searchField = ref<HTMLElement | null>(null);
 let pendingReturnFocus = returnPosition?.claimId;
 const loading = ref(false);
@@ -810,6 +812,18 @@ onMounted(async () => {
         @retry="loadWorkbench(currentPage)"
       >
         <div
+          v-if="isCompact"
+          ref="mobileResults"
+          class="jg-mobile-record-list expense-mobile-wrap"
+        >
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="openRowById"
+          />
+        </div>
+        <div
+          v-else
           ref="results"
           class="jg-table-region jg-table-region--wide jg-desktop-record-list"
         >
@@ -888,16 +902,6 @@ onMounted(async () => {
               </t-space>
             </template>
           </t-table>
-        </div>
-        <div
-          ref="mobileResults"
-          class="jg-mobile-record-list expense-mobile-wrap"
-        >
-          <BusinessMobileCards
-            :items="mobileRows"
-            :loading="loading"
-            @open="openRowById"
-          />
         </div>
       </JgResultState>
 

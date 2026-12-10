@@ -2,9 +2,10 @@
 import type { SpotProcurementStatus } from "@jiangkong/shared-domain";
 import type { UploadFile } from "tdesign-vue-next";
 import { MessagePlugin } from "tdesign-vue-next";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useAuthStore } from "../../auth/auth.store";
-import { localBusinessForm } from "../../lib/local-business-form";
+import { createDebouncedRecoverySaver, localBusinessForm } from "../../lib/local-business-form";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../lib/money";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
@@ -46,9 +47,8 @@ import {
   spotProcurementQuotationFileError,
   spotProcurementReferencePhotoFileError
 } from "../../components/file-upload-policy.config";
-import ProcurementLineEditor, {
-  type ProcurementLineDraft
-} from "./components/ProcurementLineEditor.vue";
+import type { ProcurementLineDraft } from "./components/ProcurementLineEditor.vue";
+const ProcurementLineEditor = defineAsyncComponent(() => import("./components/ProcurementLineEditor.vue"));
 import ProcurementStatusSummary from "./components/ProcurementStatusSummary.vue";
 import {
   normalizeColumnOrder,
@@ -65,6 +65,7 @@ const activeWorkbenchTab = computed(() =>
   route.query.tab === "payments" ? "payments" : "requests"
 );
 const auth = useAuthStore();
+const isCompact = useCompactViewport(720);
 const quotationPicker = ref<InstanceType<typeof DurableFilePicker>>();
 const photoPicker = ref<InstanceType<typeof DurableFilePicker>>();
 const fileBusy = reactive({ quotation: false, photo: false });
@@ -112,6 +113,7 @@ function closeCreate() {
 }
 function discardCreate() {
   clearTimeout(createSaveTimer);
+  recoverySaver.cancel();
   createCloseConfirm.value = false;
   createVisible.value = false;
   createEditorPending.value = false;
@@ -119,10 +121,25 @@ function discardCreate() {
 }
 function keepCreate() {createCloseConfirm.value = false; queueCreateSave();}
 function beforeCreateUnload(event: BeforeUnloadEvent) {
+  recoverySaver.flush(false);
   if (createVisible.value && hasUnsavedCreate.value) {event.preventDefault(); event.returnValue = "";}
 }
-onMounted(() => {if (typeof window !== "undefined") window.addEventListener("beforeunload", beforeCreateUnload);});
-onBeforeUnmount(() => {if (typeof window !== "undefined") window.removeEventListener("beforeunload", beforeCreateUnload);});
+function handleCreatePageHide() {
+  recoverySaver.flush(false);
+}
+onMounted(() => {
+  if (typeof window !== "undefined") {
+    window.addEventListener("beforeunload", beforeCreateUnload);
+    window.addEventListener("pagehide", handleCreatePageHide);
+  }
+});
+onBeforeUnmount(() => {
+  recoverySaver.flush(false);
+  if (typeof window !== "undefined") {
+    window.removeEventListener("beforeunload", beforeCreateUnload);
+    window.removeEventListener("pagehide", handleCreatePageHide);
+  }
+});
 onBeforeRouteLeave(() => {
   if (!createVisible.value || !hasUnsavedCreate.value) return true;
   createError.value = "当前填写尚未保存，请先确认单元格并保存，或关闭填写窗口后再离开";
@@ -173,15 +190,23 @@ const createForm = reactive({
 const recoveryReady = ref(false);
 let recoveryOwner = "";
 let recovery: ReturnType<typeof localBusinessForm<{ form: typeof createForm; id: string; uncertain: boolean; serverDraft?: SavedRequestDraft }>> | undefined;
-function persistRecovery() {
+function writeRecoveryNow() {
   if (!recoveryReady.value || !recovery) return false;
   try {
-    recovery.save({ form: JSON.parse(JSON.stringify(createForm)), id: localDraftId.value, uncertain: submissionUncertain.value, serverDraft: savedRequestDraft.value });
+    recovery.save({ form: createForm, id: localDraftId.value, uncertain: submissionUncertain.value, serverDraft: savedRequestDraft.value });
     recoveryMessage.value = "填写已暂存本机，保存草稿后才能在其他设备继续。";
     return true;
   } catch { recoveryMessage.value = "本机暂存失败，请保留当前页面并检查浏览器存储或其他已打开页面。"; return false; }
 }
-watch(createForm, persistRecovery, { deep: true, flush: "sync" });
+const recoverySaver = createDebouncedRecoverySaver(writeRecoveryNow, 350);
+function persistRecovery() {
+  return recoverySaver.flush(true);
+}
+function schedulePersistRecovery() {
+  if (!recoveryReady.value || !recovery) return;
+  recoverySaver.schedule();
+}
+watch(createForm, schedulePersistRecovery, { deep: true });
 const projectLockedByAttachments = computed(() => Boolean(savedRequestDraft.value) || createBusy.value || fileBusy.quotation || fileBusy.photo || quotationFiles.value.length > 0 || referencePhotoFiles.value.length > 0);
 async function changeAttachments(task: () => Promise<void>) {
   const current = recovery;
@@ -544,6 +569,7 @@ async function openCreate() {
   createEditorBuffered.value = false;
   createCloseConfirm.value = false;
   const owner = auth.user?.id ?? "";
+  recoverySaver.cancel();
   recoveryReady.value = false;
   recovery = undefined;
   recoveryOwner = owner;
@@ -725,6 +751,7 @@ async function persistDraft(automatic: boolean) {
     submissionUncertain.value = false;
     persistRecovery();
     if (automatic) return;
+    recoverySaver.cancel();
     try { recovery?.complete({ form: submittedForm, id: localDraftId.value, uncertain: false }); } catch { /* Business creation is already confirmed. */ }
     const attachmentIds = (files: File[]) => files.flatMap((file) => {
       const id = (file as File & { uploadRequestKey?: string }).uploadRequestKey;
@@ -1068,17 +1095,37 @@ onMounted(() => {
 
       <template v-else>
         <div
-          v-if="rows.length"
+          v-if="isCompact && rows.length"
+          class="spot-procurement-mobile"
+        >
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="openMobileRow"
+          >
+            <template #actions="{ item }">
+              <router-link
+                v-if="mobilePaymentShortcutIds.has(item.id)"
+                class="procurement-detail-link"
+                :to="`/零星采购/${encodeURIComponent(item.id)}`"
+              >
+                查看采购详情
+              </router-link>
+            </template>
+          </BusinessMobileCards>
+        </div>
+        <div
+          v-else-if="rows.length"
           class="jg-table-region jg-table-region--wide jg-desktop-record-list"
         >
           <t-table
             row-key="id"
             size="small"
             table-layout="fixed"
+            table-content-width="1430px"
             :columns="columns"
             :data="rows"
             :loading="loading"
-            :scroll="{ x: 1_430 }"
             :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
             horizontal-scroll-affixed-bottom
             @sort-change="onSortChange"
@@ -1168,23 +1215,6 @@ onMounted(() => {
             title="当前条件下暂无零星采购"
             description="可调整筛选条件，或点击右上角“新建采购申请”开始填写。"
           />
-        </div>
-        <div class="spot-procurement-mobile">
-          <BusinessMobileCards
-            :items="mobileRows"
-            :loading="loading"
-            @open="openMobileRow"
-          >
-            <template #actions="{ item }">
-              <router-link
-                v-if="mobilePaymentShortcutIds.has(item.id)"
-                class="procurement-detail-link"
-                :to="`/零星采购/${encodeURIComponent(item.id)}`"
-              >
-                查看采购详情
-              </router-link>
-            </template>
-          </BusinessMobileCards>
         </div>
         <footer class="jg-ledger-card__footer spot-procurement-footer">
           <span>共 {{ listMeta.total }} 条 · 第 {{ listMeta.page }} / {{ listMeta.totalPages || 1 }} 页</span>

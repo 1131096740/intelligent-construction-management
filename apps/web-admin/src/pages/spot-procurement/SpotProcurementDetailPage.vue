@@ -11,6 +11,7 @@ import type { BusinessSummaryTone } from "../../components/business-status-summa
 import type { UploadFile } from "tdesign-vue-next";
 import {
   computed,
+  defineAsyncComponent,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -61,7 +62,8 @@ import {
   spotProcurementReferencePhotoFileError
 } from "../../components/file-upload-policy.config";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
-import ProcurementLineEditor, { type ProcurementLineDraft } from "./components/ProcurementLineEditor.vue";
+import type { ProcurementLineDraft } from "./components/ProcurementLineEditor.vue";
+const ProcurementLineEditor = defineAsyncComponent(() => import("./components/ProcurementLineEditor.vue"));
 import SpotProcurementSubmissionHistory from "./components/SpotProcurementSubmissionHistory.vue";
 import {
   activeSpotProcurementAttachmentIds,

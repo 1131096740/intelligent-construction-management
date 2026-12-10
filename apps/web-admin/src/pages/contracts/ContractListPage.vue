@@ -463,23 +463,30 @@
       />
     </section>
 
-    <ContractRelationshipLedger
+    <div
       v-if="!formalLedgerOnly"
-      initial-section="contracts"
-    />
+      ref="relationshipLedgerAnchor"
+    >
+      <ContractRelationshipLedger
+        v-if="relationshipLedgerMounted"
+        initial-section="contracts"
+      />
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
-import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { MessagePlugin, type DropdownOption } from "tdesign-vue-next";
 import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
   type DraftLedgerView
 } from "@jiangkong/shared-domain";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+const ContractRelationshipLedger = defineAsyncComponent(() =>
+  import("../../components/ContractRelationshipLedger.vue").then((m) => m.default)
+);
 import { useRoute, useRouter } from "vue-router";
 import {
   downloadContractLedgerExport,
@@ -493,6 +500,7 @@ import {
   writePersonalTablePreferences
 } from "../../app/personal-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
@@ -603,11 +611,7 @@ const ledgerLoading = ref(false);
 const exportLoading = ref(false);
 const showColumnSettings = ref(false);
 const showFilters = ref(false);
-const compactRecordQuery = window.matchMedia("(max-width: 720px)");
-const compactRecords = ref(compactRecordQuery.matches);
-function updateCompactRecords(event: MediaQueryListEvent) {
-  compactRecords.value = event.matches;
-}
+const compactRecords = useCompactViewport(720);
 const configurableContractColumnKeys = contractLedgerColumns
   .map((column) => String(column.colKey))
   .filter((key) => key !== "operation");
@@ -999,8 +1003,13 @@ watch(canManageContracts, (allowed) => {
   activeTab.value = "formal_ledger";
 });
 
+const relationshipLedgerAnchor = ref<HTMLElement | null>(null);
+const relationshipLedgerMounted = ref(
+  Boolean(route.query.ledgerSection || route.query.contractHandling)
+);
+let relationshipLedgerObserver: IntersectionObserver | null = null;
+
 onMounted(() => {
-  compactRecordQuery.addEventListener("change", updateCompactRecords);
   if (!props.formalLedgerOnly && route.query.view !== activeTab.value) {
     void router.replace({ query: { ...route.query, view: activeTab.value } });
   }
@@ -1008,8 +1017,26 @@ onMounted(() => {
     void loadContractLedger();
     if (props.formalLedgerOnly) void loadFormalProjects();
   }
+  if (!props.formalLedgerOnly && !relationshipLedgerMounted.value && relationshipLedgerAnchor.value && typeof IntersectionObserver !== "undefined") {
+    relationshipLedgerObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          relationshipLedgerMounted.value = true;
+          relationshipLedgerObserver?.disconnect();
+          relationshipLedgerObserver = null;
+        }
+      },
+      { rootMargin: "240px 0px" }
+    );
+    relationshipLedgerObserver.observe(relationshipLedgerAnchor.value);
+  } else if (!props.formalLedgerOnly) {
+    relationshipLedgerMounted.value = true;
+  }
 });
-onBeforeUnmount(() => compactRecordQuery.removeEventListener("change", updateCompactRecords));
+onBeforeUnmount(() => {
+  relationshipLedgerObserver?.disconnect();
+  relationshipLedgerObserver = null;
+});
 </script>
 
 <style scoped>

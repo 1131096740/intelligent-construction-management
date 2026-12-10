@@ -3,7 +3,7 @@ import type {
   BusinessEntryDraftPayload,
   BusinessEntrySceneDefinition
 } from "@jiangkong/shared-domain";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   assertBusinessEntryBulkRowCount,
   businessEntryDraftFromForm,
@@ -13,7 +13,7 @@ import {
   visibleBusinessEntryValues,
   type BusinessEntryCellError
 } from "../lib/business-entry-adapters";
-import JgBusinessGrid from "./JgBusinessGrid.vue";
+const JgBusinessGrid = defineAsyncComponent(() => import("./JgBusinessGrid.vue").then((m) => m.default));
 import BusinessEntryMobileCards from "./BusinessEntryMobileCards.vue";
 import {
   JG_BUSINESS_SEARCH_SELECT_EDITOR,
