@@ -662,9 +662,12 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
       return null;
     }
 
-    const isUpward =
+    const upwardDraft =
       version.signingSubjectType === "upward" &&
-      isHistoricalUpwardDraft(version.draftData);
+      isHistoricalUpwardDraft(version.draftData)
+        ? version.draftData
+        : null;
+    const isUpward = upwardDraft !== null;
     const isSettlementContract = SIMPLE_TAKEOVER_SETTLEMENT_TYPE_KEYS.has(
       contract.contractTypeKey ?? ""
     );
@@ -688,8 +691,8 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
       bookingAmountCents = totalPaidCents;
     }
 
-    const upwardAuthority = isUpward
-      ? requireHistoricalUpwardAuthority(version.draftData)
+    const upwardAuthority = upwardDraft
+      ? requireHistoricalUpwardAuthority(upwardDraft)
       : null;
     if (!isUpward && !counterparty?.businessPartyVersionId) {
       throw new BadRequestException("历史接管期初已付缺少下游相对方主数据快照");

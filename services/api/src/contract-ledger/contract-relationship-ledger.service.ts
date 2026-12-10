@@ -321,6 +321,7 @@ export class ContractRelationshipLedgerService {
             id: true,
             contractId: true,
             contractVersionId: true,
+            takeoverStatus: true,
             historicalPaidCents: true,
             historicalAdvancePaidCents: true,
             activatedAt: true
@@ -338,7 +339,12 @@ export class ContractRelationshipLedgerService {
         }
         for (const takeover of takeovers) {
           if (takeoverIdsWithDetailedPayments.has(takeover.id)) continue;
-          const totalPaidCents = BigInt(takeover.historicalPaidCents ?? 0n) + BigInt(takeover.historicalAdvancePaidCents ?? 0n);
+          if (takeover.takeoverStatus !== "confirmed") continue;
+          const version = versionById.get(takeover.contractVersionId);
+          if (!version || !isSimpleTakeoverDraft(version.draftData)) continue;
+          const paidCents = BigInt(takeover.historicalPaidCents ?? 0n);
+          const advancePaidCents = BigInt(takeover.historicalAdvancePaidCents ?? 0n);
+          const totalPaidCents = paidCents + advancePaidCents;
           if (totalPaidCents <= 0n || !takeover.activatedAt) continue;
           const row = normal(takeover.contractId, takeover.contractVersionId, `simple-opening-paid:${takeover.id}`);
           if (!row || row.relationship === "upward") continue;
@@ -347,7 +353,10 @@ export class ContractRelationshipLedgerService {
             actualPayer: row.signingParty,
             amountCents: totalPaidCents.toString(),
             occurredAt: takeover.activatedAt.toISOString(),
-            accountingEffect: "历史合同接管期初已付（核销期初应付/历史已付成本，不扣减当前可用资金）",
+            accountingEffect:
+              advancePaidCents > 0n
+                ? "历史合同接管期初已付（含历史预付余额；核销期初应付/历史已付成本，不扣减当前可用资金）"
+                : "历史合同接管期初已付（核销期初应付/历史已付成本，不扣减当前可用资金）",
             detailPath: `/历史合同接管?projectId=${encodeURIComponent(row.projectId)}&takeoverId=${encodeURIComponent(takeover.id)}`
           });
         }
@@ -497,6 +506,18 @@ export class ContractRelationshipLedgerService {
   }
 }
 function signed(amount: bigint, direction: string) { return (direction === "decrease" ? -amount : amount).toString(); }
+function isSimpleTakeoverDraft(draftData: Prisma.JsonValue | null | undefined): boolean {
+  if (!draftData || typeof draftData !== "object" || Array.isArray(draftData)) {
+    return false;
+  }
+  const simple = (draftData as Record<string, unknown>).simpleTakeover;
+  return Boolean(
+    simple &&
+    typeof simple === "object" &&
+    !Array.isArray(simple) &&
+    (simple as Record<string, unknown>).entry === "simple_takeover"
+  );
+}
 function scaledYuan4(value: Prisma.Decimal | string | number | null | undefined): bigint | null {
   if (value === null || value === undefined) return null;
   const normalized = normalizeBusinessAmount(value.toString(), { allowNegative: true });

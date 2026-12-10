@@ -683,7 +683,8 @@ function historicalPaymentTx() {
       ]),
       findUnique: jest.fn().mockResolvedValue({
         ...payment
-      })
+      }),
+      findFirst: jest.fn().mockResolvedValue(null)
     },
     contract: {
       findUnique: jest.fn().mockResolvedValue({

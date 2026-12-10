@@ -271,11 +271,15 @@ export class SettlementOperatingSourceAdapter implements OperatingSourceAdapter 
     if (!contract?.contractTypeKey || !version) {
       throw new BadRequestException("生效结算缺少合同类型、签约主体或下游相对方快照");
     }
+    const isHistoricalTakeoverSettlement =
+      row.sourceType === "historical_takeover" &&
+      Boolean(confirmation.takeoverLevel) &&
+      confirmation.takeoverLevel !== "NONE";
     const isSimpleTakeover =
-      confirmation.takeoverLevel !== "NONE" &&
+      isHistoricalTakeoverSettlement &&
       isSimpleTakeoverDraft(version.draftData);
     const isSimpleUpward =
-      confirmation.takeoverLevel !== "NONE" &&
+      isHistoricalTakeoverSettlement &&
       version.signingSubjectType === "upward" &&
       isHistoricalUpwardDraft(version.draftData);
     const upward =
