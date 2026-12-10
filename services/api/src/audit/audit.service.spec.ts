@@ -146,14 +146,22 @@ describe("AuditService", () => {
       take: 20,
       orderBy: { createdAt: "desc" },
       where: {
-        action: {
-          in: [
-            "file.download.ticket",
-            "file.download",
-            "approval.form.download",
-            "settlement.approval_pdf.download"
-          ]
-        }
+        OR: [
+          {
+            action: {
+              in: expect.arrayContaining([
+                "file.download.ticket",
+                "file.download",
+                "file.download.package",
+                "approval.form.download",
+                "approval.form.batch_download",
+                "settlement.approval_pdf.download",
+                "archive.bundle.download"
+              ])
+            }
+          },
+          { action: { endsWith: ".export" } }
+        ]
       }
     });
     expect(result.rows[0]).toMatchObject({
@@ -214,5 +222,108 @@ describe("AuditService", () => {
     expect(result.rows[0].trace).toBe("审计详情已留存");
     expect(result.rows[0].trace).not.toContain("secret-token");
     expect(result.rows[0].trace).not.toContain("/files/file-1/download");
+    expect(result.rows[0].summary).not.toContain("secret-token");
+    expect(result.rows[0].summary).not.toContain("/files/file-1/download");
+  });
+
+  it("auto-captures real client IP and normalized User-Agent from request context during record()", async () => {
+    const create = jest.fn().mockResolvedValue({ id: "audit-ctx-1" });
+    const service = new AuditService();
+    const { runWithRequestContext } = await import("../common/request-id");
+
+    await runWithRequestContext(
+      {
+        requestId: "REQ-ABC123",
+        ipAddress: "118.122.45.9",
+        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36"
+      },
+      async () => {
+        await service.record(
+          { auditLog: { create } } as never,
+          {
+            actorUserId: "user-1",
+            action: "auth.login",
+            businessType: "user",
+            businessId: "user-1"
+          }
+        );
+      }
+    );
+
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorUserId: "user-1",
+        action: "auth.login",
+        ipAddress: "118.122.45.9",
+        userAgent: expect.stringContaining("Chrome/128.0.0.0")
+      })
+    });
+  });
+
+  it("formats plain-Chinese summaries and concise device labels for bundles, exports, and mass-download alerts", async () => {
+    const prisma = {
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "audit-alert-1",
+            actorUserId: "user-1",
+            action: "security.mass_download_alert",
+            businessType: "user",
+            businessId: "user-1",
+            ipAddress: "118.122.45.9",
+            userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 MicroMessenger/8.0.50",
+            metadata: { windowMinutes: 10, fileCount: 24, totalBytes: 120 * 1024 * 1024 },
+            createdAt: new Date("2026-12-10T09:00:00.000Z")
+          },
+          {
+            id: "audit-bundle-1",
+            actorUserId: "user-1",
+            action: "archive.bundle.download",
+            businessType: "project",
+            businessId: "proj-1",
+            ipAddress: "118.122.45.9",
+            userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36",
+            metadata: { fileCount: 18, totalBytes: 8 * 1024 * 1024 },
+            createdAt: new Date("2026-12-10T08:55:00.000Z")
+          },
+          {
+            id: "audit-export-1",
+            actorUserId: "user-1",
+            action: "contract.ledger.export",
+            businessType: "contract",
+            businessId: null,
+            ipAddress: "118.122.45.9",
+            userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36 Edg/128.0.0.0",
+            metadata: { exportedRows: 128 },
+            createdAt: new Date("2026-12-10T08:50:00.000Z")
+          }
+        ])
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: "user-1", name: "张经理" }])
+      }
+    };
+    const service = new AuditService(prisma as never);
+    const result = await service.listRecent("10");
+
+    expect(result.rows[0]).toMatchObject({
+      action: "异常批量下载实时告警",
+      resultRisk: "高风险预警",
+      riskTone: "danger",
+      deviceLabel: "微信内置浏览器 / iOS"
+    });
+    expect(result.rows[0].summary).toContain("安全告警");
+    expect(result.rows[0].summary).toContain("24 份文件");
+    expect(result.rows[1]).toMatchObject({
+      action: "档案打包下载",
+      deviceLabel: "Chrome / macOS"
+    });
+    expect(result.rows[1].summary).toContain("打包下载");
+    expect(result.rows[1].summary).toContain("18 份");
+    expect(result.rows[2]).toMatchObject({
+      action: "导出合同台账",
+      deviceLabel: "Edge / Windows"
+    });
+    expect(result.rows[2].summary).toContain("128 行");
   });
 });

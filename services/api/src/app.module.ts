@@ -6,6 +6,7 @@ import { RequestAuthContextMiddleware } from "./auth/request-auth-context";
 import { RequestIdMiddleware } from "./common/request-id.middleware";
 import { ArchiveModule } from "./archive/archive.module";
 import { ApprovalModule } from "./approval/approval.module";
+import { ApprovalInsightsModule } from "./approval-insights/approval-insights.module";
 import { AuditModule } from "./audit/audit.module";
 import { AuthModule } from "./auth/auth.module";
 import { BusinessPartyModule } from "./business-party/business-party.module";
@@ -46,6 +47,7 @@ import { OperatingProjectionModule } from "./operating-projection/operating-proj
 import { OperatingTakeoverModule } from "./operating-takeover/operating-takeover.module";
 import { PaymentModule } from "./payment/payment.module";
 import { PdfModule } from "./pdf/pdf.module";
+import { SecurityModule } from "./security/security.module";
 import { ProjectExpenseModule } from "./project-expense/project-expense.module";
 import { ProjectCloseProfitModule } from "./project-close-profit/project-close-profit.module";
 import { ProjectModule } from "./project/project.module";
@@ -98,6 +100,7 @@ import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/tem
     ProjectFundDisputeModule,
     InvoiceLedgerModule,
     ApprovalModule,
+    ApprovalInsightsModule,
     FileModule,
     DraftRetentionModule,
     ContractEndedApplicationRetentionModule,
@@ -107,7 +110,8 @@ import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/tem
     AuditModule,
     AuthModule,
     JxcSsoModule,
-    PdfModule
+    PdfModule,
+    SecurityModule
   ],
   controllers: [HealthController],
   providers: [

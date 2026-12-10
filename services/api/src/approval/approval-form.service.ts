@@ -33,6 +33,7 @@ import {
 } from "./retained-approval-summary";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { isFormalApprovalV6, markFormalApprovalPdf, watermarkApprovalPdf, watermarkApprovalPdfDocument } from "./approval-pdf-watermark";
+import { applyDynamicPdfWatermark, buildDynamicPdfWatermarkLines } from "../common/pdf-watermark";
 import { CONTRACT_RELATIONSHIP_LABELS, downstreamContractRelationship, isContractRelationship } from "@jiangkong/shared-domain";
 import {
   BadRequestException,
@@ -805,7 +806,7 @@ export class ApprovalFormService implements OnModuleDestroy {
         typeof expectedApprovalInstanceId !== "string" || !expectedApprovalInstanceId.trim()) {
       throw new BadRequestException("请选择审批单");
     }
-    const actor = await prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true, name: true } });
+    const actor = await prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true, name: true, phone: true } });
     if (!actor?.isActive) throw new ForbiddenException("当前账号已停用");
     const result = await this.readRetainedFormAuthorizedOriginal(
       prisma,
@@ -817,7 +818,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       disposition === "attachment" ? "approval.form.download" : "approval.form.preview"
     );
     const buffer = disposition === "attachment"
-      ? await watermarkApprovalPdf(result.buffer, [`下载人：${actor.name}`, formatDateTime(new Date())])
+      ? (await applyDynamicPdfWatermark(result.buffer, { name: actor.name, phone: actor.phone })).buffer
       : result.buffer;
     return { buffer, fileName: result.fileName };
   }
@@ -841,7 +842,7 @@ export class ApprovalFormService implements OnModuleDestroy {
     if (items.length > 50) {
       throw new BadRequestException("单次最多批量合并 50 份审批单");
     }
-    const actor = await prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true, name: true } });
+    const actor = await prisma.user.findUnique({ where: { id: actorUserId }, select: { isActive: true, name: true, phone: true } });
     if (!actor?.isActive) throw new ForbiddenException("当前账号已停用");
 
     // 有限并发（上限 6）校验并读取无水印留存原件，同时保持原勾选顺序。
@@ -877,10 +878,10 @@ export class ApprovalFormService implements OnModuleDestroy {
       }
       mergedIds.push(entry.approvalInstanceId);
     }
-    const watermarkedBuffer = await watermarkApprovalPdfDocument(merged, [
-      `下载人：${actor.name}`,
-      formatDateTime(new Date())
-    ]);
+    const watermarkedBuffer = await watermarkApprovalPdfDocument(
+      merged,
+      buildDynamicPdfWatermarkLines({ name: actor.name, phone: actor.phone })
+    );
     await this.audit.record(prisma, {
       actorUserId,
       action: "approval.form.batch_download",
@@ -1575,10 +1576,10 @@ export class ApprovalFormService implements OnModuleDestroy {
     }
     const downloadToken = await this.loadApprovalFormFreezeToken(this.prisma, instance);
     const downloader = await this.prisma.user.findUnique({ where: { id: downloaderUserId } });
-    const watermark = [
-      `下载人：${downloader?.name ?? "下载人未读取"}`,
-      formatDateTime(new Date())
-    ];
+    const watermark = buildDynamicPdfWatermarkLines({
+      name: downloader?.name ?? "下载人未读取",
+      phone: downloader?.phone
+    });
     const archived = await this.files.getFileBuffer(pdfDocument.fileId);
     const canReuseArchivedV6 = businessType !== "settlement" && await isFormalApprovalV6(archived.buffer);
     let businessCode: string;

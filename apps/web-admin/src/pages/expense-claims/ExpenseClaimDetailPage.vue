@@ -14,7 +14,10 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
+import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import { isContinuousApprovalQuery } from "../../lib/approval-queue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
@@ -81,6 +84,7 @@ const InlinePaymentForm: FunctionalComponent = (_, { slots }) => h("section", {
 const route = useRoute();
 const auth = useAuthStore();
 const router = useRouter();
+const continuousApprovalSignal = ref(0);
 const expenseWorkbenchPath = "/费用与报销工作台";
 const approvalCenterPath = "/审批中心";
 const previousPage = router.options.history.state.back;
@@ -1269,19 +1273,34 @@ async function review() {
       ...selfReview
     }, target);
     reviewVisible.value = false;
+    const inContinuousQueue = isContinuousApprovalQuery(route.query as Record<string, unknown>);
+    if (props.actionPage === "review") {
+      bypassActionLeaveGuard = true;
+      initialActionDigest = "";
+    }
     if (form.decision === "reject" && (target.parallel || reviewResult?.status === "draft")) {
       void MessagePlugin.success("已退回给报销人修改");
-      if (props.actionPage === "review") {
-        bypassActionLeaveGuard = true;
-        initialActionDigest = "";
+      continuousApprovalSignal.value += 1;
+      if (inContinuousQueue) {
+        await loadDetail();
+        if (props.actionPage === "review") {
+          bypassActionLeaveGuard = true;
+          initialActionDigest = "";
+        }
+        return;
       }
       await router.replace(postReturnPath);
       return;
     }
     void MessagePlugin.success(form.decision === "approve" ? "审批已通过" : "已驳回该费用申请");
-    if (props.actionPage === "review") {
-      bypassActionLeaveGuard = true;
-      initialActionDigest = "";
+    continuousApprovalSignal.value += 1;
+    if (inContinuousQueue) {
+      await loadDetail();
+      if (props.actionPage === "review") {
+        bypassActionLeaveGuard = true;
+        initialActionDigest = "";
+      }
+    } else if (props.actionPage === "review") {
       await router.replace(detailPagePath.value);
     } else {
       await loadDetail();
@@ -1843,6 +1862,16 @@ watch(
           :wide="actionPage === 'edit-draft' || actionPage === 'review'"
           @back="returnToDetail"
         >
+          <JgContinuousApprovalBar
+            v-if="actionPage === 'review'"
+            :completed-signal="continuousApprovalSignal"
+          />
+          <JgApprovalRiskSummaryCard
+            v-if="actionPage === 'review'"
+            business-type="expense_claim"
+            :business-id="detail.id"
+            :refresh-key="`${detail.status}:${detail.updatedAt}`"
+          />
           <section class="expense-action-context jg-surface-panel">
             <dl class="expense-payment-workbench__meta-list">
               <div><dt>业务类型</dt><dd>{{ title }}</dd></div>
@@ -2576,6 +2605,16 @@ watch(
             </t-button>
           </template>
         </JgPageHeader>
+        <JgContinuousApprovalBar
+          v-if="!workbenchAction && !actionPage"
+          :completed-signal="continuousApprovalSignal"
+        />
+        <JgApprovalRiskSummaryCard
+          v-if="!workbenchAction && !actionPage"
+          business-type="expense_claim"
+          :business-id="detail.id"
+          :refresh-key="`${detail.status}:${detail.updatedAt}`"
+        />
         <PublicCashCustodianSetupAlert
           :visible="!workbenchAction && !actionPage && Boolean(detail.fundsPermissions?.needsPublicCashCustodianSetup)"
           :action-context="detail.claimType === 'loan' ? '登记公共现金放款' : '登记公共现金实付'"

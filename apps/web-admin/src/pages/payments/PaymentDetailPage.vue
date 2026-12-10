@@ -73,6 +73,12 @@
     />
 
     <template v-if="paymentDetail">
+      <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
+      <JgApprovalRiskSummaryCard
+        business-type="payment_request"
+        :business-id="paymentDetail.id"
+        :refresh-key="`${paymentDetailHeaderView.status}:${continuousApprovalSignal}`"
+      />
       <ApprovalRejectionBanner
         business-type="payment_request"
         :business-id="paymentDetail.id"
@@ -822,6 +828,8 @@ import CompanyBankEventSelect from "../../components/CompanyBankEventSelect.vue"
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
+import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import type { UploadFile } from "tdesign-vue-next";
@@ -965,6 +973,7 @@ interface PaymentExecutionSelection {
 
 const auth = useAuthStore();
 const route = useRoute();
+const continuousApprovalSignal = ref(0);
 const router = useRouter();
 const openedFromPaymentLedger = computed(() => {
   const state = window.history.state;
@@ -2034,6 +2043,7 @@ async function completePaymentReview(
     context.decision === "approve"
       ? parallelPaymentReview.value ? "当前岗位审批已提交。" : "付款审批已通过，当前仅进入已批待付。"
       : context.decision === "return_to_applicant" ? "付款申请已退回修改。" : "付款审批已驳回。";
+  continuousApprovalSignal.value += 1;
   await reloadPaymentDetail();
 }
 

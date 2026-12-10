@@ -14,6 +14,8 @@ import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
+import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
@@ -29,6 +31,7 @@ import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
+const continuousApprovalSignal = ref(0);
 const detail = ref<ProcurementDetail>();
 usePageTitle(
   () =>
@@ -331,6 +334,7 @@ async function decide(decision: "approve" | "return") {
     });
     reviewVisible.value = false;
     review.value = { comment: "", selfReviewReason: "", confirmationPassword: "" };
+    continuousApprovalSignal.value += 1;
   });
 }
 function openWithdraw() {
@@ -509,6 +513,12 @@ onMounted(load);
       @retry="load"
     >
       <template v-if="detail">
+        <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
+        <JgApprovalRiskSummaryCard
+          business-type="general_procurement"
+          :business-id="detail.id"
+          :refresh-key="`${detail.revision}:${detail.status}`"
+        />
         <JgPageHeader
           :business-code="detail.code"
           title="综合采购申请"

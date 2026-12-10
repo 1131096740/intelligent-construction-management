@@ -1,5 +1,6 @@
 import { contractTaxForNewSettlement, readOrdinaryContractTaxFact } from "../contract/contract-effective-tax.service";
 import { watermarkApprovalPdf } from "../approval/approval-pdf-watermark";
+import { buildDynamicPdfWatermarkLines } from "../common/pdf-watermark";
 import { finalApprovalEvidence } from "../approval/approval-evidence";
 import { assertTakeoverContinuationAllowed } from "../contract-takeover/contract-takeover-handover";
 import { assertSettlementApplicant } from "./settlement-applicant";
@@ -2594,10 +2595,14 @@ export class SettlementService {
       }
       return this.loadSettlementDocumentInput(tx, settlementId);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
-    const downloader = await this.prisma.user.findUnique({ where: { id: actorUserId }, select: { name: true } });
-    const buffer = await watermarkApprovalPdf(await renderSettlementArchivePdf({ ...input, approvalPreview: true }), [
-      "建工智管", "审批未完成，仅供查看", `下载人：${downloader?.name ?? "下载人未读取"}`, new Date().toISOString()
-    ]);
+    const downloader = await this.prisma.user.findUnique({ where: { id: actorUserId }, select: { name: true, phone: true } });
+    const buffer = await watermarkApprovalPdf(
+      await renderSettlementArchivePdf({ ...input, approvalPreview: true }),
+      buildDynamicPdfWatermarkLines(
+        { name: downloader?.name ?? "下载人未读取", phone: downloader?.phone },
+        { extraLines: ["审批未完成，仅供查看"] }
+      )
+    );
     const current = await this.pendingApprovalPdfRound(this.prisma, settlementId);
     if (current?.id !== round.id || current.updatedAt.getTime() !== round.updatedAt.getTime()) {
       throw new ConflictException("结算审批进度已变化，请刷新后重新下载");

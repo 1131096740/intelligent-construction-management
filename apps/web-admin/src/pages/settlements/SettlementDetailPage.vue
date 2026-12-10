@@ -65,6 +65,12 @@
     />
 
     <template v-if="settlementDetail">
+      <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
+      <JgApprovalRiskSummaryCard
+        business-type="settlement"
+        :business-id="settlementDetail.id"
+        :refresh-key="`${settlementDetailHeaderView.status}:${continuousApprovalSignal}`"
+      />
       <ApprovalRejectionBanner
         business-type="settlement"
         :business-id="settlementDetail.id"
@@ -649,6 +655,8 @@ import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
+import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
@@ -717,6 +725,7 @@ interface SensitiveActionState {
 }
 
 const route = useRoute();
+const continuousApprovalSignal = ref(0);
 const router = useRouter();
 const auth = useAuthStore();
 const settlementDetail = ref<SettlementDetailReadModel | null>(null);
@@ -1276,6 +1285,7 @@ async function executeSensitiveAction(values: { reason: string; password: string
   if (succeeded) {
     sensitiveAction.visible = false;
     sensitiveAction.kind = null;
+    continuousApprovalSignal.value += 1;
     return;
   }
   sensitiveAction.error = archiveActionMessage.value || "操作未完成，请核对信息后重试。";

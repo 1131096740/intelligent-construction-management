@@ -1194,10 +1194,14 @@ export interface AuditLogListReadModel {
     action: string;
     actionTone: LedgerTone;
     businessType: string;
+    businessTypeKey?: string;
+    businessId?: string;
     businessTarget: string;
     ipAddress: string;
+    deviceLabel?: string;
     resultRisk: string;
     riskTone: LedgerTone;
+    summary?: string;
     trace: string;
   }>;
   summary: {
@@ -1218,9 +1222,13 @@ export interface FileDownloadAuditListReadModel {
     actionKind: "ticket" | "download" | "other";
     fileName: string;
     businessType: string;
+    businessTypeKey?: string;
+    businessId?: string;
     businessTarget: string;
     downloadReason: string;
     ipAddress: string;
+    deviceLabel?: string;
+    summary?: string;
     auditNote: string;
   }>;
   summary: {

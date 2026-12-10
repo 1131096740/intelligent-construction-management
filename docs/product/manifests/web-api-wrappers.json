@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 72,
-    "exportedFunctionCount": 789,
-    "transportWrapperCount": 770,
+    "apiModuleCount": 73,
+    "exportedFunctionCount": 792,
+    "transportWrapperCount": 773,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 855,
+    "mainRequestBindingCount": 858,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 796,
-    "productionConsumerCount": 645,
+    "requestEdgeCount": 799,
+    "productionConsumerCount": 648,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 458,
-    "reachableProductionModuleCount": 442
+    "productionModuleCount": 465,
+    "reachableProductionModuleCount": 449
   },
   "wrappers": [
     {
@@ -631,6 +631,93 @@
       ],
       "testConsumers": [
         "apps/web-admin/src/pages/approval-center/approval-documents-download.test.ts"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchApprovalRiskSummary",
+      "apiFile": "apps/web-admin/src/api/approval-insights.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 175,
+          "method": "GET",
+          "path": "/approval-insights/risk-summary?:param",
+          "normalizedPath": "/approval-insights/risk-summary",
+          "normalizedKey": "GET /approval-insights/risk-summary",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchApprovalRiskSummary"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/approval-insights.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/JgApprovalRiskSummaryCard.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractDiff",
+      "apiFile": "apps/web-admin/src/api/approval-insights.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 190,
+          "method": "GET",
+          "path": "/approval-insights/contract-diff/:param",
+          "normalizedPath": "/approval-insights/contract-diff/:param",
+          "normalizedKey": "GET /approval-insights/contract-diff/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractDiff"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/approval-insights.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/JgContractDiffView.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchDuplicateRadar",
+      "apiFile": "apps/web-admin/src/api/approval-insights.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 208,
+          "method": "GET",
+          "path": "/approval-insights/duplicate-radar",
+          "normalizedPath": "/approval-insights/duplicate-radar",
+          "normalizedKey": "GET /approval-insights/duplicate-radar",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchDuplicateRadar"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/approval-insights.api.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/JgDuplicateRadarAlert.vue"
       ],
       "unreachableConsumers": []
     },
@@ -23941,6 +24028,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/app/AdminLayout.vue",
+        "apps/web-admin/src/components/JgContinuousApprovalBar.vue",
         "apps/web-admin/src/pages/approval-center/ApprovalCenterPage.vue",
         "apps/web-admin/src/pages/home/HomePage.vue"
       ],

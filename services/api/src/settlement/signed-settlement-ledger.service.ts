@@ -10,6 +10,7 @@ import {
   shanghaiDateStamp,
   type LedgerExcelColumn
 } from "../core-flow/ledger-excel";
+import { watermarkExportedExcelBuffer } from "../common/export-watermark";
 import {
   matchesLedgerExportQuery,
   normalizeLedgerExportQuery,
@@ -148,7 +149,7 @@ export class SignedSettlementLedgerService {
     const query = normalizeLedgerExportQuery(rawQuery);
     const rows = await this.readRows(visibleProjectIds, actorUserId, query);
     const selectedColumns = resolveLedgerExportColumns(LEDGER_COLUMNS, query.columnKeys);
-    const buffer = await buildLedgerWorkbook({
+    const rawBuffer = await buildLedgerWorkbook({
       sheetName: "已签结算台账",
       columns: selectedColumns,
       // 未知金额写回业务文案（「待确定」），而不是空值或 0。
@@ -159,6 +160,7 @@ export class SignedSettlementLedgerService {
       totals: { label: "合计", note: "不含待确定金额" },
       print: { landscape: true }
     });
+    const buffer = await watermarkExportedExcelBuffer(this.prisma, actorUserId, rawBuffer);
 
     if (!this.audit) {
       throw new Error("已签结算台账导出审计服务暂不可用，请稍后重试");

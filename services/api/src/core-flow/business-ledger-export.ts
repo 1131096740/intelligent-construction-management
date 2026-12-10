@@ -1,4 +1,5 @@
 import type { AuditService } from "../audit/audit.service";
+import { watermarkExportedExcelBuffer } from "../common/export-watermark";
 import type { PrismaService } from "../database/prisma.service";
 import {
   buildLedgerWorkbook,
@@ -41,13 +42,14 @@ export async function exportBusinessLedger<Row extends Record<string, unknown>>(
   input: BusinessLedgerExportInput<Row>
 ): Promise<{ buffer: Buffer; fileName: string }> {
   const selectedColumns = resolveLedgerExportColumns(input.columns, input.columnKeys);
-  const buffer = await buildLedgerWorkbook({
+  const rawBuffer = await buildLedgerWorkbook({
     sheetName: input.sheetName,
     columns: selectedColumns,
     rows: input.rows,
     totals: input.totals ?? { label: "合计", note: "不含待确定金额" },
     print: input.print ?? { landscape: true }
   });
+  const buffer = await watermarkExportedExcelBuffer(input.prisma, input.actorUserId, rawBuffer);
 
   if (!input.audit) {
     throw new Error(`${input.fileNamePrefix}导出审计服务暂不可用，请稍后重试`);

@@ -1,5 +1,6 @@
 import { ContractClassificationPreflightService } from "./contract-classification-preflight.service";
 import { buildLedgerWorkbook, XLSX_MIME } from "../core-flow/ledger-excel";
+import { watermarkExportedExcelBuffer } from "../common/export-watermark";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
@@ -30,7 +31,7 @@ export class ContractRelationshipLedgerController {
       return "—";
     };
     const fileLabel = isContracts ? "全口径合同总台账" : "签约关系分类台账";
-    const buffer = await buildLedgerWorkbook({
+    const rawBuffer = await buildLedgerWorkbook({
       sheetName: fileLabel,
       columns: [
         { header: "合同分类", key: "relationshipLabel" },
@@ -69,6 +70,7 @@ export class ContractRelationshipLedgerController {
         notice: result.notice
       }))
     });
+    const buffer = await watermarkExportedExcelBuffer(this.prisma, user.id, rawBuffer);
     await this.audit.record(this.prisma, {
       actorUserId: user.id,
       action: "contract.relationship_ledger.export",

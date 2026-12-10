@@ -133,6 +133,17 @@
     />
 
     <template v-if="contractDetail">
+      <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
+      <JgApprovalRiskSummaryCard
+        business-type="contract"
+        :business-id="contractDetail.id"
+        :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
+      />
+      <JgContractDiffView
+        :contract-id="contractDetail.id"
+        :target-version-id="contractDetail.contractVersionId"
+        :refresh-key="`${contractDetail.contractVersionId}:${contractDetailVersionStatus}`"
+      />
       <ContractSignedArchiveSection
         v-if="showDirectV2SignedArchiveSection"
         :detail="contractDetail"
@@ -896,6 +907,9 @@ import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot, ContractDe
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
+import JgContractDiffView from "../../components/JgContractDiffView.vue";
+import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
@@ -1284,6 +1298,7 @@ interface ContractWithdrawalDialogContext
 }
 
 const route = useRoute();
+const continuousApprovalSignal = ref(0);
 const router = useRouter();
 const auth = useAuthStore();
 const contractDetail = ref<ContractDetailResponse | null>(null);
@@ -3255,6 +3270,7 @@ async function completeContractReview(
   contractReviewDialogContext = null;
   sensitiveAction.visible = false;
   sensitiveAction.kind = null;
+  continuousApprovalSignal.value += 1;
 }
 
 function staleContractReview(context: ContractApprovalReviewActionContext) {

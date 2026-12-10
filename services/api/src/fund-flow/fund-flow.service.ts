@@ -11,6 +11,7 @@ import {
   shanghaiDateStamp,
   type LedgerExcelColumn
 } from "../core-flow/ledger-excel";
+import { watermarkExportedExcelBuffer } from "../common/export-watermark";
 import { PrismaService } from "../database/prisma.service";
 
 /**
@@ -224,12 +225,13 @@ export class FundFlowService {
       { header: "业务编号", key: "sourceBusinessCode", required: true, width: 24 },
       { header: "说明", key: "description", width: 30 }
     ];
-    const buffer = await buildLedgerWorkbook({
+    const rawBuffer = await buildLedgerWorkbook({
       sheetName: "资金流水",
       columns,
       rows: exportRows,
       totals: { label: "合计", note: "按当前筛选的全部可见流水" }
     });
+    const buffer = await watermarkExportedExcelBuffer(this.prisma, actor, rawBuffer);
     await this.audit.record(this.prisma, {
       actorUserId: actor,
       action: "fund_flow.export",
