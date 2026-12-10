@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "status": "blocked",
+  "status": "ready",
   "scope": {
     "registry": "docs/product/manifests/web-page-actions.registry.json",
     "webApiManifest": "docs/product/manifests/web-api-wrappers.json",
@@ -19,11 +19,11 @@
     "reachableProductionModuleCount": 429,
     "templateEventDirectiveCount": 1557,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 448,
+    "coveredProductionMutationConsumerCount": 449,
     "candidateProductionMutationConsumerCount": 449,
-    "acceptedProductionMutationConsumerCount": 448,
+    "acceptedProductionMutationConsumerCount": 449,
     "productionMutationConsumerPairCount": 449,
-    "blockerCount": 4
+    "blockerCount": 0
   },
   "evidence": {
     "totalProductionModuleCount": 445,
@@ -27918,10 +27918,11 @@
             "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
           ],
           "acceptedProductionConsumers": [],
-          "causalVerified": false,
+          "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "queryOriginal"
+              "queryOriginal",
+              "fetchRegisteredPaymentResult"
             ]
           },
           "ticketFollowups": []
@@ -27950,11 +27951,14 @@
           "productionConsumers": [
             "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
           ],
-          "acceptedProductionConsumers": [],
-          "causalVerified": false,
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue"
+          ],
+          "causalVerified": true,
           "causalProof": {
             "localCallChain": [
-              "queryOriginal"
+              "queryOriginal",
+              "verifyRegisteredPaymentRecovery"
             ]
           },
           "ticketFollowups": []
@@ -34837,43 +34841,11 @@
     "duplicateRegistryEntries": [],
     "staleRegistryEntries": [],
     "unresolvedHandlers": [],
-    "unresolvedWrappers": [
-      {
-        "code": "ACTION_WRAPPER_CAUSAL_CHAIN_UNVERIFIED",
-        "actionId": "registered-payment.lookup-original",
-        "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
-        "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
-        "wrapper": "fetchRegisteredPaymentResult"
-      },
-      {
-        "code": "ACTION_WRAPPER_CAUSAL_CHAIN_UNVERIFIED",
-        "actionId": "registered-payment.lookup-original",
-        "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
-        "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
-        "wrapper": "verifyRegisteredPaymentRecovery"
-      }
-    ],
+    "unresolvedWrappers": [],
     "unresolvedRoutes": [],
-    "writeWithoutServerCapability": [
-      {
-        "code": "WRITE_WITHOUT_SERVER_CAPABILITY",
-        "actionId": "registered-payment.lookup-original",
-        "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
-        "reason": "capability_none"
-      }
-    ],
+    "writeWithoutServerCapability": [],
     "clientRoleOrStatusGates": [],
-    "uncoveredMutationWrappers": [
-      {
-        "code": "PRODUCTION_WRITE_WRAPPER_WITHOUT_ACTION_OR_CLASSIFICATION",
-        "apiFile": "apps/web-admin/src/api/registered-payment-execution.api.ts",
-        "wrapper": "verifyRegisteredPaymentRecovery",
-        "sourceFile": "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
-        "normalizedKeys": [
-          "POST /payment-executions/:param/recovery-proof"
-        ]
-      }
-    ],
+    "uncoveredMutationWrappers": [],
     "parseIssues": [],
     "dynamicEventIssues": [],
     "unresolvedComponentForwards": []
