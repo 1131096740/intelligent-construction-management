@@ -32,6 +32,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync
@@ -175,8 +176,12 @@ export function runCommandChecked(command, args, { cwd, env = process.env, captu
     cwd,
     env,
     encoding: "utf8",
-    stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit"
+    // Keep package-release-bundle.mjs stdout strictly pure JSON by routing child build logs to stderr
+    stdio: capture ? ["ignore", "pipe", "pipe"] : ["ignore", "pipe", "inherit"]
   });
+  if (!capture && result.stdout) {
+    process.stderr.write(result.stdout);
+  }
   if (result.error) {
     throw new Error(`执行命令失败 (${command} ${args.join(" ")}): ${result.error.message}`);
   }
@@ -474,11 +479,17 @@ function stagePrunedApiProductionDeps(repoRoot, releaseApiDir, releaseSharedDist
     }
 
     const targetNodeModules = join(releaseApiDir, "node_modules");
-    cpSync(deployedNodeModules, targetNodeModules, {
-      recursive: true,
-      dereference: false,
-      preserveTimestamps: true
-    });
+    try {
+      renameSync(deployedNodeModules, targetNodeModules);
+    } catch (error) {
+      if (error?.code !== "EXDEV") throw error;
+      cpSync(deployedNodeModules, targetNodeModules, {
+        recursive: true,
+        dereference: false,
+        verbatimSymlinks: true,
+        preserveTimestamps: true
+      });
+    }
 
     // Ensure generated Prisma Client engine & bindings are present in pruned node_modules
     // (both at node_modules/.prisma and sibling to the resolved @prisma/client package inside .pnpm/)
