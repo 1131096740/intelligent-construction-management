@@ -36,6 +36,7 @@ import {
   type OperatingImpactInput,
   type OperatingLedgerTransaction
 } from "../operating-ledger/operating-ledger.service";
+import { bumpProjectLedgerWatermarks } from "../operating-projection/projection-snapshot-cache";
 import {
   assertClearingActorsDisjoint,
   buildClearingConfirmationPlan,
@@ -1039,6 +1040,7 @@ export class ClearingService {
             ${version.fingerprint}
           ) AS relation_set_hash
         `);
+        await bumpProjectLedgerWatermarks(tx, [clearingCase.projectId]);
       }
       const updated = await tx.clearingEvent.update({
         where: { id: event.id },

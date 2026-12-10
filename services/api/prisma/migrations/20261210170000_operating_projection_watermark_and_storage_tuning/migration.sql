@@ -4,11 +4,15 @@
 -- Safety guarantees:
 --   1. Runs inside a single Prisma transaction (NO CREATE INDEX CONCURRENTLY).
 --   2. Fully idempotent / double-apply safe (IF NOT EXISTS / CREATE OR REPLACE / DROP TRIGGER IF EXISTS / ON CONFLICT).
---   3. Purely additive tables, statement-level AFTER triggers on unsealed OperatingProjection source tables,
---      and non-blocking storage parameters; ZERO triggers added to sealed tables ("Project", "Contract",
---      "ContractVersion", "PaymentTermsVersion", "ContractArchiveFile", "ContractArchiveEvidenceFile",
---      "ContractDraftAttachment", "FileObject", or jg_contract_direct_upward_*_v2), and ZERO mutations
---      to jg_enforce_exclusive_file_business_binding() or 20261119003600 locks.
+--   3. Purely additive tables, statement-level AFTER triggers on jiangkong-owned unsealed OperatingProjection
+--      source tables, and non-blocking storage parameters; ZERO triggers added to sealed tables ("Project",
+--      "Contract", "ContractVersion", "PaymentTermsVersion", "ContractArchiveFile", "ContractArchiveEvidenceFile",
+--      "ContractDraftAttachment", "FileObject", or jg_contract_direct_upward_*_v2), ZERO triggers added to the
+--      7 jg_pol275_owner-owned ClearingReconciliation* tables (preserving POL-275 isolated ownership and
+--      non-superuser jiangkong deployment; their projection freshness is preserved via same-transaction
+--      ClearingConfirmation/ClearingEvent/ClearingCase triggers, ClearingService watermark bump, and the
+--      ClearingReconciliationDecisionSeal hybrid probe), and ZERO mutations to
+--      jg_enforce_exclusive_file_business_binding() or 20261119003600 locks.
 --   4. All boundary comparisons against Prisma TIMESTAMP(3) (UTC) columns strictly use
 --      (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::TIMESTAMP(3) so session TimeZone (e.g. Asia/Shanghai)
 --      never shifts intraday cutoffs, and expired nextBoundaryAt values are automatically refreshed.
@@ -1502,7 +1506,8 @@ CREATE TRIGGER "jg_plwm_cash_link_del"
   FOR EACH STATEMENT
   EXECUTE FUNCTION public."jg_plwm_touch_cash_link_del_v1"();
 
--- 4e. ClearingCase child tables (includes ClearingEvent)
+-- 4e. ClearingCase child tables owned by jiangkong (excludes the 7 jg_pol275_owner-owned
+--     ClearingReconciliation* tables to preserve POL-275 owner isolation for non-superuser migrations)
 DO $$
 DECLARE
   v_table TEXT;
@@ -1511,14 +1516,7 @@ BEGIN
   FOR v_table, v_slug IN
     VALUES
       ('ClearingEvent', 'clearing_ev'),
-      ('ClearingEventVersion', 'clearing_ev_ver'),
-      ('ClearingReconciliationItem', 'clearing_rec_item'),
-      ('ClearingReconciliationRevision', 'clearing_rec_rev'),
-      ('ClearingReconciliationCoverage', 'clearing_rec_cov'),
-      ('ClearingReconciliationResolution', 'clearing_rec_res'),
-      ('ClearingReconciliationDefinitionReversal', 'clearing_rec_def_rev'),
-      ('ClearingReconciliationResolutionLine', 'clearing_rec_res_line'),
-      ('ClearingReconciliationDecisionSeal', 'clearing_rec_seal')
+      ('ClearingEventVersion', 'clearing_ev_ver')
   LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS %I ON public.%I', 'jg_plwm_' || v_slug || '_ins', v_table);
     EXECUTE format(

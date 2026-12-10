@@ -280,6 +280,57 @@ describe("ProjectionSnapshotCache & watermark validation (#558)", () => {
     expect(noopExecuteRaw).not.toHaveBeenCalled();
   });
 
+  it("invalidates fast watermark digest and projectMetadataDigest whenever ClearingReconciliationDecisionSeal updates without POL-275 table triggers", async () => {
+    const readAt = new Date("2026-12-10T10:00:00.000Z");
+    const observedSql: string[] = [];
+    const makeFastTx = (clearingReconciliationWm: string) => ({
+      projectLedgerWatermark: { findUnique: jest.fn() },
+      $queryRaw: jest.fn(async (query: Prisma.Sql) => {
+        observedSql.push(query.strings.join(" "));
+        return [
+          {
+            watermarkSchema: "jg_proj_fast_wm_v2",
+            globalVersion: 2n,
+            projectRows: [
+              {
+                projectId: "p-1",
+                code: "XM-1",
+                name: "测试项目",
+                version: "10",
+                crossedBoundary: false
+              }
+            ],
+            nonOperatingIncomeWm: "0:0::::",
+            clearingReconciliationWm
+          }
+        ];
+      })
+    });
+
+    const before = await readProjectionWatermarkState(makeFastTx("0::") as never, {
+      projectIds: ["p-1"],
+      cutoffAt: readAt,
+      readAt,
+      includeDetailTables: false
+    });
+    const after = await readProjectionWatermarkState(
+      makeFastTx("1:2026-12-10T10:00:00.000Z:ev-ver-1") as never,
+      {
+        projectIds: ["p-1"],
+        cutoffAt: readAt,
+        readAt,
+        includeDetailTables: false
+      }
+    );
+
+    expect(observedSql[0]).toContain('public."ClearingReconciliationDecisionSeal"');
+    expect(observedSql[0]).toContain('AS "clearingReconciliationWm"');
+    expect(before?.source).toBe("fast_watermark");
+    expect(after?.source).toBe("fast_watermark");
+    expect(after?.digest).not.toBe(before?.digest);
+    expect(after?.projectMetadataDigest).not.toBe(before?.projectMetadataDigest);
+  });
+
   it("serves warm OperatingProjectionService reads from verified watermark cache and immediately invalidates on ledger change", async () => {
     const readAt = new Date("2026-09-11T01:02:03.000Z");
     let currentFactWm = "0:::0";

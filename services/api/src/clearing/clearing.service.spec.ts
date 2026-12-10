@@ -1260,6 +1260,105 @@ describe("ClearingService", () => {
     expect(tx.clearingConfirmation.create).toHaveBeenCalledTimes(1);
   });
 
+  it("bumps ProjectLedgerWatermark inside the V1 reconciliation confirmation transaction", async () => {
+    const intent = {
+      schema: "clearing_reconciliation_intent/V1",
+      operation: "add_coverage",
+      plannedIds: {
+        newItemId: null,
+        revisionId: null,
+        coverageIds: ["coverage-1"],
+        resolutionIds: [],
+        resolutionLineIds: [],
+        definitionReversalId: null,
+        clearingAllocationIds: []
+      },
+      plannedPairedWithheld: null,
+      itemDefinition: null,
+      coverages: [{ reconciliationRevisionId: "revision-1" }],
+      resolutions: [],
+      definitionReversal: null,
+      eventAllocations: []
+    };
+    const rawResults = [
+      [{ id: "event-1" }],
+      [{ id: "case-1" }],
+      [{ lockedUsers: 1n, lockedPositions: 1n, lockedDelegations: 0n }],
+      [{ itemId: "item-1", revisionNo: 1 }],
+      [{ reversed: false, hasLaterEffective: false }],
+      [{ total: 0n }],
+      [{ relation_set_hash: "seal-hash" }]
+    ];
+    const executeRaw = jest.fn().mockResolvedValue(1);
+    const tx = {
+      clearingCommandReceipt: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: "receipt-1" })
+      },
+      projectLedgerWatermark: {
+        findUnique: jest.fn().mockResolvedValue(null)
+      },
+      $executeRaw: executeRaw,
+      $queryRaw: jest.fn().mockImplementation(() => Promise.resolve(rawResults.shift())),
+      clearingEvent: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "event-1",
+          clearingCaseId: "case-1",
+          kind: "coverage_added",
+          workflowStatus: "submitted",
+          revision: 2,
+          currentVersionNo: 2
+        }),
+        update: jest.fn().mockResolvedValue({ revision: 3 })
+      },
+      clearingEventVersion: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "version-2",
+          clearingEventId: "event-1",
+          clearingCaseId: "case-1",
+          versionNo: 2,
+          workflowStatus: "submitted",
+          amountCents: 1n,
+          currencyCode: "CNY",
+          evidenceLevel: "A",
+          payloadSnapshot: { reconciliationIntent: intent },
+          actorSetSnapshot: ["staff-1"],
+          fingerprint: "a".repeat(64),
+          createdByUserId: "staff-1"
+        })
+      },
+      clearingCase: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "case-1",
+          projectId: "project-pol275",
+          constructionEnterpriseAssignmentId: "assignment-1",
+          category: "management_fee",
+          governedSubjectKey: "管理费-2026",
+          authoritativeGrossCapCents: 1000n,
+          revision: 7
+        }),
+        update: jest.fn().mockResolvedValue({ revision: 8 })
+      },
+      clearingConfirmation: { create: jest.fn().mockResolvedValue({ id: "confirmation-1" }) },
+      auditLog: { create: jest.fn().mockResolvedValue({ id: "audit-1" }) }
+    };
+    const { service } = serviceWith({ tx });
+
+    await service.confirmEvent("director-1", "event-1", {
+      idempotencyKey: COMMAND_ID,
+      expectedRevision: 2,
+      expectedCaseRevision: 7,
+      eventVersionId: "version-2",
+      expectedFingerprint: "a".repeat(64),
+      confirmed: true
+    });
+
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+    const sqlArg = executeRaw.mock.calls[0]?.[0] as { strings: string[]; values: unknown[] };
+    expect(sqlArg.strings.join(" ")).toContain('INSERT INTO public."ProjectLedgerWatermark"');
+    expect(sqlArg.values).toEqual([["project-pol275"]]);
+  });
+
   it("rejects relationship overrides at the V1 confirmation boundary", async () => {
     const { service, prisma } = serviceWith();
 

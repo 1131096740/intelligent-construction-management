@@ -76,6 +76,20 @@ describe("Migration #386 SQL contract (ProjectLedgerWatermark, ProjectOperatingP
       const triggerPattern = new RegExp(`CREATE\\s+TRIGGER[\\s\\S]{0,200}ON\\s+public\\."${sealedTable}"`, "iu");
       expect(executableSql).not.toMatch(triggerPattern);
     }
+
+    // NEVER attach triggers or ALTER TABLE to the 7 jg_pol275_owner-owned ClearingReconciliation* tables
+    // (preserves POL-275 owner isolation and allows non-superuser `jiangkong` migration deployment)
+    for (const pol275Table of [
+      "ClearingReconciliationItem",
+      "ClearingReconciliationRevision",
+      "ClearingReconciliationCoverage",
+      "ClearingReconciliationResolution",
+      "ClearingReconciliationDefinitionReversal",
+      "ClearingReconciliationResolutionLine",
+      "ClearingReconciliationDecisionSeal"
+    ]) {
+      expect(executableSql).not.toContain(pol275Table);
+    }
   });
 
   it("applies non-blocking fillfactor and autovacuum tuning to high-churn wide tables", () => {
