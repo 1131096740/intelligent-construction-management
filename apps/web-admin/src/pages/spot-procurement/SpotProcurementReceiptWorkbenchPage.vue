@@ -3,13 +3,17 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { fetchSpotProcurements, type SpotProcurementListItemReadModel, type SpotProcurementReceiptSummaryReadModel } from "../../api/spot-procurement.api";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { centsTextToYuanText } from "../../lib/money";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import ProcurementBusinessNav from "./components/ProcurementBusinessNav.vue";
 
 const route = useRoute();
 const router = useRouter();
+const isCompact = useCompactViewport(720);
 const rows = ref<SpotProcurementListItemReadModel[]>([]);
 const loading = ref(true);
 const error = ref("");
@@ -76,7 +80,8 @@ const mobileRows = computed(() => tableRows.value.map((row) => ({
     { label: "付款状态", value: row.paymentStatus },
     { label: "更新时间", value: row.updatedAtText }
   ],
-  nextAction: "查看历史收货"
+  nextAction: "查看历史收货",
+  to: detailLocation(row.id)
 })));
 
 let latestRequest = 0;
@@ -142,7 +147,7 @@ watch([currentPage, status], load, { immediate: true });
         empty-title="当前条件下没有收货记录"
         @retry="load"
       >
-        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <div v-if="!isCompact" class="jg-table-region jg-table-region--wide jg-desktop-record-list">
           <t-table
             row-key="id"
             size="small"
@@ -151,21 +156,27 @@ watch([currentPage, status], load, { immediate: true });
             :data="tableRows"
             :loading="loading"
           >
+            <template #code="{ row }">
+              <JgBusinessRecordLink
+                :to="detailLocation(row.id)"
+                :label="row.code"
+                mono
+              />
+            </template>
             <template #operation="{ row }">
-              <router-link
+              <JgBusinessRecordLink
                 class="receipt-ledger__link"
                 :to="detailLocation(row.id)"
-              >
-                查看
-              </router-link>
+                label="查看"
+              />
             </template>
           </t-table>
         </div>
-        <div class="receipt-ledger__mobile">
+        <div v-else class="receipt-ledger__mobile">
           <BusinessMobileCards
             :items="mobileRows"
             :loading="loading"
-            @open="router.push(detailLocation($event))"
+            @open="openRouteInNewTab(router, detailLocation($event))"
           />
         </div>
       </JgResultState>

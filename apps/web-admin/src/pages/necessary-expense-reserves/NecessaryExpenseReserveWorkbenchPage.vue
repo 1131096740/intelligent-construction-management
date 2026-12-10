@@ -1,9 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin } from "tdesign-vue-next";
 
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
+import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
+import {
+  clearRouteQueryKeys,
+  readSingleRouteQuery
+} from "../../lib/new-tab-navigation";
 import CashRestrictionEntryActions from "./components/CashRestrictionEntryActions.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -41,11 +50,15 @@ const emptyCapabilities: NecessaryExpenseReserveCapabilities = {
   confirm: false,
   return: false
 };
+const route = useRoute();
+const router = useRouter();
+const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 const loading = ref(false);
+const isCompact = useCompactViewport(720);
 const submitting = ref(false);
 const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
-const selectedProjectId = ref("");
+const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
 const profile = ref<ProjectOperatingProfileReadModel | null>(null);
 const reserves = ref<NecessaryExpenseReserveReadModel[]>([]);
 const capabilities = ref<NecessaryExpenseReserveCapabilities>({ ...emptyCapabilities });
@@ -115,6 +128,7 @@ const rows = computed(() => reserves.value.flatMap((reserve) => reserve.entries.
   actions: necessaryExpenseReserveActions(entry, capabilities.value)
 }))));
 const selectedEntryId = ref("");
+const detailVisible = ref(false);
 const selectedDetail = ref<HTMLElement>();
 const selectedRow = computed(() => rows.value.find((row) => row.id === selectedEntryId.value));
 const selectedSubject = computed(() => reserves.value.find((item) => item.id === selectedRow.value?.reserveId));
@@ -135,14 +149,79 @@ const mobileCards = computed(() => rows.value.map((row) => ({
 
   status: necessaryExpenseReserveStatusLabels[row.status],
   amount: `¥${centsTextToYuanText(row.amountCents)}`,
-  nextAction: "查看事项"
+  nextAction: "查看事项",
+  to: resolveBusinessRecordRoute("necessary_expense_reserve", row.id, {
+    projectId: selectedProjectId.value
+  })
 })));
 
 async function selectEntry(id: string) {
   selectedEntryId.value = id;
+  detailVisible.value = true;
   await nextTick();
   selectedDetail.value?.focus();
 }
+
+function closeEntryDetail() {
+  detailVisible.value = false;
+  selectedEntryId.value = "";
+  clearRouteQueryKeys(router, route, ["recordId"]);
+}
+
+function findMatchingEntryId(
+  items: NecessaryExpenseReserveReadModel[],
+  targetId: string
+): string | null {
+  for (const item of items) {
+    const direct = item.entries.find((entry) => entry.id === targetId);
+    if (direct) return direct.id;
+  }
+  const byReserve = items.find((item) => item.id === targetId);
+  const latestEntry = byReserve?.entries.at(-1);
+  return latestEntry ? latestEntry.id : null;
+}
+
+function syncRecordIdFromRoute(): boolean {
+  const targetId = routeRecordId.value;
+  if (!targetId) return false;
+  const matchedEntryId = findMatchingEntryId(reserves.value, targetId);
+  if (matchedEntryId) {
+    selectedEntryId.value = matchedEntryId;
+    detailVisible.value = true;
+    return true;
+  }
+  return false;
+}
+
+async function resolveDeepLinkedRecord(targetId: string, allowCrossProjectSearch: boolean) {
+  if (syncRecordIdFromRoute()) return;
+  if (allowCrossProjectSearch) {
+    for (const candidate of projects.value) {
+      if (candidate.id === selectedProjectId.value) continue;
+      try {
+        const workbench = await fetchNecessaryExpenseReserveWorkbench(candidate.id);
+        const matchedEntryId = findMatchingEntryId(workbench.reserves, targetId);
+        if (matchedEntryId) {
+          selectedProjectId.value = candidate.id;
+          reserves.value = workbench.reserves;
+          capabilities.value = workbench.capabilities;
+          profile.value = await fetchProjectOperatingProfile(candidate.id);
+          selectedEntryId.value = matchedEntryId;
+          detailVisible.value = true;
+          return;
+        }
+      } catch {
+        // Ignore unauthorized or failed project probe and continue searching remaining visible projects.
+      }
+    }
+  }
+  errorMessage.value = "未找到对应的必要费用准备记录，可能无查看权限或记录不存在。";
+}
+
+watch(routeRecordId, (nextRecordId) => {
+  if (!nextRecordId) return;
+  void resolveDeepLinkedRecord(nextRecordId, !readSingleRouteQuery(route.query, "projectId"));
+});
 
 function selectEntryAction(
   row: typeof rows.value[number],
@@ -180,10 +259,14 @@ onMounted(loadInitial);
 
 async function loadInitial() {
   loading.value = true;
+  const hasExplicitProjectQuery = Boolean(readSingleRouteQuery(route.query, "projectId"));
   try {
     projects.value = await fetchProjects();
     selectedProjectId.value ||= projects.value[0]?.id ?? "";
     await loadWorkbench();
+    if (routeRecordId.value) {
+      await resolveDeepLinkedRecord(routeRecordId.value, !hasExplicitProjectQuery);
+    }
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "加载必要费用准备工作台失败");
   } finally {
@@ -200,10 +283,13 @@ async function loadWorkbench() {
   reserves.value = workbench.reserves;
   capabilities.value = workbench.capabilities;
   profile.value = projectProfile;
+  syncRecordIdFromRoute();
 }
 
 async function changeProject() {
+  detailVisible.value = false;
   selectedEntryId.value = "";
+  clearRouteQueryKeys(router, route, ["recordId"]);
   reserves.value = [];
   profile.value = null;
   capabilities.value = { ...emptyCapabilities };
@@ -529,10 +615,16 @@ async function sha256File(file: File) {
         </div>
       </div>
 
-      <div class="jg-table-region desktop-table">
+      <div v-if="!isCompact" class="jg-table-region desktop-table">
         <t-table :data="rows" :columns="columns" row-key="id" size="small" hover :loading="loading" empty="暂无准备分录">
           <template #businessCode="{ row }">
-            <span class="jg-mono-code">{{ row.businessCode }}</span>
+            <JgBusinessRecordLink
+              business-type="necessary_expense_reserve"
+              :record-id="row.id"
+              :route-context="{ projectId: selectedProjectId }"
+              :label="row.businessCode"
+              mono
+            />
           </template>
           <template #entryKind="{ row }">
             {{ necessaryExpenseReserveEntryKindLabels[row.entryKind as keyof typeof necessaryExpenseReserveEntryKindLabels] }}
@@ -561,7 +653,7 @@ async function sha256File(file: File) {
           </template>
         </t-table>
       </div>
-      <div class="restriction-mobile-wrap">
+      <div v-else class="restriction-mobile-wrap">
         <BusinessMobileCards
           :items="mobileCards"
           :loading="loading"
@@ -597,6 +689,45 @@ async function sha256File(file: File) {
         </section>
       </div>
     </section>
+
+    <JgFullscreenActionPage
+      v-model:visible="detailVisible"
+      :title="selectedRow ? `必要费用准备：${selectedRow.title || selectedRow.businessCode}` : '必要费用准备详情'"
+      :business-code="selectedRow?.businessCode"
+      :status-label="selectedRow ? necessaryExpenseReserveStatusLabels[selectedRow.status] : ''"
+      :status-tone="selectedRow?.status === 'confirmed' ? 'success' : selectedRow?.status === 'returned' ? 'danger' : 'warning'"
+      back-label="返回必要费用准备台账"
+      @close="closeEntryDetail"
+    >
+      <section
+        v-if="selectedRow"
+        class="jg-surface-panel restriction-detail-panel"
+      >
+        <dl class="restriction-detail-grid">
+          <div><dt>业务编号</dt><dd class="jg-mono-code">{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</dd></div>
+          <div><dt>准备事项</dt><dd>{{ selectedRow.title || "—" }}</dd></div>
+          <div><dt>变化类型</dt><dd>{{ necessaryExpenseReserveEntryKindLabels[selectedRow.entryKind] }}</dd></div>
+          <div><dt>分录金额（元）</dt><dd class="jg-money">¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
+          <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
+          <div><dt>业务发生日</dt><dd class="jg-mono-code">{{ selectedRow.occurredAt }}</dd></div>
+          <div><dt>依据摘要</dt><dd>{{ selectedSubject?.basisSummary || "—" }}</dd></div>
+          <div><dt>本次原因</dt><dd>{{ selectedRow.reason || "—" }}</dd></div>
+          <div><dt>证据状态</dt><dd>{{ selectedRow.evidenceFileId ? "原资料已留存" : "未显示附件" }}</dd></div>
+          <div><dt>确认时间</dt><dd class="jg-mono-code">{{ selectedRow.confirmedAt ? new Date(selectedRow.confirmedAt).toLocaleString("zh-CN", { hour12: false }) : "—" }}</dd></div>
+        </dl>
+        <div class="restriction-detail-actions">
+          <CashRestrictionEntryActions
+            :actions="selectedRow.actions"
+            size="medium"
+            :can-append="selectedRow.status === 'confirmed' && capabilities.prepare"
+            :can-delete-draft="Boolean(selectedRow.canDeleteDraft)"
+            witness-label="项目经理见证"
+            @select="(action) => selectedRow && selectEntryAction(selectedRow, action)"
+            @delete="selectedRow && handleDeleteDraft(selectedRow)"
+          />
+        </div>
+      </section>
+    </JgFullscreenActionPage>
 
     <t-dialog
       v-model:visible="draftVisible"
@@ -764,6 +895,40 @@ async function sha256File(file: File) {
 }
 .mobile-entry-detail dt { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .mobile-entry-detail dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+.restriction-detail-panel {
+  display: grid;
+  gap: var(--jg-space-lg);
+  padding: var(--jg-space-lg);
+}
+.restriction-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--jg-space-md);
+  margin: 0;
+}
+.restriction-detail-grid > div {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+}
+.restriction-detail-grid dt {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.restriction-detail-grid dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
+  overflow-wrap: anywhere;
+}
+.restriction-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-sm);
+}
 
 @media (max-width: 720px) {
   .project-filter { width: 100%; }

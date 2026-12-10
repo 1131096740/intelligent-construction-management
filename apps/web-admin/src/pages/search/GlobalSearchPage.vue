@@ -3,7 +3,7 @@
     class="global-search-page jg-responsive-ledger"
     title="全局搜索"
   >
-    <section class="jg-ledger-card search-ledger-card">
+    <section ref="ledgerCardRef" class="jg-ledger-card search-ledger-card">
       <div class="jg-ledger-card__tabs search-tabs-bar">
         <t-tabs v-model="activeType">
           <t-tab-panel value="all" :label="`全部 ${allItems.length}`" />
@@ -62,9 +62,9 @@
         :loading="loading"
         :has-results="filteredItems.length > 0"
         :error="loadError"
-        empty-title="未找到匹配业务"
-        empty-description="请调整关键词或切换上方业务分类后重试。"
-        @retry="loadSearchIndex"
+        :empty-title="hasSearched ? '未找到匹配业务' : '输入关键词开始全局搜索'"
+        :empty-description="hasSearched ? '请调整关键词或切换上方业务分类后重试。' : '支持按项目、编号、相对方、状态或文件名检索，输入关键词后自动查询。'"
+        @retry="() => loadSearchIndex(true)"
       >
         <div
           v-if="message"
@@ -74,7 +74,7 @@
           {{ message }}
         </div>
 
-        <div class="search-result-cards">
+        <div v-if="isCompact" class="search-result-cards">
           <BusinessRecordCard
             v-for="row in filteredItems"
             :key="row.id"
@@ -96,19 +96,16 @@
               <dl><dt>更新时间</dt><dd>{{ row.updatedAt }}</dd></dl>
             </template>
             <template #actions>
-              <t-button
-                theme="primary"
-                variant="text"
-                size="small"
-                @click="openResult(row.targetPath)"
-              >
-                打开
-              </t-button>
+              <JgBusinessRecordLink
+                :to="row.targetPath"
+                appearance="mobile-primary"
+                label="打开"
+              />
             </template>
           </BusinessRecordCard>
         </div>
 
-        <div class="result-panel jg-table-region jg-table-region--wide">
+        <div v-else class="result-panel jg-table-region jg-table-region--wide">
           <t-table
             row-key="id"
             size="small"
@@ -117,6 +114,8 @@
             :data="filteredItems"
             :loading="loading"
             :horizontal-scroll-affixed-bottom="true"
+            :max-height="filteredItems.length >= 60 ? 640 : undefined"
+            :scroll="{ type: 'virtual', rowHeight: 44, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
           >
             <template #type="{ row }">
               <t-tag
@@ -127,13 +126,17 @@
                 {{ row.type }}
               </t-tag>
             </template>
+            <template #title="{ row }">
+              <JgBusinessRecordLink
+                :to="row.targetPath"
+                :label="row.title"
+              />
+            </template>
             <template #operation="{ row }">
-              <t-link
-                theme="primary"
-                @click="openResult(row.targetPath)"
-              >
-                打开
-              </t-link>
+              <JgBusinessRecordLink
+                :to="row.targetPath"
+                label="打开"
+              />
             </template>
           </t-table>
         </div>
@@ -145,9 +148,9 @@
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
 import { fetchContractRelationshipLedger } from "../../api/contract-relationship-ledger.api";
-import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactContainer } from "../../composables/useCompactViewport";
 import {
   fetchArchives,
   fetchContractLedger,
@@ -160,6 +163,7 @@ import {
   writePersonalTablePreferences
 } from "../../app/personal-table-preferences";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import {
@@ -170,14 +174,38 @@ import {
   type GlobalSearchType
 } from "./global-search.config";
 
-const router = useRouter();
 const auth = useAuthStore();
+const ledgerCardRef = ref<HTMLElement | null>(null);
+const isCompact = useCompactContainer(ledgerCardRef, 840);
 const query = ref("");
 const activeType = ref<"all" | GlobalSearchType>("all");
 const loading = ref(false);
 const message = ref("");
 const loadError = ref("");
 const allItems = ref<GlobalSearchItem[]>([]);
+const hasSearched = ref(false);
+const loadedSections = ref(new Set<GlobalSearchType>());
+let searchRequestId = 0;
+let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+let preferenceSaveTimer: ReturnType<typeof setTimeout> | undefined;
+let searchAbortController: AbortController | null = null;
+const sectionCache: {
+  contracts: Awaited<ReturnType<typeof fetchContractLedger>>["rows"];
+  settlements: Awaited<ReturnType<typeof fetchSettlementLedger>>["rows"];
+  payments: Awaited<ReturnType<typeof fetchPaymentLedger>>["rows"];
+  archives: Awaited<ReturnType<typeof fetchArchives>>["rows"];
+  relationshipContracts: Awaited<ReturnType<typeof fetchContractRelationshipLedger>>["rows"];
+  relationshipSettlements: Awaited<ReturnType<typeof fetchContractRelationshipLedger>>["rows"];
+  relationshipPayments: Awaited<ReturnType<typeof fetchContractRelationshipLedger>>["rows"];
+} = {
+  contracts: [],
+  settlements: [],
+  payments: [],
+  archives: [],
+  relationshipContracts: [],
+  relationshipSettlements: [],
+  relationshipPayments: []
+};
 const configurableColumnKeys = globalSearchColumns
   .map((column) => String(column.colKey))
   .filter((key) => key !== "operation");
@@ -201,7 +229,15 @@ const visibleGlobalSearchColumns = computed(() => {
 });
 
 onMounted(() => {
-  void loadSearchIndex();
+  if (query.value.trim()) {
+    void loadSearchIndex(false);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+  if (preferenceSaveTimer) clearTimeout(preferenceSaveTimer);
+  searchAbortController?.abort();
 });
 
 watch(
@@ -212,45 +248,149 @@ watch(
   { immediate: true }
 );
 
-watch(
-  [query, visibleColumnKeys],
-  () => {
+watch(query, (nextQuery) => {
+  if (preferenceSaveTimer) clearTimeout(preferenceSaveTimer);
+  preferenceSaveTimer = setTimeout(() => {
+    preferenceSaveTimer = undefined;
     savePersonalPreferences();
-  },
-  { deep: true }
-);
+  }, 400);
 
-async function loadSearchIndex() {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+  if (!nextQuery.trim()) {
+    message.value = "";
+    return;
+  }
+  searchDebounceTimer = setTimeout(() => {
+    searchDebounceTimer = undefined;
+    void loadSearchIndex(false);
+  }, 320);
+});
+
+watch(visibleColumnKeys, () => {
+  savePersonalPreferences();
+});
+
+watch(activeType, () => {
+  if (query.value.trim() || hasSearched.value) {
+    void loadSearchIndex(false);
+  }
+});
+
+function requiredSectionsForTab(tab: "all" | GlobalSearchType): GlobalSearchType[] {
+  return tab === "all" ? ["合同", "结算", "付款", "资料"] : [tab];
+}
+
+function rebuildAllItems() {
+  allItems.value = buildGlobalSearchItems({
+    relationships: [
+      ...sectionCache.relationshipContracts,
+      ...sectionCache.relationshipSettlements,
+      ...sectionCache.relationshipPayments
+    ],
+    contracts: sectionCache.contracts,
+    settlements: sectionCache.settlements,
+    payments: sectionCache.payments,
+    archives: sectionCache.archives
+  });
+}
+
+async function loadSearchIndex(force = false) {
+  const needed = requiredSectionsForTab(activeType.value).filter(
+    (section) => force || !loadedSections.value.has(section)
+  );
+  hasSearched.value = true;
+  if (!needed.length) {
+    loadError.value = "";
+    rebuildAllItems();
+    return;
+  }
+
+  searchAbortController?.abort();
+  const controller = new AbortController();
+  searchAbortController = controller;
+  const requestId = ++searchRequestId;
   loading.value = true;
   loadError.value = "";
   try {
-    const [contracts, settlements, payments, archives, relationships] = await Promise.all([
-      fetchContractLedger(),
-      fetchSettlementLedger(),
-      fetchPaymentLedger(),
-      fetchArchives(),
-      Promise.all((["contracts","settlements","payments"] as const).map(section=>fetchContractRelationshipLedger({section})))
-    ]);
-    allItems.value = buildGlobalSearchItems({
-      relationships:relationships.flatMap(r=>r.rows),
-      contracts: contracts.rows,
-      settlements: settlements.rows,
-      payments: payments.rows,
-      archives: archives.rows
-    });
+    const tasks: Array<Promise<void>> = [];
+    if (needed.includes("合同")) {
+      tasks.push(
+        Promise.all([
+          fetchContractLedger(),
+          fetchContractRelationshipLedger({ section: "contracts" })
+        ]).then(([contracts, rel]) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return;
+          sectionCache.contracts = contracts.rows;
+          sectionCache.relationshipContracts = rel.rows;
+          loadedSections.value.add("合同");
+        })
+      );
+    }
+    if (needed.includes("结算")) {
+      tasks.push(
+        Promise.all([
+          fetchSettlementLedger(),
+          fetchContractRelationshipLedger({ section: "settlements" })
+        ]).then(([settlements, rel]) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return;
+          sectionCache.settlements = settlements.rows;
+          sectionCache.relationshipSettlements = rel.rows;
+          loadedSections.value.add("结算");
+        })
+      );
+    }
+    if (needed.includes("付款")) {
+      tasks.push(
+        Promise.all([
+          fetchPaymentLedger(),
+          fetchContractRelationshipLedger({ section: "payments" })
+        ]).then(([payments, rel]) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return;
+          sectionCache.payments = payments.rows;
+          sectionCache.relationshipPayments = rel.rows;
+          loadedSections.value.add("付款");
+        })
+      );
+    }
+    if (needed.includes("资料")) {
+      tasks.push(
+        fetchArchives().then((archives) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return;
+          sectionCache.archives = archives.rows;
+          loadedSections.value.add("资料");
+        })
+      );
+    }
+    await Promise.all(tasks);
+    if (controller.signal.aborted || requestId !== searchRequestId) return;
+    rebuildAllItems();
     message.value = "";
   } catch (error) {
+    if (controller.signal.aborted || requestId !== searchRequestId) return;
     loadError.value = formatUnknownApiError(error, "读取全局搜索数据失败");
   } finally {
-    loading.value = false;
+    if (requestId === searchRequestId) {
+      loading.value = false;
+    }
   }
 }
 
-function applySearch() {
-  message.value = `已筛选出 ${filteredItems.value.length} 条结果。`;
+async function applySearch() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = undefined;
+  }
+  await loadSearchIndex(false);
+  if (!loadError.value) {
+    message.value = `已筛选出 ${filteredItems.value.length} 条结果。`;
+  }
 }
 
 function resetSearch() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = undefined;
+  }
   query.value = "";
   activeType.value = "all";
   message.value = "";
@@ -270,10 +410,6 @@ function typeCount(type: GlobalSearchType) {
 function searchResultContext(row: GlobalSearchItem) {
   const fields = ["type", "project", "subtitle"] as const;
   return fields.filter(key => visibleColumnKeys.value.includes(key)).map(key => row[key]).filter(Boolean).join(" · ");
-}
-
-function openResult(path: string) {
-  void router.push(path);
 }
 
 function typeTheme(type: GlobalSearchType) {
@@ -383,10 +519,8 @@ function getPreferenceStorage(): Storage | null {
   background: var(--jg-color-bg-subtle);
 }
 .result-panel { min-width: 0; }
-.search-result-cards { display: none; padding: 12px; }
+.search-result-cards { display: grid; gap: 10px; padding: 12px; }
 @container jg-workbench-shell (max-width: 840px) {
-  .result-panel { display: none; }
-  .search-result-cards { display: grid; gap: 10px; }
   .search-tabs-count { display: none; }
   .column-strip { left: 0; right: auto; }
 }

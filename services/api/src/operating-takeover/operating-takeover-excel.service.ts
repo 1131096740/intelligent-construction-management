@@ -4,6 +4,7 @@ import {
   OPERATING_TAKEOVER_SCENE_DEFINITIONS,
   type OperatingTakeoverSceneKey
 } from "@jiangkong/shared-domain";
+import { assertSafeXlsxArchive } from "../file/bounded-xlsx";
 
 export const OPERATING_TAKEOVER_XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -37,6 +38,7 @@ export class OperatingTakeoverExcelService {
   async parse(buffer: Buffer, sceneKey?: string) {
     if (!buffer?.length) throw new BadRequestException("Excel 文件为空");
     if (buffer.length > 10 * 1024 * 1024) throw new BadRequestException("Excel 文件超过 10MB");
+    await assertSafeXlsxArchive(buffer, 10_001, 100, { allowEmptyDimension: true });
     const workbook = new ExcelJS.Workbook();
     try {
       // ExcelJS 4.4 declares the pre-generic Node Buffer type.

@@ -29,13 +29,12 @@
           </dl>
         </div>
         <div class="cockpit-header__actions">
-          <t-button
+          <JgBusinessRecordLink
             v-if="canRegisterProjectAdvance && selectedProjectId"
-            variant="outline"
-            @click="router.push({ path: '/资金账户', query: { advanceForProject: selectedProjectId } })"
-          >
-            登记项目垫资
-          </t-button>
+            :to="{ path: '/资金账户', query: { advanceForProject: selectedProjectId } }"
+            appearance="button-outline"
+            label="登记项目垫资"
+          />
           <t-button
             v-if="canManageProjectEntities && selectedProjectId"
             variant="outline"
@@ -434,57 +433,120 @@
           </div>
 
           <section class="gap-panel overview-gap-panel">
-            <h2>按合同查看下游未付</h2>
+            <h2>按合同查看下游未付与全量在履约合同</h2>
             <p
               v-if="(overview.contractDrilldown ?? []).length === 0"
               class="hint"
             >
-              当前项目暂无按合同可显示的下游结算与付款。
+              当前项目暂无在履约合同与下游结算付款记录。
             </p>
             <div
               v-else
-              class="jg-workspace-scroll"
+              class="jg-table-region jg-table-region--wide drilldown-table-wrap"
             >
-              <table>
-                <thead>
-                  <tr>
-                    <th>合同</th>
-                    <th>关系</th>
-                    <th>已结算</th>
-                    <th>已付</th>
-                    <th>未结算未付</th>
-                    <th>审批中申请</th>
-                    <th>已批准待付</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="row in overview.contractDrilldown"
-                    :key="row.contractKey"
-                  >
-                    <td>{{ row.contractCode || "—" }} · {{ row.contractName }}</td>
-                    <td>{{ row.contractKindLabel }}</td>
-                    <td>{{ formatCents(row.settledCents) }}</td>
-                    <td>{{ formatCents(row.paidCents) }}</td>
-                    <td>{{ formatCents(row.unpaidCents) }}</td>
-                    <td>{{ formatCents(row.approvalPendingRequestCents) }}</td>
-                    <td>{{ formatCents(row.approvedPendingPaymentCents) }}</td>
-                    <td>
-                      <button
-                        type="button"
-                        class="table-action"
-                        @click="router.push({ path: '/结算工作台', query: { project: selectedProjectId } })"
+              <t-table
+                class="drilldown-table"
+                row-key="contractKey"
+                size="small"
+                table-layout="auto"
+                :columns="contractDrilldownTableColumns"
+                :data="overview.contractDrilldown ?? []"
+                :row-class-name="contractDrilldownRowClassName"
+              >
+                <template #contract="{ row }">
+                  <div class="drilldown-contract-cell">
+                    <div class="drilldown-contract-title">
+                      <JgBusinessRecordLink
+                        v-if="row.detailPath"
+                        :to="row.detailPath"
+                        :label="row.contractName"
+                      />
+                      <strong v-else>{{ row.contractName }}</strong>
+                      <t-tag
+                        v-if="contractDrilldownSourceLabel(row.sourceMode)"
+                        size="small"
+                        variant="outline"
+                        theme="default"
                       >
-                        在结算台账查看
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+                        {{ contractDrilldownSourceLabel(row.sourceMode) }}
+                      </t-tag>
+                    </div>
+                    <div class="drilldown-contract-meta">
+                      <JgBusinessRecordLink
+                        v-if="row.detailPath && row.contractCode"
+                        :to="row.detailPath"
+                        :label="row.contractCode"
+                        mono
+                      />
+                      <span
+                        v-else
+                        class="jg-mono-code"
+                      >{{ row.contractCode || "—" }}</span>
+                      <span v-if="row.counterpartyName">· {{ row.counterpartyName }}</span>
+                    </div>
+                  </div>
+                </template>
+                <template #category="{ row }">
+                  <div class="drilldown-category-cell">
+                    <t-tag
+                      size="small"
+                      variant="light"
+                      :theme="contractDrilldownCategoryBadge(row).theme"
+                    >
+                      {{ contractDrilldownCategoryBadge(row).label }}
+                    </t-tag>
+                    <span
+                      v-if="contractDrilldownCategoryBadge(row).note"
+                      class="drilldown-upward-note"
+                    >
+                      {{ contractDrilldownCategoryBadge(row).note }}
+                    </span>
+                  </div>
+                </template>
+                <template #contractAmount="{ row }">
+                  <span class="jg-money">{{ formatContractDrilldownAmount(row) }}</span>
+                </template>
+                <template #settled="{ row }">
+                  <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.settledCents) }}</span>
+                </template>
+                <template #paid="{ row }">
+                  <div class="drilldown-paid-cell">
+                    <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.paidCents) }}</span>
+                    <span
+                      v-for="hint in contractDrilldownPaidHints(row)"
+                      :key="hint"
+                      class="drilldown-paid-hint"
+                    >
+                      {{ hint }}
+                    </span>
+                  </div>
+                </template>
+                <template #unpaid="{ row }">
+                  <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.unpaidCents) }}</span>
+                </template>
+                <template #approvalPending="{ row }">
+                  <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.approvalPendingRequestCents) }}</span>
+                </template>
+                <template #approvedPending="{ row }">
+                  <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.approvedPendingPaymentCents) }}</span>
+                </template>
+                <template #actions="{ row }">
+                  <div class="drilldown-actions">
+                    <JgBusinessRecordLink
+                      v-if="row.detailPath"
+                      :to="row.detailPath"
+                      label="合同详情"
+                    />
+                    <JgBusinessRecordLink
+                      :to="{ path: '/结算工作台', query: { project: selectedProjectId } }"
+                      label="结算台账"
+                    />
+                  </div>
+                </template>
+              </t-table>
             </div>
             <p class="hint">
-              未结算未付 = 本合同已结算 − 已付；审批中申请与已批准待付只是未付的构成说明，不额外相加；不同合同预付与欠款不自动抵扣。
+              未付/未收余额 = 本合同已结算 − 已付（对上·内部往来按已结 − 已收展示，在项目合并时自动抵销不计入下游合同额、成本与未付）；审批中申请与已批准待付只是未付的构成说明，不额外相加；不同合同预付与欠款不自动抵扣。
             </p>
           </section>
 
@@ -644,6 +706,7 @@
         label="合同与业主主合同"
       >
         <ProjectContractsTabPanel
+          v-if="visitedTabs.has('contracts')"
           :project-id="selectedProjectId"
           :quick-action="routeContractsQuickAction"
           @changed="loadOverview"
@@ -655,7 +718,10 @@
         value="personnel"
         label="项目人员"
       >
-        <ProjectPersonnelPanel :project-id="selectedProjectId" />
+        <ProjectPersonnelPanel
+          v-if="visitedTabs.has('personnel')"
+          :project-id="selectedProjectId"
+        />
       </t-tab-panel>
 
       <t-tab-panel
@@ -664,6 +730,7 @@
         label="项目收口与盈亏"
       >
         <ProjectCloseProfitPanel
+          v-if="visitedTabs.has('close-profit')"
           :project-id="selectedProjectId"
           :workbench="closeProfitWorkbench"
           :loading="closeProfitLoading"
@@ -1045,7 +1112,13 @@
                     v-for="row in projectExpenseRows"
                     :key="row.id"
                   >
-                    <td>{{ row.code }}</td>
+                    <td>
+                      <JgBusinessRecordLink
+                        :to="projectExpenseApprovalDetailPath(selectedProjectId, row.id)"
+                        :label="row.code"
+                        mono
+                      />
+                    </td>
                     <td>{{ expenseTypeLabel(row.expenseType) }} · {{ expenseSubtypeLabel(row.expenseSubtype) }}</td>
                     <td>{{ row.paymentSubject }}</td>
                     <td>{{ formatCents(row.requestedAmountCents) }}</td>
@@ -1192,24 +1265,31 @@
         value="affiliate-business"
         label="施工企业业务接管"
       >
-        <AffiliateCompanyContractPanel :project-id="selectedProjectId" />
-        <AffiliateBusinessLedgerPanel
-          :project-id="selectedProjectId"
-          :initial-payment-request-id="routeAffiliatePaymentRequestId"
-        />
+        <template v-if="visitedTabs.has('affiliate-business')">
+          <AffiliateCompanyContractPanel :project-id="selectedProjectId" />
+          <AffiliateBusinessLedgerPanel
+            :project-id="selectedProjectId"
+            :initial-payment-request-id="routeAffiliatePaymentRequestId"
+          />
+        </template>
       </t-tab-panel>
       <t-tab-panel
         v-if="selectedProjectId"
         value="settings"
         label="项目设置"
       >
-        <ProjectOperatingProfilePanel :project-id="selectedProjectId" />
+        <ProjectOperatingProfilePanel
+          v-if="visitedTabs.has('settings')"
+          :project-id="selectedProjectId"
+        />
       </t-tab-panel>
     </t-tabs>
-    <ContractRelationshipLedger
-      v-if="typeof route.query.projectId !== 'string' || !route.query.projectId || selectedProjectId"
-      :project-id="selectedProjectId"
-    />
+    <div ref="relationshipLedgerAnchor">
+      <ContractRelationshipLedger
+        v-if="relationshipLedgerMounted && (typeof route.query.projectId !== 'string' || !route.query.projectId || selectedProjectId)"
+        :project-id="selectedProjectId"
+      />
+    </div>
 
     <SensitiveActionDialog
       v-if="overview?.canExportOperatingProjection"
@@ -1359,8 +1439,10 @@
 <script setup lang="ts">
 import { chinaDateOnly, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import CompanyBankEventSelect from "../../components/CompanyBankEventSelect.vue";
-import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+const ContractRelationshipLedger = defineAsyncComponent(() =>
+  import("../../components/ContractRelationshipLedger.vue").then((m) => m.default)
+);
 import { useRoute, useRouter } from "vue-router";
 import {
   confirmProjectUpstreamFundFact,
@@ -1389,6 +1471,7 @@ import {
   uploadProjectOwnerSettlementFile,
   uploadProjectUpstreamFundPrivateFile,
   updateProject,
+  type ProjectContractDrilldownRowReadModel,
   type ProjectExpensePaymentMethod,
   type ProjectExpenseRequestListReadModel,
   type ProjectExpenseSubtype,
@@ -1434,7 +1517,9 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import AffiliateBusinessLedgerPanel from "./components/AffiliateBusinessLedgerPanel.vue";
 import ConstructionEnterprisePaymentDialog from "./components/ConstructionEnterprisePaymentDialog.vue";
@@ -1463,7 +1548,17 @@ import {
 import {
   buildExecutiveProjectOverview,
   buildProjectBusinessEntries,
+  contractDrilldownCategoryBadge,
+  contractDrilldownPaidHints,
+  contractDrilldownSourceLabel,
+  contractDrilldownTableColumns,
+  formatContractDrilldownAmount,
+  formatContractDrilldownMoneyCents,
   formatExecutiveMoneyCents,
+  formatOperatingEvidenceSummary,
+  formatV2ContractAmount,
+  hasUpwardContractCommitment,
+  isContractDrilldownUpward,
   type ExecutiveProjectOverview
 } from "./project-operating.config";
 import { promptSensitiveActionReason } from "../confirm-sensitive-action";
@@ -2139,8 +2234,29 @@ const businessItems = computed(() => {
   const business = overview.value?.business;
   const upstream = overview.value?.upstreamFunds;
   const owner = overview.value?.ownerBalance;
+  const showUpwardContractAmount = hasUpwardContractCommitment(business);
   return [
-    { label: "生效合同额", value: formatCents(business?.effectiveContractAmountCents ?? "0") },
+    {
+      label: "生效合同额",
+      value: formatV2ContractAmount({
+        amountYuan: business?.effectiveContractAmountYuan,
+        knownAmountYuan: business?.knownEffectiveContractAmountYuan,
+        unknownCount: business?.unknownContractCount,
+        fallbackCents: business?.effectiveContractAmountCents ?? "0"
+      })
+    },
+    ...(showUpwardContractAmount
+      ? [
+          {
+            label: "对上合同额（内部往来，不并入下游合同额）",
+            value: formatV2ContractAmount({
+              amountYuan: business?.upwardContractAmountYuan,
+              knownAmountYuan: business?.upwardKnownContractAmountYuan,
+              unknownCount: business?.upwardUnknownContractCount
+            })
+          }
+        ]
+      : []),
     { label: "生效结算额", value: formatCents(business?.effectiveSettlementAmountCents ?? null) },
     { label: "结算可付额", value: formatCents(business?.payableSettlementAmountCents ?? null) },
     { label: "业主已结算", value: owner ? `¥${owner.settlementYuan}` : "暂无数据" },
@@ -2253,17 +2369,14 @@ const profitAndLossItems = computed(() => {
 const evidenceItems = computed(() => {
   const projection = overview.value?.operatingProjection;
   const evidence = projection?.evidence;
-  const parseCents = (value: string | undefined) => (value && /^-?\d+$/u.test(value) ? BigInt(value) : 0n);
-  const formalFactCount = (evidence?.A.factCount ?? 0) + (evidence?.B.factCount ?? 0);
-  const formalAmountCents = (parseCents(evidence?.A.amountCents) + parseCents(evidence?.B.amountCents)).toString();
   const gapFactCount = evidence?.C.factCount ?? 0;
   return [
     { label: "统计截止日", value: projection?.asOf.businessDate ?? "—" },
     { label: "完整性", value: projection?.integrity.statusLabel ?? "—" },
     { label: "对账关系", value: projection?.restrictions.relationshipCompletenessLabel ?? "—" },
-    { label: "已入账经营事实", value: `${formalFactCount} 笔 · ${formatCents(formalAmountCents)}` },
+    { label: "已入账经营事实", value: formatOperatingEvidenceSummary([evidence?.A, evidence?.B]) },
     ...(gapFactCount > 0
-      ? [{ label: "历史待补齐事项", value: `${gapFactCount} 笔 · ${formatCents(evidence?.C.amountCents ?? "0")}` }]
+      ? [{ label: "历史待补齐事项", value: formatOperatingEvidenceSummary([evidence?.C]) }]
       : [])
   ];
 });
@@ -2272,7 +2385,16 @@ const executiveSummaryItems = computed(() => {
   const summary = executiveOverview.value?.summary;
   return [
     { label: "项目数", value: String(summary?.projectCount ?? 0) },
-    { label: "生效合同额", value: summary?.contractAmountYuan ? `¥${summary.contractAmountYuan}` : formatExecutiveMoneyCents(summary?.contractAmountCents ?? null) },
+    {
+      label: "生效合同额",
+      value: formatV2ContractAmount({
+        amountYuan: summary?.contractAmountYuan,
+        knownAmountYuan: summary?.knownContractAmountYuan,
+        unknownCount: summary?.unknownContractCount,
+        fallbackCents: summary?.contractAmountCents ?? null,
+        emptyText: "—"
+      })
+    },
     { label: "生效结算额", value: formatExecutiveMoneyCents(summary?.settlementAmountCents ?? null) },
     { label: "结算可付额", value: formatExecutiveMoneyCents(summary?.payableAmountCents ?? null) },
     { label: "实际收款", value: formatExecutiveMoneyCents(summary?.actualReceiptsCents ?? null) },
@@ -2284,8 +2406,64 @@ const executiveSummaryItems = computed(() => {
   ];
 });
 
-onMounted(loadProjects);
-onBeforeUnmount(() => overviewRequestOwner.invalidate());
+function contractDrilldownRowClassName({ row }: { row: Record<string, unknown> }): string {
+  return isContractDrilldownUpward(row as unknown as ProjectContractDrilldownRowReadModel)
+    ? "drilldown-row--upward"
+    : "";
+}
+
+const visitedTabs = ref<Set<string>>(new Set(["overview"]));
+const operationsLoadedForProject = ref("");
+const closeProfitLoadedForProject = ref("");
+const relationshipLedgerAnchor = ref<HTMLElement | null>(null);
+const relationshipLedgerMounted = ref(
+  Boolean(route.query.ledgerSection || route.query.contractHandling)
+);
+let relationshipLedgerObserver: IntersectionObserver | null = null;
+let overviewAbortController: AbortController | null = null;
+
+watch(
+  activeTab,
+  (tab) => {
+    if (!visitedTabs.value.has(tab)) {
+      visitedTabs.value = new Set([...visitedTabs.value, tab]);
+    }
+    const projectId = selectedProjectId.value;
+    if (!projectId) return;
+    if (tab === "operations" && operationsLoadedForProject.value !== projectId) {
+      void loadOperationsTabData(projectId);
+    } else if (tab === "close-profit" && closeProfitLoadedForProject.value !== projectId) {
+      void loadCloseProfitTabData(projectId);
+    }
+  },
+  { immediate: true }
+);
+
+onMounted(() => {
+  void loadProjects();
+  if (!relationshipLedgerMounted.value && relationshipLedgerAnchor.value && typeof IntersectionObserver !== "undefined") {
+    relationshipLedgerObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          relationshipLedgerMounted.value = true;
+          relationshipLedgerObserver?.disconnect();
+          relationshipLedgerObserver = null;
+        }
+      },
+      { rootMargin: "240px 0px" }
+    );
+    relationshipLedgerObserver.observe(relationshipLedgerAnchor.value);
+  } else {
+    relationshipLedgerMounted.value = true;
+  }
+});
+onBeforeUnmount(() => {
+  overviewAbortController?.abort();
+  overviewAbortController = null;
+  relationshipLedgerObserver?.disconnect();
+  relationshipLedgerObserver = null;
+  overviewRequestOwner.invalidate();
+});
 
 async function loadProjects() {
   loadingProjects.value = true;
@@ -2317,10 +2495,10 @@ async function loadProjects() {
     }
     if (!selectedProjectId.value && !requestedProject) projectMaintenanceMode.value = "create";
     syncSelectedProjectName();
-    await loadExecutiveOverview();
     if (selectedProjectId.value) {
-      await loadOverview();
+      await Promise.all([loadExecutiveOverview(), loadOverview()]);
     } else {
+      await loadExecutiveOverview();
       message.value = requestedProject ? "指定项目已停用或无权查看，请重新选择项目" : "暂无可用项目";
     }
   } catch (error) {
@@ -2513,6 +2691,122 @@ async function reconcileProjectCloseImpactsWithCapability(
   });
 }
 
+async function loadCloseProfitTabData(projectId: string) {
+  if (!projectId) return;
+  closeProfitLoading.value = true;
+  closeProfitError.value = "";
+  try {
+    const workbench = await fetchReconciledProjectCloseProfitWorkbenchWithCapability(projectId);
+    if (selectedProjectId.value !== projectId) return;
+    closeProfitWorkbench.value = workbench;
+    closeProfitLoadedForProject.value = projectId;
+  } catch (error) {
+    if (selectedProjectId.value !== projectId) return;
+    closeProfitError.value = formatUnknownApiError(error, "读取项目收口与盈亏失败");
+  } finally {
+    if (selectedProjectId.value === projectId) {
+      closeProfitLoading.value = false;
+    }
+  }
+}
+
+async function loadOperationsTabData(projectId: string) {
+  if (!projectId) return;
+  const selectedExpenseId = selectedExpenseRow.value?.id ?? "";
+  try {
+    const [
+      nextUpstreamFundFacts,
+      nextExpenses,
+      spotCapability,
+      nextFinancingQuota,
+      nextParticipatingCompanies,
+      nextUpstreamFundReferenceOptions,
+      nextReceiptEntryDefinition
+    ] = await Promise.all([
+      loadOptionalProjectUpstreamFundFacts(
+        projectId,
+        canRecordUpstreamFunds.value,
+        fetchProjectUpstreamFundFacts
+      ),
+      canReadProjectExpenseLedger.value
+        ? fetchProjectExpenseRequests(projectId, {
+            view: expenseLedgerView.value,
+            page: expenseLedgerPage.value,
+            pageSize: expenseLedgerPageSize
+          })
+        : Promise.resolve(null),
+      canCreateProjectExpense.value
+        ? fetchSpotProcurementCapabilities(projectId).catch(() => ({ enabled: false }))
+        : Promise.resolve({ enabled: false }),
+      fetchProjectFinancingQuotaWorkbench(projectId)
+        .then((workbench) => ({ workbench, error: "" }))
+        .catch((error: unknown) => ({
+          workbench: null,
+          error:
+            error instanceof ProjectFinancingQuotaApiError && error.status === 403
+              ? ""
+              : formatUnknownApiError(error, "读取项目垫资额度失败")
+        })),
+      fetchProjectParticipatingCompanyOptions(projectId)
+        .then((options) => ({ options, error: "" }))
+        .catch((error: unknown) => ({
+          options: [],
+          error: formatUnknownApiError(error, "读取我方参与公司失败")
+        })),
+      canRecordUpstreamFunds.value
+        ? fetchProjectUpstreamFundReferenceOptions(projectId)
+            .then((options) => ({ options, error: "" }))
+            .catch((error: unknown) => ({
+              options: null,
+              error: formatUnknownApiError(error, "读取上游资金业务关联选项失败")
+            }))
+        : Promise.resolve({ options: null, error: "" }),
+      canRecordUpstreamFunds.value
+        ? fetchBusinessEntryDefinition(
+            "project_upstream_fund_fact",
+            { scope: "project", projectId },
+            { entityType: "project_upstream_fund_fact", entityId: projectId },
+            "edit"
+          )
+            .then((definition) => ({ definition, error: "" }))
+            .catch((error: unknown) => ({
+              definition: null,
+              error: formatUnknownApiError(error, "读取施工企业资金事实字段失败")
+            }))
+        : Promise.resolve({ definition: null, error: "" })
+    ]);
+    if (selectedProjectId.value !== projectId) return;
+    operationsLoadedForProject.value = projectId;
+    upstreamFundFacts.value = nextUpstreamFundFacts.facts;
+    upstreamFundFactsNextCursor.value = nextUpstreamFundFacts.nextCursor;
+    upstreamFundFactsError.value = nextUpstreamFundFacts.error;
+    participatingCompanyOptions.value = nextParticipatingCompanies.options;
+    participatingCompanyError.value = nextParticipatingCompanies.error;
+    upstreamFundReferenceOptions.value = nextUpstreamFundReferenceOptions.options;
+    upstreamFundReferenceOptionsError.value = nextUpstreamFundReferenceOptions.error;
+    receiptEntryDefinition.value = nextReceiptEntryDefinition.definition;
+    receiptEntryDefinitionError.value = nextReceiptEntryDefinition.error;
+    normalizeReceiptReferenceSelections();
+    projectExpenses.value = nextExpenses;
+    financingQuotaWorkbench.value = nextFinancingQuota.workbench;
+    financingQuotaError.value = nextFinancingQuota.error;
+    spotProcurementEnabled.value = spotCapability.enabled;
+    if (
+      spotCapability.enabled &&
+      expenseForm.value.expenseType === "spot_purchase" &&
+      !expenseFormDirty.value
+    ) {
+      expenseForm.value = createProjectExpenseForm("sporadic_payment");
+      syncExpenseFormBaseline();
+    }
+    selectedExpenseRow.value = selectedExpenseId
+      ? nextExpenses?.rows.find((row) => row.id === selectedExpenseId) ?? null
+      : null;
+  } catch {
+    // Individual companion requests capture their own error states above.
+  }
+}
+
 async function handleCloseProfitUpdated() {
   if (!selectedProjectId.value) return;
   closeProfitLoading.value = true;
@@ -2529,7 +2823,7 @@ async function handleCloseProfitUpdated() {
 }
 
 function go(path: string) {
-  void router.push(path);
+  openRouteInNewTab(router, path);
 }
 
 function syncSelectedProjectName() {
@@ -2702,9 +2996,15 @@ async function submitCostAttributionReview() {
 }
 
 async function loadOverview() {
+  overviewAbortController?.abort();
+  const controller = new AbortController();
+  overviewAbortController = controller;
   const requestOwner = overviewRequestOwner.begin();
   const projectId = selectedProjectId.value;
   const selectedExpenseId = selectedExpenseRow.value?.id ?? "";
+  visitedTabs.value = new Set([activeTab.value]);
+  operationsLoadedForProject.value = "";
+  closeProfitLoadedForProject.value = "";
   overview.value = null;
   upstreamFundFacts.value = [];
   upstreamFundFactsNextCursor.value = null;
@@ -2716,7 +3016,9 @@ async function loadOverview() {
   financingQuotaError.value = "";
   closeProfitWorkbench.value = null;
   closeProfitError.value = "";
-  closeProfitLoading.value = true;
+  const shouldLoadOperations = activeTab.value === "operations" || !canReadProjectOverview.value;
+  const shouldLoadCloseProfit = activeTab.value === "close-profit";
+  closeProfitLoading.value = shouldLoadCloseProfit;
   spotProcurementEnabled.value = false;
   receiptMessage.value = "";
   receiptEntryDefinition.value = null;
@@ -2737,61 +3039,71 @@ async function loadOverview() {
 
   loadingOverview.value = true;
   message.value = "";
-  void loadCostAttributions(projectId);
+  const costAttributionTask = loadCostAttributions(projectId);
   try {
-    const companionRequests = Promise.all([
-      loadOptionalProjectUpstreamFundFacts(
-        projectId,
-        canRecordUpstreamFunds.value,
-        fetchProjectUpstreamFundFacts
-      ),
-      canReadProjectExpenseLedger.value
-        ? fetchProjectExpenseRequests(projectId, {
-            view: expenseLedgerView.value,
-            page: expenseLedgerPage.value,
-            pageSize: expenseLedgerPageSize
-          })
-        : Promise.resolve(null),
-      canCreateProjectExpense.value
-        ? fetchSpotProcurementCapabilities(projectId).catch(() => ({ enabled: false }))
-        : Promise.resolve({ enabled: false }),
-      fetchProjectFinancingQuotaWorkbench(projectId)
-        .then((workbench) => ({ workbench, error: "" }))
-        .catch((error: unknown) => ({
-          workbench: null,
-          error:
-            error instanceof ProjectFinancingQuotaApiError && error.status === 403
-              ? ""
-              : formatUnknownApiError(error, "读取项目垫资额度失败")
-        })),
-      fetchProjectParticipatingCompanyOptions(projectId)
-        .then((options) => ({ options, error: "" }))
-        .catch((error: unknown) => ({
-          options: [],
-          error: formatUnknownApiError(error, "读取我方参与公司失败")
-        })),
-      canRecordUpstreamFunds.value
-        ? fetchProjectUpstreamFundReferenceOptions(projectId)
+    const companionRequests = shouldLoadOperations
+      ? Promise.all([
+          loadOptionalProjectUpstreamFundFacts(
+            projectId,
+            canRecordUpstreamFunds.value,
+            fetchProjectUpstreamFundFacts
+          ),
+          canReadProjectExpenseLedger.value
+            ? fetchProjectExpenseRequests(projectId, {
+                view: expenseLedgerView.value,
+                page: expenseLedgerPage.value,
+                pageSize: expenseLedgerPageSize
+              })
+            : Promise.resolve(null),
+          canCreateProjectExpense.value
+            ? fetchSpotProcurementCapabilities(projectId).catch(() => ({ enabled: false }))
+            : Promise.resolve({ enabled: false }),
+          fetchProjectFinancingQuotaWorkbench(projectId)
+            .then((workbench) => ({ workbench, error: "" }))
+            .catch((error: unknown) => ({
+              workbench: null,
+              error:
+                error instanceof ProjectFinancingQuotaApiError && error.status === 403
+                  ? ""
+                  : formatUnknownApiError(error, "读取项目垫资额度失败")
+            })),
+          fetchProjectParticipatingCompanyOptions(projectId)
             .then((options) => ({ options, error: "" }))
             .catch((error: unknown) => ({
-              options: null,
-              error: formatUnknownApiError(error, "读取上游资金业务关联选项失败")
-            }))
-        : Promise.resolve({ options: null, error: "" }),
-      canRecordUpstreamFunds.value
-        ? fetchBusinessEntryDefinition(
-            "project_upstream_fund_fact",
-            { scope: "project", projectId },
-            { entityType: "project_upstream_fund_fact", entityId: projectId },
-            "edit"
-          )
-            .then((definition) => ({ definition, error: "" }))
-            .catch((error: unknown) => ({
-              definition: null,
-              error: formatUnknownApiError(error, "读取施工企业资金事实字段失败")
-            }))
-        : Promise.resolve({ definition: null, error: "" })
-    ]);
+              options: [],
+              error: formatUnknownApiError(error, "读取我方参与公司失败")
+            })),
+          canRecordUpstreamFunds.value
+            ? fetchProjectUpstreamFundReferenceOptions(projectId)
+                .then((options) => ({ options, error: "" }))
+                .catch((error: unknown) => ({
+                  options: null,
+                  error: formatUnknownApiError(error, "读取上游资金业务关联选项失败")
+                }))
+            : Promise.resolve({ options: null, error: "" }),
+          canRecordUpstreamFunds.value
+            ? fetchBusinessEntryDefinition(
+                "project_upstream_fund_fact",
+                { scope: "project", projectId },
+                { entityType: "project_upstream_fund_fact", entityId: projectId },
+                "edit"
+              )
+                .then((definition) => ({ definition, error: "" }))
+                .catch((error: unknown) => ({
+                  definition: null,
+                  error: formatUnknownApiError(error, "读取施工企业资金事实字段失败")
+                }))
+            : Promise.resolve({ definition: null, error: "" })
+        ])
+      : Promise.resolve([
+          { facts: [] as ProjectUpstreamFundFactReadModel[], nextCursor: null as string | null, error: "" },
+          null,
+          { enabled: false },
+          { workbench: null, error: "" },
+          { options: [] as ProjectParticipatingCompanyOption[], error: "" },
+          { options: null, error: "" },
+          { definition: null, error: "" }
+        ] as const);
     let nextOverview: ProjectOperatingOverviewReadModel | null = null;
     let overviewError = "";
     if (canReadProjectOverview.value) {
@@ -2810,50 +3122,65 @@ async function loadOverview() {
       nextUpstreamFundReferenceOptions,
       nextReceiptEntryDefinition
     ] = await companionRequests;
-    const nextCloseProfit = await fetchReconciledProjectCloseProfitWorkbenchWithCapability(projectId)
-      .then((workbench) => ({ workbench, error: "" }))
-      .catch((error: unknown) => ({
-        workbench: null,
-        error: formatUnknownApiError(error, "读取项目收口与盈亏失败")
-      }));
+    let closeProfitResult: { workbench: ProjectCloseProfitWorkbenchReadModel | null; error: string } = {
+      workbench: null,
+      error: ""
+    };
+    if (shouldLoadCloseProfit) {
+      const nextCloseProfit = await fetchReconciledProjectCloseProfitWorkbenchWithCapability(projectId)
+        .then((workbench) => ({ workbench, error: "" }))
+        .catch((error: unknown) => ({
+          workbench: null,
+          error: formatUnknownApiError(error, "读取项目收口与盈亏失败")
+        }));
+      closeProfitResult = nextCloseProfit;
+    }
+    await costAttributionTask;
     if (
+      !controller.signal.aborted &&
       overviewRequestOwner.isCurrent(requestOwner) &&
       selectedProjectId.value === projectId
     ) {
       overview.value = nextOverview;
       message.value = overviewError;
-      upstreamFundFacts.value = nextUpstreamFundFacts.facts;
-      upstreamFundFactsNextCursor.value = nextUpstreamFundFacts.nextCursor;
-      upstreamFundFactsError.value = nextUpstreamFundFacts.error;
-      participatingCompanyOptions.value = nextParticipatingCompanies.options;
-      participatingCompanyError.value = nextParticipatingCompanies.error;
-      upstreamFundReferenceOptions.value = nextUpstreamFundReferenceOptions.options;
-      upstreamFundReferenceOptionsError.value =
-        nextUpstreamFundReferenceOptions.error;
-      receiptEntryDefinition.value = nextReceiptEntryDefinition.definition;
-      receiptEntryDefinitionError.value = nextReceiptEntryDefinition.error;
-      normalizeReceiptReferenceSelections();
-      projectExpenses.value = nextExpenses;
-      financingQuotaWorkbench.value = nextFinancingQuota.workbench;
-      financingQuotaError.value = nextFinancingQuota.error;
-      closeProfitWorkbench.value = nextCloseProfit.workbench;
-      closeProfitError.value = nextCloseProfit.error;
-      closeProfitLoading.value = false;
-      spotProcurementEnabled.value = spotCapability.enabled;
+      if (shouldLoadOperations) {
+        operationsLoadedForProject.value = projectId;
+        upstreamFundFacts.value = nextUpstreamFundFacts.facts;
+        upstreamFundFactsNextCursor.value = nextUpstreamFundFacts.nextCursor;
+        upstreamFundFactsError.value = nextUpstreamFundFacts.error;
+        participatingCompanyOptions.value = nextParticipatingCompanies.options;
+        participatingCompanyError.value = nextParticipatingCompanies.error;
+        upstreamFundReferenceOptions.value = nextUpstreamFundReferenceOptions.options;
+        upstreamFundReferenceOptionsError.value =
+          nextUpstreamFundReferenceOptions.error;
+        receiptEntryDefinition.value = nextReceiptEntryDefinition.definition;
+        receiptEntryDefinitionError.value = nextReceiptEntryDefinition.error;
+        normalizeReceiptReferenceSelections();
+        projectExpenses.value = nextExpenses;
+        financingQuotaWorkbench.value = nextFinancingQuota.workbench;
+        financingQuotaError.value = nextFinancingQuota.error;
+        spotProcurementEnabled.value = spotCapability.enabled;
+        if (
+          spotCapability.enabled &&
+          expenseForm.value.expenseType === "spot_purchase" &&
+          !expenseFormDirty.value
+        ) {
+          expenseForm.value = createProjectExpenseForm("sporadic_payment");
+          syncExpenseFormBaseline();
+        }
+        selectedExpenseRow.value = selectedExpenseId
+          ? nextExpenses?.rows.find((row) => row.id === selectedExpenseId) ?? null
+          : null;
+      }
+      if (shouldLoadCloseProfit) {
+        closeProfitLoadedForProject.value = projectId;
+        closeProfitWorkbench.value = closeProfitResult.workbench;
+        closeProfitError.value = closeProfitResult.error;
+        closeProfitLoading.value = false;
+      }
       if (!nextOverview && nextFinancingQuota.workbench && activeTab.value === "overview") {
         activeTab.value = "operations";
       }
-      if (
-        spotCapability.enabled &&
-        expenseForm.value.expenseType === "spot_purchase" &&
-        !expenseFormDirty.value
-      ) {
-        expenseForm.value = createProjectExpenseForm("sporadic_payment");
-        syncExpenseFormBaseline();
-      }
-      selectedExpenseRow.value = selectedExpenseId
-        ? nextExpenses?.rows.find((row) => row.id === selectedExpenseId) ?? null
-        : null;
     }
   } catch (error) {
     if (
@@ -3582,7 +3909,7 @@ async function runExpenseAction(actionKey: string, action: (row: ProjectExpenseR
 }
 
 function openExpenseApprovalDetail(row: ProjectExpenseRow) {
-  void router.push(projectExpenseApprovalDetailPath(selectedProjectId.value, row.id));
+  openRouteInNewTab(router, projectExpenseApprovalDetailPath(selectedProjectId.value, row.id));
 }
 
 async function submitExpensePurchaseExecution() {
@@ -4492,6 +4819,62 @@ dd {
 
 .overview-gap-panel p {
   margin-top: var(--jg-space-sm);
+}
+
+.drilldown-table-wrap {
+  margin-top: var(--jg-space-sm);
+}
+
+.drilldown-contract-cell,
+.drilldown-category-cell,
+.drilldown-paid-cell {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.drilldown-contract-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+}
+
+.drilldown-contract-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.drilldown-upward-note {
+  font-size: var(--jg-font-size-mini);
+  color: var(--jg-status-warning-ink);
+  line-height: var(--jg-line-height-body);
+}
+
+.drilldown-paid-cell {
+  justify-items: end;
+}
+
+.drilldown-paid-hint {
+  font-size: var(--jg-font-size-mini);
+  color: var(--jg-color-text-tertiary);
+  white-space: nowrap;
+}
+
+.drilldown-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.drilldown-table :deep(.drilldown-row--upward td) {
+  background: var(--jg-color-bg-warning-soft);
 }
 
 .message {

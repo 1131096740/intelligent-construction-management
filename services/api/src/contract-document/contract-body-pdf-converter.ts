@@ -3,7 +3,7 @@ import { createOfficialDocumentChildBudget, attachPostcheck } from "../../prisma
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, delimiter } from "node:path";
 import { promisify } from "node:util";
 import { DOMParser, XMLSerializer, type Element } from "@xmldom/xmldom";
@@ -14,6 +14,7 @@ import { finalizeContractBodyLineBoxScope, isReviewedTypographyVersion, REVIEWED
   type ContractBodyLineBoxScope, type ReviewedTypographyVersion } from "./contract-body-document";
 
 import { currentOfficialDocumentScope } from "../../prisma/task12-official-document-profile.cjs";
+import { withHeavyDocumentConversionGate } from "./heavy-conversion-gate";
 
 const exec = promisify(execFile);
 const HASH = /^[a-f0-9]{64}$/u;
@@ -31,6 +32,29 @@ const LEGACY_RUNTIME = { lockName: "runtime-lock.json", sourceName: "ContractDoc
 const MATERIAL_BODY25_RUNTIME = { lockName: "runtime-lock-material-body25-v4.json", sourceName: "material-body25-v4/ContractDocxPdf.java",
   manifestEnvironment: "CONTRACT_MATERIAL_BODY25_DOCX4J_RUNTIME_MANIFEST", scopedBody25: true } as const;
 const ACTIVE_FIELD = /INCLUDETEXT|INCLUDEPICTURE|DDE|HYPERLINK|DATABASE|\bLINK\b/iu;
+const SCRATCH_PAYLOAD_ENTRIES = [
+  "input.docx",
+  "output.pdf",
+  "classes",
+  "home",
+  "tmp",
+  "offline.policy",
+  "body25-scope.xml",
+  "body25-scope-proof.xml"
+] as const;
+
+/**
+ * Removes bulky docx4j conversion payloads and JVM scratch directories while
+ * preserving small ADR-0005 provenance receipts (`started.json`, `completed.json`,
+ * `failed.json`, `body25-private-diagnostics.json`, `stdout.log`, `stderr.log`).
+ */
+export async function cleanupConversionScratchPayloads(scratch: string): Promise<void> {
+  await Promise.all(
+    SCRATCH_PAYLOAD_ENTRIES.map((entry) =>
+      rm(join(scratch, entry), { recursive: true, force: true }).catch(() => undefined)
+    )
+  );
+}
 
 interface LockedFile { name: string; sha256: string }
 interface RuntimeLock {
@@ -357,54 +381,60 @@ export async function convertContractBodyDocxToPdf(bytes: Buffer, expectedRuntim
   validateWord(bytes);
   if (runtime.descriptor.scopedBody25 !== Boolean(options.lineBoxScope)) throw new Error(RUNTIME_ERROR);
   const scoped = runtime.descriptor.scopedBody25 && options.lineBoxScope ? materialBody25ScopeXml(bytes, options.lineBoxScope) : undefined;
+  return withHeavyDocumentConversionGate(async () => {
   const scratch = await mkdtemp(join(runtime.manifest.scratchDirectory, "conversion-"));
-  for (const name of ["classes", "home", "tmp"]) await mkdir(join(scratch, name), { mode: 0o700 });
   const input = join(scratch, "input.docx"), output = join(scratch, "output.pdf"), policyPath = join(scratch, "offline.policy");
-  await writeFile(input, bytes, { mode: 0o600 });
   const scopePath = join(scratch, "body25-scope.xml"), proofPath = join(scratch, "body25-scope-proof.xml");
-  if (scoped) await writeFile(scopePath, scoped.xml, { mode: 0o600, flag: "wx" });
-  for (let index = 0; index < runtime.classes.length; index++) {
-    const target = join(scratch, "classes", runtime.lock.classes[index].name);
-    await copyFile(runtime.classes[index], target);
-    if (await digest(target) !== runtime.lock.classes[index].sha256) throw new Error(RUNTIME_ERROR);
-  }
-  await writeFile(policyPath, policy(runtime, scratch), { mode: 0o600 });
-  const sourceSha256 = createHash("sha256").update(bytes).digest("hex");
-  // No inherited JVM options, agents, loader variables, classpath or font search.
-  const environment = { PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", TMPDIR: join(scratch, "tmp") };
-  const args = ["-Xmx768m", "-XX:MaxDirectMemorySize=128m", "-XX:MaxMetaspaceSize=192m", "-Xss1m", "-Djava.security.manager", `-Djava.security.policy==${policyPath}`, `-Duser.home=${join(scratch, "home")}`, `-Djava.io.tmpdir=${join(scratch, "tmp")}`,
-    "-Djava.awt.headless=true", "-Djavax.xml.accessExternalDTD=", "-Djavax.xml.accessExternalSchema=", "-Djavax.xml.accessExternalStylesheet=file,jar", "-cp", [join(scratch, "classes"), ...runtime.jars].join(delimiter), "ContractDocxPdf", input, output, ...runtime.fonts, ...(scoped ? ["body25-scope-v1", scopePath] : [])];
-  const receipt = { engine: ENGINE, sourceSha256, runtimeLockSha256: runtime.lockSha256, runtimeManifestSha256: runtime.manifestSha256,
-    jdkTreeSha256: runtime.lock.jdkTreeSha256, adapterSourceSha256: runtime.lock.adapterSourceSha256,
-    jars: runtime.lock.jars, classes: runtime.lock.classes, fonts: runtime.lock.fonts, childEnvironmentKeys: Object.keys(environment).sort() };
-  const privateStarted = { ...receipt, ...(scoped ? { privateBodyLineBox: { scopeSha256: scoped.sha256, docxSha256: scoped.scope.docxSha256,
-    count: scoped.scope.paragraphs.length, typographyVersion: scoped.scope.typographyVersion } } : {}) };
-  await writeFile(join(scratch, "started.json"), JSON.stringify(privateStarted, null, 2), { mode: 0o600 });
   try {
-    const invoke=(timeout:number)=>exec(join(runtime.manifest.jdkHome,"bin/java"),args,{cwd:scratch,env:environment,timeout,maxBuffer:4*1024*1024});
-    const result=child?await child.run(invoke):await invoke(TIMEOUT_MS);
-    await writeFile(join(scratch, "stdout.log"), result.stdout, { mode: 0o600 });
-    await writeFile(join(scratch, "stderr.log"), result.stderr, { mode: 0o600 });
-    if (result.stdout.split("DOCX4J_CONVERSION_BEGIN").length !== 2 || result.stdout.split("DOCX4J_CONVERSION_END").length !== 2 || !result.stdout.includes("DOCX4J_BOUNDARY_DENIED=3") || await digest(input) !== sourceSha256) throw new Error(CONVERSION_ERROR);
-    const pdf = await readContractBodyPdfOutput(output);
-    const privateBody25 = scoped ? await materialBody25Proof(proofPath, scoped, runtime) : undefined;
-    if (scoped && await digest(scopePath) !== scoped.sha256) throw new Error(CONVERSION_ERROR);
-    await loadRuntime(expectedRuntimeLockSha256, options.typographyVersion); // The exact frozen descriptor must still match after conversion.
-    if (privateBody25) await writeFile(join(scratch, "body25-private-diagnostics.json"), JSON.stringify(privateBody25, null, 2), { mode: 0o600, flag: "wx" });
-    const provenance = { ...receipt, boundaryDenials: 3, conversionCalls: 1, pdfSha256: createHash("sha256").update(pdf).digest("hex") };
-    await writeFile(join(scratch, "completed.json"), JSON.stringify({ ...provenance, ...(privateBody25 ? { privateBodyLineBox: privateBody25 } : {}) }, null, 2), { mode: 0o600 });
-    child?.remaining();
-    return { pdf, provenance };
-  } catch (cause) {
-    const error = cause as { stdout?: string; stderr?: string; message?: string };
-    const recordFailure=async()=>{
-      await writeFile(join(scratch, "failed.json"), JSON.stringify({ ...privateStarted, status: "failed", message: CONVERSION_ERROR }, null, 2), { mode: 0o600 });
-      if (error.stdout) await writeFile(join(scratch, "stdout.log"), error.stdout, { mode: 0o600 });
-      if (error.stderr) await writeFile(join(scratch, "stderr.log"), error.stderr, { mode: 0o600 });
-    };
-    let first:unknown=cause;
-    if(official){try{await recordFailure();}catch(receiptError){first=attachPostcheck(first,receiptError);}}
-    else await recordFailure();
-    throw new Error(CONVERSION_ERROR, { cause:first });
+    for (const name of ["classes", "home", "tmp"]) await mkdir(join(scratch, name), { mode: 0o700 });
+    await writeFile(input, bytes, { mode: 0o600 });
+    if (scoped) await writeFile(scopePath, scoped.xml, { mode: 0o600, flag: "wx" });
+    for (let index = 0; index < runtime.classes.length; index++) {
+      const target = join(scratch, "classes", runtime.lock.classes[index].name);
+      await copyFile(runtime.classes[index], target);
+      if (await digest(target) !== runtime.lock.classes[index].sha256) throw new Error(RUNTIME_ERROR);
+    }
+    await writeFile(policyPath, policy(runtime, scratch), { mode: 0o600 });
+    const sourceSha256 = createHash("sha256").update(bytes).digest("hex");
+    // No inherited JVM options, agents, loader variables, classpath or font search.
+    const environment = { PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", TMPDIR: join(scratch, "tmp") };
+    const args = ["-Xmx768m", "-XX:MaxDirectMemorySize=128m", "-XX:MaxMetaspaceSize=192m", "-Xss1m", "-Djava.security.manager", `-Djava.security.policy==${policyPath}`, `-Duser.home=${join(scratch, "home")}`, `-Djava.io.tmpdir=${join(scratch, "tmp")}`,
+      "-Djava.awt.headless=true", "-Djavax.xml.accessExternalDTD=", "-Djavax.xml.accessExternalSchema=", "-Djavax.xml.accessExternalStylesheet=file,jar", "-cp", [join(scratch, "classes"), ...runtime.jars].join(delimiter), "ContractDocxPdf", input, output, ...runtime.fonts, ...(scoped ? ["body25-scope-v1", scopePath] : [])];
+    const receipt = { engine: ENGINE, sourceSha256, runtimeLockSha256: runtime.lockSha256, runtimeManifestSha256: runtime.manifestSha256,
+      jdkTreeSha256: runtime.lock.jdkTreeSha256, adapterSourceSha256: runtime.lock.adapterSourceSha256,
+      jars: runtime.lock.jars, classes: runtime.lock.classes, fonts: runtime.lock.fonts, childEnvironmentKeys: Object.keys(environment).sort() };
+    const privateStarted = { ...receipt, ...(scoped ? { privateBodyLineBox: { scopeSha256: scoped.sha256, docxSha256: scoped.scope.docxSha256,
+      count: scoped.scope.paragraphs.length, typographyVersion: scoped.scope.typographyVersion } } : {}) };
+    await writeFile(join(scratch, "started.json"), JSON.stringify(privateStarted, null, 2), { mode: 0o600 });
+    try {
+      const invoke=(timeout:number)=>exec(join(runtime.manifest.jdkHome,"bin/java"),args,{cwd:scratch,env:environment,timeout,maxBuffer:4*1024*1024});
+      const result=child?await child.run(invoke):await invoke(TIMEOUT_MS);
+      await writeFile(join(scratch, "stdout.log"), result.stdout, { mode: 0o600 });
+      await writeFile(join(scratch, "stderr.log"), result.stderr, { mode: 0o600 });
+      if (result.stdout.split("DOCX4J_CONVERSION_BEGIN").length !== 2 || result.stdout.split("DOCX4J_CONVERSION_END").length !== 2 || !result.stdout.includes("DOCX4J_BOUNDARY_DENIED=3") || await digest(input) !== sourceSha256) throw new Error(CONVERSION_ERROR);
+      const pdf = await readContractBodyPdfOutput(output);
+      const privateBody25 = scoped ? await materialBody25Proof(proofPath, scoped, runtime) : undefined;
+      if (scoped && await digest(scopePath) !== scoped.sha256) throw new Error(CONVERSION_ERROR);
+      await loadRuntime(expectedRuntimeLockSha256, options.typographyVersion); // The exact frozen descriptor must still match after conversion.
+      if (privateBody25) await writeFile(join(scratch, "body25-private-diagnostics.json"), JSON.stringify(privateBody25, null, 2), { mode: 0o600, flag: "wx" });
+      const provenance = { ...receipt, boundaryDenials: 3, conversionCalls: 1, pdfSha256: createHash("sha256").update(pdf).digest("hex") };
+      await writeFile(join(scratch, "completed.json"), JSON.stringify({ ...provenance, ...(privateBody25 ? { privateBodyLineBox: privateBody25 } : {}) }, null, 2), { mode: 0o600 });
+      child?.remaining();
+      return { pdf, provenance };
+    } catch (cause) {
+      const error = cause as { stdout?: string; stderr?: string; message?: string };
+      const recordFailure=async()=>{
+        await writeFile(join(scratch, "failed.json"), JSON.stringify({ ...privateStarted, status: "failed", message: CONVERSION_ERROR }, null, 2), { mode: 0o600 });
+        if (error.stdout) await writeFile(join(scratch, "stdout.log"), error.stdout, { mode: 0o600 });
+        if (error.stderr) await writeFile(join(scratch, "stderr.log"), error.stderr, { mode: 0o600 });
+      };
+      let first:unknown=cause;
+      if(official){try{await recordFailure();}catch(receiptError){first=attachPostcheck(first,receiptError);}}
+      else await recordFailure();
+      throw new Error(CONVERSION_ERROR, { cause:first });
+    }
+  } finally {
+    await cleanupConversionScratchPayloads(scratch);
   }
+  });
 }

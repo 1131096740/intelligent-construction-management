@@ -1,5 +1,5 @@
 <template>
-  <section class="audit-page jg-responsive-ledger">
+  <section ref="pageRef" class="audit-page jg-responsive-ledger">
     <BusinessPageHeader title="审计日志">
       <template #actions>
         <details class="audit-rules-toggle">
@@ -39,7 +39,7 @@
       </div>
 
       <section
-        v-show="activeTab === 'recent'"
+        v-if="activeTab === 'recent'"
         class="audit-tab-pane"
         aria-labelledby="recent-audit-title"
         :aria-busy="loading"
@@ -95,7 +95,7 @@
             </t-button>
           </div>
         </div>
-        <div class="audit-cards">
+        <div v-if="isCompact" class="audit-cards">
           <p
             v-if="loading"
             role="status"
@@ -123,6 +123,13 @@
             </template>
             <template #details>
               <dl>
+                <dt>业务对象</dt>
+                <dd>
+                  <JgBusinessRecordLink
+                    :to="resolveAuditBusinessRoute(row)"
+                    :label="row.businessTarget || '—'"
+                  />
+                </dd>
                 <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt || '—' }}</dd>
                 <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress || '—' }}</dd>
                 <dt>追溯信息</dt><dd>{{ row.trace || '—' }}</dd>
@@ -130,7 +137,7 @@
             </template>
           </BusinessRecordCard>
         </div>
-        <div class="audit-table jg-table-region jg-table-region--wide">
+        <div v-else class="audit-table jg-table-region jg-table-region--wide">
           <t-table
             row-key="id"
             size="small"
@@ -141,6 +148,8 @@
             empty-cell-text="—"
             :loading="loading"
             :horizontal-scroll-affixed-bottom="true"
+            :max-height="pagedAuditRows.length >= 60 ? 640 : undefined"
+            :scroll="{ type: 'virtual', rowHeight: 46, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
           >
             <template #occurredAt="{ row }">
               <div
@@ -162,6 +171,12 @@
               >
                 {{ row.action }}
               </t-tag>
+            </template>
+            <template #businessTarget="{ row }">
+              <JgBusinessRecordLink
+                :to="resolveAuditBusinessRoute(row)"
+                :label="row.businessTarget || '—'"
+              />
             </template>
             <template #resultRisk="{ row }">
               <t-tag
@@ -199,7 +214,7 @@
       </section>
 
       <section
-        v-show="activeTab === 'download'"
+        v-else-if="activeTab === 'download'"
         class="audit-tab-pane"
         aria-labelledby="file-audit-title"
         :aria-busy="fileDownloadLoading"
@@ -263,7 +278,7 @@
             </t-button>
           </div>
         </div>
-        <div class="audit-cards">
+        <div v-if="isCompact" class="audit-cards">
           <p
             v-if="fileDownloadLoading"
             role="status"
@@ -292,14 +307,20 @@
             <template #details>
               <dl>
                 <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt || '—' }}</dd>
-                <dt>业务对象</dt><dd>{{ row.businessTarget || '—' }}</dd>
+                <dt>业务对象</dt>
+                <dd>
+                  <JgBusinessRecordLink
+                    :to="resolveAuditBusinessRoute(row)"
+                    :label="row.businessTarget || '—'"
+                  />
+                </dd>
                 <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress || '—' }}</dd>
                 <dt>审计说明</dt><dd>{{ row.auditNote || '—' }}</dd>
               </dl>
             </template>
           </BusinessRecordCard>
         </div>
-        <div class="audit-table jg-table-region jg-table-region--wide">
+        <div v-else class="audit-table jg-table-region jg-table-region--wide">
           <t-table
             row-key="id"
             size="small"
@@ -310,6 +331,8 @@
             empty-cell-text="—"
             :loading="fileDownloadLoading"
             :horizontal-scroll-affixed-bottom="true"
+            :max-height="pagedFileDownloadRows.length >= 60 ? 640 : undefined"
+            :scroll="{ type: 'virtual', rowHeight: 46, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
           >
             <template #occurredAt="{ row }">
               <div
@@ -331,6 +354,12 @@
               >
                 {{ row.action }}
               </t-tag>
+            </template>
+            <template #businessTarget="{ row }">
+              <JgBusinessRecordLink
+                :to="resolveAuditBusinessRoute(row)"
+                :label="row.businessTarget || '—'"
+              />
             </template>
           </t-table>
         </div>
@@ -358,7 +387,10 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { fetchAuditLogs, fetchFileDownloadAudits } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import { useCompactContainer } from "../../composables/useCompactViewport";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import { resolveAuditBusinessRoute } from "../../lib/business-record-route";
 import { formatBeijingDateTime, splitBeijingDateTime } from "../../lib/date-display";
 import type {
   AuditLogClientFilters,
@@ -380,6 +412,8 @@ import {
 
 const message = ref("");
 const activeTab = ref<"recent" | "download">("recent");
+const pageRef = ref<HTMLElement | null>(null);
+const isCompact = useCompactContainer(pageRef, 840);
 const loading = ref(false);
 const fileDownloadLoading = ref(false);
 const auditRows = ref<AuditLogRow[]>([]);
@@ -475,8 +509,17 @@ function resetRecentFilters() {
   recentPage.value = 1;
 }
 
+let fileDownloadTabLoaded = false;
+
+watch(activeTab, (tab) => {
+  if (tab === "download" && !fileDownloadTabLoaded) {
+    fileDownloadTabLoaded = true;
+    void loadFileDownloadAudits();
+  }
+});
+
 onMounted(() => {
-  void Promise.all([loadAuditLogs(), loadFileDownloadAudits()]);
+  void loadAuditLogs();
 });
 
 async function loadAuditLogs() {
@@ -701,18 +744,13 @@ function statusTagTheme(tone: AuditTone) {
   font-size: var(--jg-font-size-meta);
 }
 
-.audit-cards { display: none; padding: 12px; }
+.audit-cards { display: grid; gap: 10px; min-width: 0; padding: 12px; }
 
 @container jg-page (max-width: 960px) {
   .download-filter-bar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .filter-actions { grid-column: 1 / -1; }
-}
-
-@container jg-page (max-width: 840px) {
-  .audit-table { display: none; }
-  .audit-cards { display: grid; gap: 10px; min-width: 0; }
 }
 
 @container jg-page (max-width: 620px) {

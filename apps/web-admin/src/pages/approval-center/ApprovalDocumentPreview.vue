@@ -29,6 +29,14 @@
         </div>
         <div class="preview-bar__actions">
           <t-button
+            theme="default"
+            variant="outline"
+            :disabled="!pdfBlob || loading"
+            @click="openInNewTab"
+          >
+            新标签页阅读
+          </t-button>
+          <t-button
             theme="primary"
             variant="base"
             :disabled="!pdfBlob || loading"
@@ -95,6 +103,7 @@
 import { defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
 import { previewApprovalDocument, type ApprovalDocumentItem } from "../../api/approval-forms.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { openBlobInNewTab } from "../../lib/new-tab-navigation";
 import { printPdfBlob } from "../../lib/pdf-print";
 
 const LayoutPdfPreview = defineAsyncComponent(() => import("../../components/files/LayoutPdfPreview.vue"));
@@ -130,6 +139,11 @@ async function load() {
 function printDocument() {
   if (!pdfBlob.value) return;
   printPdfBlob(pdfBlob.value);
+}
+
+function openInNewTab() {
+  if (!pdfBlob.value) return;
+  openBlobInNewTab(pdfBlob.value);
 }
 
 function focusViewer() {

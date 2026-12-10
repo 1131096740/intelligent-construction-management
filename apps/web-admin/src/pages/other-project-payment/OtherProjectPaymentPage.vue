@@ -3,7 +3,9 @@ import { computed, onMounted, ref } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 import { useRouter } from "vue-router";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -21,6 +23,7 @@ import {
 import { centsTextToYuanText } from "../../lib/money";
 
 const router = useRouter();
+const isCompact = useCompactViewport(720);
 const loading = ref(false);
 const loadError = ref("");
 type OtherProjectPaymentRow = ExpenseClaimListItemReadModel & {
@@ -170,11 +173,6 @@ function openCreateInExpenseClaims() {
   void router.push("/费用与报销工作台");
 }
 
-function openExpenseRecord() {
-  if (!detail.value) return;
-  void router.push(`/费用与报销/${encodeURIComponent(detail.value.id)}`);
-}
-
 onMounted(() => void load());
 </script>
 
@@ -225,7 +223,7 @@ onMounted(() => void load());
         empty-description="登记无合同特殊项目支出后，将在这里看到审批、实付、退款和更正进度。"
         @retry="load"
       >
-        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <div v-if="!isCompact" class="jg-table-region jg-table-region--wide jg-desktop-record-list">
           <t-table
             row-key="id"
             size="small"
@@ -277,11 +275,16 @@ onMounted(() => void load());
                 >
                   查看详情
                 </t-link>
+                <JgBusinessRecordLink
+                  business-type="expense_claim"
+                  :record-id="row.id"
+                  label="查看原单"
+                />
               </t-space>
             </template>
           </t-table>
         </div>
-        <div class="other-payment-mobile-wrap">
+        <div v-else class="other-payment-mobile-wrap">
           <BusinessMobileCards
             :items="mobileRows"
             :loading="loading"
@@ -382,12 +385,12 @@ onMounted(() => void load());
         </template>
         <p class="other-project-payment__hint">审批、分次实付、退款和费用金额更正在原费用单办理。</p>
         <div class="jg-responsive-actions">
-          <t-button
-            theme="primary"
-            @click="openExpenseRecord"
-          >
-            打开原费用单办理
-          </t-button>
+          <JgBusinessRecordLink
+            business-type="expense_claim"
+            :record-id="detail.id"
+            appearance="button-primary"
+            label="打开原费用单办理"
+          />
           <t-button
             variant="outline"
             @click="detailVisible = false"

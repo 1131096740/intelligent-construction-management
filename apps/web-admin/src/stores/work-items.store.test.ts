@@ -1,0 +1,102 @@
+import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkItemsReadModel } from "../api/core-flow-read.api";
+import { clearAllApiReadCaches, createReadCacheFetch } from "../api/read-cache";
+import { useWorkItemsStore } from "./work-items.store";
+
+function sampleWorkItems(visibleProjectCount: number): WorkItemsReadModel {
+  return {
+    generatedAt: "2026-12-10T00:00:00.000Z",
+    visibleProjectCount,
+    queues: {
+      pendingApprovals: [],
+      pendingArchiveConfirmations: [],
+      pendingCashierPayments: [],
+      pendingTakeoverActions: [],
+      mySubmissions: [],
+      returnedDrafts: []
+    },
+    approvalCenter: {
+      pending: [],
+      initiated: [],
+      processed: [],
+      returned: []
+    }
+  } as unknown as WorkItemsReadModel;
+}
+
+describe("useWorkItemsStore", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it("deduplicates concurrent loads and serves SWR cache within TTL across callers", async () => {
+    let clock = 5_000;
+    let resolveLoader!: (value: WorkItemsReadModel) => void;
+    const loader = vi.fn().mockImplementation(
+      () =>
+        new Promise<WorkItemsReadModel>((resolve) => {
+          resolveLoader = resolve;
+        })
+    );
+
+    const store = useWorkItemsStore();
+    const p1 = store.load("u1", loader, { now: () => clock });
+    const p2 = store.load("u1", loader, { now: () => clock });
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    resolveLoader(sampleWorkItems(3));
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.visibleProjectCount).toBe(3);
+    expect(r2.visibleProjectCount).toBe(3);
+
+    // Within 15s TTL -> cache hit
+    clock += 10_000;
+    const r3 = await store.load("u1", loader, { now: () => clock });
+    expect(loader).toHaveBeenCalledTimes(1);
+    expect(r3.visibleProjectCount).toBe(3);
+
+    // Explicit force bypasses TTL
+    loader.mockResolvedValueOnce(sampleWorkItems(5));
+    const r4 = await store.load("u1", loader, { force: true, now: () => clock });
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(r4.visibleProjectCount).toBe(5);
+  });
+
+  it("invalidates automatically when an API mutation completes or when user changes", async () => {
+    const loader = vi
+      .fn()
+      .mockResolvedValueOnce(sampleWorkItems(2))
+      .mockResolvedValueOnce(sampleWorkItems(1))
+      .mockResolvedValueOnce(sampleWorkItems(7));
+
+    const store = useWorkItemsStore();
+    const r1 = await store.load("u1", loader);
+    expect(r1.visibleProjectCount).toBe(2);
+
+    // Trigger an API mutation via read-cache wrapper
+    const api = createReadCacheFetch(
+      vi.fn().mockResolvedValue(new Response("{}", { status: 200 })),
+      () => "u1",
+      { getTransportIdentity: () => "t1" }
+    );
+    await api("/approvals/a1/approve", { method: "POST" });
+
+    // Must refetch after mutation
+    const r2 = await store.load("u1", loader);
+    expect(loader).toHaveBeenCalledTimes(2);
+    expect(r2.visibleProjectCount).toBe(1);
+
+    // Switching user resets and refetches
+    const r3 = await store.load("u2", loader);
+    expect(loader).toHaveBeenCalledTimes(3);
+    expect(r3.visibleProjectCount).toBe(7);
+
+    // Same-user logout/re-login clears read caches and forces fresh work-items fetch within 15s TTL
+    loader.mockResolvedValueOnce(sampleWorkItems(9));
+    clearAllApiReadCaches();
+    const r4 = await store.load("u2", loader);
+    expect(loader).toHaveBeenCalledTimes(4);
+    expect(r4.visibleProjectCount).toBe(9);
+  });
+});

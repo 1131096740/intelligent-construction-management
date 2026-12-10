@@ -2,6 +2,7 @@ import { BadRequestException } from "@nestjs/common";
 import * as ExcelJS from "exceljs";
 import { extname } from "node:path";
 import { Readable } from "node:stream";
+import { assertSafeXlsxArchive } from "../file/bounded-xlsx";
 import type { MemoryUploadedFile } from "../file/uploaded-file";
 import {
   defaultNotionBillDocument, importedNotionBillRow, isNotionBillTotalRow, normalizeNotionBill,
@@ -40,10 +41,21 @@ export async function importSimpleBill(file: MemoryUploadedFile | undefined): Pr
       const csv = new TextDecoder("utf-8", { fatal: true }).decode(file.buffer);
       sheet = await workbook.csv.read(Readable.from([csv]), { map: (value: string) => value });
     } else {
+      if (
+        file.buffer.length < 4 ||
+        file.buffer[0] !== 0x50 ||
+        file.buffer[1] !== 0x4b ||
+        file.buffer[2] !== 0x03 ||
+        file.buffer[3] !== 0x04
+      ) {
+        throw new BadRequestException("无法读取合同清单，请检查文件格式");
+      }
+      await assertSafeXlsxArchive(file.buffer, 10_001, 100, { allowMergedCells: true, allowEmptyDimension: true });
       await workbook.xlsx.read(Readable.from([file.buffer]));
       sheet = workbook.worksheets[0];
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof BadRequestException) throw error;
     throw new BadRequestException("无法读取合同清单，请检查文件格式");
   }
   if (!sheet || sheet.rowCount > 10001 || sheet.columnCount > 100) {

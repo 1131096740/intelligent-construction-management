@@ -359,7 +359,10 @@
                 <t-select
                   v-model="contractArchiveForm.assignmentUserId"
                   :options="assignmentUserOptions"
+                  :loading="assignmentUsersLoading"
                   placeholder="选择目标处理人"
+                  @focus="ensureAssignmentUsersLoaded"
+                  @popup-visible-change="handleAssignmentUsersPopup"
                 />
               </label>
               <div class="action-buttons action-buttons--end">
@@ -705,14 +708,12 @@
             </div>
           </header>
           <div class="chain-links">
-            <t-link
+            <JgBusinessRecordLink
               v-for="link in contractDetailChainLinksView"
               :key="link.to"
-              theme="primary"
-              @click="openChainLink(link.to)"
-            >
-              {{ link.label }}
-            </t-link>
+              :to="link.to"
+              :label="link.label"
+            />
           </div>
         </section>
 
@@ -915,6 +916,8 @@ import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot, ContractDe
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
@@ -1335,6 +1338,25 @@ const finalConfirmationOptions = [
 ] as const;
 const finalConfirmationKeys = finalConfirmationOptions.map((item) => item.value);
 const assignmentUsers = ref<Array<{ id: string; name: string }>>([]);
+const assignmentUsersLoading = ref(false);
+let assignmentUsersLoaded = false;
+
+async function ensureAssignmentUsersLoaded() {
+  if (assignmentUsersLoaded || assignmentUsersLoading.value) return;
+  assignmentUsersLoading.value = true;
+  try {
+    assignmentUsers.value = await fetchApprovalDelegationUserOptions();
+    assignmentUsersLoaded = true;
+  } catch {
+    // Allow retry next time the selector opens after a transient failure.
+  } finally {
+    assignmentUsersLoading.value = false;
+  }
+}
+
+function handleAssignmentUsersPopup(visible: boolean) {
+  if (visible) void ensureAssignmentUsersLoaded();
+}
 const archiveActionBusy = ref("");
 type ContractDocument = ContractOverviewDocument;
 
@@ -1923,7 +1945,7 @@ function buttonVariant(key: string) {
 }
 
 function openChainLink(to: string) {
-  void router.push(to);
+  openRouteInNewTab(router, to);
 }
 
 function openAuditTab() {
@@ -2106,7 +2128,7 @@ function openPaymentWorkbench() {
   if (!detail?.canCreatePayment || !detail.projectId || detail.historyReadOnly) return;
   const contractId = detail.contractId?.trim() || detail.id;
   if (!contractId) return;
-  void router.push({
+  openRouteInNewTab(router, {
     path: "/付款工作台",
     query: {
       project: detail.projectId,
@@ -2124,7 +2146,7 @@ async function openSupplementWorkbench() {
   supplementBusy.value = true;
   try {
     const originalContractId = await resolveContractRecordId(routeId);
-    if (current()) await router.push({ path: "/合同工作台/新建", query: { originalContractId } });
+    if (current()) openRouteInNewTab(router, { path: "/合同工作台/新建", query: { originalContractId } });
   } catch (error) {
     if (current()) setActionError(error, "无法打开变更与补充协议工作台");
   } finally {
@@ -3533,11 +3555,7 @@ async function submitContractPdfGeneration() {
 }
 
 onMounted(async () => {
-  const [, users] = await Promise.all([
-    reloadContractDetail(),
-    fetchApprovalDelegationUserOptions().catch(() => [])
-  ]);
-  assignmentUsers.value = users;
+  await reloadContractDetail();
 });
 
 onBeforeUnmount(() => {

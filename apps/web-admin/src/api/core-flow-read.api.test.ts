@@ -2548,7 +2548,7 @@ describe("core flow read API client", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/payments/payment%2Fa",
-        {}
+        expect.objectContaining({ signal: expect.any(AbortSignal) })
       );
     }
   );
@@ -2951,7 +2951,10 @@ describe("core flow read API client", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/contracts/route%2Fa",
-        { headers: { "x-contract-numeric-protocol": "2" } }
+        expect.objectContaining({
+          headers: { "x-contract-numeric-protocol": "2" },
+          signal: expect.any(AbortSignal)
+        })
       );
     }
   );

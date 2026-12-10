@@ -13,13 +13,12 @@
         >
           导出当前筛选
         </t-button>
-        <t-button
-          theme="primary"
+        <JgBusinessRecordLink
+          :to="createWorkbenchLocation"
+          appearance="button-primary"
           size="small"
-          @click="openCreateWorkbench"
-        >
-          新建付款申请
-        </t-button>
+          label="新建付款申请"
+        />
       </template>
     </BusinessPageHeader>
 
@@ -219,7 +218,12 @@
           @sort-change="onSortChange"
         >
           <template #paymentNo="{ row }">
-            <span class="jg-mono-code">{{ row.paymentNo }}</span>
+            <JgBusinessRecordLink
+              business-type="payment"
+              :record-id="row.id"
+              :label="row.paymentNo"
+              mono
+            />
           </template>
           <template #requestedAmount="{ row }">
             <span class="jg-money">{{ row.requestedAmount }}</span>
@@ -246,16 +250,14 @@
             </t-tag>
           </template>
           <template #operation="{ row }">
-            <t-button
+            <JgBusinessRecordLink
+              business-type="payment"
+              :record-id="row.id"
               size="small"
-              variant="text"
-              theme="primary"
-              :data-payment-detail-id="row.id"
               :disabled="ledgerLoading"
-              @click="openDetail(row.id)"
-            >
-              查看详情
-            </t-button>
+              :data-payment-detail-id="row.id"
+              label="查看详情"
+            />
           </template>
         </t-table>
       </div>
@@ -303,16 +305,14 @@
                 {{ row.paymentStatus }}
               </t-tag>
             </div>
-            <t-button
-              size="small"
-              variant="text"
-              theme="primary"
-              :data-payment-detail-id="row.id"
+            <JgBusinessRecordLink
+              business-type="payment"
+              :record-id="row.id"
+              appearance="mobile-primary"
               :disabled="ledgerLoading"
-              @click="openDetail(row.id)"
-            >
-              查看详情
-            </t-button>
+              :data-payment-detail-id="row.id"
+              label="查看详情"
+            />
           </div>
         </article>
       </div>
@@ -431,6 +431,7 @@ import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import type {
   PaymentFilterKey,
@@ -605,28 +606,12 @@ function optionsForFilter(key: PaymentFilterKey) {
   return options;
 }
 
-function openCreateWorkbench() {
+const createWorkbenchLocation = computed(() => {
   const project = typeof route.query.project === "string" ? route.query.project.trim() : "";
-  void router.push(project
+  return project
     ? { path: "/付款工作台/新建", query: { project } }
-    : "/付款工作台/新建");
-}
-
-function openDetail(paymentId: string) {
-  if (!auth.user) return;
-  const paymentLedgerPosition: PaymentLedgerPosition = {
-    userId: auth.user.id,
-    paymentId,
-    filters: { ...displayedFilters.value },
-    sort: tableSort.value && { ...tableSort.value },
-    page: lifecycleMeta.value.page
-  };
-  window.history.replaceState({ ...window.history.state, paymentLedgerPosition }, "");
-  void router.push({
-    path: `/payments/${encodeURIComponent(paymentId)}`,
-    state: { paymentLedgerOrigin: paymentId }
-  });
-}
+    : "/付款工作台/新建";
+});
 
 function applyPaymentFilters() {
   lifecycleMeta.value.page = 1;

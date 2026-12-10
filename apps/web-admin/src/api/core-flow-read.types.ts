@@ -1318,11 +1318,19 @@ export interface OperatingProjectionAggregateReadModel {
   scope: { label: string; projectCount: number };
   asOf: { businessDate: string; readAt: string; retroactiveFactCount: number };
   integrity: { statusLabel: string; moneyComplete: boolean; notices: string[] };
-  commitments: { contractCommitmentCents: string };
+  commitments: {
+    contractCommitmentCents: string | null;
+    contractCommitmentYuan?: string | null;
+    knownContractCommitmentYuan?: string;
+    unknownContractCommitmentCount?: number;
+  };
   relationshipTotals?: Array<{
     relationship: string;
     label: string;
-    contractCommitmentCents: string;
+    contractCommitmentCents: string | null;
+    contractCommitmentYuan?: string | null;
+    knownContractCommitmentYuan?: string;
+    unknownContractCommitmentCount?: number;
     confirmedCostCents: string | null;
     confirmedCostYuan?: string | null;
     receivableCents: string | null;
@@ -1394,7 +1402,16 @@ export interface OperatingProjectionAggregateReadModel {
     projectedProfitCeilingCents: string | null;
     currentDistributableProfitCents: string | null;
   };
-  evidence: Record<"A" | "B" | "C", { factCount: number; amountCents: string }> & {
+  evidence: Record<
+    "A" | "B" | "C",
+    {
+      factCount: number;
+      amountCents: string | null;
+      amountYuan?: string | null;
+      knownSubtotalYuan?: string;
+      unknownCount?: number;
+    }
+  > & {
     gapFactCount: number;
     gapAmountCents: string;
   };
@@ -1431,12 +1448,21 @@ export interface ProjectContractDrilldownRowReadModel {
   contractKey: string;
   contractCode: string;
   contractName: string;
-  contractKindLabel: string;
+  contractKindLabel: "下游合同" | "表内合同" | "表外合同" | "对上合同" | "合同";
   settledCents: string | null;
   paidCents: string;
   unpaidCents: string | null;
   approvalPendingRequestCents: string;
   approvedPendingPaymentCents: string;
+  counterpartyName?: string;
+  contractRelationship?: "inside" | "outside" | "upward" | "unclassified";
+  isInternalUpward?: boolean;
+  amountNature?: "fixed" | "uncapped";
+  contractAmountYuan?: string | null;
+  sourceMode?: "historical_takeover" | "system" | "post_sign_record";
+  historicalAdvanceBalanceCents?: string;
+  historicalDirectCostCents?: string;
+  detailPath?: string;
 }
 
 export interface ProjectOperatingOverviewReadModel {
@@ -1456,7 +1482,13 @@ export interface ProjectOperatingOverviewReadModel {
     financeRecordedOutflowCents: string | null;
   };
   business: {
-    effectiveContractAmountCents: string;
+    effectiveContractAmountCents: string | null;
+    effectiveContractAmountYuan?: string | null;
+    knownEffectiveContractAmountYuan?: string;
+    unknownContractCount?: number;
+    upwardContractAmountYuan?: string | null;
+    upwardKnownContractAmountYuan?: string;
+    upwardUnknownContractCount?: number;
     effectiveSettlementAmountCents: string | null;
     payableSettlementAmountCents: string | null;
     operatingIncomeCents: string | null;

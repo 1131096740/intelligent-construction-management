@@ -234,6 +234,112 @@ describe("SettlementOperatingSourceAdapter", () => {
       })
     ]);
   });
+
+  it("uses takeover activatedAt as occurredAt for downstream simple takeover initial settlement (#667)", async () => {
+    const adapter = new SettlementOperatingSourceAdapter();
+    const activatedAt = new Date("2026-12-09T10:00:00.000Z");
+    const tx = settlementTx("labor_subcontract", {
+      signingSubjectType: "affiliate",
+      draftData: {
+        historicalTakeover: true,
+        relationship: "outside",
+        simpleTakeover: { entry: "simple_takeover" }
+      }
+    });
+    tx.settlement.findFirst.mockResolvedValueOnce({
+      id: "settlement-simple-open-1",
+      projectId: "project-1",
+      contractId: "contract-1",
+      contractVersionId: "contract-version-1",
+      code: "HT-OPEN-takeover-simple-1",
+      periodLabel: "历史期初",
+      status: "effective",
+      amountCents: 141_017_588n,
+      payableAmountCents: 141_017_588n,
+      periodEnd: null,
+      calculationVersion: 1,
+      governanceVersion: 1,
+      sourceType: "historical_takeover",
+      sourceTakeoverId: "takeover-simple-1",
+      updatedAt: activatedAt
+    });
+    tx.contractTakeover.findUnique.mockResolvedValueOnce({
+      activatedAt,
+      activatedByUserId: "director-1",
+      confirmedByUserId: "director-1",
+      takeoverLevel: "A",
+      signedAt: new Date("2025-03-12T00:00:00.000Z")
+    });
+    Object.assign(tx, {
+      contractTakeoverContractFacts: { findUnique: jest.fn().mockResolvedValue(null) },
+      contractTakeoverSettlementEvidence: {
+        findFirst: jest.fn().mockResolvedValue({ id: "takeover-evidence-simple-1" })
+      }
+    });
+
+    const snapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "settlement-simple-open-1"
+    });
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.sourceSnapshot).toEqual(
+      expect.objectContaining({
+        occurredAt: activatedAt.toISOString(),
+        amountCents: "141017588",
+        payableAmountCents: "141017588"
+      })
+    );
+  });
+
+  it("uses row.periodEnd (not confirmation.confirmedAt) for a subsequent normal settlement on a simple-takeover contract", async () => {
+    const adapter = new SettlementOperatingSourceAdapter();
+    const periodEnd = new Date("2026-12-20T00:00:00.000Z");
+    const confirmedAt = new Date("2026-12-25T08:00:00.000Z");
+    const tx = settlementTx("labor_subcontract", {
+      signingSubjectType: "affiliate",
+      draftData: {
+        historicalTakeover: true,
+        relationship: "outside",
+        simpleTakeover: { entry: "simple_takeover" }
+      }
+    });
+    tx.settlement.findFirst.mockResolvedValueOnce({
+      id: "settlement-subsequent-1",
+      projectId: "project-1",
+      contractId: "contract-1",
+      contractVersionId: "contract-version-1",
+      code: "SET-202612-002",
+      periodLabel: "2026年12月进度结算",
+      status: "effective",
+      amountCents: 50_000_00n,
+      payableAmountCents: 45_000_00n,
+      periodEnd,
+      calculationVersion: 2,
+      governanceVersion: 1,
+      sourceType: "normal",
+      sourceTakeoverId: null,
+      updatedAt: confirmedAt
+    });
+    tx.settlementSignedDocument.findFirst.mockResolvedValueOnce({
+      id: "signed-document-2",
+      confirmedByUserId: "contract-director-1",
+      confirmedAt
+    });
+
+    const snapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "settlement-subsequent-1"
+    });
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.sourceSnapshot).toEqual(
+      expect.objectContaining({
+        occurredAt: periodEnd.toISOString(),
+        confirmedAt: confirmedAt.toISOString()
+      })
+    );
+  });
 });
 
 function settlementTx(

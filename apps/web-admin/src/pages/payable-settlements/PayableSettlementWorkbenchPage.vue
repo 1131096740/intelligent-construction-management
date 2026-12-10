@@ -3,8 +3,10 @@ import { useRouter } from "vue-router";
 import { computed, onMounted, ref } from "vue";
 
 import { formatUnknownApiError } from "../../api/error-message";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { centsTextToYuanText } from "../../lib/money";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import {
   fetchInterEntityRelationships,
@@ -141,7 +143,7 @@ function canReturnRelationship(row: InterEntityRelationshipReadModel) {
 }
 
 function requestRelationshipReturn(relationshipId: string) {
-  void router.push({
+  openRouteInNewTab(router, {
     path: "/公司互转台账",
     query: { originalInterEntityRelationshipId: relationshipId }
   });
@@ -227,11 +229,11 @@ function formatCents(value: string) {
             <template #amountCents="{ row }">{{ formatCents(row.amountCents) }}</template>
             <template #remainingAmountCents="{ row }">{{ formatCents(row.remainingAmountCents) }}</template>
             <template #actions="{ row }">
-              <t-link
+              <JgBusinessRecordLink
                 v-if="canReturnRelationship(row)"
-                theme="primary"
-                @click="requestRelationshipReturn(row.relationshipEntryId)"
-              >追加归还</t-link>
+                :to="{ path: '/公司互转台账', query: { originalInterEntityRelationshipId: row.relationshipEntryId } }"
+                label="追加归还"
+              />
               <span v-else>—</span>
             </template>
           </t-table>

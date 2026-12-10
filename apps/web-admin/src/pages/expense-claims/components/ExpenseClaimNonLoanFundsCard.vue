@@ -28,12 +28,11 @@
             {{ formatDate(payment.paidAt) }} · {{ formatPaymentMethod(payment.paymentMethod) }} · {{ formatAmount(payment.amountCents) }}
             <template v-if="payment.registeredFunding">
               · 实际付款账户 {{ payment.registeredFunding.actualPayerName }}
-              <router-link
+              <JgBusinessRecordLink
                 v-if="payment.registeredFunding.relationshipEntryId"
                 :to="{ path: '/公司互转台账', query: { projectId: detail.projectId ?? undefined, originalOperationalPaymentId: payment.registeredFunding.relationshipEntryId, view: 'history' } }"
-              >
-                查看公司代付归还
-              </router-link>
+                label="查看公司代付归还"
+              />
             </template>
           </span>
           <t-button
@@ -75,6 +74,7 @@
 </template>
 
 <script setup lang="ts">
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { centsTextToYuanText } from "../../../lib/money";

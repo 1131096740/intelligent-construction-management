@@ -10,6 +10,7 @@ import {
   type PrincipalReturnSource,
 } from "../../api/fund-principal-return.api";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
@@ -294,12 +295,11 @@ function dutyName(keys: string[]) {
         ]"
         appearance="metrics"
       />
-      <router-link
+      <JgBusinessRecordLink
         v-if="source.sourceKind === 'proxy_payment' && !source.delegatedOnly"
         :to="{ path: '/公司互转台账', query: { projectId: source.projectId ?? undefined, originalInterEntityRelationshipId: source.sourceId, view: 'history' } }"
-      >
-        查看公司代付归还
-      </router-link>
+        label="查看公司代付归还"
+      />
       <t-button
         v-if="source.canApply"
         :disabled="!storageReady || busy || !!pending"

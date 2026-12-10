@@ -1,6 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import * as bcrypt from "bcryptjs";
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
 import { AuditService } from "../audit/audit.service";
@@ -9,6 +8,7 @@ import { configuredInitialUserTemporaryPassword } from "../organization/initial-
 import { employeeManagerRoles, employeeTargetNeedsChairman } from "../organization/employee-management-policy";
 import { AuthService } from "./auth.service";
 import type { AdminChangePhoneDto, AdminResetPasswordDto, RecoveryCodeResetDto, SendSmsDto, SmsPasswordResetDto } from "./dto/account-security.dto";
+import { bcryptCompareAsync, prepareDeferredOutOfTxPasswordCheck } from "./password-crypto";
 import { SmsVerificationService } from "./sms-verification.service";
 
 @Injectable()
@@ -70,9 +70,15 @@ export class AccountSecurityService {
   }
 
   async changeUserPhone(userId: string, actorId: string, input: AdminChangePhoneDto) {
+    const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
+      this.auth,
+      actorId,
+      input.confirmationPassword,
+      { passTxToLegacyMock: true }
+    );
     const subject = await this.prisma.$transaction(async tx => {
       const target = await this.managedPhoneTarget(tx, userId, actorId);
-      await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
+      await assertPasswordInTx(tx);
       return target;
     });
     if (input.phone === subject.user.phone) throw new BadRequestException("请输入与当前号码不同的新手机号");
@@ -84,7 +90,7 @@ export class AccountSecurityService {
         if (current.user.sessionVersion !== subject.user.sessionVersion || current.actorVersion !== subject.actorVersion) {
           throw new ConflictException("人员或操作账号已变化，请重新获取验证码");
         }
-        await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
+        await assertPasswordInTx(tx);
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`employee-phone:${input.phone}`}))`;
         const application = await tx.employeeRegistration.findFirst({ where: { phone: input.phone, status: { not: "approved" } }, select: { userId: true } });
         if (application && application.userId !== userId) throw new ConflictException("该手机号已有入职申请，请核对后重试");
@@ -141,10 +147,13 @@ export class AccountSecurityService {
 
   async resetUser(userId: string, actorId: string, input: AdminResetPasswordDto) {
     if (userId === actorId) throw new ForbiddenException("请在账号设置修改本人密码，或使用本人恢复码");
-    const passwordHash = await this.auth.hashPassword(configuredInitialUserTemporaryPassword());
+    const [passwordHash, assertPasswordInTx] = await Promise.all([
+      this.auth.hashPassword(configuredInitialUserTemporaryPassword()),
+      prepareDeferredOutOfTxPasswordCheck(this.auth, actorId, input.confirmationPassword, { passTxToLegacyMock: true })
+    ]);
     await this.prisma.$transaction(async (tx) => {
       const roles = await employeeManagerRoles(tx, actorId);
-      await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
+      await assertPasswordInTx(tx);
       const user = await tx.user.findUnique({ where: { id: userId } });
       if (!user) throw new NotFoundException("人员不存在，请刷新后重试");
       if (!user.isActive) throw new BadRequestException("账号已停用，请先由有权限的负责人核对并重新启用");
@@ -159,10 +168,13 @@ export class AccountSecurityService {
   }
 
   async resetApplication(id: string, actorId: string, input: AdminResetPasswordDto) {
-    const passwordHash = await this.auth.hashPassword(configuredInitialUserTemporaryPassword());
+    const [passwordHash, assertPasswordInTx] = await Promise.all([
+      this.auth.hashPassword(configuredInitialUserTemporaryPassword()),
+      prepareDeferredOutOfTxPasswordCheck(this.auth, actorId, input.confirmationPassword, { passTxToLegacyMock: true })
+    ]);
     await this.prisma.$transaction(async (tx) => {
       const roles = await employeeManagerRoles(tx, actorId);
-      await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
+      await assertPasswordInTx(tx);
       const row = await tx.employeeRegistration.findUnique({ where: { id } });
       if (!row || row.status === "approved") throw new BadRequestException("申请已变化，请刷新；已开通账号请在人员列表重置");
       if (row.status === "chairman_review" && !roles.includes("chairman")) throw new ForbiddenException("此申请请由董事长重置");
@@ -175,10 +187,16 @@ export class AccountSecurityService {
 
   async createRecoveryCode(actorId: string, confirmationPassword: string) {
     const recoveryCode = randomBytes(32).toString("base64url");
+    const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
+      this.auth,
+      actorId,
+      confirmationPassword,
+      { passTxToLegacyMock: true }
+    );
     await this.prisma.$transaction(async (tx) => {
       const roles = await employeeManagerRoles(tx, actorId);
       if (!roles.includes("chairman")) throw new ForbiddenException("恢复码由董事长本人生成和保管");
-      await this.auth.confirmPassword(actorId, confirmationPassword, tx);
+      await assertPasswordInTx(tx);
       await tx.user.update({ where: { id: actorId }, data: { recoveryCodeHash: this.hashCode(recoveryCode) } });
       await this.audit.record(tx, { actorUserId: actorId, action: "auth.recovery_code.generate", businessType: "user", businessId: actorId });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).catch(this.rejectStaleAccount);
@@ -202,7 +220,7 @@ export class AccountSecurityService {
   }
 
   private async assertInitialPasswordChanged(password: string, current: { mustChangePassword: boolean; passwordHash: string | null } | null) {
-    if (current?.mustChangePassword && current.passwordHash && await bcrypt.compare(password, current.passwordHash)) {
+    if (current?.mustChangePassword && current.passwordHash && await bcryptCompareAsync(password, current.passwordHash)) {
       throw new BadRequestException("新密码不能与当前密码相同，请设置本人新密码");
     }
   }

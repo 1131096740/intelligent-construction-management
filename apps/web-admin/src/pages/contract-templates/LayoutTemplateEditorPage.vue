@@ -793,9 +793,26 @@ async function loadLayoutRoute() {
   }
 }
 
+let previewPollInFlight = false;
+
+function pollPreviewIfVisible() {
+  if (previewPollInFlight) return;
+  if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+  previewPollInFlight = true;
+  void loadPreview().finally(() => {
+    previewPollInFlight = false;
+  });
+}
+
+function handlePreviewVisibilityChange() {
+  if (timer.value !== undefined && typeof document !== "undefined" && document.visibilityState === "visible") {
+    pollPreviewIfVisible();
+  }
+}
+
 function startPolling() {
   window.clearInterval(timer.value);
-  timer.value = window.setInterval(() => void loadPreview(), 2000);
+  timer.value = window.setInterval(pollPreviewIfVisible, 2000);
 }
 
 function showSuccess(value: string) {
@@ -812,8 +829,15 @@ watch(layoutTemplateRouteId, () => {
   clearLayoutRouteContext();
   void loadLayoutRoute();
 });
-onMounted(() => void loadLayoutRoute());
-onBeforeUnmount(() => window.clearInterval(timer.value));
+onMounted(() => {
+  document.addEventListener("visibilitychange", handlePreviewVisibilityChange);
+  void loadLayoutRoute();
+});
+onBeforeUnmount(() => {
+  window.clearInterval(timer.value);
+  timer.value = undefined;
+  document.removeEventListener("visibilitychange", handlePreviewVisibilityChange);
+});
 
 function formatInspectionReport(report: Record<string, unknown> | null) {
   if (!report) return "尚未检查";

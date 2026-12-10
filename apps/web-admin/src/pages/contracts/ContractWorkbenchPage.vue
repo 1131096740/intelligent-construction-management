@@ -258,13 +258,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import SimpleContractDraftActions from "./workbench/SimpleContractDraftActions.vue";
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
-import SimpleContractStep2Body from "./workbench/SimpleContractStep2Body.vue";
-import SimpleContractStep3Submit from "./workbench/SimpleContractStep3Submit.vue";
 import { useSimpleContractWorkbench } from "./workbench/use-simple-contract-workbench";
+
+const SimpleContractStep2Body = defineAsyncComponent(() => import("./workbench/SimpleContractStep2Body.vue"));
+const SimpleContractStep3Submit = defineAsyncComponent(() => import("./workbench/SimpleContractStep3Submit.vue"));
 
 const route = useRoute();
 const router = useRouter();
@@ -286,7 +287,7 @@ const labels: Record<string, string> = {
 };
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "medium", timeZone: "Asia/Shanghai" });
 const statusLabel = computed(() => labels[status.value] ?? "只读");
-const submitStep = ref<InstanceType<typeof SimpleContractStep3Submit>>();
+const submitStep = ref<{ requestSubmit(): void }>();
 const bodyMounted = ref(false);
 const workbenchRoot = ref<HTMLElement>();
 const draftActionBusy = ref(false);

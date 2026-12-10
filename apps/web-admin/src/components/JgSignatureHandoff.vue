@@ -45,6 +45,7 @@ const signatureAvailableActions = shallowRef<Array<
 let timer: number | undefined;
 let token = "";
 let createHandoffPromise: Promise<void> | null = null;
+let refreshInFlight = false;
 
 function signatureActionEnabled(key: "create_canvas_signature_handoff") {
   return signatureAvailableActions.value !== null
@@ -52,17 +53,29 @@ function signatureActionEnabled(key: "create_canvas_signature_handoff") {
 }
 
 async function refresh() {
-  if (!token || completed.value) return;
+  if (!token || completed.value || refreshInFlight) return;
+  if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+  refreshInFlight = true;
   try {
     const handoff = await getCanvasSignatureHandoff(token);
     if (!handoff.completedAt) return;
     completed.value = true;
     message.value = "手机端已完成手写签名，现在起可用于之后的审批。";
     window.clearInterval(timer);
+    timer = undefined;
     emit("completed");
   } catch (error) {
     message.value = error instanceof Error ? error.message : "签名二维码已失效，请刷新页面重新生成。";
     window.clearInterval(timer);
+    timer = undefined;
+  } finally {
+    refreshInFlight = false;
+  }
+}
+
+function handleVisibilityChange() {
+  if (typeof document !== "undefined" && document.visibilityState === "visible") {
+    void refresh();
   }
 }
 
@@ -83,6 +96,7 @@ function createAuthorizedCanvasSignatureHandoff() {
     .then(async (handoff) => {
       token = handoff.token;
       qrCodeUrl.value = await toDataURL(new URL(`/手写签名?handoff=${encodeURIComponent(token)}`, window.location.origin).toString(), { margin: 1, width: 240 });
+      window.clearInterval(timer);
       timer = window.setInterval(refresh, 5_000);
     })
     .catch((error: unknown) => {
@@ -95,8 +109,15 @@ function createAuthorizedCanvasSignatureHandoff() {
   return createHandoffPromise;
 }
 
-onMounted(loadCanvasSignatureCapabilities);
-onBeforeUnmount(() => window.clearInterval(timer));
+onMounted(() => {
+  void loadCanvasSignatureCapabilities();
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+});
+onBeforeUnmount(() => {
+  window.clearInterval(timer);
+  timer = undefined;
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
+});
 </script>
 
 <style scoped>

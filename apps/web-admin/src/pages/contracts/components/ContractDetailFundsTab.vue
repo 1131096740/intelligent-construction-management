@@ -77,12 +77,10 @@
         :data="settlementRows"
       >
         <template #operation="{ row }">
-          <t-link
-            theme="primary"
-            @click="emit('open-chain-link', `/结算管理/${row.settlementNo}`)"
-          >
-            查看
-          </t-link>
+          <JgBusinessRecordLink
+            :to="`/结算管理/${encodeURIComponent(row.settlementNo)}`"
+            label="查看"
+          />
         </template>
       </t-table>
       <EmptyBusinessState
@@ -108,12 +106,10 @@
         :data="paymentRows"
       >
         <template #operation="{ row }">
-          <t-link
-            theme="primary"
-            @click="emit('open-chain-link', `/付款管理/${row.paymentNo}`)"
-          >
-            查看
-          </t-link>
+          <JgBusinessRecordLink
+            :to="`/付款管理/${encodeURIComponent(row.paymentNo)}`"
+            label="查看"
+          />
         </template>
       </t-table>
       <EmptyBusinessState
@@ -127,6 +123,7 @@
 
 <script setup lang="ts">
 import EmptyBusinessState from "../../../components/EmptyBusinessState.vue";
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import {
   contractPaymentLedgerColumns,
   contractSettlementLedgerColumns,
@@ -144,7 +141,7 @@ defineProps<{
   paymentRows: ContractPaymentLedgerRow[];
 }>();
 
-const emit = defineEmits<{
+defineEmits<{
   "open-chain-link": [to: string];
 }>();
 </script>

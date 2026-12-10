@@ -24,8 +24,26 @@ export class ContractBankVerificationNotificationService extends DutyNotificatio
     super(prisma, sms);
   }
 
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [ownedKind, projectKind];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
+  }
+
+  protected override dispatchOutboxBatch(kind: string, intentIds: readonly string[]): Promise<void> {
+    if (kind !== ownedKind && kind !== projectKind) return Promise.resolve();
+    const access = this.noticeAccess(kind);
+    return dispatchAuditDutyNotices(
+      access.prisma,
+      access.sms,
+      access.kind,
+      access.lockDuty,
+      access.currentMessage,
+      undefined,
+      intentIds
+    );
   }
 
   async queue(tx: Prisma.TransactionClient, row: Duty) {

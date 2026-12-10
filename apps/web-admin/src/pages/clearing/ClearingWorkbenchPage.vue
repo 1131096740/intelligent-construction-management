@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import {
+  clearRouteQueryKeys,
+  readSingleRouteQuery
+} from "../../lib/new-tab-navigation";
 import { formatUnknownApiError } from "../../api/error-message";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import {
   attestClearingEvent,
   confirmClearingEvent,
@@ -61,7 +67,10 @@ const submitting = ref(false);
 const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
 const route = useRoute();
-const selectedProjectId = ref(typeof route.query.projectId === "string" ? route.query.projectId : "");
+const router = useRouter();
+const isCompact = useCompactViewport(720);
+const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
+const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 const capabilities = ref<ClearingCapabilities>({ ...emptyCapabilities });
 const cases = ref<ClearingCaseReadModel[]>([]);
 const authorityOptions = ref<import("../../api/clearing.api").AffiliateClearingAuthorityOption[]>([]);
@@ -295,11 +304,26 @@ async function loadInitial() {
     projects.value = projectRows;
     if (!selectedProjectId.value && projectRows[0]) selectedProjectId.value = projectRows[0].id;
     await Promise.all([loadCases(), loadAuthorityOptions()]);
+    if (routeRecordId.value) {
+      await openCase(routeRecordId.value, { force: true });
+    }
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "加载清分工作台失败");
   } finally {
     loading.value = false;
   }
+}
+
+watch(routeRecordId, (nextRecordId) => {
+  if (!nextRecordId) return;
+  if (detail.value?.id === nextRecordId) return;
+  void openCase(nextRecordId, { force: true });
+});
+
+function closeDetail() {
+  detail.value = null;
+  allocationOptions.value = [];
+  clearRouteQueryKeys(router, route, ["recordId"]);
 }
 
 async function loadCases() {
@@ -318,6 +342,7 @@ async function loadAuthorityOptions() {
 async function changeProject() {
   detail.value = null;
   allocationOptions.value = [];
+  clearRouteQueryKeys(router, route, ["recordId"]);
   loading.value = true;
   errorMessage.value = "";
   try {
@@ -333,15 +358,26 @@ function openCaseRow({ row }: { row: ClearingCaseReadModel }) {
   void openCase(row.id);
 }
 
-async function openCase(caseId: unknown) {
-  if (typeof caseId !== "string" || loading.value) return;
+async function openCase(caseId: unknown, options: { force?: boolean } = {}) {
+  if (typeof caseId !== "string" || (!options.force && loading.value)) return;
   loading.value = true;
   errorMessage.value = "";
   detail.value = null;
   allocationOptions.value = [];
   try {
-    detail.value = await fetchClearingCase(caseId);
-    allocationOptions.value = (await fetchClearingAllocationOptions(caseId)).options;
+    const loaded = await fetchClearingCase(caseId);
+    const loadedOptions = (await fetchClearingAllocationOptions(caseId)).options;
+    if (loaded.projectId && loaded.projectId !== selectedProjectId.value) {
+      selectedProjectId.value = loaded.projectId;
+      const [projectCases, projectAuthorities] = await Promise.all([
+        fetchClearingCases(loaded.projectId),
+        fetchAffiliateClearingAuthorityOptions(loaded.projectId)
+      ]);
+      cases.value = projectCases;
+      authorityOptions.value = projectAuthorities.options;
+    }
+    detail.value = loaded;
+    allocationOptions.value = loadedOptions;
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "载入清分事项失败");
   } finally {
@@ -740,7 +776,7 @@ function formatDate(value: string | null) {
         </label>
         <span class="clearing-toolbar-hint">点击下方对账事项即可展开版本明细与核验操作</span>
       </div>
-      <div class="jg-table-region desktop-tables">
+      <div v-if="!isCompact" class="jg-table-region desktop-tables">
         <t-table
           row-key="id"
           size="small"
@@ -751,13 +787,13 @@ function formatDate(value: string | null) {
           @row-click="openCaseRow"
         >
           <template #subject="{ row }">
-            <t-link
-              theme="primary"
-              :disabled="loading"
-              @click.stop="openCase(row.id)"
-            >
-              {{ displaySubject(row) }}
-            </t-link>
+            <JgBusinessRecordLink
+              business-type="clearing"
+              :record-id="row.id"
+              :route-context="{ projectId: row.projectId || selectedProjectId }"
+              :label="displaySubject(row)"
+              stop-propagation
+            />
           </template>
           <template #category="{ row }">
             {{ clearingCategoryLabel(row.category) }}
@@ -778,17 +814,17 @@ function formatDate(value: string | null) {
             </t-tag>
           </template>
           <template #actions="{ row }">
-            <t-link
-              theme="primary"
-              :disabled="loading"
-              @click.stop="openCase(row.id)"
-            >
-              查看明细
-            </t-link>
+            <JgBusinessRecordLink
+              business-type="clearing"
+              :record-id="row.id"
+              :route-context="{ projectId: row.projectId || selectedProjectId }"
+              label="查看明细"
+              stop-propagation
+            />
           </template>
         </t-table>
       </div>
-      <div class="clearing-mobile-cards">
+      <div v-else class="clearing-mobile-cards">
         <article
           v-for="row in cases"
           :key="row.id"
@@ -810,15 +846,13 @@ function formatDate(value: string | null) {
             <div><dt>版本</dt><dd>第 {{ row.revision }} 版</dd></div>
           </dl>
           <div class="clearing-mobile-card__foot">
-            <t-button
-              variant="outline"
-              theme="primary"
-              size="small"
-              :disabled="loading"
-              @click="openCase(row.id)"
-            >
-              查看明细
-            </t-button>
+            <JgBusinessRecordLink
+              business-type="clearing"
+              :record-id="row.id"
+              :route-context="{ projectId: row.projectId || selectedProjectId }"
+              appearance="mobile-primary"
+              label="查看明细"
+            />
           </div>
         </article>
         <p
@@ -836,13 +870,21 @@ function formatDate(value: string | null) {
       :title="`事项：${displaySubject(detail)}`"
     >
       <template #actions>
-        <t-button
-          v-if="capabilities.prepare"
-          theme="primary"
-          @click="openEventCreate"
-        >
-          新增事件草稿
-        </t-button>
+        <t-space size="small">
+          <t-button
+            variant="outline"
+            @click="closeDetail"
+          >
+            关闭详情
+          </t-button>
+          <t-button
+            v-if="capabilities.prepare"
+            theme="primary"
+            @click="openEventCreate"
+          >
+            新增事件草稿
+          </t-button>
+        </t-space>
       </template>
       <dl class="case-facts">
         <div v-if="!detail.sourceDiscriminator">
@@ -870,7 +912,7 @@ function formatDate(value: string | null) {
           <dd>{{ detail.revision }}</dd>
         </div>
       </dl>
-      <div class="jg-table-region desktop-tables">
+      <div v-if="!isCompact" class="jg-table-region desktop-tables">
         <t-table row-key="id" :columns="eventColumns" :data="detail.events" empty="暂无清分事件">
           <template #kind="{ row }">{{ clearingKindLabel(row.kind) }}</template>
           <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? row.workflowStatus }}</template>
@@ -899,7 +941,7 @@ function formatDate(value: string | null) {
           </template>
         </t-table>
       </div>
-      <section class="compact-items fact-list" aria-label="清分事件">
+      <section v-else class="compact-items fact-list" aria-label="清分事件">
         <t-empty v-if="!detail.events.length" description="暂无清分事件" />
         <article v-for="event in detail.events" :key="event.id" class="fact-card">
           <div class="fact-heading">
@@ -943,14 +985,14 @@ function formatDate(value: string | null) {
       class="panel"
       title="变更历史记录"
     >
-      <div class="jg-table-region desktop-tables">
+      <div v-if="!isCompact" class="jg-table-region desktop-tables">
         <t-table row-key="key" :columns="timelineColumns" :data="timeline" empty="暂无版本记录">
           <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? row.workflowStatus }}</template>
           <template #createdAt="{ row }">{{ formatDate(row.createdAt) }}</template>
           <template #confirmedAt="{ row }">{{ formatDate(row.confirmedAt) }}</template>
         </t-table>
       </div>
-      <ol class="compact-items fact-list">
+      <ol v-else class="compact-items fact-list">
         <li v-if="!timeline.length"><t-empty description="暂无版本记录" /></li>
         <li v-for="version in timeline" :key="version.key" class="fact-card">
           <div class="fact-heading">

@@ -152,21 +152,51 @@ export function wrapTDesignCssLayer(code: string): string {
   return `@layer tdesign {\n${code}\n}\n`;
 }
 
+const TDESIGN_LOGIN_BASE_SEGMENTS = new Set([
+  "_chunks",
+  "alert",
+  "button",
+  "common",
+  "common-components",
+  "config-provider",
+  "hooks",
+  "icon",
+  "input",
+  "loading",
+  "locale",
+  "style",
+  "utils"
+]);
+
 export function resolveTDesignManualChunk(packageId: string): string | undefined {
-  if (!packageId.startsWith("tdesign-vue-next/")) {
-    return undefined;
-  }
   // Keep `es/style/index.css` in the entry stylesheet so `index.html` never preloads JS chunks for CSS tokens.
   if (packageId.startsWith("tdesign-vue-next/es/style/")) {
     return undefined;
   }
-  // Isolate only self-contained heavy widgets that never get imported by login or core primitives;
-  // let Rollup split the remaining TDesign components naturally along route boundaries with zero circular chunks.
+  if (packageId === "tdesign-vue-next/es/index.mjs") {
+    return undefined;
+  }
+  // Isolate self-contained heavy leaf widgets without circular dependencies.
   if (/^tdesign-vue-next\/es\/(?:table|enhanced-table)\//.test(packageId)) {
     return "vendor-tdesign-table";
   }
-  if (/^tdesign-vue-next\/es\/upload\//.test(packageId)) {
+  if (/^tdesign-vue-next\/es\/(?:upload|image-viewer)\//.test(packageId)) {
     return "vendor-tdesign-upload";
+  }
+  if (/^tdesign-vue-next\/es\/(?:date-picker|time-picker|calendar)\//.test(packageId)) {
+    return "vendor-tdesign-date";
+  }
+  // Keep login-path base primitives unchunked and group authenticated TDesign UI primitives
+  // into `vendor-tdesign-core` with zero circular chunk dependencies.
+  if (packageId.startsWith("tdesign-vue-next/es/")) {
+    const segment = packageId.slice("tdesign-vue-next/es/".length).split("/", 1)[0];
+    if (TDESIGN_LOGIN_BASE_SEGMENTS.has(segment)) {
+      return undefined;
+    }
+    return "vendor-tdesign-core";
+  }
+  if (packageId.startsWith("@popperjs/")) {
+    return "vendor-tdesign-core";
   }
   return undefined;
 }

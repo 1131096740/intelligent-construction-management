@@ -168,8 +168,14 @@ export function inspectPol21CrossDomainAcceptance({
     blockers.push("POL21_DYNAMIC_INVENTORY_INCOMPLETE");
   }
   const migrationCount = dynamicGateManifest?.migrationBaseline?.expectedDirectoryCount;
-  if (migrationCount === 346 || migrationCount === 349 || migrationCount === 352 || migrationCount === 353 || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 || migrationCount === 358 || migrationCount === 359 || migrationCount === 360 || migrationCount === 361 || migrationCount === 362 || migrationCount === 363 || migrationCount === 364 || migrationCount === 365 || migrationCount === 366 || migrationCount === 367 || migrationCount === 368 || migrationCount === 369 || migrationCount === 370 || migrationCount === 371 || migrationCount === 372 || migrationCount === 373 || migrationCount === 374 || migrationCount === 375 || migrationCount === 376 || migrationCount === 377 || migrationCount === 378 || migrationCount === 379 || migrationCount === 380 || migrationCount === 381) {
-    const { matchesBaseline, unadmittedGroups } = migrationCount === 381
+  if (migrationCount === 346 || migrationCount === 349 || migrationCount === 352 || migrationCount === 353 || migrationCount === 354 || migrationCount === 355 || migrationCount === 356 || migrationCount === 358 || migrationCount === 359 || migrationCount === 360 || migrationCount === 361 || migrationCount === 362 || migrationCount === 363 || migrationCount === 364 || migrationCount === 365 || migrationCount === 366 || migrationCount === 367 || migrationCount === 368 || migrationCount === 369 || migrationCount === 370 || migrationCount === 371 || migrationCount === 372 || migrationCount === 373 || migrationCount === 374 || migrationCount === 375 || migrationCount === 376 || migrationCount === 377 || migrationCount === 378 || migrationCount === 379 || migrationCount === 380 || migrationCount === 381 || migrationCount === 382 || migrationCount === 383 || migrationCount === 384) {
+    const { matchesBaseline, unadmittedGroups } = migrationCount === 384
+      ? { matchesBaseline: gate353.matchesBaseline384, unadmittedGroups: gate353.unadmittedGroups384 }
+      : migrationCount === 383
+      ? { matchesBaseline: gate353.matchesBaseline383, unadmittedGroups: gate353.unadmittedGroups383 }
+      : migrationCount === 382
+      ? { matchesBaseline: gate353.matchesBaseline382, unadmittedGroups: gate353.unadmittedGroups382 }
+      : migrationCount === 381
       ? { matchesBaseline: gate353.matchesBaseline381, unadmittedGroups: gate353.unadmittedGroups381 }
       : migrationCount === 380
       ? { matchesBaseline: gate353.matchesBaseline380, unadmittedGroups: gate353.unadmittedGroups380 }

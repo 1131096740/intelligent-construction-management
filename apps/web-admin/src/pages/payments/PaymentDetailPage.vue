@@ -502,7 +502,10 @@
                 <t-select
                   v-model="paymentActionForm.assignmentUserId"
                   :options="assignmentUserOptions"
+                  :loading="assignmentUsersLoading"
                   placeholder="请选择"
+                  @focus="ensureAssignmentUsersLoaded"
+                  @popup-visible-change="handleAssignmentUsersPopup"
                 />
               </label>
               <template v-if="paymentDetail.delegationApprovalContext && isPaymentActionEnabled('delegate_approval')">
@@ -852,6 +855,7 @@ import PaymentDetailRelatedAuditSection from "./components/PaymentDetailRelatedA
 import PaymentFinanceEntryForm from "./PaymentFinanceEntryForm.vue";
 import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import { openRouteInNewTab, openUrlInNewTab } from "../../lib/new-tab-navigation";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
 import {
@@ -970,6 +974,25 @@ const visiblePaymentDetailTabs = computed(() => paymentReviewEnabled.value
   ? [{ ...paymentProcessTab, label: "审批办理" }, paymentSourceTab, ...paymentRecordTabs]
   : paymentDetailTabs);
 const assignmentUsers = ref<Array<{ id: string; name: string }>>([]);
+const assignmentUsersLoading = ref(false);
+let assignmentUsersLoaded = false;
+
+async function ensureAssignmentUsersLoaded() {
+  if (assignmentUsersLoaded || assignmentUsersLoading.value) return;
+  assignmentUsersLoading.value = true;
+  try {
+    assignmentUsers.value = await fetchApprovalDelegationUserOptions();
+    assignmentUsersLoaded = true;
+  } catch {
+    // Allow retry next time the selector opens after a transient failure.
+  } finally {
+    assignmentUsersLoading.value = false;
+  }
+}
+
+function handleAssignmentUsersPopup(visible: boolean) {
+  if (visible) void ensureAssignmentUsersLoaded();
+}
 const actionBusy = ref("");
 const actionMessage = ref("");
 const registeredDetailRefreshWarning = ref("");
@@ -1359,7 +1382,7 @@ function buttonVariant(key: string) {
 }
 
 function openChainLink(to: string) {
-  void router.push(to);
+  openRouteInNewTab(router, to);
 }
 
 function openPrimaryAction() {
@@ -2547,16 +2570,12 @@ function performPaymentFileDownload(values: { reason: string; password: string }
       confirmationPassword: values.password,
       downloadReason: values.reason
     });
-    window.open(apiDownloadUrl(ticket.downloadUrl), "_blank", "noopener");
+    openUrlInNewTab(apiDownloadUrl(ticket.downloadUrl));
   });
 }
 
 onMounted(async () => {
-  const [, users] = await Promise.all([
-    reloadPaymentDetail(),
-    fetchApprovalDelegationUserOptions().catch(() => [])
-  ]);
-  assignmentUsers.value = users;
+  await reloadPaymentDetail();
 });
 onBeforeUnmount(() => {
   paymentReviewComponentActive = false;

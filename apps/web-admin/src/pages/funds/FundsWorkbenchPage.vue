@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
@@ -10,14 +11,17 @@ import {
   type FundsWorkbenchView
 } from "../../api/funds-workbench.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { centsTextToYuanText } from "../../lib/money";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { useAuthStore } from "../../auth/auth.store";
 
 const router = useRouter();
+const isCompact = useCompactViewport(720);
 const auth = useAuthStore();
 const canRegisterConstructionPayment = computed(
   () =>
@@ -94,27 +98,30 @@ const mobileRows = computed(() => rows.value.map((row) => ({
     { label: "已付", value: amount(row.paidAmountCents) },
     { label: "待办金额", value: amount(row.remainingAmountCents) }
   ],
-  nextAction: row.canRecordPayment ? "登记实付" : "查看原单"
+  nextAction: row.canRecordPayment ? "登记实付" : "查看原单",
+  to: sourceLocation(row, Boolean(row.canRecordPayment))
 })));
 function openMobileSource(id: string) {
   const row = rows.value.find((item) => item.id === id);
   if (row) openSource(row, Boolean(row.canRecordPayment));
 }
 function dateTime(value: string) { return value.replace("T", " ").slice(0, 16); }
-function openSource(row: FundsWorkbenchItem, autoOpenPayment = false) {
+function sourceLocation(row: FundsWorkbenchItem, autoOpenPayment = false) {
   const path = row.source === "contract_payment"
     ? `/付款管理/${encodeURIComponent(row.id)}`
     : row.source === "spot_procurement_payment"
       ? `/零星材料付款/${encodeURIComponent(row.id)}`
       : `/费用与报销/${encodeURIComponent(row.id)}`;
   if (!autoOpenPayment) {
-    void router.push(path);
-    return;
+    return path;
   }
   const query = row.source === "spot_procurement_payment"
     ? { tab: "current", openPayment: "1" }
     : { openPayment: "1" };
-  void router.push({ path, query });
+  return { path, query };
+}
+function openSource(row: FundsWorkbenchItem, autoOpenPayment = false) {
+  openRouteInNewTab(router, sourceLocation(row, autoOpenPayment));
 }
 async function loadWorkbench() {
   loading.value = true;
@@ -141,22 +148,20 @@ onMounted(() => void loadWorkbench());
     title="全部付款总览"
   >
     <template #actions>
-      <t-button
+      <JgBusinessRecordLink
         v-if="canRegisterConstructionPayment"
-        variant="outline"
+        :to="{ path: '/项目经营', query: { registerConstructionPayment: '1' } }"
+        appearance="button-outline"
         size="small"
-        @click="router.push({ path: '/项目经营', query: { registerConstructionPayment: '1' } })"
-      >
-        登记施工企业付款
-      </t-button>
-      <t-button
+        label="登记施工企业付款"
+      />
+      <JgBusinessRecordLink
         v-if="canRegisterConstructionPayment"
-        variant="outline"
+        :to="{ path: '/项目经营', query: { registerConstructionDeduction: '1' } }"
+        appearance="button-outline"
         size="small"
-        @click="router.push({ path: '/项目经营', query: { registerConstructionDeduction: '1' } })"
-      >
-        登记施工企业扣费
-      </t-button>
+        label="登记施工企业扣费"
+      />
     </template>
 
     <PublicCashCustodianSetupAlert
@@ -214,7 +219,7 @@ onMounted(() => void loadWorkbench());
           empty-description="本页不产生付款或放款事实；请在来源单据完成受控业务操作。"
           @retry="loadWorkbench"
         >
-          <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+          <div v-if="!isCompact" class="jg-table-region jg-table-region--wide jg-desktop-record-list">
             <t-table
               row-key="id"
               size="small"
@@ -226,13 +231,11 @@ onMounted(() => void loadWorkbench());
               horizontal-scroll-affixed-bottom
             >
               <template #code="{ row }">
-                <t-link
-                  class="jg-mono-code"
-                  theme="primary"
-                  @click="openSource(row)"
-                >
-                  {{ row.code }}
-                </t-link>
+                <JgBusinessRecordLink
+                  :to="sourceLocation(row)"
+                  :label="row.code"
+                  mono
+                />
               </template>
               <template #source="{ row }">
                 {{ sourceLabel(row.source) }}
@@ -263,26 +266,20 @@ onMounted(() => void loadWorkbench());
               </template>
               <template #actions="{ row }">
                 <div class="funds-row-actions">
-                  <t-button
+                  <JgBusinessRecordLink
                     v-if="row.canRecordPayment"
-                    size="small"
-                    variant="text"
-                    theme="primary"
-                    @click="openSource(row, true)"
-                  >
-                    登记实付
-                  </t-button>
-                  <t-link
-                    :theme="row.canRecordPayment ? 'default' : 'primary'"
-                    @click="openSource(row)"
-                  >
-                    {{ row.canRecordPayment ? "查看原单" : "查看办理" }}
-                  </t-link>
+                    :to="sourceLocation(row, true)"
+                    label="登记实付"
+                  />
+                  <JgBusinessRecordLink
+                    :to="sourceLocation(row)"
+                    :label="row.canRecordPayment ? '查看原单' : '查看办理'"
+                  />
                 </div>
               </template>
             </t-table>
           </div>
-          <div class="funds-mobile-wrap">
+          <div v-else class="funds-mobile-wrap">
             <BusinessMobileCards
               :items="mobileRows"
               :loading="loading"

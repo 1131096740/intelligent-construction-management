@@ -4,6 +4,8 @@ import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../auth/auth.store";
 import { centsTextToYuanText } from "../lib/money";
 import { formatUnknownApiError } from "../api/error-message";
+import { openRouteInNewTab } from "../lib/new-tab-navigation";
+import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import YuanMoneyInput from "./YuanMoneyInput.vue";
 import {
   confirmActualPurchaseBatchCorrection,
@@ -227,7 +229,7 @@ async function createPayment() {
     paymentVisible.value = false;
     notice.value = "付款草稿已创建。";
     if (route.fullPath === sourcePath) {
-      void router.push(paymentLocation(payment.id));
+      openRouteInNewTab(router, paymentLocation(payment.id));
     }
   });
 }
@@ -388,18 +390,17 @@ onMounted(load);
           <div>
             申请 {{ yuan(payment.requestedAmountCents) }} · 已付 {{ yuan(payment.paidAmountCents) }} · 已退 {{ yuan(payment.refundedAmountCents) }}
           </div>
-          <RouterLink
+          <JgBusinessRecordLink
             v-if="payment.paymentKind === 'spot_procurement_payment'"
             :to="paymentLocation(payment.id)"
-          >
-            {{ payment.status === "draft" ? "继续付款申请" : "查看付款" }}
-          </RouterLink>
-          <RouterLink
+            :label="payment.status === 'draft' ? '继续付款申请' : '查看付款'"
+          />
+          <JgBusinessRecordLink
             v-else
-            :to="`/费用与报销/${encodeURIComponent(payment.id)}`"
-          >
-            {{ payment.status === "draft" ? "继续付款申请" : "查看付款" }}
-          </RouterLink>
+            business-type="expense_claim"
+            :record-id="payment.id"
+            :label="payment.status === 'draft' ? '继续付款申请' : '查看付款'"
+          />
           <div
             v-for="execution in payment.executions ?? []"
             :key="execution.id"

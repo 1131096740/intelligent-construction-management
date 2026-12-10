@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { useAuthStore } from "../../auth/auth.store";
@@ -29,10 +30,19 @@ import {
   type HistoryExpenseRowReadModel
 } from "../../api/history-expense.api";
 import { centsTextToYuanText } from "../../lib/money";
+import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
+import {
+  clearRouteQueryKeys,
+  readSingleRouteQuery
+} from "../../lib/new-tab-navigation";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 
+const route = useRoute();
+const router = useRouter();
+const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 const auth = useAuthStore();
 const canSeeCompanyHistory = computed(() => auth.user?.globalRoleKeys.some(role =>
   role === "comprehensive_director" || role === "finance_accountant" || role === "finance_director") ?? false);
@@ -41,9 +51,9 @@ const companies = ref<CompanyEntityModel[]>([]);
 const scopeKind = ref<"project" | "company">("project");
 type HistoryTab = "batches" | "import" | "detail";
 const historyTab = ref<HistoryTab>("batches");
-const selectedCompanyId = ref("");
+const selectedCompanyId = ref(readSingleRouteQuery(route.query, "companyEntityId"));
 const companyLedger = ref<CompanyHistoryExpenseLedger | null>(null);
-const selectedProjectId = ref("");
+const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
 const selectedScope = computed(() => scopeKind.value === "project"
   ? selectedProjectId.value
   : selectedCompanyId.value ? { companyEntityId: selectedCompanyId.value } : "");
@@ -64,7 +74,14 @@ const mobileBatches = computed<BusinessMobileCard[]>(() => batches.value.map(row
     { label: "待核对", value: String(row.pendingRows) },
     { label: "创建时间", value: formatCreatedAt(row.createdAt) }
   ],
-  nextAction: "查看批次"
+  nextAction: "查看批次",
+  to: resolveBusinessRecordRoute(
+    "history_expense",
+    row.id,
+    scopeKind.value === "company"
+      ? { companyEntityId: selectedCompanyId.value }
+      : { projectId: selectedProjectId.value }
+  )
 })));
 const detail = ref<HistoryExpenseBatchReadModel | null>(null);
 const precheck = ref<HistoryExpensePrecheckResult | null>(null);
@@ -198,17 +215,110 @@ function statusTone(status: string) {
   return "default";
 }
 
+async function resolveDeepLinkedBatch(batchId: string, allowCrossScopeSearch: boolean) {
+  if (batches.value.some((item) => item.id === batchId) && selectedScope.value) {
+    await openBatch(batchId);
+    return;
+  }
+  if (!allowCrossScopeSearch) {
+    if (selectedScope.value) {
+      await openBatch(batchId);
+    } else {
+      message.value = "未找到对应的历史费用批次，可能无查看权限或批次不存在。";
+    }
+    return;
+  }
+  for (const candidate of projects.value) {
+    if (scopeKind.value === "project" && candidate.id === selectedProjectId.value) continue;
+    try {
+      const list = await fetchHistoryExpenseBatches(candidate.id);
+      if (list.some((item) => item.id === batchId)) {
+        scopeKind.value = "project";
+        selectedProjectId.value = candidate.id;
+        await loadProject();
+        await openBatch(batchId);
+        return;
+      }
+    } catch {
+      // Ignore unauthorized scope probe and keep searching.
+    }
+  }
+  if (canSeeCompanyHistory.value) {
+    try {
+      if (!companies.value.length) {
+        companies.value = (await fetchCompanyEntityManagement({ status: "all" })).filter(
+          (company) => company.dataStatus === "complete"
+        );
+      }
+      for (const company of companies.value) {
+        if (scopeKind.value === "company" && company.id === selectedCompanyId.value) continue;
+        try {
+          const list = await fetchHistoryExpenseBatches({ companyEntityId: company.id });
+          if (list.some((item) => item.id === batchId)) {
+            scopeKind.value = "company";
+            selectedCompanyId.value = company.id;
+            await loadProject();
+            await openBatch(batchId);
+            return;
+          }
+        } catch {
+          // Ignore unauthorized company probe.
+        }
+      }
+    } catch {
+      // Ignore company list failure during cross-scope probe.
+    }
+  }
+  message.value = "未找到对应的历史费用批次，可能无查看权限或批次不存在。";
+}
+
 async function loadProjects() {
   loading.value = true;
+  const hasExplicitScopeQuery = Boolean(
+    readSingleRouteQuery(route.query, "projectId") ||
+    readSingleRouteQuery(route.query, "companyEntityId")
+  );
   try {
     projects.value = await fetchProjects();
-    selectedProjectId.value ||= projects.value[0]?.id ?? "";
+    if (selectedCompanyId.value && canSeeCompanyHistory.value) {
+      scopeKind.value = "company";
+      companies.value = (await fetchCompanyEntityManagement({ status: "all" })).filter(
+        (company) => company.dataStatus === "complete"
+      );
+    } else {
+      selectedProjectId.value ||= projects.value[0]?.id ?? "";
+    }
     if (selectedScope.value) await loadProject();
+    if (routeRecordId.value) {
+      await resolveDeepLinkedBatch(routeRecordId.value, !hasExplicitScopeQuery);
+    }
   } catch (error) {
     message.value = formatUnknownApiError(error, "读取项目失败");
   } finally {
     loading.value = false;
   }
+}
+
+watch(routeRecordId, (nextRecordId) => {
+  if (!nextRecordId) return;
+  if (detail.value?.id === nextRecordId && historyTab.value === "detail") return;
+  const hasExplicitScopeQuery = Boolean(
+    readSingleRouteQuery(route.query, "projectId") ||
+    readSingleRouteQuery(route.query, "companyEntityId")
+  );
+  void resolveDeepLinkedBatch(nextRecordId, !hasExplicitScopeQuery);
+});
+
+watch(historyTab, (nextTab) => {
+  if (nextTab !== "detail" && routeRecordId.value) {
+    clearRouteQueryKeys(router, route, ["recordId"]);
+  }
+});
+
+function closeBatchDetail() {
+  detail.value = null;
+  historyTab.value = "batches";
+  clearRouteQueryKeys(router, route, ["recordId"]);
 }
 
 async function loadProject() {
@@ -249,6 +359,10 @@ function onProjectChange() {
   batches.value = [];
   detail.value = null;
   companyLedger.value = null;
+  if (historyTab.value === "detail") {
+    historyTab.value = "batches";
+  }
+  clearRouteQueryKeys(router, route, ["recordId"]);
   if (selectedScope.value) void loadProject();
 }
 
@@ -727,6 +841,16 @@ onMounted(loadProjects);
           empty="暂无历史费用批次"
           @row-click="onBatchRowClick"
         >
+          <template #batchNo="{ row }">
+            <JgBusinessRecordLink
+              business-type="history_expense"
+              :record-id="row.id"
+              :route-context="scopeKind === 'company' ? { companyEntityId: selectedCompanyId } : { projectId: selectedProjectId }"
+              :label="row.batchNo"
+              mono
+              stop-propagation
+            />
+          </template>
           <template #statusLabel="{ row }">
             <t-tag size="small" :theme="statusTone(row.status)" variant="light">{{ row.statusLabel }}</t-tag>
           </template>
@@ -735,7 +859,14 @@ onMounted(loadProjects);
           </template>
           <template #actions="{ row }">
             <t-space size="small">
-              <t-button size="small" variant="text" theme="primary" @click.stop="openBatch(row.id)">查看批次</t-button>
+              <JgBusinessRecordLink
+                business-type="history_expense"
+                :record-id="row.id"
+                :route-context="scopeKind === 'company' ? { companyEntityId: selectedCompanyId } : { projectId: selectedProjectId }"
+                size="small"
+                label="查看批次"
+                stop-propagation
+              />
             </t-space>
           </template>
         </t-table>
@@ -837,6 +968,9 @@ onMounted(loadProjects);
               显式 0 未发生 {{ detail.summary.notOccurredRows }} 行；来源待核对 {{ detail.summary.pendingSourceRows }} 行。
             </span>
             <div class="form-actions">
+              <t-button variant="outline" @click="closeBatchDetail">
+                关闭批次详情
+              </t-button>
               <t-button v-if="detail.canConfirm" theme="primary" :loading="actionLoading" @click="submitConfirm">
                 主管复核
               </t-button>

@@ -11,6 +11,7 @@ import {
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import {
   mergeAddedDefaultColumns,
   normalizeColumnOrder,
@@ -23,12 +24,15 @@ import {
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import ProcurementDraftDrawer from "./components/ProcurementDraftDrawer.vue";
 
 const router = useRouter();
 const auth = useAuthStore();
+const isCompact = useCompactViewport(720);
 const loading = ref(true);
 const error = ref("");
 const rows = ref<ProcurementListItem[]>([]);
@@ -185,7 +189,8 @@ const mobileRows = computed(() =>
       { label: "申请人", value: row.applicantName },
       { label: "供应商", value: row.supplierName ?? "待确定" }
     ],
-    nextAction: "查看申请"
+    nextAction: "查看申请",
+    to: `/综合采购申请/${encodeURIComponent(row.id)}`
   }))
 );
 
@@ -277,7 +282,7 @@ function onSortChange(context: { sortBy?: string; descending?: boolean }) {
 }
 
 function open(id: string) {
-  void router.push(`/综合采购申请/${encodeURIComponent(id)}`);
+  openRouteInNewTab(router, `/综合采购申请/${encodeURIComponent(id)}`);
 }
 
 function onColumnsChange(keys: string[]) {
@@ -538,7 +543,20 @@ onMounted(() => void load());
         empty-description="可调整筛选条件，或新建申请；未定内容可留空后保存草稿。"
         @retry="load(currentPage)"
       >
-        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <div
+          v-if="isCompact"
+          class="gp-mobile-wrap"
+        >
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="open"
+          />
+        </div>
+        <div
+          v-else
+          class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+        >
           <t-table
             row-key="id"
             size="small"
@@ -551,13 +569,12 @@ onMounted(() => void load());
             @sort-change="onSortChange"
           >
             <template #code="{ row }">
-              <t-link
-                class="jg-mono-code"
-                theme="primary"
-                @click="open(row.id)"
-              >
-                {{ row.code }}
-              </t-link>
+              <JgBusinessRecordLink
+                business-type="general_procurement"
+                :record-id="row.id"
+                :label="row.code"
+                mono
+              />
             </template>
             <template #estimatedAmount="{ row }">
               <span class="gp-amount">{{ estimatedAmountText(row) }}</span>
@@ -579,23 +596,14 @@ onMounted(() => void load());
             </template>
             <template #operation="{ row }">
               <t-space size="small">
-                <t-link
-                  theme="primary"
-                  hover="color"
-                  @click="open(row.id)"
-                >
-                  查看详情
-                </t-link>
+                <JgBusinessRecordLink
+                  business-type="general_procurement"
+                  :record-id="row.id"
+                  label="查看详情"
+                />
               </t-space>
             </template>
           </t-table>
-        </div>
-        <div class="gp-mobile-wrap">
-          <BusinessMobileCards
-            :items="mobileRows"
-            :loading="loading"
-            @open="open"
-          />
         </div>
       </JgResultState>
 

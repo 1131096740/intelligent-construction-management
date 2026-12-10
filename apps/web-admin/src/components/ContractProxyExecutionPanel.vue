@@ -10,6 +10,7 @@ import { fetchContractProxyExecutions,prepareContractProxyExecution,decideContra
 import { uploadPrivateFile } from "../api/core-flow-read.api";
 import { formatUnknownApiError } from "../api/error-message";
 import { centsTextToYuanText,yuanTextToCentsText } from "../lib/money";
+import { openRouteInNewTab } from "../lib/new-tab-navigation";
 const router=useRouter();
 const auth = useAuthStore();
 const props=defineProps<{projectId:string}>(),emit=defineEmits<{changed:[]}>();
@@ -25,7 +26,7 @@ let sequence=0,key=crypto.randomUUID();
 const kinds:Record<string,string>={payment:"实际代付",refund:"原代付款退款",repayment:"归还代付款"};
 const statuses:Record<string,string>={pending_confirm:"待财务主管核对",confirmed:"已确认",returned:"已退回"};
 async function load(){const current=++sequence;data.value=null;error.value="";try{const result=await fetchContractProxyExecutions(props.projectId);if(current===sequence)data.value=result;}catch(cause){if(current===sequence)error.value=formatUnknownApiError(cause,"代付往来读取失败");}}
-function start(entryKind="payment",entry:ProxyEntry|null=null){if(entryKind==="repayment"&&entry?.frozenSource.debtor.kind==="participating_company"&&entry.frozenSource.actualPayer.kind==="participating_company"){void router.push({path:"/公司互转台账",query:{projectId:props.projectId,originalProxyId:entry.id}});return;}allocations.value=entry?.frozenSource.allocations?.map(a=>({sourceRef:a.sourceRef,amountYuan:""}))??[];bankObservation.value="";receivingBankObservation.value="";requestId.value="";kind.value=entryKind;original.value=entry;source.value="";payer.value="";amount.value="";bank.value="";reason.value="";password.value="";file.value=null;fileId.value=null;decision.value=null;key=crypto.randomUUID();show.value=true;}
+function start(entryKind="payment",entry:ProxyEntry|null=null){if(entryKind==="repayment"&&entry?.frozenSource.debtor.kind==="participating_company"&&entry.frozenSource.actualPayer.kind==="participating_company"){openRouteInNewTab(router,{path:"/公司互转台账",query:{projectId:props.projectId,originalProxyId:entry.id}});return;}allocations.value=entry?.frozenSource.allocations?.map(a=>({sourceRef:a.sourceRef,amountYuan:""}))??[];bankObservation.value="";receivingBankObservation.value="";requestId.value="";kind.value=entryKind;original.value=entry;source.value="";payer.value="";amount.value="";bank.value="";reason.value="";password.value="";file.value=null;fileId.value=null;decision.value=null;key=crypto.randomUUID();show.value=true;}
 function decide(entry:ProxyEntry,action:"confirm"|"return"){decision.value={id:entry.id,action};password.value="";show.value=true;}
 function selectFile(event:Event){file.value=(event.target as HTMLInputElement).files?.[0]??null;fileId.value=null;}
 async function save(){if(busy.value)return;const projectId=props.projectId,context=sequence;busy.value=true;error.value="";try{

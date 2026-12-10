@@ -13,12 +13,16 @@ import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-
 import { fetchProjectParticipatingCompanyOptions, type ProjectParticipatingCompanyOption } from "../../api/project-operating-profile.api";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 
 const route = useRoute();
 const router = useRouter();
+const isCompact = useCompactViewport(720);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const companies = ref<ProjectParticipatingCompanyOption[]>([]);
 const projectId = ref(typeof route.query.project === "string" ? route.query.project : "");
@@ -98,7 +102,8 @@ const mobileRows = computed(() => displayRows.value.map((row) => ({
     { label: "业务编号", value: row.sourceBusinessCode },
     ...(row.description ? [{ label: "说明", value: row.description }] : [])
   ],
-  nextAction: "查看原记录"
+  nextAction: "查看原记录",
+  to: sourceLocation(row)
 })));
 function openMobileSource(id: string) {
   const row = displayRows.value.find((item) => item.id === id);
@@ -115,24 +120,38 @@ function filters(): FundFlowFilters {
   };
 }
 
+let fundFlowRequestId = 0;
+let suppressCompanyFilterWatch = false;
+
 async function load() {
+  const requestId = ++fundFlowRequestId;
   loading.value = true;
   errorMessage.value = "";
   try {
-    result.value = await fetchFundFlows({
+    const next = await fetchFundFlows({
       ...filters(),
       page: page.value,
       pageSize
     });
+    if (requestId === fundFlowRequestId) {
+      result.value = next;
+    }
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "读取资金流水失败");
+    if (requestId === fundFlowRequestId) {
+      errorMessage.value = formatUnknownApiError(error, "读取资金流水失败");
+    }
   } finally {
-    loading.value = false;
+    if (requestId === fundFlowRequestId) {
+      loading.value = false;
+    }
   }
 }
 
 async function loadCompanies() {
-  companyEntityId.value = "";
+  if (companyEntityId.value) {
+    suppressCompanyFilterWatch = true;
+    companyEntityId.value = "";
+  }
   companies.value = [];
   if (!projectId.value) return;
   try {
@@ -161,17 +180,20 @@ function dateTime(value: string) {
   return value.replace("T", " ").slice(0, 16);
 }
 
-function openSource(row: FundFlowRow) {
-  const query = row.sourceType.includes("settlement")
+function sourceLocation(row: FundFlowRow) {
+  return row.sourceType.includes("settlement")
     ? { path: "/结算工作台", query: { project: row.projectId } }
     : row.sourceType === "payment_execution"
       ? { path: `/付款管理/${encodeURIComponent(row.factId)}` }
       : row.sourceType === "company_transfer_event"
-        ? { path: "/公司互转台账", query: { project: row.projectId } }
+        ? { path: "/公司互转台账", query: { projectId: row.projectId } }
         : row.sourceType === "fund_movement"
           ? { path: "/资金移动工作台", query: { project: row.projectId } }
           : { path: "/项目经营", query: { project: row.projectId } };
-  void router.push(query);
+}
+
+function openSource(row: FundFlowRow) {
+  openRouteInNewTab(router, sourceLocation(row));
 }
 
 function previousPage() {
@@ -188,16 +210,27 @@ function nextPage() {
 }
 
 onMounted(async () => {
-  projects.value = await fetchProjects().catch(() => []);
-  await loadCompanies();
-  await load();
+  await Promise.all([
+    fetchProjects()
+      .then((items) => {
+        projects.value = items;
+      })
+      .catch(() => {
+        projects.value = [];
+      }),
+    loadCompanies(),
+    load()
+  ]);
 });
 watch([projectId], async () => {
   page.value = 1;
-  await loadCompanies();
-  await load();
+  await Promise.all([loadCompanies(), load()]);
 });
 watch([companyEntityId, dateFrom, dateTo, type], () => {
+  if (suppressCompanyFilterWatch) {
+    suppressCompanyFilterWatch = false;
+    return;
+  }
   page.value = 1;
   void load();
 });
@@ -271,15 +304,24 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
         empty-title="当前筛选暂无可查看的资金流水"
         @retry="load"
       >
-        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <div v-if="isCompact" class="flow-mobile-wrap">
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="openMobileSource"
+          />
+        </div>
+        <div v-else class="jg-table-region jg-table-region--wide jg-desktop-record-list">
           <t-table
             row-key="id"
             size="small"
             table-layout="fixed"
+            table-content-width="1650px"
             :columns="columns"
             :data="displayRows"
             :loading="loading"
-            :scroll="{ x: 1650 }"
+            :max-height="displayRows.length >= 60 ? 640 : undefined"
+            :scroll="{ type: 'virtual', rowHeight: 44, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
             horizontal-scroll-affixed-bottom
           >
             <template #occurredText="{ row }">
@@ -301,24 +343,19 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
               <span class="flow-amount">{{ row.balanceText }}</span>
             </template>
             <template #sourceBusinessCode="{ row }">
-              <span class="jg-mono-code">{{ row.sourceBusinessCode }}</span>
+              <JgBusinessRecordLink
+                :to="sourceLocation(row)"
+                :label="row.sourceBusinessCode"
+                mono
+              />
             </template>
             <template #action="{ row }">
-              <t-link
-                theme="primary"
-                @click="openSource(row)"
-              >
-                查看原记录
-              </t-link>
+              <JgBusinessRecordLink
+                :to="sourceLocation(row)"
+                label="查看原记录"
+              />
             </template>
           </t-table>
-        </div>
-        <div class="flow-mobile-wrap">
-          <BusinessMobileCards
-            :items="mobileRows"
-            :loading="loading"
-            @open="openMobileSource"
-          />
         </div>
       </JgResultState>
 

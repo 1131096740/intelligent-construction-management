@@ -26,7 +26,7 @@ describe("contract ledger page configuration", () => {
     expect(source).toContain("<EmptyBusinessState");
     expect(source).not.toContain("<input");
     expect(source).toContain(":title=\"formalLedgerOnly ? '合同台账' : '合同工作台'\"");
-    expect(source).toContain('router.push("/合同工作台/新建")');
+    expect(source).toContain('openRouteInNewTab(router, "/合同工作台/新建")');
     expect(source).toContain("新建合同（送审）");
     expect(source).toContain("已签合同补录");
     expect(source).toContain("历史合同接管");
@@ -124,7 +124,7 @@ describe("contract ledger page configuration", () => {
     expect(source).toContain("canInitiatePayment(row)");
     expect(source).toContain('activeTab.value === "formal_ledger"');
     expect(source).toContain("row.canCreatePayment === true");
-    expect(source).toContain("openPaymentWorkbench(row)");
+    expect(source).toContain("paymentWorkbenchRouteLocation(row)");
     expect(source).toContain('path: "/付款工作台"');
     expect(source).toContain("发起付款");
   });

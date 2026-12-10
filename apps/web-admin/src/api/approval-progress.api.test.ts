@@ -23,7 +23,11 @@ describe("统一审批进度接口", () => {
     const send = vi.fn<[RequestInfo | URL, RequestInit?], Promise<Response>>().mockImplementation(async () => new Response(JSON.stringify({ items: [], nextCursor: null })));
     vi.stubGlobal("fetch", send);
     await fetchRelatedApprovals({ cursor: "next-page" }, controller.signal);
-    expect(send.mock.calls[0][1]?.signal).toBe(controller.signal);
+    const passedSignal = send.mock.calls[0][1]?.signal;
+    expect(passedSignal).toBeDefined();
+    expect(passedSignal?.aborted).toBe(false);
+    controller.abort();
+    expect(passedSignal?.aborted).toBe(true);
   });
 
 });

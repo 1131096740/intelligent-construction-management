@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from "vue-router";
+import { openRouteInNewTab } from "../lib/new-tab-navigation";
 
 const props = withDefaults(
   defineProps<{
@@ -27,7 +28,7 @@ function handleAction() {
     emit("action");
     return;
   }
-  void router.push({ path: "/资金账户", query: { tab: "handover" } });
+  openRouteInNewTab(router, { path: "/资金账户", query: { tab: "handover" } });
 }
 </script>
 

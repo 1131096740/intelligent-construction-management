@@ -16,6 +16,7 @@ import * as ExcelJS from "exceljs";
 import type { Cell, Row, Worksheet } from "exceljs";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
+import { assertSafeXlsxArchive } from "../file/bounded-xlsx";
 import { FileService } from "../file/file.service";
 import { moneyCentsToApi } from "../money/decimal-money";
 import { ContractBillRowFactsValidationException, resolveContractBillRowFacts } from "./contract-bill-row-rules";
@@ -324,8 +325,8 @@ export class ContractBillExcelService {
     const fileId = this.parseDraftImportInput(input);
     if (input.mode !== undefined && input.mode !== "append" && input.mode !== "replace") throw new BadRequestException("请选择追加或替换导入方式");
     const mode = input.mode ?? (input.numericProtocolVersion === 2 ? "append" : "replace");
-    return this.prisma.$transaction(async (tx) => {
-      const { bill } = await this.loadDraftBillContext(
+    const { bill, existingRows } = await this.prisma.$transaction(async (tx) => {
+      const { bill: loadedBill } = await this.loadDraftBillContext(
         tx,
         contractVersionId,
         billKey,
@@ -338,32 +339,36 @@ export class ContractBillExcelService {
       if (sourceFile && sourceFile.storageStatus !== "active") {
         throw new BadRequestException("导入文件不存在或不可用，请重新上传后预检");
       }
-      await this.files.assertCanDownloadFileById(fileId, actorUserId);
-      const buffer = (await this.files.getFileBuffer(fileId)).buffer;
-      const existingRows = await tx.contractBillRow.findMany({
-        where: { contractBillId: bill.id },
+      const rows = await tx.contractBillRow.findMany({
+        where: { contractBillId: loadedBill.id },
         orderBy: { sortOrder: "asc" }
       });
-      assertContractBillDerivedUnitPrices(existingRows, bill.pricingMode);
-      const preview = await this.buildPreview(
-        this.draftNumericContext(bill, input.numericProtocolVersion),
-        mode,
-        buffer,
-        existingRows,
-        randomUUID()
-      );
-      return {
-        billKey,
-        targetBillRevision: bill.revision,
-        rows: preview.candidateRows,
-        added: preview.added,
-        skipped: preview.skipped,
-        beforeAmountCents: preview.beforeAmountCents,
-        afterAmountCents: preview.afterAmountCents,
-        errors: preview.errors,
-        ...(preview.sourceColumns ? { sourceColumns: preview.sourceColumns, sourceRows: preview.sourceRows } : {})
-      };
+      return { bill: loadedBill, existingRows: rows };
     });
+
+    // Perform download permission check, COS file read, and Excel parsing OUTSIDE the DB
+    // transaction so we never borrow a second pool connection (self-deadlock) during I/O.
+    await this.files.assertCanDownloadFileById(fileId, actorUserId);
+    const buffer = (await this.files.getFileBuffer(fileId)).buffer;
+    assertContractBillDerivedUnitPrices(existingRows, bill.pricingMode);
+    const preview = await this.buildPreview(
+      this.draftNumericContext(bill, input.numericProtocolVersion),
+      mode,
+      buffer,
+      existingRows,
+      randomUUID()
+    );
+    return {
+      billKey,
+      targetBillRevision: bill.revision,
+      rows: preview.candidateRows,
+      added: preview.added,
+      skipped: preview.skipped,
+      beforeAmountCents: preview.beforeAmountCents,
+      afterAmountCents: preview.afterAmountCents,
+      errors: preview.errors,
+      ...(preview.sourceColumns ? { sourceColumns: preview.sourceColumns, sourceRows: preview.sourceRows } : {})
+    };
   }
 
   private async buildPreview(
@@ -426,6 +431,10 @@ export class ContractBillExcelService {
     buffer: Buffer,
     existingRows: ExistingRow[]
   ): Promise<ResolvedPlan> {
+    await assertSafeXlsxArchive(buffer, 10_005, 100, {
+      allowMergedCells: true,
+      allowEmptyDimension: true
+    });
     const workbook = new ExcelJS.Workbook();
     try {
       await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);

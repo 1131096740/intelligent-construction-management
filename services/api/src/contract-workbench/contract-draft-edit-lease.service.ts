@@ -14,6 +14,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { lockContractDraftMutationBoundary } from "../contract/contract-draft-lifecycle";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 
 export const CONTRACT_DRAFT_LEASE_TTL_MS = 120_000;
 export const CONTRACT_DRAFT_LEASE_HEARTBEAT_MS = 30_000;
@@ -35,7 +36,7 @@ export class ContractDraftEditLeaseService {
 
   async acquire(contractVersionId: string, actorUserId: string) {
     const issued = this.issueToken();
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const { contract, version } = await this.lockEditableDraft(tx, contractVersionId);
       if (contract.ownerUserId !== actorUserId) {
         throw new ForbiddenException("只有当前合同经办人可以取得编辑权");
@@ -80,12 +81,12 @@ export class ContractDraftEditLeaseService {
         expiresAt: expiresAt.toISOString(),
         heartbeatIntervalMs: CONTRACT_DRAFT_LEASE_HEARTBEAT_MS
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   async heartbeat(contractVersionId: string, rawToken: string) {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await withSerializableRetry(this.prisma, async (tx) => {
         const { version } = await this.lockEditableDraft(tx, contractVersionId);
         if (isUpwardDirectPendingDraft(version.draftData)) await qualifyUpwardPendingSave(tx);
         await tx.$queryRaw(Prisma.sql`
@@ -112,7 +113,7 @@ export class ContractDraftEditLeaseService {
           leaseRevision: lease?.leaseRevision ?? null,
           expiresAt: expiresAt.toISOString()
         };
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      }, { timeout: 15_000 });
     } catch (error) {
       if (
         error instanceof BadRequestException ||
@@ -131,7 +132,7 @@ export class ContractDraftEditLeaseService {
   ) {
     await this.auth.confirmPassword(actorUserId, input.currentPassword);
     const issued = this.issueToken();
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const { version } = await this.lockEditableDraft(tx, contractVersionId);
       await this.assertContractDirector(tx, actorUserId);
       assertUpwardDirectPendingWriteClosed(version.draftData);
@@ -177,7 +178,7 @@ export class ContractDraftEditLeaseService {
         expiresAt: expiresAt.toISOString(),
         heartbeatIntervalMs: CONTRACT_DRAFT_LEASE_HEARTBEAT_MS
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   async release(contractVersionId: string, rawToken: string) {

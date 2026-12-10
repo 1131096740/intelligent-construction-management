@@ -73,6 +73,7 @@
       @paste="paste"
     >
       <t-table
+        ref="tableRef"
         row-key="id"
         :data="modelValue.rows"
         :columns="tableColumns"
@@ -80,6 +81,8 @@
         :row-class-name="rowClassName"
         table-layout="fixed"
         :table-content-width="tableWidth"
+        :max-height="modelValue.rows.length >= 60 ? 560 : undefined"
+        :scroll="{ type: 'virtual', rowHeight: 42, bufferSize: 20, threshold: 60 }"
         bordered
         size="small"
         aria-label="合同清单明细"
@@ -334,6 +337,7 @@ const emit = defineEmits<{
 }>();
 const fileInput = ref<HTMLInputElement>();
 const grid = ref<HTMLElement>();
+const tableRef = ref<{ scrollToElement?: (params: { index?: number; behavior?: "auto" | "smooth" }) => void }>();
 const selection = reactive(new Set<string>());
 const allSelected = computed(() => props.modelValue.rows.length > 0 && selection.size === props.modelValue.rows.length);
 const taxPresetOptions = notionBillTaxPresets.map(rate => `${rate}%`);
@@ -416,6 +420,10 @@ async function addRow(focus = false) {
   if (focus) editCell(index, 0);
 }
 
+function sourceRow(row: NotionBillRow): NotionBillRow {
+  return props.modelValue.rows.find(item => item.id === row.id) ?? row;
+}
+
 function changeRow(row: NotionBillRow, replacement: NotionBillRow, columns = props.modelValue.columns) {
   update(props.modelValue.rows.map(item => item.id === row.id ? replacement : item), columns);
 }
@@ -425,11 +433,20 @@ function keepCellFocus(event: MouseEvent) {
 }
 
 function resetAmount(row: NotionBillRow) {
-  changeRow(row, { ...row, amountManual: false });
+  const clean = sourceRow(row);
+  changeRow(clean, { ...clean, amountManual: false });
 }
 
 function focusCell(row: number, column: number, selector: string) {
-  void nextTick(() => grid.value?.querySelector<HTMLElement>(`[data-cell="${row}-${column}"] ${selector}`)?.focus());
+  void nextTick(() => {
+    const existing = grid.value?.querySelector<HTMLElement>(`[data-cell="${row}-${column}"] ${selector}`);
+    if (existing) {
+      existing.focus();
+      return;
+    }
+    tableRef.value?.scrollToElement?.({ index: row, behavior: "auto" });
+    void nextTick(() => grid.value?.querySelector<HTMLElement>(`[data-cell="${row}-${column}"] ${selector}`)?.focus());
+  });
 }
 
 function editCell(row: number, column: number) {
@@ -512,10 +529,11 @@ function toggleTagEditor(visible: boolean, row: number, column: number) {
 }
 
 function toggleTag(row: NotionBillRow, column: NotionBillColumn, tag: string) {
-  const tags = tagsFor(row, column);
+  const clean = sourceRow(row);
+  const tags = tagsFor(clean, column);
   const value = column.type === "select" ? tags.includes(tag) ? "" : tag
     : tags.includes(tag) ? tags.filter(item => item !== tag) : [...tags, tag];
-  changeRow(row, { ...row, cells: { ...row.cells, [column.id]: value } });
+  changeRow(clean, { ...clean, cells: { ...clean.cells, [column.id]: value } });
   if (column.type === "select") editing.value = undefined;
 }
 
@@ -527,12 +545,13 @@ function enterTag(event: KeyboardEvent, row: NotionBillRow, column: NotionBillCo
 }
 
 function createTag(row: NotionBillRow, column: NotionBillColumn) {
+  const clean = sourceRow(row);
   const tag = newTag.value.trim();
   if (!tag) return;
   const columns = props.modelValue.columns.map(item => item.id === column.id
     ? { ...item, options: [...new Set([...(item.options ?? []), tag])] } : item);
-  const value = column.type === "select" ? tag : [...new Set([...tagsFor(row, column), tag])];
-  changeRow(row, { ...row, cells: { ...row.cells, [column.id]: value } }, columns);
+  const value = column.type === "select" ? tag : [...new Set([...tagsFor(clean, column), tag])];
+  changeRow(clean, { ...clean, cells: { ...clean.cells, [column.id]: value } }, columns);
   newTag.value = "";
   if (column.type === "select") editing.value = undefined;
 }

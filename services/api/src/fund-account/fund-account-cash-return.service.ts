@@ -18,6 +18,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { runReadOnlyTransaction } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
 import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
 import { parseMoneyCentsInput } from "../money/decimal-money";
@@ -102,7 +103,7 @@ export class FundAccountCashReturnService {
   async options(actorId: string, projectId: string) {
     const normalizedProjectId = projectId.trim();
     if (!normalizedProjectId) throw new BadRequestException("请选择所属项目");
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       await this.requireComprehensiveDirector(tx, actorId);
       const project = await tx.project.findFirst({
         where: { id: normalizedProjectId, isActive: true },
@@ -215,11 +216,11 @@ export class FundAccountCashReturnService {
         })),
         companies
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async list(actorId: string, query: ListProjectCashReturnsQueryDto) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.some(role => READ_ROLES.includes(role))) {
         throw new ForbiddenException("当前岗位无权查看项目现金回流记录");
@@ -369,13 +370,13 @@ export class FundAccountCashReturnService {
           };
         })
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async uploadEvidenceFile(actorId: string, file: MemoryUploadedFile | undefined, idempotencyKey?: string) {
     if (!file) throw new BadRequestException("请选择要上传的现金回流凭证文件");
     if (!this.files) throw new BadRequestException("文件服务暂不可用，请稍后重试");
-    await this.prisma.$transaction(async tx => {
+    await runReadOnlyTransaction(this.prisma, async tx => {
       await this.requireComprehensiveDirector(tx, actorId);
       const account = await tx.registeredFundAccount.findUnique({
         where: { scopeKey: "public_cash" },
@@ -383,7 +384,7 @@ export class FundAccountCashReturnService {
       });
       if (!account) throw rejectedCashReturnWithoutWrite("公共现金账户尚未核对登记，不能上传回流凭证");
       await assertPublicCashCustodian(tx, account.id, actorId);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
 
     return this.files.uploadPrivateFile({
       originalName: normalizeUploadedOriginalName(file.originalname),

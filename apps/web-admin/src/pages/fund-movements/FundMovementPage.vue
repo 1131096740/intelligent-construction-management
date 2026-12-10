@@ -2,7 +2,9 @@
 import { computed, onMounted, ref } from "vue";
 
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -16,6 +18,7 @@ import { centsTextToYuanText } from "../../lib/money";
 const rows = ref<FundMovementListItem[]>([]);
 const selectedMovement = ref<FundMovementListItem | null>(null);
 const loading = ref(false);
+const isCompact = useCompactViewport(720);
 const errorMessage = ref("");
 
 const kindLabels: Record<FundMovementKind, string> = {
@@ -110,7 +113,7 @@ onMounted(() => void load());
         empty-description="资金移动由受控来源流程产生，本页不创建银行付款事实。"
         @retry="load"
       >
-        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <div v-if="!isCompact" class="jg-table-region jg-table-region--wide jg-desktop-record-list">
           <t-table
             row-key="id"
             size="small"
@@ -133,7 +136,7 @@ onMounted(() => void load());
             <template #legs="{ row }">
               {{ row.legs.length }} 条项目腿
             </template>
-            <template #repayment="{row}"><p v-for="debt in row.repaymentBalances??[]" :key="debt.originalId" class="movement-repayment">未清 {{ amount(debt.remainingCents) }} · 可申请 {{ amount(debt.availableCents) }} <router-link class="movement-link" :to="{path:'/公司互转台账',query:{originalFundMovementRelationshipId:debt.originalId}}">申请归还</router-link></p></template>
+            <template #repayment="{row}"><p v-for="debt in row.repaymentBalances??[]" :key="debt.originalId" class="movement-repayment">未清 {{ amount(debt.remainingCents) }} · 可申请 {{ amount(debt.availableCents) }} <JgBusinessRecordLink class="movement-link" :to="{path:'/公司互转台账',query:{originalFundMovementRelationshipId:debt.originalId}}" label="申请归还" /></p></template>
             <template #status="{ row }">
               <JgStatusTag :label='statusLabels[row.status] ?? "待处理"' :tone="statusTone(row.status)" />
             </template>
@@ -142,7 +145,7 @@ onMounted(() => void load());
             </template>
           </t-table>
         </div>
-        <div class="movement-mobile-wrap">
+        <div v-else class="movement-mobile-wrap">
           <BusinessMobileCards
             :items="mobileRows"
             :loading="loading"
@@ -177,9 +180,10 @@ onMounted(() => void load());
         :key="debt.originalId"
       >
         未清 {{ amount(debt.remainingCents) }} · 可申请 {{ amount(debt.availableCents) }}
-        <router-link :to="{ path: '/公司互转台账', query: { originalFundMovementRelationshipId: debt.originalId } }">
-          申请归还
-        </router-link>
+        <JgBusinessRecordLink
+          :to="{ path: '/公司互转台账', query: { originalFundMovementRelationshipId: debt.originalId } }"
+          label="申请归还"
+        />
       </p>
     </t-dialog>
   </section>

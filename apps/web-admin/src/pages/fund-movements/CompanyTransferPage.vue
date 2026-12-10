@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import {computed,onBeforeUnmount,reactive,ref,watch} from "vue";
-import {useRoute} from "vue-router";
+import {useRoute,useRouter} from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
 import ContractBankVerificationPanel from "../../components/ContractBankVerificationPanel.vue";
 import CompanyTransferOriginalDebtCorrections from "./CompanyTransferOriginalDebtCorrections.vue";
+import { clearRouteQueryKeys, readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import {fetchCompanyTransferCapabilities,exportCompanyTransfers,fetchCompanyTransfer,fetchCompanyTransfers,createCompanyTransfer,decideCompanyTransfer,executeCompanyTransfer,fetchCompanyTransferBanks,type TransferData,type TransferRow,type TransferApprovalDuty,type TransferEvent} from "../../api/company-transfer.api";
 import {uploadPrivateFile,downloadPrivateFileByTicket} from "../../api/core-flow-read.api";
 import {formatUnknownApiError} from "../../api/error-message";
@@ -24,9 +26,9 @@ const isMobile = ref(mobileMedia?.matches ?? false);
 const updateIsMobile = (event: MediaQueryListEvent) => { isMobile.value = event.matches; };
 mobileMedia?.addEventListener("change", updateIsMobile);
 onBeforeUnmount(() => mobileMedia?.removeEventListener("change", updateIsMobile));
-const route=useRoute(),data=ref<TransferData|null>(null),error=ref(""),busy=ref(false),page=ref(1),project=ref(typeof route.query.projectId==="string"?route.query.projectId:""),company=ref(typeof route.query.companyId==="string"?route.query.companyId:""),asOf=ref(typeof route.query.asOf==="string"?route.query.asOf:""),bankProject=ref<string|null>(null);
-const transferLink = computed(() => route.query.transferId);
-const isTransferDetail = computed(() => transferLink.value !== undefined);
+const route=useRoute(),router=useRouter(),data=ref<TransferData|null>(null),error=ref(""),busy=ref(false),page=ref(1),project=ref(typeof route.query.projectId==="string"?route.query.projectId:""),company=ref(typeof route.query.companyId==="string"?route.query.companyId:""),asOf=ref(typeof route.query.asOf==="string"?route.query.asOf:""),bankProject=ref<string|null>(null);
+const transferLink = computed(() => readSingleRouteQuery(route.query, "recordId") || readSingleRouteQuery(route.query, "transferId"));
+const isTransferDetail = computed(() => route.query.recordId !== undefined || route.query.transferId !== undefined);
 const detail = ref<TransferRow | null>(null);
 const detailLoading = ref(false);
 const detailError = ref("");
@@ -35,8 +37,13 @@ const visibleRows = computed(() => isTransferDetail.value ? (detail.value ? [det
 const ledgerLink = computed(() => {
   const query = { ...route.query };
   delete query.transferId;
+  delete query.recordId;
   return { query };
 });
+function closeTransferDetail() {
+  detail.value = null;
+  clearRouteQueryKeys(router, route, ["recordId", "transferId"]);
+}
 const mode=ref(""),selected=ref<TransferRow|null>(null),password=ref(""),comment=ref(""),bank=ref(""),outgoing=ref(""),banks=ref<Array<{value:string;label:string}>>([]),file=ref<File|null>(null),fileId=ref("");let openedOriginal=false,generation=0,key=crypto.randomUUID();
 const form=reactive({kind:"storage",sourceCompanyId:"",destinationCompanyId:"",repaymentDebtorCompanyId:"",sourceProjectId:"",destinationProjectId:"",sourceAccount:"",destinationAccount:"",amountYuan:"",original:"",reason:""});
 const projectOptions=computed(()=>[...(data.value?.canUseOwnFunds?[{value:"",label:"公司自有资金"}]:[]),...(data.value?.projects??[]).map(p=>({value:p.id,label:p.name}))]);
@@ -75,7 +82,16 @@ const balanceRows = computed(() => (data.value?.balances ?? []).map((balance) =>
   };
 }));
 function transferLocation(row: TransferRow) {
-  return { query: { ...route.query, projectId: project.value || undefined, companyId: company.value || undefined, asOf: asOf.value || undefined, transferId: row.id } };
+  return {
+    path: "/公司互转台账",
+    query: {
+      ...route.query,
+      projectId: project.value || undefined,
+      companyId: company.value || undefined,
+      asOf: asOf.value || undefined,
+      recordId: row.id
+    }
+  };
 }
 const transferSelectPopupProps = { overlayInnerStyle: (trigger: HTMLElement) => ({ width: `${trigger.offsetWidth}px`, maxWidth: "calc(100vw - 32px)" }) };
 async function exportLedger(){try{await exportCompanyTransfers({...(project.value?{projectId:project.value}:{}),...(company.value?{companyId:company.value}:{}),...(asOf.value?{asOf:asOf.value}:{})});}catch(e){error.value=formatUnknownApiError(e,"互转台账导出失败");}}
@@ -107,8 +123,8 @@ const linkedSource = computed(() => {
 });
 const fixedOriginal = ref(false);
 const correctionSelection = ref<{ row: TransferRow; event: TransferEvent } | null>(null);
-const linkedTransfer = computed(() => typeof route.query.transferId === "string" ? route.query.transferId : "");
-const hasTransferLink = computed(() => route.query.transferId !== undefined);
+const linkedTransfer = computed(() => transferLink.value);
+const hasTransferLink = computed(() => isTransferDetail.value);
 const hasOriginalLink = computed(() => !hasTransferLink.value && linkedSources.value.length > 0);
 const approvalDuty = ref<TransferApprovalDuty | null>(null);
 function isProjectRepayment(value: string) {
@@ -345,7 +361,16 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
     </BusinessPageHeader>
     <t-alert v-if="error" theme="error" :message="error" />
     <template v-if="isTransferDetail">
-      <router-link :to="ledgerLink">返回公司互转台账</router-link>
+      <t-space size="small">
+        <router-link :to="ledgerLink">返回公司互转台账</router-link>
+        <t-button
+          variant="outline"
+          size="small"
+          @click="closeTransferDetail"
+        >
+          关闭记录视图
+        </t-button>
+      </t-space>
       <p v-if="detailLoading" role="status">正在读取互转记录</p>
       <t-alert v-else-if="detailError" theme="error" :message="detailError" />
     </template>
@@ -444,18 +469,21 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
         <strong>¥{{ money(r.amountCents) }}</strong>
       </header>
       <p>{{ r.sourceCompany }}（{{ r.sourceScope }}） → {{ r.destinationCompany }}（{{ r.destinationScope }}）</p>
-      <router-link
+      <JgBusinessRecordLink
         v-if="!isTransferDetail"
         class="transfer-row__link"
         :to="transferLocation(r)"
-      >
-        查看记录
-      </router-link>
+        label="查看记录"
+      />
       <p v-if="r.onBehalfRepayment">第三家公司代还：{{ r.sourceCompany }} 代 {{ r.repaymentDebtorCompany }} 归还 {{ r.destinationCompany }}</p>
       <p>申请 {{ money(r.amountCents) }} · 已出款 {{ money(r.sentCents) }} · 已到账 {{ money(r.receivedCents) }} · 已退回 {{ money(r.returnedCents) }} · 在途 {{ money(r.inTransitCents) }} 元</p>
       <p>{{ r.reason }}</p>
       <p v-if="r.originalReference">归还原往来：{{ r.originalReference }}</p>
-      <router-link v-if="!hasOriginalLink && originalHistoryLocation(r)" :to="originalHistoryLocation(r)!">查看原往来归还记录</router-link>
+      <JgBusinessRecordLink
+        v-if="!hasOriginalLink && originalHistoryLocation(r)"
+        :to="originalHistoryLocation(r)!"
+        label="查看原往来归还记录"
+      />
       <p v-for="(a,i) in r.approvalActions" :key="i">{{ a.actorName }} · {{ a.action==='approve'?(r.approvalFlow==='proxy_repayment_parallel'?'审批通过':'终审通过'):a.action==='withdraw'?'撤回':'退回' }} · {{ new Date(a.at).toLocaleString('zh-CN') }} · {{ a.signed?'已签署':'' }} {{ a.comment }}</p>
       <div class="transfer-row-actions">
         <ApprovalDocumentDownload business-type="company_transfer" :business-id="r.id" :refresh-key="r.status" />

@@ -68,7 +68,14 @@ import { PrismaService } from "../database/prisma.service";
 import { extractContractDocx } from "./contract-docx-extractor";
 import { renderContractDocx } from "./contract-docx-renderer";
 import { appendDocxImageAttachments } from "./docx-attachment-appender";
-import { ContractDocumentProcessor } from "./contract-document.processor";
+import {
+  CONTRACT_DOCUMENT_JOBS_CHANNEL,
+  emitLocalWorkerWake
+} from "../common/background-worker-runtime";
+import {
+  CONTRACT_DOCUMENT_FALLBACK_POLL_MS,
+  ContractDocumentProcessor
+} from "./contract-document.processor";
 import { armCon18WorkerDiagnostic, takeCon18WorkerDiagnostic, closeCon18WorkerDiagnostic } from "./task12-con18-worker-diagnostic";
 import { applyMechanicalContactLayout } from "./mechanical-contact-layout";
 import { convertDocxToPdf } from "./libreoffice-converter";
@@ -134,6 +141,7 @@ describe("ContractDocumentProcessor", () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       },
       contractDocumentComparison: {
+        findFirst: jest.fn().mockResolvedValue(null),
         findUnique: jest.fn(),
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       },
@@ -205,6 +213,7 @@ describe("ContractDocumentProcessor", () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       },
       contractDocumentComparison: {
+        findFirst: jest.fn().mockResolvedValue(null),
         findUnique: jest.fn(),
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       },
@@ -239,26 +248,110 @@ describe("ContractDocumentProcessor", () => {
     };
   }
 
-  it("allows a real processor to be stepped only after manual scheduling is opted in", async () => {
+  it("allows a real processor to be stepped only after manual scheduling is opted in, wakes immediately on notify, uses 60s fallback, and honors BACKGROUND_WORKERS_ENABLED=false", async () => {
     jest.useFakeTimers();
+    const originalWorkersEnabled = process.env.BACKGROUND_WORKERS_ENABLED;
     const prisma = makePrisma();
     const processor = ContractDocumentProcessor.forManualScheduling(prisma as unknown as PrismaService, {} as never, {} as never);
     const automatic = new ContractDocumentProcessor(prisma as unknown as PrismaService, {} as never, {} as never);
+    const disabled = new ContractDocumentProcessor(prisma as unknown as PrismaService, {} as never, {} as never);
     const manualStep = jest.spyOn(processor, "processNext").mockResolvedValue(false);
     const automaticStep = jest.spyOn(automatic, "processNext").mockResolvedValue(false);
+    const disabledStep = jest.spyOn(disabled, "processNext").mockResolvedValue(false);
     try {
+      process.env.BACKGROUND_WORKERS_ENABLED = "false";
+      disabled.onApplicationBootstrap();
+      delete process.env.BACKGROUND_WORKERS_ENABLED;
+
       processor.onApplicationBootstrap();
       automatic.onApplicationBootstrap();
-      await jest.advanceTimersByTimeAsync(2000);
-      expect(automaticStep).toHaveBeenCalledTimes(2);
+
+      // Startup check fires once, NOT every 1 second!
+      await jest.advanceTimersByTimeAsync(2_000);
+      expect(automaticStep).toHaveBeenCalledTimes(1);
       expect(manualStep).not.toHaveBeenCalled();
+      expect(disabledStep).not.toHaveBeenCalled();
+
+      // Event-driven wakeup triggers immediate processing (<10ms) without waiting 60s
+      emitLocalWorkerWake(CONTRACT_DOCUMENT_JOBS_CHANNEL, "ContractGeneratedDocument:doc-1");
+      await jest.advanceTimersByTimeAsync(0);
+      expect(automaticStep).toHaveBeenCalledTimes(2);
+
+      // 60-second fallback sweep fires cleanly when idle
+      await jest.advanceTimersByTimeAsync(CONTRACT_DOCUMENT_FALLBACK_POLL_MS - 1);
+      expect(automaticStep).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(automaticStep).toHaveBeenCalledTimes(3);
+
       await processor.processNext();
       expect(manualStep).toHaveBeenCalledTimes(1);
+      expect(disabledStep).not.toHaveBeenCalled();
     } finally {
+      if (originalWorkersEnabled === undefined) delete process.env.BACKGROUND_WORKERS_ENABLED;
+      else process.env.BACKGROUND_WORKERS_ENABLED = originalWorkersEnabled;
       await processor.onApplicationShutdown();
       await automatic.onApplicationShutdown();
+      await disabled.onApplicationShutdown();
       jest.useRealTimers();
     }
+  });
+
+  it("skips idle UPDATE recovery writes during backgroundProbe when all four job tables are idle", async () => {
+    const prisma = makePrisma();
+    const processor = new ContractDocumentProcessor(
+      prisma as unknown as PrismaService,
+      {} as never,
+      {} as never
+    );
+    const worked = await processor.processNext({ backgroundProbe: true });
+    expect(worked).toBe(false);
+    expect(prisma.contractLayoutPreviewJob.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.contractDocumentComparison.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.contractOfflineRevision.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.contractGeneratedDocument.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.contractLayoutPreviewJob.updateMany).not.toHaveBeenCalled();
+    expect(prisma.contractGeneratedDocument.updateMany).not.toHaveBeenCalled();
+    expect(prisma.contractOfflineRevision.updateMany).not.toHaveBeenCalled();
+    expect(prisma.contractDocumentComparison.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("runs expired-job recovery BEFORE claiming a queued ContractOfflineRevision when a ContractDocumentComparison lease expired", async () => {
+    const prisma = makePrisma();
+    const processor = new ContractDocumentProcessor(
+      prisma as unknown as PrismaService,
+      {} as never,
+      {} as never
+    );
+
+    // First idle pass sets initialRecoveryDone = true
+    expect(await processor.processNext({ backgroundProbe: true })).toBe(false);
+    expect(prisma.contractDocumentComparison.updateMany).not.toHaveBeenCalled();
+
+    // Now a queued offline revision coexists with an expired processing comparison.
+    // backgroundProbe MUST detect the expired comparison and run recoverExpiredJobs()
+    // BEFORE claimOfflineRevision() executes (preventing false permanent failure).
+    const callOrder: string[] = [];
+    prisma.contractDocumentComparison.findFirst.mockResolvedValueOnce({ id: "cmp-expired-1" });
+    prisma.contractOfflineRevision.findFirst
+      .mockResolvedValueOnce({ id: "rev-queued-1", status: "queued" }) // probe
+      .mockImplementationOnce(async () => {
+        callOrder.push("claimOfflineRevision");
+        return null;
+      }); // claimOfflineRevision
+    prisma.contractDocumentComparison.updateMany.mockImplementationOnce(async () => {
+      callOrder.push("recoverComparison");
+      return { count: 1 };
+    });
+
+    await processor.processNext({ backgroundProbe: true });
+    expect(callOrder).toEqual(["recoverComparison", "claimOfflineRevision"]);
+    expect(prisma.contractDocumentComparison.updateMany).toHaveBeenCalledTimes(1);
+
+    // Orphaned expired comparison when all other 3 tables are idle is also recovered!
+    prisma.contractDocumentComparison.findFirst.mockResolvedValueOnce({ id: "cmp-orphan-1" });
+    prisma.contractOfflineRevision.findFirst.mockResolvedValue(null);
+    await processor.processNext({ backgroundProbe: true });
+    expect(prisma.contractDocumentComparison.updateMany).toHaveBeenCalledTimes(2);
   });
 
   it("publishes the qualified preview pointer inside the existing worker transaction", async () => {

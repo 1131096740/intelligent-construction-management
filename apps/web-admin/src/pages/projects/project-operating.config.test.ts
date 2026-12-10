@@ -5,9 +5,19 @@ import {
   buildExecutiveProjectOverview,
   buildProjectBusinessEntries,
   buildProxyPaymentLinkPayload,
+  contractDrilldownCategoryBadge,
+  contractDrilldownPaidHints,
+  contractDrilldownSourceLabel,
+  contractDrilldownTableColumns,
   findProjectProxyContract,
   findProjectProxySettlement,
-  formatExecutiveMoneyCents
+  formatContractDrilldownAmount,
+  formatContractDrilldownMoneyCents,
+  formatExecutiveMoneyCents,
+  formatOperatingEvidenceSummary,
+  formatV2ContractAmount,
+  hasUpwardContractCommitment,
+  isContractDrilldownUpward
 } from "./project-operating.config";
 
 describe("project-operating proxy payment helpers", () => {
@@ -87,6 +97,369 @@ describe("project-operating proxy payment helpers", () => {
       approvedPendingPaymentCents: null,
       availableFundsCents: null,
       dataGapCount: 2
+    });
+  });
+
+  it("summarizes downstream inside+outside V2 commitments while excluding upward internal contracts", () => {
+    const projection = projectOverview({
+      id: "project-a",
+      code: "P-A",
+      name: "一号项目",
+      contractAmountCents: "0",
+      settlementAmountCents: "0",
+      payableAmountCents: "0",
+      actualReceiptsCents: "0",
+      supplierRefundsCents: "0",
+      actualPaidCents: "100000",
+      approvedPendingPaymentCents: "0",
+      availableFundsCents: "500000",
+      dataGaps: []
+    }).operatingProjection as OperatingProjectionAggregateReadModel;
+    projection.commitments = {
+      contractCommitmentCents: null,
+      contractCommitmentYuan: null,
+      knownContractCommitmentYuan: "7888950.2900",
+      unknownContractCommitmentCount: 2
+    };
+    projection.relationshipTotals = [
+      {
+        relationship: "inside",
+        label: "表内合同",
+        contractCommitmentCents: null,
+        contractCommitmentYuan: null,
+        knownContractCommitmentYuan: "2000000.0000",
+        unknownContractCommitmentCount: 1,
+        confirmedCostCents: "0",
+        receivableCents: "0",
+        payableCents: "0",
+        interSubjectBalanceCents: "0",
+        interSubjectReceivableCents: "0",
+        interSubjectPayableCents: "0"
+      },
+      {
+        relationship: "outside",
+        label: "表外合同",
+        contractCommitmentCents: null,
+        contractCommitmentYuan: null,
+        knownContractCommitmentYuan: "888950.2900",
+        unknownContractCommitmentCount: 1,
+        confirmedCostCents: "0",
+        receivableCents: "0",
+        payableCents: "0",
+        interSubjectBalanceCents: "0",
+        interSubjectReceivableCents: "0",
+        interSubjectPayableCents: "0"
+      },
+      {
+        relationship: "upward",
+        label: "对上合同",
+        contractCommitmentCents: "500000000",
+        contractCommitmentYuan: "5000000.0000",
+        knownContractCommitmentYuan: "5000000.0000",
+        unknownContractCommitmentCount: 0,
+        confirmedCostCents: "0",
+        receivableCents: "0",
+        payableCents: "0",
+        interSubjectBalanceCents: "0",
+        interSubjectReceivableCents: "0",
+        interSubjectPayableCents: "0"
+      }
+    ];
+
+    const overview = buildExecutiveProjectOverview(projection, [
+      { id: "project-a", code: "P-A", name: "一号项目" }
+    ]);
+
+    expect(overview.summary.contractAmountCents).toBeNull();
+    expect(overview.summary.contractAmountYuan).toBeNull();
+    expect(overview.summary.knownContractAmountYuan).toBe("2888950.2900");
+    expect(overview.summary.unknownContractCount).toBe(2);
+    expect(
+      formatV2ContractAmount({
+        amountYuan: overview.summary.contractAmountYuan,
+        knownAmountYuan: overview.summary.knownContractAmountYuan,
+        unknownCount: overview.summary.unknownContractCount,
+        fallbackCents: overview.summary.contractAmountCents,
+        emptyText: "—"
+      })
+    ).toBe("¥2,888,950.29（另含 2 份无固定总价合同）");
+  });
+
+  it("computes exact cents when all downstream V2 commitments are fixed whole cents", () => {
+    const projection = projectOverview({
+      id: "project-a",
+      code: "P-A",
+      name: "一号项目",
+      contractAmountCents: "0",
+      settlementAmountCents: "0",
+      payableAmountCents: "0",
+      actualReceiptsCents: "0",
+      supplierRefundsCents: "0",
+      actualPaidCents: "0",
+      approvedPendingPaymentCents: "0",
+      availableFundsCents: "0",
+      dataGaps: []
+    }).operatingProjection as OperatingProjectionAggregateReadModel;
+    projection.relationshipTotals = [
+      {
+        relationship: "inside",
+        label: "表内合同",
+        contractCommitmentCents: "15000000",
+        contractCommitmentYuan: "150000.0000",
+        knownContractCommitmentYuan: "150000.0000",
+        unknownContractCommitmentCount: 0,
+        confirmedCostCents: "0",
+        receivableCents: "0",
+        payableCents: "0",
+        interSubjectBalanceCents: "0",
+        interSubjectReceivableCents: "0",
+        interSubjectPayableCents: "0"
+      },
+      {
+        relationship: "upward",
+        label: "对上合同",
+        contractCommitmentCents: "90000000",
+        contractCommitmentYuan: "900000.0000",
+        knownContractCommitmentYuan: "900000.0000",
+        unknownContractCommitmentCount: 0,
+        confirmedCostCents: "0",
+        receivableCents: "0",
+        payableCents: "0",
+        interSubjectBalanceCents: "0",
+        interSubjectReceivableCents: "0",
+        interSubjectPayableCents: "0"
+      }
+    ];
+
+    const overview = buildExecutiveProjectOverview(projection, [
+      { id: "project-a", code: "P-A", name: "一号项目" }
+    ]);
+
+    expect(overview.summary.contractAmountCents).toBe("15000000");
+    expect(overview.summary.contractAmountYuan).toBe("150000.0000");
+    expect(overview.summary.knownContractAmountYuan).toBe("150000.0000");
+    expect(overview.summary.unknownContractCount).toBe(0);
+  });
+});
+
+describe("project-operating V2 dashboard formatters and drilldown helpers", () => {
+  it("formats fixed, mixed uncapped, uncapped-only, 4-decimal, and legacy contract amounts", () => {
+    expect(
+      formatV2ContractAmount({
+        amountYuan: "2888950.2900",
+        knownAmountYuan: "2888950.2900",
+        unknownCount: 0,
+        fallbackCents: "288895029"
+      })
+    ).toBe("¥2,888,950.29");
+
+    expect(
+      formatV2ContractAmount({
+        amountYuan: null,
+        knownAmountYuan: "2888950.2900",
+        unknownCount: 2,
+        fallbackCents: null
+      })
+    ).toBe("¥2,888,950.29（另含 2 份无固定总价合同）");
+
+    expect(
+      formatV2ContractAmount({
+        amountYuan: null,
+        knownAmountYuan: "0.0000",
+        unknownCount: 2,
+        fallbackCents: null
+      })
+    ).toBe("无固定总价（2 份）");
+
+    expect(
+      formatV2ContractAmount({
+        amountYuan: "1234.5678",
+        knownAmountYuan: "1234.5678",
+        unknownCount: 0,
+        fallbackCents: null
+      })
+    ).toBe("¥1,234.5678");
+
+    expect(
+      formatV2ContractAmount({
+        fallbackCents: "35000000"
+      })
+    ).toBe("¥350,000.00");
+
+    expect(formatV2ContractAmount({ fallbackCents: null, emptyText: "—" })).toBe("—");
+  });
+
+  it("detects upward contract commitment presence cleanly", () => {
+    const baseBusiness = projectOverview({
+      id: "project-a",
+      code: "P-A",
+      name: "一号项目",
+      contractAmountCents: "0",
+      settlementAmountCents: "0",
+      payableAmountCents: "0",
+      actualReceiptsCents: null,
+      supplierRefundsCents: null,
+      actualPaidCents: "0",
+      approvedPendingPaymentCents: "0",
+      availableFundsCents: null,
+      dataGaps: []
+    }).business;
+
+    expect(hasUpwardContractCommitment(baseBusiness)).toBe(false);
+    expect(
+      hasUpwardContractCommitment({
+        ...baseBusiness,
+        upwardKnownContractAmountYuan: "0.0000",
+        upwardUnknownContractCount: 0
+      })
+    ).toBe(false);
+    expect(
+      hasUpwardContractCommitment({
+        ...baseBusiness,
+        upwardKnownContractAmountYuan: "500000.0000",
+        upwardUnknownContractCount: 0
+      })
+    ).toBe(true);
+    expect(
+      hasUpwardContractCommitment({
+        ...baseBusiness,
+        upwardKnownContractAmountYuan: "0.0000",
+        upwardUnknownContractCount: 1
+      })
+    ).toBe(true);
+  });
+
+  it("sums V2 evidence knownSubtotalYuan and unknownCount instead of falling back to zero when amountCents is null", () => {
+    expect(
+      formatOperatingEvidenceSummary([
+        {
+          factCount: 3,
+          amountCents: null,
+          amountYuan: null,
+          knownSubtotalYuan: "2888950.2900",
+          unknownCount: 1
+        },
+        {
+          factCount: 2,
+          amountCents: null,
+          amountYuan: "100000.0000",
+          knownSubtotalYuan: "100000.0000",
+          unknownCount: 0
+        }
+      ])
+    ).toBe("5 笔 · ¥2,988,950.29（另含 1 项无固定总价）");
+
+    expect(
+      formatOperatingEvidenceSummary([
+        {
+          factCount: 2,
+          amountCents: null,
+          amountYuan: "450000.0000",
+          knownSubtotalYuan: "450000.0000",
+          unknownCount: 0
+        },
+        {
+          factCount: 0,
+          amountCents: "0",
+          amountYuan: "0.0000",
+          knownSubtotalYuan: "0.0000",
+          unknownCount: 0
+        }
+      ])
+    ).toBe("2 笔 · ¥450,000.00");
+
+    expect(
+      formatOperatingEvidenceSummary([
+        { factCount: 1, amountCents: "150000" },
+        { factCount: 1, amountCents: "50000" }
+      ])
+    ).toBe("2 笔 · ¥2,000.00");
+  });
+
+  it("formats drilldown categories, zero-settlement active contracts, historical advances, generic direct costs, and upward contracts", () => {
+    expect(contractDrilldownTableColumns.map((col) => col.colKey)).toEqual([
+      "contract",
+      "category",
+      "contractAmount",
+      "settled",
+      "paid",
+      "unpaid",
+      "approvalPending",
+      "approvedPending",
+      "actions"
+    ]);
+
+    const zeroSettledInside = {
+      contractKey: "c-1",
+      contractCode: "HT-001",
+      contractName: "钢筋采购合同",
+      counterpartyName: "华南钢材有限公司",
+      contractKindLabel: "表内合同" as const,
+      contractRelationship: "inside" as const,
+      isInternalUpward: false,
+      amountNature: "fixed" as const,
+      contractAmountYuan: "1200000.0000",
+      sourceMode: "historical_takeover" as const,
+      settledCents: "0",
+      paidCents: "0",
+      unpaidCents: "0",
+      historicalAdvanceBalanceCents: "0",
+      historicalDirectCostCents: "0",
+      approvalPendingRequestCents: "0",
+      approvedPendingPaymentCents: "0",
+      detailPath: "/合同管理/c-1"
+    };
+    expect(isContractDrilldownUpward(zeroSettledInside)).toBe(false);
+    expect(contractDrilldownCategoryBadge(zeroSettledInside)).toEqual({
+      label: "表内合同",
+      theme: "primary"
+    });
+    expect(contractDrilldownSourceLabel(zeroSettledInside.sourceMode)).toBe("历史接管");
+    expect(formatContractDrilldownAmount(zeroSettledInside)).toBe("¥1,200,000.00");
+    expect(formatContractDrilldownMoneyCents(zeroSettledInside.settledCents)).toBe("¥0.00");
+    expect(contractDrilldownPaidHints(zeroSettledInside)).toEqual([]);
+
+    const advanceAndGeneric = {
+      ...zeroSettledInside,
+      contractKey: "c-2",
+      contractRelationship: "outside" as const,
+      contractKindLabel: "表外合同" as const,
+      amountNature: "uncapped" as const,
+      contractAmountYuan: null,
+      sourceMode: "post_sign_record" as const,
+      paidCents: "3500000",
+      historicalAdvanceBalanceCents: "2000000",
+      historicalDirectCostCents: "1500000"
+    };
+    expect(contractDrilldownCategoryBadge(advanceAndGeneric)).toEqual({
+      label: "表外合同",
+      theme: "default"
+    });
+    expect(contractDrilldownSourceLabel(advanceAndGeneric.sourceMode)).toBe("已签补录");
+    expect(formatContractDrilldownAmount(advanceAndGeneric)).toBe("无固定总价");
+    expect(contractDrilldownPaidHints(advanceAndGeneric)).toEqual([
+      "含预付余额 ¥20,000.00",
+      "通用期初入成本 ¥15,000.00"
+    ]);
+
+    const upwardRow = {
+      ...zeroSettledInside,
+      contractKey: "u-1",
+      contractCode: "UP-001",
+      contractName: "施工企业对上分包协议",
+      contractKindLabel: "对上合同" as const,
+      contractRelationship: "upward" as const,
+      isInternalUpward: true,
+      settledCents: "50000000",
+      paidCents: "30000000",
+      unpaidCents: "20000000",
+      detailPath: "/合同工作台/已签补录?type=upward&projectId=proj-1"
+    };
+    expect(isContractDrilldownUpward(upwardRow)).toBe(true);
+    expect(contractDrilldownCategoryBadge(upwardRow)).toEqual({
+      label: "对上·内部往来",
+      theme: "warning",
+      note: "对上·内部往来（已结/已收/未收），项目合并自动抵销"
     });
   });
 });

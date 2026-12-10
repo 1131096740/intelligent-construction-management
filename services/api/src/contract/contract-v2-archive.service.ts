@@ -293,6 +293,38 @@ export class ContractV2ArchiveService {
     let transactionError: unknown;
     let archivedDownstreamParty: EnsureDownstreamBusinessPartyInput | null = null;
     try {
+      // Pre-download and parse immutable archive & source files OUTSIDE the locking DB transaction
+      // so COS HTTP calls and PDFDocument.load never run while holding FOR UPDATE row locks.
+      const preverifiedFiles = new Map<string, { sizeBytes: number; sha256: string; pdfPageCount: number | null; pdfInvalid: boolean }>();
+      const preverifyFile = async (targetFileId: string, parsePdf: boolean) => {
+        if (preverifiedFiles.has(targetFileId)) {
+          const existing = preverifiedFiles.get(targetFileId)!;
+          if (!parsePdf || existing.pdfPageCount !== null || existing.pdfInvalid) return;
+        }
+        try {
+          const loaded = await this.files.getFileBuffer(targetFileId);
+          const digest = sha(loaded.buffer);
+          let pdfPageCount: number | null = null;
+          let pdfInvalid = false;
+          if (parsePdf) {
+            try {
+              const parsed = await PDFDocument.load(loaded.buffer);
+              pdfPageCount = parsed.getPageCount();
+            } catch {
+              pdfInvalid = true;
+            }
+          }
+          preverifiedFiles.set(targetFileId, {
+            sizeBytes: loaded.buffer.length,
+            sha256: digest,
+            pdfPageCount,
+            pdfInvalid
+          });
+        } catch {
+          // Defer errors to inside the transaction so permission/conflict precedence stays identical.
+        }
+      };
+
       const preflightVersion = await this.prisma.contractVersion.findUnique({ where: { id: versionId } });
       const preflightContract = preflightVersion
         ? await this.prisma.contract.findUnique({ where: { id: preflightVersion.contractId } })
@@ -317,9 +349,16 @@ export class ContractV2ArchiveService {
       ) {
         const primaryFileId = input.fileIds[0];
         const stored = await this.files.getFileBuffer(primaryFileId);
+        const primaryDigest = sha(stored.buffer);
+        const parsedPdf = await PDFDocument.load(stored.buffer).catch(() => null);
+        const pageCount = parsedPdf?.getPageCount() ?? 0;
+        preverifiedFiles.set(primaryFileId, {
+          sizeBytes: stored.buffer.length,
+          sha256: primaryDigest,
+          pdfPageCount: parsedPdf ? pageCount : null,
+          pdfInvalid: parsedPdf === null
+        });
         if (stored.file.mimeType === "application/pdf" && stored.buffer.length > 0 && stored.file.sizeBytes === stored.buffer.length) {
-          const parsedPdf = await PDFDocument.load(stored.buffer).catch(() => null);
-          const pageCount = parsedPdf?.getPageCount() ?? 0;
           if (pageCount > 0) {
             if (typeof this.files.uploadPrivateFile === "function") {
               const copied = await this.files.uploadPrivateFile({
@@ -331,19 +370,43 @@ export class ContractV2ArchiveService {
               });
               preparedAppendix = {
                 fileId: copied.id,
-                contentSha256: copied.contentSha256 ?? sha(stored.buffer),
+                contentSha256: copied.contentSha256 ?? primaryDigest,
                 sizeBytes: copied.sizeBytes,
                 pageCount
               };
             } else {
               preparedAppendix = {
                 fileId: stored.file.id,
-                contentSha256: stored.file.contentSha256 ?? sha(stored.buffer),
+                contentSha256: stored.file.contentSha256 ?? primaryDigest,
                 sizeBytes: stored.file.sizeBytes,
                 pageCount
               };
             }
           }
+        }
+      }
+      if (
+        preflightVersion &&
+        preflightVersion.signingSubjectType === "our_company" &&
+        preflightContract &&
+        preflightContract.ownerUserId === actor &&
+        !preflightContract.voidedAt &&
+        typeof this.prisma.approvalInstance?.findUnique === "function"
+      ) {
+        const preflightRound = await this.prisma.approvalInstance
+          .findUnique({ where: { id: input.expectedApprovalInstanceId } })
+          .catch(() => null);
+        const preflightSnapshot = contractRoundSubmissionSnapshot(preflightRound?.frozenNodes);
+        const sourceRefs = Array.isArray(preflightSnapshot?.files)
+          ? preflightSnapshot.files.map(object)
+          : [];
+        for (const ref of sourceRefs) {
+          if (typeof ref.fileId === "string" && ref.fileId) {
+            await preverifyFile(ref.fileId, false);
+          }
+        }
+        for (const candidateFileId of input.fileIds) {
+          await preverifyFile(candidateFileId, true);
         }
       }
       const prepared = await this.prisma.$transaction(async tx => {
@@ -495,8 +558,15 @@ export class ContractV2ArchiveService {
           if (input.fileIds.some(fileId => sourceIds.includes(fileId))) conflict("双方盖章扫描件须与正文 PDF 和乙方回传件分开上传");
           await this.lockArchiveFiles(tx, input.fileIds, sourceIds);
           const source = await assertRichSubmissionFiles(tx, versionId, snapshot);
-          const pdf = await this.files.getFileBuffer(source.pdf.fileId, tx);
-          if (sha(pdf.buffer) !== source.pdf.contentSha256 || pdf.buffer.length !== source.pdf.sizeBytes) conflict("本轮合同正文 PDF 校验失败");
+          const preverifiedPdf = preverifiedFiles.get(source.pdf.fileId);
+          if (preverifiedPdf) {
+            if (preverifiedPdf.sha256 !== source.pdf.contentSha256 || preverifiedPdf.sizeBytes !== source.pdf.sizeBytes) {
+              conflict("本轮合同正文 PDF 校验失败");
+            }
+          } else {
+            const pdf = await this.files.getFileBuffer(source.pdf.fileId, tx);
+            if (sha(pdf.buffer) !== source.pdf.contentSha256 || pdf.buffer.length !== source.pdf.sizeBytes) conflict("本轮合同正文 PDF 校验失败");
+          }
           generatedDocumentFiles = { word: null, pdf: source.pdf };
           richEvidence = { bodySource: "rich_html_pdf", counterpartySignedFiles: source.counterpartySignedFiles };
         } else {
@@ -507,9 +577,15 @@ export class ContractV2ArchiveService {
           await this.lockArchiveFiles(tx, input.fileIds, refs.map(ref => String(ref.fileId)));
 
           for (const ref of refs) {
-            const file = await tx.fileObject.findUnique({ where: { id: String(ref.fileId) } });
-            const data = await this.files.getFileBuffer(String(ref.fileId), tx);
-            if (!file || file.storageStatus !== "active" || file.sizeBytes !== ref.sizeBytes || file.mimeType !== ref.mimeType || file.contentSha256 !== ref.contentSha256 || sha(data.buffer) !== ref.contentSha256 || data.buffer.length !== ref.sizeBytes) conflict("本轮生成文书校验失败，请核对原文件");
+            const refFileId = String(ref.fileId);
+            const file = await tx.fileObject.findUnique({ where: { id: refFileId } });
+            const preverifiedRef = preverifiedFiles.get(refFileId);
+            if (preverifiedRef) {
+              if (!file || file.storageStatus !== "active" || file.sizeBytes !== ref.sizeBytes || file.mimeType !== ref.mimeType || file.contentSha256 !== ref.contentSha256 || preverifiedRef.sha256 !== ref.contentSha256 || preverifiedRef.sizeBytes !== ref.sizeBytes) conflict("本轮生成文书校验失败，请核对原文件");
+            } else {
+              const data = await this.files.getFileBuffer(refFileId, tx);
+              if (!file || file.storageStatus !== "active" || file.sizeBytes !== ref.sizeBytes || file.mimeType !== ref.mimeType || file.contentSha256 !== ref.contentSha256 || sha(data.buffer) !== ref.contentSha256 || data.buffer.length !== ref.sizeBytes) conflict("本轮生成文书校验失败，请核对原文件");
+            }
           }
           generatedDocumentId = generated.id;
           generatedDocumentFiles = { word: refs[0], pdf: refs[1] };
@@ -518,10 +594,17 @@ export class ContractV2ArchiveService {
         for (const [displayOrder, fileId] of input.fileIds.entries()) {
           await this.files.assertCanAttachUnlinkedFile(tx, fileId, actor, versionId);
           const file = await tx.fileObject.findUniqueOrThrow({ where: { id: fileId } });
-          const data = await this.files.getFileBuffer(fileId, tx);
-          if (file.mimeType !== "application/pdf" || file.sizeBytes <= 0 || file.sizeBytes !== data.buffer.length || file.contentSha256 !== sha(data.buffer)) throw new BadRequestException("双方签章原件必须是可校验的PDF文件");
-          const pdf = await PDFDocument.load(data.buffer).catch(() => { throw new BadRequestException("归档PDF无法解析，请重新核对原件"); });
-          if (!pdf.getPageCount()) throw new BadRequestException("归档PDF不能为空");
+          const preverifiedCandidate = preverifiedFiles.get(fileId);
+          if (preverifiedCandidate && (preverifiedCandidate.pdfPageCount !== null || preverifiedCandidate.pdfInvalid)) {
+            if (file.mimeType !== "application/pdf" || file.sizeBytes <= 0 || file.sizeBytes !== preverifiedCandidate.sizeBytes || file.contentSha256 !== preverifiedCandidate.sha256) throw new BadRequestException("双方签章原件必须是可校验的PDF文件");
+            if (preverifiedCandidate.pdfInvalid) throw new BadRequestException("归档PDF无法解析，请重新核对原件");
+            if (!preverifiedCandidate.pdfPageCount) throw new BadRequestException("归档PDF不能为空");
+          } else {
+            const data = await this.files.getFileBuffer(fileId, tx);
+            if (file.mimeType !== "application/pdf" || file.sizeBytes <= 0 || file.sizeBytes !== data.buffer.length || file.contentSha256 !== sha(data.buffer)) throw new BadRequestException("双方签章原件必须是可校验的PDF文件");
+            const pdf = await PDFDocument.load(data.buffer).catch(() => { throw new BadRequestException("归档PDF无法解析，请重新核对原件"); });
+            if (!pdf.getPageCount()) throw new BadRequestException("归档PDF不能为空");
+          }
           manifest.push({ fileId, displayOrder, mimeType: file.mimeType, sizeBytes: file.sizeBytes, contentSha256: file.contentSha256 });
         }
         const ref = `contract:${contract.id}`, revision = `${version.id}:${version.documentContentRevision}`;

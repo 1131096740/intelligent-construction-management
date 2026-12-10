@@ -4,6 +4,7 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
@@ -2326,7 +2327,10 @@ function canInvalidateInvoiceRow(row: {
             </div>
           </div>
           <div class="payment-detail-header__actions">
-            <router-link :to="{ path: `/零星材料付款/${encodeURIComponent(payment.id)}`, query: { tab: 'executions' } }">查看业务原单</router-link>
+            <JgBusinessRecordLink
+              :to="{ path: `/零星材料付款/${encodeURIComponent(payment.id)}`, query: { tab: 'executions' } }"
+              label="查看业务原单"
+            />
             <t-button
               v-if="workbenchAction === 'register' && canRegisterInWorkbench && !executionVisible"
               theme="primary"
@@ -2746,14 +2750,13 @@ function canInvalidateInvoiceRow(row: {
               <strong>{{ money(row.amountCents) }}</strong>
             </template><template #actualPayer="{row}">
               {{ row.actualPayerCompanyName ?? "待核对" }}
-              <router-link
+              <JgBusinessRecordLink
                 v-if="row.relationshipEntryId"
                 :to="{path: '/公司互转台账', query: {
                   projectId: payment.project.id, originalOperationalPaymentId: row.relationshipEntryId, view: 'history'
                 }}"
-              >
-                查看原债
-              </router-link>
+                label="查看原债"
+              />
             </template><template #executedBy="{row}">
               {{ row.executedBy.name }}
             </template><template #vouchers="{row}">
@@ -2900,7 +2903,17 @@ function canInvalidateInvoiceRow(row: {
         <section>
           <header><h3>关联采购原单</h3><p>以采购申请提交时内容和材料为准，不与付款材料、价格或票据条件混合。</p></header>
           <dl class="detail-grid">
-            <div><dt>关联采购单号</dt><dd>{{ payment.procurement.code }}</dd></div>
+            <div>
+              <dt>关联采购单号</dt>
+              <dd>
+                <JgBusinessRecordLink
+                  business-type="spot_procurement"
+                  :record-id="payment.procurement.id"
+                  :label="payment.procurement.code"
+                  mono
+                />
+              </dd>
+            </div>
             <div><dt>采购项目</dt><dd>{{ payment.project.name }}</dd></div>
             <div><dt>采购事由</dt><dd>{{ detail.procurementVersion.reason || "—" }}</dd></div>
             <div><dt>采购备注</dt><dd>{{ detail.procurementVersion.note || "—" }}</dd></div>
@@ -2936,12 +2949,12 @@ function canInvalidateInvoiceRow(row: {
             description="暂无关联的采购材料明细"
           />
           <div class="action-buttons">
-            <t-button
-              variant="outline"
-              @click="router.push(`/零星采购/${payment.procurement.id}`)"
-            >
-              查看当前采购单、审批与 PDF 可用性
-            </t-button>
+            <JgBusinessRecordLink
+              business-type="spot_procurement"
+              :record-id="payment.procurement.id"
+              appearance="button-outline"
+              label="查看当前采购单、审批与 PDF 可用性"
+            />
           </div>
           <small>审批单与 PDF 是否可下载，以关联采购原单当前返回的服务端事实为准。</small>
         </section>

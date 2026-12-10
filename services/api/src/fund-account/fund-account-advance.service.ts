@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { runReadOnlyTransaction } from "../database/serializable-transaction";
 import { rejectedFundAdvanceWithoutWrite } from "./fund-account-advance-conflict";
 import type { RegisterCompanyOwnedFundReceiptDto, RegisterFundAccountAdvanceDto } from "./fund-account-advance.dto";
 import { assertPublicCashCustodian } from "./public-cash-custodian";
@@ -21,7 +22,7 @@ export class FundAccountAdvanceService {
   }
 
   async contributorOptions(actorId: string) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.includes("comprehensive_director") && !roles.includes("finance_staff") && !roles.includes("finance_director")) {
         throw new ForbiddenException("当前公司级岗位无权登记垫资到账");
@@ -35,11 +36,11 @@ export class FundAccountAdvanceService {
         }),
       ]);
       return { companies, constructionEnterprises, canRegisterCompanyOwned: roles.includes("finance_director") };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async companyOwnedBankOptions(actorId: string, companyId: string) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       if (!(await this.activeRoles(tx, actorId)).includes("finance_director")) {
         throw new ForbiddenException("公司自有本金由财务主管核对登记");
       }
@@ -51,7 +52,7 @@ export class FundAccountAdvanceService {
       return rows.map(row => ({
         value: row.reference, occurredOn: chinaDateOnly(row.occurredAt), amountYuan: businessAmountFromLegacyCents(row.amountCents),
       }));
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   register(actorId: string, input: RegisterFundAccountAdvanceDto) {

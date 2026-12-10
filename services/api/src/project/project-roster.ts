@@ -10,6 +10,7 @@ import {
   requiredTrimmed,
   unique
 } from "./project-common";
+import { autoActivateProjectOperatingLedgerIfReadyInTransaction } from "./project-operating-activation";
 
 const ROLE_LABELS: Record<RoleKey, string> = {
   chairman: "董事长",
@@ -221,6 +222,12 @@ export async function assignAffiliate(
           effectiveFrom: effectiveFrom.toISOString(),
           changeReason
         }
+      });
+      await autoActivateProjectOperatingLedgerIfReadyInTransaction(tx, {
+        projectId,
+        actorUserId,
+        audit: deps.audit,
+        triggerSource: "affiliate_assignment"
       });
       return assignment;
     });
