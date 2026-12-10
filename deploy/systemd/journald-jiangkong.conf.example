@@ -1,0 +1,20 @@
+# =============================================================================
+# systemd-journald Disk Quota Drop-In Template (Issue #664 / Wave 3B)
+# Target path on jgzg-prod (OWNER-APPROVED PRODUCTION ROLLOUT ONLY):
+#   /etc/systemd/journald.conf.d/99-jiangkong.conf
+#
+# Prevents journal logs from growing unchecked on the 59 GiB Lighthouse disk.
+# Apply:
+#   sudo install -d -m 0755 /etc/systemd/journald.conf.d
+#   sudo install -m 0644 deploy/systemd/journald-jiangkong.conf.example \
+#     /etc/systemd/journald.conf.d/99-jiangkong.conf
+#   sudo systemctl restart systemd-journald
+#   sudo journalctl --disk-usage
+# =============================================================================
+
+[Journal]
+Storage=persistent
+Compress=yes
+SystemMaxUse=250M
+SystemKeepFree=2G
+MaxRetentionSec=14day
