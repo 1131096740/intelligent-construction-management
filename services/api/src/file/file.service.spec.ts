@@ -3259,6 +3259,7 @@ describe("FileService", () => {
           body: new Uint8Array(Buffer.from("private-file"))
         })
       );
+
       expect(fetchMock).toHaveBeenLastCalledWith(
         "https://private-bucket.cos.ap-guangzhou.myqcloud.com/uploads/%E5%90%88%E5%90%8C.pdf",
         expect.objectContaining({
@@ -3271,6 +3272,18 @@ describe("FileService", () => {
           })
         })
       );
+
+      // Verify zero-copy Uint8Array view (shares backing ArrayBuffer & byteOffset, no RAM doubling).
+      const backing = Buffer.from("PREFIX-zero-copy-payload-SUFFIX");
+      const sliced = backing.subarray(7, 24);
+      fetchMock.mockClear();
+      await privateStorage.write("uploads/zero-copy.bin", sliced);
+      const putInit = fetchMock.mock.calls[0]?.[1] as { body?: Uint8Array } | undefined;
+      expect(putInit?.body).toBeInstanceOf(Uint8Array);
+      expect(putInit?.body?.buffer).toBe(sliced.buffer);
+      expect(putInit?.body?.byteOffset).toBe(sliced.byteOffset);
+      expect(putInit?.body?.byteLength).toBe(sliced.byteLength);
+      expect(Buffer.from(putInit!.body!).toString("utf8")).toBe("zero-copy-payload");
     } finally {
       dateNowMock.mockRestore();
       fetchMock.mockRestore();
