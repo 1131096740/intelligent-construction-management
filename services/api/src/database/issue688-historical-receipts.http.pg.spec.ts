@@ -259,11 +259,11 @@ testFn(
                 : JSON.stringify(body)
         });
         const text = await response.text();
-        let json: any = text;
+        let json;
         try {
           json = text ? JSON.parse(text) : null;
         } catch {
-          // keep text
+          json = text;
         }
         const allowed = Array.isArray(expectedStatuses) ? expectedStatuses : [expectedStatuses];
         if (!allowed.includes(response.status)) {
@@ -1240,7 +1240,15 @@ testFn(
         actors.financeAccountant.token
       );
       expect(prListAcc.body.payableScopeKeys).toEqual([]);
-      const prItems: any[] = prListAcc.body.items;
+      const prItems: Array<{
+        sourceId: string;
+        sourceKind: string;
+        principalYuan: string;
+        originalAmountYuan: string;
+        historicalRepaidYuan: string;
+        availableYuan: string;
+        canApply: boolean;
+      }> = prListAcc.body.items;
       expect(prItems.some((item) => item.sourceId === advUnknownFull.body.id)).toBe(false);
       expect(prItems.some((item) => item.sourceId === advPending.body.id)).toBe(false);
       const partialItem = prItems.find((item) => item.sourceId === advPartial.body.id);
@@ -1429,7 +1437,7 @@ testFn(
       // =========================================================================
       // 6a. Verify GET /fund-accounts `canRegisterAdvance` non-custodian leak fix
       const fundAccOther = await exchange("s6-fa-other-200", "GET", "/fund-accounts", 200, actors.otherCompDir.token);
-      expect(fundAccOther.body.accounts.find((a: any) => a.scopeKey === "public_cash")).toMatchObject({
+      expect(fundAccOther.body.accounts.find((a: { scopeKey: string }) => a.scopeKey === "public_cash")).toMatchObject({
         isPublicCashCustodian: false,
         canRegisterPostOpeningAdvance: false,
         canRegisterHistoricalAdvance: false,
@@ -1437,7 +1445,7 @@ testFn(
       });
 
       const fundAccKeeper = await exchange("s6-fa-keeper-200", "GET", "/fund-accounts", 200, actors.keeper.token);
-      expect(fundAccKeeper.body.accounts.find((a: any) => a.scopeKey === "public_cash")).toMatchObject({
+      expect(fundAccKeeper.body.accounts.find((a: { scopeKey: string }) => a.scopeKey === "public_cash")).toMatchObject({
         isPublicCashCustodian: true,
         canRegisterPostOpeningAdvance: true,
         canRegisterHistoricalAdvance: true,
@@ -1445,7 +1453,7 @@ testFn(
       });
 
       const fundAccDual = await exchange("s6-fa-dual-200", "GET", "/fund-accounts", 200, actors.dualHat.token);
-      expect(fundAccDual.body.accounts.find((a: any) => a.scopeKey === "public_cash")).toMatchObject({
+      expect(fundAccDual.body.accounts.find((a: { scopeKey: string }) => a.scopeKey === "public_cash")).toMatchObject({
         isPublicCashCustodian: false,
         canRegisterPostOpeningAdvance: false,
         canRegisterHistoricalAdvance: true,
@@ -1868,20 +1876,31 @@ testFn(
         200,
         actors.financeDirector.token
       );
-      const insideIds = optionsRes.body.insideContracts.map((c: any) => c.id);
+      const insideContracts: Array<{
+        id: string;
+        companyEntityId?: string | null;
+        companyEntityName?: string | null;
+      }> = optionsRes.body.insideContracts;
+      const insideIds = insideContracts.map((c) => c.id);
       expect(insideIds).toContain(insideSnapshotContract.id);
       expect(insideIds).not.toContain(draftInsideContract.id);
       expect(insideIds).not.toContain(affiliateContract.id);
-      const snapOpt = optionsRes.body.insideContracts.find((c: any) => c.id === insideSnapshotContract.id);
-      expect(snapOpt.companyEntityId).toBe(companyA.id);
-      expect(snapOpt.companyEntityName).toBe(companyA.name);
+      const snapOpt = insideContracts.find((c) => c.id === insideSnapshotContract.id);
+      expect(snapOpt?.companyEntityId).toBe(companyA.id);
+      expect(snapOpt?.companyEntityName).toBe(companyA.name);
 
-      const outsideOpts: any[] = optionsRes.body.outsideContracts;
+      const outsideOpts: Array<{
+        linkType: string;
+        affiliateContractFactId?: string | null;
+        contractId?: string | null;
+        hasConfirmedSettlement?: boolean;
+        unsettledHistoricalAdvanceWarning?: boolean;
+      }> = optionsRes.body.outsideContracts;
       expect(outsideOpts.some((c) => c.linkType === "affiliate_fact" && c.affiliateContractFactId === factContract.id)).toBe(true);
       const affOpt = outsideOpts.find((c) => c.linkType === "affiliate_contract" && c.contractId === affiliateContract.id);
       expect(affOpt).toBeDefined();
-      expect(affOpt.hasConfirmedSettlement).toBe(false);
-      expect(affOpt.unsettledHistoricalAdvanceWarning).toBe(true);
+      expect(affOpt?.hasConfirmedSettlement).toBe(false);
+      expect(affOpt?.unsettledHistoricalAdvanceWarning).toBe(true);
 
       // Register outside_contract cash return linked to #665 affiliate Contract.id!
       const outsideAffCr = await exchange(
