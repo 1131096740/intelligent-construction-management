@@ -1,0 +1,42 @@
+-- ============================================================================
+-- PostgreSQL 16 Runtime Role Timeout Guard & Observability Template
+-- Issue #658 (Wave 1A) — OWNER-APPROVED PRODUCTION ROLLOUT ONLY
+--
+-- Prerequisites:
+--   1. /etc/postgresql/16/main/conf.d/99-jiangkong-tuning.conf installed and
+--      PostgreSQL 16 restarted so shared_preload_libraries includes
+--      'pg_stat_statements'.
+--   2. Execute as PostgreSQL superuser (e.g. `sudo -u postgres psql -d jiangkong`).
+--   3. Do NOT apply statement_timeout / lock_timeout to migration owner role
+--      (`jiangkong`) so long-running migrations and pg_dump backups stay unaffected.
+-- ============================================================================
+
+-- 1. Enable query statistics extension (pre-installed 1.10 on PG 16.14 host)
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+
+-- 2. Apply defensive timeouts strictly to the application runtime role
+ALTER ROLE jiangkong_runtime SET statement_timeout = '30s';
+ALTER ROLE jiangkong_runtime SET lock_timeout = '10s';
+ALTER ROLE jiangkong_runtime SET idle_in_transaction_session_timeout = '30s';
+
+-- ============================================================================
+-- Read-Only Verification Queries (run after applying above)
+-- ============================================================================
+-- SELECT r.rolname, s.setconfig
+-- FROM pg_db_role_setting s
+-- JOIN pg_roles r ON r.oid = s.setrole
+-- WHERE r.rolname = 'jiangkong_runtime';
+--
+-- SELECT extname, extversion
+-- FROM pg_extension
+-- WHERE extname IN ('pg_trgm', 'pg_stat_statements')
+-- ORDER BY extname;
+--
+-- SELECT count(*) AS tracked_statements FROM pg_stat_statements;
+
+-- ============================================================================
+-- Rollback SQL (run as superuser if needed)
+-- ============================================================================
+-- ALTER ROLE jiangkong_runtime RESET statement_timeout;
+-- ALTER ROLE jiangkong_runtime RESET lock_timeout;
+-- ALTER ROLE jiangkong_runtime RESET idle_in_transaction_session_timeout;

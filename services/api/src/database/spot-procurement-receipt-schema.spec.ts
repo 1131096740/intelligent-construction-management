@@ -116,8 +116,7 @@ const EXPECTED_MODELS: Record<(typeof REQUIRED_MODELS)[number], ModelExpectation
     [
       "@@unique([receiptId, receiptRevisionNo, procurementId, procurementVersionId, procurementLineId])",
       "@@index([procurementId, procurementVersionId])",
-      "@@index([procurementVersionId, procurementLineId])",
-      "@@index([receiptId, receiptRevisionNo])"
+      "@@index([procurementVersionId, procurementLineId])"
     ]
   ),
   SpotProcurementReceiptPhoto: expectedModel(
@@ -346,7 +345,8 @@ const EXPECTED_MODELS: Record<(typeof REQUIRED_MODELS)[number], ModelExpectation
       "@@index([procurementLineId, invalidatedAt])",
       "@@index([paymentId, invalidatedAt])",
       "@@index([receiptId, receiptRevisionNo])",
-      "@@index([projectId, procurementId])"
+      "@@index([projectId, procurementId])",
+      '@@index([procurementId, invalidatedAt], map: "InvoiceAllocation_procurementId_invalidatedAt_idx")'
     ]
   ),
   NoInvoiceConfirmation: expectedModel(
@@ -378,7 +378,8 @@ const EXPECTED_MODELS: Record<(typeof REQUIRED_MODELS)[number], ModelExpectation
       "@@index([procurementLineId, status])",
       "@@index([receiptId, receiptRevisionNo])",
       "@@index([paymentId])",
-      "@@index([proofFileId])"
+      "@@index([proofFileId])",
+      '@@index([procurementId, status], map: "NoInvoiceConfirmation_procurementId_status_idx")'
     ]
   ),
   InvoiceExceptionConfirmation: expectedModel(
@@ -417,7 +418,8 @@ const EXPECTED_MODELS: Record<(typeof REQUIRED_MODELS)[number], ModelExpectation
       "@@index([receiptId, receiptRevisionNo])",
       "@@index([paymentId])",
       "@@index([invoiceLineId])",
-      "@@index([proofFileId])"
+      "@@index([proofFileId])",
+      '@@index([procurementId, status], map: "InvoiceExceptionConfirmation_procurementId_status_idx")'
     ]
   )
 };
