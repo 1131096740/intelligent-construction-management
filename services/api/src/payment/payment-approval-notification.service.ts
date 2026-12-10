@@ -42,8 +42,44 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
     super(prisma, sms);
   }
 
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [KIND];
+  }
+
+  protected override canDispatchOutbox(): boolean {
+    return this.canStartPolling() && !this.writeFreeze.isFrozen("payment");
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
+  }
+
+  protected override async dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+    if (!this.sms.available() || intentIds.length === 0) return;
+    if (this.writeFreeze.isFrozen("payment")) {
+      throw new Error("payment_write_freeze_active");
+    }
+    const intents = await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
+      SELECT queued.* FROM "ApprovalActionLog" queued
+      WHERE queued."action" = 'system_notification' AND queued."metadata"->>'kind' = ${KIND}
+        AND queued."metadata"->>'event' = 'queued'
+        AND queued."id" IN (${Prisma.join(intentIds)})
+        AND NOT EXISTS (SELECT 1 FROM "ApprovalActionLog" receipt
+          WHERE receipt."approvalInstanceId" = queued."approvalInstanceId" AND receipt."action" = 'system_notification'
+            AND receipt."metadata"->>'kind' = ${KIND} AND receipt."metadata"->>'intentId' = queued."id")
+      ORDER BY queued."createdAt", queued."id" LIMIT 100
+    `);
+    for (const intent of intents) {
+      if (this.writeFreeze.isFrozen("payment")) {
+        throw new Error("payment_write_freeze_active");
+      }
+      const dispatch = await this.prisma.$transaction(tx => this.claim(tx, intent));
+      if (!dispatch) continue;
+      const result = await (dispatch.rich
+        ? this.sms.sendDutyIntent(dispatch.phone, dispatch.rich)
+        : this.sms.send(dispatch.phone, dispatch.label, dispatch.dutyName, dispatch.code)).catch(() => ({ status: "unknown" }));
+      await this.append(this.prisma, intent, result.status, "terminal");
+    }
   }
 
   async queue(tx: Prisma.TransactionClient, payment: PendingPayment, round: ApprovalInstance, transition: ApprovalActionLog | null) {

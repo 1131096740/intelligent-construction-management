@@ -1,5 +1,10 @@
-import { Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import { Logger, type OnApplicationShutdown, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import type { AuditLog, Prisma } from "@prisma/client";
+import {
+  DUTY_NOTIFICATION_OUTBOX_CHANNEL,
+  emitLocalWorkerWake,
+  shouldRunBackgroundWorkers
+} from "../common/background-worker-runtime";
 import type { PrismaService } from "../database/prisma.service";
 import type { ApprovalSmsService } from "./approval-sms.service";
 import {
@@ -8,11 +13,18 @@ import {
   retryFailedAuditDutyNotice,
   type DutyDispatchMessage
 } from "./audit-duty-notification-delivery";
+import {
+  DUTY_OUTBOX_IDLE_BASE_MS,
+  getDutyNotificationOutboxDispatcher
+} from "./duty-notification-outbox-dispatcher";
 
-export const DUTY_NOTIFICATION_POLL_INTERVAL_MS = 60_000;
+/** Base idle interval of the unified DutyNotificationOutbox dispatcher (backs off up to 5 min). */
+export const DUTY_NOTIFICATION_POLL_INTERVAL_MS = DUTY_OUTBOX_IDLE_BASE_MS;
 
-export abstract class DutyNotificationPollingBase implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
+export abstract class DutyNotificationPollingBase
+  implements OnModuleInit, OnModuleDestroy, OnApplicationShutdown
+{
+  private unregisterOutbox?: () => void;
   protected readonly logger: Logger;
 
   protected constructor(
@@ -27,28 +39,68 @@ export abstract class DutyNotificationPollingBase implements OnModuleInit, OnMod
     return this.sms.available();
   }
 
+  /**
+   * Dynamic per-tick readiness gate for the unified outbox dispatcher.
+   * Defaults to `canStartPolling()`; subclasses with runtime freeze gates (e.g. payment
+   * write freeze) override this so frozen rows remain pending instead of being claimed.
+   */
+  protected canDispatchOutbox(): boolean {
+    return this.canStartPolling();
+  }
+
+  /**
+   * Outbox `noticeKind` keys owned by this service.
+   * Registered with the single unified DutyNotificationOutboxDispatcher so idle ticks
+   * never scan AuditLog or ApprovalActionLog.
+   */
+  protected get dutyNoticeKinds(): readonly string[] {
+    return [];
+  }
+
   protected abstract runPollingTick(): Promise<void>;
 
+  /**
+   * Dispatches claimed outbox intent IDs for a specific `noticeKind`.
+   * Subclasses should let transient DB/runtime errors propagate so the unified
+   * outbox dispatcher can apply retry backoff instead of prematurely marking dispatched.
+   */
+  protected dispatchOutboxBatch(_kind: string, _intentIds: readonly string[]): Promise<void> {
+    void _kind;
+    void _intentIds;
+    return this.runPollingTick();
+  }
+
+  /** Optional low-frequency active-only roster reconciler (e.g. spot/general/expense). */
+  protected reconcilePendingDuties?(): Promise<boolean | void>;
+
   onModuleInit() {
-    if (
-      process.env.NODE_ENV === "test" ||
-      process.env.SKIP_DATABASE_CONNECT === "true" ||
-      !this.canStartPolling()
-    ) {
+    if (!shouldRunBackgroundWorkers() || !this.canStartPolling()) {
       return;
     }
-    this.timer = setInterval(() => {
-      void this.runPollingTick();
-    }, DUTY_NOTIFICATION_POLL_INTERVAL_MS);
-    this.timer.unref();
-    void this.runPollingTick();
+    if (this.unregisterOutbox) return;
+    const dispatcher = getDutyNotificationOutboxDispatcher(this.prisma);
+    this.unregisterOutbox = dispatcher.register({
+      id: this.constructor.name,
+      noticeKinds: this.dutyNoticeKinds,
+      canDispatch: () => this.canDispatchOutbox(),
+      dispatchBatch: (kind, intentIds) => this.dispatchOutboxBatch(kind, intentIds),
+      ...(this.reconcilePendingDuties
+        ? { reconcilePending: () => this.reconcilePendingDuties!() }
+        : {})
+    });
   }
 
   onModuleDestroy() {
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = undefined;
-    }
+    this.unregisterOutbox?.();
+    this.unregisterOutbox = undefined;
+  }
+
+  onApplicationShutdown() {
+    this.onModuleDestroy();
+  }
+
+  protected notifyOutboxQueued(kind?: string): void {
+    emitLocalWorkerWake(DUTY_NOTIFICATION_OUTBOX_CHANNEL, kind ?? "");
   }
 
   protected async runAfterCommit(warnMessage: string, work: () => Promise<void>): Promise<void> {
@@ -63,6 +115,10 @@ export abstract class DutyNotificationPollingBase implements OnModuleInit, OnMod
 export abstract class AuditDutyNotificationServiceBase extends DutyNotificationPollingBase {
   protected abstract readonly noticeKind: string;
   protected abstract readonly afterCommitWarnMessage: string;
+
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [this.noticeKind];
+  }
 
   protected abstract lockNoticeDuty(
     tx: Prisma.TransactionClient,
@@ -101,6 +157,22 @@ export abstract class AuditDutyNotificationServiceBase extends DutyNotificationP
 
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
+  }
+
+  protected override dispatchOutboxBatch(
+    _kind: string,
+    intentIds: readonly string[]
+  ): Promise<void> {
+    const access = this.noticeAccess();
+    return dispatchAuditDutyNotices(
+      this.prisma,
+      this.sms,
+      this.noticeKind,
+      access.lockDuty,
+      access.currentMessage,
+      access.prepareAudit,
+      intentIds
+    );
   }
 
   async afterCommit(): Promise<void> {

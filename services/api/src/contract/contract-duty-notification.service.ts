@@ -23,8 +23,26 @@ export class ContractDutyNotificationService extends DutyNotificationPollingBase
     super(prisma, sms);
   }
 
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [KIND];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
+  }
+
+  protected override async dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+    if (!this.sms.available() || intentIds.length === 0) return;
+    const events = await this.prisma.$queryRaw<AuditLog[]>(Prisma.sql`
+      SELECT queued.* FROM "AuditLog" queued
+      WHERE queued."businessType" = ${KIND} AND queued."action" = 'queued'
+        AND queued."id" IN (${Prisma.join(intentIds)})
+        AND NOT EXISTS (SELECT 1 FROM "AuditLog" receipt
+          WHERE receipt."businessType" = ${KIND}
+            AND receipt."metadata"->>'intentId' = queued."id")
+      ORDER BY queued."createdAt", queued."id" LIMIT 100
+    `);
+    for (const intent of events) await this.dispatch(intent);
   }
 
   static supports(version: Version) {

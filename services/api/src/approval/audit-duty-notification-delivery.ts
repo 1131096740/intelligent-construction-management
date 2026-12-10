@@ -3,6 +3,7 @@ import type { ApprovalDutySmsIntent } from "./approval-duty-sms-intent";
 import { resolveSmsDomainFromBusinessType, type ApprovalSmsRoute } from "./approval-sms-template-routing";
 import { Prisma, type AuditLog, type PrismaClient } from "@prisma/client";
 import { createHash } from "node:crypto";
+import { DUTY_NOTIFICATION_OUTBOX_CHANNEL, emitLocalWorkerWake } from "../common/background-worker-runtime";
 import type { ApprovalSmsService } from "./approval-sms.service";
 
 export function auditDutyNoticeId(kind: string, ...identity: string[]) {
@@ -38,12 +39,15 @@ export async function dispatchAuditDutyNotices(
   kind: string,
   lockDuty: (tx: Prisma.TransactionClient, businessId: string, intent: AuditLog) => Promise<boolean | void>,
   currentMessage: (tx: Prisma.TransactionClient, intent: AuditLog) => Promise<DutyDispatchMessage | null>,
-  prepareAudit?: PrepareNoticeAudit
+  prepareAudit?: PrepareNoticeAudit,
+  intentIds?: readonly string[]
 ) {
   if (!sms.available()) return;
+  if (intentIds && intentIds.length === 0) return;
   const intents = await prisma.$queryRaw<AuditLog[]>(Prisma.sql`
     SELECT queued.* FROM "AuditLog" queued
     WHERE queued."businessType" = ${kind} AND queued."action" = 'queued'
+      ${intentIds?.length ? Prisma.sql`AND queued."id" IN (${Prisma.join(intentIds)})` : Prisma.empty}
       AND NOT EXISTS (SELECT 1 FROM "AuditLog" outcome
         WHERE outcome."businessType" = ${kind} AND outcome."metadata"->>'intentId' = queued."id")
     ORDER BY queued."createdAt", queued."id" LIMIT 100
@@ -170,6 +174,9 @@ export function retryFailedAuditDutyNotice(access: NoticeAccess, businessId: str
       id: attemptId, action: "queued", businessType: access.kind, businessId, actorUserId: actorId,
       metadata: { ...attempt.metadata as Prisma.InputJsonObject, retryOf: expectedAttempt }
     }] });
+    if (inserted.count === 1) {
+      emitLocalWorkerWake(DUTY_NOTIFICATION_OUTBOX_CHANNEL, access.kind);
+    }
     return { status: { attemptId, status: "queued", canRetry: false } as const, enqueued: inserted.count === 1 };
   });
 }
