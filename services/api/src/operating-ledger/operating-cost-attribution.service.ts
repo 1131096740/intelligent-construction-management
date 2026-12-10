@@ -307,11 +307,11 @@ export class OperatingCostAttributionService {
         ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actor, input.password)
         : null;
     let linked = false;
-    return withSerializableRetry(
-      this.prisma,
-      async (tx) => {
-        linked = false;
-        const roles = await this.requireProject(tx, projectId, actor);
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          linked = false;
+          const roles = await this.requireProject(tx, projectId, actor);
         if (!canPerform(ROLE_KEYS.review, roles)) {
           throw new ForbiddenException("仅财务主管可以确认成本归属");
         }
@@ -441,14 +441,18 @@ export class OperatingCostAttributionService {
         });
         return this.readModel(current);
       },
-      { timeout: 20_000, rethrowRawOnExhausted: true }
-    ).catch(error => {
-      if (linked) translateExpenseCashCostConflict(error);
-      if (isSerializationConflictError(error)) {
-        throw new ConflictException(DEFAULT_SERIALIZATION_CONFLICT_MESSAGE);
-      }
-      throw error;
-    });
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          timeout: 20_000
+        }
+      )
+      .catch(error => {
+        if (linked) translateExpenseCashCostConflict(error);
+        if (isSerializationConflictError(error)) {
+          throw new ConflictException(DEFAULT_SERIALIZATION_CONFLICT_MESSAGE);
+        }
+        throw error;
+      });
   }
 
   private async readCandidates(

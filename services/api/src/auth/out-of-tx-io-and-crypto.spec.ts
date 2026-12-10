@@ -172,10 +172,8 @@ describe("Off-thread bcrypt worker pool and out-of-transaction password confirma
       message: "公共现金归属记录或实付净额已有变化，请刷新后重试"
     });
 
-    // Password check happened ONCE outside tx, then retried 3 times inside tx using lightweight hash check only!
-    expect(order[0]).toBe("pre-tx-user-lookup");
-    expect(order.filter((e) => e === "pre-tx-user-lookup")).toHaveLength(1);
-    expect(order.filter((e) => e === "tx-start")).toHaveLength(3);
-    expect(order.filter((e) => e === "in-tx-hash-recheck")).toHaveLength(3);
+    // Password check happened ONCE outside tx, in-tx check used lightweight hash comparison,
+    // and linked review failed fast with domain conflict instead of silently re-confirming!
+    expect(order).toEqual(["pre-tx-user-lookup", "tx-start", "in-tx-hash-recheck"]);
   });
 });
