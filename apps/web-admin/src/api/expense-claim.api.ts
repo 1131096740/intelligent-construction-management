@@ -1,6 +1,6 @@
 import { apiFetch } from "./api-fetch";
 import type { BusinessEntrySceneDefinition, GeneralProcurementPaymentCategory } from "@jiangkong/shared-domain";
-import { formatApiErrorMessage } from "./error-message";
+import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
 
 export type ExpenseClaimWorkbenchView = "all" | "drafts" | "in_progress" | "pending_funds" | "ended";
 export type ExpensePaymentSubjectKind = "company" | "public_cash" | "pending";
@@ -307,18 +307,20 @@ export interface CreatedExpenseClaim {
 async function ensureOk(response: Response): Promise<void> {
   if (response.ok) return;
   let message = `读取费用与报销工作台失败：${response.status}`;
+  let requestId = extractResponseRequestId(response.headers?.get("x-request-id"));
   try {
-    const data = (await response.clone().json()) as { message?: unknown };
+    const data = (await response.clone().json()) as { message?: unknown; requestId?: unknown };
+    requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
     const detail = typeof data.message === "string"
       ? data.message
       : Array.isArray(data.message)
         ? data.message.join("；")
         : message;
-    message = formatApiErrorMessage(detail, response.status, "读取费用与报销工作台失败");
+    message = formatApiErrorMessage(detail, response.status, "读取费用与报销工作台失败", requestId);
   } catch {
-    message = formatApiErrorMessage(message, response.status, "读取费用与报销工作台失败");
+    message = formatApiErrorMessage(message, response.status, "读取费用与报销工作台失败", requestId);
   }
-  throw Object.assign(new Error(message), { status: response.status });
+  throw Object.assign(new Error(message), { status: response.status, requestId });
 }
 
 export interface ExpenseClaimLedgerColumn {

@@ -1,0 +1,428 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = join(SCRIPT_DIR, "..", "..");
+const PRUNE_SCRIPT = join(REPO_ROOT, "deploy", "ops", "prune-old-releases.sh");
+const HEALTH_SCRIPT = join(SCRIPT_DIR, "check-runtime-health.sh");
+const DEPLOY_SCRIPT = join(SCRIPT_DIR, "deploy-production-server.sh");
+
+async function createTempDir(prefix) {
+  return mkdtemp(join(tmpdir(), prefix));
+}
+
+async function setMtime(path, epochSeconds) {
+  const date = new Date(epochSeconds * 1000);
+  await utimes(path, date, date);
+}
+
+async function exists(path) {
+  try {
+    await lstat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("prune-old-releases.sh defaults to dry-run, prunes excess on --apply, and protects active symlink targets", async () => {
+  const root = await createTempDir("jg-prune-test-");
+  const appsDir = join(root, "apps");
+  const releasesDir = join(root, "releases");
+  await mkdir(join(appsDir, "api"), { recursive: true });
+  await mkdir(join(appsDir, "web-admin"), { recursive: true });
+  await mkdir(releasesDir, { recursive: true });
+
+  try {
+    const evidences = [
+      join(root, ".deploy-evidence.old1"),
+      join(root, ".deploy-evidence.old2"),
+      join(root, ".deploy-evidence.mid3"),
+      join(root, ".deploy-evidence.new4")
+    ];
+    for (let i = 0; i < evidences.length; i += 1) {
+      await mkdir(evidences[i]);
+      await setMtime(evidences[i], 1_700_000_000 + i * 100);
+    }
+
+    const rollbacks = [
+      join(appsDir, ".rollback-20261201-a"),
+      join(appsDir, ".rollback-20261202-b"),
+      join(appsDir, ".rollback-20261203-c")
+    ];
+    for (let i = 0; i < rollbacks.length; i += 1) {
+      await mkdir(rollbacks[i]);
+      await setMtime(rollbacks[i], 1_700_000_000 + i * 100);
+    }
+
+    const activeRelease = join(releasesDir, "rel-001-active");
+    const staleRelease = join(releasesDir, "rel-002-stale");
+    const newerRelease = join(releasesDir, "rel-003-newer");
+    const newestRelease = join(releasesDir, "rel-004-newest");
+    await mkdir(activeRelease);
+    await mkdir(staleRelease);
+    await mkdir(newerRelease);
+    await mkdir(newestRelease);
+    await setMtime(activeRelease, 1_700_000_010); // oldest, but symlink target of current!
+    await setMtime(staleRelease, 1_700_000_020);
+    await setMtime(newerRelease, 1_700_000_030);
+    await setMtime(newestRelease, 1_700_000_040);
+    await symlink(activeRelease, join(root, "current"));
+
+    // 1. Default --dry-run must NOT delete anything.
+    const pruneEnv = { ...process.env, PRUNE_SERVICE_NAME: "" };
+    const dryRun = spawnSync(
+      "bash",
+      [PRUNE_SCRIPT, "--root", root, "--apps-dir", appsDir, "--keep", "2", "--protect", evidences[0]],
+      { encoding: "utf8", env: pruneEnv }
+    );
+    assert.equal(dryRun.status, 0, dryRun.stderr);
+    assert.match(dryRun.stdout, /\[dry-run\] would remove/u);
+    for (const dir of [...evidences, ...rollbacks, activeRelease, staleRelease]) {
+      assert.equal(await exists(dir), true, `dry-run must keep ${dir}`);
+    }
+
+    // 2. --apply removes ONLY excess unprotected entries.
+    const apply = spawnSync(
+      "bash",
+      [PRUNE_SCRIPT, "--apply", "--root", root, "--apps-dir", appsDir, "--keep", "2", "--protect", evidences[0]],
+      { encoding: "utf8", env: pruneEnv }
+    );
+    assert.equal(apply.status, 0, apply.stderr);
+    // Protected oldest evidence + newest evidence kept; excess old2 & mid3 trimmed depending on keep=2
+    assert.equal(await exists(evidences[0]), true, "explicitly protected evidence must be kept");
+    assert.equal(await exists(evidences[3]), true, "newest evidence must be kept");
+    assert.equal(await exists(evidences[1]), false, "stale unprotected evidence must be removed");
+    assert.equal(await exists(rollbacks[0]), false, "oldest rollback must be removed");
+    assert.equal(await exists(rollbacks[1]), true, "recent rollback #2 must be kept");
+    assert.equal(await exists(rollbacks[2]), true, "newest rollback #1 must be kept");
+    assert.equal(await exists(activeRelease), true, "active current symlink target must NEVER be deleted");
+    assert.equal(await exists(staleRelease), false, "stale unprotected release must be removed");
+    assert.equal(await exists(newestRelease), true, "newest release must be kept");
+    assert.equal(await exists(join(appsDir, "api")), true, "active api runtime must be kept");
+    assert.equal(await exists(join(appsDir, "web-admin")), true, "active web runtime must be kept");
+
+    // 3. Rejects unsafe root paths.
+    const unsafe = spawnSync("bash", [PRUNE_SCRIPT, "--root", "/", "--apps-dir", appsDir], {
+      encoding: "utf8"
+    });
+    assert.notEqual(unsafe.status, 0);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("prune-old-releases.sh protects live systemd MainPID /proc/<pid>/cwd and WorkingDirectory targets", async () => {
+  const root = await createTempDir("jg-prune-systemd-test-");
+  const appsDir = join(root, "apps");
+  const releasesDir = join(root, "releases");
+  const fakeBin = join(root, "bin");
+  const fakeProc = join(root, "proc");
+  await mkdir(join(appsDir, "api"), { recursive: true });
+  await mkdir(join(appsDir, "web-admin"), { recursive: true });
+  await mkdir(releasesDir, { recursive: true });
+  await mkdir(fakeBin, { recursive: true });
+  await mkdir(join(fakeProc, "4242"), { recursive: true });
+
+  try {
+    const pidCwdRelease = join(releasesDir, "rel-001-live-pid-cwd");
+    const workDirRelease = join(releasesDir, "rel-002-live-workdir");
+    const staleRelease = join(releasesDir, "rel-003-stale");
+    const newestRelease = join(releasesDir, "rel-004-newest");
+    for (const [index, dir] of [pidCwdRelease, workDirRelease, staleRelease, newestRelease].entries()) {
+      await mkdir(dir, { recursive: true });
+      await setMtime(dir, 1_700_000_000 + index * 100);
+    }
+    await symlink(pidCwdRelease, join(fakeProc, "4242", "cwd"));
+
+    const fakeSystemctl = join(fakeBin, "systemctl");
+    await writeFile(
+      fakeSystemctl,
+      `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == *"WorkingDirectory"* ]]; then
+  printf '%s\\n' "${workDirRelease}"
+  exit 0
+fi
+if [[ "$*" == *"MainPID"* ]]; then
+  printf '4242\\n'
+  exit 0
+fi
+exit 1
+`,
+      { mode: 0o755 }
+    );
+
+    const apply = spawnSync(
+      "bash",
+      [PRUNE_SCRIPT, "--apply", "--root", root, "--apps-dir", appsDir, "--keep", "1"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${fakeBin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+          PRUNE_SERVICE_NAME: "jiangkong-api",
+          PRUNE_PROC_ROOT: fakeProc
+        }
+      }
+    );
+    assert.equal(apply.status, 0, apply.stderr);
+    assert.equal(await exists(pidCwdRelease), true, "live systemd MainPID /proc/<pid>/cwd release must be protected");
+    assert.equal(await exists(workDirRelease), true, "live systemd WorkingDirectory release must be protected");
+    assert.equal(await exists(staleRelease), false, "unprotected stale release must be removed");
+    assert.equal(await exists(newestRelease), true, "newest release must be kept");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("check-runtime-health.sh deduplicates alerts, sends recovery notice, and keeps SMTP password off argv", async () => {
+  const root = await createTempDir("jg-health-test-");
+  const fakeBin = join(root, "bin");
+  const stateDir = join(root, "state");
+  const curlLog = join(root, "curl.log");
+  const smtpSecret = "SUPER_SECRET_SMTP_PASS_999";
+  await mkdir(fakeBin, { recursive: true });
+
+  try {
+    // Fake curl records full argv + config contents + stdin to verify zero plaintext secret on argv.
+    const fakeCurl = join(fakeBin, "curl");
+    await writeFile(
+      fakeCurl,
+      `#!/usr/bin/env bash
+set -euo pipefail
+printf 'ARGV:%s\\n' "$*" >> "${curlLog}"
+if [[ "$*" == *"${smtpSecret}"* ]]; then
+  echo "LEAKED_SECRET_ON_ARGV" >> "${curlLog}"
+  exit 99
+fi
+for ((i=1; i<=$#; i++)); do
+  arg="\${!i}"
+  if [[ "$arg" == "--config" ]]; then
+    next=$((i+1))
+    cfg="\${!next}"
+    printf 'CONFIG_MODE:%s\\n' "$(stat -c '%a' "$cfg" 2>/dev/null || stat -f '%Lp' "$cfg")" >> "${curlLog}"
+    if grep -Fq "${smtpSecret}" "$cfg"; then
+      printf 'CONFIG_HAS_SECRET:yes\\n' >> "${curlLog}"
+    fi
+    cat >/dev/null || true
+    printf 'MAIL_SENT\\n' >> "${curlLog}"
+    exit 0
+  fi
+done
+if [[ "$*" == *"/health/readiness"* && "\${FAKE_READINESS_OK:-true}" != "true" ]]; then
+  exit 22
+fi
+if [[ "$*" == *"/health"* && "$*" != *"/health/readiness"* && "\${FAKE_LIVENESS_OK:-true}" != "true" ]]; then
+  exit 22
+fi
+printf '{"status":"ok"}\\n'
+`,
+      { mode: 0o755 }
+    );
+
+    const fakeDf = join(fakeBin, "df");
+    await writeFile(
+      fakeDf,
+      `#!/usr/bin/env bash
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/vda1 100 40 60 40%% /\\n'
+`,
+      { mode: 0o755 }
+    );
+
+    // Stub systemctl & journalctl so Linux CI runners (which have /usr/bin/systemctl) do not fail on missing jiangkong-api unit.
+    const fakeSystemctl = join(fakeBin, "systemctl");
+    await writeFile(fakeSystemctl, "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+    const fakeJournalctl = join(fakeBin, "journalctl");
+    await writeFile(fakeJournalctl, "#!/usr/bin/env bash\nexit 0\n", { mode: 0o755 });
+
+    const baseEnv = {
+      ...process.env,
+      PATH: `${fakeBin}:/usr/bin:/bin`,
+      RUNTIME_HEALTH_STATE_DIR: stateDir,
+      RUNTIME_HEALTH_ALERT_COOLDOWN_SECONDS: "3600",
+      ALERT_EMAIL_TO: "owner@example.com",
+      SMTP_USER: "bot@example.com",
+      SMTP_PASSWORD: smtpSecret,
+      SMTP_URL: "smtps://smtp.example.com:465"
+    };
+
+    // 1. First failure triggers exactly one SMTP alert via --config (zero secret on argv).
+    const firstFail = spawnSync("bash", [HEALTH_SCRIPT], {
+      env: { ...baseEnv, FAKE_READINESS_OK: "false", RUNTIME_HEALTH_NOW_EPOCH: "1700000100" },
+      encoding: "utf8"
+    });
+    assert.equal(firstFail.status, 1);
+    let logContent = await readFile(curlLog, "utf8");
+    assert.doesNotMatch(logContent, /LEAKED_SECRET_ON_ARGV/u);
+    assert.doesNotMatch(logContent, /--user/u);
+    assert.match(logContent, /CONFIG_MODE:600/u);
+    assert.match(logContent, /CONFIG_HAS_SECRET:yes/u);
+    assert.equal((logContent.match(/^MAIL_SENT$/gmu) ?? []).length, 1);
+
+    // 2. Same failure within cooldown is suppressed (still 1 email sent).
+    const secondFail = spawnSync("bash", [HEALTH_SCRIPT], {
+      env: { ...baseEnv, FAKE_READINESS_OK: "false", RUNTIME_HEALTH_NOW_EPOCH: "1700000400" },
+      encoding: "utf8"
+    });
+    assert.equal(secondFail.status, 1);
+    assert.match(secondFail.stderr, /suppressed during cooldown/u);
+    logContent = await readFile(curlLog, "utf8");
+    assert.equal((logContent.match(/^MAIL_SENT$/gmu) ?? []).length, 1);
+
+    // 3. Different failure fingerprint (both liveness + readiness failing) notifies immediately!
+    const changedFail = spawnSync("bash", [HEALTH_SCRIPT], {
+      env: {
+        ...baseEnv,
+        FAKE_LIVENESS_OK: "false",
+        FAKE_READINESS_OK: "false",
+        RUNTIME_HEALTH_NOW_EPOCH: "1700000500"
+      },
+      encoding: "utf8"
+    });
+    assert.equal(changedFail.status, 1);
+    logContent = await readFile(curlLog, "utf8");
+    assert.equal((logContent.match(/^MAIL_SENT$/gmu) ?? []).length, 2);
+
+    // 4. Recovery back to healthy sends recovery email and clears active-alert.state.
+    const recovered = spawnSync("bash", [HEALTH_SCRIPT], {
+      env: { ...baseEnv, FAKE_LIVENESS_OK: "true", FAKE_READINESS_OK: "true" },
+      encoding: "utf8"
+    });
+    assert.equal(recovered.status, 0, recovered.stderr);
+    assert.match(recovered.stdout, /runtime health ok/u);
+    logContent = await readFile(curlLog, "utf8");
+    assert.equal((logContent.match(/^MAIL_SENT$/gmu) ?? []).length, 3);
+    assert.equal(await exists(join(stateDir, "active-alert.state")), false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("deploy-production-server.sh external canary verifies homepage JS 200, readiness 200, and unauth 401 defense", async () => {
+  let state = {
+    jsStatus: 200,
+    readinessStatus: 200,
+    readinessBody: JSON.stringify({ status: "ready" }),
+    authStatus: 401
+  };
+
+  const server = http.createServer((req, res) => {
+    if (req.url === "/") {
+      res.writeHead(200, { "Content-Type": "text/html" });
+      res.end('<!doctype html><script type="module" src="/assets/index-ABC123.js"></script>');
+      return;
+    }
+    if (req.url === "/assets/index-ABC123.js") {
+      res.writeHead(state.jsStatus, { "Content-Type": "application/javascript" });
+      res.end("console.log('ok');");
+      return;
+    }
+    if (req.url === "/api/health/readiness") {
+      res.writeHead(state.readinessStatus, { "Content-Type": "application/json" });
+      res.end(state.readinessBody);
+      return;
+    }
+    if (req.url === "/api/contracts") {
+      res.writeHead(state.authStatus, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ statusCode: state.authStatus }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  // Extract run_external_canary function body cleanly and execute it against the real local HTTP server.
+  const deploySource = await readFile(DEPLOY_SCRIPT, "utf8");
+  const start = deploySource.indexOf("run_external_canary() {");
+  const end = deploySource.indexOf("\nprune_old_deploy_snapshots() {", start);
+  assert.ok(start > 0 && end > start, "run_external_canary function must exist in deploy-production-server.sh");
+  const canaryFn = deploySource.slice(start, end);
+
+  const runCanary = () =>
+    new Promise((resolve, reject) => {
+      const child = spawn("bash", ["-euo", "pipefail", "-c", `${canaryFn}\nrun_external_canary`], {
+        env: {
+          ...process.env,
+          EXTERNAL_CANARY_ENABLED: "true",
+          EXTERNAL_CANARY_BASE_URL: baseUrl,
+          EXTERNAL_CANARY_READINESS_PATH: "/api/health/readiness",
+          EXTERNAL_CANARY_AUTH_CHECK_PATH: "/api/contracts",
+          EXTERNAL_CANARY_TIMEOUT_SECONDS: "5",
+          DEPLOY_WEB: "true"
+        }
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (chunk) => {
+        stdout += String(chunk);
+      });
+      child.stderr.on("data", (chunk) => {
+        stderr += String(chunk);
+      });
+      child.on("error", reject);
+      child.on("close", (status) => resolve({ status, stdout, stderr }));
+    });
+
+  try {
+    // 1. Healthy canary passes.
+    const passResult = await runCanary();
+    assert.equal(passResult.status, 0, passResult.stderr);
+    assert.match(passResult.stdout, /External canary passed/u);
+
+    // 2. Broken 401 auth defense (returns 200) MUST fail with clear Chinese rollback reason.
+    state = { ...state, authStatus: 200 };
+    const authFail = await runCanary();
+    assert.notEqual(authFail.status, 0);
+    assert.match(authFail.stderr, /预期 401.*自动回滚/u);
+
+    // 3. Missing entry JS (404) MUST fail with clear Chinese rollback reason.
+    state = { ...state, authStatus: 401, jsStatus: 404 };
+    const jsFail = await runCanary();
+    assert.notEqual(jsFail.status, 0);
+    assert.match(jsFail.stderr, /新版入口脚本.*404.*自动回滚/u);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("Gitleaks and weekly pnpm audit workflows have valid structure and least-privilege permissions", async () => {
+  const secretScan = await readFile(join(REPO_ROOT, ".github/workflows/secret-scan.yml"), "utf8");
+  const weeklyAudit = await readFile(join(REPO_ROOT, ".github/workflows/weekly-security-audit.yml"), "utf8");
+
+  assert.match(secretScan, /permissions:\n\s+contents:\s+read/u);
+  assert.match(secretScan, /pull_request:/u);
+  assert.match(secretScan, /gitleaks git/u);
+  assert.match(secretScan, /sha256sum -c/u);
+
+  assert.match(weeklyAudit, /permissions:\n\s+contents:\s+read/u);
+  assert.match(weeklyAudit, /schedule:/u);
+  assert.match(weeklyAudit, /cron:\s*"0 1 \* \* 1"/u);
+  assert.match(weeklyAudit, /pnpm audit --prod --audit-level high/u);
+
+  // Verify YAML parses cleanly with python3 if PyYAML is installed (or ruby YAML on macOS/Ubuntu).
+  const rubyCheck = spawnSync(
+    "ruby",
+    [
+      "-ryaml",
+      "-e",
+      'ARGV.each { |f| YAML.safe_load(File.read(f), permitted_classes: [], aliases: true) }',
+      join(REPO_ROOT, ".github/workflows/secret-scan.yml"),
+      join(REPO_ROOT, ".github/workflows/weekly-security-audit.yml")
+    ],
+    { encoding: "utf8" }
+  );
+  if (rubyCheck.error?.code !== "ENOENT") {
+    assert.equal(rubyCheck.status, 0, rubyCheck.stderr);
+  }
+});

@@ -211,6 +211,7 @@
               :min="0"
               :decimal-places="2"
               theme="normal"
+              v-input-mode="'decimal'"
               placeholder="不填则禁止发起合同预付款；如需预付请填写固定金额上限"
               @change="onAdvanceLimitChange"
             />
@@ -232,6 +233,7 @@
               :min="0"
               :decimal-places="2"
               theme="normal"
+              v-input-mode="'decimal'"
               :placeholder="isUnchangedSupplement ? '金额不变（0.00）' : isChangeSupplement ? '填写本次增减金额（正数）' : '填写合同总金额'"
               @change="onAmountChange"
             />
@@ -419,6 +421,7 @@ import {
   type SimpleOriginalContractSummary
 } from "../../../api/simple-contract-workbench.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { vInputMode } from "../../../lib/input-mode";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
   FIXED_CONTRACT_PRICING_MODE_OPTIONS,
@@ -426,6 +429,7 @@ import {
   pricingModeToAmountNature,
   resolvePricingModeValue
 } from "../../../lib/contract-pricing-mode";
+import { formatRmbUppercase } from "../../../lib/rmb-uppercase";
 import NotionBillTable from "./NotionBillTable.vue";
 import SimpleContractAttachments from "./SimpleContractAttachments.vue";
 import { contractTypeOptions } from "./use-simple-contract-workbench";
@@ -707,31 +711,9 @@ function editParty(key: "partyA" | "partyB", name: string) {
   form.value[key] = { name, companyId: null, contactName, contactPhone, bankName, bankAccountName, bankAccountNo };
 }
 
-const digits = "零壹贰叁肆伍陆柒捌玖";
 const capitalAmount = computed(() => {
-  const cents = Math.round((form.value.amountYuan ?? 0) * 100);
-  if (!Number.isSafeInteger(cents) || cents < 0) return "";
-  let integer = Math.floor(cents / 100);
-  const sections = ["", "万", "亿", "兆"];
-  const units = ["", "拾", "佰", "仟"];
-  let display = "";
-  let group = 0;
-  let gap = false;
-  while (integer) {
-    const part = integer % 10000;
-    if (part) {
-      const converted = String(part).split("").map((digit, index, all) =>
-        digit === "0" ? "零" : digits[Number(digit)] + units[all.length - index - 1]
-      ).join("").replace(/零+/gu, "零").replace(/零$/u, "");
-      display = converted + sections[group] + (display && gap ? "零" : "") + display;
-    }
-    if (part || display) gap = part < 1000;
-    integer = Math.floor(integer / 10000);
-    group++;
-  }
-  const jiao = Math.floor(cents % 100 / 10);
-  const fen = cents % 10;
-  return `${display || "零"}元${jiao ? digits[jiao] + "角" : fen && display ? "零" : ""}${fen ? digits[fen] + "分" : jiao ? "" : "整"}`;
+  if (form.value.amountYuan === null || form.value.amountYuan === undefined) return "";
+  return formatRmbUppercase(form.value.amountYuan) ?? "";
 });
 </script>
 

@@ -124,20 +124,22 @@ function isNonEmptyText(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
-/**
- * 生成统一业务台账工作簿：中文表头、列宽、冻结首行、自动筛选、
- * 数值/日期单元格、合计行、打印布局与公式注入转义。
- */
-export async function buildLedgerWorkbook<Row extends Record<string, unknown>>(input: {
+export interface LedgerWorksheetInput<Row extends Record<string, unknown>> {
   sheetName: string;
   columns: readonly LedgerExcelColumn<Row>[];
   rows: readonly Row[];
   totals?: LedgerExcelTotalsOptions | false;
   print?: LedgerExcelPrintOptions;
-}) {
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = "建工智管";
-  workbook.created = new Date();
+}
+
+/**
+ * 向既有 ExcelJS 工作簿追加一张统一风格的台账 Sheet，
+ * 复用相同的公式注入转义、数值/日期格式与冻结表头规则。
+ */
+export function appendLedgerWorksheet<Row extends Record<string, unknown>>(
+  workbook: ExcelJS.Workbook,
+  input: LedgerWorksheetInput<Row>
+) {
   const sheet = workbook.addWorksheet(input.sheetName);
   sheet.columns = input.columns.map((column) => ({
     header: column.header,
@@ -192,6 +194,20 @@ export async function buildLedgerWorkbook<Row extends Record<string, unknown>>(i
     });
   });
 
+  return sheet;
+}
+
+/**
+ * 生成统一业务台账工作簿：中文表头、列宽、冻结首行、自动筛选、
+ * 数值/日期单元格、合计行、打印布局与公式注入转义。
+ */
+export async function buildLedgerWorkbook<Row extends Record<string, unknown>>(
+  input: LedgerWorksheetInput<Row>
+) {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "建工智管";
+  workbook.created = new Date();
+  appendLedgerWorksheet(workbook, input);
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
 

@@ -11,7 +11,7 @@ import type {
   VatInvoiceType
 } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
 
 export class SpotProcurementApiError extends Error {
   readonly status: number;
@@ -2475,20 +2475,29 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
 
   let message = `${fallback}：${response.status}`;
   let code: string | null = null;
+  let requestId = extractResponseRequestId(response.headers?.get("x-request-id"));
   try {
-    const data = (await response.clone().json()) as { code?: unknown; message?: unknown };
+    const data = (await response.clone().json()) as {
+      code?: unknown;
+      message?: unknown;
+      requestId?: unknown;
+    };
+    requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
     if (typeof data.code === "string") code = data.code;
     if (typeof data.message === "string") {
-      message = formatApiErrorMessage(data.message, response.status, fallback);
+      message = formatApiErrorMessage(data.message, response.status, fallback, requestId);
     } else if (Array.isArray(data.message)) {
       message = formatApiErrorMessage(
         data.message.join("；"),
         response.status,
-        fallback
+        fallback,
+        requestId
       );
+    } else {
+      message = formatApiErrorMessage("", response.status, fallback, requestId);
     }
   } catch {
-    message = formatApiErrorMessage(message, response.status, fallback);
+    message = formatApiErrorMessage(message, response.status, fallback, requestId);
   }
   throw new SpotProcurementApiError(message, response.status, code);
 }

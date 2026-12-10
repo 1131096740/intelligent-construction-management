@@ -894,6 +894,7 @@ import { useRoute, useRouter } from "vue-router";
 import { downloadContractArchiveBundle, getArchiveBundleCapability } from "../../api/archive-bundle.api";
 import { fetchSimpleContractFile, type ContractDetailResponse } from "../../api/contract-detail.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { fetchContractCounterpartyScan, fetchContractRichBodyPdfBlob } from "../../api/contract-workbench.api";
 import {
   confirmContractArchive,
@@ -1585,6 +1586,17 @@ const contractDetailHeaderView = computed(() => {
     amount: form ? "" : header.amount
   };
 });
+usePageTitle(
+  () =>
+    contractDetail.value
+      ? buildRecordPageTitle({
+          code: contractDetailHeaderView.value.businessCode,
+          name: contractDetailHeaderView.value.title,
+          fallback: "合同详情"
+        })
+      : "合同详情",
+  { fallback: "合同详情" }
+);
 const contractProject = computed(() => contractBaseInfoView.value.find(item => item.label === "项目")?.value);
 const contractType = computed(() => {
   const form = contractDetail.value?.simpleForm;

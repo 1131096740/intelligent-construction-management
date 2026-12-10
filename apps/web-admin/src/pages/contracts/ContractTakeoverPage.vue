@@ -431,6 +431,7 @@
                     :min="0"
                     :decimal-places="2"
                     theme="normal"
+                    v-input-mode="'decimal'"
                     :disabled="isGenericContract || (!editable && !canFinanceReview) || busy"
                     @change="(val: unknown) => historicalSettledYuan = isGenericContract ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
                   />
@@ -441,6 +442,7 @@
                     :min="0"
                     :decimal-places="2"
                     theme="normal"
+                    v-input-mode="'decimal'"
                     :disabled="(!editable && !canFinanceReview) || busy"
                     @change="(val: unknown) => historicalPaidYuan = typeof val === 'number' && Number.isFinite(val) ? val : 0"
                   />
@@ -524,6 +526,7 @@
                 :min="0"
                 :decimal-places="2"
                 theme="normal"
+                v-input-mode="'decimal'"
                 :disabled="isGenericContract || busy"
                 @change="(val: unknown) => historicalSettledYuan = isGenericContract ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
               />
@@ -534,6 +537,7 @@
                 :min="0"
                 :decimal-places="2"
                 theme="normal"
+                v-input-mode="'decimal'"
                 :disabled="busy"
                 @change="(val: unknown) => historicalPaidYuan = typeof val === 'number' && Number.isFinite(val) ? val : 0"
               />
@@ -828,6 +832,7 @@ import {
 } from "../../api/simple-contract-takeover.api";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import { vInputMode } from "../../lib/input-mode";
 import SimpleContractAttachments from "./workbench/SimpleContractAttachments.vue";
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
 import { emptyNotionBill } from "./workbench/notion-bill.utils";

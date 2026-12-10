@@ -46,7 +46,9 @@
           <t-form-item label="本期金额（元）">
             <t-input
               v-model="amount"
+              v-input-mode="'decimal'"
               placeholder="最多四位小数，可填负数"
+              :tips="formatMoneyInputRmbHint(amount)"
               :disabled="busy || readOnly"
             />
           </t-form-item>
@@ -210,6 +212,8 @@ import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
+import { vInputMode } from "../../lib/input-mode";
+import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import {
   fetchSignedSettlementContracts, fetchSignedSettlementOverview, fetchSignedSettlements,
   readSignedSettlementAttachment, reviewSignedSettlement, saveSignedSettlement, submitSignedSettlement, uploadSignedSettlementFile,

@@ -11,6 +11,7 @@ import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/c
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
@@ -28,6 +29,17 @@ const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 const detail = ref<ProcurementDetail>();
+usePageTitle(
+  () =>
+    detail.value
+      ? buildRecordPageTitle({
+          code: detail.value.code,
+          name: detail.value.projectName || "综合采购申请",
+          fallback: "综合采购申请详情"
+        })
+      : "综合采购申请详情",
+  { fallback: "综合采购申请详情" }
+);
 const loading = ref(true);
 const loadError = ref("");
 const error = ref("");
@@ -689,18 +701,18 @@ onMounted(load);
           class="procurement-panel"
         >
           <template #title>
-            <h2>关联付款与报销（{{ detail.payments.length }} 笔）</h2>
+            <h2>关联付款与报销（{{ (detail.payments ?? []).length }} 笔）</h2>
           </template>
           <dl class="procurement-facts procurement-facts--summary">
-            <div><dt>已发起申请合计</dt><dd>{{ money(detail.paymentSummary.totalRequestedAmountCents ?? detail.paymentSummary.reservedAmountCents ?? "0") }}</dd></div>
-            <div><dt>累计已实付</dt><dd>{{ money(detail.paymentSummary.totalPaidAmountCents ?? "0") }}</dd></div>
+            <div><dt>已发起申请合计</dt><dd>{{ money(detail.paymentSummary?.totalRequestedAmountCents ?? detail.paymentSummary?.reservedAmountCents ?? "0") }}</dd></div>
+            <div><dt>累计已实付</dt><dd>{{ money(detail.paymentSummary?.totalPaidAmountCents ?? "0") }}</dd></div>
           </dl>
           <p>付款或报销审批通过后（含副总经理节点），由财务登记实付与凭证，后续可在对应单据页补传发票。</p>
-          <p v-if="!detail.payments.length">
+          <p v-if="!(detail.payments ?? []).length">
             暂无关联付款或报销记录。
           </p>
           <div
-            v-for="item in detail.payments"
+            v-for="item in detail.payments ?? []"
             :key="item.id"
             class="procurement-payment-row"
           >

@@ -1,5 +1,5 @@
 import { Injectable, UnauthorizedException } from "@nestjs/common";
-import { createHmac, createHash, randomUUID } from "node:crypto";
+import { createHmac, createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { AuthenticatedUser, JwtPayload } from "./auth.types";
 
 const DEFAULT_SECRET_MARKERS = new Set([
@@ -193,7 +193,12 @@ export class JwtTokenService {
       }
 
       const expected = this.signature(`${header}.${payload}`, this.secret(parsedPayload.type));
-      if (signature !== expected) {
+      const signatureBytes = Buffer.from(signature, "utf8");
+      const expectedBytes = Buffer.from(expected, "utf8");
+      if (
+        signatureBytes.length !== expectedBytes.length ||
+        !timingSafeEqual(signatureBytes, expectedBytes)
+      ) {
         throw new Error("invalid token signature");
       }
 

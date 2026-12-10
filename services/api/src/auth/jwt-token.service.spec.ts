@@ -252,6 +252,32 @@ describe("JwtTokenService", () => {
     expectFixedUnauthorized(() => service.verifyAccessToken(expired));
   });
 
+  it("rejects same-length and different-length tampered signatures via constant-time comparison (#673)", () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = tokenWithPayload({
+      sub: "user-1",
+      type: "access",
+      iat: now,
+      exp: now + 60
+    });
+    const [header, payload, signature] = token.split(".");
+    const flippedChar = signature[0] === "A" ? "B" : "A";
+    const sameLengthTampered = `${flippedChar}${signature.slice(1)}`;
+    const shorterTampered = signature.slice(0, -1);
+    const longerTampered = `${signature}A`;
+
+    expect(sameLengthTampered.length).toBe(signature.length);
+    expectFixedUnauthorized(() =>
+      service.verifyAccessToken(`${header}.${payload}.${sameLengthTampered}`)
+    );
+    expectFixedUnauthorized(() =>
+      service.verifyAccessToken(`${header}.${payload}.${shorterTampered}`)
+    );
+    expectFixedUnauthorized(() =>
+      service.verifyAccessToken(`${header}.${payload}.${longerTampered}`)
+    );
+  });
+
   it("rejects refresh tokens when access tokens are required", () => {
     const token = service.signRefreshToken({
       id: "user-1",

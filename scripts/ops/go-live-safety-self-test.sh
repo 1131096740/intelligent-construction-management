@@ -12,13 +12,15 @@ python3 "$SCRIPT_DIR/dependency-closure.test.py"
 
 bash -n \
   "$SCRIPT_DIR/check-production-db-backup.sh" \
+  "$SCRIPT_DIR/check-runtime-health.sh" \
   "$SCRIPT_DIR/db-backup.sh" \
   "$SCRIPT_DIR/db-restore-drill.sh" \
   "$SCRIPT_DIR/deploy-production-server.sh" \
   "$SCRIPT_DIR/deploy-production-session.sh" \
   "$SCRIPT_DIR/deploy-from-mac.sh" \
   "$SCRIPT_DIR/run-local-release-gate.sh" \
-  "$SCRIPT_DIR/run-production-db-backup.sh"
+  "$SCRIPT_DIR/run-production-db-backup.sh" \
+  "$SCRIPT_DIR/../../deploy/ops/prune-old-releases.sh"
 
 cleanup() {
   chmod -R u+w "$TEST_ROOT" 2>/dev/null || true
@@ -1232,5 +1234,6 @@ restart_count="$(grep -c '^systemctl restart jiangkong-api$' "$FAKE_LOG")"
 "$REAL_NODE" --test "$SCRIPT_DIR/cos-backup-transfer.test.mjs" >/dev/null
 "$REAL_NODE" --test "$SCRIPT_DIR/check-production-db-backup.test.mjs" >/dev/null
 "$REAL_NODE" --test "$SCRIPT_DIR/db-backup-read-role.test.mjs" >/dev/null
+"$REAL_NODE" --test "$SCRIPT_DIR/m1-ops-hardening.test.mjs" >/dev/null
 
 echo "go-live ops safety self-test passed"

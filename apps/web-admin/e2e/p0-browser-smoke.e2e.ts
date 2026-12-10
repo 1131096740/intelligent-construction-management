@@ -470,20 +470,20 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
   const desktopItems = page.locator(".jg-desktop-record-list");
   const mobileItems = page.locator(".home-item-cards");
-  await expect(mobileItems).toHaveCount(1);
-  await expect(mobileItems).toBeHidden();
+  await expect(mobileItems).toHaveCount(0);
   await expect(desktopItems.getByText("待复核历史合同")).toBeVisible();
   await expect(desktopItems.getByText("合同接管复核")).toBeVisible();
   await expect(desktopItems.getByText("已停留 1 天")).toBeVisible();
   const desktopViewport = page.viewportSize()!;
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(desktopItems).toBeHidden();
+  await expect(desktopItems).toHaveCount(0);
+  await expect(mobileItems).toHaveCount(1);
   await expect(mobileItems.getByText("待复核历史合同")).toBeVisible();
   await expect(mobileItems).toContainText("合同接管复核");
   await expect(mobileItems).toContainText("已停留 1 天");
-  await expect(mobileItems.getByRole("button", { name: "进入接管台账", exact: true })).toBeVisible();
+  await expect(mobileItems.getByRole("link", { name: "进入接管台账", exact: true })).toBeVisible();
   await page.setViewportSize(desktopViewport);
-  await expect(mobileItems).toBeHidden();
+  await expect(mobileItems).toHaveCount(0);
   await expect(desktopItems).toBeVisible();
 
   const navigationToggle = page.getByRole("button", { name: "打开导航", exact: true });
@@ -639,8 +639,9 @@ test("current work notifications stay unread-independent and open the authorized
   };
   let pending = [item];
   let recentNotices = [item];
-  await page.route(/^https?:\/\/[^/]+\/api\//u, route => route.fulfill({ json: {} }));
-  await page.route("**/api/me/work-items", route => {
+  const context = page.context();
+  await context.route(/^https?:\/\/[^/]+\/api\//u, route => route.fulfill({ json: {} }));
+  await context.route("**/api/me/work-items", route => {
     const offset = Math.min(Number(route.request().headers()["x-work-item-notices"] ?? 0),
       Math.floor(Math.max(0, pending.length - 1) / 30) * 30);
     const items = pending.slice(offset, offset + 30);
@@ -666,8 +667,12 @@ test("current work notifications stay unread-independent and open the authorized
   await expect(area.getByRole("heading", { name: "待我处理" })).toBeVisible();
   if (!startsNarrow) await page.setViewportSize({ width: 390, height: 844 });
   await expect(area).toHaveCSS("position", "relative");
-  await area.locator("#work-notices-list").getByRole("link", { name: /CG-E2E-001/ }).click();
-  await expect(page).toHaveURL(/%E5%AE%A1%E6%89%B9%E4%B8%AD%E5%BF%83/u);
+  const [noticeTab] = await Promise.all([
+    context.waitForEvent("page"),
+    area.locator("#work-notices-list").getByRole("link", { name: /CG-E2E-001/ }).click()
+  ]);
+  await expect(noticeTab).toHaveURL(/%E5%AE%A1%E6%89%B9%E4%B8%AD%E5%BF%83/u);
+  await noticeTab.close();
   await expect(area.getByText("有 1 项新待办")).toHaveCount(0);
   await expect(area.getByRole("button", { name: "消息，共 1 项待办" })).toBeVisible();
   pending = [];
@@ -704,7 +709,7 @@ test("current work notifications stay unread-independent and open the authorized
   await expect(area.getByRole("link", { name: /CG-NEW-PAGE$/ })).toHaveCount(0);
 
   const reviewId = "independent:no_invoice:receipt-1";
-  await page.route(url => decodeURIComponent(url.pathname) === `/api/approval-progress/${reviewId}`, route => route.fulfill({ json: {
+  await context.route(url => decodeURIComponent(url.pathname) === `/api/approval-progress/${reviewId}`, route => route.fulfill({ json: {
     id: reviewId, title: "无票据确认", businessType: "no_invoice", businessId: "receipt-1",
     projectName: "合成项目", businessCode: "RC-1", applicant: { name: "合成经办" },
     status: "in_progress", currentNodeName: "财务核对", createdAt: new Date().toISOString(),
@@ -713,8 +718,12 @@ test("current work notifications stay unread-independent and open the authorized
   recentNotices = [{ ...item, id: "independent-notice:receipt-1", title: "无票据确认", businessCode: "RC-1",
     targetPath: `/审批中心?review=${encodeURIComponent(reviewId)}` }];
   await page.clock.fastForward(31_000);
-  await area.getByRole("link", { name: /RC-1$/ }).click();
-  await expect(page.getByRole("region", { name: "完整审批进度" }).getByText("无票据确认", { exact: false })).toBeVisible();
+  const [reviewTab] = await Promise.all([
+    context.waitForEvent("page"),
+    area.getByRole("link", { name: /RC-1$/ }).click()
+  ]);
+  await expect(reviewTab.getByRole("region", { name: "完整审批进度" }).getByText("无票据确认", { exact: false })).toBeVisible();
+  await reviewTab.close();
   await expect(area.getByRole("button", { name: "消息，共 102 项待办" })).toBeVisible();
 });
 

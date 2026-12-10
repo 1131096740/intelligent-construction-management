@@ -3106,13 +3106,18 @@ describe("FileService", () => {
 
       expect(privateStorage.bucketName()).toBe("private-bucket");
       expect(buffer).toEqual(Buffer.from("cos-file"));
+      const expectedMd5 = createHash("md5").update(Buffer.from("private-file")).digest("base64");
       expect(fetchMock).toHaveBeenCalledWith(
         "https://private-bucket.cos.ap-guangzhou.myqcloud.com/uploads/%E5%90%88%E5%90%8C.pdf",
         expect.objectContaining({
           method: "PUT",
           headers: expect.objectContaining({
             Host: "private-bucket.cos.ap-guangzhou.myqcloud.com",
-            Authorization: expect.stringContaining("q-ak=secret-id")
+            "Content-MD5": expectedMd5,
+            "x-cos-server-side-encryption": "AES256",
+            Authorization: expect.stringContaining(
+              "q-header-list=content-md5;host;x-cos-server-side-encryption"
+            )
           }),
           body: new Uint8Array(Buffer.from("private-file")),
           signal: expect.any(AbortSignal)
@@ -3184,17 +3189,37 @@ describe("FileService", () => {
     try {
       const privateStorage = new PrivateFileStorage();
 
-      await privateStorage.write("uploads/合同.pdf", Buffer.from("private-file"));
+      const payload = Buffer.from("private-file");
+      const contentMd5 = createHash("md5").update(payload).digest("base64");
+      const canonicalHeaders = [
+        `content-md5=${encodeURIComponent(contentMd5)}`,
+        `host=${encodeURIComponent("private-bucket.cos.ap-guangzhou.myqcloud.com")}`,
+        "x-cos-server-side-encryption=AES256"
+      ].join("&");
+      const httpString = ["put", "/uploads/合同.pdf", "", canonicalHeaders, ""].join("\n");
+      const keyTime = "1700000000;1700000600";
+      const stringToSign = [
+        "sha1",
+        keyTime,
+        createHash("sha1").update(httpString).digest("hex"),
+        ""
+      ].join("\n");
+      const signKey = createHmac("sha1", "secret-key").update(keyTime).digest("hex");
+      const expectedSignature = createHmac("sha1", signKey).update(stringToSign).digest("hex");
+
+      await privateStorage.write("uploads/合同.pdf", payload);
 
       expect(fetchMock).toHaveBeenCalledWith(
         "https://private-bucket.cos.ap-guangzhou.myqcloud.com/uploads/%E5%90%88%E5%90%8C.pdf",
         expect.objectContaining({
           method: "PUT",
           headers: expect.objectContaining({
+            "Content-MD5": contentMd5,
+            "x-cos-server-side-encryption": "AES256",
             Authorization:
               "q-sign-algorithm=sha1&q-ak=secret-id&q-sign-time=1700000000;1700000600" +
-              "&q-key-time=1700000000;1700000600&q-header-list=host&q-url-param-list=" +
-              "&q-signature=b539aea8053cb66374f9dae1a857588422bf97af"
+              "&q-key-time=1700000000;1700000600&q-header-list=content-md5;host;x-cos-server-side-encryption" +
+              `&q-url-param-list=&q-signature=${expectedSignature}`
           })
         })
       );
@@ -3202,6 +3227,73 @@ describe("FileService", () => {
       dateNowMock.mockRestore();
       fetchMock.mockRestore();
       restoreStorageEnv(previous);
+    }
+  });
+
+  it("allows disabling COS SSE via COS_SERVER_SIDE_ENCRYPTION=none while retaining Content-MD5 (#673)", async () => {
+    const previous = snapshotStorageEnv();
+    const previousSse = process.env.COS_SERVER_SIDE_ENCRYPTION;
+    configureCosStorage();
+    process.env.COS_SERVER_SIDE_ENCRYPTION = "none";
+    const fetchMock = jest.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => new ArrayBuffer(0)
+    } as Response);
+
+    try {
+      const privateStorage = new PrivateFileStorage();
+      const payload = Buffer.from("rollback-sse-off");
+      await privateStorage.write("uploads/rollback.pdf", payload);
+
+      const putHeaders = (fetchMock.mock.calls[0]?.[1] as { headers?: Record<string, string> })?.headers;
+      expect(putHeaders?.["Content-MD5"]).toBe(createHash("md5").update(payload).digest("base64"));
+      expect(putHeaders?.["x-cos-server-side-encryption"]).toBeUndefined();
+      expect(putHeaders?.Authorization).toContain("q-header-list=content-md5;host&");
+    } finally {
+      fetchMock.mockRestore();
+      restoreStorageEnv(previous);
+      if (previousSse === undefined) delete process.env.COS_SERVER_SIDE_ENCRYPTION;
+      else process.env.COS_SERVER_SIDE_ENCRYPTION = previousSse;
+    }
+  });
+
+  it("validates COS_SERVER_SIDE_ENCRYPTION fail-fast in assertConfigured and sorts headers by ASCII code points (#673)", () => {
+    const previous = snapshotStorageEnv();
+    const previousSse = process.env.COS_SERVER_SIDE_ENCRYPTION;
+    configureCosStorage();
+    process.env.COS_SERVER_SIDE_ENCRYPTION = "AES128";
+
+    try {
+      const invalidStorage = new PrivateFileStorage();
+      expect(() => invalidStorage.assertConfigured()).toThrow("私有对象存储服务端加密配置无效");
+
+      process.env.COS_SERVER_SIDE_ENCRYPTION = "AES256";
+      const validStorage = new PrivateFileStorage();
+      expect(() => validStorage.assertConfigured()).not.toThrow();
+
+      // Verify strict ASCII code-point order: '-' (45) < '_' (95), whereas UCA/localeCompare can diverge.
+      const auth = (
+        validStorage as unknown as {
+          cosAuthorization: (
+            method: "PUT",
+            pathname: string,
+            signedHeaders: Record<string, string>
+          ) => string;
+        }
+      ).cosAuthorization("PUT", "/uploads/ascii.pdf", {
+        "x_cos_custom": "b",
+        "x-cos-server-side-encryption": "AES256",
+        Host: "bucket.cos.ap-guangzhou.myqcloud.com",
+        "Content-MD5": "abc+def=="
+      });
+      expect(auth).toContain(
+        "q-header-list=content-md5;host;x-cos-server-side-encryption;x_cos_custom&"
+      );
+    } finally {
+      restoreStorageEnv(previous);
+      if (previousSse === undefined) delete process.env.COS_SERVER_SIDE_ENCRYPTION;
+      else process.env.COS_SERVER_SIDE_ENCRYPTION = previousSse;
     }
   });
 
