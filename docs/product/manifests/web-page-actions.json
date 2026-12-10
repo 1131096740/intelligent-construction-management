@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 446,
+    "registeredActionCount": 448,
     "pageActionCount": 95,
-    "backgroundActionCount": 351,
-    "reachableVueFileCount": 242,
+    "backgroundActionCount": 353,
+    "reachableVueFileCount": 243,
     "routeRootCount": 91,
-    "totalVueFileCount": 248,
-    "parsedVueFileCount": 248,
-    "reachableProductionModuleCount": 419,
-    "templateEventDirectiveCount": 1575,
+    "totalVueFileCount": 249,
+    "parsedVueFileCount": 249,
+    "reachableProductionModuleCount": 420,
+    "templateEventDirectiveCount": 1603,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 448,
-    "candidateProductionMutationConsumerCount": 448,
-    "acceptedProductionMutationConsumerCount": 448,
-    "productionMutationConsumerPairCount": 448,
+    "coveredProductionMutationConsumerCount": 450,
+    "candidateProductionMutationConsumerCount": 450,
+    "acceptedProductionMutationConsumerCount": 450,
+    "productionMutationConsumerPairCount": 450,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 432,
-    "reachableProductionModuleCount": 419,
-    "totalVueFileCount": 248,
-    "parsedVueFileCount": 248
+    "totalProductionModuleCount": 433,
+    "reachableProductionModuleCount": 420,
+    "totalVueFileCount": 249,
+    "parsedVueFileCount": 249
   },
   "actions": [
     {
@@ -10183,7 +10183,7 @@
         "event": "call",
         "handler": "createExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 707,
+        "sourceLine": 714,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10248,7 +10248,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 721,
+        "sourceLine": 728,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14665,7 +14665,7 @@
         "event": "call",
         "handler": "abandonProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 96,
+        "sourceLine": 212,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14765,7 +14765,7 @@
         "event": "call",
         "handler": "archiveProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 230,
+        "sourceLine": 413,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14851,6 +14851,71 @@
       ]
     },
     {
+      "id": "general-procurement.attachExpenseClaimAttachment",
+      "usage": "background",
+      "routePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "ownerRoutePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "attachExpenseClaimAttachmentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 256,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "attach_expense_claim_attachment",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "attachExpenseClaimAttachment",
+          "method": "POST",
+          "path": "/expense-claims/:param/attachments",
+          "normalizedKey": "POST /expense-claims/:param/attachments",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/attachments",
+            "normalizedKey": "POST /expense-claims/:param/attachments",
+            "controller": "ExpenseClaimController",
+            "handler": "attach",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "attachExpenseClaimAttachmentWithCapability",
+              "attachExpenseClaimAttachment"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "general-procurement.cancelProcurementPayment",
       "usage": "background",
       "routePaths": [
@@ -14865,7 +14930,7 @@
         "event": "call",
         "handler": "cancelProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 242,
+        "sourceLine": 427,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14965,7 +15030,7 @@
         "event": "call",
         "handler": "closeProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 260,
+        "sourceLine": 434,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15059,13 +15124,13 @@
       "ownerRoutePaths": [
         "/综合采购申请/:procurementId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue",
       "trigger": {
         "element": "module",
         "event": "call",
         "handler": "createExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 248,
+        "sourceLine": 240,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15098,10 +15163,10 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
-            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+            "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+            "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
           ],
           "causalVerified": true,
           "causalProof": {
@@ -15231,7 +15296,7 @@
         "event": "call",
         "handler": "deleteProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 77,
+        "sourceLine": 187,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15331,7 +15396,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 266,
+        "sourceLine": 441,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15549,7 +15614,7 @@
         "event": "call",
         "handler": "reviewProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 218,
+        "sourceLine": 399,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15643,13 +15708,13 @@
       "ownerRoutePaths": [
         "/综合采购申请/:procurementId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue",
       "trigger": {
         "element": "module",
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 254,
+        "sourceLine": 268,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15683,10 +15748,10 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
-            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+            "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+            "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
           ],
           "causalVerified": true,
           "causalProof": {
@@ -15714,7 +15779,7 @@
         "event": "call",
         "handler": "submitProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 212,
+        "sourceLine": 392,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15906,6 +15971,71 @@
       ]
     },
     {
+      "id": "general-procurement.uploadExpenseClaimDraftAttachment",
+      "usage": "background",
+      "routePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "ownerRoutePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
+        "kind": "background_call",
+        "sourceLine": 247,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "attach_expense_claim_attachment",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "wrapper": "uploadExpenseClaimDraftAttachmentFile",
+          "method": "POST",
+          "path": "/expense-claims/:param/draft-attachment-file-uploads",
+          "normalizedKey": "POST /expense-claims/:param/draft-attachment-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/expense-claims/:claimId/draft-attachment-file-uploads",
+            "normalizedKey": "POST /expense-claims/:param/draft-attachment-file-uploads",
+            "controller": "ExpenseClaimController",
+            "handler": "uploadDraftAttachmentFile",
+            "sourceFile": "services/api/src/expense-claim/expense-claim.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadExpenseClaimDraftAttachmentWithCapability",
+              "uploadExpenseClaimDraftAttachmentFile"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "general-procurement.uploadProcurementArchive",
       "usage": "background",
       "routePaths": [
@@ -15920,7 +16050,7 @@
         "event": "call",
         "handler": "uploadProcurementArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 236,
+        "sourceLine": 420,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -16020,7 +16150,7 @@
         "event": "call",
         "handler": "withdrawProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 224,
+        "sourceLine": 406,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30747,7 +30877,7 @@
         "event": "confirm",
         "handler": "confirmAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 2583,
+        "sourceLine": 2595,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -30812,7 +30942,7 @@
         "event": "confirm",
         "handler": "requestAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 2570,
+        "sourceLine": 2582,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -30877,7 +31007,7 @@
         "event": "call",
         "handler": "downloadSpotProcurementApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 1582,
+        "sourceLine": 1585,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30944,7 +31074,7 @@
         "event": "call",
         "handler": "closeSpotProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 1550,
+        "sourceLine": 1553,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31204,7 +31334,7 @@
         "event": "call",
         "handler": "createDirectSpotPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 208,
+        "sourceLine": 235,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31269,7 +31399,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementDirectPaymentFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 189,
+        "sourceLine": 216,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31334,7 +31464,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementDraftFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1600,
+        "sourceLine": 1603,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31399,7 +31529,7 @@
         "event": "call",
         "handler": "abandonSpotProcurementApplicationWithCapability",
         "kind": "background_call",
-        "sourceLine": 1516,
+        "sourceLine": 1519,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31465,7 +31595,7 @@
         "event": "call",
         "handler": "deletePristineSpotProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1497,
+        "sourceLine": 1500,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31531,7 +31661,7 @@
         "event": "call",
         "handler": "updateSpotProcurementDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1456,
+        "sourceLine": 1459,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31796,7 +31926,7 @@
         "event": "call",
         "handler": "recreateSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1535,
+        "sourceLine": 1538,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31861,7 +31991,7 @@
         "event": "confirm",
         "handler": "confirmReviewApprove",
         "kind": "event",
-        "sourceLine": 2482,
+        "sourceLine": 2494,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -31927,7 +32057,7 @@
         "event": "confirm",
         "handler": "confirmReviewReject",
         "kind": "event",
-        "sourceLine": 2502,
+        "sourceLine": 2514,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -31993,7 +32123,7 @@
         "event": "confirm",
         "handler": "confirmReviewReturn",
         "kind": "event",
-        "sourceLine": 2522,
+        "sourceLine": 2534,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -32059,7 +32189,7 @@
         "event": "click",
         "handler": "runSubmit",
         "kind": "event",
-        "sourceLine": 2170,
+        "sourceLine": 2178,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -32124,7 +32254,7 @@
         "event": "call",
         "handler": "createSpotProcurementVersionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1472,
+        "sourceLine": 1475,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32189,7 +32319,7 @@
         "event": "call",
         "handler": "voidSpotProcurementWithCapability",
         "kind": "background_call",
-        "sourceLine": 1566,
+        "sourceLine": 1569,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32254,7 +32384,7 @@
         "event": "confirm",
         "handler": "confirmWithdrawal",
         "kind": "event",
-        "sourceLine": 2542,
+        "sourceLine": 2554,
         "sourceColumn": 6
       },
       "semantic": "business_write",

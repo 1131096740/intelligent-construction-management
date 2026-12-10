@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import { MessagePlugin } from "tdesign-vue-next";
@@ -92,6 +92,7 @@ let recoveryReady = false;
 let creationRequestStarted = false;
 let recoveryOwner = "";
 let optionsLoadGeneration = 0;
+let hydratingOptions = false;
 
 function formDigest() {
   return JSON.stringify(form);
@@ -296,6 +297,7 @@ async function loadOptions() {
   try {
     const loaded = await fetchExpenseClaimCreateOptions();
     if (generation !== optionsLoadGeneration || auth.user?.id !== owner) return;
+    hydratingOptions = true;
     options.value = loaded;
     expenseCategoryOptions.value = loaded.expenseCategories ?? [];
     const queryClaimType = parseQueryClaimType(route.query.type);
@@ -339,6 +341,8 @@ async function loadOptions() {
     } else if (owner) {
       recovery = localBusinessForm(localStorage, owner, "expense-create");
     }
+    await nextTick();
+    hydratingOptions = false;
     await loadSelectableProcurements();
     if (queryGeneralProcurementId) {
       const targetKey = `general:${queryGeneralProcurementId}`;
@@ -356,11 +360,13 @@ async function loadOptions() {
         form.actualPurchaseBatchId = queryBatchId;
       }
     }
+    await nextTick();
     initialFormDigest = formDigest();
     recoveryReady = true;
   } catch (requestError) {
     if (generation === optionsLoadGeneration) error.value = formatUnknownApiError(requestError, "读取费用创建选项失败");
   } finally {
+    hydratingOptions = false;
     if (generation === optionsLoadGeneration) loadingOptions.value = false;
   }
 }
@@ -381,7 +387,7 @@ watch(() => form.claimType, (claimType) => {
   if (claimType === "reimbursement") {
     form.requestedAmountYuan = lineTotalYuan.value ?? "";
   }
-  void loadSelectableProcurements();
+  if (!hydratingOptions) void loadSelectableProcurements();
 });
 watch(() => form.loanFundingChannel, (channel) => {
   if (form.claimType === "loan") {
@@ -392,6 +398,7 @@ watch(() => form.companyEntityId, () => {
   void loadExpenseCategories();
 });
 watch(() => form.projectId, () => {
+  if (hydratingOptions) return;
   form.actualPurchaseBatchId = "";
   const current = selectedProcurement.value;
   if (current && (current.projectId ?? "") !== form.projectId) {
