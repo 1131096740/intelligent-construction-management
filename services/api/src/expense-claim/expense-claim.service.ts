@@ -4350,6 +4350,17 @@ export class ExpenseClaimService {
                     AND spp."status" NOT IN ('voided', 'invalidated', 'rejected')
                     AND NOT ${UNTOUCHED_SPOT_PLACEHOLDER_SQL}
                 )
+                OR EXISTS (
+                  SELECT 1 FROM "SpotProcurementVersion" spv
+                  WHERE spv."procurementId" = sp."id"
+                    AND spv."status" = 'approval_pending'
+                )
+                OR EXISTS (
+                  SELECT 1 FROM "SpotProcurementReceipt" spr
+                  WHERE spr."procurementId" = sp."id"
+                    AND spr."invalidatedAt" IS NULL
+                    AND (spr."status" IN ('submitted', 'reviewed', 'locked') OR spr."actualCostCents" > 0)
+                )
               )
           `)
         : Promise.resolve([])

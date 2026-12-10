@@ -142,6 +142,26 @@ DECLARE
   binding RECORD;
   binding_exists BOOLEAN;
 BEGIN
+  IF TG_OP = 'INSERT' AND (
+    NEW."scopeKey" = 'public_cash'
+    OR EXISTS (
+      SELECT 1
+      FROM public."RegisteredFundAccount" a
+      WHERE a."id" = NEW."accountId"
+        AND (a."kind" = 'public_cash' OR a."scopeKey" = 'public_cash')
+    )
+  ) THEN
+    IF current_setting('jiangkong.public_cash_batch_xid', true) IS DISTINCT FROM txid_current()::text
+      OR NOT EXISTS (
+        SELECT 1
+        FROM public.jg_expense_public_cash_batch_witness w
+        WHERE w.batch_id = NEW."id"
+          AND w.transaction_id = txid_current()
+      ) THEN
+      RAISE EXCEPTION '公共现金合并实付必须通过受控公共现金过程写入' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
   IF fid IS NULL THEN
     RAISE EXCEPTION '合并实付必须绑定共同付款凭证文件' USING ERRCODE = '23514';
   END IF;
@@ -236,6 +256,40 @@ DROP TRIGGER IF EXISTS "ExpenseClaimPaymentBatch_voucher_guard_trg" ON public."E
 CREATE TRIGGER "ExpenseClaimPaymentBatch_voucher_guard_trg"
   BEFORE INSERT OR UPDATE OF "voucherFileId" ON public."ExpenseClaimPaymentBatch"
   FOR EACH ROW EXECUTE FUNCTION public.jg_efb_expense_claim_payment_batch_voucher();
+
+CREATE OR REPLACE FUNCTION public.jg_expense_claim_payment_batch_require_executions()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  exec_count integer;
+  exec_total bigint;
+BEGIN
+  SELECT count(*)::integer, coalesce(sum(e."amountCents"), 0)::bigint
+  INTO exec_count, exec_total
+  FROM public."ExpenseClaimPaymentExecution" e
+  WHERE e."paymentBatchId" = NEW."id";
+
+  IF exec_count IS DISTINCT FROM NEW."claimCount"
+    OR exec_count < 2
+    OR exec_total IS DISTINCT FROM NEW."totalAmountCents" THEN
+    RAISE EXCEPTION '合并实付批次必须包含完整且金额守恒的明细实付记录'
+      USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.jg_expense_claim_payment_batch_require_executions() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS "ExpenseClaimPaymentBatch_require_executions_trg" ON public."ExpenseClaimPaymentBatch";
+CREATE CONSTRAINT TRIGGER "ExpenseClaimPaymentBatch_require_executions_trg"
+  AFTER INSERT ON public."ExpenseClaimPaymentBatch"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW EXECUTE FUNCTION public.jg_expense_claim_payment_batch_require_executions();
 
 -- Back-patch the 4 #385 dedicated fund voucher triggers to also reject files bound to ExpenseClaimPaymentBatch
 CREATE OR REPLACE FUNCTION public.jg_guard_project_cash_return_evidence() RETURNS trigger
@@ -897,6 +951,8 @@ BEGIN
     p_batch_id, p_previous_registration, opening_treatment, item_count, total_cents, txid_current()
   );
 
+  PERFORM set_config('jiangkong.public_cash_batch_xid', txid_current()::text, true);
+
   INSERT INTO public."ExpenseClaimPaymentBatch" (
     "id", "code", "idempotencyKey", "payloadFingerprint", "voucherFileId",
     "accountId", "scopeKey", "actualPayerCompanyId", "actualPayerName",
@@ -908,6 +964,8 @@ BEGIN
     p_payee_identity_key, p_payee_display_name, p_method, p_paid_at,
     total_cents, item_count, p_note, p_actor
   );
+
+  PERFORM set_config('jiangkong.public_cash_batch_xid', '', true);
 
   FOR item_record IN
     SELECT
@@ -1064,6 +1122,7 @@ BEGIN
     WHERE p.oid IN (
       'public.jg_expense_claim_payment_batch_immutable()'::regprocedure,
       'public.jg_efb_expense_claim_payment_batch_voucher()'::regprocedure,
+      'public.jg_expense_claim_payment_batch_require_executions()'::regprocedure,
       'public.jg_guard_project_cash_return_evidence()'::regprocedure,
       'public.jg_guard_offline_paid_backfill_files()'::regprocedure,
       'public.jg_guard_registered_fund_advance_evidence()'::regprocedure,

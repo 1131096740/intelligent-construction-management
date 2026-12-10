@@ -5,7 +5,7 @@
   "migrationBaseline": {
     "expectedDirectoryCount": 389,
     "terminalMigration": "20261211130000_expense_claim_payment_batches",
-    "terminalMigrationChecksum": "a1836f3f260e0ea8c0e4223be0e83f402e7a3ea5410f6e30302e887711531cdb",
+    "terminalMigrationChecksum": "ae3a6eb4fabc09daba2ea23e4cdd1739fdba27964e9b1ecd789a077da0280fa3",
     "postgresMajorVersion": 16,
     "containerImage": "postgres:16",
     "allowImagePull": false

@@ -731,6 +731,7 @@ export class ExpenseClaimPaymentBatchService {
             });
             createdExecutions.push(exec);
           }
+          await tx.$executeRaw`SET CONSTRAINTS public."ExpenseClaimPaymentBatch_require_executions_trg" IMMEDIATE`;
         }
 
         const execByClaimId = new Map(createdExecutions.map((exec) => [exec.expenseClaimId, exec]));

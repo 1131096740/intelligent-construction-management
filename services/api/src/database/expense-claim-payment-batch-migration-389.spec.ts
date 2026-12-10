@@ -20,8 +20,10 @@ describe("Migration #389 ExpenseClaimPaymentBatch contract", () => {
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS public."ExpenseClaimPaymentBatch"');
     expect(sql).toContain('DROP TRIGGER IF EXISTS "ExpenseClaimPaymentBatch_immutable_trg"');
     expect(sql).toContain('DROP TRIGGER IF EXISTS "ExpenseClaimPaymentBatch_voucher_guard_trg"');
+    expect(sql).toContain('DROP TRIGGER IF EXISTS "ExpenseClaimPaymentBatch_require_executions_trg"');
     expect(sql).toContain('DROP TRIGGER IF EXISTS "ExpenseClaimPaymentExecution_batch_guard_trg"');
     expect(sql).toContain('DROP CONSTRAINT IF EXISTS "ExpenseClaimPaymentExecution_voucher_or_batch_chk"');
+    expect(sql).toContain("jiangkong.public_cash_batch_xid");
   });
 
   it("keeps all PostgreSQL identifiers <= 63 ASCII bytes", () => {
@@ -36,12 +38,14 @@ describe("Migration #389 ExpenseClaimPaymentBatch contract", () => {
       "ExpenseClaimPaymentBatch_payeeIdentityKey_idx",
       "ExpenseClaimPaymentBatch_immutable_trg",
       "ExpenseClaimPaymentBatch_voucher_guard_trg",
+      "ExpenseClaimPaymentBatch_require_executions_trg",
       "ExpenseClaimPaymentExecution_voucher_or_batch_chk",
       "ExpenseClaimPaymentExecution_batch_claim_uniq",
       "ExpenseClaimPaymentExecution_paymentBatchId_idx",
       "ExpenseClaimPaymentExecution_batch_guard_trg",
       "jg_expense_claim_payment_batch_immutable",
       "jg_efb_expense_claim_payment_batch_voucher",
+      "jg_expense_claim_payment_batch_require_executions",
       "jg_expense_claim_payment_execution_batch_guard",
       "jg_expense_public_cash_batch_witness",
       "jg_expense_public_cash_batch_debit_trg",

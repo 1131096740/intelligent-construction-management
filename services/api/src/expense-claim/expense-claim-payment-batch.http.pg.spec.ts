@@ -1103,6 +1103,74 @@ acceptance(
         /EXPENSE_PUBLIC_CASH_BATCH_DEBIT_REQUIRED|23514/
       );
 
+      // Direct INSERT into ExpenseClaimPaymentBatch with scopeKey = 'public_cash' (even with spoofed GUC) must be rejected
+      const directPublicCashVoucher = await uploadVoucher(custodian.token, "public_cash", "direct-cash-hdr.png");
+      await expect(
+        db.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(
+            `SELECT set_config('jiangkong.public_cash_batch_xid', txid_current()::text, true)`
+          );
+          await tx.$executeRawUnsafe(
+            `INSERT INTO public."ExpenseClaimPaymentBatch" ("id","code","idempotencyKey","payloadFingerprint","voucherFileId","accountId","scopeKey","actualPayerCompanyId","actualPayerName","payeeIdentityKey","payeeDisplayName","paymentMethod","paidAt","totalAmountCents","claimCount","recordedByUserId") VALUES ($1,$2,$3,$4,$5,$6,'public_cash',NULL,'公共现金','user:emp-1','张三','cash','2026-12-06T00:00:00Z'::timestamp,10000,2,$7)`,
+            randomUUID(),
+            `HBFK-DIR-CASH-${suffix}`,
+            `idem-dir-cash-${randomUUID()}`,
+            "d".repeat(64),
+            directPublicCashVoucher,
+            cashAcc.id,
+            custodian.user.id
+          );
+        })
+      ).rejects.toThrow(/公共现金合并实付必须通过受控公共现金过程写入|42501/);
+
+      // Direct INSERT of an orphan company-account ExpenseClaimPaymentBatch header (0 executions) must be rolled back at commit
+      // (Note: Prisma 5.22 interactive $transaction does not surface COMMIT-time errors, so verify the row was rolled back!)
+      const orphanVoucher1 = await uploadVoucher(cashier.token, companyScopeKey, "orphan-batch-hdr-1.png");
+      const orphanId1 = randomUUID();
+      try {
+        await db.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(
+            `INSERT INTO public."ExpenseClaimPaymentBatch" ("id","code","idempotencyKey","payloadFingerprint","voucherFileId","accountId","scopeKey","actualPayerCompanyId","actualPayerName","payeeIdentityKey","payeeDisplayName","paymentMethod","paidAt","totalAmountCents","claimCount","recordedByUserId") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'user:emp-1','张三','bank_transfer','2026-12-06T00:00:00Z'::timestamp,10000,2,$10)`,
+            orphanId1,
+            `HBFK-ORPHAN1-${suffix}`,
+            `idem-orphan1-${randomUUID()}`,
+            "e".repeat(64),
+            orphanVoucher1,
+            companyAcc.id,
+            companyScopeKey,
+            company.id,
+            company.name,
+            cashier.user.id
+          );
+        });
+      } catch {
+        // Expected rollback error if surfaced by driver
+      }
+      expect(await ownerDb.expenseClaimPaymentBatch.findUnique({ where: { id: orphanId1 } })).toBeNull();
+
+      // And with SET CONSTRAINTS ... IMMEDIATE inside the tx, Prisma surfaces SQLSTATE 23514 directly
+      const orphanVoucher2 = await uploadVoucher(cashier.token, companyScopeKey, "orphan-batch-hdr-2.png");
+      await expect(
+        db.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(
+            `INSERT INTO public."ExpenseClaimPaymentBatch" ("id","code","idempotencyKey","payloadFingerprint","voucherFileId","accountId","scopeKey","actualPayerCompanyId","actualPayerName","payeeIdentityKey","payeeDisplayName","paymentMethod","paidAt","totalAmountCents","claimCount","recordedByUserId") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'user:emp-1','张三','bank_transfer','2026-12-06T00:00:00Z'::timestamp,10000,2,$10)`,
+            randomUUID(),
+            `HBFK-ORPHAN2-${suffix}`,
+            `idem-orphan2-${randomUUID()}`,
+            "f".repeat(64),
+            orphanVoucher2,
+            companyAcc.id,
+            companyScopeKey,
+            company.id,
+            company.name,
+            cashier.user.id
+          );
+          await tx.$executeRawUnsafe(
+            `SET CONSTRAINTS public."ExpenseClaimPaymentBatch_require_executions_trg" IMMEDIATE`
+          );
+        })
+      ).rejects.toThrow(/合并实付批次必须包含完整且金额守恒的明细实付记录|23514/);
+
       await expect(
         ownerDb.$executeRawUnsafe(
           `UPDATE public."ExpenseClaimPaymentBatch" SET "note" = 'tamper' WHERE "id" = '${String(createdBatch.body.id)}'`

@@ -659,7 +659,7 @@ export async function validateEligibleProcurementsForReimbursement(
     versionIds.length > 0 && typeof tx.spotProcurementVersion?.findMany === "function"
       ? await tx.spotProcurementVersion.findMany({
           where: { id: { in: versionIds } },
-          select: { id: true, requestProtocolVersion: true }
+          select: { id: true, requestProtocolVersion: true, status: true }
         })
       : versionIds.length > 0 && typeof tx.spotProcurementVersion?.findUnique === "function"
         ? (
@@ -667,7 +667,7 @@ export async function validateEligibleProcurementsForReimbursement(
               versionIds.map(async (id) => {
                 const ver = await tx.spotProcurementVersion.findUnique({
                   where: { id },
-                  select: { id: true, requestProtocolVersion: true }
+                  select: { id: true, requestProtocolVersion: true, status: true }
                 });
                 return ver ? { ...ver, id: ver.id ?? id } : null;
               })
@@ -678,7 +678,12 @@ export async function validateEligibleProcurementsForReimbursement(
   if (typeof tx.spotProcurementVersion?.findMany === "function" || typeof tx.spotProcurementVersion?.findUnique === "function") {
     for (const sp of rows) {
       const ver = sp.currentVersionId ? versionById.get(sp.currentVersionId) : null;
-      if (!ver || ![1, 2].includes(ver.requestProtocolVersion)) {
+      const verWithStatus = ver as { id: string; requestProtocolVersion: number; status?: string } | null;
+      if (
+        !verWithStatus ||
+        ![1, 2].includes(verWithStatus.requestProtocolVersion) ||
+        (verWithStatus.status !== undefined && verWithStatus.status !== "approved")
+      ) {
         throw new ConflictException(
           `关联的零星材料采购申请 ${sp.code ?? ""} 版本无效，请刷新后重试`
         );
@@ -699,7 +704,14 @@ export async function validateEligibleProcurementsForReimbursement(
     throw new BadRequestException("所选零星材料采购单与报销单所属项目不一致");
   }
 
-  const [activeBatch, activeLegacyClaim, activeLink, spPayments] =
+  const [
+    activeBatch,
+    activeLegacyClaim,
+    activeLink,
+    spPayments,
+    pendingRevision,
+    activeReceipt
+  ] =
     await Promise.all([
       typeof tx.actualPurchaseBatch?.findFirst === "function"
         ? tx.actualPurchaseBatch.findFirst({
@@ -761,8 +773,43 @@ export async function validateEligibleProcurementsForReimbursement(
               canceledAmountCents: true
             }
           })
-        : Promise.resolve([])
+        : Promise.resolve([]),
+      typeof tx.spotProcurementVersion?.findFirst === "function"
+        ? tx.spotProcurementVersion.findFirst({
+            where: {
+              procurementId: { in: ids },
+              status: "approval_pending"
+            },
+            select: { procurementId: true }
+          })
+        : Promise.resolve(null),
+      typeof tx.spotProcurementReceipt?.findFirst === "function"
+        ? tx.spotProcurementReceipt.findFirst({
+            where: {
+              procurementId: { in: ids },
+              invalidatedAt: null,
+              OR: [
+                { status: { in: ["submitted", "reviewed", "locked"] } },
+                { actualCostCents: { gt: 0n } }
+              ]
+            },
+            select: { procurementId: true }
+          })
+        : Promise.resolve(null)
     ]);
+
+  if (pendingRevision) {
+    const sp = rowById.get(pendingRevision.procurementId);
+    throw new ConflictException(
+      `零星材料采购申请 ${sp?.code ?? ""} 存在审批中的修订版本，不能发起采购合并报销`
+    );
+  }
+  if (activeReceipt) {
+    const sp = rowById.get(activeReceipt.procurementId);
+    throw new ConflictException(
+      `零星材料采购申请 ${sp?.code ?? ""} 已确认收货成本，不能再发起采购合并报销`
+    );
+  }
 
   if (activeBatch) {
     const sp = rowById.get(activeBatch.procurementId);

@@ -586,6 +586,42 @@ describe("expense-claim merged procurement rules (M1)", () => {
           expectedProjectId: "p-1"
         })
       ).rejects.toThrow(ConflictException);
+
+      // Pending revision on SpotProcurementVersion blocks reimbursement with 409 ConflictException
+      const spRevisionTx = {
+        ...spTx,
+        spotProcurementVersion: {
+          findMany: jest.fn().mockResolvedValue([{ id: "ver-1", requestProtocolVersion: 2, status: "approved" }]),
+          findFirst: jest.fn().mockResolvedValue({ procurementId: "sp-1" })
+        },
+        spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+        spotProcurementReceipt: { findFirst: jest.fn().mockResolvedValue(null) }
+      };
+      await expect(
+        validateEligibleProcurementsForReimbursement(spRevisionTx as never, {
+          kind: "spot_material",
+          procurementIds: ["sp-1"],
+          expectedProjectId: "p-1"
+        })
+      ).rejects.toThrow(ConflictException);
+
+      // Active/confirmed SpotProcurementReceipt blocks reimbursement with 409 ConflictException
+      const spReceiptTx = {
+        ...spTx,
+        spotProcurementVersion: {
+          findMany: jest.fn().mockResolvedValue([{ id: "ver-1", requestProtocolVersion: 2, status: "approved" }]),
+          findFirst: jest.fn().mockResolvedValue(null)
+        },
+        spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+        spotProcurementReceipt: { findFirst: jest.fn().mockResolvedValue({ procurementId: "sp-1" }) }
+      };
+      await expect(
+        validateEligibleProcurementsForReimbursement(spReceiptTx as never, {
+          kind: "spot_material",
+          procurementIds: ["sp-1"],
+          expectedProjectId: "p-1"
+        })
+      ).rejects.toThrow(ConflictException);
     });
   });
 
