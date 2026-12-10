@@ -18,6 +18,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
+import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
+import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { PrismaService } from "../database/prisma.service";
 import { isSerializationConflictError, runReadOnlyTransaction } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
@@ -199,6 +201,7 @@ export class FundAccountCashReturnService {
             temporaryCode: true,
             name: true,
             counterparty: true,
+            contractTypeKey: true,
             companyEntityId: true,
             companyEntityName: true
           },
@@ -235,8 +238,10 @@ export class FundAccountCashReturnService {
             select: {
               contractId: true,
               versionNo: true,
+              status: true,
               signingSubjectType: true,
               settlementMode: true,
+              draftData: true,
               companyEntityIdSnapshot: true,
               companyEntityNameSnapshot: true,
               affiliateNameSnapshot: true
@@ -318,11 +323,26 @@ export class FundAccountCashReturnService {
         return { hasConfirmedSettlement, unsettledHistoricalAdvanceWarning };
       };
 
-      // #665 fix: insideContracts strictly restricted to effective our_company contracts (excludes upward/affiliate/drafts),
+      const isExcludedContract = (
+        contract: { contractTypeKey?: string | null },
+        effectiveVersion: { draftData?: Prisma.JsonValue | null; status?: string | null }
+      ): boolean =>
+        isHistoricalUpwardDraft((effectiveVersion.draftData ?? null) as Prisma.JsonValue) ||
+        isBridgedChangeSupplementCarrier(contract, {
+          draftData: effectiveVersion.draftData,
+          status: effectiveVersion.status ?? "effective"
+        });
+
+      // #665 fix: insideContracts strictly restricted to effective our_company downstream contracts
+      // (excludes Option A historical upward contracts, bridged change-supplement carriers, affiliate contracts, and drafts),
       // falling back to ContractVersion.companyEntityIdSnapshot when Contract.companyEntityId is null.
       const insideContracts = contracts.flatMap(contract => {
         const effectiveVersion = effectiveVersionByContractId.get(contract.id);
-        if (!effectiveVersion || effectiveVersion.signingSubjectType !== "our_company") {
+        if (
+          !effectiveVersion ||
+          effectiveVersion.signingSubjectType !== "our_company" ||
+          isExcludedContract(contract, effectiveVersion)
+        ) {
           return [];
         }
         const companyEntityId = contract.companyEntityId ?? effectiveVersion.companyEntityIdSnapshot ?? null;
@@ -339,10 +359,15 @@ export class FundAccountCashReturnService {
         }];
       });
 
-      // #665 fix: outsideContracts merges confirmed ProjectAffiliateContractFact AND effective Contract(signingSubjectType='affiliate').
+      // #665 fix: outsideContracts merges confirmed ProjectAffiliateContractFact AND effective Contract(signingSubjectType='affiliate')
+      // while excluding Option A historical upward contracts and bridged change-supplement carriers.
       const affiliateContracts = contracts.flatMap(contract => {
         const effectiveVersion = effectiveVersionByContractId.get(contract.id);
-        if (!effectiveVersion || effectiveVersion.signingSubjectType !== "affiliate") {
+        if (
+          !effectiveVersion ||
+          effectiveVersion.signingSubjectType !== "affiliate" ||
+          isExcludedContract(contract, effectiveVersion)
+        ) {
           return [];
         }
         const flags = settlementFlagsFor(contract.id, effectiveVersion.settlementMode);
@@ -414,12 +439,16 @@ export class FundAccountCashReturnService {
 
       const context = await this.loadPublicCashContext(tx, actorId, roles);
       const includeReversed = query.includeReversed !== "false";
+      const statusWhere = query.status
+        ? (!includeReversed && query.status === "reversed"
+            ? { in: [] as string[] }
+            : query.status)
+        : (includeReversed ? undefined : { not: "reversed" });
       const rows = await tx.projectCashReturnRegistration.findMany({
         where: {
           ...(query.projectId?.trim() ? { projectId: query.projectId.trim() } : {}),
-          ...(query.status ? { status: query.status } : {}),
-          ...(query.openingTreatment ? { openingTreatment: query.openingTreatment } : {}),
-          ...(includeReversed ? {} : { status: { not: "reversed" } })
+          ...(statusWhere !== undefined ? { status: statusWhere } : {}),
+          ...(query.openingTreatment ? { openingTreatment: query.openingTreatment } : {})
         },
         include: CASH_RETURN_DETAIL_INCLUDE,
         orderBy: [{ receivedOn: "desc" }, { createdAt: "desc" }],
@@ -919,6 +948,15 @@ export class FundAccountCashReturnService {
       if (existing.revision !== input.expectedRevision) {
         throw new ConflictException("单据版本已变化，请刷新后重试");
       }
+
+      const publicCashContext = await this.loadPublicCashContext(tx, actorId, roles);
+      resolveReceiptCreateGovernance({
+        accountKind: "public_cash",
+        openingTreatment: "included_in_opening",
+        roles,
+        isCustodian: publicCashContext.isCustodian,
+        receiptLabel: "项目现金回流"
+      });
 
       const current = await tx.fundAccountBalanceRegistration.findFirst({
         where: { accountId: existing.accountId, status: "confirmed" },
@@ -1591,6 +1629,7 @@ export class FundAccountCashReturnService {
             temporaryCode: true,
             name: true,
             counterparty: true,
+            contractTypeKey: true,
             companyEntityId: true,
             companyEntityName: true
           }
@@ -1600,12 +1639,22 @@ export class FundAccountCashReturnService {
           where: { contractId: contract.id, status: "effective" },
           orderBy: { versionNo: "desc" },
           select: {
+            status: true,
             signingSubjectType: true,
+            draftData: true,
             companyEntityIdSnapshot: true
           }
         });
-        if (!effectiveVersion || effectiveVersion.signingSubjectType !== "our_company") {
-          throw new BadRequestException("表内合同仅允许关联已生效的我方主体下游合同（不支持未生效草稿、对上合同或表外合同）");
+        if (
+          !effectiveVersion ||
+          effectiveVersion.signingSubjectType !== "our_company" ||
+          isHistoricalUpwardDraft((effectiveVersion.draftData ?? null) as Prisma.JsonValue) ||
+          isBridgedChangeSupplementCarrier(contract, {
+            draftData: effectiveVersion.draftData,
+            status: effectiveVersion.status ?? "effective"
+          })
+        ) {
+          throw new BadRequestException("表内合同仅允许关联已生效的我方主体下游合同（不支持未生效草稿、对上合同、桥接补充协议载体或表外合同）");
         }
         const resolvedContractCompanyId =
           contract.companyEntityId ?? effectiveVersion.companyEntityIdSnapshot ?? null;
@@ -1656,17 +1705,30 @@ export class FundAccountCashReturnService {
             code: true,
             temporaryCode: true,
             name: true,
-            counterparty: true
+            counterparty: true,
+            contractTypeKey: true
           }
         });
         if (!contract) throw new BadRequestException("所选表外合同不存在、已作废或不属于本项目");
         const effectiveVersion = await tx.contractVersion.findFirst({
           where: { contractId: contract.id, status: "effective" },
           orderBy: { versionNo: "desc" },
-          select: { signingSubjectType: true }
+          select: {
+            status: true,
+            signingSubjectType: true,
+            draftData: true
+          }
         });
-        if (!effectiveVersion || effectiveVersion.signingSubjectType !== "affiliate") {
-          throw new BadRequestException("表外合同仅允许关联已生效的表外合同记录");
+        if (
+          !effectiveVersion ||
+          effectiveVersion.signingSubjectType !== "affiliate" ||
+          isHistoricalUpwardDraft((effectiveVersion.draftData ?? null) as Prisma.JsonValue) ||
+          isBridgedChangeSupplementCarrier(contract, {
+            draftData: effectiveVersion.draftData,
+            status: effectiveVersion.status ?? "effective"
+          })
+        ) {
+          throw new BadRequestException("表外合同仅允许关联已生效的表外下游合同记录（不支持对上合同或桥接补充协议载体）");
         }
         contractId = contract.id;
         contractCodeSnapshot = contract.code ?? contract.temporaryCode ?? null;

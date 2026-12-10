@@ -234,14 +234,18 @@ export class FundAccountAdvanceService {
 
       const includeReversed = query.includeReversed !== "false";
       const includeCompanyOwned = query.includeCompanyOwned !== "false";
+      const statusWhere = query.status
+        ? (!includeReversed && query.status === "reversed"
+            ? { in: [] as string[] }
+            : query.status)
+        : (includeReversed ? undefined : { not: "reversed" });
 
       const rows = await tx.registeredFundAdvanceReceipt.findMany({
         where: {
           ...(accountIdFilter ? { accountId: accountIdFilter } : {}),
           ...(query.projectId?.trim() ? { projectId: query.projectId.trim() } : {}),
-          ...(query.status ? { status: query.status } : {}),
+          ...(statusWhere !== undefined ? { status: statusWhere } : {}),
           ...(query.openingTreatment ? { openingTreatment: query.openingTreatment } : {}),
-          ...(includeReversed ? {} : { status: { not: "reversed" } }),
           ...(includeCompanyOwned ? {} : { companyOwned: null })
         },
         include: ADVANCE_DETAIL_INCLUDE,
@@ -491,11 +495,30 @@ export class FundAccountAdvanceService {
 
       const account = await tx.registeredFundAccount.findUnique({
         where: { scopeKey: normalized.scopeKey },
-        include: { company: { select: { isActive: true, name: true } } }
+        include: {
+          company: { select: { isActive: true, name: true } },
+          publicCashCustody: { select: { currentCustodianId: true } }
+        }
       });
       if (!account || (account.kind === "company" && !account.company?.isActive)) {
         throw rejectedFundAdvanceWithoutWrite("所选资金账户不可用");
       }
+      const accountKind = account.kind as "public_cash" | "company";
+      const isCustodian =
+        accountKind === "public_cash" &&
+        resolvePublicCashCustodianFlag(
+          roles,
+          account.publicCashCustody?.currentCustodianId,
+          actorId,
+          false
+        );
+      resolveReceiptCreateGovernance({
+        accountKind,
+        openingTreatment: "included_in_opening",
+        roles,
+        isCustodian,
+        receiptLabel: "垫资/借款"
+      });
       const current = await tx.fundAccountBalanceRegistration.findFirst({
         where: { accountId: account.id, status: "confirmed" },
         orderBy: { version: "desc" }
@@ -1062,6 +1085,12 @@ export class FundAccountAdvanceService {
               historicalRepaidYuan: "0.0000"
             };
 
+      if (command.kind === "company_owned" && request.receivedOn < current.asOfDate) {
+        throw rejectedFundAdvanceWithoutWrite(
+          `公司自有本金银行入账日期（${request.receivedOn}）早于该账户最近余额核对日期（${current.asOfDate}），该笔到账已包含在当前核对余额内，不可重复入账`
+        );
+      }
+
       if (request.projectId && !await tx.project.findFirst({ where: { id: request.projectId, isActive: true }, select: { id: true } })) {
         throw new BadRequestException("所选项目不可用，请重新选择");
       }
@@ -1120,6 +1149,10 @@ export class FundAccountAdvanceService {
             receiptLabel: "垫资/借款",
             onBalanceUnknownError: rejectedFundAdvanceWithoutWrite
           });
+        } else if (request.receivedOn < lockedCurrent.asOfDate) {
+          throw rejectedFundAdvanceWithoutWrite(
+            `公司自有本金银行入账日期（${request.receivedOn}）早于该账户最近余额核对日期（${lockedCurrent.asOfDate}），该笔到账已包含在当前核对余额内，不可重复入账`
+          );
         }
         const plan = planRegisteredFundAdvance(lockedCurrent, request.expectedRegistrationId, {
           ...request,

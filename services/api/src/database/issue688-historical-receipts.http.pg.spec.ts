@@ -1095,6 +1095,40 @@ testFn(
         `
       ).rejects.toThrow(/permission denied/u);
 
+      // P1-5: company_owned bank inflow predating account asOfDate MUST be rejected by Service with 409 Chinese message (never 500)
+      const earlyBankVerification = await bankSvc.submit(actors.financeStaff.id, {
+        projectId: project1.id,
+        companyEntityId: companyA.id,
+        direction: "inflow",
+        amountCents: "15000",
+        occurredAt: "2026-12-05T02:00:00.000Z",
+        evidenceFileId: (await makeOwnerFile(actors.financeStaff.id)).id,
+        reason: "早于接管日的公司自有本金银行入账",
+        idempotencyKey: randomUUID(),
+        confirmationPassword: password
+      });
+      await bankSvc.decide(actors.financeDirector.id, earlyBankVerification.id, {
+        decision: "confirm",
+        holderEvidenceFileId: (await makeOwnerFile(actors.financeDirector.id)).id,
+        accountNumber: bankAccountNo,
+        confirmationPassword: password
+      });
+      const earlyCompanyOwned = await exchange(
+        "s4-company-owned-early-409",
+        "POST",
+        "/fund-account-advance-receipts/company-owned",
+        409,
+        actors.financeDirector.token,
+        {
+          scopeKey: `company:${companyA.id}`,
+          expectedRegistrationId: companyOwnedRes.body.registrationId,
+          idempotencyKey: randomUUID(),
+          observationReference: `contract-bank:${earlyBankVerification.id}`,
+          ownershipEvidence: "早于接管日自有本金误录"
+        }
+      );
+      expect(String(earlyCompanyOwned.body?.message ?? "")).toContain("早于该账户最近余额核对日期");
+
       // Projectless ordinary post_opening_add advance receipt MUST also preserve projectStatus='pending'
       const projectlessAdv = await exchange(
         "s4-projectless-adv-201",
@@ -1869,6 +1903,96 @@ testFn(
         }
       });
 
+      // Option A historical upward contract (signingSubjectType='our_company' + draftData={historicalTakeover:true, relationship:'upward'})
+      // MUST be excluded from insideContracts/outsideContracts and rejected on POST /project-cash-returns
+      const optionAUpwardContract = await ownerDb.contract.create({
+        data: {
+          projectId: project1.id,
+          code: `HT-UP-A-${suffix}`,
+          name: "665历史对上总包合同(Option A)",
+          counterparty: affiliateParty.name,
+          companyEntityId: companyA.id,
+          companyEntityName: companyA.name,
+          createdById: actors.chairman.id
+        }
+      });
+      await ownerDb.contractVersion.create({
+        data: {
+          contractId: optionAUpwardContract.id,
+          versionNo: 1,
+          status: "effective",
+          signingSubjectType: "our_company",
+          companyEntityIdSnapshot: companyA.id,
+          companyEntityNameSnapshot: companyA.name,
+          amountCents: 120_000_000n,
+          settlementMode: "settlement_required",
+          draftData: { historicalTakeover: true, relationship: "upward" },
+          createdById: actors.chairman.id
+        }
+      });
+
+      // Bridged change-supplement carriers (both our_company & affiliate) MUST be excluded and rejected
+      const bridgedInsideCarrier = await ownerDb.contract.create({
+        data: {
+          projectId: project1.id,
+          code: `HT-SUP-IN-${suffix}`,
+          name: "桥接补充协议载体(表内)",
+          counterparty: "表内供应商",
+          contractTypeKey: "change_supplement",
+          companyEntityId: companyA.id,
+          companyEntityName: companyA.name,
+          createdById: actors.chairman.id
+        }
+      });
+      await ownerDb.contractVersion.create({
+        data: {
+          contractId: bridgedInsideCarrier.id,
+          versionNo: 1,
+          status: "effective",
+          signingSubjectType: "our_company",
+          companyEntityIdSnapshot: companyA.id,
+          companyEntityNameSnapshot: companyA.name,
+          amountCents: 5_000_000n,
+          settlementMode: "settlement_required",
+          draftData: {
+            simpleOriginalContractConvergence: {
+              signedChangeId: `sc-in-${suffix}`,
+              originalContractId: insideSnapshotContract.id
+            }
+          },
+          createdById: actors.chairman.id
+        }
+      });
+
+      const bridgedAffCarrier = await ownerDb.contract.create({
+        data: {
+          projectId: project1.id,
+          code: `HT-SUP-AFF-${suffix}`,
+          name: "桥接补充协议载体(表外)",
+          counterparty: "表外供应商",
+          contractTypeKey: "change_supplement",
+          createdById: actors.chairman.id
+        }
+      });
+      await ownerDb.contractVersion.create({
+        data: {
+          contractId: bridgedAffCarrier.id,
+          versionNo: 1,
+          status: "effective",
+          signingSubjectType: "affiliate",
+          affiliateNameSnapshot: affiliateParty.name,
+          amountCents: 4_000_000n,
+          settlementMode: "settlement_required",
+          draftData: {
+            simpleOriginalContractConvergence: {
+              signedChangeId: `sc-aff-${suffix}`,
+              originalContractId: affiliateContract.id
+            }
+          },
+          createdById: actors.chairman.id
+        }
+      });
+
       const optionsRes = await exchange(
         "s6-665-options-200",
         "GET",
@@ -1885,6 +2009,9 @@ testFn(
       expect(insideIds).toContain(insideSnapshotContract.id);
       expect(insideIds).not.toContain(draftInsideContract.id);
       expect(insideIds).not.toContain(affiliateContract.id);
+      expect(insideIds).not.toContain(optionAUpwardContract.id);
+      expect(insideIds).not.toContain(bridgedInsideCarrier.id);
+      expect(insideIds).not.toContain(bridgedAffCarrier.id);
       const snapOpt = insideContracts.find((c) => c.id === insideSnapshotContract.id);
       expect(snapOpt?.companyEntityId).toBe(companyA.id);
       expect(snapOpt?.companyEntityName).toBe(companyA.name);
@@ -1897,10 +2024,94 @@ testFn(
         unsettledHistoricalAdvanceWarning?: boolean;
       }> = optionsRes.body.outsideContracts;
       expect(outsideOpts.some((c) => c.linkType === "affiliate_fact" && c.affiliateContractFactId === factContract.id)).toBe(true);
+      expect(outsideOpts.some((c) => c.contractId === optionAUpwardContract.id)).toBe(false);
+      expect(outsideOpts.some((c) => c.contractId === bridgedInsideCarrier.id)).toBe(false);
+      expect(outsideOpts.some((c) => c.contractId === bridgedAffCarrier.id)).toBe(false);
       const affOpt = outsideOpts.find((c) => c.linkType === "affiliate_contract" && c.contractId === affiliateContract.id);
       expect(affOpt).toBeDefined();
       expect(affOpt?.hasConfirmedSettlement).toBe(false);
       expect(affOpt?.unsettledHistoricalAdvanceWarning).toBe(true);
+
+      // Submitting Option A historical upward or bridged supplement carriers MUST be rejected (400)
+      await exchange("s6-reject-option-a-upward-400", "POST", "/project-cash-returns", 400, actors.financeDirector.token, {
+        openingTreatment: "included_in_opening",
+        idempotencyKey: randomUUID(),
+        projectId: project1.id,
+        sourceKind: "inside_contract",
+        contractId: optionAUpwardContract.id,
+        grossReturnedAmountYuan: "100.00",
+        netCashReceivedYuan: "100.00",
+        handlingFeeYuan: "0.00",
+        receivedOn: "2026-12-05",
+        evidenceReference: "禁选OptionA对上合同",
+        confirmationPassword: password
+      });
+      await exchange("s6-reject-bridged-inside-400", "POST", "/project-cash-returns", 400, actors.financeDirector.token, {
+        openingTreatment: "included_in_opening",
+        idempotencyKey: randomUUID(),
+        projectId: project1.id,
+        sourceKind: "inside_contract",
+        contractId: bridgedInsideCarrier.id,
+        grossReturnedAmountYuan: "100.00",
+        netCashReceivedYuan: "100.00",
+        handlingFeeYuan: "0.00",
+        receivedOn: "2026-12-05",
+        evidenceReference: "禁选表内桥接补充协议",
+        confirmationPassword: password
+      });
+      await exchange("s6-reject-bridged-aff-400", "POST", "/project-cash-returns", 400, actors.financeDirector.token, {
+        openingTreatment: "included_in_opening",
+        idempotencyKey: randomUUID(),
+        projectId: project1.id,
+        sourceKind: "outside_contract",
+        contractId: bridgedAffCarrier.id,
+        grossReturnedAmountYuan: "100.00",
+        netCashReceivedYuan: "100.00",
+        handlingFeeYuan: "0.00",
+        receivedOn: "2026-12-05",
+        evidenceReference: "禁选表外桥接补充协议",
+        confirmationPassword: password
+      });
+
+      // P0-2: verify status + includeReversed=false filter combination on both list endpoints
+      const crPendingFiltered = await exchange(
+        "s6-cr-list-pending-no-rev-200",
+        "GET",
+        "/project-cash-returns?status=pending_review&includeReversed=false",
+        200,
+        actors.financeAccountant.token
+      );
+      expect(
+        (crPendingFiltered.body.items as Array<{ status: string }>).every((row) => row.status === "pending_review")
+      ).toBe(true);
+      const crReversedExcluded = await exchange(
+        "s6-cr-list-rev-excluded-200",
+        "GET",
+        "/project-cash-returns?status=reversed&includeReversed=false",
+        200,
+        actors.financeAccountant.token
+      );
+      expect(crReversedExcluded.body.items).toEqual([]);
+
+      const advPendingFiltered = await exchange(
+        "s6-adv-list-pending-no-rev-200",
+        "GET",
+        "/fund-account-advance-receipts?status=pending_review&includeReversed=false",
+        200,
+        actors.financeAccountant.token
+      );
+      expect(advPendingFiltered.body.items.length).toBeGreaterThan(0);
+      expect(
+        (advPendingFiltered.body.items as Array<{ status: string }>).every((row) => row.status === "pending_review")
+      ).toBe(true);
+      const advReversedExcluded = await exchange(
+        "s6-adv-list-rev-excluded-200",
+        "GET",
+        "/fund-account-advance-receipts?status=reversed&includeReversed=false",
+        200,
+        actors.financeAccountant.token
+      );
+      expect(advReversedExcluded.body.items).toEqual([]);
 
       // Register outside_contract cash return linked to #665 affiliate Contract.id!
       const outsideAffCr = await exchange(

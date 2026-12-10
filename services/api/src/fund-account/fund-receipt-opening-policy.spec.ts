@@ -17,6 +17,7 @@ import {
   findDescendantSourceBatchIds,
   POST_OPENING_CORRECTION_BLOCKED_MESSAGE
 } from "./fund-source-batch-occupancy";
+import { FundAccountAdvanceService } from "./fund-account-advance.service";
 import { FundAccountService } from "./fund-account.service";
 import { FundPrincipalReturnService } from "./fund-principal-return.service";
 
@@ -593,6 +594,172 @@ describe("fund-receipt-opening-policy & fund-source-batch-occupancy (#688)", () 
           })
         })
       );
+    });
+  });
+
+  describe("FundAccountAdvanceService filter, resubmit role guard, and company_owned date guard", () => {
+    it("preserves explicit status filter when includeReversed=false and returns empty set for status=reversed&includeReversed=false", async () => {
+      const findMany = jest.fn().mockResolvedValue([]);
+      const tx = {
+        user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "p-acc" }]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ id: "p-acc", key: "finance_accountant" }]) },
+        registeredFundAdvanceReceipt: { findMany },
+        registeredFundAccount: { findMany: jest.fn().mockResolvedValue([]) },
+        registeredPrincipalReturnSource: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const prisma = {
+        $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx))
+      };
+      const service = new FundAccountAdvanceService(prisma as never, {} as never, {} as never);
+
+      await service.list("u-acc", { status: "pending_review", includeReversed: "false" });
+      expect(findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ status: "pending_review" })
+        })
+      );
+
+      await service.list("u-acc", { status: "reversed", includeReversed: "false" });
+      expect(findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ status: { in: [] } })
+        })
+      );
+
+      await service.list("u-acc", { includeReversed: "false" });
+      expect(findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ status: { not: "reversed" } })
+        })
+      );
+    });
+
+    it("enforces target account.kind dual-track permissions in resubmit (blocks comprehensive_director on company and non-custodian on public_cash)", async () => {
+      const makeResubmitTx = (targetAccount: {
+        id: string;
+        kind: "company" | "public_cash";
+        company?: { isActive: boolean; name: string } | null;
+        publicCashCustody?: { currentCustodianId: string } | null;
+      }) => ({
+        user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "p-comp" }]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ id: "p-comp", key: "comprehensive_director" }]) },
+        registeredFundAdvanceReceipt: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "adv-ret-1",
+            status: "returned",
+            createdByUserId: "u-former-staff",
+            revision: 1,
+            companyOwned: null
+          })
+        },
+        registeredFundAccount: {
+          findUnique: jest.fn().mockResolvedValue(targetAccount)
+        }
+      });
+
+      const companyTx = makeResubmitTx({
+        id: "acc-co-1",
+        kind: "company",
+        company: { isActive: true, name: "甲公司" },
+        publicCashCustody: null
+      });
+      const companyService = new FundAccountAdvanceService(
+        { $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(companyTx)) } as never,
+        {} as never,
+        {} as never
+      );
+      await expect(
+        companyService.resubmit("u-former-staff", "adv-ret-1", {
+          expectedRevision: 1,
+          scopeKey: "company:co-1",
+          openingTreatment: "included_in_opening",
+          contributorKind: "person",
+          contributorName: "张三",
+          amountYuan: "500",
+          receivedOn: "2026-12-05",
+          evidenceReference: "退回重提"
+        })
+      ).rejects.toThrow(ForbiddenException);
+
+      const publicCashTx = makeResubmitTx({
+        id: "acc-pub",
+        kind: "public_cash",
+        company: null,
+        publicCashCustody: { currentCustodianId: "u-other-keeper" }
+      });
+      const publicCashService = new FundAccountAdvanceService(
+        { $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(publicCashTx)) } as never,
+        {} as never,
+        {} as never
+      );
+      await expect(
+        publicCashService.resubmit("u-former-staff", "adv-ret-1", {
+          expectedRevision: 1,
+          scopeKey: "public_cash",
+          openingTreatment: "included_in_opening",
+          contributorKind: "person",
+          contributorName: "张三",
+          amountYuan: "500",
+          receivedOn: "2026-12-05",
+          evidenceReference: "退回重提"
+        })
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it("rejects company_owned advance receipt at Service layer with Chinese ConflictException when bank inflow predates account asOfDate", async () => {
+      const tx = {
+        user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "p-fd" }]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ id: "p-fd", key: "finance_director" }]) },
+        registeredFundAccount: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "acc-co-1",
+            scopeKey: "company:co-1",
+            kind: "company",
+            companyEntityId: "co-1",
+            company: { isActive: true },
+            publicCashCustody: null
+          }),
+          update: jest.fn()
+        },
+        registeredFundAdvanceReceipt: {
+          findUnique: jest.fn().mockResolvedValue(null)
+        },
+        fundAccountBalanceRegistration: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "reg-co-1",
+            version: 1,
+            status: "confirmed",
+            asOfDate: "2026-12-07",
+            balanceYuan: D("10000.0000"),
+            sources: []
+          })
+        },
+        $queryRaw: jest.fn().mockResolvedValue([
+          {
+            id: "bank-inflow-early",
+            occurredAt: new Date("2026-12-05T04:00:00.000Z"),
+            amountCents: 500000n
+          }
+        ])
+      };
+      const prisma = {
+        $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx))
+      };
+      const service = new FundAccountAdvanceService(prisma as never, {} as never, {} as never);
+
+      await expect(
+        service.registerCompanyOwned("u-fd", {
+          scopeKey: "company:co-1",
+          expectedRegistrationId: "reg-co-1",
+          idempotencyKey: "key-co-early",
+          observationReference: "contract-bank:bank-inflow-early",
+          ownershipEvidence: "银行回单早于接管日"
+        })
+      ).rejects.toThrow(/公司自有本金银行入账日期.*早于该账户最近余额核对日期/u);
+      expect(tx.registeredFundAccount.update).not.toHaveBeenCalled();
     });
   });
 });
