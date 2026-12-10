@@ -22,8 +22,128 @@ export interface AuthBridge {
 
 export interface ApiFetchInit extends RequestInit {
   retryUnauthorized?: boolean;
+  /** Override per-request timeout in ms (defaults to 30s). Set <= 0 to disable timeout. */
+  timeoutMs?: number;
+  /** Override transient retry count for safe GET requests (defaults to 2; forced to 0 for non-GET or one-shot requests). */
+  maxRetries?: number;
   /** Auth and failure side effects belong only to the originating UI context. */
   responseIsCurrent?: () => boolean;
+}
+
+export interface CreateApiFetchOptions {
+  defaultTimeoutMs?: number;
+  defaultGetMaxRetries?: number;
+  retryDelayMs?: (attempt: number) => number;
+}
+
+export const DEFAULT_API_TIMEOUT_MS = 30_000;
+const TRANSIENT_RETRY_STATUSES = new Set([502, 503, 504]);
+
+function defaultRetryDelayMs(attempt: number): number {
+  const base = attempt === 0 ? 180 : 420;
+  const jitter = Math.floor(Math.random() * 120);
+  return base + jitter;
+}
+
+function isIdempotentGet(init: RequestInit): boolean {
+  const method = (init.method ?? "GET").toUpperCase();
+  return method === "GET";
+}
+
+function isAbortError(error: unknown): boolean {
+  return Boolean(
+    error &&
+      typeof error === "object" &&
+      "name" in error &&
+      (error as { name?: unknown }).name === "AbortError"
+  );
+}
+
+function isTimeoutError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { name?: unknown; message?: unknown };
+  return (
+    candidate.name === "TimeoutError" ||
+    (typeof candidate.message === "string" && /timed out/i.test(candidate.message))
+  );
+}
+
+function buildTimedSignal(
+  callerSignal: AbortSignal | null | undefined,
+  timeoutMs: number
+): { signal: AbortSignal | undefined; cleanup: () => void; didTimeout: () => boolean } {
+  if (timeoutMs <= 0) {
+    return { signal: callerSignal ?? undefined, cleanup: () => undefined, didTimeout: () => false };
+  }
+  const abortSignalCtor = typeof AbortSignal !== "undefined" ? AbortSignal : undefined;
+  const hasNativeTimeout = Boolean(abortSignalCtor && typeof abortSignalCtor.timeout === "function");
+  const hasNativeAny = Boolean(abortSignalCtor && typeof abortSignalCtor.any === "function");
+
+  if (!callerSignal && hasNativeTimeout) {
+    const timeoutSignal = abortSignalCtor!.timeout(timeoutMs);
+    return {
+      signal: timeoutSignal,
+      cleanup: () => undefined,
+      didTimeout: () => timeoutSignal.aborted
+    };
+  }
+
+  if (callerSignal && hasNativeTimeout && hasNativeAny) {
+    const timeoutSignal = abortSignalCtor!.timeout(timeoutMs);
+    return {
+      signal: abortSignalCtor!.any([callerSignal, timeoutSignal]),
+      cleanup: () => undefined,
+      didTimeout: () => timeoutSignal.aborted && !callerSignal.aborted
+    };
+  }
+
+  if (typeof AbortController === "undefined") {
+    return { signal: callerSignal ?? undefined, cleanup: () => undefined, didTimeout: () => false };
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const onCallerAbort = () => controller.abort(callerSignal?.reason);
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort(callerSignal.reason);
+    } else {
+      callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    const timeoutError = new Error("signal timed out");
+    timeoutError.name = "TimeoutError";
+    controller.abort(timeoutError);
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
+    },
+    didTimeout: () => timedOut
+  };
+}
+
+function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 export function withAuth(init: RequestInit, token: string | null): RequestInit {
@@ -39,8 +159,12 @@ export function withAuth(init: RequestInit, token: string | null): RequestInit {
 
 export function createApiFetch(
   bridge: AuthBridge,
-  fetchImpl?: typeof fetch
+  fetchImpl?: typeof fetch,
+  options: CreateApiFetchOptions = {}
 ): (path: string, init?: ApiFetchInit) => Promise<Response> {
+  const defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_API_TIMEOUT_MS;
+  const defaultGetMaxRetries = options.defaultGetMaxRetries ?? 2;
+  const retryDelayMs = options.retryDelayMs ?? defaultRetryDelayMs;
   let refreshInFlight: Promise<boolean> | null = null;
 
   const refreshOnce = () => {
@@ -53,15 +177,75 @@ export function createApiFetch(
   };
 
   return async function apiFetch(path: string, init: ApiFetchInit = {}): Promise<Response> {
-    const { retryUnauthorized = true, responseIsCurrent = () => true, ...requestInit } = init;
+    const {
+      retryUnauthorized = true,
+      timeoutMs = defaultTimeoutMs,
+      maxRetries,
+      responseIsCurrent = () => true,
+      ...requestInit
+    } = init;
+    const callerSignal = requestInit.signal;
+    const effectiveMaxRetries =
+      isIdempotentGet(requestInit) && retryUnauthorized !== false
+        ? Math.max(0, Math.min(2, maxRetries ?? defaultGetMaxRetries))
+        : 0;
     const accessToken = bridge.getAccessToken();
-    const send = async (token: string | null = bridge.getAccessToken()) => {
+
+    const sendAttempt = async (token: string | null) => {
+      const timed = buildTimedSignal(callerSignal, timeoutMs);
       try {
-        return await (fetchImpl ?? fetch)(`/api${path}`, withAuth(requestInit, token));
+        const finalInit = timed.signal ? { ...requestInit, signal: timed.signal } : requestInit;
+        return await (fetchImpl ?? fetch)(`/api${path}`, withAuth(finalInit, token));
       } catch (error) {
-        const failure = new Error(formatUnknownApiError(error, "网络请求失败"));
-        if (responseIsCurrent()) bridge.onRequestFailure?.(path, failure);
-        throw failure;
+        if (timed.didTimeout() && !callerSignal?.aborted) {
+          const timeoutError = new Error("signal timed out");
+          timeoutError.name = "TimeoutError";
+          throw timeoutError;
+        }
+        throw error;
+      } finally {
+        timed.cleanup();
+      }
+    };
+
+    const send = async (token: string | null = bridge.getAccessToken()) => {
+      let attempt = 0;
+      for (;;) {
+        try {
+          const response = await sendAttempt(token);
+          if (
+            TRANSIENT_RETRY_STATUSES.has(response.status) &&
+            attempt < effectiveMaxRetries &&
+            responseIsCurrent() &&
+            !callerSignal?.aborted
+          ) {
+            await sleep(retryDelayMs(attempt), callerSignal);
+            attempt += 1;
+            continue;
+          }
+          return response;
+        } catch (error) {
+          if (callerSignal?.aborted && isAbortError(error)) {
+            throw error;
+          }
+          const transient = !isAbortError(error) || isTimeoutError(error);
+          if (
+            transient &&
+            attempt < effectiveMaxRetries &&
+            responseIsCurrent() &&
+            !callerSignal?.aborted
+          ) {
+            await sleep(retryDelayMs(attempt), callerSignal);
+            attempt += 1;
+            continue;
+          }
+          const fallbackMessage = isTimeoutError(error)
+            ? "请求超时，请检查网络或稍后重试。"
+            : "网络请求失败";
+          const failure = new Error(formatUnknownApiError(error, fallbackMessage));
+          if (responseIsCurrent()) bridge.onRequestFailure?.(path, failure);
+          throw failure;
+        }
       }
     };
 

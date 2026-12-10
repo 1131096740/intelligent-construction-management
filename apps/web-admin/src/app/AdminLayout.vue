@@ -192,7 +192,42 @@
         tabindex="-1"
       >
         <div class="content__main">
-          <router-view />
+          <t-card
+            v-if="routeRenderError"
+            class="route-recovery-card"
+            :bordered="true"
+          >
+            <t-alert
+              theme="error"
+              title="当前页面加载遇到异常"
+              :message="routeRenderError"
+              :close="false"
+            />
+            <div class="route-recovery-card__actions">
+              <t-button
+                theme="primary"
+                @click="retryCurrentRoute"
+              >
+                重试当前页面
+              </t-button>
+              <t-button
+                variant="outline"
+                @click="reloadPage"
+              >
+                刷新浏览器页面
+              </t-button>
+              <t-button
+                variant="text"
+                @click="goHomeFromRecovery"
+              >
+                返回首页
+              </t-button>
+            </div>
+          </t-card>
+          <router-view
+            v-else
+            :key="routeRecoveryKey"
+          />
         </div>
         <SiteFilingFooter />
       </t-content>
@@ -253,11 +288,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, ref, watch } from "vue";
 import { MessagePlugin, type DropdownOption } from "tdesign-vue-next";
 import { useRoute, useRouter } from "vue-router";
 import { fetchWorkItemNoticeDetails, fetchWorkItemNoticeKeys, fetchWorkItems, type WorkItemReadModel, type WorkItemsReadModel } from "../api/core-flow-read.api";
 import { useAuthStore } from "../auth/auth.store";
+import { attemptStaleChunkReload, isStaleChunkError } from "./chunk-reload-guard";
 import BusinessNavigation from "../components/BusinessNavigation.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
 import SiteFilingFooter from "../components/SiteFilingFooter.vue";
@@ -283,7 +319,11 @@ const sidebarCollapsed = ref(false);
 const navigationToggle = ref<{ $el: HTMLElement } | null>(null);
 const compactNavigationContent = ref<HTMLElement | null>(null);
 let navigationFocusFrame: number | undefined;
+let navigationFocusAttempts = 0;
+const MAX_NAVIGATION_FOCUS_FRAMES = 20;
 let navigationReturnTarget: HTMLElement | null = null;
+const routeRenderError = ref<string | null>(null);
+const routeRecoveryKey = ref(0);
 const navigationBadgeCounts = ref<Record<string, number>>({});
 const workbenchNavigationCounts = computed(() => workbenchChrome.value
   ? Object.fromEntries(Object.entries(navigationBadgeCounts.value).filter(([path]) => !["/首页", "/审批中心"].includes(path)))
@@ -356,12 +396,36 @@ watch(() => [auth.user?.id, route.path], () => {
   closeNavigation();
   refreshVisibleWorkItems();
 }, { immediate: true });
+watch(() => route.fullPath, () => {
+  routeRenderError.value = null;
+});
 watch(navigationOpen, async (open) => {
   window.cancelAnimationFrame(navigationFocusFrame ?? 0);
+  navigationFocusAttempts = 0;
   await nextTick();
   if (open) focusVisibleNavigationLink();
   else returnNavigationFocus();
 });
+onErrorCaptured((error) => {
+  if (isStaleChunkError(error) && attemptStaleChunkReload({ targetKey: route.fullPath })) {
+    return false;
+  }
+  routeRenderError.value = "页面内容暂时无法正常展示，你可以重试当前页面或刷新后继续办理。";
+  console.error("[web-admin] 页面渲染异常", route.fullPath, error);
+  return false;
+});
+function retryCurrentRoute() {
+  routeRenderError.value = null;
+  routeRecoveryKey.value += 1;
+}
+function reloadPage() {
+  window.location.reload();
+}
+async function goHomeFromRecovery() {
+  routeRenderError.value = null;
+  routeRecoveryKey.value += 1;
+  await router.push("/首页");
+}
 function updateNavigationLayout(event: MediaQueryListEvent) {
   compactNavigation.value = event.matches;
   closeNavigation();
@@ -398,8 +462,16 @@ function focusVisibleNavigationLink() {
     getComputedStyle(link).visibility === "visible") {
     link.scrollIntoView({ block: "center", inline: "nearest" });
     link.focus({ preventScroll: true });
-    if (document.activeElement === link) return;
+    if (document.activeElement === link) {
+      navigationFocusAttempts = 0;
+      return;
+    }
   }
+  if (navigationFocusAttempts >= MAX_NAVIGATION_FOCUS_FRAMES) {
+    navigationFocusAttempts = 0;
+    return;
+  }
+  navigationFocusAttempts += 1;
   navigationFocusFrame = window.requestAnimationFrame(focusVisibleNavigationLink);
 }
 function handleDrawerFocus() {
@@ -407,6 +479,7 @@ function handleDrawerFocus() {
   void nextTick(() => {
     if (navigationOpen.value) {
       window.cancelAnimationFrame(navigationFocusFrame ?? 0);
+      navigationFocusAttempts = 0;
       focusVisibleNavigationLink();
     } else returnNavigationFocus();
   });
@@ -687,6 +760,8 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 .navigation-dialog__footer { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); padding: var(--jg-space-md) var(--jg-space-lg) max(var(--jg-space-md), env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-muted); }
 .navigation-dialog__user { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-secondary); }
 .content { width: 100%; max-width: 100%; min-width: 0; flex: 1 0 auto; padding: var(--jg-layout-content-padding); overflow-x: clip; background: var(--jg-color-bg-surface); container-name: jg-content; container-type: inline-size; }
+.route-recovery-card { max-width: 560px; margin: var(--jg-space-xl) auto; }
+.route-recovery-card__actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); margin-top: var(--jg-space-md); }
 .mobile-bottom { display: none; }
 @media (max-width: 1280px) {
   .content { padding-inline: var(--jg-layout-content-padding-compact); }

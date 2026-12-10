@@ -344,4 +344,87 @@ describe("useAuthStore", () => {
     expect(store.isAuthenticated).toBe(false);
     expect(localStorage.getItem(AUTH_STORAGE_KEY)).toBeNull();
   });
+
+  it("shares a single in-flight refresh promise across concurrent callers", async () => {
+    const store = await seedSession();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchSpy = vi.fn(async () => {
+      await gate;
+      return new Response(
+        JSON.stringify({
+          tokens: { accessToken: "access-shared", refreshToken: "refresh-shared", expiresIn: 900 }
+        }),
+        { status: 200 }
+      );
+    });
+    globalThis.fetch = fetchSpy as never;
+
+    const p1 = store.refreshTokens();
+    const p2 = store.refreshTokens();
+    release();
+    const results = await Promise.all([p1, p2]);
+
+    expect(results).toEqual([true, true]);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(store.accessToken).toBe("access-shared");
+    expect(store.refreshToken).toBe("refresh-shared");
+  });
+
+  it("adopts fresher tokens rotated by another tab before sending a stale refresh token", async () => {
+    const store = await seedSession();
+    localStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({
+        accessToken: "access-from-tab-a",
+        refreshToken: "refresh-from-tab-a",
+        user: store.user
+      })
+    );
+    const fetchSpy = vi.fn();
+    globalThis.fetch = fetchSpy as never;
+
+    const ok = await store.refreshTokens();
+
+    expect(ok).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(store.accessToken).toBe("access-from-tab-a");
+    expect(store.refreshToken).toBe("refresh-from-tab-a");
+  });
+
+  it("synchronizes rotated tokens and external logout via window storage events", async () => {
+    const store = await seedSession();
+    const listeners = new Map<string, (event: StorageEvent) => void>();
+    const fakeWindow = {
+      addEventListener: vi.fn((type: string, cb: (event: StorageEvent) => void) => listeners.set(type, cb)),
+      removeEventListener: vi.fn((type: string) => listeners.delete(type))
+    } as unknown as Window;
+    const onExternalLogout = vi.fn();
+
+    const cleanup = store.installCrossTabSync(fakeWindow, onExternalLogout);
+    const onStorage = listeners.get("storage")!;
+
+    onStorage({
+      key: AUTH_STORAGE_KEY,
+      newValue: JSON.stringify({
+        accessToken: "access-tab-sync",
+        refreshToken: "refresh-tab-sync",
+        user: store.user
+      })
+    } as StorageEvent);
+
+    expect(store.accessToken).toBe("access-tab-sync");
+    expect(store.refreshToken).toBe("refresh-tab-sync");
+    expect(onExternalLogout).not.toHaveBeenCalled();
+
+    onStorage({ key: AUTH_STORAGE_KEY, newValue: null } as StorageEvent);
+
+    expect(store.isAuthenticated).toBe(false);
+    expect(onExternalLogout).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    expect(fakeWindow.removeEventListener).toHaveBeenCalledWith("storage", onStorage);
+  });
 });
