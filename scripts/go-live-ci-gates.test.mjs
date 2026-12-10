@@ -77,7 +77,10 @@ test("main CI workflow defines change-aware fast gates and preserves all core sa
   assert.match(build, /pnpm --filter @jiangkong\/web-admin check:ui/u);
   assert.match(build, /if: github\.event_name != 'pull_request' \|\| needs\.changes\.outputs\.prisma == 'true'/u);
   assert.match(build, /pnpm inspect:release-manifests/u);
-  assert.match(build, /test:e2e:p0/u);
+  assert.match(
+    build,
+    /name: Verify P0 browser smoke\n\s+if: github\.event_name != 'pull_request' \|\| needs\.changes\.outputs\.web == 'true' \|\| needs\.changes\.outputs\.shared == 'true' \|\| needs\.changes\.outputs\.ci == 'true'\n\s+run: pnpm --filter @jiangkong\/web-admin test:e2e:p0/u
+  );
 
   const pgCore = jobBlock(workflow, "postgresql16-core-gate");
   assert.match(pgCore, /needs: \[changes\]/u);
