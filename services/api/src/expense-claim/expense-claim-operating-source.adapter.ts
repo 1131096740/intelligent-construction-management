@@ -94,6 +94,7 @@ type EmployeeProjectLoanEntryRow = {
   paymentMethod: string | null;
   fundingChannel: string | null;
   fundAccountId: string | null;
+  openingTreatment?: string;
   occurredAt: Date;
   createdByUserId: string;
   note: string | null;
@@ -408,8 +409,36 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
           ? requiredJsonText(funding, "actualPayerCompanyId", "费用登记付款")
           : requiredJsonText(source, "paymentSubjectCompanyEntityId", "费用实际付款") };
     const fundsImpact = isPublicCash ? "public_cash_funds_decrease" : "company_project_funds_decrease";
+    const isIncludedInOpening = source.openingTreatment === "included_in_opening";
     const claimType = requiredJsonText(source, "claimType", "费用实际付款");
     const payee = claimPayee(source, claimType, "费用实际付款");
+    const impacts: OperatingImpactInput[] = [
+      {
+        idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:payable`,
+        sourceImpactKey: `payable:${requiredJsonText(source, "expenseClaimId", "费用实际付款")}`,
+        impactKind: "payable_decrease",
+        amountCents,
+        direction: "decrease",
+        subjectRole: "payee",
+        subject: payee,
+        description:
+          claimType === "reimbursement"
+            ? "实际报销付款清偿员工待补付"
+            : "零星费用实际付款清偿下游应付"
+      }
+    ];
+    if (!isIncludedInOpening) {
+      impacts.push({
+        idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:funds`,
+        sourceImpactKey: fundsImpact,
+        impactKind: fundsImpact,
+        amountCents,
+        direction: "decrease",
+        subjectRole: "actual_payer",
+        subject: payer,
+        description: isPublicCash ? "费用实际付款减少公共现金" : "费用实际付款减少我方公司项目资金"
+      });
+    }
     return {
       entryKind: "original",
       input: formalInput({
@@ -424,31 +453,7 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
         factKind: "downstream_payment",
         direction: "outflow",
         subjects: { actualPayer: payer, payee },
-        impacts: [
-          {
-            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:payable`,
-            sourceImpactKey: `payable:${requiredJsonText(source, "expenseClaimId", "费用实际付款")}`,
-            impactKind: "payable_decrease",
-            amountCents,
-            direction: "decrease",
-            subjectRole: "payee",
-            subject: payee,
-            description:
-              claimType === "reimbursement"
-                ? "实际报销付款清偿员工待补付"
-                : "零星费用实际付款清偿下游应付"
-          },
-          {
-            idempotencyKey: `${snapshot.sourceType}:${snapshot.sourceBusinessId}:funds`,
-            sourceImpactKey: fundsImpact,
-            impactKind: fundsImpact,
-            amountCents,
-            direction: "decrease",
-            subjectRole: "actual_payer",
-            subject: payer,
-            description: isPublicCash ? "费用实际付款减少公共现金" : "费用实际付款减少我方公司项目资金"
-          }
-        ],
+        impacts,
         basisSnapshot: sourceJson({
           authority: "expense_claim_payment_execution",
           voucherFileId: requiredJsonText(source, "voucherFileId", "费用实际付款")
@@ -500,7 +505,17 @@ export class ExpenseClaimPaymentExecutionOperatingSourceAdapter
         expenseClaimId: claim.id,
         claimType: claim.claimType,
         ...(registeredFunding
-          ? { registeredFunding }
+          ? {
+              registeredFunding: {
+                id: registeredFunding.id,
+                actualPayerCompanyId: registeredFunding.actualPayerCompanyId,
+                actualPayerName: registeredFunding.actualPayerName,
+                originalDebtorCompanyId: registeredFunding.originalDebtorCompanyId
+              },
+              ...(registeredFunding.openingTreatment === "included_in_opening"
+                ? { openingTreatment: "included_in_opening" }
+                : {})
+            }
           : { paymentSubjectCompanyEntityId: claim.paymentSubjectCompanyEntityId }),
         applicantUserId: claim.applicantUserId,
         applicantNameSnapshot: claim.applicantNameSnapshot,
@@ -661,6 +676,7 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
     };
     if (entryType === "disbursement") {
       assertLoanDelta(source, amountCents, "借款发放");
+      const isIncludedInOpening = source.openingTreatment === "included_in_opening";
       return {
         entryKind: "original",
         input: formalInput({
@@ -669,7 +685,9 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
           subjects: { ...base.subjects, actualPayer: company, payee: employee },
           impacts: [
             receivableImpact(snapshot, company, amountCents, "increase"),
-            companyFundsImpact(snapshot, company, amountCents, "decrease")
+            ...(!isIncludedInOpening
+              ? [companyFundsImpact(snapshot, company, amountCents, "decrease")]
+              : [])
           ]
         })
       };
@@ -846,6 +864,9 @@ export class EmployeeProjectLoanEntryOperatingSourceAdapter
         ...(adjustment ? { adjustsFactId: adjustment.id } : {}),
         voucherFileId: row.voucherFileId,
         paymentMethod: row.paymentMethod,
+        ...(row.openingTreatment === "included_in_opening"
+          ? { openingTreatment: "included_in_opening" }
+          : {}),
         note: row.note,
         occurredAt: row.occurredAt.toISOString(),
         confirmedByUserId,

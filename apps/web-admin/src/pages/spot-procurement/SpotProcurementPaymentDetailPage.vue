@@ -16,6 +16,12 @@ import {
   operationalFundingSourceLabel
 } from "../../lib/registered-operational-funding";
 import {
+  resolveOperationalPaymentOpeningPolicy,
+  validateOperationalPaymentOpeningSelection,
+  type OperationalPaymentOpeningTreatment
+} from "../../lib/operational-payment-opening";
+import OperationalPaymentOpeningFieldset from "../../components/OperationalPaymentOpeningFieldset.vue";
+import {
   abandonSpotProcurementPaymentDraft,
   executeSpotProcurementInvoiceAppend,
   executeSpotProcurementPaymentReviewAction,
@@ -166,8 +172,14 @@ const canChooseRegisteredFunding = computed(() => Boolean(
     auth.user?.globalRoleKeys.some(role => ["finance_staff", "finance_director", "comprehensive_director"].includes(role)))
 ));
 const fundingAmounts = ref<Record<string, string>>({});
+const fundingOpeningTreatment = ref<OperationalPaymentOpeningTreatment>("not_included");
+const fundingOpeningReason = ref("");
+const fundingOpeningEvidence = ref("");
 const fundingAccount = computed(() => fundingAccounts.value.find(account => account.scopeKey === fundingScopeKey.value));
 watch(fundingScopeKey, () => { fundingAmounts.value = {}; });
+watch(fundingOpeningTreatment, (treatment) => {
+  if (treatment === "included_in_opening") fundingAmounts.value = {};
+});
 
 const refundFiles = ref<UploadFile[]>([]);
 const refundAttempt = ref<{
@@ -1516,19 +1528,23 @@ function fundingSourceLabel(source: FundAccount["sources"][number]) {
   return operationalFundingSourceLabel(source, "已核对资金");
 }
 
-function payerAccountOptions(paidAt: string) {
+function payerAccountOptions() {
   return fundingAccounts.value.filter(account => {
     const allowedKind = account.kind === "public_cash"
       ? canRecordPublicCashPayment.value
       : account.kind === "company" && Boolean(account.companyEntityId) && canRecordCompanyPayment.value;
-    return allowedKind && account.active &&
-      account.currentRegistrationId && account.balanceYuan !== null && account.asOfDate &&
-      account.asOfDate.slice(0, 10) < paidAt.slice(0, 10) && eligibleFundingSources(account).length;
+    return allowedKind && account.active && Boolean(account.currentRegistrationId) && Boolean(account.asOfDate);
   });
 }
 
-function displayFundingScopeKey(paidAt: string) {
-  return payerAccountOptions(paidAt).some(account => account.scopeKey === fundingScopeKey.value)
+function formatPayerAccountOptionLabel(account: FundAccount) {
+  const asOf = account.asOfDate?.slice(0, 10) || "未核对";
+  const bal = account.balanceYuan !== null ? `余额 ¥${account.balanceYuan}` : "余额待核对";
+  return `${account.name}（核对日 ${asOf} · ${bal}）`;
+}
+
+function displayFundingScopeKey() {
+  return payerAccountOptions().some(account => account.scopeKey === fundingScopeKey.value)
     ? fundingScopeKey.value
     : "";
 }
@@ -1537,21 +1553,17 @@ function handleFundingScopeChange(value: unknown) {
   fundingScopeKey.value = String(value ?? "");
 }
 
-function emptyFundingAccountsHint(paidAt: string) {
+function emptyFundingAccountsHint() {
   const scoped = fundingAccounts.value.filter(account =>
     account.kind === "public_cash"
       ? canRecordPublicCashPayment.value
       : account.kind === "company" && Boolean(account.companyEntityId) && canRecordCompanyPayment.value
   );
   const suffix = cashOnlyExecution.value ? "。" : "，或取消勾选改用原流程登记。";
-  if (!scoped.some(account => account.active && account.currentRegistrationId && account.balanceYuan !== null)) {
-    return `当前尚未在「资金账户」完成公司或公共现金期初余额登记；请先登记期初（核对日期须早于本次付款日期）${suffix}`;
+  if (!scoped.some(account => account.active && account.currentRegistrationId && Boolean(account.asOfDate))) {
+    return `当前尚未在「资金账户」完成公司或公共现金余额核对登记；请先登记期初核对${suffix}`;
   }
-  if (!scoped.some(account => account.active && account.currentRegistrationId && account.balanceYuan !== null &&
-    account.asOfDate && account.asOfDate.slice(0, 10) < paidAt.slice(0, 10))) {
-    return `当前付款日期不晚于已登记资金账户的核对日期；请核对付款日期与期初核对日期${suffix}`;
-  }
-  return `已登记资金账户中暂无适用于当前项目的可用资金来源；请前往「资金账户」核对来源归属${suffix}`;
+  return `当前暂无可用的已核对资金账户；请前往「资金账户」核对账户状态${suffix}`;
 }
 
 async function loadFundingAccounts() {
@@ -1565,7 +1577,7 @@ async function loadFundingAccounts() {
     const response = await fetchFundAccounts(isCurrent, { includeSourceOwnership: true });
     if (isCurrent()) {
       fundingAccounts.value = response.accounts;
-      const options = payerAccountOptions(chinaDateOnly());
+      const options = payerAccountOptions();
       if (fundingScopeKey.value && !options.some(account => account.scopeKey === fundingScopeKey.value)) {
         fundingScopeKey.value = "";
       }
@@ -1591,9 +1603,34 @@ async function loadFundingAccounts() {
 function selectedRegisteredFunding(payload: PaymentExecutionSubmitPayload): SpotRegisteredFundingInput | undefined {
   if (!registeredFundingMode.value) return;
   if (!canChooseRegisteredFunding.value) throw new Error("当前岗位不可使用登记资金账户");
-  const account = payerAccountOptions(payload.paidAt).find(row => row.scopeKey === fundingScopeKey.value);
-  if (!account?.currentRegistrationId) throw new Error("请选择有权使用且付款日期晚于余额登记日的资金账户");
-  const sourceAllocations = eligibleFundingSources(account).flatMap(source => {
+  const account = payerAccountOptions().find(row => row.scopeKey === fundingScopeKey.value);
+  if (!account?.currentRegistrationId) throw new Error("请选择有权使用的已核对资金账户");
+  const eligibleSources = eligibleFundingSources(account);
+  const policy = resolveOperationalPaymentOpeningPolicy({
+    asOfDate: account.asOfDate,
+    balanceYuan: account.balanceYuan,
+    paidAt: payload.paidAt,
+    hasEligibleSources: eligibleSources.length > 0,
+    actionLabel: "付款"
+  });
+  const effectiveTreatment = policy.forcedTreatment ?? fundingOpeningTreatment.value;
+  const policyError = validateOperationalPaymentOpeningSelection(
+    policy,
+    effectiveTreatment,
+    fundingOpeningReason.value
+  );
+  if (policyError) throw new Error(policyError);
+  if (effectiveTreatment === "included_in_opening") {
+    return {
+      scopeKey: account.scopeKey,
+      expectedRegistrationId: account.currentRegistrationId,
+      openingTreatment: "included_in_opening",
+      openingReason: fundingOpeningReason.value.trim(),
+      ...(fundingOpeningEvidence.value.trim() ? { openingEvidence: fundingOpeningEvidence.value.trim() } : {}),
+      sourceAllocations: []
+    };
+  }
+  const sourceAllocations = eligibleSources.flatMap(source => {
     const entered = fundingAmounts.value[source.id!]?.trim();
     if (!entered) return [];
     const amountCents = yuanTextToCentsText(entered);
@@ -1605,7 +1642,12 @@ function selectedRegisteredFunding(payload: PaymentExecutionSubmitPayload): Spot
   if (sourceAllocations.reduce((total, source) => total + BigInt(source.amountCents), 0n) !== BigInt(yuanTextToCentsText(payload.amountYuan))) {
     throw new Error("各资金来源使用金额的合计必须等于本次实付款");
   }
-  return { scopeKey: account.scopeKey, expectedRegistrationId: account.currentRegistrationId, sourceAllocations };
+  return {
+    scopeKey: account.scopeKey,
+    expectedRegistrationId: account.currentRegistrationId,
+    openingTreatment: "not_included",
+    sourceAllocations
+  };
 }
 
 async function prepareExecutionAttempt(
@@ -1651,6 +1693,9 @@ function openExecution(trigger: HTMLElement | null = null) {
   registeredFundingMode.value = Boolean(executionAttempt.value?.registeredFunding) || preferPublicCash;
   fundingAccounts.value = [];
   fundingScopeKey.value = "";
+  fundingOpeningTreatment.value = "not_included";
+  fundingOpeningReason.value = "";
+  fundingOpeningEvidence.value = "";
   fundingAmounts.value = {};
   fundingLoading.value = false;
   fundingError.value = "";
@@ -2391,25 +2436,39 @@ function canInvalidateInvoiceRow(row: {
             </t-checkbox>
             <template v-if="registeredFundingMode">
               <p v-if="!workbenchAction">原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待付款时确定" }}</p>
-              <label><span>实际付款账户</span><t-select :model-value="displayFundingScopeKey(paidAt)"
+              <label><span>实际付款账户</span><t-select :model-value="displayFundingScopeKey()"
                 @update:model-value="handleFundingScopeChange"
                 :loading="fundingLoading"
-                :options="payerAccountOptions(paidAt).map(account => ({label: account.name, value: account.scopeKey}))"
-                placeholder="选择适用于付款日期的登记账户"
+                :options="payerAccountOptions().map(account => ({label: formatPayerAccountOptionLabel(account), value: account.scopeKey}))"
+                placeholder="选择已核对的资金账户"
               /></label>
+              <OperationalPaymentOpeningFieldset
+                v-if="fundingAccount"
+                v-model:opening-treatment="fundingOpeningTreatment"
+                v-model:opening-reason="fundingOpeningReason"
+                v-model:opening-evidence="fundingOpeningEvidence"
+                :as-of-date="fundingAccount.asOfDate"
+                :balance-yuan="fundingAccount.balanceYuan"
+                :paid-at="paidAt"
+                :has-eligible-sources="eligibleFundingSources(fundingAccount).length > 0"
+                action-label="付款"
+              />
               <t-alert v-if="fundingError" theme="warning" :message="fundingError" />
-              <t-alert v-if="!fundingLoading && !fundingError && !payerAccountOptions(paidAt).length" theme="warning" :message="emptyFundingAccountsHint(paidAt)" />
-              <label v-for="source in (fundingAccount ? eligibleFundingSources(fundingAccount) : [])" :key="source.id">
-                <span>{{ fundingSourceLabel(source) }} · 可用 ¥{{ source.amountYuan }}</span>
-                <t-input v-model="fundingAmounts[source.id!]" placeholder="本次使用金额（元）" />
-              </label>
+              <t-alert v-if="!fundingLoading && !fundingError && !payerAccountOptions().length" theme="warning" :message="emptyFundingAccountsHint()" />
+              <template v-if="fundingAccount && fundingOpeningTreatment === 'not_included'">
+                <label v-for="source in eligibleFundingSources(fundingAccount)" :key="source.id">
+                  <span>{{ fundingSourceLabel(source) }} · 可用 ¥{{ source.amountYuan }}</span>
+                  <t-input v-model="fundingAmounts[source.id!]" placeholder="本次使用金额（元）" />
+                </label>
+              </template>
             </template>
           </template>
         </template>
         <template #funding-confirmation>
           <p v-if="registeredFundingMode">
             原拟付款主体：{{ detail.originalDebtorCompanyName ?? payment.payerCompanyName ?? "待付款时确定" }}<br>
-            实际付款账户：{{ executionAttempt?.actualPayerName ?? fundingAccount?.name ?? "待选择" }}
+            实际付款账户：{{ executionAttempt?.actualPayerName ?? fundingAccount?.name ?? "待选择" }}<br>
+            核对口径：{{ (executionAttempt?.registeredFunding?.openingTreatment ?? fundingOpeningTreatment) === "included_in_opening" ? "已含在当前核对余额内（仅核销本单并归档凭证，不扣减当前余额）" : "核对后实付（扣减当前账户余额）" }}
           </p>
         </template>
       </PaymentExecutionDrawer>

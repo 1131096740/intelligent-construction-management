@@ -20,7 +20,27 @@ it("accepts historical requests and validates an explicit registered source sele
 
 it.each([null, [], { ...registeredFunding, sourceAllocations: [] },
   { ...registeredFunding, sourceAllocations: [{ sourceBatchId: "not-a-batch", amountCents: "1800" }] },
-  { ...registeredFunding, actualPayerCompanyId: "must-come-from-account" }
+  { ...registeredFunding, actualPayerCompanyId: "must-come-from-account" },
+  { ...registeredFunding, openingTreatment: "included_in_opening", openingReason: "核对前已付" },
+  { ...registeredFunding, openingTreatment: "included_in_opening", sourceAllocations: [] },
+  { ...registeredFunding, openingTreatment: "included_in_opening", openingReason: "   ", sourceAllocations: [] },
+  { ...registeredFunding, openingTreatment: "not_included", openingReason: "非期初不应填" }
 ])("rejects malformed or caller-specified registered funding", (funding) => {
   expect(validate({ ...legacy, registeredFunding: funding })).not.toEqual([]);
+});
+
+it("accepts included_in_opening registered funding with empty sourceAllocations and openingReason", () => {
+  expect(
+    validate({
+      ...legacy,
+      registeredFunding: {
+        scopeKey: "public_cash",
+        expectedRegistrationId: "aaaa1111-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        openingTreatment: "included_in_opening",
+        openingReason: "2026-12-07 核对前已线下现金付讫",
+        openingEvidence: "现金日记账第12页",
+        sourceAllocations: []
+      }
+    })
+  ).toEqual([]);
 });

@@ -288,6 +288,73 @@ describe("POL-07 spot procurement operating sources", () => {
       ])
     );
   });
+
+  it("excludes included_in_opening spot payment executions from operating fund outflow projection (#704)", async () => {
+    const adapter = new SpotProcurementPaymentExecutionOperatingSourceAdapter();
+    const tx = {
+      spotProcurementPayment: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "pay-1",
+            projectId: "project-1",
+            procurementId: "proc-1",
+            procurementVersionId: "ver-1",
+            code: "LXFK-20261101-001",
+            paymentType: "direct",
+            payerAccountKind: "public_cash",
+            payerCompanyEntityId: null,
+            payeePartyId: null,
+            payeeUserId: null,
+            payeeNameSnapshot: "供应商甲"
+          }
+        ])
+      },
+      spotProcurementPaymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "exec-opening-1",
+            paymentId: "pay-1",
+            amountCents: 8800n,
+            paidAt: new Date("2026-11-01T00:00:00.000Z"),
+            executedByUserId: "keeper-1",
+            voucherFileId: "v-1",
+            createdAt: new Date("2026-12-10T00:00:00.000Z"),
+            registeredOperationalPayment: {
+              id: "op-1",
+              actualPayerCompanyId: null,
+              originalDebtorCompanyId: null,
+              openingTreatment: "included_in_opening"
+            }
+          }
+        ]),
+        findUnique: jest.fn().mockResolvedValue({
+          id: "exec-opening-1",
+          paymentId: "pay-1",
+          amountCents: 8800n,
+          paidAt: new Date("2026-11-01T00:00:00.000Z"),
+          executedByUserId: "keeper-1",
+          voucherFileId: "v-1",
+          voidedAt: null,
+          createdAt: new Date("2026-12-10T00:00:00.000Z"),
+          registeredOperationalPayment: {
+            id: "op-1",
+            actualPayerCompanyId: null,
+            originalDebtorCompanyId: null,
+            openingTreatment: "included_in_opening"
+          }
+        })
+      }
+    };
+
+    await expect(adapter.readProjectSnapshots(tx as never, "project-1")).resolves.toEqual([]);
+    await expect(
+      adapter.readSourceSnapshot(tx as never, {
+        projectId: "project-1",
+        sourceType: "spot_procurement_payment_execution",
+        sourceBusinessId: "exec-opening-1"
+      })
+    ).resolves.toBeNull();
+  });
 });
 
 function snapshot(

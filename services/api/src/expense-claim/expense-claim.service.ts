@@ -2799,6 +2799,10 @@ export class ExpenseClaimService {
           where: { voucherFileId, entryType: "disbursement" }
         });
         if (existingEntry) {
+          const requestedOpeningTreatment =
+            input.registeredFunding.openingTreatment === "included_in_opening"
+              ? "included_in_opening"
+              : "not_included";
           if (
             existingEntry.sourceExpenseClaimId !== claim.id ||
             existingEntry.amountCents !== amountCents ||
@@ -2806,7 +2810,8 @@ export class ExpenseClaimService {
             existingEntry.occurredAt.getTime() !== paidAt.getTime() ||
             existingEntry.createdByUserId !== actorUserId ||
             existingEntry.paymentMethod !== paymentMethod ||
-            existingEntry.note !== note
+            existingEntry.note !== note ||
+            (existingEntry.openingTreatment ?? "not_included") !== requestedOpeningTreatment
           ) {
             throw new ConflictException("该放款凭证已绑定不同的暂支放款事实");
           }
@@ -2900,6 +2905,10 @@ export class ExpenseClaimService {
             fundingChannel: debited.fundingChannel,
             fundAccountId: debited.accountId,
             fundRegistrationId: debited.registrationId,
+            openingTreatment: debited.openingTreatment,
+            previousFundRegistrationId: debited.previousRegistrationId,
+            openingReason: debited.openingReason,
+            openingEvidence: debited.openingEvidence,
             occurredAt: paidAt,
             createdByUserId: actorUserId,
             note
@@ -2947,6 +2956,8 @@ export class ExpenseClaimService {
             fundAccountId: debited.accountId,
             fundAccountName: debited.accountName,
             fundRegistrationId: debited.registrationId,
+            openingTreatment: debited.openingTreatment,
+            ...(debited.openingReason ? { openingReason: debited.openingReason } : {}),
             voucherFileId,
             paymentMethod,
             status

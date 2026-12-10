@@ -980,4 +980,230 @@ describe("buildFundAccountHistoryDetails", () => {
       detailActionLabel: "查看原单"
     });
   });
+
+  it("输出已含期初（included_in_opening）的 BX/LXFY/LXFK 运营实付与 JK 暂支放款，且不改变实时余额", async () => {
+    const tx = makeFakeTx({
+      registeredOperationalPayment: [
+        {
+          id: "op-lxfy-1",
+          accountId: "acc-cash",
+          registrationId: null,
+          openingTreatment: "included_in_opening",
+          openingReason: "12月7日前公共现金已线下付清",
+          openingEvidence: "现金收据01",
+          expenseExecutionId: "exec-lxfy-1",
+          spotExecutionId: null,
+          projectId: "proj-1",
+          originalDebtorCompanyId: "co-1",
+          actualPayerCompanyId: null,
+          actualPayerName: "公共现金",
+          actorUserId: "u-keeper",
+          amountCents: 60000n,
+          paidAt: new Date("2026-11-03T00:00:00.000Z"),
+          createdAt: new Date("2026-12-10T10:00:00.000Z")
+        },
+        {
+          id: "op-lxfk-1",
+          accountId: "acc-cash",
+          registrationId: null,
+          openingTreatment: "included_in_opening",
+          openingReason: "12月7日前零星材料现金付讫",
+          openingEvidence: null,
+          expenseExecutionId: null,
+          spotExecutionId: "spot-exec-1",
+          projectId: "proj-1",
+          originalDebtorCompanyId: null,
+          actualPayerCompanyId: null,
+          actualPayerName: "公共现金",
+          actorUserId: "u-keeper",
+          amountCents: 120000n,
+          paidAt: new Date("2026-11-08T00:00:00.000Z"),
+          createdAt: new Date("2026-12-10T10:05:00.000Z")
+        }
+      ],
+      expenseClaimPaymentExecution: [
+        {
+          id: "exec-lxfy-1",
+          expenseClaimId: "claim-lxfy-1",
+          amountCents: 60000n,
+          paidAt: new Date("2026-11-03T00:00:00.000Z"),
+          note: "历史线下核销",
+          recordedByUserId: "u-keeper"
+        }
+      ],
+      spotProcurementPaymentExecution: [
+        {
+          id: "spot-exec-1",
+          paymentId: "spot-pay-1",
+          amountCents: 120000n,
+          paidAt: new Date("2026-11-08T00:00:00.000Z"),
+          executedByUserId: "u-keeper"
+        }
+      ],
+      spotProcurementPayment: [
+        {
+          id: "spot-pay-1",
+          code: "LXFK-20261108-001",
+          projectId: "proj-1",
+          procurementId: "proc-1",
+          merchantNameSnapshot: "五金建材店",
+          payeeNameSnapshot: "五金建材店",
+          paymentNote: "施工辅材",
+          originalDebtorCompanyId: null
+        }
+      ],
+      spotProcurement: [{ id: "proc-1", code: "LXCG-001" }],
+      employeeProjectLoanEntry: [
+        {
+          id: "loan-entry-1",
+          loanAccountId: "loan-acc-1",
+          entryType: "disbursement",
+          amountCents: 500000n,
+          sourceExpenseClaimId: "claim-jk-1",
+          sourceRepaymentId: null,
+          fundAccountId: "acc-cash",
+          fundRegistrationId: null,
+          openingTreatment: "included_in_opening",
+          openingReason: "12月7日前现金借支核销",
+          openingEvidence: "借条第02号",
+          occurredAt: new Date("2026-11-12T00:00:00.000Z"),
+          createdAt: new Date("2026-12-10T10:10:00.000Z"),
+          createdByUserId: "u-keeper",
+          note: "备用金"
+        }
+      ],
+      employeeProjectLoanAccount: [
+        { id: "loan-acc-1", userId: "u-emp", projectId: "proj-1", companyEntityId: null }
+      ],
+      expenseClaim: [
+        {
+          id: "claim-lxfy-1",
+          code: "LXFY-20261103-001",
+          claimType: "incidental_expense",
+          projectId: "proj-1",
+          applicantNameSnapshot: "王经办",
+          payeeNameSnapshot: "保洁服务部",
+          reason: "工地临时清理费",
+          companyEntityId: "co-1",
+          companyEntityNameSnapshot: "甲公司"
+        },
+        {
+          id: "claim-jk-1",
+          code: "JK-20261112-001",
+          claimType: "loan",
+          projectId: "proj-1",
+          applicantNameSnapshot: "赵现场",
+          payeeNameSnapshot: null,
+          reason: "项目备用金",
+          companyEntityId: null,
+          companyEntityNameSnapshot: null
+        }
+      ],
+      project: [{ id: "proj-1", name: "测试工程项目" }],
+      user: [
+        { id: "u-keeper", name: "杨保管" },
+        { id: "u-emp", name: "赵现场" }
+      ]
+    });
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-cash",
+          scopeKey: "public_cash",
+          kind: "public_cash",
+          companyEntityId: null,
+          registrations: [
+            {
+              id: "reg-1",
+              accountId: "acc-cash",
+              version: 1,
+              kind: "opening",
+              status: "confirmed",
+              previousRegistrationId: null,
+              approvalInstanceId: null,
+              balanceYuan: dec("10000.0000"),
+              coveredExecutionIds: [],
+              transferId: null,
+              asOfDate: "2026-12-07",
+              evidenceReference: "盘点表",
+              reconciliationNote: "已核对",
+              reason: "期初核对",
+              idempotencyKey: "k-1",
+              payloadFingerprint: "fp-1",
+              createdByUserId: "u-keeper",
+              confirmedByUserId: "u-keeper",
+              confirmedAt: new Date("2026-12-07T08:00:00.000Z"),
+              reviewNote: null,
+              closedByUserId: null,
+              closedAt: null,
+              closeReason: null,
+              createdAt: new Date("2026-12-07T08:00:00.000Z"),
+              sources: []
+            }
+          ]
+        }
+      ],
+      scopes: [{ scopeKey: "public_cash", name: "公共现金", companyEntityId: null, kind: "public_cash", active: true }],
+      companies: [{ id: "co-1", name: "甲公司" }],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: (id) => (id === "u-keeper" ? "杨保管" : "未知"),
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["comprehensive_director"],
+      actorUserId: "u-keeper"
+    });
+
+    const entries = result.ledgerEntriesByScope.get("public_cash") ?? [];
+    const byId = new Map(entries.map(e => [e.id, e]));
+
+    expect(byId.get("op-opening:op-lxfy-1")).toMatchObject({
+      entrySource: "operational_payment",
+      businessKind: "incidental_expense",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "600.0000",
+      balanceAfterYuan: null,
+      businessCode: "LXFY-20261103-001",
+      detailPath: "/费用与报销/claim-lxfy-1",
+      detailActionLabel: "查看原单"
+    });
+
+    expect(byId.get("op-opening:op-lxfk-1")).toMatchObject({
+      entrySource: "operational_payment",
+      businessKind: "spot_procurement_payment",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "1200.0000",
+      balanceAfterYuan: null,
+      businessCode: "LXFK-20261108-001",
+      detailPath: "/零星材料付款/spot-pay-1",
+      detailActionLabel: "查看原单"
+    });
+
+    expect(byId.get("loan-opening:loan-entry-1")).toMatchObject({
+      entrySource: "employee_loan",
+      businessKind: "employee_loan_disbursement",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "5000.0000",
+      balanceAfterYuan: null,
+      businessCode: "JK-20261112-001",
+      payeeName: "赵现场",
+      detailPath: "/费用与报销/claim-jk-1",
+      detailActionLabel: "查看原单"
+    });
+
+    // Running balance on opening baseline remains 10000.0000 untouched
+    expect(byId.get("reg:reg-1")?.balanceAfterYuan).toBe("10000.0000");
+  });
 });

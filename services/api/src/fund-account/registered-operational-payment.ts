@@ -8,9 +8,14 @@ import { currentPublicCashCustodian } from "./public-cash-custodian";
 import { parseMoneyCentsInput } from "../money/decimal-money";
 import { assertRegisteredPaymentActor, availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 
+export type OperationalOpeningTreatment = "not_included" | "included_in_opening";
+
 export interface RegisteredOperationalFunding {
   scopeKey: string;
   expectedRegistrationId: string;
+  openingTreatment?: OperationalOpeningTreatment;
+  openingReason?: string;
+  openingEvidence?: string;
   sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
   costAllocations?: Array<{ costImpactId: string; amountCents: string }>;
 }
@@ -34,6 +39,37 @@ function executionReference(input: Pick<OperationalPayment, "sourceType" | "exec
 }
 
 function validateFunding(input: OperationalPayment, funding: RegisteredOperationalFunding) {
+  const openingTreatment: OperationalOpeningTreatment =
+    funding.openingTreatment === "included_in_opening" ? "included_in_opening" : "not_included";
+  if (funding.openingTreatment !== undefined && funding.openingTreatment !== "not_included" && funding.openingTreatment !== "included_in_opening") {
+    throw new BadRequestException("期初核对口径不正确");
+  }
+  if (openingTreatment === "included_in_opening") {
+    if (funding.sourceAllocations.length > 0) {
+      throw new BadRequestException("已含在当前核对余额内的历史付款不能填写资金来源扣减分摊");
+    }
+    if (funding.costAllocations?.length) {
+      throw new BadRequestException("已含在当前核对余额内的历史付款不能填写公共现金费用分摊");
+    }
+    const openingReason = funding.openingReason?.trim() ?? "";
+    if (!openingReason) {
+      throw new BadRequestException("请填写已含在当前核对余额内的核对说明");
+    }
+    const openingEvidence = funding.openingEvidence?.trim() || null;
+    const payloadFingerprint = createHash("sha256").update(JSON.stringify([
+      input.sourceType, input.executionId, input.actorUserId, input.projectId, input.originalDebtorCompanyId,
+      input.amountCents.toString(), input.paidAt.toISOString(), funding.scopeKey, funding.expectedRegistrationId,
+      "included_in_opening", openingReason, openingEvidence
+    ])).digest("hex");
+    return {
+      openingTreatment,
+      openingReason,
+      openingEvidence,
+      lines: [] as Array<{ sourceBatchId: string; amountCents: bigint }>,
+      costLines: undefined,
+      payloadFingerprint
+    };
+  }
   const lines = funding.sourceAllocations.map(line => ({
     sourceBatchId: line.sourceBatchId, amountCents: parseMoneyCentsInput(line.amountCents, "金额", "请填写有效的资金来源金额"),
   })).sort((a, b) => a.sourceBatchId.localeCompare(b.sourceBatchId));
@@ -61,21 +97,39 @@ function validateFunding(input: OperationalPayment, funding: RegisteredOperation
     lines.map(line => [line.sourceBatchId, line.amountCents.toString()]),
     ...(costLines ? [costLines.map(line => [line.costImpactId, line.amountCents.toString()])] : []),
   ])).digest("hex");
-  return { lines, costLines, payloadFingerprint };
+  return { openingTreatment, openingReason: null, openingEvidence: null, lines, costLines, payloadFingerprint };
 }
 
-type StoredOperationalPayer = { id: string; actualPayerCompanyId: string | null; originalDebtorCompanyId: string | null };
-type CompanyOperationalPayment = { actualPayerCompanyId: string; relationshipEntryId: string | null };
-type CashOperationalPayment = { actualPayerKind: "public_cash"; actualPayerCompanyId: null; relationshipEntryId: null };
+type StoredOperationalPayer = {
+  id: string;
+  actualPayerCompanyId: string | null;
+  originalDebtorCompanyId: string | null;
+  openingTreatment?: string;
+};
+type CompanyOperationalPayment = {
+  actualPayerCompanyId: string;
+  relationshipEntryId: string | null;
+  openingTreatment?: OperationalOpeningTreatment;
+};
+type CashOperationalPayment = {
+  actualPayerKind: "public_cash";
+  actualPayerCompanyId: null;
+  relationshipEntryId: null;
+  openingTreatment?: OperationalOpeningTreatment;
+};
 export type OperationalPaymentResult = CompanyOperationalPayment | CashOperationalPayment;
 
 function result(row: StoredOperationalPayer): OperationalPaymentResult {
+  const openingExtra = row.openingTreatment === "included_in_opening"
+    ? { openingTreatment: "included_in_opening" as const }
+    : {};
   if (row.actualPayerCompanyId === null) {
-    return { actualPayerKind: "public_cash", actualPayerCompanyId: null, relationshipEntryId: null };
+    return { actualPayerKind: "public_cash", actualPayerCompanyId: null, relationshipEntryId: null, ...openingExtra };
   }
   return {
     actualPayerCompanyId: row.actualPayerCompanyId,
     relationshipEntryId: row.originalDebtorCompanyId !== null && row.actualPayerCompanyId !== row.originalDebtorCompanyId ? row.id : null,
+    ...openingExtra,
   };
 }
 
@@ -83,7 +137,7 @@ export function observeRegisteredOperationalPaymentSource(
   tx: Prisma.TransactionClient, input: Pick<OperationalPayment, "sourceType" | "executionId">,
 ) {
   return tx.registeredOperationalPayment.findUnique({ where: executionReference(input), select: {
-    id: true, actualPayerCompanyId: true, actualPayerName: true, originalDebtorCompanyId: true,
+    id: true, actualPayerCompanyId: true, actualPayerName: true, originalDebtorCompanyId: true, openingTreatment: true,
   } });
 }
 
@@ -105,7 +159,7 @@ export async function appendRegisteredOperationalPayment(
   if (input.sourceType === "spot_procurement_payment_execution" && !projectId) {
     throw new ConflictException("零星采购项目尚未明确，请核对原单");
   }
-  const { lines, costLines, payloadFingerprint } = validateFunding(input, funding);
+  const { openingTreatment, openingReason, openingEvidence, lines, costLines, payloadFingerprint } = validateFunding(input, funding);
   const roles = await assertRegisteredPaymentActor(tx, actorUserId);
   const account = await tx.registeredFundAccount.findUnique({ where: { scopeKey: funding.scopeKey }, include: { company: true } });
   const isPublicCash = funding.scopeKey === "public_cash";
@@ -124,8 +178,25 @@ export async function appendRegisteredOperationalPayment(
     where: { accountId: account.id, status: "confirmed" }, orderBy: { version: "desc" }, include: { sources: true },
   });
   if (!current || current.id !== funding.expectedRegistrationId) throw new ConflictException("登记余额版本已变化，请核对原实付结果并刷新");
-  if (chinaDateOnly(paidAt) <= current.asOfDate) {
-    throw new ConflictException("所选登记余额已覆盖付款日期，请先核对历史实付，避免再次扣减");
+  const paidDay = chinaDateOnly(paidAt);
+  if (openingTreatment === "included_in_opening") {
+    if (paidDay > current.asOfDate) {
+      throw new ConflictException(`付款日期（${paidDay}）晚于所选账户最近核对日期（${current.asOfDate}），尚未含在当前核对余额内，请按核对后实付登记`);
+    }
+    const id = randomUUID();
+    const row = await tx.registeredOperationalPayment.create({ data: {
+      id, ...executionReference(input), accountId: account.id, registrationId: null,
+      previousRegistrationId: current.id, openingTreatment: "included_in_opening",
+      openingReason, openingEvidence,
+      actualPayerCompanyId: isPublicCash ? null : company!.id, originalDebtorCompanyId,
+      actualPayerName: isPublicCash ? "公共现金" : company!.name, projectId, actorUserId,
+      amountCents: input.amountCents, paidAt, payloadFingerprint,
+    } });
+    await tx.$executeRaw`SET CONSTRAINTS public."RegisteredOperationalPayment_conservation" IMMEDIATE`;
+    return result(row);
+  }
+  if (paidDay < current.asOfDate) {
+    throw new ConflictException("所选登记余额已覆盖付款日期，请先核对历史实付或改选「已含在当前核对余额内」，避免再次扣减");
   }
   const available = await availableRegisteredBalance(tx, current);
   const amountYuan = new RegisteredBalanceDecimal(input.amountCents.toString()).div(100);

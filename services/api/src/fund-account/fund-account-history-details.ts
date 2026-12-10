@@ -56,6 +56,8 @@ export interface FundAccountLedgerEntry {
   entrySource:
     | "registration"
     | "contract_payment"
+    | "operational_payment"
+    | "employee_loan"
     | "offline_backfill"
     | "cash_return"
     | "advance_receipt"
@@ -380,17 +382,28 @@ export async function buildFundAccountHistoryDetails(
     offlineBackfills,
     nonOperatingIncomes
   ] = await Promise.all([
-    operationalRegIds.length
+    accountIds.length || operationalRegIds.length
       ? safeFindMany<{
-        id: string; registrationId: string; expenseExecutionId: string | null; spotExecutionId: string | null;
+        id: string; accountId: string; registrationId: string | null; openingTreatment: string;
+        openingReason: string | null; openingEvidence: string | null;
+        expenseExecutionId: string | null; spotExecutionId: string | null;
         projectId: string | null; originalDebtorCompanyId: string | null; actualPayerCompanyId: string | null;
-        actualPayerName: string; actorUserId: string; amountCents: bigint; paidAt: Date;
+        actualPayerName: string; actorUserId: string; amountCents: bigint; paidAt: Date; createdAt: Date;
       }>(tx.registeredOperationalPayment as never, {
-        where: { registrationId: { in: operationalRegIds } },
+        where: accountIds.length
+          ? {
+              OR: [
+                ...(operationalRegIds.length ? [{ registrationId: { in: operationalRegIds } }] : []),
+                { accountId: { in: accountIds }, openingTreatment: "included_in_opening" }
+              ]
+            }
+          : { registrationId: { in: operationalRegIds } },
         select: {
-          id: true, registrationId: true, expenseExecutionId: true, spotExecutionId: true,
+          id: true, accountId: true, registrationId: true, openingTreatment: true,
+          openingReason: true, openingEvidence: true,
+          expenseExecutionId: true, spotExecutionId: true,
           projectId: true, originalDebtorCompanyId: true, actualPayerCompanyId: true,
-          actualPayerName: true, actorUserId: true, amountCents: true, paidAt: true
+          actualPayerName: true, actorUserId: true, amountCents: true, paidAt: true, createdAt: true
         }
       })
       : Promise.resolve([]),
@@ -408,17 +421,28 @@ export async function buildFundAccountHistoryDetails(
         }
       })
       : Promise.resolve([]),
-    employeeLoanRegIds.length
+    accountIds.length || employeeLoanRegIds.length
       ? safeFindMany<{
         id: string; loanAccountId: string; entryType: string; amountCents: bigint;
         sourceExpenseClaimId: string | null; sourceRepaymentId: string | null;
-        fundRegistrationId: string | null; occurredAt: Date; createdByUserId: string; note: string | null;
+        fundAccountId: string | null; fundRegistrationId: string | null;
+        openingTreatment: string; openingReason: string | null; openingEvidence: string | null;
+        occurredAt: Date; createdAt: Date; createdByUserId: string; note: string | null;
       }>(tx.employeeProjectLoanEntry as never, {
-        where: { fundRegistrationId: { in: employeeLoanRegIds } },
+        where: accountIds.length
+          ? {
+              OR: [
+                ...(employeeLoanRegIds.length ? [{ fundRegistrationId: { in: employeeLoanRegIds } }] : []),
+                { fundAccountId: { in: accountIds }, openingTreatment: "included_in_opening", entryType: "disbursement" }
+              ]
+            }
+          : { fundRegistrationId: { in: employeeLoanRegIds } },
         select: {
           id: true, loanAccountId: true, entryType: true, amountCents: true,
           sourceExpenseClaimId: true, sourceRepaymentId: true,
-          fundRegistrationId: true, occurredAt: true, createdByUserId: true, note: true
+          fundAccountId: true, fundRegistrationId: true,
+          openingTreatment: true, openingReason: true, openingEvidence: true,
+          occurredAt: true, createdAt: true, createdByUserId: true, note: true
         }
       })
       : Promise.resolve([]),
@@ -735,6 +759,8 @@ export async function buildFundAccountHistoryDetails(
   const affiliateContractIds = uniq(paymentRequests.map(row => row.affiliateContractFactId));
 
   const extraUserIds = uniq([
+    ...operationalPayments.map(row => row.actorUserId),
+    ...loanEntries.map(row => row.createdByUserId),
     ...contractExecutions.map(row => row.executedByUserId),
     ...loanAccounts.map(row => row.userId),
     ...offlineBackfills.flatMap(row => [row.createdByUserId, row.confirmedByUserId]),
@@ -793,7 +819,11 @@ export async function buildFundAccountHistoryDetails(
   ]);
 
   // Index maps for O(1) lookup
-  const opByRegId = new Map(operationalPayments.map(row => [row.registrationId, row]));
+  const opByRegId = new Map(
+    operationalPayments
+      .filter((row): row is (typeof operationalPayments)[number] & { registrationId: string } => Boolean(row.registrationId))
+      .map(row => [row.registrationId, row])
+  );
   const expExecById = new Map(expenseExecutions.map(row => [row.id, row]));
   const expClaimById = new Map(expenseClaims.map(row => [row.id, row]));
   const spotExecById = new Map(spotExecutions.map(row => [row.id, row]));
@@ -1625,6 +1655,215 @@ export async function buildFundAccountHistoryDetails(
     for (const funding of sortFundingsAsc(includedInOpeningFundings)) {
       const entry = buildContractPaymentEntry(funding, false, null, ++sequence);
       if (entry) entriesAsc.push(entry);
+    }
+
+    // Add included_in_opening historical operational payments (BX / LXFY / LXFK, affectsBalance = false)
+    const includedOperationalPayments = operationalPayments
+      .filter(op => op.accountId === account.id && op.openingTreatment === "included_in_opening")
+      .sort((a, b) => {
+        const paidDiff = a.paidAt.getTime() - b.paidAt.getTime();
+        if (paidDiff !== 0) return paidDiff;
+        const createdDiff = (a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0);
+        return createdDiff !== 0 ? createdDiff : a.id.localeCompare(b.id);
+      });
+    for (const op of includedOperationalPayments) {
+      const amountDecimal = centsToDecimal(op.amountCents);
+      const occurredDate = formatDateOnly(op.paidAt, chinaDateOnly(op.createdAt ?? op.paidAt));
+      const recordedAt = toIso(op.createdAt ?? op.paidAt);
+      const openingNote = op.openingReason?.trim()
+        ? `已含在当前核对余额内：${op.openingReason.trim()}`
+        : "已含在当前核对余额内（仅核销原单与归档凭证，不重复扣减余额）";
+      if (op.expenseExecutionId) {
+        const exec = expExecById.get(op.expenseExecutionId);
+        const claim = exec ? expClaimById.get(exec.expenseClaimId) : undefined;
+        const isIncidental = claim?.claimType === "incidental_expense";
+        const businessKind: FundAccountLedgerBusinessKind = isIncidental ? "incidental_expense" : "expense_reimbursement";
+        const projectId = claim?.projectId ?? op.projectId ?? null;
+        const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
+        const code = claim?.code ?? null;
+        const payee = claim?.payeeNameSnapshot?.trim() || claim?.applicantNameSnapshot?.trim() || "收款人";
+        const payer = formatPayerWithDebtor(scope.name, op.actualPayerCompanyId, op.originalDebtorCompanyId, companyNameById);
+        const reasonParts = [claim?.reason?.trim(), exec?.note?.trim(), op.openingReason?.trim()].filter((item): item is string => Boolean(item));
+        entriesAsc.push({
+          id: `op-opening:${op.id}`,
+          entrySource: "operational_payment",
+          registrationId: null,
+          executionId: op.expenseExecutionId,
+          scopeKey: scope.scopeKey,
+          accountName: scope.name,
+          accountKind: scope.kind,
+          kind: "operational_payment",
+          businessKind,
+          businessKindLabel: BUSINESS_KIND_LABELS[businessKind],
+          status: "confirmed",
+          statusLabel: "已含期初（不扣余额）",
+          affectsBalance: false,
+          includedInOpening: true,
+          direction: "none",
+          changeYuan: null,
+          originalAmountYuan: amountDecimal.toFixed(4),
+          balanceAfterYuan: null,
+          occurredDate: formatDateOnly(exec?.paidAt ?? op.paidAt, occurredDate),
+          recordedAt,
+          sequenceOrder: ++sequence,
+          businessCode: code,
+          projectId,
+          projectName,
+          summary: `${BUSINESS_KIND_LABELS[businessKind]}${code ? ` · ${code}` : ""}`,
+          payerName: payer,
+          payeeName: payee,
+          reason: [...new Set(reasonParts)].join("；") || "历史已付核销",
+          evidenceReference: cleanEvidenceReference(op.openingEvidence, code),
+          reconciliationNote: openingNote,
+          actorName: resolveUserName(op.actorUserId),
+          confirmedByName: resolveUserName(op.actorUserId),
+          confirmedAt: recordedAt,
+          reviewNote: null,
+          closeReason: null,
+          closedByName: null,
+          detailPath: claim ? `/费用与报销/${encodeURIComponent(claim.id)}` : null,
+          detailActionLabel: claim ? "查看原单" : null,
+          sourceChanges: [],
+          coveredPaymentCount: 0,
+          approvalEvidence: [],
+          canConfirm: false,
+          canWithdraw: false,
+          pendingConfiguration: false
+        });
+      } else if (op.spotExecutionId) {
+        const exec = spotExecById.get(op.spotExecutionId);
+        const payment = exec ? spotPaymentById.get(exec.paymentId) : undefined;
+        const proc = payment ? spotProcById.get(payment.procurementId) : undefined;
+        const projectId = payment?.projectId ?? op.projectId ?? null;
+        const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : null;
+        const code = payment?.code ?? null;
+        const payee = payment?.payeeNameSnapshot?.trim() || payment?.merchantNameSnapshot?.trim() || "零星供应商";
+        const payer = formatPayerWithDebtor(
+          scope.name,
+          op.actualPayerCompanyId,
+          op.originalDebtorCompanyId ?? payment?.originalDebtorCompanyId ?? null,
+          companyNameById
+        );
+        const reasonParts = [
+          payment?.paymentNote?.trim() || (proc ? `关联零星采购 ${proc.code}` : undefined),
+          op.openingReason?.trim()
+        ].filter((item): item is string => Boolean(item));
+        entriesAsc.push({
+          id: `op-opening:${op.id}`,
+          entrySource: "operational_payment",
+          registrationId: null,
+          executionId: op.spotExecutionId,
+          scopeKey: scope.scopeKey,
+          accountName: scope.name,
+          accountKind: scope.kind,
+          kind: "operational_payment",
+          businessKind: "spot_procurement_payment",
+          businessKindLabel: BUSINESS_KIND_LABELS.spot_procurement_payment,
+          status: "confirmed",
+          statusLabel: "已含期初（不扣余额）",
+          affectsBalance: false,
+          includedInOpening: true,
+          direction: "none",
+          changeYuan: null,
+          originalAmountYuan: amountDecimal.toFixed(4),
+          balanceAfterYuan: null,
+          occurredDate: formatDateOnly(exec?.paidAt ?? op.paidAt, occurredDate),
+          recordedAt,
+          sequenceOrder: ++sequence,
+          businessCode: code,
+          projectId,
+          projectName,
+          summary: `零星材料付款${code ? ` · ${code}` : ""}`,
+          payerName: payer,
+          payeeName: payee,
+          reason: [...new Set(reasonParts)].join("；") || "零星材料历史已付核销",
+          evidenceReference: cleanEvidenceReference(op.openingEvidence, code),
+          reconciliationNote: openingNote,
+          actorName: resolveUserName(op.actorUserId),
+          confirmedByName: resolveUserName(op.actorUserId),
+          confirmedAt: recordedAt,
+          reviewNote: null,
+          closeReason: null,
+          closedByName: null,
+          detailPath: payment ? `/零星材料付款/${encodeURIComponent(payment.id)}` : null,
+          detailActionLabel: payment ? "查看原单" : null,
+          sourceChanges: [],
+          coveredPaymentCount: 0,
+          approvalEvidence: [],
+          canConfirm: false,
+          canWithdraw: false,
+          pendingConfiguration: false
+        });
+      }
+    }
+
+    // Add included_in_opening historical employee loan disbursements (JK, affectsBalance = false)
+    const includedLoanEntries = loanEntries
+      .filter(entry => entry.fundAccountId === account.id && entry.openingTreatment === "included_in_opening" && entry.entryType === "disbursement")
+      .sort((a, b) => {
+        const occurredDiff = a.occurredAt.getTime() - b.occurredAt.getTime();
+        if (occurredDiff !== 0) return occurredDiff;
+        const createdDiff = (a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0);
+        return createdDiff !== 0 ? createdDiff : a.id.localeCompare(b.id);
+      });
+    for (const entry of includedLoanEntries) {
+      const loanAccount = loanAccountById.get(entry.loanAccountId);
+      const claim = entry.sourceExpenseClaimId ? expClaimById.get(entry.sourceExpenseClaimId) : undefined;
+      const projectId = claim?.projectId ?? loanAccount?.projectId ?? null;
+      const projectName = projectId ? (projectNameById.get(projectId) ?? "原登记项目") : "公司日常";
+      const code = claim?.code ?? null;
+      const borrower = (loanAccount ? resolveUserName(loanAccount.userId) : null) || claim?.applicantNameSnapshot || "暂支员工";
+      const amountDecimal = centsToDecimal(entry.amountCents);
+      const recordedAt = toIso(entry.createdAt ?? entry.occurredAt);
+      const reasonParts = [claim?.reason?.trim(), entry.note?.trim(), entry.openingReason?.trim()].filter((item): item is string => Boolean(item));
+      entriesAsc.push({
+        id: `loan-opening:${entry.id}`,
+        entrySource: "employee_loan",
+        registrationId: null,
+        executionId: entry.id,
+        scopeKey: scope.scopeKey,
+        accountName: scope.name,
+        accountKind: scope.kind,
+        kind: "employee_loan_disbursement",
+        businessKind: "employee_loan_disbursement",
+        businessKindLabel: BUSINESS_KIND_LABELS.employee_loan_disbursement,
+        status: "confirmed",
+        statusLabel: "已含期初（不扣余额）",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: amountDecimal.toFixed(4),
+        balanceAfterYuan: null,
+        occurredDate: formatDateOnly(entry.occurredAt, chinaDateOnly(entry.createdAt ?? entry.occurredAt)),
+        recordedAt,
+        sequenceOrder: ++sequence,
+        businessCode: code,
+        projectId,
+        projectName,
+        summary: `员工暂支放款${code ? ` · ${code}` : ""}`,
+        payerName: scope.name,
+        payeeName: borrower,
+        reason: [...new Set(reasonParts)].join("；") || "历史已放款暂支核销",
+        evidenceReference: cleanEvidenceReference(entry.openingEvidence, code),
+        reconciliationNote: entry.openingReason?.trim()
+          ? `已含在当前核对余额内：${entry.openingReason.trim()}`
+          : "已含在当前核对余额内（仅挂账员工暂支余额与归档凭证，不重复扣减余额）",
+        actorName: resolveUserName(entry.createdByUserId),
+        confirmedByName: resolveUserName(entry.createdByUserId),
+        confirmedAt: recordedAt,
+        reviewNote: null,
+        closeReason: null,
+        closedByName: null,
+        detailPath: claim ? `/费用与报销/${encodeURIComponent(claim.id)}` : null,
+        detailActionLabel: claim ? "查看原单" : null,
+        sourceChanges: [],
+        coveredPaymentCount: 0,
+        approvalEvidence: [],
+        canConfirm: false,
+        canWithdraw: false,
+        pendingConfiguration: false
+      });
     }
 
     // Add included_in_opening confirmed offline paid backfill vouchers (opt-in toggle, affectsBalance = false)

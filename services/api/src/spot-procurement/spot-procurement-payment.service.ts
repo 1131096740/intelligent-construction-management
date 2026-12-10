@@ -760,15 +760,17 @@ export class SpotProcurementPaymentService {
             "付款状态或已付金额已变化，请刷新后重试"
           );
         }
-        await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
-          tx,
-          {
-            projectId: version.projectId,
-            sourceType: SPOT_PROCUREMENT_PAYMENT_EXECUTION_SOURCE_TYPE,
-            sourceBusinessId: execution.id
-          },
-          actorUserId
-        );
+        if (input.registeredFunding?.openingTreatment !== "included_in_opening") {
+          await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
+            tx,
+            {
+              projectId: version.projectId,
+              sourceType: SPOT_PROCUREMENT_PAYMENT_EXECUTION_SOURCE_TYPE,
+              sourceBusinessId: execution.id
+            },
+            actorUserId
+          );
+        }
 
         const paymentAfter = {
           ...payment,

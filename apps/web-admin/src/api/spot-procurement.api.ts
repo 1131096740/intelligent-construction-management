@@ -1243,6 +1243,9 @@ export interface UpdateSpotProcurementPaymentDraftPayload {
 export interface SpotRegisteredFundingInput {
   scopeKey: string;
   expectedRegistrationId: string;
+  openingTreatment?: "not_included" | "included_in_opening";
+  openingReason?: string;
+  openingEvidence?: string;
   sourceAllocations: Array<{sourceBatchId: string; amountCents: string}>;
 }
 
