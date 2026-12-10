@@ -211,7 +211,7 @@
               :min="0"
               :decimal-places="2"
               theme="normal"
-              :input-props="{ inputmode: 'decimal' }"
+              v-input-mode="'decimal'"
               placeholder="不填则禁止发起合同预付款；如需预付请填写固定金额上限"
               @change="onAdvanceLimitChange"
             />
@@ -233,7 +233,7 @@
               :min="0"
               :decimal-places="2"
               theme="normal"
-              :input-props="{ inputmode: 'decimal' }"
+              v-input-mode="'decimal'"
               :placeholder="isUnchangedSupplement ? '金额不变（0.00）' : isChangeSupplement ? '填写本次增减金额（正数）' : '填写合同总金额'"
               @change="onAmountChange"
             />
@@ -421,6 +421,7 @@ import {
   type SimpleOriginalContractSummary
 } from "../../../api/simple-contract-workbench.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { vInputMode } from "../../../lib/input-mode";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
   FIXED_CONTRACT_PRICING_MODE_OPTIONS,

@@ -421,14 +421,18 @@ prune_old_deploy_snapshots() {
   fi
   bash "$PRUNE_RELEASES_SCRIPT" "${prune_args[@]}" || echo "警告：自动清理历史部署快照失败（不影响本次已生效发布）" >&2
   if [[ "$ROLLBACK_PARENT_DIR" != "$STAGING_PARENT_DIR" ]]; then
-    bash "$PRUNE_RELEASES_SCRIPT" \
-      --apply \
-      --root "$ROLLBACK_PARENT_DIR" \
-      --apps-dir "$apps_parent" \
-      --keep "$DEPLOY_RETENTION_KEEP_COUNT" \
-      --protect "$API_RUNTIME_DIR" \
-      --protect "$WEB_RUNTIME_DIR" \
-      ${DEPLOY_EVIDENCE_DIR:+--protect "$DEPLOY_EVIDENCE_DIR"} || true
+    local rollback_prune_args=(
+      --apply
+      --root "$ROLLBACK_PARENT_DIR"
+      --apps-dir "$apps_parent"
+      --keep "$DEPLOY_RETENTION_KEEP_COUNT"
+      --protect "$API_RUNTIME_DIR"
+      --protect "$WEB_RUNTIME_DIR"
+    )
+    if [[ -n "$DEPLOY_EVIDENCE_DIR" ]]; then
+      rollback_prune_args+=(--protect "$DEPLOY_EVIDENCE_DIR")
+    fi
+    bash "$PRUNE_RELEASES_SCRIPT" "${rollback_prune_args[@]}" || true
   fi
 }
 

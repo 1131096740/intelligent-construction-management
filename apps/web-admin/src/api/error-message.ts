@@ -1,10 +1,10 @@
 const SAFE_REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{4,64}$/;
 const REQUEST_ID_HINT_PATTERN =
   /（排障编号：([A-Za-z0-9._-]{4,64})，可截图发给管理员快速定位）$/;
-const EMBEDDED_REQ_ID_PATTERN = /\bREQ-[A-Z0-9]{4,24}\b/g;
+const EMBEDDED_REQ_ID_PATTERN = /\bREQ-(?=[A-Z0-9-]*\d)[A-Z0-9-]{4,32}\b/g;
 
 const INTERNAL_LEAK_MARKER_PATTERN =
-  /(?:按分|整数分|正整数分|修订号|候选引用|幂等键|UUID|selectionRef|paymentExecutionId|payableRef|internalObjectId)/iu;
+  /(?:按分|整数分|正整数分|修订号|候选引用|幂等键|UUID|selectionRef|paymentExecutionId|payableRef|internalObjectId|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/iu;
 
 const TECHNICAL_JARGON_PATTERN =
   /\b(?:Prisma|PrismaClient|TypeError|SyntaxError|ReferenceError|RangeError|EvalError|URIError|Exception|Forbidden|Unauthorized|BadRequest|NotFound|InternalServerError|ECONNREFUSED|ETIMEDOUT|ECONNRESET|SQLSTATE|SELECT|INSERT|UPDATE|DELETE|DROP|TABLE|CONSTRAINT|undefined|null|NaN|stack)\b/i;
@@ -12,7 +12,8 @@ const TECHNICAL_JARGON_PATTERN =
 const TECHNICAL_ASSIGNMENT_OR_IDENTIFIER_PATTERN =
   /[A-Za-z_][A-Za-z0-9_]*\s*=\s*\S+|\b[a-z]+[A-Z][A-Za-z0-9]*\b|\b[A-Za-z0-9]+_[A-Za-z0-9_]+\b/;
 
-const ALLOWED_BUSINESS_CODE_PATTERN = /\b[A-Z]{2,8}(?:-\d{2,4})?(?:-[A-Z0-9]{1,12})+\b/g;
+const ALLOWED_BUSINESS_CODE_PATTERN =
+  /\b(?!(?:ERR|SQL|HTTP|HTTPS|SYS|API|DB|AUTH|JWT|NET|BAD|NOT|INVALID|INTERNAL)\b)[A-Z]{2,6}(?:-\d{2,8})+(?:-[A-Z0-9]{1,8})*\b/g;
 const ALLOWED_VERSION_TAG_PATTERN = /\bV\d{1,3}\b/g;
 const ALLOWED_UNIT_WITH_NUMBER_PATTERN = /\b\d+(?:\.\d+)?\s*(?:KB|MB|GB)\b/gi;
 const ALLOWED_BUSINESS_TOKEN_PATTERN =

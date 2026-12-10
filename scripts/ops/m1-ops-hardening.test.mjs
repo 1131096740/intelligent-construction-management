@@ -117,6 +117,70 @@ test("prune-old-releases.sh defaults to dry-run, prunes excess on --apply, and p
   }
 });
 
+test("prune-old-releases.sh protects live systemd MainPID /proc/<pid>/cwd and WorkingDirectory targets", async () => {
+  const root = await createTempDir("jg-prune-systemd-test-");
+  const appsDir = join(root, "apps");
+  const releasesDir = join(root, "releases");
+  const fakeBin = join(root, "bin");
+  const fakeProc = join(root, "proc");
+  await mkdir(join(appsDir, "api"), { recursive: true });
+  await mkdir(join(appsDir, "web-admin"), { recursive: true });
+  await mkdir(releasesDir, { recursive: true });
+  await mkdir(fakeBin, { recursive: true });
+  await mkdir(join(fakeProc, "4242"), { recursive: true });
+
+  try {
+    const pidCwdRelease = join(releasesDir, "rel-001-live-pid-cwd");
+    const workDirRelease = join(releasesDir, "rel-002-live-workdir");
+    const staleRelease = join(releasesDir, "rel-003-stale");
+    const newestRelease = join(releasesDir, "rel-004-newest");
+    for (const [index, dir] of [pidCwdRelease, workDirRelease, staleRelease, newestRelease].entries()) {
+      await mkdir(dir, { recursive: true });
+      await setMtime(dir, 1_700_000_000 + index * 100);
+    }
+    await symlink(pidCwdRelease, join(fakeProc, "4242", "cwd"));
+
+    const fakeSystemctl = join(fakeBin, "systemctl");
+    await writeFile(
+      fakeSystemctl,
+      `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == *"WorkingDirectory"* ]]; then
+  printf '%s\\n' "${workDirRelease}"
+  exit 0
+fi
+if [[ "$*" == *"MainPID"* ]]; then
+  printf '4242\\n'
+  exit 0
+fi
+exit 1
+`,
+      { mode: 0o755 }
+    );
+
+    const apply = spawnSync(
+      "bash",
+      [PRUNE_SCRIPT, "--apply", "--root", root, "--apps-dir", appsDir, "--keep", "1"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${fakeBin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+          PRUNE_SERVICE_NAME: "jiangkong-api",
+          PRUNE_PROC_ROOT: fakeProc
+        }
+      }
+    );
+    assert.equal(apply.status, 0, apply.stderr);
+    assert.equal(await exists(pidCwdRelease), true, "live systemd MainPID /proc/<pid>/cwd release must be protected");
+    assert.equal(await exists(workDirRelease), true, "live systemd WorkingDirectory release must be protected");
+    assert.equal(await exists(staleRelease), false, "unprotected stale release must be removed");
+    assert.equal(await exists(newestRelease), true, "newest release must be kept");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("check-runtime-health.sh deduplicates alerts, sends recovery notice, and keeps SMTP password off argv", async () => {
   const root = await createTempDir("jg-health-test-");
   const fakeBin = join(root, "bin");

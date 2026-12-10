@@ -3400,6 +3400,45 @@ describe("FileService", () => {
     }
   });
 
+  it("validates COS_SERVER_SIDE_ENCRYPTION fail-fast in assertConfigured and sorts headers by ASCII code points (#673)", () => {
+    const previous = snapshotStorageEnv();
+    const previousSse = process.env.COS_SERVER_SIDE_ENCRYPTION;
+    configureCosStorage();
+    process.env.COS_SERVER_SIDE_ENCRYPTION = "AES128";
+
+    try {
+      const invalidStorage = new PrivateFileStorage();
+      expect(() => invalidStorage.assertConfigured()).toThrow("私有对象存储服务端加密配置无效");
+
+      process.env.COS_SERVER_SIDE_ENCRYPTION = "AES256";
+      const validStorage = new PrivateFileStorage();
+      expect(() => validStorage.assertConfigured()).not.toThrow();
+
+      // Verify strict ASCII code-point order: '-' (45) < '_' (95), whereas UCA/localeCompare can diverge.
+      const auth = (
+        validStorage as unknown as {
+          cosAuthorization: (
+            method: "PUT",
+            pathname: string,
+            signedHeaders: Record<string, string>
+          ) => string;
+        }
+      ).cosAuthorization("PUT", "/uploads/ascii.pdf", {
+        "x_cos_custom": "b",
+        "x-cos-server-side-encryption": "AES256",
+        Host: "bucket.cos.ap-guangzhou.myqcloud.com",
+        "Content-MD5": "abc+def=="
+      });
+      expect(auth).toContain(
+        "q-header-list=content-md5;host;x-cos-server-side-encryption;x_cos_custom&"
+      );
+    } finally {
+      restoreStorageEnv(previous);
+      if (previousSse === undefined) delete process.env.COS_SERVER_SIDE_ENCRYPTION;
+      else process.env.COS_SERVER_SIDE_ENCRYPTION = previousSse;
+    }
+  });
+
   it.each(["write", "read", "delete"] as const)("reports restricted storage for %s without provider detail leakage", async method => {
     const previous = snapshotStorageEnv();
     configureCosStorage();

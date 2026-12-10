@@ -95,16 +95,25 @@ describe("CompanyTransferController export formula-injection protection (#673)",
     expect(ledgerSheet.getRow(2).getCell(4).value).toBe("'-2+3+cmd|' /C calc'!A0");
     expect(ledgerSheet.getRow(2).getCell(5).value).toBe("'+CMD|' /C calc'!A0");
     expect(ledgerSheet.getRow(2).getCell(6).value).toBe("'@SUM(1+1)*cmd|' /C calc'!A0");
+    expect(ledgerSheet.getRow(2).getCell(8).value).toBe(100);
+    expect(ledgerSheet.getRow(2).getCell(8).numFmt).toBe("#,##0.00");
     expect(ledgerSheet.getRow(2).getCell(14).value).toBe("'\t=1+1 恶意公式备注");
 
     const balanceSheet = workbook.getWorksheet("资金往来余额")!;
     expect(balanceSheet.getRow(2).getCell(1).value).toBe("'=HYPERLINK(\"http://evil.example\")");
     expect(balanceSheet.getRow(2).getCell(2).value).toBe("'+CMD|' /C calc'!A0");
+    // Negative currency balances must remain real numeric Excel cells, never stringified "'-50.00".
+    expect(balanceSheet.getRow(2).getCell(3).value).toBe(-50);
+    expect(balanceSheet.getRow(2).getCell(3).numFmt).toBe("#,##0.00");
+    expect(balanceSheet.getRow(2).getCell(4).value).toBe(100);
 
     const legacySheet = workbook.getWorksheet("已有往来归还余额")!;
     // XML 1.0 normalizes raw CR (\r) to LF (\n) when reading back XLSX; verify leading single-quote escape.
     expect(legacySheet.getRow(2).getCell(1).value).toBe("'\n=WEBSERVICE(\"http://evil.example\")");
     expect(legacySheet.getRow(2).getCell(2).value).toBe("'=HYPERLINK(\"http://evil.example\")");
     expect(legacySheet.getRow(2).getCell(3).value).toBe("'@SUM(1+1)*cmd|' /C calc'!A0");
+    expect(legacySheet.getRow(2).getCell(4).value).toBe(250);
+    expect(legacySheet.getRow(2).getCell(4).numFmt).toBe("#,##0.00");
+    expect(legacySheet.getRow(2).getCell(5).value).toBe(250);
   });
 });

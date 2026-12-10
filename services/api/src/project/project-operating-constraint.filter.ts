@@ -51,8 +51,14 @@ export class ProjectOperatingConstraintFilter extends BaseExceptionFilter {
       return;
     }
 
-    const response = http.getResponse<{ setHeader?: (name: string, value: string) => unknown }>();
-    response?.setHeader?.(REQUEST_ID_RESPONSE_HEADER, requestId);
+    const response = http.getResponse<{
+      headersSent?: boolean;
+      setHeader?: (name: string, value: string) => unknown;
+    }>();
+    const httpAdapter = this.applicationRef ?? this.adapterHost?.httpAdapter;
+    const headersSent = Boolean(
+      httpAdapter?.isHeadersSent?.(response) ?? response?.headersSent
+    );
 
     this.filterLogger.error({
       event: "http_server_error",
@@ -60,14 +66,21 @@ export class ProjectOperatingConstraintFilter extends BaseExceptionFilter {
       method: request?.method,
       path: (request?.originalUrl ?? request?.url ?? "").split("?", 1)[0],
       statusCode: status,
+      headersSent,
       errorName: mappedException instanceof Error ? mappedException.name : typeof mappedException
     });
 
-    const httpAdapter = this.applicationRef ?? this.adapterHost?.httpAdapter;
     if (!httpAdapter) {
       super.catch(mappedException, host);
       return;
     }
+
+    if (headersSent) {
+      httpAdapter.end(response);
+      return;
+    }
+
+    response?.setHeader?.(REQUEST_ID_RESPONSE_HEADER, requestId);
 
     const body = this.buildServerErrorPayload(mappedException, status, requestId);
     httpAdapter.reply(response, body, status);

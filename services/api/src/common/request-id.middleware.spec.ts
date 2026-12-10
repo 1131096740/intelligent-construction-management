@@ -156,4 +156,47 @@ describe("RequestIdMiddleware and end-to-end X-Request-Id tracing", () => {
       logSpy.mockRestore();
     }
   });
+
+  it("ends the response without setting headers or replying when headers are already sent", () => {
+    const logSpy = jest.spyOn(Logger.prototype, "error").mockImplementation();
+    try {
+      const httpAdapter = {
+        isHeadersSent: jest.fn().mockReturnValue(true),
+        reply: jest.fn(),
+        end: jest.fn()
+      };
+      const filter = new ProjectOperatingConstraintFilter({
+        httpAdapter
+      } as unknown as ConstructorParameters<typeof ProjectOperatingConstraintFilter>[0]);
+      const response = {
+        headersSent: true,
+        setHeader: jest.fn()
+      };
+      const host = {
+        getType: () => "http",
+        switchToHttp: () => ({
+          getRequest: () => ({
+            requestId: "REQ-STREAM1",
+            method: "GET",
+            originalUrl: "/files/download"
+          }),
+          getResponse: () => response
+        })
+      } as unknown as Parameters<ProjectOperatingConstraintFilter["catch"]>[1];
+
+      expect(() => filter.catch(new Error("mid-stream failure"), host)).not.toThrow();
+      expect(response.setHeader).not.toHaveBeenCalled();
+      expect(httpAdapter.reply).not.toHaveBeenCalled();
+      expect(httpAdapter.end).toHaveBeenCalledWith(response);
+      expect(logSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: "http_server_error",
+          requestId: "REQ-STREAM1",
+          headersSent: true
+        })
+      );
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
 });

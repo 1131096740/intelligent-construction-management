@@ -7,6 +7,8 @@ set -euo pipefail
 ROOT_DIR="${PRUNE_ROOT:-/srv/jiangkong}"
 APPS_DIR="${PRUNE_APPS_DIR:-/srv/jiangkong/apps}"
 KEEP_COUNT="${PRUNE_KEEP_COUNT:-3}"
+SERVICE_NAME="${PRUNE_SERVICE_NAME:-jiangkong-api}"
+PROC_ROOT="${PRUNE_PROC_ROOT:-/proc}"
 APPLY=false
 PROTECTED_ARGS=()
 
@@ -106,11 +108,32 @@ add_protected_path() {
   fi
 }
 
-# 始终保护运行目录与 current 符号链接目标。
+protect_live_systemd_service() {
+  [[ -n "$SERVICE_NAME" ]] || return 0
+  command -v systemctl >/dev/null 2>&1 || return 0
+
+  local working_dir
+  working_dir="$(systemctl show -p WorkingDirectory --value "$SERVICE_NAME" 2>/dev/null || true)"
+  if [[ "$working_dir" == /* ]]; then
+    add_protected_path "$working_dir"
+  fi
+
+  local main_pid
+  main_pid="$(systemctl show -p MainPID --value "$SERVICE_NAME" 2>/dev/null || true)"
+  if [[ "$main_pid" =~ ^[1-9][0-9]*$ ]]; then
+    local proc_cwd="$PROC_ROOT/$main_pid/cwd"
+    if [[ -e "$proc_cwd" || -L "$proc_cwd" ]]; then
+      add_protected_path "$proc_cwd"
+    fi
+  fi
+}
+
+# 始终保护运行目录、current 符号链接目标以及正在运行的 systemd 服务工作目录。
 add_protected_path "$ROOT_DIR/current"
 add_protected_path "$APPS_DIR/current"
 add_protected_path "$APPS_DIR/api"
 add_protected_path "$APPS_DIR/web-admin"
+protect_live_systemd_service
 if (( ${#PROTECTED_ARGS[@]} > 0 )); then
   for p in "${PROTECTED_ARGS[@]}"; do
     add_protected_path "$p"

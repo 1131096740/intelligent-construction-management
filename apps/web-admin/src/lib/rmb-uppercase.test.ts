@@ -22,17 +22,30 @@ describe("rmb-uppercase", () => {
   });
 
   it("formats zero, cents, integers, intermediate zeros, negative, and trillion-scale values", () => {
+    expect(formatRmbUppercase(0)).toBe("零元整");
     expect(formatRmbUppercase("0")).toBe("零元整");
     expect(formatRmbUppercase("0.00")).toBe("零元整");
-    expect(formatRmbUppercase("0.50")).toBe("零元伍角");
-    expect(formatRmbUppercase("0.05")).toBe("零元伍分");
+    expect(formatRmbUppercase("0.05")).toBe("伍分");
+    expect(formatRmbUppercase("-0.05")).toBe("负伍分");
+    expect(formatRmbUppercase("0.50")).toBe("伍角整");
+    expect(formatRmbUppercase("-0.50")).toBe("负伍角整");
+    expect(formatRmbUppercase("0.55")).toBe("伍角伍分");
+    expect(formatRmbUppercase("-0.55")).toBe("负伍角伍分");
+    expect(formatRmbUppercase("10.00")).toBe("壹拾元整");
     expect(formatRmbUppercase("10.50")).toBe("壹拾元伍角");
     expect(formatRmbUppercase("100.05")).toBe("壹佰元零伍分");
+    expect(formatRmbUppercase("10000")).toBe("壹万元整");
+    expect(formatRmbUppercase("105000")).toBe("壹拾万伍仟元整");
+    expect(formatRmbUppercase("100500")).toBe("壹拾万零伍佰元整");
     expect(formatRmbUppercase("125000")).toBe("壹拾贰万伍仟元整");
     expect(formatRmbUppercase("1234567.89")).toBe("壹佰贰拾叁万肆仟伍佰陆拾柒元捌角玖分");
+    expect(formatRmbUppercase("100000000")).toBe("壹亿元整");
+    expect(formatRmbUppercase("100000001.01")).toBe("壹亿零壹元零壹分");
+    expect(formatRmbUppercase("100005000")).toBe("壹亿零伍仟元整");
     expect(formatRmbUppercase("100000005")).toBe("壹亿零伍元整");
     expect(formatRmbUppercase("100010000")).toBe("壹亿零壹万元整");
     expect(formatRmbUppercase("1000000000000")).toBe("壹兆元整");
+    expect(formatRmbUppercase(1e12)).toBe("壹兆元整");
     expect(formatRmbUppercase("9999999999999.99")).toBe(
       "玖兆玖仟玖佰玖拾玖亿玖仟玖佰玖拾玖万玖仟玖佰玖拾玖元玖角玖分"
     );
@@ -40,6 +53,17 @@ describe("rmb-uppercase", () => {
     expect(formatRmbUppercaseFromCents("123456789")).toBe(
       "壹佰贰拾叁万肆仟伍佰陆拾柒元捌角玖分"
     );
+  });
+
+  it("rejects sub-cent floats, non-finite numbers, and overflow values", () => {
+    expect(formatRmbUppercase(1e-7)).toBeNull();
+    expect(formatRmbUppercase(0.001)).toBeNull();
+    expect(formatRmbUppercase("0.0000001")).toBeNull();
+    expect(formatRmbUppercase(Number.NaN)).toBeNull();
+    expect(formatRmbUppercase(Number.POSITIVE_INFINITY)).toBeNull();
+    expect(formatRmbUppercase(Number.NEGATIVE_INFINITY)).toBeNull();
+    expect(formatRmbUppercase(1e16)).toBeNull();
+    expect(formatRmbUppercase("10000000000000000")).toBeNull();
   });
 
   it("formats quiet RMB hint with wan/yi scale starting at >= 1000 yuan", () => {

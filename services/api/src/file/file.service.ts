@@ -369,6 +369,7 @@ export class PrivateFileStorage implements OnModuleInit {
         throw new Error(`私有对象存储配置缺失：${missingKeys.join("、")}`);
       }
       this.cosSessionToken();
+      this.cosServerSideEncryption();
       return;
     }
 
@@ -865,16 +866,10 @@ export class PrivateFileStorage implements OnModuleInit {
     const keyTime = `${now};${now + 600}`;
     const sortedHeaders = Object.entries(signedHeaders)
       .map(([key, value]) => [key.toLowerCase(), value.trim()] as const)
-      .sort(([left], [right]) => left.localeCompare(right));
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
     const headerList = sortedHeaders.map(([key]) => key).join(";");
     const canonicalHeaders = sortedHeaders
-      .map(
-        ([key, value]) =>
-          `${key}=${encodeURIComponent(value).replace(
-            /[!'()*]/g,
-            (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
-          )}`
-      )
+      .map(([key, value]) => `${key}=${encodeCosUriPart(value)}`)
       .join("&");
     const httpString = [
       method.toLowerCase(),

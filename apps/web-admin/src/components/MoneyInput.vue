@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { vInputMode } from "../lib/input-mode";
 import { formatMoneyInputRmbHint } from "../lib/rmb-uppercase";
 import { moneyInputError } from "./money-input.config";
 
@@ -47,9 +48,9 @@ const rmbHint = computed(() =>
     </span>
     <t-input
       v-model="value"
+      v-input-mode="'decimal'"
       :placeholder="placeholder"
       :disabled="disabled"
-      inputmode="decimal"
       :status="visibleError ? 'error' : 'default'"
       :aria-invalid="Boolean(visibleError)"
       @blur="touched = true"

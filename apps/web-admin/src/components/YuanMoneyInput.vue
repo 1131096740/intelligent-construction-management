@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from "vue";
+import { vInputMode } from "../lib/input-mode";
 import { formatMoneyInputRmbHint } from "../lib/rmb-uppercase";
 import { createYuanMoneyInput } from "../lib/yuan-money-input";
 
@@ -25,9 +26,9 @@ function input(value: unknown) {
 <template>
   <div class="yuan-money-input">
     <t-input
+      v-input-mode="'decimal'"
       :model-value="field.text"
       :disabled="disabled"
-      inputmode="decimal"
       suffix="元"
       :status="field.error ? 'error' : undefined"
       :tips="field.error"

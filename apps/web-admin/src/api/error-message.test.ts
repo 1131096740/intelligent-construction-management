@@ -103,6 +103,19 @@ describe("narrowed technical filter and X-Request-Id tracing (#673)", () => {
       "系统暂时无法完成操作，请稍后重试或联系管理员。"
     );
     expect(formatApiErrorMessage("单据不存在：UUID 格式错误", 400, "查询失败")).toBe("查询失败：400");
+    expect(formatApiErrorMessage("数据库异常：SQL-ERROR", 500, "保存失败")).toBe(
+      "系统暂时无法完成操作，请稍后重试或联系管理员。"
+    );
+    expect(formatApiErrorMessage("操作失败：INVALID-STATE", 400, "提交失败")).toBe("提交失败：400");
+    expect(formatApiErrorMessage("服务异常：BAD-GATEWAY", 502, "提交失败")).toBe(
+      "系统暂时无法完成操作，请稍后重试或联系管理员。"
+    );
+    expect(formatApiErrorMessage("错误：ERR-500-INTERNAL", 500, "提交失败")).toBe(
+      "系统暂时无法完成操作，请稍后重试或联系管理员。"
+    );
+    expect(
+      formatApiErrorMessage("记录不存在：ABCDEF12-3456-7890-ABCD-EF1234567890", 404, "查询失败")
+    ).toBe("未找到对应业务单据，请确认单据是否存在或你是否有权查看。");
   });
 
   it("appends requestId hint only for 5xx/unexpected errors and splits it cleanly for copyable UI", () => {

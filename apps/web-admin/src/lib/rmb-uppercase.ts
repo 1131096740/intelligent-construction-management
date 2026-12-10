@@ -3,16 +3,33 @@ const PLACE_UNITS = ["", "拾", "佰", "仟"] as const;
 const GROUP_UNITS = ["", "万", "亿", "兆"] as const;
 const MAX_INTEGER_DIGITS = 16;
 
+function expandNumberToDecimalText(amount: number): string | null {
+  if (!Number.isFinite(amount)) return null;
+  if (amount === 0) return "0";
+  const raw = String(amount);
+  const sci = /^([+-]?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(raw);
+  if (!sci) return raw;
+  const sign = sci[1] === "-" ? "-" : "";
+  const intPart = sci[2];
+  const fracPart = sci[3] ?? "";
+  const exp = Number(sci[4]);
+  const digits = `${intPart}${fracPart}`;
+  const decimalPos = intPart.length + exp;
+  if (decimalPos <= 0) {
+    return `${sign}0.${"0".repeat(-decimalPos)}${digits}`;
+  }
+  if (decimalPos >= digits.length) {
+    return `${sign}${digits}${"0".repeat(decimalPos - digits.length)}`;
+  }
+  return `${sign}${digits.slice(0, decimalPos)}.${digits.slice(decimalPos)}`;
+}
+
 function normalizeYuanText(amount: string | number | bigint): string | null {
   if (typeof amount === "bigint") {
     return amount.toString();
   }
   if (typeof amount === "number") {
-    if (!Number.isFinite(amount)) return null;
-    // Normalize scientific notation for large/small finite numbers without float rounding surprises.
-    const raw = String(amount);
-    if (!/[eE]/.test(raw)) return raw;
-    return amount.toFixed(2);
+    return expandNumberToDecimalText(amount);
   }
   if (typeof amount !== "string") return null;
   const cleaned = amount.trim().replace(/[¥￥,\s]/gu, "");
@@ -96,6 +113,19 @@ export function formatRmbUppercaseFromCents(centsInput: string | number | bigint
     return "零元整";
   }
 
+  const jiao = Number((absCents / 10n) % 10n);
+  const fen = Number(absCents % 10n);
+
+  if (yuan === 0n) {
+    if (jiao > 0 && fen === 0) {
+      return `${negative ? "负" : ""}${DIGITS[jiao]}角整`;
+    }
+    if (jiao === 0 && fen > 0) {
+      return `${negative ? "负" : ""}${DIGITS[fen]}分`;
+    }
+    return `${negative ? "负" : ""}${DIGITS[jiao]}角${DIGITS[fen]}分`;
+  }
+
   const groups: string[] = [];
   for (let end = wholeText.length; end > 0; end -= 4) {
     const start = Math.max(0, end - 4);
@@ -121,12 +151,10 @@ export function formatRmbUppercaseFromCents(centsInput: string | number | bigint
       integerChinese += DIGITS[0];
     }
     integerChinese += `${convertFourDigitGroup(groupText)}${GROUP_UNITS[unitIndex]}`;
-    needZeroBeforeNextGroup = groupValue % 10 === 0;
+    needZeroBeforeNextGroup = false;
   }
 
-  const jiao = Number((absCents / 10n) % 10n);
-  const fen = Number(absCents % 10n);
-  const yuanLabel = `${integerChinese || DIGITS[0]}元`;
+  const yuanLabel = `${integerChinese}元`;
   let fractionLabel = "";
 
   if (jiao === 0 && fen === 0) {
@@ -134,7 +162,7 @@ export function formatRmbUppercaseFromCents(centsInput: string | number | bigint
   } else if (jiao > 0 && fen === 0) {
     fractionLabel = `${DIGITS[jiao]}角`;
   } else if (jiao === 0 && fen > 0) {
-    fractionLabel = `${yuan > 0n ? DIGITS[0] : ""}${DIGITS[fen]}分`;
+    fractionLabel = `${DIGITS[0]}${DIGITS[fen]}分`;
   } else {
     fractionLabel = `${DIGITS[jiao]}角${DIGITS[fen]}分`;
   }

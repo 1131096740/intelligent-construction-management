@@ -18,7 +18,8 @@ export class CompanyTransferController {
   @Get() list(@CurrentUser() u: AuthenticatedUser, @Query() q: { projectId?: string; companyId?: string; asOf?: string; projectsOnly?: string; page?: string; transferId?: string; originalSource?: string }) { return this.reader.list(u.id, q); }
   @Get("export") async export(@CurrentUser() u: AuthenticatedUser, @Query() q: { projectId?: string; companyId?: string; asOf?: string; projectsOnly?: string }, @Res({ passthrough: true }) response: { set: (v: Record<string, string>) => void }) {
     const result = await this.reader.list(u.id, q, true), amount = (s: string) => formatMoneyCentsAsYuan(BigInt(s));
-    const buffer = await buildLedgerWorkbook({ sheetName: "公司互转台账", columns: [{ header: "申请编号", key: "code" }, { header: "类别", key: "kindLabel" }, { header: "转出公司", key: "sourceCompany" }, { header: "代还债务人", key: "repaymentDebtorCompany" }, { header: "转出归属", key: "sourceScope" }, { header: "转入公司", key: "destinationCompany" }, { header: "转入归属", key: "destinationScope" }, { header: "申请金额（元）", key: "amount" }, { header: "已出款（元）", key: "sent" }, { header: "已到账（元）", key: "received" }, { header: "已退回（元）", key: "returned" }, { header: "在途（元）", key: "transit" }, { header: "状态", key: "statusLabel" }, { header: "用途", key: "reason" }, { header: "基准日", key: "asOf" }], rows: result.rows.map(r => ({ ...r, amount: amount(r.amountCents), sent: amount(r.sentCents), received: amount(r.receivedCents), returned: amount(r.returnedCents), transit: amount(r.inTransitCents), asOf: result.asOf })) });
+    const moneyColumn = { kind: "number" as const, numFmt: "#,##0.00" };
+    const buffer = await buildLedgerWorkbook({ sheetName: "公司互转台账", columns: [{ header: "申请编号", key: "code" }, { header: "类别", key: "kindLabel" }, { header: "转出公司", key: "sourceCompany" }, { header: "代还债务人", key: "repaymentDebtorCompany" }, { header: "转出归属", key: "sourceScope" }, { header: "转入公司", key: "destinationCompany" }, { header: "转入归属", key: "destinationScope" }, { header: "申请金额（元）", key: "amount", ...moneyColumn }, { header: "已出款（元）", key: "sent", ...moneyColumn }, { header: "已到账（元）", key: "received", ...moneyColumn }, { header: "已退回（元）", key: "returned", ...moneyColumn }, { header: "在途（元）", key: "transit", ...moneyColumn }, { header: "状态", key: "statusLabel" }, { header: "用途", key: "reason" }, { header: "基准日", key: "asOf" }], rows: result.rows.map(r => ({ ...r, amount: amount(r.amountCents), sent: amount(r.sentCents), received: amount(r.receivedCents), returned: amount(r.returnedCents), transit: amount(r.inTransitCents), asOf: result.asOf })) });
     const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
     appendLedgerWorksheet(workbook, {
       sheetName: "资金往来余额",
@@ -26,14 +27,14 @@ export class CompanyTransferController {
       columns: [
         { header: "公司", key: "companyName" },
         { header: "资金归属", key: "scope" },
-        { header: "互转资金净变化（元）", key: "cashChange" },
-        { header: "在途（元）", key: "inTransit" },
-        { header: "借款应收（元）", key: "receivable" },
-        { header: "借款应还（元）", key: "payable" },
-        { header: "代付应收（元）", key: "legacyReceivable" },
-        { header: "代付应还（元）", key: "legacyPayable" },
-        { header: "第三家代还应收（元）", key: "onBehalfReceivable" },
-        { header: "第三家代还应还（元）", key: "onBehalfPayable" },
+        { header: "互转资金净变化（元）", key: "cashChange", ...moneyColumn },
+        { header: "在途（元）", key: "inTransit", ...moneyColumn },
+        { header: "借款应收（元）", key: "receivable", ...moneyColumn },
+        { header: "借款应还（元）", key: "payable", ...moneyColumn },
+        { header: "代付应收（元）", key: "legacyReceivable", ...moneyColumn },
+        { header: "代付应还（元）", key: "legacyPayable", ...moneyColumn },
+        { header: "第三家代还应收（元）", key: "onBehalfReceivable", ...moneyColumn },
+        { header: "第三家代还应还（元）", key: "onBehalfPayable", ...moneyColumn },
         { header: "基准日", key: "asOf" }
       ],
       rows: result.balances.map(b => ({
@@ -57,8 +58,8 @@ export class CompanyTransferController {
         { header: "原往来", key: "reference" },
         { header: "归还方公司", key: "sourceCompany" },
         { header: "收款方公司", key: "destinationCompany" },
-        { header: "基准日未清（元）", key: "remaining" },
-        { header: "当前可申请（元）", key: "available" },
+        { header: "基准日未清（元）", key: "remaining", ...moneyColumn },
+        { header: "当前可申请（元）", key: "available", ...moneyColumn },
         { header: "基准日", key: "asOf" }
       ],
       rows: result.legacyOptions.map(r => ({

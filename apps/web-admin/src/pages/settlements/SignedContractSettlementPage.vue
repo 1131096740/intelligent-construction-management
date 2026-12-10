@@ -46,7 +46,7 @@
           <t-form-item label="本期金额（元）">
             <t-input
               v-model="amount"
-              inputmode="decimal"
+              v-input-mode="'decimal'"
               placeholder="最多四位小数，可填负数"
               :tips="formatMoneyInputRmbHint(amount)"
               :disabled="busy || readOnly"
@@ -256,6 +256,7 @@ import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { vInputMode } from "../../lib/input-mode";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import {
   fetchSignedSettlementContracts, fetchSignedSettlementOverview, fetchSignedSettlements,
