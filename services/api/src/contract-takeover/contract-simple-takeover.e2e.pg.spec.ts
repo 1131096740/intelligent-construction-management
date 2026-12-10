@@ -419,7 +419,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(uploadedScan.readiness.canSubmitReview).toBe(true);
     const signedScanFileId = uploadedScan.file.id;
 
-    // 2. 经办人推送财务核对（状态进入 pending_finance，触发财务短信提醒与财务首页待办）
+    // 2. 经办人推送财务核对（状态进入 pending_finance，待办短信事务内统一入队等待工作日 09:30/14:30 汇总，不直接同步外发）
     smsCalls.length = 0;
     const submitted1 = await api<{ takeover: { takeoverStatus: string } }>(
       "contract_staff",
@@ -428,12 +428,22 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     );
     expect(submitted1.status).toBe(201);
     expect(submitted1.body.takeover.takeoverStatus).toBe("pending_finance");
-    expect(
-      smsCalls.some(call => call.phone === actors.finance_accountant.phone && call.nodeName === "财务")
-    ).toBe(true);
-    expect(
-      smsCalls.some(call => call.phone === actors.finance_staff.phone && call.nodeName === "财务")
-    ).toBe(true);
+    expect(smsCalls).toHaveLength(0);
+    const financeQueuedNotices = await prisma.auditLog.findMany({
+      where: {
+        businessType: "independent_rejection_duty_notification",
+        businessId: takeoverId,
+        action: "queued"
+      },
+      select: { metadata: true }
+    });
+    const financeQueuedRecipients = financeQueuedNotices
+      .map(row => row.metadata as { kind?: string; domain?: string; reviewKind?: string; recipientId?: string } | null)
+      .filter(meta => meta?.kind === "duty" && meta?.domain === "fund_ledger" && meta?.reviewKind === "contract_simple_takeover_finance")
+      .map(meta => meta?.recipientId);
+    expect(financeQueuedRecipients).toEqual(
+      expect.arrayContaining([actors.finance_accountant.id, actors.finance_staff.id])
+    );
 
     // 验证出纳（finance_staff）同样可在首页工作台看到直达链接待办
     const cashierWork = await api<{ queues: { pending: Array<{ id: string; nextAction: string; targetPath: string }> } }>(
@@ -459,7 +469,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     });
     expect(financeItem?.contractRelationshipLabel).not.toBe("无合同业务");
 
-    // 2b. 财务专员直接填写历史期初金额并确认转合同部主管（触发主管短信）
+    // 2b. 财务专员直接填写历史期初金额并确认转合同部主管（待办短信事务内统一入队等待工作日汇总）
     smsCalls.length = 0;
     const financeConfirmed1 = await api<{
       takeover: {
@@ -481,9 +491,20 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     });
     expect(financeConfirmed1.body.takeover.financeConfirmedByName).toBeTruthy();
     expect(financeConfirmed1.body.takeover.financeConfirmedAt).toBeTruthy();
-    expect(
-      smsCalls.some(call => call.phone === actors.contract_director.phone && call.nodeName === "合同部主管")
-    ).toBe(true);
+    expect(smsCalls).toHaveLength(0);
+    const directorQueuedNotices = await prisma.auditLog.findMany({
+      where: {
+        businessType: "independent_rejection_duty_notification",
+        businessId: takeoverId,
+        action: "queued"
+      },
+      select: { metadata: true }
+    });
+    const directorQueuedRecipients = directorQueuedNotices
+      .map(row => row.metadata as { kind?: string; domain?: string; reviewKind?: string; recipientId?: string } | null)
+      .filter(meta => meta?.kind === "duty" && meta?.domain === "fund_ledger" && meta?.reviewKind === "contract_simple_takeover_review")
+      .map(meta => meta?.recipientId);
+    expect(directorQueuedRecipients).toContain(actors.contract_director.id);
 
     // 验证合同部主管首页待办真实展示“财务已核，复核归档”并直达详情页
     const directorWork = await api<{ queues: { pending: Array<{ id: string; nextAction: string; targetPath: string }> } }>(
