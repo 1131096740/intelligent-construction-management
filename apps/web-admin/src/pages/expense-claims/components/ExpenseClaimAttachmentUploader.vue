@@ -1,6 +1,14 @@
 <script setup lang="ts">
+import { ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
+import JgImageCompressToggle from "../../../components/JgImageCompressToggle.vue";
+import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
+import {
+  formatCompressionFeedback,
+  smartCompressFiles
+} from "../../../lib/image-compression";
+import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
 
 const props = defineProps<{
   category: "invoice" | "receipt_or_other" | "other";
@@ -19,6 +27,20 @@ const emit = defineEmits<{
   clearFailed: [];
 }>();
 
+const keepOriginal = ref(false);
+const compressionFeedback = ref("");
+const localUploadingItems = ref<InlineFileGalleryItem[]>([]);
+let batchSeq = 0;
+
+watch(
+  () => props.uploading,
+  (isUploading) => {
+    if (!isUploading) {
+      localUploadingItems.value = [];
+    }
+  }
+);
+
 function handleCategoryChange(value: unknown) {
   if (value === "invoice" || value === "receipt_or_other" || value === "other") {
     emit("update:category", value);
@@ -29,13 +51,42 @@ function handleExpenseCategoryChange(value: unknown) {
   emit("update:expenseCategory", String(value ?? ""));
 }
 
-function handleUploadChange(files: UploadFile[]) {
-  const rawFiles = files
+async function handleUploadChange(files: UploadFile[]) {
+  const selectedFiles = files
     .map((item) => item.raw)
     .filter((file): file is File => file instanceof File);
-  if (rawFiles.length) {
-    emit("selectFiles", rawFiles);
-  }
+  if (!selectedFiles.length) return;
+
+  const seq = ++batchSeq;
+  // 0ms immediate local preview as soon as user chooses files
+  localUploadingItems.value = selectedFiles.map((file, index) => ({
+    id: `local-upload-${seq}-${index}`,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size,
+    localFile: file,
+    uploadState: "uploading",
+    uploadProgressText: "上传中…",
+    canDownload: false
+  }));
+  compressionFeedback.value = "";
+
+  const results = await smartCompressFiles(selectedFiles, {
+    keepOriginal: keepOriginal.value
+  });
+  compressionFeedback.value = formatCompressionFeedback(results);
+  const rawFiles = results.map((item) => item.file);
+  localUploadingItems.value = rawFiles.map((file, index) => ({
+    id: `local-upload-${seq}-${index}`,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size,
+    localFile: file,
+    uploadState: "uploading",
+    uploadProgressText: results[index]?.summaryText || "上传中…",
+    canDownload: false
+  }));
+  emit("selectFiles", rawFiles);
 }
 </script>
 
@@ -78,6 +129,12 @@ function handleUploadChange(files: UploadFile[]) {
       </t-upload>
     </div>
 
+    <JgImageCompressToggle
+      v-model="keepOriginal"
+      :disabled="props.uploading"
+      :feedback="compressionFeedback"
+    />
+
     <p class="expense-uploader__hint">
       选完文件将自动上传并直接展示在下方，无需再次确认；支持常见图片（JPG、PNG、WEBP、GIF）、PDF 及 Word/Excel 文档，{{ SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.limitText }}。
     </p>
@@ -86,6 +143,12 @@ function handleUploadChange(files: UploadFile[]) {
       v-if="props.uploading && props.uploadProgress"
       theme="info"
       :message="props.uploadProgress"
+    />
+
+    <JgInlineFileGallery
+      v-if="localUploadingItems.length"
+      :items="localUploadingItems"
+      :busy="props.uploading"
     />
 
     <div
@@ -121,9 +184,10 @@ function handleUploadChange(files: UploadFile[]) {
 <style scoped>
 .expense-uploader {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-sm);
   padding: var(--jg-space-md);
-  border: 1px dashed var(--jg-color-border-strong);
+  border: var(--jg-border-width-base) dashed var(--jg-color-border-strong);
   border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
 }

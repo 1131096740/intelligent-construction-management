@@ -1453,7 +1453,7 @@ async function confirmAction(values: { reason: string; password: string }) {
     } else if (confirmation.kind === "void") {
       await voidSpotProcurementPaymentWithCapability(current.payment.id, { reason: values.reason }); showSuccess("付款申请已作废。");
     } else if (confirmation.kind === "download") {
-      await downloadSpotProcurementPaymentApprovalFormWithCapability(current.payment.id, current.paymentPdf.businessType, current.paymentPdf.businessId, { confirmationPassword: values.password, downloadReason: values.reason }); showSuccess("付款审批单已开始下载。");
+      await downloadSpotProcurementPaymentApprovalFormWithCapability(current.payment.id, current.paymentPdf.businessType, current.paymentPdf.businessId, { downloadReason: "零星材料付款审批单下载" }); showSuccess("付款审批单已开始下载。");
     }
     confirmation.visible = false;
     if (nextPaymentId) {

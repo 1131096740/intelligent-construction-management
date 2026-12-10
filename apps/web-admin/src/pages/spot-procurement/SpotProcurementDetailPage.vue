@@ -1441,10 +1441,7 @@ async function confirmAction(values: { reason: string; password: string }) {
         current.procurement.id,
         current.applicationPdf.businessType,
         current.applicationPdf.businessId,
-        {
-          confirmationPassword: values.password,
-          downloadReason: values.reason
-        }
+        { downloadReason: "零星采购审批单下载" }
       );
       showSuccess("采购审批单已开始下载。");
     }

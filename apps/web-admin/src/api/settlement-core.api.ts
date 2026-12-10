@@ -387,7 +387,7 @@ export async function downloadSettlementAttachmentTemplate(
 
 export async function downloadSettlementLatestApprovalPdf(
   settlementId: string,
-  body: CreatePrivateFileDownloadTicketPayload
+  body: CreatePrivateFileDownloadTicketPayload = {}
 ): Promise<void> {
   const response = await apiFetch(`/settlements/${settlementId}/approval-pdf/latest`, {
     method: "POST",

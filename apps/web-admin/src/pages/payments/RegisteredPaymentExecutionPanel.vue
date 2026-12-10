@@ -10,7 +10,11 @@ import { fetchFundAccounts, type FundAccountsReadModel } from "../../api/fund-ac
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import { smartCompressImage } from "../../lib/image-compression";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import {withSharedPaymentStorage,type PaymentLockPort} from "./registered-payment-shared-storage";
 import { transportCommand, makePendingPaymentAttempt, readPendingPaymentAttempt, writePendingPaymentAttempt, updatePreparedPaymentAttempt, discardPreparedPaymentAttempt, inspectPendingPaymentStorage, clearPendingPaymentAttemptIfSameKey, type PendingPaymentDraft, type PendingPaymentAttempt } from "./registered-payment-pending-attempt";
 interface OutdatedSourceDraft { sourceBatchId:string;accountName:string;sourceName:string;projectName:string;amountYuan:string }
@@ -60,7 +64,23 @@ const voucherFileId = ref<string | null>(null);
 const voucherProgressExecutionId = ref("");
 const voucherBusy = ref(false);
 const voucherError = ref("");
+const voucherKeepOriginal = ref(false);
+const voucherCompressionFeedback = ref("");
 const selectedVoucherFile = computed(() => voucherFiles.value[0]?.raw);
+const voucherLocalPreviewItems = computed<InlineFileGalleryItem[]>(() => {
+  const raw = selectedVoucherFile.value;
+  if (!(raw instanceof File)) return [];
+  return [{
+    id: `local-voucher-${raw.name}-${raw.size}`,
+    fileName: raw.name,
+    mimeType: raw.type,
+    sizeBytes: raw.size,
+    localFile: raw,
+    uploadState: "pending",
+    uploadProgressText: voucherCompressionFeedback.value || "待上传凭证",
+    canDownload: false
+  }];
+});
 const voucherOperationAllowed = computed(() => voucherPermission.value?.canSupplementVoucher === true && voucherPermission.value.status === "recorded" && voucherPermissionOwner.value === auth.user?.id && voucherPermissionRoute.value === route.fullPath && voucherPermission.value.execution?.executionId === voucher.value?.executionId && voucherPermission.value.execution?.paymentId === voucher.value?.paymentId && voucherProgressExecutionId.value === voucher.value?.executionId);
 const registrationActorMatches = computed(() => auth.user?.id === commandUserId.value);
 const registrationCommandMatches = computed(() => registrationPermission.value?.paymentId === commandPaymentId.value && registrationPermission.value?.expectedPaymentUpdatedAt === frozenCommand.value?.expectedPaymentUpdatedAt);
@@ -524,16 +544,19 @@ async function openVoucher(item: RecordedPaymentItem) {
 }
 function voucherFileChanged() {
  if (voucherBusy.value) return;
- voucherUploadKey.value = crypto.randomUUID(); voucherFileId.value = null; voucherError.value = "";
+ voucherUploadKey.value = crypto.randomUUID(); voucherFileId.value = null; voucherError.value = ""; voucherCompressionFeedback.value = "";
 }
 async function saveVoucher() {
  const selectedVoucher = voucher.value;
- const file = selectedVoucherFile.value;
+ const rawFile = selectedVoucherFile.value;
  const busy = voucherBusy.value;
  const allowed = voucherOperationAllowed.value;
- if (!selectedVoucher || !file || busy) { voucherError.value = "请先选择需要补充的电子付款凭证"; return; }
+ if (!selectedVoucher || !rawFile || busy) { voucherError.value = "请先选择需要补充的电子付款凭证"; return; }
  if (!allowed) { voucherError.value = "当前记录尚未取得后补凭证许可，请重新读取已登记实付"; return; }
  voucherBusy.value = true; voucherError.value = "";
+ const compressed = await smartCompressImage(rawFile, { keepOriginal: voucherKeepOriginal.value });
+ voucherCompressionFeedback.value = compressed.summaryText;
+ const file = compressed.file;
  const request = supplementRegisteredPaymentVoucher(selectedVoucher.executionId,file,voucherUploadKey.value,voucherFileId.value,fileId => { voucherFileId.value = fileId; });
  await request.then(async () => {
   resultMessage.value = "这笔实付的电子凭证已补充。";
@@ -994,6 +1017,16 @@ onMounted(async () => {
             :disabled="voucherBusy"
             placeholder="选择电子付款凭证"
             @change="voucherFileChanged"
+          />
+          <JgImageCompressToggle
+            v-model="voucherKeepOriginal"
+            :disabled="voucherBusy"
+            :feedback="voucherCompressionFeedback"
+          />
+          <JgInlineFileGallery
+            v-if="voucherLocalPreviewItems.length"
+            :items="voucherLocalPreviewItems"
+            :busy="voucherBusy"
           />
           <t-button
             v-if="voucherPermission && voucherPermission.canSupplementVoucher && voucherOperationAllowed"

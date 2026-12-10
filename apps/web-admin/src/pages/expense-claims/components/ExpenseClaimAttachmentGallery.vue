@@ -10,9 +10,13 @@ import { formatUnknownApiError } from "../../../api/error-message";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { openBlobInNewTab } from "../../../lib/new-tab-navigation";
 
+const ContinuousPdfPreview = defineAsyncComponent(
+  () => import("../../../components/files/ContinuousPdfPreview.vue")
+);
 const LayoutPdfPreview = defineAsyncComponent(
   () => import("../../../components/files/LayoutPdfPreview.vue")
 );
+import { createBoundedConcurrencyQueue } from "../../../lib/inline-file-gallery";
 
 type AttachmentItem = ExpenseClaimDetailReadModel["attachments"][number];
 
@@ -53,6 +57,7 @@ const downloadError = ref("");
 const fullscreenId = ref("");
 const fullscreenZoom = ref(100);
 const fullscreenRotation = ref(0);
+const previewQueue = createBoundedConcurrencyQueue(3);
 let loadGeneration = 0;
 
 const activeAttachments = computed(() =>
@@ -147,11 +152,15 @@ async function loadPreviewForItem(item: AttachmentItem, generation: number) {
 
   previews[item.fileId] = { status: "loading", objectUrl: "", blob: null, error: "" };
   try {
-    const result = await readExpenseAttachmentWithCapability(
-      item.fileId,
-      { downloadReason: props.previewReason, accessMode: "preview" },
-      "preview-blob"
-    );
+    const result = await previewQueue.run(async () => {
+      if (generation !== loadGeneration) return null;
+      return readExpenseAttachmentWithCapability(
+        item.fileId,
+        { downloadReason: props.previewReason, accessMode: "preview" },
+        "preview-blob"
+      );
+    });
+    if (generation !== loadGeneration) return;
     if (!result) throw new Error("读取附件内容失败");
     const objectUrl = URL.createObjectURL(result.blob);
     if (generation !== loadGeneration) {
@@ -285,6 +294,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   loadGeneration += 1;
+  previewQueue.clearPending();
   window.removeEventListener("keydown", handleKeydown);
   for (const fileId of Object.keys(previews)) {
     revokePreview(fileId);
@@ -452,10 +462,10 @@ onBeforeUnmount(() => {
                 v-else
                 class="expense-gallery__pdf-stage"
               >
-                <LayoutPdfPreview
+                <ContinuousPdfPreview
                   :url="previews[item.fileId].objectUrl"
+                  :blob="previews[item.fileId].blob"
                   :context-label="item.fileName"
-                  allow-zoom
                 />
               </div>
             </template>
