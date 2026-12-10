@@ -25,6 +25,10 @@ import {
 } from "../../../api/private-file.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import {
+  CONTRACT_PRICING_MODE_OPTIONS,
+  pricingModeToAmountNature
+} from "../../../lib/contract-pricing-mode";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 
@@ -76,12 +80,7 @@ const canRecord = computed(() =>
 const canSelfConfirm = computed(() => Boolean(data.value?.canSelfConfirm));
 const hasConstructionEnterprise = computed(() => Boolean(data.value?.constructionEnterprise));
 
-const pricingMethodOptions = [
-  { label: "固定总价", value: "固定总价" },
-  { label: "固定单价", value: "固定单价" },
-  { label: "费率下浮", value: "费率下浮" },
-  { label: "据实结算", value: "据实结算" }
-];
+const pricingMethodOptions = CONTRACT_PRICING_MODE_OPTIONS;
 
 const columns: PrimaryTableCol[] = [
   { colKey: "contractCode", title: "业主主合同编号", width: 170 },
@@ -274,10 +273,11 @@ async function submitRecord() {
     recordError.value = "请先上传已签业主主合同扫描件（PDF 或图片）";
     return;
   }
+  const derivedAmountNature = pricingModeToAmountNature(f.pricingMethod);
   let amountCents: string | undefined;
   let estimatedAmountCents: string | undefined;
   try {
-    if (f.amountNature === "fixed") {
+    if (derivedAmountNature === "fixed") {
       amountCents = yuanTextToCentsText(f.amountYuan);
       if (BigInt(amountCents) <= 0n) throw new Error("固定总价合同金额必须大于零");
     } else if (f.estimatedAmountYuan.trim()) {
@@ -312,7 +312,7 @@ async function submitRecord() {
       contractName: f.contractName.trim(),
       contractCode: f.contractCode.trim(),
       signedAt: f.signedAt,
-      amountNature: f.amountNature,
+      amountNature: derivedAmountNature,
       ...(amountCents ? { amountCents } : {}),
       ...(estimatedAmountCents ? { estimatedAmountCents } : {}),
       taxRateBps: Math.round(taxPercent * 100),
@@ -776,15 +776,12 @@ defineExpose({ openRecord, reload: load });
         <t-input v-model="contractForm.contractCode" label="业主主合同编号" placeholder="填写纸面主合同编号" />
         <t-date-picker v-model="contractForm.signedAt" label="签订日期" value-type="YYYY-MM-DD" />
         <t-select
-          v-model="contractForm.amountNature"
-          label="金额性质"
-          :options="[
-            { label: '固定总价', value: 'fixed' },
-            { label: '无固定总价（按费率/据实结算）', value: 'uncapped' }
-          ]"
+          v-model="contractForm.pricingMethod"
+          label="计价方式"
+          :options="pricingMethodOptions"
         />
         <t-input
-          v-if="contractForm.amountNature === 'fixed'"
+          v-if="pricingModeToAmountNature(contractForm.pricingMethod) === 'fixed'"
           v-model="contractForm.amountYuan"
           label="主合同总额（元）"
           placeholder="填写含税合同总金额（元）"
@@ -796,7 +793,6 @@ defineExpose({ openRecord, reload: load });
           placeholder="如已有概算或暂估金额可填写，留空则显示无固定总价"
         />
         <t-input v-model="contractForm.taxRatePercent" label="约定税率（%）" placeholder="例如 9" />
-        <t-select v-model="contractForm.pricingMethod" label="计价方式" :options="pricingMethodOptions" />
         <t-textarea
           v-model="contractForm.paymentTermsSummary"
           label="付款条款摘要"

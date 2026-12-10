@@ -19,6 +19,11 @@ import { fetchContractCounterparties } from "../../api/contract-economic-review.
 import type { ProjectOptionReadModel } from "../../api/core-flow-read.types";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import {
+  CONTRACT_PRICING_MODE_OPTIONS,
+  pricingModeToAmountNature,
+  resolvePricingModeValue
+} from "../../lib/contract-pricing-mode";
 
 const route = useRoute();
 const router = useRouter();
@@ -44,7 +49,10 @@ const counterpartyBankName = ref("");
 const counterpartyBankAccountName = ref("");
 const counterpartyBankAccountNo = ref("");
 const companyEntityId = ref("");
-const amountNature = ref<"fixed" | "uncapped">("fixed");
+const pricingMode = ref<string>("固定总价");
+const amountNature = computed<"fixed" | "uncapped">(() =>
+  pricingModeToAmountNature(pricingMode.value)
+);
 const amountYuan = ref("");
 const taxRatePercent = ref("");
 const summary = ref("");
@@ -148,7 +156,7 @@ async function loadInitialData() {
       counterpartyBankAccountName.value = detail.counterpartyBankAccountName ?? "";
       counterpartyBankAccountNo.value = detail.counterpartyBankAccountNo ?? "";
       companyEntityId.value = detail.companyEntityId ?? "";
-      amountNature.value = detail.amountNature;
+      pricingMode.value = resolvePricingModeValue(undefined, detail.amountNature, "固定总价");
       amountYuan.value = detail.amountCents ? centsTextToYuanText(detail.amountCents) : "";
       taxRatePercent.value =
         detail.taxRateBps !== null && detail.taxRateBps !== undefined
@@ -466,11 +474,12 @@ onMounted(() => {
         </div>
 
         <div class="ext-grid-3">
-          <t-form-item label="金额约定方式" required-mark>
-            <t-radio-group v-model="amountNature">
-              <t-radio value="fixed">固定总价</t-radio>
-              <t-radio value="uncapped">无固定总价（按实结算）</t-radio>
-            </t-radio-group>
+          <t-form-item label="计价方式" required-mark>
+            <t-select
+              v-model="pricingMode"
+              :options="CONTRACT_PRICING_MODE_OPTIONS"
+              placeholder="请选择计价方式"
+            />
           </t-form-item>
 
           <t-form-item v-if="amountNature === 'fixed'" label="合同金额（元）" required-mark>

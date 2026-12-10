@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { yuanTextToCentsText, centsTextToYuanText } from "../../../lib/money";
 import {
+  CONTRACT_PRICING_MODE_OPTIONS,
+  pricingModeToAmountNature
+} from "../../../lib/contract-pricing-mode";
+import {
   computed,
   onBeforeUnmount,
   onMounted,
@@ -73,11 +77,22 @@ const recordVisible = ref(false);
 const recordBusy = ref(false);
 const recordError = ref("");
 const signedFiles = ref<UploadFile[]>([]);
+const pricingMode = ref("固定总价");
 const form = ref(createForm());
 watch(() => [form.value.amountYuan, form.value.amountNature], () => {
   try { form.value.amountCents = form.value.amountNature === "fixed" ? yuanTextToCentsText(form.value.amountYuan) : undefined; }
   catch { form.value.amountCents = undefined; }
 }, { flush: "sync" });
+function onPricingModeChange(value: unknown) {
+  const next = typeof value === "string" ? value : "固定总价";
+  pricingMode.value = next;
+  const nextNature = pricingModeToAmountNature(next);
+  form.value.amountNature = nextNature;
+  if (nextNature === "uncapped") {
+    form.value.amountYuan = "";
+    form.value.amountCents = undefined;
+  }
+}
 let affiliateCompanyContractCapability: ProjectAffiliateCompanyContractsReadModel | null =
   null;
 const affiliateCompanyContractRootActions = shallowRef<
@@ -271,6 +286,7 @@ function openRecord() {
   };
   recordAttemptState =
     createProjectAffiliateCompanyContractRecordAttemptState();
+  pricingMode.value = "固定总价";
   recordAttempted.value = false;
   recordArmed.value = true;
   recordVisible.value = true;
@@ -381,6 +397,7 @@ function clearRecordSelection() {
   recordArmed.value = false;
   recordAttemptState =
     createProjectAffiliateCompanyContractRecordAttemptState();
+  pricingMode.value = "固定总价";
   recordAttempted.value = false;
   signedFiles.value = [];
   form.value = createForm();
@@ -710,9 +727,10 @@ function errorMessage(error: unknown, fallback: string) {
           }))"
         />
         <t-select
-          v-model="form.amountNature"
-          label="对上合同金额性质"
-          :options="[{ label: '固定总价', value: 'fixed' }, { label: '无固定总价', value: 'uncapped' }]"
+          :model-value="pricingMode"
+          label="计价方式"
+          :options="CONTRACT_PRICING_MODE_OPTIONS"
+          @change="onPricingModeChange"
         />
         <t-input
           v-if="form.amountNature === 'fixed'"

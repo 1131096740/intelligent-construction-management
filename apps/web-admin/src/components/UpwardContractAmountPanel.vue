@@ -9,15 +9,16 @@ import { fetchUpwardAmounts,prepareUpwardAmount,decideUpwardAmount,type UpwardAm
 import { uploadPrivateFile } from "../api/core-flow-read.api";
 import { formatUnknownApiError } from "../api/error-message";
 import { yuanTextToCentsText,centsTextToYuanText } from "../lib/money";
+import { CONTRACT_PRICING_MODE_OPTIONS, pricingModeToAmountNature } from "../lib/contract-pricing-mode";
 const auth = useAuthStore();
 const props=defineProps<{projectId:string}>(),emit=defineEmits<{changed:[]}>();
 const data=ref<UpwardAmountData|null>(null),show=ref(false),busy=ref(false),error=ref("");
-const contract=ref(""),nature=ref("fixed"),amount=ref(""),date=ref(chinaDateOnly(new Date())),reason=ref(""),password=ref("");
+const contract=ref(""),pricingMode=ref("固定总价"),amount=ref(""),date=ref(chinaDateOnly(new Date())),reason=ref(""),password=ref("");
 const file=ref<File|null>(null),fileId=ref<string|null>(null),decision=ref<{id:string;action:string}|null>(null);
 const amountFileInput = ref<HTMLInputElement>();
 let key=crypto.randomUUID(),generation=0;
 async function load(){const current=++generation;data.value=null;try{const result=await fetchUpwardAmounts(props.projectId);if(current===generation)data.value=result;}catch(cause){if(current===generation)error.value=formatUnknownApiError(cause,"金额修订读取失败");}}
-function start(){contract.value="";nature.value="fixed";amount.value="";reason.value="";password.value="";file.value=null;fileId.value=null;decision.value=null;key=crypto.randomUUID();show.value=true;}
+function start(){contract.value="";pricingMode.value="固定总价";amount.value="";reason.value="";password.value="";file.value=null;fileId.value=null;decision.value=null;key=crypto.randomUUID();show.value=true;}
 async function save(){if(busy.value)return;const projectId=props.projectId,context=generation;busy.value=true;error.value="";try{
  if(decision.value)await decideUpwardAmountWithCapability(decision.value.id,decision.value.action,password.value);
  else {
@@ -25,7 +26,8 @@ async function save(){if(busy.value)return;const projectId=props.projectId,conte
   if(!fileId.value)fileId.value=(await uploadPrivateFileWithCapability(file.value,file.value.name)).id;
   if(projectId!==props.projectId||context!==generation)return;
   const previous=data.value?.revisions.filter(r=>r.contractId===contract.value&&r.status==='confirmed').sort((a,b)=>b.effectiveAt.localeCompare(a.effectiveAt)||(b.confirmedAt??"").localeCompare(a.confirmedAt??"")||b.id.localeCompare(a.id))[0];
-  await prepareUpwardAmountWithCapability({projectId,contractId:contract.value,...(previous?{supersedesId:previous.id}:{}),amountNature:nature.value,...(nature.value==='fixed'?{amountCents:yuanTextToCentsText(amount.value)}:{}),effectiveAt:`${date.value}T00:00:00+08:00`,reason:reason.value,evidenceFileId:fileId.value,confirmationPassword:password.value,idempotencyKey:key});
+  const derivedNature = pricingModeToAmountNature(pricingMode.value);
+  await prepareUpwardAmountWithCapability({projectId,contractId:contract.value,...(previous?{supersedesId:previous.id}:{}),amountNature:derivedNature,...(derivedNature==='fixed'?{amountCents:yuanTextToCentsText(amount.value)}:{}),effectiveAt:`${date.value}T00:00:00+08:00`,reason:reason.value,evidenceFileId:fileId.value,confirmationPassword:password.value,idempotencyKey:key});
  }
  if(projectId!==props.projectId||context!==generation)return;
  show.value=false;password.value="";await load();emit("changed");
@@ -117,14 +119,14 @@ async function uploadPrivateFileWithCapability(arg0: Parameters<typeof uploadPri
                 :options="(data?.contracts??[]).map(c=>({value:c.id,label:c.label}))"
               />
             </t-form-item>
-            <t-form-item label="修订后金额性质">
+            <t-form-item label="修订后计价方式">
               <t-select
-                v-model="nature"
-                :options="[{value:'fixed',label:'固定总价'},{value:'uncapped',label:'无固定总价'}]"
+                v-model="pricingMode"
+                :options="CONTRACT_PRICING_MODE_OPTIONS"
               />
             </t-form-item>
             <t-form-item
-              v-if="nature==='fixed'"
+              v-if="pricingModeToAmountNature(pricingMode)==='fixed'"
               label="修订后完整金额（元）"
             >
               <t-input v-model="amount" />
