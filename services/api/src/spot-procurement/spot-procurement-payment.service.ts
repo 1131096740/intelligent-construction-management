@@ -1088,8 +1088,6 @@ export class SpotProcurementPaymentService {
             payerCompanyEntityId: payerCompany?.id ?? null,
             payerCompanyNameSnapshot,
             payerUnifiedSocialCreditCodeSnapshot: payerCompany?.unifiedSocialCreditCode ?? null,
-            originalDebtorCompanyId: payerCompany?.id ?? null,
-            originalDebtorCompanyName: payerCompany?.name ?? null,
             approvalAmountCents: requestedAmountCents,
             handlerUserId: actorUserId,
             createdByUserId: actorUserId,
@@ -4310,20 +4308,22 @@ export class SpotProcurementPaymentService {
                 payerAccountKind: "company",
                 payerCompanyEntityId: company.id,
                 payerCompanyNameSnapshot: company.name,
-                payerUnifiedSocialCreditCodeSnapshot: company.unifiedSocialCreditCode ?? null,
-                originalDebtorCompanyId: company.id,
-                originalDebtorCompanyName: company.name
+                payerUnifiedSocialCreditCodeSnapshot: company.unifiedSocialCreditCode ?? null
               };
             } else {
               payerPatch = {
                 payerAccountKind: input.payerAccountKind,
                 payerCompanyEntityId: null,
                 payerCompanyNameSnapshot: input.payerAccountKind === "public_cash" ? "公共现金" : "待付款时确定",
-                payerUnifiedSocialCreditCodeSnapshot: null,
-                originalDebtorCompanyId: null,
-                originalDebtorCompanyName: null
+                payerUnifiedSocialCreditCodeSnapshot: null
               };
             }
+          }
+          if (payment.primaryPaymentChannelId) {
+            await tx.spotProcurementPayment.update({
+              where: { id: payment.id },
+              data: { primaryPaymentChannelId: null }
+            });
           }
           await tx.spotProcurementPaymentChannel.deleteMany({ where: { paymentId: payment.id } });
           await tx.spotProcurementPaymentMethodOption.deleteMany({ where: { paymentId: payment.id } });
@@ -4419,6 +4419,12 @@ export class SpotProcurementPaymentService {
         await tx.spotProcurementPaymentLine.deleteMany({
           where: { paymentId: payment.id }
         });
+        if (payment.primaryPaymentChannelId) {
+          await tx.spotProcurementPayment.update({
+            where: { id: payment.id },
+            data: { primaryPaymentChannelId: null }
+          });
+        }
         await tx.spotProcurementPaymentChannel.deleteMany({
           where: { paymentId: payment.id }
         });
