@@ -457,18 +457,19 @@ export class HistoryExpenseService {
           throw new ConflictException("历史费用行版本已变化，请刷新后重试");
         }
         const previousValues = row.valuesSnapshot as Record<string, unknown>;
-        const previousHistory = Array.isArray(previousValues._history)
-          ? (previousValues._history as unknown[])
+        const { _history: rawPreviousHistory, ...cleanPreviousValues } = previousValues;
+        const previousHistory = Array.isArray(rawPreviousHistory)
+          ? (rawPreviousHistory as unknown[])
           : [];
         const historyEntry = {
           at: new Date().toISOString(),
           byUserId: actorUserId,
           reviewStatus: row.reviewStatus,
           reviewConclusion: row.reviewConclusion,
-          values: previousValues
+          values: cleanPreviousValues
         };
         const mergedValues = {
-          ...previousValues,
+          ...cleanPreviousValues,
           ...(input.values ?? {})
         };
         const normalized = normalizeHistoryExpenseRow(mergedValues, {
