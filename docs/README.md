@@ -15,6 +15,7 @@
 - **项目经营总账、施工企业经营、历史接管、多公司主体分账与统一业务录入**：[`2026-08-12 经营总账与统一录入正式规格`](specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md)（同时为 `inspect-pol21` 验收脚本读取的基线文档）。
 - **193 条业务简化基线（`#382`，已闭环上线）**：[`2026-11-05 业务简化与统一上线规格`](specs/2026-11-05-enterprise-simplification-spec.md)；如与后续业主拍板冲突（例如 `#515-A1`/`#515-A2`、`#617` 会计/出纳拆分），以 `AGENTS.md` 与更新日期规格为准。
 - **近期专项业务规格**：
+  - [`2026-12-10 待办短信工作日两次合并汇总、15 条新增纯文字模板与人工催办升级`](specs/2026-12-10-sms-twice-daily-digest-and-expanded-templates.md)（演进并局部覆盖 `2026-12-07` 短信规格；配套运维说明：[`approval-progress-sms.md`](runbooks/approval-progress-sms.md)）
   - [`2026-12-07 短信多场景纯文字模板、退回通知与超期催办`](specs/2026-12-07-sms-domain-templates-rejection-coverage-overdue-reminder.md)（配套运维说明：[`approval-progress-sms.md`](runbooks/approval-progress-sms.md)）
   - [`2026-12-08 现金账户纳入付款主体、项目成本归属与项目现金回流登记`](specs/2026-12-08-public-cash-operational-payment-and-cash-return.md)
   - 其余已落地专项规格（合同清单与结算 V2、草稿生命周期、合同分类核算、员工入职、综合采购、多项目范围、公司互转、精简人事 V2 等）按日期沉淀在 [`docs/specs/`](specs/)。
