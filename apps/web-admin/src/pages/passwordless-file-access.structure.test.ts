@@ -40,12 +40,24 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
     const settlementDetail = readSrc("pages/settlements/SettlementDetailPage.vue");
     expect(settlementDetail).not.toContain("确认下载结算审批单？");
     expect(settlementDetail).not.toContain("确认下载敏感结算文件？");
+    expect(settlementDetail).not.toContain("下载需当前密码");
+    expect(settlementDetail).not.toContain("校验身份并记录下载原因");
 
     const paymentDetail = readSrc("pages/payments/PaymentDetailPage.vue");
     expect(paymentDetail).not.toContain("确认下载敏感付款文件？");
     expect(paymentDetail).not.toContain("文件下载须校验权限、当前密码和下载原因");
+    expect(paymentDetail).not.toContain("下载需当前密码");
     expect(paymentDetail).toContain("<JgImageCompressToggle");
     expect(paymentDetail).toContain("<JgInlineFileGallery");
+    expect(paymentDetail).toContain("paymentVoucherOriginalFile");
+    expect(paymentDetail).toContain("watch(paymentVoucherKeepOriginal");
+
+    const spotDetail = readSrc("pages/spot-procurement/SpotProcurementDetailPage.vue");
+    expect(spotDetail).not.toContain('reasonLabel: "下载原因"');
+
+    const receiptUploader = readSrc("pages/spot-procurement/components/ReceiptPhotoUploader.vue");
+    expect(receiptUploader).toContain("originalFile");
+    expect(receiptUploader).toContain("watch(keepOriginal");
 
     const companyTransfer = readSrc("pages/fund-movements/CompanyTransferPage.vue");
     expect(companyTransfer).not.toContain("请填写当前密码后查看申请依据");

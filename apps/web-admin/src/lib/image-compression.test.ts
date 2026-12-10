@@ -115,6 +115,7 @@ describe("image-compression (smart >1.5 MiB client-side image compression)", () 
     const bigPhoto = makeFile("手机拍照.jpg", 5_800_000, "image/jpeg");
     const draw = vi.fn();
     const close = vi.fn();
+    const createCanvasSpy = vi.fn((w: number, h: number) => makeFakeCanvas(w, h));
     const encodeSpy = vi.fn(async (_canvas: CanvasLike, mimeType: string, quality: number) => {
       expect(mimeType).toBe("image/jpeg");
       expect(quality).toBe(0.82);
@@ -123,7 +124,7 @@ describe("image-compression (smart >1.5 MiB client-side image compression)", () 
 
     const result = await smartCompressImage(bigPhoto, {
       decodeImage: async () => ({ width: 4032, height: 3024, draw, close }),
-      createCanvas: (w, h) => makeFakeCanvas(w, h),
+      createCanvas: createCanvasSpy,
       encodeCanvas: encodeSpy
     });
 
@@ -135,15 +136,18 @@ describe("image-compression (smart >1.5 MiB client-side image compression)", () 
     expect(result.savedBytes).toBe(5_800_000 - 390 * 1024);
     expect(result.summaryText).toContain("已智能压缩");
     expect(result.summaryText).toContain("→");
+    expect(createCanvasSpy).toHaveBeenCalledTimes(1);
+    expect(draw).toHaveBeenCalledTimes(1);
     expect(draw).toHaveBeenCalledWith(expect.anything(), 2000, 1500);
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it("converts opaque >1.5 MiB PNG to JPEG (.jpg) while keeping transparent PNG as PNG (.png)", async () => {
+  it("converts opaque >1.5 MiB PNG to JPEG (.jpg) reusing one canvas while keeping transparent PNG as PNG (.png)", async () => {
     const opaquePng = makeFile("高清截图.png", 3_000_000, "image/png");
+    const opaqueCanvasSpy = vi.fn((w: number, h: number) => makeFakeCanvas(w, h));
     const opaqueResult = await smartCompressImage(opaquePng, {
       decodeImage: async () => ({ width: 2400, height: 1600, draw: vi.fn() }),
-      createCanvas: (w, h) => makeFakeCanvas(w, h),
+      createCanvas: opaqueCanvasSpy,
       hasAlpha: () => false,
       encodeCanvas: async (_canvas, mimeType) =>
         new Blob([new Uint8Array(280 * 1024)], { type: mimeType })
@@ -151,6 +155,7 @@ describe("image-compression (smart >1.5 MiB client-side image compression)", () 
     expect(opaqueResult.compressed).toBe(true);
     expect(opaqueResult.file.type).toBe("image/jpeg");
     expect(opaqueResult.file.name).toBe("高清截图.jpg");
+    expect(opaqueCanvasSpy).toHaveBeenCalledTimes(1);
 
     const alphaPng = makeFile("公章透明图.png", 3_000_000, "image/png");
     const alphaResult = await smartCompressImage(alphaPng, {

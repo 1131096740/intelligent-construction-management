@@ -85,7 +85,6 @@ function textOf(node: TestNode): string {
 }
 
 function compileGallery(deps: {
-  getPrivateFileDownloadTicketCapability: ReturnType<typeof vi.fn>;
   downloadPrivateFileByTicket: ReturnType<typeof vi.fn>;
   openBlobInNewTab: ReturnType<typeof vi.fn>;
 }): Vue.Component {
@@ -100,7 +99,6 @@ function compileGallery(deps: {
     if (name === "vue") return Vue;
     if (name === "../api/core-flow-read.api") {
       return {
-        getPrivateFileDownloadTicketCapability: deps.getPrivateFileDownloadTicketCapability,
         downloadPrivateFileByTicket: deps.downloadPrivateFileByTicket
       };
     }
@@ -142,7 +140,6 @@ async function flush() {
 }
 
 describe("JgInlineFileGallery", () => {
-  const capabilityMock = vi.fn();
   const downloadMock = vi.fn();
   const openBlobInNewTab = vi.fn();
   const createUrlSpy = vi.fn();
@@ -153,7 +150,6 @@ describe("JgInlineFileGallery", () => {
   const unobserveSpy = vi.fn();
 
   beforeEach(() => {
-    capabilityMock.mockReset();
     downloadMock.mockReset();
     openBlobInNewTab.mockReset();
     createUrlSpy.mockReset();
@@ -233,22 +229,54 @@ describe("JgInlineFileGallery", () => {
     }));
   }
 
-  it("renders 0ms local upload previews immediately without network calls and revokes ObjectURLs on removal/unmount", async () => {
+  it("renders 0ms local upload previews immediately even when canDownload is false, never creates ObjectURL for raw DOCX, and clamps lightbox on removal", async () => {
     const Gallery = compileGallery({
-      getPrivateFileDownloadTicketCapability: capabilityMock,
       downloadPrivateFileByTicket: downloadMock,
       openBlobInNewTab
     });
     const localPhoto = new File([new Uint8Array(64)], "现场拍照.jpg", { type: "image/jpeg" });
+    const localPhoto2 = new File([new Uint8Array(72)], "现场拍照2.jpg", { type: "image/jpeg" });
+    const localPdf = new File([new Uint8Array(128)], "扫描合同.pdf", { type: "application/pdf" });
+    const localDocx = new File([new Uint8Array(96)], "施工合同.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    });
     const items = ref<InlineFileGalleryItem[]>([
       {
-        id: "local-1",
+        id: "local-img",
         fileName: "现场拍照.jpg",
         mimeType: "image/jpeg",
         sizeBytes: 64,
         localFile: localPhoto,
         uploadState: "uploading",
-        uploadProgressText: "上传中…"
+        uploadProgressText: "上传中…",
+        canDownload: false
+      },
+      {
+        id: "local-img-2",
+        fileName: "现场拍照2.jpg",
+        mimeType: "image/jpeg",
+        sizeBytes: 72,
+        localFile: localPhoto2,
+        uploadState: "pending",
+        canDownload: false
+      },
+      {
+        id: "local-pdf",
+        fileName: "扫描合同.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 128,
+        localFile: localPdf,
+        uploadState: "pending",
+        canDownload: false
+      },
+      {
+        id: "local-docx",
+        fileName: "施工合同.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        sizeBytes: 96,
+        localFile: localDocx,
+        uploadState: "pending",
+        canDownload: false
       }
     ]);
 
@@ -258,30 +286,56 @@ describe("JgInlineFileGallery", () => {
     app.mount(root);
     await flush();
 
-    expect(capabilityMock).not.toHaveBeenCalled();
     expect(downloadMock).not.toHaveBeenCalled();
-    const img = walk(root).find((node) => node.tag === "img");
-    expect(img?.props.src).toBe("blob:gallery-1-image/jpeg");
+    expect(textOf(root)).not.toContain("暂不可在线预览");
+    const imgs = walk(root).filter((node) => node.tag === "img");
+    expect(imgs).toHaveLength(2);
+    expect(imgs[0]?.props.src).toBe("blob:gallery-1-image/jpeg");
+    expect(imgs[1]?.props.src).toBe("blob:gallery-2-image/jpeg");
+    const pdfStub = walk(root).find((node) => node.props.class === "continuous-pdf-stub");
+    expect(pdfStub?.props["data-url"]).toBe("blob:gallery-3-application/pdf");
+    // Only 3 ObjectURLs allocated (2 images + 1 PDF); raw DOCX NEVER leaks an ObjectURL!
+    expect(createUrlSpy).toHaveBeenCalledTimes(3);
 
-    // Clicking image opens <t-image-viewer> lightbox
-    (img!.props.onClick as () => void)();
+    // Clicking second image opens <t-image-viewer> lightbox at index 1
+    (imgs[1]!.props.onClick as () => void)();
     await flush();
     const viewer = walk(root).find((node) => node.props.class === "t-image-viewer-stub");
     expect(viewer?.props["data-visible"]).toBe("true");
+    expect(viewer?.props["data-index"]).toBe("1");
 
-    // Removing item revokes its ObjectURL cleanly
-    items.value = [];
+    // Removing the second image clamps viewerIndex 1 -> 0 and revokes its URL
+    items.value = items.value.filter((item) => item.id !== "local-img-2");
+    await flush();
+    expect(revokeUrlSpy).toHaveBeenCalledWith("blob:gallery-2-image/jpeg");
+    const clampedViewer = walk(root).find((node) => node.props.class === "t-image-viewer-stub");
+    expect(clampedViewer?.props["data-index"]).toBe("0");
+
+    // Removing the last image resets viewerVisible to false; re-adding image does NOT reopen lightbox
+    items.value = items.value.filter((item) => item.id !== "local-img");
     await flush();
     expect(revokeUrlSpy).toHaveBeenCalledWith("blob:gallery-1-image/jpeg");
+    expect(walk(root).find((node) => node.props.class === "t-image-viewer-stub")).toBeUndefined();
+
+    items.value = [
+      ...items.value,
+      { id: "local-img-3", fileName: "新拍.jpg", mimeType: "image/jpeg", localFile: localPhoto, canDownload: false }
+    ];
+    await flush();
+    const reopenedViewer = walk(root).find((node) => node.props.class === "t-image-viewer-stub");
+    expect(reopenedViewer?.props["data-visible"]).toBe("false");
+
+    // Removing all remaining items revokes PDF and new image ObjectURLs cleanly
+    items.value = [];
+    await flush();
+    expect(revokeUrlSpy).toHaveBeenCalledWith("blob:gallery-3-application/pdf");
+    expect(revokeUrlSpy).toHaveBeenCalledWith("blob:gallery-4-image/jpeg");
 
     app.unmount();
     expect(disconnectSpy).not.toHaveBeenCalled();
   });
 
-  it("defers remote PDF/image/DOCX-PDF fetches until IntersectionObserver triggers, downloads original DOCX and other formats passwordlessly, and cleans up on unmount", async () => {
-    capabilityMock.mockResolvedValue({
-      availableActions: ["create_private_file_download_ticket"]
-    });
+  it("defers remote PDF/image/DOCX-PDF fetches until IntersectionObserver triggers, passes AbortSignal, downloads original DOCX and other formats passwordlessly, and cleans up on unmount", async () => {
     downloadMock.mockImplementation(async (fileId: string, body: Record<string, unknown>, delivery?: string) => {
       if (delivery === "preview-blob") {
         const mime = fileId === "img-remote" ? "image/png" : "application/pdf";
@@ -295,7 +349,6 @@ describe("JgInlineFileGallery", () => {
     });
 
     const Gallery = compileGallery({
-      getPrivateFileDownloadTicketCapability: capabilityMock,
       downloadPrivateFileByTicket: downloadMock,
       openBlobInNewTab
     });
@@ -347,6 +400,7 @@ describe("JgInlineFileGallery", () => {
     for (const call of previewCalls) {
       expect(call[1]).not.toHaveProperty("confirmationPassword");
       expect(call[1]).toMatchObject({ accessMode: "preview" });
+      expect(call[3]).toMatchObject({ signal: expect.any(AbortSignal) });
     }
 
     // DOCX renders inline ContinuousPdfPreview + "下载原版 Word (.docx)" downloading original fileId
@@ -370,5 +424,164 @@ describe("JgInlineFileGallery", () => {
     app.unmount();
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
     expect(revokeUrlSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it("aborts in-flight fetches on item removal/source swap without leaking ObjectURLs and fetches convertedPdfFileId when a DOCX transitions from localFile", async () => {
+    const resolvers = new Map<string, {
+      resolve: (value: { blob: Blob; fileName: string; mimeType: string }) => void;
+      signal: AbortSignal;
+    }>();
+
+    downloadMock.mockImplementation(
+      (fileId: string, _body: Record<string, unknown>, _delivery?: string, options?: { signal?: AbortSignal }) =>
+        new Promise((resolve) => {
+          resolvers.set(fileId, { resolve, signal: options!.signal! });
+        })
+    );
+
+    const Gallery = compileGallery({
+      downloadPrivateFileByTicket: downloadMock,
+      openBlobInNewTab
+    });
+
+    const rawDocx = new File([new Uint8Array(64)], "合同.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    });
+    const items = ref<InlineFileGalleryItem[]>([
+      { id: "swap-1", fileId: "img-v1", fileName: "票据.png", mimeType: "image/png" },
+      {
+        id: "docx-1",
+        fileName: "合同.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        localFile: rawDocx,
+        canDownload: false
+      }
+    ]);
+
+    const root = makeNode("root");
+    const app = renderer.createApp(defineComponent({ render: () => h(Gallery, { items: items.value }) }));
+    registerStubs(app);
+    app.mount(root);
+    await flush();
+
+    // Scroll into viewport -> img-v1 begins in-flight fetch; docx-1 has no convertedPdfFileId yet
+    observerCallback!(
+      observedElements.map((target) => ({ target: target as unknown as Element, isIntersecting: true }))
+    );
+    await flush();
+    expect(resolvers.has("img-v1")).toBe(true);
+    expect(createUrlSpy).toHaveBeenCalledTimes(0);
+
+    // Swap img-v1 -> img-v2 while img-v1 is still in-flight, and attach convertedPdfFileId to docx-1!
+    items.value = [
+      { id: "swap-1", fileId: "img-v2", fileName: "票据-新.png", mimeType: "image/png" },
+      {
+        id: "docx-1",
+        fileId: "docx-orig",
+        convertedPdfFileId: "docx-pdf-ready",
+        fileName: "合同.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        localFile: rawDocx,
+        canDownload: true
+      }
+    ];
+    await flush();
+    // Newly observable docx-1 card enters viewport
+    observerCallback!(
+      observedElements.map((target) => ({ target: target as unknown as Element, isIntersecting: true }))
+    );
+    await flush();
+
+    // img-v1's AbortSignal MUST be aborted!
+    expect(resolvers.get("img-v1")!.signal.aborted).toBe(true);
+    expect(resolvers.has("img-v2")).toBe(true);
+    expect(resolvers.has("docx-pdf-ready")).toBe(true);
+
+    // Late resolution of aborted img-v1 MUST NOT create or leak an ObjectURL!
+    resolvers.get("img-v1")!.resolve({
+      blob: new Blob(["stale"], { type: "image/png" }),
+      fileName: "stale.png",
+      mimeType: "image/png"
+    });
+    await flush();
+    expect(createUrlSpy).toHaveBeenCalledTimes(0);
+
+    // Resolve img-v2 & docx-pdf-ready cleanly
+    resolvers.get("img-v2")!.resolve({
+      blob: new Blob(["fresh"], { type: "image/png" }),
+      fileName: "fresh.png",
+      mimeType: "image/png"
+    });
+    resolvers.get("docx-pdf-ready")!.resolve({
+      blob: new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+      fileName: "合同.pdf",
+      mimeType: "application/pdf"
+    });
+    await flush();
+
+    expect(createUrlSpy).toHaveBeenCalledTimes(2);
+    const pdfStub = walk(root).find((node) => node.props.class === "continuous-pdf-stub");
+    expect(pdfStub).toBeDefined();
+
+    // Remove all items -> revokes both URLs with zero leaks
+    items.value = [];
+    await flush();
+    expect(revokeUrlSpy).toHaveBeenCalledTimes(2);
+
+    app.unmount();
+  });
+
+  it("caps concurrent preview fetches at 3 across sibling gallery instances via sharedInlineGalleryQueue", async () => {
+    let running = 0;
+    let peak = 0;
+    downloadMock.mockImplementation(async (fileId: string) => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      running -= 1;
+      return {
+        blob: new Blob([fileId], { type: "image/png" }),
+        fileName: `${fileId}.png`,
+        mimeType: "image/png"
+      };
+    });
+
+    const Gallery = compileGallery({
+      downloadPrivateFileByTicket: downloadMock,
+      openBlobInNewTab
+    });
+
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () =>
+          h("div", [
+            h(Gallery, {
+              items: [
+                { id: "g1-1", fileId: "f1", fileName: "1.png", mimeType: "image/png" },
+                { id: "g1-2", fileId: "f2", fileName: "2.png", mimeType: "image/png" }
+              ]
+            }),
+            h(Gallery, {
+              items: [
+                { id: "g2-1", fileId: "f3", fileName: "3.png", mimeType: "image/png" },
+                { id: "g2-2", fileId: "f4", fileName: "4.png", mimeType: "image/png" },
+                { id: "g2-3", fileId: "f5", fileName: "5.png", mimeType: "image/png" }
+              ]
+            })
+          ])
+      })
+    );
+    registerStubs(app);
+    // Simulate environment without IntersectionObserver so all 5 cards load concurrently
+    vi.stubGlobal("IntersectionObserver", undefined);
+    app.mount(root);
+    await vi.waitFor(() => {
+      expect(downloadMock).toHaveBeenCalledTimes(5);
+    });
+    expect(peak).toBeLessThanOrEqual(3);
+
+    app.unmount();
+    expect(revokeUrlSpy).toHaveBeenCalledTimes(5);
   });
 });

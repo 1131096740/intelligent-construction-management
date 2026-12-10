@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import type { SpotProcurementReceiptPhotoReadModel } from "../../../api/spot-procurement.api";
 import JgImageCompressToggle from "../../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
@@ -12,7 +12,9 @@ const emit = defineEmits<{
   remove: [photoId: string];
 }>();
 
+let originalFile: File | null = null;
 let selectedFile: File | null = null;
+let compressionGeneration = 0;
 let compressionTask: Promise<File | null> | null = null;
 const previewFile = ref<File | null>(null);
 const keepOriginal = ref(false);
@@ -21,6 +23,34 @@ const source = ref<"camera" | "album">("album");
 const category = ref<"material_scene" | "delivery_note">("material_scene");
 const note = ref("");
 const appendReason = ref("");
+
+function reprocessOriginalFile(picked: File) {
+  const token = ++compressionGeneration;
+  compressionFeedback.value = "";
+  if (keepOriginal.value) {
+    selectedFile = picked;
+    previewFile.value = picked;
+    compressionTask = null;
+    return;
+  }
+  selectedFile = picked;
+  previewFile.value = picked;
+  compressionTask = smartCompressImage(picked, {
+    keepOriginal: false
+  }).then((compressed) => {
+    if (token !== compressionGeneration || originalFile !== picked) return selectedFile;
+    selectedFile = compressed.file;
+    previewFile.value = compressed.file;
+    compressionFeedback.value = compressed.summaryText;
+    return compressed.file;
+  });
+}
+
+watch(keepOriginal, () => {
+  if (originalFile) {
+    reprocessOriginalFile(originalFile);
+  }
+});
 
 const pendingLocalItems = computed<InlineFileGalleryItem[]>(() =>
   previewFile.value
@@ -63,22 +93,15 @@ const photoGalleryItems = computed<InlineFileGalleryItem[]>(() =>
 
 function select(files: File[]) {
   selectedFile = files[0] ?? null;
+  originalFile = selectedFile;
+  compressionGeneration += 1;
   compressionFeedback.value = "";
   previewFile.value = selectedFile;
   if (!selectedFile) {
     compressionTask = null;
     return;
   }
-  const picked = selectedFile;
-  compressionTask = smartCompressImage(picked, {
-    keepOriginal: keepOriginal.value
-  }).then((compressed) => {
-    if (selectedFile !== picked) return selectedFile;
-    selectedFile = compressed.file;
-    previewFile.value = compressed.file;
-    compressionFeedback.value = compressed.summaryText;
-    return compressed.file;
-  });
+  reprocessOriginalFile(selectedFile);
 }
 
 async function submit() {

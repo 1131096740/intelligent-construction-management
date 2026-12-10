@@ -480,8 +480,8 @@
               class="action-group"
             >
               <div class="action-title">
-                <strong>敏感文件下载</strong>
-                <span>校验身份并记录下载原因</span>
+                <strong>结算归档文件下载</strong>
+                <span>权限范围内直接下载并自动记录审计</span>
               </div>
               <label class="action-field action-field--wide">
                 <span>结算归档文件</span>
@@ -511,7 +511,7 @@
           <header class="section-heading">
             <div>
               <h2>归档资料</h2>
-              <p>文件下载继续经过权限、身份校验、短时效链接和审计记录。</p>
+              <p>权限范围内可直接在线预览或下载，自动签发短时链接并记录审计。</p>
             </div>
           </header>
           <JgAttachmentPanel :files="settlementArchiveFilesView" />
@@ -802,8 +802,7 @@ const settlementDetailChainLinksView = computed(() => settlementDetail.value?.ch
 const settlementArchiveFilesView = computed(() =>
   (settlementDetail.value?.archiveFiles ?? []).map((file) => ({
     ...file,
-    businessRef: settlementDetail.value?.id ?? "当前结算",
-    auditHint: "下载需当前密码、下载原因和短时效链接，并记录审计"
+    businessRef: settlementDetail.value?.id ?? "当前结算"
   }))
 );
 const settlementApprovalTimelineView = computed(() => settlementDetail.value?.approvalTimeline ?? []);

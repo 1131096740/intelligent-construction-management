@@ -19,7 +19,7 @@ export interface InlineFileGalleryItem {
   /** 刚选择的本地 File/Blob，用于上传前 0ms 即时本地预览 */
   localFile?: File | Blob | null;
   /** 自定义预览拉取器（用于已签结算附件、合同正文 PDF 等专用接口） */
-  loadPreviewBlob?: () => Promise<{ blob: Blob; fileName?: string; mimeType?: string }>;
+  loadPreviewBlob?: (signal?: AbortSignal) => Promise<{ blob: Blob; fileName?: string; mimeType?: string }>;
   /** 自定义下载处理器 */
   onDownload?: () => Promise<void>;
   /** 展示文件名 */
@@ -164,10 +164,16 @@ export function formatInlineFileSize(sizeBytes: number | undefined): string {
 }
 
 export interface BoundedConcurrencyQueue {
-  run: <T>(task: () => Promise<T>) => Promise<T>;
+  run: <T>(task: () => Promise<T>, signal?: AbortSignal) => Promise<T>;
   clearPending: () => void;
   readonly activeCount: number;
   readonly pendingCount: number;
+}
+
+function createAbortError(): Error {
+  const error = new Error("Aborted");
+  error.name = "AbortError";
+  return error;
 }
 
 /**
@@ -179,37 +185,91 @@ export function createBoundedConcurrencyQueue(
 ): BoundedConcurrencyQueue {
   const limit = Math.max(1, Math.floor(maxConcurrent));
   let active = 0;
-  const pending: Array<() => void> = [];
+  const pending: Array<{ execute: () => void; cancel: () => void }> = [];
 
   const pump = () => {
     while (active < limit && pending.length > 0) {
       const next = pending.shift();
-      next?.();
+      next?.execute();
     }
   };
 
   return {
-    run<T>(task: () => Promise<T>): Promise<T> {
+    run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+      if (signal?.aborted) {
+        return Promise.reject(createAbortError());
+      }
       return new Promise<T>((resolve, reject) => {
+        let settled = false;
+        let onAbort: (() => void) | undefined;
+
+        const detachAbort = () => {
+          if (signal && onAbort) {
+            signal.removeEventListener("abort", onAbort);
+            onAbort = undefined;
+          }
+        };
+
+        const finishResolve = (value: T) => {
+          if (settled) return;
+          settled = true;
+          detachAbort();
+          resolve(value);
+        };
+
+        const finishReject = (reason: unknown) => {
+          if (settled) return;
+          settled = true;
+          detachAbort();
+          reject(reason);
+        };
+
         const execute = () => {
+          if (settled) {
+            pump();
+            return;
+          }
+          if (signal?.aborted) {
+            finishReject(createAbortError());
+            pump();
+            return;
+          }
+          detachAbort();
           active += 1;
           Promise.resolve()
             .then(task)
-            .then(resolve, reject)
+            .then(finishResolve, finishReject)
             .finally(() => {
               active = Math.max(0, active - 1);
               pump();
             });
         };
+
+        const entry = {
+          execute,
+          cancel: () => finishReject(createAbortError())
+        };
+
         if (active < limit) {
           execute();
         } else {
-          pending.push(execute);
+          if (signal) {
+            onAbort = () => {
+              const idx = pending.indexOf(entry);
+              if (idx >= 0) pending.splice(idx, 1);
+              finishReject(createAbortError());
+            };
+            signal.addEventListener("abort", onAbort, { once: true });
+          }
+          pending.push(entry);
         }
       });
     },
     clearPending() {
-      pending.length = 0;
+      const entries = pending.splice(0, pending.length);
+      for (const entry of entries) {
+        entry.cancel();
+      }
     },
     get activeCount() {
       return active;
@@ -219,3 +279,8 @@ export function createBoundedConcurrencyQueue(
     }
   };
 }
+
+/** 跨同页兄弟画廊（如多张 EvidenceFileCards）共享的默认并发队列，全局上限严格控制在 3 路。 */
+export const sharedInlineGalleryQueue = createBoundedConcurrencyQueue(
+  INLINE_GALLERY_DEFAULT_CONCURRENCY
+);

@@ -90,24 +90,40 @@ function setPageCanvas(pageNo: number, el: unknown) {
   }
 }
 
-function cancelActiveRenders() {
+async function cancelActiveRenders(): Promise<void> {
   renderGeneration += 1;
-  for (const task of activeRenderTasks.values()) {
+  const tasks = Array.from(activeRenderTasks.values());
+  activeRenderTasks.clear();
+  const pending: Array<Promise<unknown>> = [];
+  for (const task of tasks) {
     try {
       task.cancel();
     } catch {
       // Ignore already settled render tasks.
     }
+    pending.push(task.promise.catch(() => undefined));
   }
-  activeRenderTasks.clear();
+  if (pending.length > 0) {
+    await Promise.allSettled(pending);
+  }
+}
+
+function disposePdfDocument(doc: PDFDocumentProxy | undefined) {
+  if (!doc) return;
+  void doc.cleanup?.(false).catch(() => undefined);
+  const destroyable = doc as PDFDocumentProxy & { destroy?: () => Promise<void> };
+  void destroyable.destroy?.().catch(() => undefined);
 }
 
 function releaseDocument() {
   loadGeneration += 1;
-  cancelActiveRenders();
+  void cancelActiveRenders();
+  const docToDestroy = pdfDoc;
+  const taskToDestroy = loadingTask;
   pdfDoc = undefined;
-  void loadingTask?.destroy().catch(() => undefined);
   loadingTask = undefined;
+  disposePdfDocument(docToDestroy);
+  void taskToDestroy?.destroy?.().catch(() => undefined);
   canvasMap.clear();
   renderedPages.value = [];
 }
@@ -121,55 +137,64 @@ async function renderPageToCanvas(
   if (!target || generation !== renderGeneration || pdf !== pdfDoc) return;
 
   const page = await pdf.getPage(pageNo);
-  if (generation !== renderGeneration || pdf !== pdfDoc) return;
-
-  const base = page.getViewport({ scale: 1 });
-  const containerWidth = Math.max(240, (trayRef.value?.clientWidth ?? base.width) - 24);
-  const fittedScale = Math.min(1.6, Math.max(0.35, containerWidth / base.width));
-  const scale =
-    zoomMode.value === "manual"
-      ? requestedScale.value
-      : Math.max(0.35, Math.floor(fittedScale * 100) / 100);
-  const viewport = page.getViewport({ scale });
-  const ratio = Math.min(
-    typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
-    2
-  );
-  const context = target.getContext("2d");
-  if (!context) throw new Error("无法初始化 PDF 预览画布");
-
-  target.width = Math.ceil(viewport.width * ratio);
-  target.height = Math.ceil(viewport.height * ratio);
-  target.style.width = `${Math.ceil(viewport.width)}px`;
-  target.style.height = `${Math.ceil(viewport.height)}px`;
-
-  const task = page.render({
-    canvas: target,
-    canvasContext: context,
-    viewport,
-    transform: [ratio, 0, 0, ratio, 0, 0]
-  });
-  activeRenderTasks.set(pageNo, task);
   try {
-    await task.promise;
-  } finally {
-    if (activeRenderTasks.get(pageNo) === task) {
-      activeRenderTasks.delete(pageNo);
-    }
-  }
-  if (generation !== renderGeneration || pdf !== pdfDoc) return;
+    if (generation !== renderGeneration || pdf !== pdfDoc) return;
 
-  renderedScale.value = scale;
-  lastRenderedWidth = trayRef.value?.clientWidth ?? lastRenderedWidth;
-  if (!renderedPages.value.includes(pageNo)) {
-    renderedPages.value = [...renderedPages.value, pageNo];
+    const base = page.getViewport({ scale: 1 });
+    const containerWidth = Math.max(240, (trayRef.value?.clientWidth ?? base.width) - 24);
+    const fittedScale = Math.min(1.6, Math.max(0.35, containerWidth / base.width));
+    const scale =
+      zoomMode.value === "manual"
+        ? requestedScale.value
+        : Math.max(0.35, Math.floor(fittedScale * 100) / 100);
+    const viewport = page.getViewport({ scale });
+    const ratio = Math.min(
+      typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
+      2
+    );
+    const context = target.getContext("2d");
+    if (!context) throw new Error("无法初始化 PDF 预览画布");
+
+    target.width = Math.ceil(viewport.width * ratio);
+    target.height = Math.ceil(viewport.height * ratio);
+    target.style.width = `${Math.ceil(viewport.width)}px`;
+    target.style.height = `${Math.ceil(viewport.height)}px`;
+
+    const task = page.render({
+      canvas: target,
+      canvasContext: context,
+      viewport,
+      transform: [ratio, 0, 0, ratio, 0, 0]
+    });
+    activeRenderTasks.set(pageNo, task);
+    try {
+      await task.promise;
+    } finally {
+      if (activeRenderTasks.get(pageNo) === task) {
+        activeRenderTasks.delete(pageNo);
+      }
+    }
+    if (generation !== renderGeneration || pdf !== pdfDoc) return;
+
+    renderedScale.value = scale;
+    lastRenderedWidth = trayRef.value?.clientWidth ?? lastRenderedWidth;
+    if (!renderedPages.value.includes(pageNo)) {
+      renderedPages.value = [...renderedPages.value, pageNo];
+    }
+  } finally {
+    try {
+      page.cleanup?.();
+    } catch {
+      // Ignore cleanup errors on already destroyed documents.
+    }
   }
 }
 
 async function renderAllPages() {
   const pdf = pdfDoc;
   if (!pdf) return;
-  cancelActiveRenders();
+  await cancelActiveRenders();
+  if (pdf !== pdfDoc) return;
   const generation = renderGeneration;
   busy.value = true;
   error.value = "";
@@ -212,9 +237,14 @@ async function loadDocument() {
   try {
     const { getDocument } = await loadPdfjs();
     if (current !== loadGeneration) return;
-    loadingTask = getDocument({ url: props.url });
-    const pdf = await loadingTask.promise;
-    if (current !== loadGeneration) return;
+    const task = getDocument({ url: props.url });
+    loadingTask = task;
+    const pdf = await task.promise;
+    if (current !== loadGeneration) {
+      disposePdfDocument(pdf);
+      void task.destroy?.().catch(() => undefined);
+      return;
+    }
     pdfDoc = pdf;
     pageCount.value = pdf.numPages;
     emit("loaded", { numPages: pdf.numPages });
@@ -527,9 +557,8 @@ onBeforeUnmount(() => {
 }
 
 .jg-continuous-pdf__tray {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: center;
+  display: flex;
+  flex-direction: column;
   gap: var(--jg-space-md);
   min-width: 0;
   overflow-x: auto;
@@ -545,13 +574,15 @@ onBeforeUnmount(() => {
   display: grid;
   justify-items: center;
   gap: var(--jg-space-xs);
-  max-width: 100%;
+  width: fit-content;
+  max-width: none;
+  margin-inline: auto;
   padding: var(--jg-space-xs);
 }
 
 .jg-continuous-pdf__page canvas {
   display: block;
-  max-width: 100%;
+  max-width: none;
   background: var(--jg-color-bg-surface);
 }
 

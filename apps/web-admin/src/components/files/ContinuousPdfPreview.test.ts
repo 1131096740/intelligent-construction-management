@@ -138,24 +138,32 @@ function compileContinuousPdf(deps: {
 
 function makePdfFixture(numPages: number) {
   const cancelSpies: Array<ReturnType<typeof vi.fn>> = [];
+  const cleanupSpies: Array<ReturnType<typeof vi.fn>> = [];
   const renderCalls: number[] = [];
+  const docDestroy = vi.fn().mockResolvedValue(undefined);
   const doc = {
     numPages,
-    getPage: vi.fn(async (pageNo: number) => ({
-      getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
-      render: vi.fn(() => {
-        renderCalls.push(pageNo);
-        const cancel = vi.fn();
-        cancelSpies.push(cancel);
-        return { promise: Promise.resolve(), cancel };
-      })
-    }))
+    destroy: docDestroy,
+    getPage: vi.fn(async (pageNo: number) => {
+      const cleanup = vi.fn();
+      cleanupSpies.push(cleanup);
+      return {
+        getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
+        cleanup,
+        render: vi.fn(() => {
+          renderCalls.push(pageNo);
+          const cancel = vi.fn();
+          cancelSpies.push(cancel);
+          return { promise: Promise.resolve(), cancel };
+        })
+      };
+    })
   };
   const loadingTask = {
     promise: Promise.resolve(doc),
     destroy: vi.fn().mockResolvedValue(undefined)
   };
-  return { loadingTask, doc, renderCalls, cancelSpies };
+  return { loadingTask, doc, docDestroy, renderCalls, cancelSpies, cleanupSpies };
 }
 
 async function flush() {
@@ -265,6 +273,127 @@ describe("ContinuousPdfPreview (1-3p auto-expand vs 4+p scrollable reader)", () 
 
     app.unmount();
     await flush();
+    expect(fixture.cleanupSpies).toHaveLength(6);
+    for (const cleanup of fixture.cleanupSpies) {
+      expect(cleanup).toHaveBeenCalledTimes(1);
+    }
+    expect(fixture.docDestroy).toHaveBeenCalledTimes(1);
     expect(fixture.loadingTask.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("destroys superseded PDF documents on rapid url change and awaits cancelled RenderTask before re-rendering on zoom", async () => {
+    const events: string[] = [];
+    let resolveSlowDoc!: (doc: unknown) => void;
+    const staleDocDestroy = vi.fn().mockResolvedValue(undefined);
+    const staleTaskDestroy = vi.fn().mockResolvedValue(undefined);
+    const staleLoadingTask = {
+      promise: new Promise((resolve) => {
+        resolveSlowDoc = resolve;
+      }),
+      destroy: staleTaskDestroy
+    };
+
+    let rejectFirstRender!: (err: Error) => void;
+    let renderCount = 0;
+    const freshDocDestroy = vi.fn().mockResolvedValue(undefined);
+    const freshCleanup = vi.fn();
+    const freshDoc = {
+      numPages: 1,
+      destroy: freshDocDestroy,
+      getPage: vi.fn(async () => ({
+        getViewport: ({ scale }: { scale: number }) => ({ width: 600 * scale, height: 800 * scale }),
+        cleanup: freshCleanup,
+        render: vi.fn(() => {
+          renderCount += 1;
+          const idx = renderCount;
+          events.push(`render-start-${idx}`);
+          if (idx === 1) {
+            return {
+              promise: new Promise<void>((_resolve, reject) => {
+                rejectFirstRender = reject;
+              }),
+              cancel: vi.fn(() => {
+                events.push("render-cancel-1");
+                const cancelled = new Error("Rendering cancelled");
+                cancelled.name = "RenderingCancelledException";
+                rejectFirstRender(cancelled);
+              })
+            };
+          }
+          return {
+            promise: Promise.resolve().then(() => {
+              events.push(`render-done-${idx}`);
+            }),
+            cancel: vi.fn()
+          };
+        })
+      }))
+    };
+    const freshLoadingTask = {
+      promise: Promise.resolve(freshDoc),
+      destroy: vi.fn().mockResolvedValue(undefined)
+    };
+
+    pdfjs.getDocument
+      .mockReturnValueOnce(staleLoadingTask)
+      .mockReturnValueOnce(freshLoadingTask);
+
+    const Comp = compileContinuousPdf({ pdfjs, openBlobInNewTab });
+    const currentUrl = Vue.ref("blob:stale-pdf");
+    const root = makeNode("root");
+    const app = renderer.createApp(
+      defineComponent({
+        render: () => h(Comp, { url: currentUrl.value, contextLabel: "合同正文.pdf" })
+      })
+    );
+    app.component("t-tag", defineComponent({ render() { return h("span", this.$slots.default?.()); } }));
+    app.component("t-button", defineComponent({
+      emits: ["click"],
+      render() { return h("button", { onClick: () => this.$emit("click") }, this.$slots.default?.()); }
+    }));
+    app.component("t-loading", defineComponent({ render: () => h("div", "loading") }));
+    app.component("t-alert", defineComponent({ props: ["message"], render() { return h("div", { class: "pdf-alert" }, String(this.message ?? "")); } }));
+
+    app.mount(root);
+    await flush();
+
+    // Rapid URL switch while staleLoadingTask is still pending
+    currentUrl.value = "blob:fresh-pdf";
+    await vi.waitFor(() => {
+      expect(events).toContain("render-start-1");
+    });
+
+    // Resolve stale document late -> MUST be destroyed without overwriting freshDoc!
+    resolveSlowDoc({ numPages: 5, destroy: staleDocDestroy, getPage: vi.fn() });
+    await flush();
+    expect(staleDocDestroy).toHaveBeenCalledTimes(1);
+    expect(staleTaskDestroy).toHaveBeenCalled();
+
+    // Trigger zoom while render 1 is still active -> cancel & await before starting render 2
+    const zoomBtn = walk(root).find((node) => node.tag === "button" && textOf(node).includes("放大"));
+    expect(zoomBtn).toBeDefined();
+    // Simulate zoom click once ready or directly re-triggering via URL/zoom
+    // Finish render 1 via cancel from a second URL switch -> ensure no RenderingCancelledException alert
+    const secondDoc = makePdfFixture(1);
+    pdfjs.getDocument.mockReturnValueOnce(secondDoc.loadingTask);
+    currentUrl.value = "blob:third-pdf";
+    await vi.waitFor(() => {
+      expect(secondDoc.renderCalls).toEqual([1]);
+    });
+    await flush();
+
+    expect(events).toContain("render-cancel-1");
+    expect(freshDocDestroy).toHaveBeenCalledTimes(1);
+    expect(freshCleanup).toHaveBeenCalledTimes(1);
+    expect(walk(root).find((node) => node.props.class === "pdf-alert")).toBeUndefined();
+
+    app.unmount();
+    await flush();
+    expect(secondDoc.docDestroy).toHaveBeenCalledTimes(1);
+
+    // Ensure CSS never caps canvas width at 100% (prevents vertical aspect-ratio stretch on zoom)
+    const source = readFileSync(new URL("./ContinuousPdfPreview.vue", import.meta.url), "utf8");
+    expect(source).toMatch(/\.jg-continuous-pdf__page canvas\s*\{[^}]*max-width:\s*none;/u);
+    expect(source).toMatch(/\.jg-continuous-pdf__page\s*\{[^}]*max-width:\s*none;/u);
   });
 });

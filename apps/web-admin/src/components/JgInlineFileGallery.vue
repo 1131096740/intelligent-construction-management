@@ -8,8 +8,7 @@ import {
   watch
 } from "vue";
 import {
-  downloadPrivateFileByTicket,
-  getPrivateFileDownloadTicketCapability
+  downloadPrivateFileByTicket
 } from "../api/core-flow-read.api";
 import { formatUnknownApiError } from "../api/error-message";
 import { openBlobInNewTab } from "../lib/new-tab-navigation";
@@ -20,6 +19,7 @@ import {
   createBoundedConcurrencyQueue,
   fileFormatBadge,
   formatInlineFileSize,
+  sharedInlineGalleryQueue,
   type InlineFileGalleryItem,
   type InlineFileKind
 } from "../lib/inline-file-gallery";
@@ -80,34 +80,51 @@ const viewerVisible = ref(false);
 const viewerIndex = ref(0);
 
 const elementMap = new Map<string, Element>();
-const localUrlByItemId = new Map<string, { blob: Blob; url: string }>();
-const queue = createBoundedConcurrencyQueue(props.maxConcurrency);
+const localUrlByItemId = new Map<string, { blob: File | Blob; url: string }>();
+const itemSourceKeys = new Map<string, string>();
+const itemLoadTokens = new Map<string, number>();
+const itemAbortControllers = new Map<string, AbortController>();
+const queue =
+  props.maxConcurrency === INLINE_GALLERY_DEFAULT_CONCURRENCY
+    ? sharedInlineGalleryQueue
+    : createBoundedConcurrencyQueue(props.maxConcurrency);
 let observer: IntersectionObserver | null = null;
-let lifecycleGeneration = 0;
+let unmounted = false;
 
 interface ClassifiedItem {
   item: InlineFileGalleryItem;
   kind: InlineFileKind;
   badge: ReturnType<typeof fileFormatBadge>;
   sizeText: string;
+  hasLocalVisual: boolean;
   previewable: boolean;
+  sourceKey: string;
 }
 
 const classifiedItems = computed<ClassifiedItem[]>(() =>
   props.items.map((item) => {
     const kind = classifyInlineFileKind(item);
-    const allowed = item.canDownload !== false;
-    const hasSource = Boolean(
-      item.localFile ||
+    const hasLocalVisual = Boolean(item.localFile) && (kind === "image" || kind === "pdf");
+    const hasRemoteSource = Boolean(
       item.loadPreviewBlob ||
       (kind === "docx_with_pdf" ? item.convertedPdfFileId : item.fileId)
     );
+    const previewable =
+      kind !== "other" &&
+      (hasLocalVisual || (item.canDownload !== false && hasRemoteSource));
+    const sourceKey = hasLocalVisual
+      ? `local:${kind}:${item.localFile?.size ?? 0}:${item.localFile && "lastModified" in item.localFile ? item.localFile.lastModified : 0}:${item.fileName}`
+      : previewable
+        ? `remote:${kind}:${item.convertedPdfFileId ?? ""}:${item.fileId ?? ""}:${Boolean(item.loadPreviewBlob)}`
+        : `none:${kind}`;
     return {
       item,
       kind,
       badge: fileFormatBadge(item.fileName, item.mimeType),
       sizeText: formatInlineFileSize(item.sizeBytes ?? item.localFile?.size),
-      previewable: allowed && hasSource && kind !== "other"
+      hasLocalVisual,
+      previewable,
+      sourceKey
     };
   })
 );
@@ -132,6 +149,49 @@ const viewerImageUrls = computed(() =>
   readyViewerImages.value.map((entry) => entry.url)
 );
 
+watch(readyViewerImages, (list) => {
+  if (list.length === 0) {
+    viewerVisible.value = false;
+    viewerIndex.value = 0;
+  } else if (viewerIndex.value >= list.length) {
+    viewerIndex.value = list.length - 1;
+  }
+});
+
+function isAbortError(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === "AbortError";
+}
+
+function bumpItemToken(itemId: string): number {
+  const next = (itemLoadTokens.get(itemId) ?? 0) + 1;
+  itemLoadTokens.set(itemId, next);
+  return next;
+}
+
+function abortItemRequest(itemId: string) {
+  const existing = itemAbortControllers.get(itemId);
+  if (existing) {
+    existing.abort();
+    itemAbortControllers.delete(itemId);
+  }
+}
+
+function revokePreview(itemId: string) {
+  const existing = previews[itemId];
+  if (existing?.objectUrl) {
+    URL.revokeObjectURL(existing.objectUrl);
+  }
+  delete previews[itemId];
+  localUrlByItemId.delete(itemId);
+}
+
+function cancelAndRevokeItem(itemId: string) {
+  bumpItemToken(itemId);
+  abortItemRequest(itemId);
+  revokePreview(itemId);
+  itemSourceKeys.delete(itemId);
+}
+
 function ensureObserver(): IntersectionObserver | null {
   if (observer) return observer;
   if (typeof IntersectionObserver === "undefined") return null;
@@ -145,7 +205,7 @@ function ensureObserver(): IntersectionObserver | null {
           observer?.unobserve(entry.target);
           const matched = classifiedItems.value.find((candidate) => candidate.item.id === itemId);
           if (matched) {
-            void ensureItemPreview(matched, lifecycleGeneration);
+            void ensureItemPreview(matched);
           }
         }
       }
@@ -164,37 +224,34 @@ function bindCardElement(itemId: string, el: unknown) {
   if (el instanceof Element) {
     elementMap.set(itemId, el);
     if (visibleItemIds[itemId]) return;
+    const matched = classifiedItems.value.find((candidate) => candidate.item.id === itemId);
+    if (!matched || !matched.previewable || matched.hasLocalVisual) return;
     const obs = ensureObserver();
     if (obs) {
       obs.observe(el);
     } else {
       visibleItemIds[itemId] = true;
-      const matched = classifiedItems.value.find((candidate) => candidate.item.id === itemId);
-      if (matched) {
-        void ensureItemPreview(matched, lifecycleGeneration);
-      }
+      void ensureItemPreview(matched);
     }
   }
 }
 
-function revokePreview(itemId: string) {
-  const existing = previews[itemId];
-  if (existing?.objectUrl) {
-    URL.revokeObjectURL(existing.objectUrl);
-  }
-  delete previews[itemId];
-  localUrlByItemId.delete(itemId);
-}
-
-function attachLocalPreview(item: InlineFileGalleryItem) {
-  if (!item.localFile) return false;
+function attachLocalPreview(entry: ClassifiedItem) {
+  const { item, hasLocalVisual, sourceKey } = entry;
+  if (!hasLocalVisual || !item.localFile) return false;
   const cached = localUrlByItemId.get(item.id);
-  if (cached && cached.blob === item.localFile && previews[item.id]?.status === "ready") {
+  if (
+    cached &&
+    cached.blob === item.localFile &&
+    itemSourceKeys.get(item.id) === sourceKey &&
+    previews[item.id]?.status === "ready"
+  ) {
     return true;
   }
-  revokePreview(item.id);
+  cancelAndRevokeItem(item.id);
   const objectUrl = URL.createObjectURL(item.localFile);
   localUrlByItemId.set(item.id, { blob: item.localFile, url: objectUrl });
+  itemSourceKeys.set(item.id, sourceKey);
   previews[item.id] = {
     status: "ready",
     objectUrl,
@@ -205,27 +262,27 @@ function attachLocalPreview(item: InlineFileGalleryItem) {
   return true;
 }
 
-async function fetchPrivatePreviewBlob(fileId: string): Promise<{ blob: Blob; fileName: string; mimeType?: string }> {
-  const capability = await getPrivateFileDownloadTicketCapability(fileId);
-  if (!capability.availableActions.includes("create_private_file_download_ticket")) {
-    throw new Error("当前账号无权预览该文件");
-  }
+async function fetchPrivatePreviewBlob(
+  fileId: string,
+  signal: AbortSignal
+): Promise<{ blob: Blob; fileName: string; mimeType?: string }> {
   const result = await downloadPrivateFileByTicket(
     fileId,
     { downloadReason: props.previewReason, accessMode: "preview" },
-    "preview-blob"
+    "preview-blob",
+    { signal }
   );
   if (!result) throw new Error("读取预览内容失败");
   return result;
 }
 
-async function ensureItemPreview(entry: ClassifiedItem, generation: number) {
-  const { item, kind, previewable } = entry;
-  if (!previewable) return;
+async function ensureItemPreview(entry: ClassifiedItem) {
+  const { item, kind, hasLocalVisual, previewable, sourceKey } = entry;
+  if (unmounted || !previewable) return;
 
-  // 0ms immediate local preview when user just picked/uploaded a local File
-  if (item.localFile) {
-    attachLocalPreview(item);
+  // 0ms immediate local preview when user just picked/uploaded an image or PDF
+  if (hasLocalVisual) {
+    attachLocalPreview(entry);
     return;
   }
 
@@ -235,10 +292,19 @@ async function ensureItemPreview(entry: ClassifiedItem, generation: number) {
   }
 
   const current = previews[item.id];
-  if (current && (current.status === "loading" || current.status === "ready")) {
+  if (
+    current &&
+    itemSourceKeys.get(item.id) === sourceKey &&
+    (current.status === "loading" || current.status === "ready")
+  ) {
     return;
   }
 
+  cancelAndRevokeItem(item.id);
+  const token = bumpItemToken(item.id);
+  const controller = new AbortController();
+  itemAbortControllers.set(item.id, controller);
+  itemSourceKeys.set(item.id, sourceKey);
   previews[item.id] = {
     status: "loading",
     objectUrl: "",
@@ -247,21 +313,31 @@ async function ensureItemPreview(entry: ClassifiedItem, generation: number) {
     sourceKind: "remote"
   };
 
+  const isStale = () =>
+    unmounted ||
+    controller.signal.aborted ||
+    itemLoadTokens.get(item.id) !== token ||
+    itemSourceKeys.get(item.id) !== sourceKey;
+
   try {
     const result = await queue.run(async () => {
-      if (generation !== lifecycleGeneration) return null;
+      if (isStale()) return null;
       if (item.loadPreviewBlob) {
-        return item.loadPreviewBlob();
+        return item.loadPreviewBlob(controller.signal);
       }
       const targetFileId = kind === "docx_with_pdf" ? item.convertedPdfFileId : item.fileId;
       if (!targetFileId) return null;
-      return fetchPrivatePreviewBlob(targetFileId);
-    });
-    if (!result || generation !== lifecycleGeneration) return;
+      return fetchPrivatePreviewBlob(targetFileId, controller.signal);
+    }, controller.signal);
+    if (!result || isStale()) return;
     const objectUrl = URL.createObjectURL(result.blob);
-    if (generation !== lifecycleGeneration) {
+    if (isStale()) {
       URL.revokeObjectURL(objectUrl);
       return;
+    }
+    const previousUrl = previews[item.id]?.objectUrl;
+    if (previousUrl) {
+      URL.revokeObjectURL(previousUrl);
     }
     previews[item.id] = {
       status: "ready",
@@ -271,7 +347,7 @@ async function ensureItemPreview(entry: ClassifiedItem, generation: number) {
       sourceKind: "remote"
     };
   } catch (cause) {
-    if (generation !== lifecycleGeneration) return;
+    if (isStale() || isAbortError(cause)) return;
     previews[item.id] = {
       status: "error",
       objectUrl: "",
@@ -279,46 +355,79 @@ async function ensureItemPreview(entry: ClassifiedItem, generation: number) {
       error: formatUnknownApiError(cause, "预览加载失败，可重试或直接下载原件查看"),
       sourceKind: "remote"
     };
+  } finally {
+    if (itemAbortControllers.get(item.id) === controller) {
+      itemAbortControllers.delete(item.id);
+    }
   }
 }
 
 function retryItemPreview(entry: ClassifiedItem) {
   visibleItemIds[entry.item.id] = true;
-  revokePreview(entry.item.id);
-  void ensureItemPreview(entry, lifecycleGeneration);
+  cancelAndRevokeItem(entry.item.id);
+  void ensureItemPreview(entry);
 }
 
 function syncItems() {
-  const activeIds = new Set(props.items.map((item) => item.id));
-  for (const existingId of Object.keys(previews)) {
+  if (unmounted) return;
+  const activeIds = new Set(classifiedItems.value.map((entry) => entry.item.id));
+  const trackedIds = new Set([
+    ...Object.keys(previews),
+    ...itemSourceKeys.keys(),
+    ...itemAbortControllers.keys()
+  ]);
+  for (const existingId of trackedIds) {
     if (!activeIds.has(existingId)) {
-      revokePreview(existingId);
+      cancelAndRevokeItem(existingId);
+      const el = elementMap.get(existingId);
+      if (el) {
+        observer?.unobserve(el);
+        elementMap.delete(existingId);
+      }
       delete visibleItemIds[existingId];
     }
   }
-  const generation = lifecycleGeneration;
+
   for (const entry of classifiedItems.value) {
-    if (entry.item.localFile) {
-      visibleItemIds[entry.item.id] = true;
-      attachLocalPreview(entry.item);
-    } else if (
-      entry.previewable &&
-      (visibleItemIds[entry.item.id] || typeof IntersectionObserver === "undefined")
+    const id = entry.item.id;
+    const previousSourceKey = itemSourceKeys.get(id);
+    const cachedLocal = localUrlByItemId.get(id);
+    const localBlobChanged =
+      entry.hasLocalVisual
+        ? cachedLocal?.blob !== entry.item.localFile
+        : Boolean(cachedLocal);
+
+    if (
+      (previousSourceKey !== undefined && previousSourceKey !== entry.sourceKey) ||
+      localBlobChanged
     ) {
-      visibleItemIds[entry.item.id] = true;
-      void ensureItemPreview(entry, generation);
+      cancelAndRevokeItem(id);
+    }
+
+    if (!entry.previewable) {
+      if (previews[id] || itemAbortControllers.has(id)) {
+        cancelAndRevokeItem(id);
+      }
+      continue;
+    }
+
+    if (entry.hasLocalVisual) {
+      visibleItemIds[id] = true;
+      attachLocalPreview(entry);
+    } else if (visibleItemIds[id] || typeof IntersectionObserver === "undefined") {
+      visibleItemIds[id] = true;
+      void ensureItemPreview(entry);
+    } else {
+      const mountedEl = elementMap.get(id);
+      if (mountedEl) {
+        ensureObserver()?.observe(mountedEl);
+      }
     }
   }
 }
 
 watch(
-  () =>
-    props.items
-      .map(
-        (item) =>
-          `${item.id}:${item.fileId ?? ""}:${item.convertedPdfFileId ?? ""}:${item.canDownload !== false}:${item.localFile ? item.localFile.size : ""}:${item.uploadState ?? ""}`
-      )
-      .join("|"),
+  classifiedItems,
   () => {
     syncItems();
   },
@@ -352,10 +461,6 @@ async function handleDownload(item: InlineFileGalleryItem) {
       return;
     }
     if (item.fileId) {
-      const capability = await getPrivateFileDownloadTicketCapability(item.fileId);
-      if (!capability.availableActions.includes("create_private_file_download_ticket")) {
-        throw new Error("当前账号无权下载该文件");
-      }
       await downloadPrivateFileByTicket(item.fileId, {
         downloadReason: props.downloadReason,
         accessMode: "download"
@@ -388,14 +493,19 @@ function uploadStateTag(state: InlineFileGalleryItem["uploadState"]) {
 }
 
 onBeforeUnmount(() => {
-  lifecycleGeneration += 1;
-  queue.clearPending();
+  unmounted = true;
   observer?.disconnect();
   observer = null;
   elementMap.clear();
-  for (const itemId of Object.keys(previews)) {
-    revokePreview(itemId);
+  const trackedIds = new Set([
+    ...Object.keys(previews),
+    ...itemSourceKeys.keys(),
+    ...itemAbortControllers.keys()
+  ]);
+  for (const itemId of trackedIds) {
+    cancelAndRevokeItem(itemId);
   }
+  itemLoadTokens.clear();
 });
 </script>
 

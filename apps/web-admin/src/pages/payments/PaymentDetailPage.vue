@@ -1013,8 +1013,10 @@ const actionMessage = ref("");
 const registeredDetailRefreshWarning = ref("");
 const actionMessageTone = ref<"success" | "danger">("success");
 const paymentVoucherFiles = ref<UploadFile[]>([]);
+const paymentVoucherOriginalFile = ref<File | null>(null);
 const paymentVoucherKeepOriginal = ref(false);
 const paymentVoucherCompressionFeedback = ref("");
+let paymentVoucherCompressionToken = 0;
 const paymentPdfArchiveFiles = ref<UploadFile[]>([]);
 let paymentDetailRequestId = 0;
 let paymentDetailRouteGeneration = 0;
@@ -1179,8 +1181,7 @@ const affiliatePaymentExecutionNotice = computed(() => {
 const paymentEvidenceFilesView = computed(() =>
   (paymentDetail.value?.evidenceFiles ?? []).map((file) => ({
     ...file,
-    businessRef: paymentDetail.value?.id ?? "当前付款",
-    auditHint: "下载需当前密码、下载原因和短时效链接，并记录审计"
+    businessRef: paymentDetail.value?.id ?? "当前付款"
   }))
 );
 const paymentApprovalTimelineView = computed(() => paymentDetail.value?.approvalTimeline ?? []);
@@ -1205,27 +1206,60 @@ const paymentVoucherPreviewItems = computed<InlineFileGalleryItem[]>(() => {
   }];
 });
 
+async function applyPaymentVoucherCompression() {
+  const token = ++paymentVoucherCompressionToken;
+  const original = paymentVoucherOriginalFile.value;
+  const currentEntry = paymentVoucherFiles.value[0];
+  paymentVoucherCompressionFeedback.value = "";
+  if (!original || !currentEntry) return;
+  if (paymentVoucherKeepOriginal.value) {
+    paymentVoucherFiles.value = [
+      {
+        ...currentEntry,
+        name: original.name,
+        size: original.size,
+        type: original.type,
+        raw: original
+      }
+    ];
+    return;
+  }
+  const result = await smartCompressImage(original, {
+    keepOriginal: false
+  });
+  if (token !== paymentVoucherCompressionToken || paymentVoucherOriginalFile.value !== original) {
+    return;
+  }
+  paymentVoucherCompressionFeedback.value = result.summaryText;
+  const latestEntry = paymentVoucherFiles.value[0];
+  if (!latestEntry) return;
+  paymentVoucherFiles.value = [
+    {
+      ...latestEntry,
+      name: result.file.name,
+      size: result.file.size,
+      type: result.file.type,
+      raw: result.file
+    }
+  ];
+}
+
 async function handlePaymentVoucherChange(files: UploadFile[]) {
+  paymentVoucherCompressionToken += 1;
   paymentVoucherCompressionFeedback.value = "";
   const first = files[0];
   const raw = first?.raw;
-  if (!(raw instanceof File)) return;
-  const result = await smartCompressImage(raw, {
-    keepOriginal: paymentVoucherKeepOriginal.value
-  });
-  paymentVoucherCompressionFeedback.value = result.summaryText;
-  if (result.compressed && paymentVoucherFiles.value[0]?.raw === raw) {
-    paymentVoucherFiles.value = [
-      {
-        ...first,
-        name: result.file.name,
-        size: result.file.size,
-        type: result.file.type,
-        raw: result.file
-      }
-    ];
+  if (!(raw instanceof File)) {
+    paymentVoucherOriginalFile.value = null;
+    return;
   }
+  paymentVoucherOriginalFile.value = raw;
+  await applyPaymentVoucherCompression();
 }
+
+watch(paymentVoucherKeepOriginal, () => {
+  void applyPaymentVoucherCompression();
+});
 const selectedPaymentPdfArchiveFile = computed(() => selectedUploadFile(paymentPdfArchiveFiles.value));
 const coreArchiveUploadSizeLimit = {
   size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,
@@ -1618,6 +1652,8 @@ function clearPaymentDetailTransientState() {
   actionMessage.value = "";
   registeredDetailRefreshWarning.value = "";
   paymentVoucherFiles.value = [];
+  paymentVoucherOriginalFile.value = null;
+  paymentVoucherCompressionToken += 1;
   paymentVoucherCompressionFeedback.value = "";
   paymentPdfArchiveFiles.value = [];
   sensitiveAction.visible = false;
@@ -2222,6 +2258,9 @@ function confirmPaymentExecution(values: {
         return { status: "stale" as const };
       }
       paymentVoucherFiles.value = [];
+      paymentVoucherOriginalFile.value = null;
+      paymentVoucherCompressionToken += 1;
+      paymentVoucherCompressionFeedback.value = "";
       sensitiveAction.visible = false;
       sensitiveAction.kind = null;
       sensitiveAction.error = "";

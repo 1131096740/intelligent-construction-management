@@ -70,4 +70,31 @@ describe("inline-file-gallery helpers", () => {
     expect(queue.activeCount).toBe(0);
     expect(queue.pendingCount).toBe(0);
   });
+
+  it("evicts queued tasks immediately when AbortSignal aborts without consuming a slot", async () => {
+    const queue = createBoundedConcurrencyQueue(1);
+    let releaseFirst!: () => void;
+    const first = queue.run(
+      () => new Promise<string>((resolve) => {
+        releaseFirst = () => resolve("first");
+      })
+    );
+
+    const controller = new AbortController();
+    let abortedTaskRan = false;
+    const aborted = queue.run(async () => {
+      abortedTaskRan = true;
+      return "should-not-run";
+    }, controller.signal);
+
+    expect(queue.pendingCount).toBe(1);
+    controller.abort();
+    await expect(aborted).rejects.toMatchObject({ name: "AbortError" });
+    expect(queue.pendingCount).toBe(0);
+
+    releaseFirst();
+    await expect(first).resolves.toBe("first");
+    expect(abortedTaskRan).toBe(false);
+    expect(queue.activeCount).toBe(0);
+  });
 });

@@ -312,31 +312,25 @@ export async function smartCompressImage(
       return buildPassthroughResult(file, "decode_or_encode_failed");
     }
 
-    ctx.clearRect(0, 0, target.width, target.height);
-    decoded.draw(ctx, target.width, target.height);
-
     // Choose safe output MIME matching backend magic-byte/extension validators:
-    // - Opaque PNG converts to JPEG (high savings, extension updated to .jpg)
+    // - JPEG stays JPEG: composite directly onto a single white-filled canvas (no second canvas allocation)
+    // - Opaque PNG converts to JPEG (high savings, extension updated to .jpg) reusing the same canvas
     // - Transparent PNG stays PNG (preserves alpha & .png extension)
-    // - JPEG stays JPEG; WebP stays WebP
+    // - WebP stays WebP
     let outputMime: "image/jpeg" | "image/png" | "image/webp" = sourceMime;
-    if (sourceMime === "image/png") {
-      outputMime = hasAlpha(canvas, ctx) ? "image/png" : "image/jpeg";
-    }
-
-    if (outputMime === "image/jpeg") {
-      // Composite onto white background before JPEG export so edges never turn black.
-      const opaqueCanvas = createCanvas(target.width, target.height);
-      const opaqueCtx = opaqueCanvas.getContext("2d");
-      if (opaqueCtx) {
-        opaqueCtx.fillStyle = "white";
-        opaqueCtx.fillRect(0, 0, target.width, target.height);
-        decoded.draw(opaqueCtx, target.width, target.height);
-        const blob = await encodeCanvas(opaqueCanvas, outputMime, quality);
-        if (!blob || blob.size === 0 || blob.size >= file.size) {
-          return buildPassthroughResult(file, "not_smaller");
-        }
-        return finalizeCompressedFile(file, blob, outputMime);
+    if (sourceMime === "image/jpeg") {
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, target.width, target.height);
+      decoded.draw(ctx, target.width, target.height);
+    } else {
+      ctx.clearRect(0, 0, target.width, target.height);
+      decoded.draw(ctx, target.width, target.height);
+      if (sourceMime === "image/png" && !hasAlpha(canvas, ctx)) {
+        outputMime = "image/jpeg";
+        // Re-fill the same canvas white and redraw once so edges never turn black without doubling peak memory.
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, target.width, target.height);
+        decoded.draw(ctx, target.width, target.height);
       }
     }
 
