@@ -34,7 +34,10 @@ export async function readRegisteredFundAdvanceOrigins(
     SELECT lineage."sourceBatchId", receipt.id AS "receiptId",
            receipt."contributorKind", receipt."contributorId", receipt."contributorNameSnapshot"
     FROM lineage
-    JOIN public."RegisteredFundAdvanceReceipt" receipt ON receipt."sourceBatchId" = lineage."batchId"
+    JOIN public."RegisteredFundAdvanceReceipt" receipt
+      ON receipt."sourceBatchId" = lineage."batchId"
+     AND receipt."status" = 'confirmed'
+     AND receipt."reversedAt" IS NULL
   `);
 
   return new Map(rows.map(row => [row.sourceBatchId, row]));

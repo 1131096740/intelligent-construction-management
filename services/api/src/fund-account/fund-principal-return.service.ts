@@ -24,7 +24,7 @@ type OriginKind = ApplyPrincipalReturnDto["sourceKind"];
 export const PRINCIPAL_RETURN_BUSINESS_TYPE = "registered_principal_return";
 export const PRINCIPAL_RETURN_REVIEW_ACTION = "fund_account.principal_return.review";
 const PAY_ROLES: RoleKey[] = ["finance_staff", "finance_director", "comprehensive_director"];
-const GLOBAL_READ_ROLES: RoleKey[] = [...PAY_ROLES, "general_manager", "deputy_general_manager", "chairman"];
+const GLOBAL_READ_ROLES: RoleKey[] = [...PAY_ROLES, "finance_accountant", "general_manager", "deputy_general_manager", "chairman"];
 const rejected = (message: string) => new ConflictException({ code:"REGISTERED_PRINCIPAL_RETURN_REJECTED", message });
 const normalize = (value: string, allowZero = false) => {
   try {
@@ -52,9 +52,12 @@ export class FundPrincipalReturnService {
       if (!(await currentFundCompanyRoles(tx, actor)).includes("comprehensive_director")) {
         throw new ForbiddenException("仅综合部主管可发起本金归还");
       }
+      await this.lockOrigin(tx, input.sourceKind, input.sourceId);
+      if (input.sourceKind === "advance_receipt") {
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM public."RegisteredFundAdvanceReceipt" WHERE id = ${input.sourceId} FOR UPDATE`);
+      }
       const origin = await this.origin(tx, input.sourceKind, input.sourceId);
       if (!origin) throw rejected("垫资本金来源未核实或已不可办理");
-      await this.lockOrigin(tx, input.sourceKind, input.sourceId);
       const applications = await tx.registeredPrincipalReturnApplication.findMany({where:{sourceKind:input.sourceKind,sourceId:input.sourceId}});
       const balance = this.amounts(origin.principalYuan, applications);
       if (new RegisteredBalanceDecimal(balance.availableYuan).lt(amountYuan)) throw rejected("归还申请超过尚可申请的原本金");
@@ -249,14 +252,40 @@ export class FundPrincipalReturnService {
       }
       const scoped = global ? {} : {projectId:{in:projectIds}};
       const [receipts,advances,proxies,applications,payableScopeKeys] = await Promise.all([
-        tx.registeredFundAdvanceReceipt.findMany({where:{...scoped,companyOwned:null,contributorId:{not:null},contributorNameSnapshot:{not:null}}}),
+        tx.registeredFundAdvanceReceipt.findMany({
+          where: {
+            ...scoped,
+            status: "confirmed",
+            reversedAt: null,
+            historicalRepaymentStatus: { not: "full" },
+            companyOwned: null,
+            contributorId: { not: null },
+            contributorNameSnapshot: { not: null }
+          }
+        }),
         tx.registeredPaymentProjectAdvance.findMany({where:scoped,include:{execution:{select:{registeredFunding:{select:{actualPayerSnapshot:true}}}}}}),
         tx.interEntityRelationshipEntry.findMany({where:{...scoped,entryKind:"proxy_payment",direction:"increase",status:"confirmed",sourceType:"registered_payment_execution"}}),
         tx.registeredPrincipalReturnApplication.findMany({where:scoped,include:{payments:{include:{allocations:true}}},orderBy:{createdAt:"desc"}}),
         principalReturnPayableScopeKeys(tx,actor,globalRoles),
       ]);
       const origins = [
-        ...receipts.map(row=>({sourceKind:"advance_receipt",sourceId:row.id,principalYuan:row.amountYuan.toFixed(4),projectId:row.projectId,contributorName:row.contributorNameSnapshot!})),
+        ...receipts.flatMap(row => {
+          const remainingPrincipal = new RegisteredBalanceDecimal(row.amountYuan.toFixed(4)).minus(
+            row.historicalRepaidYuan.toFixed(4)
+          );
+          if (remainingPrincipal.lte(0)) return [];
+          return [{
+            sourceKind: "advance_receipt",
+            sourceId: row.id,
+            principalYuan: remainingPrincipal.toFixed(4),
+            originalAmountYuan: row.amountYuan.toFixed(4),
+            historicalRepaidYuan: row.historicalRepaidYuan.toFixed(4),
+            openingTreatment: row.openingTreatment,
+            code: row.code,
+            projectId: row.projectId,
+            contributorName: row.contributorNameSnapshot!
+          }];
+        }),
         ...advances.flatMap(row=>{
           const contributorName = this.companySnapshotName(row.execution.registeredFunding?.actualPayerSnapshot);
           return contributorName ? [{sourceKind:"payment_advance",sourceId:row.executionId,
@@ -420,8 +449,21 @@ export class FundPrincipalReturnService {
   private async origin(tx: Tx, kind: OriginKind, sourceId: string) {
     if (kind === "advance_receipt") {
       const row = await tx.registeredFundAdvanceReceipt.findUnique({where:{id:sourceId},include:{companyOwned:true}});
-      if (!row || row.companyOwned || !row.contributorId || !row.contributorNameSnapshot || row.contributorKind === "unknown") return null;
-      return {principalYuan:row.amountYuan.toFixed(4),projectId:row.projectId,contributorName:row.contributorNameSnapshot};
+      if (
+        !row ||
+        row.companyOwned ||
+        row.status !== "confirmed" ||
+        row.reversedAt !== null ||
+        row.historicalRepaymentStatus === "full" ||
+        !row.contributorId ||
+        !row.contributorNameSnapshot ||
+        row.contributorKind === "unknown"
+      ) return null;
+      const netPrincipal = new RegisteredBalanceDecimal(row.amountYuan.toFixed(4)).minus(
+        row.historicalRepaidYuan.toFixed(4)
+      );
+      if (netPrincipal.lte(0)) return null;
+      return {principalYuan:netPrincipal.toFixed(4),projectId:row.projectId,contributorName:row.contributorNameSnapshot};
     }
     const row = await tx.registeredPaymentProjectAdvance.findUnique({where:{executionId:sourceId},include:{execution:{select:{registeredFunding:{select:{actualPayerSnapshot:true}}}}}});
     if (!row) return null;

@@ -88,6 +88,18 @@ export class FundAccountService {
         const current = history.find(row => row.status === "confirmed");
         const available = account ? availableByAccount.get(account.id) : undefined;
         const pendingReview = history.some(row => row.status === "pending_review");
+        const isPublicCashCustodian = scope.kind === "public_cash" &&
+          roles.includes("comprehensive_director") &&
+          account?.publicCashCustody?.currentCustodianId === actorUserId;
+        const isFinanceOperator = roles.includes("finance_staff") || roles.includes("finance_director");
+        const canRegisterPostOpeningAdvance = scope.active && current?.balanceYuan != null && !pendingReview &&
+          (scope.kind === "public_cash" ? isPublicCashCustodian : isFinanceOperator);
+        const canRegisterHistoricalAdvance = scope.active && Boolean(current) &&
+          (scope.kind === "public_cash" ? (isPublicCashCustodian || isFinanceOperator) : isFinanceOperator);
+        const canRegisterPostOpeningCashReturn = scope.kind === "public_cash" && scope.active &&
+          current?.balanceYuan != null && !pendingReview && isPublicCashCustodian;
+        const canRegisterHistoricalCashReturn = scope.kind === "public_cash" && scope.active &&
+          Boolean(current) && (isPublicCashCustodian || isFinanceOperator);
         return { ...scope, label: "系统登记余额", balanceYuan: available?.balanceYuan?.toFixed(4) ?? null,
           currentRegistrationId: current?.id ?? null, asOfDate: current?.asOfDate ?? null,
           custodianLabel: scope.kind === "public_cash" ? "当前综合部主管" : "财务",
@@ -104,20 +116,20 @@ export class FundAccountService {
                 ? { isCompanyOwnedUnadvanced: ownership?.get(source.id) === scope.companyEntityId } : {}),
             };
           }) : [], projectBalances: this.projectBalances(available?.sources ?? [], available?.pendingAllocations ?? []), history: history.map(row => ({ ...this.registrationView(row), coveredPayments: payments.filter(payment=>(row.coveredExecutionIds??[]).includes(payment.executionId)), pendingConfiguration: row.status === "pending_review" && !reviewerAvailable, approvalEvidence: approvalLogs.filter(log => log.approvalInstanceId === row.approvalInstanceId).map(log => ({ actorUserId: log.actorUserId, representedUserId: log.representedUserId, action: log.action, signed: Boolean(log.signatureVersionIdSnapshot && log.signatureSha256Snapshot && log.signatureFileIdSnapshot), signatureVersionId: log.signatureVersionIdSnapshot, signedAt: log.createdAt.toISOString(), metadata: log.metadata })), createdByName: actorName(row.createdByUserId), confirmedByName: row.confirmedByUserId ? actorName(row.confirmedByUserId) : null, closedByName: row.closedByUserId ? actorName(row.closedByUserId) : null, canWithdraw: validPending.has(row.id) && row.createdByUserId === actorUserId && roles.some(role => role === "finance_staff" || role === "finance_director"), canConfirm: reviewable.has(row.id), requiresSelfPassword: row.createdByUserId === actorUserId })),
+          isPublicCashCustodian,
           canRegisterBalance: !pendingReview && (roles.includes("finance_director") || (current ? roles.includes("finance_staff") : normalizedOpeningPermission(scope.kind, roles))),
           canRegisterOpening: !history.length && roles.some(role => scope.kind === "public_cash" ? role === "comprehensive_director" || role === "finance_director" : role === "finance_staff" || role === "finance_director"),
           canRequestCorrection: !pendingReview && Boolean(current) && roles.some(role => role === "finance_staff" || role === "finance_director"),
-          canRegisterAdvance: scope.active && current?.balanceYuan != null && !pendingReview &&
-            (scope.kind === "public_cash" ? roles.includes("comprehensive_director") :
-              roles.includes("finance_staff") || roles.includes("finance_director")),
-          canRegisterCashReturn: scope.kind === "public_cash" && scope.active && current?.balanceYuan != null && !pendingReview &&
-            roles.includes("comprehensive_director") &&
-            account?.publicCashCustody?.currentCustodianId === actorUserId,
+          canRegisterPostOpeningAdvance,
+          canRegisterHistoricalAdvance,
+          canRegisterAdvance: canRegisterPostOpeningAdvance || canRegisterHistoricalAdvance,
+          canRegisterPostOpeningCashReturn,
+          canRegisterHistoricalCashReturn,
+          canRegisterCashReturn: canRegisterPostOpeningCashReturn || canRegisterHistoricalCashReturn,
           needsCustodianSetup: scope.kind === "public_cash" && Boolean(account) &&
             !account?.publicCashCustody?.currentCustodianId &&
             roles.includes("comprehensive_director"),
-          canRecoverAdvance: scope.kind === "public_cash" ? roles.includes("comprehensive_director") :
-            roles.includes("finance_staff") || roles.includes("finance_director"),
+          canRecoverAdvance: scope.kind === "public_cash" ? (roles.includes("comprehensive_director") || isFinanceOperator) : isFinanceOperator,
           canRecoverCompanyOwned: scope.kind === "company" && roles.includes("finance_director"),
           canRegisterCompanyOwned: scope.kind === "company" && scope.active && current?.balanceYuan != null && !pendingReview && roles.includes("finance_director"),
           canReview: roles.includes("finance_director")
