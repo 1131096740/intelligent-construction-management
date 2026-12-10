@@ -16,7 +16,15 @@
               :key="item.label"
             >
               <dt>{{ item.label }}</dt>
-              <dd>{{ item.value }}</dd>
+              <dd>
+                <JgCopyText
+                  v-if="isCopyableFactLabel(item.label)"
+                  :text="item.value"
+                  :label="item.label"
+                  :mono="isMonoFactLabel(item.label)"
+                />
+                <template v-else>{{ item.value }}</template>
+              </dd>
             </div>
           </dl>
         </section>
@@ -41,7 +49,15 @@
         :key="item.label"
       >
         <dt>{{ item.label }}</dt>
-        <dd>{{ item.value }}</dd>
+        <dd>
+          <JgCopyText
+            v-if="isCopyableFactLabel(item.label)"
+            :text="item.value"
+            :label="item.label"
+            :mono="isMonoFactLabel(item.label)"
+          />
+          <template v-else>{{ item.value }}</template>
+        </dd>
       </div>
     </dl>
   </section>
@@ -184,19 +200,31 @@
         :src="documentPreview.url"
         :alt="documentPreview.name"
       >
-      <iframe
+      <ContinuousPdfPreview
         v-else
-        :src="documentPreview.url"
-        :title="documentPreview.name"
-        referrerpolicy="no-referrer"
-        class="contract-pdf-preview"
+        :url="documentPreview.url"
+        :context-label="documentPreview.name"
       />
     </section>
   </section>
 </template>
 
 <script setup lang="ts">
+import { defineAsyncComponent } from "vue";
 import { formatNotionBillCell } from "@jiangkong/shared-domain";
+import JgCopyText from "../../../components/JgCopyText.vue";
+
+function isCopyableFactLabel(label: string) {
+  return /(?:银行账号|开户行|账户名称|统一社会信用代码|税号|编号|单号)/.test(label);
+}
+
+function isMonoFactLabel(label: string) {
+  return /(?:银行账号|统一社会信用代码|税号|编号|单号)/.test(label);
+}
+
+const ContinuousPdfPreview = defineAsyncComponent(
+  () => import("../../../components/files/ContinuousPdfPreview.vue")
+);
 
 export interface ContractOverviewFact {
   label: string;

@@ -104,11 +104,12 @@ export function stopSettlementTemplateVersion(versionId: string) {
 export async function downloadSettlementTemplatePreview(
   versionId: string,
   format: "xlsx" | "pdf",
-  downloadReason: string
+  downloadReason?: string
 ) {
+  const trimmedReason = downloadReason?.trim();
   const ticket = await postJson<{ downloadUrl: string; fileName: string }>(
     `/settlement-template-workbench/versions/${encodeURIComponent(versionId)}/preview-${format}/download-ticket`,
-    { downloadReason }
+    trimmedReason ? { downloadReason: trimmedReason } : {}
   );
   const response = await apiFetch(ticket.downloadUrl);
   await ensureOk(response, "下载结算模板脱敏预览失败");

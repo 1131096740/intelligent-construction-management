@@ -11,19 +11,35 @@ import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/c
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import GeneralProcurementRequestGrid from "./components/GeneralProcurementRequestGrid.vue";
 import ProcurementDraftDrawer from "./components/ProcurementDraftDrawer.vue";
 import GeneralProcurementPaymentDialog from "./components/GeneralProcurementPaymentDialog.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
+import { smartCompressImage } from "../../lib/image-compression";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 const detail = ref<ProcurementDetail>();
+usePageTitle(
+  () =>
+    detail.value
+      ? buildRecordPageTitle({
+          code: detail.value.code,
+          name: detail.value.projectName || "综合采购申请",
+          fallback: "综合采购申请详情"
+        })
+      : "综合采购申请详情",
+  { fallback: "综合采购申请详情" }
+);
 const loading = ref(true);
 const loadError = ref("");
 const error = ref("");
@@ -43,8 +59,36 @@ const abandonReason = ref("");
 const closeReason = ref("");
 const archiveNote = ref("");
 const archiveFiles = ref<UploadFile[]>([]);
+const archiveKeepOriginal = ref(false);
+const archiveCompressionFeedback = ref("");
 const uploadKey = ref("");
-const uploadedArchive = ref<{ file: File; id: string }>();
+const uploadedArchive = ref<{ file: File; keepOriginal: boolean; id: string }>();
+const archiveGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  detail.value?.archive
+    ? [{
+        id: `procurement-archive-${detail.value.archive.fileId}`,
+        fileId: detail.value.archive.fileId,
+        fileName: detail.value.archive.fileName,
+        metaItems: [detail.value.archive.note, date(detail.value.archive.archivedAt)].filter(Boolean),
+        canDownload: true,
+        onDownload: downloadArchive
+      }]
+    : []
+);
+const pendingArchivePreviewItems = computed<InlineFileGalleryItem[]>(() => {
+  const raw = archiveFiles.value[0]?.raw;
+  if (!(raw instanceof File)) return [];
+  return [{
+    id: `local-procurement-archive-${raw.name}-${raw.size}`,
+    fileName: raw.name,
+    mimeType: raw.type,
+    sizeBytes: raw.size,
+    localFile: raw,
+    uploadState: "pending",
+    uploadProgressText: archiveCompressionFeedback.value || "待归档上传",
+    canDownload: false
+  }];
+});
 const activeCompanies = ref<CompanyEntityModel[]>([]);
 const cancelVisible = ref(false);
 const cancelClaimId = ref("");
@@ -288,7 +332,6 @@ async function decide(decision: "approve" | "return") {
     review.value = { comment: "", selfReviewReason: "", confirmationPassword: "" };
   });
 }
-
 function openWithdraw() {
   error.value = "";
   dialogError.value = "";
@@ -309,6 +352,7 @@ function openArchive() {
   dialogError.value = "";
   archiveFiles.value = [];
   archiveNote.value = "";
+  archiveCompressionFeedback.value = "";
   uploadKey.value = crypto.randomUUID();
   uploadedArchive.value = undefined;
   archiveVisible.value = true;
@@ -316,12 +360,16 @@ function openArchive() {
 
 async function archive() {
   await runDialogAction(async () => {
-    const file = archiveFiles.value[0]?.raw;
-    if (!file || !archiveNote.value.trim()) throw new Error("请上传采购依据并填写归档说明");
-    if (uploadedArchive.value?.file !== file) {
+    const selectedFile = archiveFiles.value[0]?.raw;
+    if (!selectedFile || !archiveNote.value.trim()) throw new Error("请上传采购依据并填写归档说明");
+    const keepOrig = archiveKeepOriginal.value;
+    const compressed = await smartCompressImage(selectedFile, { keepOriginal: keepOrig });
+    archiveCompressionFeedback.value = compressed.summaryText;
+    const file = compressed.file;
+    if (uploadedArchive.value?.file !== selectedFile || uploadedArchive.value?.keepOriginal !== keepOrig) {
       if (uploadedArchive.value) uploadKey.value = crypto.randomUUID();
       const uploaded = await uploadProcurementArchiveWithCapability(detail.value!.id, file, uploadKey.value);
-      uploadedArchive.value = { file, id: uploaded.id };
+      uploadedArchive.value = { file: selectedFile, keepOriginal: keepOrig, id: uploaded.id };
     }
     await archiveProcurementWithCapability(
       detail.value!.id,
@@ -332,7 +380,6 @@ async function archive() {
     archiveVisible.value = false;
   });
 }
-
 function openPayment() {
   error.value = "";
   dialogError.value = "";
@@ -642,31 +689,30 @@ onMounted(load);
           <template #title>
             <h2>归档资料</h2>
           </template>
-          <p>{{ detail.archive.note }}</p><p>{{ detail.archive.fileName }} · {{ date(detail.archive.archivedAt) }}</p><t-button
-            theme="default"
-            :loading="busy"
-            @click="downloadArchive"
-          >
-            下载归档资料
-          </t-button>
+          <JgInlineFileGallery
+            :items="archiveGalleryItems"
+            :busy="busy"
+            preview-reason="综合采购归档资料在线预览"
+            download-reason="核对综合采购归档资料"
+          />
         </t-card>
         <t-card
           v-if="canShowPaymentsCard"
           class="procurement-panel"
         >
           <template #title>
-            <h2>关联付款与报销（{{ detail.payments.length }} 笔）</h2>
+            <h2>关联付款与报销（{{ (detail.payments ?? []).length }} 笔）</h2>
           </template>
           <dl class="procurement-facts procurement-facts--summary">
-            <div><dt>已发起申请合计</dt><dd>{{ money(detail.paymentSummary.totalRequestedAmountCents ?? detail.paymentSummary.reservedAmountCents ?? "0") }}</dd></div>
-            <div><dt>累计已实付</dt><dd>{{ money(detail.paymentSummary.totalPaidAmountCents ?? "0") }}</dd></div>
+            <div><dt>已发起申请合计</dt><dd>{{ money(detail.paymentSummary?.totalRequestedAmountCents ?? detail.paymentSummary?.reservedAmountCents ?? "0") }}</dd></div>
+            <div><dt>累计已实付</dt><dd>{{ money(detail.paymentSummary?.totalPaidAmountCents ?? "0") }}</dd></div>
           </dl>
           <p>付款或报销审批通过后（含副总经理节点），由财务登记实付与凭证，后续可在对应单据页补传发票。</p>
-          <p v-if="!detail.payments.length">
+          <p v-if="!(detail.payments ?? []).length">
             暂无关联付款或报销记录。
           </p>
           <div
-            v-for="item in detail.payments"
+            v-for="item in detail.payments ?? []"
             :key="item.id"
             class="procurement-payment-row"
           >
@@ -875,6 +921,14 @@ onMounted(load);
           :multiple="false"
           :max="1"
           :accept="SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY.acceptAttribute"
+        /><JgImageCompressToggle
+          v-model="archiveKeepOriginal"
+          :disabled="busy"
+          :feedback="archiveCompressionFeedback"
+        /><JgInlineFileGallery
+          v-if="pendingArchivePreviewItems.length"
+          :items="pendingArchivePreviewItems"
+          :busy="busy"
         /><t-textarea
           v-model="archiveNote"
           placeholder="说明已核实的采购内容和凭证"

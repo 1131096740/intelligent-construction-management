@@ -18,6 +18,8 @@ import {
 import { formatUnknownApiError } from "../../api/error-message";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import { centsTextToYuanText } from "../../lib/money";
+import { vInputMode } from "../../lib/input-mode";
+import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
 const route = useRoute();
@@ -525,7 +527,9 @@ onMounted(async () => {
             >
               <t-input
                 v-model="form.paidAmountYuan"
+                v-input-mode="'decimal'"
                 placeholder="例如：5481.00"
+                :tips="formatMoneyInputRmbHint(form.paidAmountYuan)"
               />
             </t-form-item>
 
@@ -598,7 +602,9 @@ onMounted(async () => {
               <t-form-item label="已开发票冲抵金额（元，计入成本）">
                 <t-input
                   v-model="form.loanOffsetAmountYuan"
+                  v-input-mode="'decimal'"
                   placeholder="例如：3000.00"
+                  :tips="formatMoneyInputRmbHint(form.loanOffsetAmountYuan)"
                 />
               </t-form-item>
               <t-form-item
@@ -607,7 +613,9 @@ onMounted(async () => {
               >
                 <t-input
                   v-model="form.loanRepaidAmountYuan"
+                  v-input-mode="'decimal'"
                   placeholder="例如：500.00"
+                  :tips="formatMoneyInputRmbHint(form.loanRepaidAmountYuan)"
                 />
               </t-form-item>
             </div>
@@ -687,6 +695,7 @@ onMounted(async () => {
             </div>
             <t-input
               v-model="allocationInputs[source.id]"
+              v-input-mode="'decimal'"
               placeholder="本次扣减金额（元）"
               class="backfill-source-input"
             />

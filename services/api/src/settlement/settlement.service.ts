@@ -2566,17 +2566,26 @@ export class SettlementService {
   async downloadLatestApprovalPdf(
     settlementId: string,
     actorUserId: string,
-    confirmationPassword: string | undefined,
-    downloadReason: string | undefined
+    confirmationPassword?: string,
+    downloadReason?: string
   ) {
+    const resolvedReason = downloadReason?.trim() || "结算审批单下载";
     const round = this.prisma && await this.pendingApprovalPdfRound(this.prisma, settlementId);
     if (!round) {
       if (!this.approvalForms) throw new BadRequestException("结算单下载服务暂不可用");
-      return this.approvalForms.renderForDownload("settlement", settlementId, actorUserId, confirmationPassword, downloadReason);
+      return this.approvalForms.renderForDownload(
+        "settlement",
+        settlementId,
+        actorUserId,
+        confirmationPassword?.trim() || undefined,
+        resolvedReason
+      );
     }
-    if (!this.auth || !this.files || !this.prisma) throw new BadRequestException("结算单下载服务暂不可用");
-    if (!confirmationPassword?.trim() || !downloadReason?.trim()) throw new BadRequestException("请填写当前密码和下载原因");
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    if (!this.files || !this.prisma) throw new BadRequestException("结算单下载服务暂不可用");
+    if (confirmationPassword?.trim()) {
+      if (!this.auth) throw new BadRequestException("结算单下载服务暂不可用");
+      await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    }
     await this.files.assertCanViewApprovalFlow("settlement", settlementId, actorUserId);
     const input = await this.prisma.$transaction(async (tx) => {
       const current = await this.pendingApprovalPdfRound(tx, settlementId);
@@ -2595,7 +2604,7 @@ export class SettlementService {
     }
     await this.audit.record(this.prisma, {
       actorUserId, action: "approval.form.download", businessType: "settlement", businessId: settlementId,
-      metadata: { approvalInstanceId: round.id, businessCode: input.settlementCode, downloadReason: downloadReason.trim(), incomplete: true }
+      metadata: { approvalInstanceId: round.id, businessCode: input.settlementCode, downloadReason: resolvedReason, incomplete: true }
     });
     return { buffer, fileName: `审批未完成-${input.settlementCode}-结算审批单.pdf` };
   }

@@ -1067,18 +1067,10 @@ export class ProjectExpenseService {
     projectId: string,
     expenseRequestId: string,
     actorUserId: string,
-    confirmationPassword: string | undefined,
-    downloadReason: string | undefined
+    confirmationPassword?: string,
+    downloadReason?: string,
+    accessMode?: "download" | "preview"
   ) {
-    if (!confirmationPassword?.trim()) {
-      throw new BadRequestException("附件下载密码必填");
-    }
-    if (!downloadReason?.trim()) {
-      throw new BadRequestException("附件下载原因必填");
-    }
-    if (!this.auth) {
-      throw new Error("Auth service is required to confirm project expense attachment download");
-    }
     if (!this.files) {
       throw new Error("File service is required to create project expense attachment download ticket");
     }
@@ -1110,13 +1102,21 @@ export class ProjectExpenseService {
       roleKeys.some((role) => PROJECT_EXPENSE_READ_ROLES.includes(role)) ||
       (expense.expenseType === "spot_purchase" && roleKeys.includes("material_staff"));
     if (!canRead) {
-      throw new BadRequestException(unavailable);
+      throw new ForbiddenException(unavailable);
     }
 
-    await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    if (confirmationPassword?.trim()) {
+      if (!this.auth) {
+        throw new Error("Auth service is required to confirm project expense attachment download");
+      }
+      await this.auth.confirmPassword(actorUserId, confirmationPassword);
+    }
+    const resolvedReason =
+      downloadReason?.trim() || (accessMode === "preview" ? "项目支出附件在线预览" : "项目支出附件下载");
     return this.files.createDownloadTicket(expense.attachmentFileId, {
       actorUserId,
-      downloadReason
+      downloadReason: resolvedReason,
+      ...(accessMode ? { accessMode } : {})
     });
   }
 
@@ -1124,18 +1124,9 @@ export class ProjectExpenseService {
     projectId: string,
     expenseRequestId: string,
     actorUserId: string,
-    confirmationPassword: string | undefined,
-    downloadReason: string | undefined
+    confirmationPassword?: string,
+    downloadReason?: string
   ) {
-    if (!confirmationPassword?.trim()) {
-      throw new BadRequestException("审批单下载密码必填");
-    }
-    if (!downloadReason?.trim()) {
-      throw new BadRequestException("审批单下载原因必填");
-    }
-    if (!this.auth) {
-      throw new Error("Auth service is required to confirm project expense approval PDF download");
-    }
     if (!this.files) {
       throw new Error("File service is required to create project expense approval PDF download ticket");
     }
@@ -1153,11 +1144,17 @@ export class ProjectExpenseService {
       expense.applicantUserId === actorUserId ||
       roleKeys.some((role) => PROJECT_EXPENSE_READ_ROLES.includes(role));
     if (!canRead) {
-      throw new BadRequestException(unavailable);
+      throw new ForbiddenException(unavailable);
     }
     if (!this.approvalForms) throw new BadRequestException("审批单下载服务暂不可用");
-    return this.approvalForms.renderForDownload("project_expense_request", expense.id, actorUserId, confirmationPassword, downloadReason);
-
+    const resolvedReason = downloadReason?.trim() || "项目支出审批单下载";
+    return this.approvalForms.renderForDownload(
+      "project_expense_request",
+      expense.id,
+      actorUserId,
+      confirmationPassword?.trim() || undefined,
+      resolvedReason
+    );
   }
 
   async create(projectId: string, actorUserId: string, input: CreateProjectExpenseRequestDto) {

@@ -46,7 +46,9 @@
           <t-form-item label="本期金额（元）">
             <t-input
               v-model="amount"
+              v-input-mode="'decimal'"
               placeholder="最多四位小数，可填负数"
+              :tips="formatMoneyInputRmbHint(amount)"
               :disabled="busy || readOnly"
             />
           </t-form-item>
@@ -84,41 +86,22 @@
                 选择已签 PDF 或照片
               </t-button>
             </span>
-            <ul v-if="attachments.length">
-              <li
-                v-for="file in attachments"
-                :key="file.fileId"
-              >
-                <span>{{ file.originalName }}</span>
-                <t-button
-                  v-if="isSavedAttachment(file.fileId) && selected?.canReadAttachments"
-                  variant="text"
-                  size="small"
-                  :disabled="busy"
-                  @click="openAttachment(file, 'preview')"
-                >
-                  预览
-                </t-button>
-                <t-button
-                  v-if="isSavedAttachment(file.fileId) && selected?.canReadAttachments"
-                  variant="text"
-                  size="small"
-                  :disabled="busy"
-                  @click="openAttachment(file, 'download')"
-                >
-                  下载
-                </t-button>
-                <t-button
-                  v-if="!readOnly"
-                  variant="text"
-                  size="small"
-                  :disabled="busy"
-                  @click="removeFile(file.fileId)"
-                >
-                  移除
-                </t-button>
-              </li>
-            </ul>
+            <JgImageCompressToggle
+              v-if="overview?.canRegister"
+              v-model="keepOriginal"
+              :disabled="!projectId || busy || readOnly"
+              :feedback="compressionFeedback"
+            />
+            <JgInlineFileGallery
+              v-if="signedAttachmentGalleryItems.length"
+              :items="signedAttachmentGalleryItems"
+              :busy="busy"
+              use-download-event
+              preview-reason="已签结算附件在线预览"
+              download-reason="已签结算附件下载"
+              @download="accessAttachment"
+              @remove="removeFile"
+            />
           </div>
         </t-form-item>
       </section>
@@ -215,59 +198,29 @@
       </p>
     </section>
     </div>
-    <SensitiveActionDialog
-      v-model="fileAccessOpen"
-      :title="fileAccessMode === 'preview' ? '预览已签结算附件' : '下载已签结算附件'"
-      description="请确认操作原因和当前登录密码。系统会记录附件访问。"
-      require-password
-      require-reason
-      :loading="busy"
-      :error="error"
-      @confirm="confirmAttachmentAccess"
-    />
-    <t-dialog
-      v-model:visible="attachmentPreviewOpen"
-      header="已签结算附件"
-      width="90vw"
-      :footer="false"
-      @close="releaseAttachmentPreview"
-    >
-      <LayoutPdfPreview
-        v-if="attachmentPreviewUrl && attachmentPreviewMime === 'application/pdf'"
-        :url="attachmentPreviewUrl"
-      />
-      <img
-        v-else-if="attachmentPreviewUrl"
-        :src="attachmentPreviewUrl"
-        alt="已签结算原件"
-        class="signed-settlements__preview"
-      >
-    </t-dialog>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-compression";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
+import { vInputMode } from "../../lib/input-mode";
+import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import {
   fetchSignedSettlementContracts, fetchSignedSettlementOverview, fetchSignedSettlements,
   readSignedSettlementAttachment, reviewSignedSettlement, saveSignedSettlement, submitSignedSettlement, uploadSignedSettlementFile,
   type SignedContractOption, type SignedSettlementFile, type SignedSettlementRow
 } from "../../api/signed-contract-settlement.api";
 
-const LayoutPdfPreview = defineAsyncComponent(() => import("../../components/files/LayoutPdfPreview.vue"));
-const fileAccessOpen = ref(false);
 const signedFileInput = ref<HTMLInputElement>();
-const fileAccessMode = ref<"preview" | "download">("preview");
-const fileAccessTarget = ref<SignedSettlementFile>();
-const attachmentPreviewOpen = ref(false);
-const attachmentPreviewUrl = ref("");
-const attachmentPreviewMime = ref("");
 
 const route = useRoute();
 const projectId = ref("");
@@ -278,6 +231,10 @@ const contractKey = ref("");
 const number = ref("");
 const amount = ref("");
 const attachments = ref<SignedSettlementFile[]>([]);
+const localFilesByFileId = ref<Record<string, File>>({});
+const uploadingLocalItems = ref<InlineFileGalleryItem[]>([]);
+const keepOriginal = ref(false);
+const compressionFeedback = ref("");
 const selected = ref<SignedSettlementRow>();
 const overview = ref<Awaited<ReturnType<typeof fetchSignedSettlementOverview>>>();
 const reason = ref("");
@@ -347,6 +304,9 @@ function clearForm() {
   password.value = "";
   notice.value = "";
   attachments.value = [];
+  localFilesByFileId.value = {};
+  uploadingLocalItems.value = [];
+  compressionFeedback.value = "";
 }
 
 function changeProject() {
@@ -376,6 +336,9 @@ function show(row: SignedSettlementRow) {
   number.value = row.number ?? "";
   amount.value = row.amountYuan ?? "";
   attachments.value = [...row.attachments];
+  localFilesByFileId.value = {};
+  uploadingLocalItems.value = [];
+  compressionFeedback.value = "";
   reason.value = "";
   password.value = "";
   notice.value = row.reviewReason ?? "";
@@ -386,17 +349,102 @@ function open(row: SignedSettlementRow) {
   return loadOverview();
 }
 
+async function accessAttachment(
+  fileId: string,
+  accessMode: "download" | "preview" = "download"
+) {
+  const local = localFilesByFileId.value[fileId];
+  if (accessMode === "download" && !isSavedAttachment(fileId) && local) {
+    saveBlob(local, local.name);
+    return undefined;
+  }
+  const settlement = selected.value;
+  if (!settlement?.canReadAttachments) {
+    if (accessMode === "preview") {
+      throw new Error("当前账号无权查看该已签结算附件");
+    }
+    return undefined;
+  }
+  try {
+    const result = await readSignedSettlementAttachment(
+      projectId.value,
+      settlement.id,
+      fileId,
+      {
+        downloadReason: accessMode === "preview" ? "已签结算附件在线预览" : "已签结算附件下载",
+        accessMode
+      }
+    );
+    if (accessMode === "download") {
+      saveBlob(result.blob, result.fileName);
+    }
+    return result;
+  } catch (cause) {
+    if (accessMode === "download") {
+      error.value = formatUnknownApiError(cause, "读取已签结算附件失败");
+      return undefined;
+    }
+    throw cause;
+  }
+}
+
+const signedAttachmentGalleryItems = computed<InlineFileGalleryItem[]>(() => {
+  const savedItems: InlineFileGalleryItem[] = attachments.value.map((file) => {
+    const localFile = localFilesByFileId.value[file.fileId] ?? null;
+    const savedReadable = isSavedAttachment(file.fileId) && Boolean(selected.value?.canReadAttachments);
+    const settlement = selected.value;
+    return {
+      id: file.fileId,
+      fileId: file.fileId,
+      fileName: file.originalName,
+      mimeType: file.mimeType,
+      localFile,
+      canDownload: savedReadable || Boolean(localFile),
+      canRemove: !readOnly.value,
+      loadPreviewBlob:
+        !localFile && savedReadable && settlement
+          ? async () => {
+              const res = await accessAttachment(file.fileId, "preview");
+              if (!res) throw new Error("读取预览内容失败");
+              return res;
+            }
+          : undefined
+    };
+  });
+  return [...savedItems, ...uploadingLocalItems.value];
+});
+
 function addFiles(event: Event) {
   if (!overview.value?.canRegister) return;
   const picker = event.target as HTMLInputElement;
   const files = Array.from(picker.files ?? []);
+  if (!files.length) return;
   return run(async () => {
     try {
-      for (const file of files) {
-        const uploaded = await uploadSignedSettlementFile(projectId.value, file);
+      compressionFeedback.value = "";
+      uploadingLocalItems.value = files.map((file, idx) => ({
+        id: `signed-local-${Date.now()}-${idx}`,
+        fileName: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        localFile: file,
+        uploadState: "uploading",
+        uploadProgressText: "上传中…",
+        canDownload: false
+      }));
+      const compressed = await smartCompressFiles(files, {
+        keepOriginal: keepOriginal.value
+      });
+      compressionFeedback.value = formatCompressionFeedback(compressed);
+      for (const entry of compressed) {
+        const uploaded = await uploadSignedSettlementFile(projectId.value, entry.file);
+        localFilesByFileId.value = { ...localFilesByFileId.value, [uploaded.id]: entry.file };
         attachments.value.push({ fileId: uploaded.id, originalName: uploaded.originalName, mimeType: uploaded.mimeType });
       }
-    } finally { picker.value = ""; }
+    } finally {
+      uploadingLocalItems.value = [];
+      picker.value = "";
+    }
   });
 }
 
@@ -404,43 +452,11 @@ function isSavedAttachment(fileId: string) {
   return selected.value?.attachments.some(file => file.fileId === fileId) === true;
 }
 
-function openAttachment(file: SignedSettlementFile, mode: "preview" | "download") {
-  releaseAttachmentPreview();
-  error.value = "";
-  fileAccessTarget.value = file;
-  fileAccessMode.value = mode;
-  fileAccessOpen.value = true;
-}
-
-function releaseAttachmentPreview() {
-  attachmentPreviewOpen.value = false;
-  if (attachmentPreviewUrl.value) URL.revokeObjectURL(attachmentPreviewUrl.value);
-  attachmentPreviewUrl.value = "";
-}
-
-onUnmounted(releaseAttachmentPreview);
-
-function confirmAttachmentAccess(values: { password: string; reason: string }) {
-  return run(async () => {
-    const file = fileAccessTarget.value;
-    const settlement = selected.value;
-    if (!settlement || !settlement.canReadAttachments || !file || !isSavedAttachment(file.fileId)) return;
-    const { blob, fileName, mimeType } = await readSignedSettlementAttachment(projectId.value, settlement.id, file.fileId, {
-      confirmationPassword: values.password, downloadReason: values.reason, accessMode: fileAccessMode.value
-    });
-    fileAccessOpen.value = false;
-    if (fileAccessMode.value === "preview") {
-      attachmentPreviewUrl.value = URL.createObjectURL(blob);
-      attachmentPreviewMime.value = mimeType;
-      attachmentPreviewOpen.value = true;
-      return;
-    }
-    saveBlob(blob, fileName);
-  });
-}
-
 function removeFile(id: string) {
   attachments.value = attachments.value.filter(file => file.fileId !== id);
+  const nextLocal = { ...localFilesByFileId.value };
+  delete nextLocal[id];
+  localFilesByFileId.value = nextLocal;
 }
 
 function save(submit: boolean) {

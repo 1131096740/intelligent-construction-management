@@ -480,8 +480,8 @@
               class="action-group"
             >
               <div class="action-title">
-                <strong>敏感文件下载</strong>
-                <span>校验身份并记录下载原因</span>
+                <strong>结算归档文件下载</strong>
+                <span>权限范围内直接下载并自动记录审计</span>
               </div>
               <label class="action-field action-field--wide">
                 <span>结算归档文件</span>
@@ -511,7 +511,7 @@
           <header class="section-heading">
             <div>
               <h2>归档资料</h2>
-              <p>文件下载继续经过权限、身份校验、短时效链接和审计记录。</p>
+              <p>权限范围内可直接在线预览或下载，自动签发短时链接并记录审计。</p>
             </div>
           </header>
           <JgAttachmentPanel :files="settlementArchiveFilesView" />
@@ -644,6 +644,7 @@ import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { useAuthStore } from "../../auth/auth.store";
 import {
   confirmSettlementArchive,
@@ -767,6 +768,17 @@ const settlementDetailHeaderView = computed(() => {
     settlementBaseInfoView.value
   );
 });
+usePageTitle(
+  () =>
+    settlementDetail.value
+      ? buildRecordPageTitle({
+          code: settlementDetailHeaderView.value.businessCode,
+          name: settlementDetailHeaderView.value.title,
+          fallback: "结算详情"
+        })
+      : "结算详情",
+  { fallback: "结算详情" }
+);
 const settlementEffectivenessStepsView = computed(() =>
   (settlementDetail.value?.effectivenessSteps ?? []).map((step) =>
     isGovernedSignatureFlow.value && step.label === "签字盖章归档上传"
@@ -802,8 +814,7 @@ const settlementDetailChainLinksView = computed(() => settlementDetail.value?.ch
 const settlementArchiveFilesView = computed(() =>
   (settlementDetail.value?.archiveFiles ?? []).map((file) => ({
     ...file,
-    businessRef: settlementDetail.value?.id ?? "当前结算",
-    auditHint: "下载需当前密码、下载原因和短时效链接，并记录审计"
+    businessRef: settlementDetail.value?.id ?? "当前结算"
   }))
 );
 const settlementApprovalTimelineView = computed(() => settlementDetail.value?.approvalTimeline ?? []);
@@ -1049,9 +1060,9 @@ async function runArchiveAction(key: string, action: () => Promise<unknown>) {
 async function downloadSettlementApprovalPdfWithCapability(
   settlementId: string,
   body: {
-    confirmationPassword: string;
-    downloadReason: string;
-  }
+    confirmationPassword?: string;
+    downloadReason?: string;
+  } = {}
 ) {
   const capability = await fetchSettlementActionCapability(settlementId);
   const matchesRequestedSettlement = capability.settlementId === settlementId;
@@ -1135,7 +1146,7 @@ async function generateSettlementPdfArchiveWithCapability(settlementId: string) 
 
 async function downloadSettlementPrivateFileWithCapability(
   fileId: string,
-  body: { confirmationPassword: string; downloadReason: string }
+  body: { confirmationPassword?: string; downloadReason?: string } = {}
 ) {
   const capability = await getPrivateFileDownloadTicketCapability(fileId);
   const operationAllowed = capability.availableActions.includes(
@@ -1194,40 +1205,33 @@ function requestSettlementSignatureRegeneration() {
   });
 }
 
-function requestApprovalFormDownload() {
+async function requestApprovalFormDownload() {
   try {
     currentSettlementId();
   } catch (error) {
     setActionError(error, "无法下载结算单，请刷新后重试。");
     return;
   }
-  openSensitiveAction("approvalFormDownload", {
-    title: "确认下载结算审批单？",
-    description: "系统将校验当前密码，并记录下载人、单据、原因和下载时间。",
-    confirmText: "确认下载",
-    requireReason: true,
-    requirePassword: true,
-    reasonLabel: "下载原因"
-  });
+  await runArchiveAction("approvalForm", () =>
+    downloadSettlementApprovalPdfWithCapability(currentSettlementId(), {
+      downloadReason: "结算审批单下载"
+    })
+  );
 }
 
-function requestSettlementFileDownload() {
+async function requestSettlementFileDownload() {
   try {
     requiredText(settlementArchiveForm.downloadFileId, "结算归档文件");
   } catch (error) {
     setActionError(error, "请选择结算归档文件后重试。");
     return;
   }
-  openSensitiveAction("fileDownload", {
-    title: "确认下载敏感结算文件？",
-    description: "系统将校验当前单据可见权限，签发短时效下载链接，并记录文件、单据和访问审计。",
-    confirmText: "确认下载"
-  });
+  await performSettlementFileDownload();
 }
 
-function requestGovernedSettlementFileDownload(fileId: string) {
+async function requestGovernedSettlementFileDownload(fileId: string) {
   settlementArchiveForm.downloadFileId = fileId;
-  requestSettlementFileDownload();
+  await requestSettlementFileDownload();
 }
 
 async function executeSensitiveAction(values: { reason: string; password: string }) {
@@ -1235,14 +1239,6 @@ async function executeSensitiveAction(values: { reason: string; password: string
   let succeeded = false;
   try {
     switch (sensitiveAction.kind) {
-      case "approvalFormDownload":
-        succeeded = await runArchiveAction("approvalForm", () =>
-          downloadSettlementApprovalPdfWithCapability(currentSettlementId(), {
-            confirmationPassword: values.password,
-            downloadReason: values.reason
-          })
-        );
-        break;
       case "archiveConfirm":
         succeeded = await runArchiveAction("confirm", () =>
           confirmSettlementArchiveWithCapability(currentSettlementId(), {
@@ -1260,9 +1256,6 @@ async function executeSensitiveAction(values: { reason: string; password: string
           })
         );
         break;
-      case "fileDownload":
-        succeeded = await performSettlementFileDownload(values);
-        break;
       default:
         throw new Error("未识别的结算操作，请关闭对话框后重试");
     }
@@ -1278,12 +1271,11 @@ async function executeSensitiveAction(values: { reason: string; password: string
   sensitiveAction.error = archiveActionMessage.value || "操作未完成，请核对信息后重试。";
 }
 
-async function performSettlementFileDownload(values: { reason: string; password: string }) {
+async function performSettlementFileDownload() {
   const fileId = requiredText(settlementArchiveForm.downloadFileId, "结算归档文件");
   return runArchiveAction("download", async () => {
     const ticket = await downloadSettlementPrivateFileWithCapability(fileId, {
-      confirmationPassword: values.password,
-      downloadReason: values.reason
+      downloadReason: "结算归档资料下载"
     });
     openUrlInNewTab(apiDownloadUrl(ticket.downloadUrl));
   });

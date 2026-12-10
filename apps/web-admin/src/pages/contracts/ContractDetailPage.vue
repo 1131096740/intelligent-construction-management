@@ -773,21 +773,6 @@
     />
 
     <SensitiveActionDialog
-      v-if="sensitiveAction.kind === 'approvalFormDownload' && isContractActionEnabled('download_approval_form')"
-      v-model="sensitiveAction.visible"
-      :title="sensitiveAction.title"
-      :description="sensitiveAction.description"
-      :confirm-text="sensitiveAction.confirmText"
-      :confirm-theme="sensitiveAction.confirmTheme"
-      :require-reason="sensitiveAction.requireReason"
-      :require-password="sensitiveAction.requirePassword"
-      :reason-label="sensitiveAction.reasonLabel"
-      :loading="Boolean(archiveActionBusy)"
-      :error="sensitiveAction.error"
-      @confirm="confirmContractApprovalFormDownload"
-    />
-
-    <SensitiveActionDialog
       v-if="sensitiveAction.kind === 'archiveConfirm' && isContractActionEnabled('confirm_archive')"
       v-model="sensitiveAction.visible"
       :title="sensitiveAction.title"
@@ -863,21 +848,6 @@
     />
 
     <SensitiveActionDialog
-      v-if="contractFileDownloadAction && contractFileDownloadAction.key === 'create_private_file_download_ticket' && contractFileDownloadAction.enabled && ['fileDownload', 'formalFileDownload', 'formalFilePreview'].includes(sensitiveAction.kind ?? '')"
-      v-model="sensitiveAction.visible"
-      :title="sensitiveAction.title"
-      :description="sensitiveAction.description"
-      :confirm-text="sensitiveAction.confirmText"
-      :confirm-theme="sensitiveAction.confirmTheme"
-      :require-reason="sensitiveAction.requireReason"
-      :require-password="sensitiveAction.requirePassword"
-      :reason-label="sensitiveAction.reasonLabel"
-      :loading="Boolean(archiveActionBusy)"
-      :error="sensitiveAction.error"
-      @confirm="confirmContractFileAccess"
-    />
-
-    <SensitiveActionDialog
       v-if="signingMaterialChangeActionEnabled()"
       v-model="signingMaterialChangeDialogVisible"
       title="确认申报签署内容实质变化？"
@@ -924,6 +894,7 @@ import { useRoute, useRouter } from "vue-router";
 import { downloadContractArchiveBundle, getArchiveBundleCapability } from "../../api/archive-bundle.api";
 import { fetchSimpleContractFile, type ContractDetailResponse } from "../../api/contract-detail.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { fetchContractCounterpartyScan, fetchContractRichBodyPdfBlob } from "../../api/contract-workbench.api";
 import {
   confirmContractArchive,
@@ -1615,6 +1586,17 @@ const contractDetailHeaderView = computed(() => {
     amount: form ? "" : header.amount
   };
 });
+usePageTitle(
+  () =>
+    contractDetail.value
+      ? buildRecordPageTitle({
+          code: contractDetailHeaderView.value.businessCode,
+          name: contractDetailHeaderView.value.title,
+          fallback: "合同详情"
+        })
+      : "合同详情",
+  { fallback: "合同详情" }
+);
 const contractProject = computed(() => contractBaseInfoView.value.find(item => item.label === "项目")?.value);
 const contractType = computed(() => {
   const form = contractDetail.value?.simpleForm;
@@ -2667,12 +2649,12 @@ async function prepareContractFileDownloadCapability(fileId: string) {
 }
 
 function requirePreparedContractFileDownload(fileId: string) {
-  if (
-    contractFileDownloadTargetId.value !== fileId ||
-    contractFileDownloadAction.value?.key !==
-      "create_private_file_download_ticket" ||
-    contractFileDownloadAction.value.enabled !== true
-  ) {
+  const action = contractFileDownloadAction.value;
+  const allowed =
+    contractFileDownloadTargetId.value === fileId &&
+    action?.key === "create_private_file_download_ticket" &&
+    action.enabled === true;
+  if (!allowed) {
     throw new Error("合同文件下载权限已变化，请关闭对话框后重试");
   }
 }
@@ -2686,11 +2668,11 @@ async function requestContractFileDownload() {
     return;
   }
   if (!(await prepareContractFileDownloadCapability(fileId))) return;
-  openSensitiveAction("fileDownload", {
-    title: "确认下载敏感合同文件？",
-    description: "系统将校验当前单据可见权限，签发短时效下载链接，并记录文件、合同和访问审计。",
-    confirmText: "确认下载"
-  });
+  sensitiveAction.kind = "fileDownload";
+  sensitiveAction.targetFileId = fileId;
+  sensitiveAction.targetContractVersionId = currentContractVersionId();
+  sensitiveAction.targetRouteContractId = routeContractId();
+  await confirmContractFileAccess();
 }
 
 async function requestFormalFileDownload(fileId: string) {
@@ -2701,12 +2683,11 @@ async function requestFormalFileDownload(fileId: string) {
     return;
   }
   if (!(await prepareContractFileDownloadCapability(fileId))) return;
-  openSensitiveAction("formalFileDownload", {
-    title: "确认下载合同正式文件？",
-    description: "系统将校验当前单据可见权限，签发短时效下载链接，并记录文件、合同和访问审计。",
-    confirmText: "确认下载",
-    targetFileId: fileId
-  });
+  sensitiveAction.kind = "formalFileDownload";
+  sensitiveAction.targetFileId = fileId;
+  sensitiveAction.targetContractVersionId = currentContractVersionId();
+  sensitiveAction.targetRouteContractId = routeContractId();
+  await confirmContractFileAccess();
 }
 
 async function requestFormalFilePreview(document: { id: string; available: boolean }) {
@@ -2721,12 +2702,11 @@ async function requestFormalFilePreview(document: { id: string; available: boole
     return;
   }
   if (!(await prepareContractFileDownloadCapability(document.id))) return;
-  openSensitiveAction("formalFilePreview", {
-    title: "确认预览合同正式文件？",
-    description: "系统将校验当前单据可见权限，签发短时效在线预览链接，并记录文件、合同和预览审计。",
-    confirmText: "确认预览",
-    targetFileId: document.id
-  });
+  sensitiveAction.kind = "formalFilePreview";
+  sensitiveAction.targetFileId = document.id;
+  sensitiveAction.targetContractVersionId = currentContractVersionId();
+  sensitiveAction.targetRouteContractId = routeContractId();
+  await confirmContractFileAccess();
 }
 
 function beginContractLifecycleAction(key: string) {
@@ -2960,7 +2940,7 @@ async function confirmContractDelegate() {
   }
 }
 
-async function confirmContractFileAccess(values: { reason: string; password: string }) {
+async function confirmContractFileAccess() {
   const actionKind = sensitiveAction.kind;
   const actorId = auth.user?.id;
   const key = actionKind === "formalFilePreview"
@@ -2976,8 +2956,7 @@ async function confirmContractFileAccess(values: { reason: string; password: str
     requirePreparedContractFileDownload(fileId);
     if (actionKind === "formalFilePreview") {
       const ticket = await createContractFileDownloadTicketWithCapability(fileId, {
-        confirmationPassword: values.password,
-        downloadReason: values.reason,
+        downloadReason: "合同详情在线预览",
         accessMode: "preview"
       });
       const file = documentGroups.value.flatMap(group => group.files).find(item => item.id === fileId);
@@ -2988,8 +2967,7 @@ async function confirmContractFileAccess(values: { reason: string; password: str
       }
     } else {
       await downloadContractPrivateFileByTicket(fileId, {
-        confirmationPassword: values.password,
-        downloadReason: values.reason
+        downloadReason: actionKind === "formalFileDownload" ? "合同正式文件下载" : "合同归档文件下载"
       });
     }
     return finishSensitiveContractAction(await completeContractLifecycleAction());

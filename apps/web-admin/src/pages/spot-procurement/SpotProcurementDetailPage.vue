@@ -48,6 +48,7 @@ import {
   type SpotProcurementDetailReadModel
 } from "../../api/spot-procurement.api";
 import { downloadApprovalForm } from "../../api/core-flow-read.api";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
 import BusinessDraftAction, {
@@ -402,15 +403,26 @@ const materialColumns = computed(() => [
 const spotProcurementHeaderTitle = computed(() => {
   const current = detail.value;
   if (!current) return "";
-  const reason = current.currentVersion.reason?.trim();
+  const reason = current.currentVersion?.reason?.trim();
   if (reason) return reason;
-  const materials = current.lines
+  const materials = (current.lines ?? [])
     .map((line) => line.materialName?.trim())
     .filter((name): name is string => Boolean(name))
     .slice(0, 2)
     .join("、");
-  return materials || current.procurement.project.name;
+  return materials || current.procurement?.project?.name || "";
 });
+usePageTitle(
+  () =>
+    detail.value
+      ? buildRecordPageTitle({
+          code: detail.value.procurement?.code,
+          name: spotProcurementHeaderTitle.value,
+          fallback: "零星采购详情"
+        })
+      : "零星采购详情",
+  { fallback: "零星采购详情" }
+);
 
 function statusTone(status: string): BusinessSummaryTone {
   if (status === "closed") return "success";
@@ -922,7 +934,7 @@ function openConfirmation(kind: ActionKind) {
     invalidateWithdrawalDialog(false);
   }
   const configurations: Record<
-    ActionKind,
+    Exclude<ActionKind, "download">,
     Omit<
       typeof confirmation,
       "visible" | "kind" | "procurementId" | "error"
@@ -981,15 +993,6 @@ function openConfirmation(kind: ActionKind) {
       requireReason: true,
       requirePassword: false,
       reasonLabel: "撤销原因"
-    },
-    download: {
-      title: "下载采购审批单",
-      description: "审批单属于敏感业务文件，下载将记录账号、原因和审计轨迹。",
-      confirmText: "确认下载",
-      confirmTheme: "primary",
-      requireReason: true,
-      requirePassword: true,
-      reasonLabel: "下载原因"
     }
   };
   Object.assign(confirmation, configurations[kind], {
@@ -1444,10 +1447,7 @@ async function confirmAction(values: { reason: string; password: string }) {
         current.procurement.id,
         current.applicationPdf.businessType,
         current.applicationPdf.businessId,
-        {
-          confirmationPassword: values.password,
-          downloadReason: values.reason
-        }
+        { downloadReason: "零星采购审批单下载" }
       );
       showSuccess("采购审批单已开始下载。");
     }

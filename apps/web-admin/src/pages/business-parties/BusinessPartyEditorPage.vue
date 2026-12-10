@@ -29,7 +29,16 @@
       </div>
       <dl class="party-facts">
         <div><dt>单位名称</dt><dd>{{ partyName }}</dd></div>
-        <div><dt>统一社会信用代码</dt><dd class="jg-mono-code">{{ party.unifiedSocialCreditCode || "未填写" }}</dd></div>
+        <div>
+          <dt>统一社会信用代码</dt>
+          <dd>
+            <JgCopyText
+              :text="typeof party.unifiedSocialCreditCode === 'string' ? party.unifiedSocialCreditCode : ''"
+              label="统一社会信用代码"
+              empty-text="未填写"
+            />
+          </dd>
+        </div>
         <div><dt>创建人</dt><dd>{{ creatorName(party) }}</dd></div>
         <div><dt>创建时间</dt><dd>{{ dateLabel(party.createdAt) }}</dd></div>
       </dl>
@@ -107,7 +116,9 @@ import { computed, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgCopyText from "../../components/JgCopyText.vue";
 import { formatUnknownApiError } from "../../api/error-message";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { getBusinessParty, getBusinessPartyMaintenanceCapability, createBusinessPartyVersion, updateBusinessPartyStatus } from "../../api/contract-workbench.api";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
@@ -157,6 +168,16 @@ const versionColumns = [
 const loading = ref(false);
 const message = ref("");
 const partyName = computed(() => String(party.value?.name ?? "合作单位详情"));
+usePageTitle(
+  () =>
+    party.value
+      ? buildRecordPageTitle({
+          name: typeof party.value.name === "string" ? party.value.name : null,
+          fallback: "合作单位详情"
+        })
+      : "合作单位详情",
+  { fallback: "合作单位详情" }
+);
 
 function returnToPartyList() {
   const isChineseEntry = route.matched.some((record) => record.path === "/合作单位档案/:partyId");

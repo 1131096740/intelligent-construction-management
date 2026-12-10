@@ -92,6 +92,7 @@ import {
   readSpotPaymentLocalDraft,
   writeSpotPaymentLocalDraft
 } from "./spot-payment-local-draft";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 
 type ConfirmationKind = "review_approve" | "review_return" | "withdraw" | "void" | "download" | "abandon_payment_draft";
 interface ExecutionAttempt {
@@ -248,6 +249,17 @@ let executionFocusTimeout: number | null = null;
 
 const paymentId = computed(() => typeof route.params.paymentId === "string" ? route.params.paymentId : "");
 const payment = computed(() => detail.value?.payment ?? null);
+usePageTitle(
+  () =>
+    payment.value
+      ? buildRecordPageTitle({
+          code: payment.value.code,
+          name: payment.value.payee?.name ?? payment.value.payeeName,
+          fallback: "零星材料付款详情"
+        })
+      : "零星材料付款详情",
+  { fallback: "零星材料付款详情" }
+);
 const isRealPayment = computed(() => payment.value?.form === "real_payment");
 const canRegisterInWorkbench = computed(() => isRealPayment.value && actionEnabled("record_execution"));
 const reviewRequiresSelfReviewConfirmation = computed(() =>
@@ -1453,7 +1465,7 @@ async function confirmAction(values: { reason: string; password: string }) {
     } else if (confirmation.kind === "void") {
       await voidSpotProcurementPaymentWithCapability(current.payment.id, { reason: values.reason }); showSuccess("付款申请已作废。");
     } else if (confirmation.kind === "download") {
-      await downloadSpotProcurementPaymentApprovalFormWithCapability(current.payment.id, current.paymentPdf.businessType, current.paymentPdf.businessId, { confirmationPassword: values.password, downloadReason: values.reason }); showSuccess("付款审批单已开始下载。");
+      await downloadSpotProcurementPaymentApprovalFormWithCapability(current.payment.id, current.paymentPdf.businessType, current.paymentPdf.businessId, { downloadReason: "零星材料付款审批单下载" }); showSuccess("付款审批单已开始下载。");
     }
     confirmation.visible = false;
     if (nextPaymentId) {

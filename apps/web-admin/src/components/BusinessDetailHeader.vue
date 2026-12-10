@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { BusinessSummaryTone } from "./business-status-summary.config";
+import JgCopyText from "./JgCopyText.vue";
 import JgStatusTag from "./JgStatusTag.vue";
 
 const props = withDefaults(defineProps<{
@@ -44,7 +45,11 @@ const visibleFacts = computed(() => [
   <header class="business-detail-header">
     <div class="business-detail-header__layout">
       <div class="business-detail-header__main">
-        <span class="business-detail-header__code jg-mono-code">{{ businessCode }}</span>
+        <JgCopyText
+          class="business-detail-header__code"
+          :text="businessCode"
+          label="业务编号"
+        />
         <div class="business-detail-header__title-row">
           <div>
             <h1>{{ title }}</h1>

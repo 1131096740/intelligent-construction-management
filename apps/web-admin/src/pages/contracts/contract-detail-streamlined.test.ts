@@ -16,6 +16,7 @@ const runtime = vi.hoisted(() => ({
   bundle: vi.fn(),
   save: vi.fn(),
   fileCapability: vi.fn(),
+  createFileTicket: vi.fn(),
   apiFetch: vi.fn()
 }));
 
@@ -32,6 +33,7 @@ vi.mock("../../api/core-flow-read.api", async (importOriginal) => ({
   fetchContractDetail: runtime.detail,
   fetchContractLifecycleLedger: runtime.ledger,
   downloadApprovalForm: runtime.approvalPdf,
+  createPrivateFileDownloadTicket: runtime.createFileTicket,
   getPrivateFileDownloadTicketCapability: runtime.fileCapability,
   saveBlob: runtime.save
 }));
@@ -270,14 +272,23 @@ describe("streamlined contract detail", () => {
       documentContentFingerprint: null, status: "active", uploadedByUserId: "u-1",
       confirmedByUserId: "u-2", confirmedAt: "2026-12-01"
     }];
-    runtime.fileCapability.mockResolvedValue({ action: { key: "create_private_file_download_ticket", enabled: true } });
+    runtime.fileCapability.mockResolvedValue({
+      action: { key: "create_private_file_download_ticket", enabled: true },
+      availableActions: ["create_private_file_download_ticket"]
+    });
+    runtime.createFileTicket.mockResolvedValue({ downloadUrl: "/files/tickets/legacy-ticket-1" });
     const { html, buttons, bindings } = await renderDetail(data);
     expect(html).toContain("滨江工程");
     expect(html).toContain("双方盖章最终归档件");
     expect(html).not.toContain("含税合价合计");
     expect(buttons.has("下载 旧合同归档.pdf")).toBe(true);
     buttons.get("预览 旧合同归档.pdf")!();
-    await vi.waitFor(() => expect(bindings.sensitiveAction).toMatchObject({ visible: true, kind: "formalFilePreview" }));
+    await vi.waitFor(() => expect(bindings.documentPreview.value).toMatchObject({ name: "旧合同归档.pdf", type: "pdf" }));
     expect(runtime.fileCapability).toHaveBeenCalledWith("legacy-file");
+    expect(runtime.createFileTicket).toHaveBeenCalledWith("legacy-file", {
+      downloadReason: "合同详情在线预览",
+      accessMode: "preview"
+    });
+    expect(bindings.sensitiveAction.visible).toBe(false);
   });
 });

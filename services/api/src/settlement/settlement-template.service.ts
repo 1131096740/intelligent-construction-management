@@ -874,8 +874,10 @@ export class SettlementTemplateService {
     versionId: string,
     format: "xlsx" | "pdf",
     actorUserId: string,
-    downloadReason: string
+    downloadReason?: string
   ) {
+    const resolvedReason =
+      downloadReason?.trim() || (format === "pdf" ? "结算模板PDF预览下载" : "结算模板XLSX预览下载");
     const fileId = await this.prisma.$transaction(async (tx) => {
       await this.assertGovernance(tx, actorUserId);
       const version = await this.findVersion(tx, versionId);
@@ -903,7 +905,7 @@ export class SettlementTemplateService {
       });
       return selectedFileId;
     });
-    return this.files.createDownloadTicket(fileId, { actorUserId, downloadReason });
+    return this.files.createDownloadTicket(fileId, { actorUserId, downloadReason: resolvedReason });
   }
 
   async recommend(projectId: string, contractVersionId: string) {

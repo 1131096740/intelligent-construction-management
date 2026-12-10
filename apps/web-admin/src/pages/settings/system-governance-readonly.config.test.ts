@@ -70,7 +70,7 @@ describe("system governance readonly configuration", () => {
       "notification"
     ]);
     expect(configGroupById("file_download")?.items.map((item) => item.value)).toContain(
-      "当前密码 + 下载原因"
+      "登录态 + 实时单据权限（免密预览/下载）"
     );
     expect(configGroupById("notification")?.items.map((item) => item.value)).toContain("QQ 邮箱 SMTP");
   });

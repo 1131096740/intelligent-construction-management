@@ -1355,13 +1355,25 @@ describe("ProjectExpenseService", () => {
     expect(files.createDownloadTicket).not.toHaveBeenCalled();
   });
 
-  it("rejects attachment download ticket creation without a download reason", async () => {
+  it("allows attachment download ticket creation without password or manual reason and fills a structured audit reason", async () => {
     const prisma = {
       projectExpenseRequest: {
-        findFirst: jest.fn()
-      }
+        findFirst: jest.fn().mockResolvedValue({
+          id: "expense-1",
+          projectId: "project-1",
+          applicantUserId: "handler-1",
+          expenseType: "reimbursement",
+          attachmentFileId: "file-expense-1"
+        })
+      },
+      ...roleTables("finance_staff")
     };
-    const files = { createDownloadTicket: jest.fn() };
+    const files = {
+      createDownloadTicket: jest.fn().mockResolvedValue({
+        downloadUrl: "/files/file-expense-1/download",
+        fileName: "凭证.jpg"
+      })
+    };
     const service = new ProjectExpenseService(
       prisma as never,
       audit as never,
@@ -1369,18 +1381,33 @@ describe("ProjectExpenseService", () => {
       files as never
     );
 
-    await expect(
-      service.createAttachmentDownloadTicket(
-        "project-1",
-        "expense-1",
-        "finance-1",
-        "current-password",
-        " "
-      )
-    ).rejects.toThrow("附件下载原因必填");
-    expect(prisma.projectExpenseRequest.findFirst).not.toHaveBeenCalled();
+    const ticket = await service.createAttachmentDownloadTicket(
+      "project-1",
+      "expense-1",
+      "finance-1",
+      undefined,
+      " "
+    );
+    expect(ticket.downloadUrl).toBe("/files/file-expense-1/download");
     expect(auth.confirmPassword).not.toHaveBeenCalled();
-    expect(files.createDownloadTicket).not.toHaveBeenCalled();
+    expect(files.createDownloadTicket).toHaveBeenCalledWith("file-expense-1", {
+      actorUserId: "finance-1",
+      downloadReason: "项目支出附件下载"
+    });
+
+    await service.createAttachmentDownloadTicket(
+      "project-1",
+      "expense-1",
+      "finance-1",
+      undefined,
+      undefined,
+      "preview"
+    );
+    expect(files.createDownloadTicket).toHaveBeenLastCalledWith("file-expense-1", {
+      actorUserId: "finance-1",
+      downloadReason: "项目支出附件在线预览",
+      accessMode: "preview"
+    });
   });
 
   it("routes the project detail download through the same signed approval service", async () => {
@@ -1392,22 +1419,26 @@ describe("ProjectExpenseService", () => {
     expect(approvalForms.renderForDownload).toHaveBeenCalledWith("project_expense_request", "expense-1", "finance-1", "current-password", "审批单复核");
   });
 
-  it("rejects approval PDF download ticket creation without a download reason", async () => {
+  it("allows approval PDF download without password or manual reason while populating structured audit reason", async () => {
     const prisma = {
       projectExpenseRequest: {
-        findFirst: jest.fn()
-      },
-      pdfDocument: {
-        findFirst: jest.fn()
+        findFirst: jest.fn().mockResolvedValue({
+          id: "expense-1",
+          projectId: "project-1",
+          applicantUserId: "handler-1"
+        })
       },
       ...roleTables("finance_staff")
     };
-    const files = { createDownloadTicket: jest.fn() };
+    const result = { buffer: Buffer.from("signed-pdf"), fileName: "审批单.pdf" };
+    const approvalForms = { renderForDownload: jest.fn().mockResolvedValue(result) };
     const service = new ProjectExpenseService(
       prisma as never,
       audit as never,
       auth as never,
-      files as never
+      {} as never,
+      undefined,
+      approvalForms as never
     );
 
     await expect(
@@ -1415,14 +1446,18 @@ describe("ProjectExpenseService", () => {
         "project-1",
         "expense-1",
         "finance-1",
-        "current-password",
+        undefined,
         undefined
       )
-    ).rejects.toThrow("审批单下载原因必填");
-    expect(prisma.projectExpenseRequest.findFirst).not.toHaveBeenCalled();
-    expect(prisma.pdfDocument.findFirst).not.toHaveBeenCalled();
+    ).resolves.toBe(result);
     expect(auth.confirmPassword).not.toHaveBeenCalled();
-    expect(files.createDownloadTicket).not.toHaveBeenCalled();
+    expect(approvalForms.renderForDownload).toHaveBeenCalledWith(
+      "project_expense_request",
+      "expense-1",
+      "finance-1",
+      undefined,
+      "项目支出审批单下载"
+    );
   });
 
   it("uses a generic error when an actor cannot read the approval PDF", async () => {
