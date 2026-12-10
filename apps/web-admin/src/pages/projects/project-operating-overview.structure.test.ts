@@ -365,4 +365,11 @@ describe("project operating overview structure", () => {
     expect(source).toContain("结算台账");
     expect(source).toContain("drilldown-row--upward");
   });
+
+  it("displays nonOperatingIncome inside existing panels without adding a 5th OperatingMetricPanel", () => {
+    expect(source.match(/<OperatingMetricPanel\b/g)).toHaveLength(4);
+    expect(source).toContain("营业外收入（其他收入）");
+    expect(source).toContain("formatNonOperatingIncome(operating)");
+    expect(source).toContain("formatNonOperatingIncome(business)");
+  });
 });

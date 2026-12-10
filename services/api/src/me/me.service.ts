@@ -19,7 +19,12 @@ import { resolveGovernedFinalArchiveAccess } from "../contract/contract-final-ar
 import { readContractV2LifecycleContext } from "../contract/contract-v2-lifecycle-context";
 import { RegisteredPaymentExecutionService } from "../payment/registered-payment-execution.service";
 import { spotPurchaseWorkItems } from "../spot-procurement/spot-purchase-work-items";
-import { fundReviewWorkItems, fundTransferWorkItems } from "../fund-account/fund-account-work-items";
+import {
+  FUND_HISTORICAL_RECEIPT_WORK_ITEM_TYPES,
+  fundHistoricalReceiptWorkItems,
+  fundReviewWorkItems,
+  fundTransferWorkItems
+} from "../fund-account/fund-account-work-items";
 import { principalReturnWorkItems } from "./principal-return-work-items";
 import { generalRequestWorkItems } from "../general-procurement/general-procurement-request-work-items";
 import { rejectedApprovalCorrectionWorkItems } from "./rejected-approval-work-items";
@@ -1015,6 +1020,7 @@ export class MeService {
         () => contractHandlingWorkItems(this.prisma as Prisma.TransactionClient, userId, scopes, projectNameById),
         () => companyTransferWorkItems(this.prisma as Prisma.TransactionClient, userId, visibility),
         () => fundTransferWorkItems(this.prisma, userId),
+        () => fundHistoricalReceiptWorkItems(this.prisma, userId),
         () => this.contractTakeoverWorkItems(
           contractDraftProjectIds,
           ["needs_supplement"],
@@ -1143,6 +1149,7 @@ export class MeService {
       contractHandlingWorkItems(this.prisma as Prisma.TransactionClient, userId, scopes, projectNameById),
       companyTransferWorkItems(this.prisma as Prisma.TransactionClient, userId, visibility),
       fundTransferWorkItems(this.prisma, userId),
+      fundHistoricalReceiptWorkItems(this.prisma, userId),
       this.paymentExecutionWorkItems(
         userId,
         projectNameById,
@@ -1159,6 +1166,7 @@ export class MeService {
     await addContractRelationshipSummaries(this.prisma,pending);
     return pending.filter((item) =>
       ["registered_fund_transfer","company_transfer","contract_bank_verification","upward_receipt_match","contract_proxy_execution"].includes(item.businessType??"") ||
+      (FUND_HISTORICAL_RECEIPT_WORK_ITEM_TYPES as readonly string[]).includes(item.businessType ?? "") ||
       item.businessType === "registered_principal_return" ||
       item.businessType === "payment_request" ||
       item.businessType === "spot_procurement_payment" ||

@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { chinaDateOnly, normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { computed, reactive, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { fetchCompanyOwnedBankOptions, fetchFundAdvanceContributorOptions, FundAdvanceApiError, registerCompanyOwnedFund, registerFundAdvance,
   type FundAdvanceContributorOptions, type RegisterCompanyOwnedFundInput, type RegisterFundAdvanceInput } from "../../api/fund-account-advance.api";
 import type { FundAccount } from "../../api/fund-account.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 
 const props = defineProps<{ accounts: FundAccount[]; projects: Array<{ id: string; name: string }>; projectId?: string }>();
 const emit = defineEmits<{ saved: [] }>();
+const router = useRouter();
 const auth = useAuthStore();
 const actorId = computed(() => auth.user?.id ?? "");
 const visible = ref(false);
@@ -206,8 +209,15 @@ async function submit(replay: boolean) {
   }
 }
 
+function openFullScreenAdvanceCreate(projectId?: string) {
+  const query = projectId ? { projectId } : undefined;
+  openRouteInNewTab(router, { path: "/资金账户/垫资借款/新建", ...(query ? { query } : {}) });
+}
+
 watch(() => [props.projectId, accountOptions.value.length] as const, ([projectId, count]) => {
-  if (projectId && count && !visible.value && !pending.value) open();
+  if (projectId && count && !visible.value && !pending.value) {
+    void router.push({ path: "/资金账户/垫资借款/新建", query: { projectId } });
+  }
 }, { immediate: true });
 </script>
 
@@ -218,8 +228,8 @@ watch(() => [props.projectId, accountOptions.value.length] as const, ([projectId
   >
     <t-button
       v-if="accountOptions.length && !pending"
-      :disabled="!canSaveLocally || busy"
-      @click="open()"
+      :disabled="busy"
+      @click="openFullScreenAdvanceCreate(props.projectId)"
     >
       登记项目垫资
     </t-button>

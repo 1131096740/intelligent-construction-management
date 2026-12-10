@@ -1,9 +1,17 @@
 import { workItemNoticeAt } from "../me/work-item-notice-order";
 import { ConflictException, ForbiddenException } from "@nestjs/common";
 import type { PrismaService } from "../database/prisma.service";
+import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { currentFundTransferDuty, fundTransferCashAccess, fundTransferDutyLabel, FUND_TRANSFER_TARGET } from "./fund-account-transfer-duty";
 import type { WorkItem } from "../me/me.service";
 import { FUND_REVIEW_BUSINESS_TYPE, currentFundCompanyRoles, fundReviewDutyId, fundReviewerAvailable, loadFundReviewDuty, resolveFundReviewIdentity } from "./fund-account-duty";
+
+export const FUND_HISTORICAL_RECEIPT_WORK_ITEM_TYPES = [
+  "project_cash_return",
+  "fund_advance_receipt",
+  "non_operating_income",
+  "offline_paid_backfill"
+] as const;
 
 /** Current duty projection only. No task records or balance mutations. */
 export async function fundReviewWorkItems(prisma: PrismaService, userId: string, mode: "pending" | "started" | "delegated" = "pending"): Promise<WorkItem[]> {
@@ -59,5 +67,262 @@ export async function fundTransferWorkItems(prisma: PrismaService, userId: strin
         currentNode: action, nextAction: action, stayedText: "", targetPath: FUND_TRANSFER_TARGET, tone: "warning"
       }];
     });
+  });
+}
+
+function formatDecimalAmountText(value: { toFixed: (digits?: number) => string } | string | number): string {
+  const raw = typeof value === "object" && value !== null && typeof value.toFixed === "function"
+    ? value.toFixed(4)
+    : String(value);
+  const trimmed = raw.replace(/(\.\d*?[1-9])0+$/u, "$1").replace(/\.0+$/u, ".00");
+  return `¥${trimmed}`;
+}
+
+/**
+ * 资金账户三类历史收款（项目现金回流、垫资/借款、营业外收入）与线下已付补录待办投影：
+ * - 财务主管：所有 pending_review 单据进入「待复核（review）」分组；
+ * - 经办人（出纳等）：本人被退回的 returned 单据进入「待补资料（supplement）」分组。
+ */
+export async function fundHistoricalReceiptWorkItems(
+  prisma: PrismaService,
+  userId: string
+): Promise<WorkItem[]> {
+  if (!prisma || typeof prisma.$transaction !== "function") return [];
+  const hasAnyModel = Boolean(
+    prisma.projectCashReturnRegistration?.findMany ||
+    prisma.registeredFundAdvanceReceipt?.findMany ||
+    prisma.nonOperatingIncomeRegistration?.findMany ||
+    prisma.offlinePaidBackfillRecord?.findMany
+  );
+  if (!hasAnyModel) return [];
+
+  return prisma.$transaction(async (tx) => {
+    const roles = await currentFundCompanyRoles(tx, userId);
+    if (
+      !roles.some(
+        (role) =>
+          role === "finance_director" ||
+          role === "finance_staff" ||
+          role === "comprehensive_director"
+      )
+    ) {
+      return [];
+    }
+
+    const isFinanceDirector = roles.includes("finance_director");
+    const statusWhere = isFinanceDirector
+      ? { OR: [{ status: "pending_review" }, { status: "returned", createdByUserId: userId }] }
+      : { status: "returned", createdByUserId: userId };
+
+    const [cashReturns, advances, nonOpIncomes, backfills] = await Promise.all([
+      tx.projectCashReturnRegistration?.findMany
+        ? tx.projectCashReturnRegistration.findMany({
+            where: statusWhere,
+            orderBy: [{ updatedAt: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              revision: true,
+              netCashReceivedCents: true,
+              receivedOn: true,
+              createdByUserId: true,
+              createdAt: true,
+              returnedAt: true,
+              updatedAt: true,
+              project: { select: { id: true, name: true } },
+              createdBy: { select: { name: true } }
+            }
+          })
+        : Promise.resolve([]),
+      tx.registeredFundAdvanceReceipt?.findMany
+        ? tx.registeredFundAdvanceReceipt.findMany({
+            where: statusWhere,
+            orderBy: [{ updatedAt: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              revision: true,
+              amountYuan: true,
+              receivedOn: true,
+              contributorNameSnapshot: true,
+              createdByUserId: true,
+              createdAt: true,
+              returnedAt: true,
+              updatedAt: true,
+              account: { select: { kind: true, company: { select: { name: true } } } },
+              project: { select: { id: true, name: true } },
+              createdBy: { select: { name: true } }
+            }
+          })
+        : Promise.resolve([]),
+      tx.nonOperatingIncomeRegistration?.findMany
+        ? tx.nonOperatingIncomeRegistration.findMany({
+            where: statusWhere,
+            orderBy: [{ updatedAt: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              revision: true,
+              amountCents: true,
+              receivedOn: true,
+              accountNameSnapshot: true,
+              projectId: true,
+              projectNameSnapshot: true,
+              payerName: true,
+              createdByUserId: true,
+              createdAt: true,
+              returnedAt: true,
+              updatedAt: true,
+              createdBy: { select: { name: true } }
+            }
+          })
+        : Promise.resolve([]),
+      tx.offlinePaidBackfillRecord?.findMany
+        ? tx.offlinePaidBackfillRecord.findMany({
+            where: statusWhere,
+            orderBy: [{ updatedAt: "desc" }],
+            take: 100,
+            select: {
+              id: true,
+              code: true,
+              status: true,
+              revision: true,
+              paidAmountCents: true,
+              paidOn: true,
+              accountNameSnapshot: true,
+              projectId: true,
+              projectNameSnapshot: true,
+              summary: true,
+              createdByUserId: true,
+              createdByNameSnapshot: true,
+              createdAt: true,
+              returnedAt: true,
+              updatedAt: true
+            }
+          })
+        : Promise.resolve([])
+    ]);
+
+    const items: WorkItem[] = [];
+
+    for (const row of cashReturns) {
+      const isPending = row.status === "pending_review";
+      items.push({
+        [workItemNoticeAt]: (isPending ? row.updatedAt : row.returnedAt) ?? row.createdAt,
+        id: `project-cash-return:${row.id}:${row.status}:${row.revision}`,
+        type: isPending ? "approval" : "draft",
+        actionGroup: isPending ? "review" : "supplement",
+        businessType: "project_cash_return",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        title: isPending
+          ? `项目现金回流待复核（${row.code}）`
+          : `项目现金回流已退回待修改（${row.code}）`,
+        projectName: row.project?.name ?? "公共现金",
+        projectId: row.project?.id,
+        amountText: `¥${formatMoneyCentsAsYuan(row.netCashReceivedCents)}`,
+        currentNode: isPending ? "财务主管复核" : "已退回待修改",
+        stayedText: "",
+        nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
+        targetPath: `/资金账户/项目现金回流/${encodeURIComponent(row.id)}`,
+        tone: isPending ? "warning" : "danger",
+        applicantName: row.createdBy?.name,
+        canHandle: true
+      });
+    }
+
+    for (const row of advances) {
+      const isPending = row.status === "pending_review";
+      const accountName =
+        row.account?.kind === "public_cash"
+          ? "公共现金"
+          : (row.account?.company?.name ?? "公司资金账户");
+      items.push({
+        [workItemNoticeAt]: (isPending ? row.updatedAt : row.returnedAt) ?? row.createdAt,
+        id: `fund-advance-receipt:${row.id}:${row.status}:${row.revision}`,
+        type: isPending ? "approval" : "draft",
+        actionGroup: isPending ? "review" : "supplement",
+        businessType: "fund_advance_receipt",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        title: isPending
+          ? `${accountName}垫资/借款待复核（${row.code}）`
+          : `${accountName}垫资/借款已退回待修改（${row.code}）`,
+        projectName: row.project?.name ?? accountName,
+        projectId: row.project?.id,
+        amountText: formatDecimalAmountText(row.amountYuan),
+        currentNode: isPending ? "财务主管复核" : "已退回待修改",
+        stayedText: "",
+        nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
+        targetPath: `/资金账户/垫资借款/${encodeURIComponent(row.id)}`,
+        tone: isPending ? "warning" : "danger",
+        applicantName: row.createdBy?.name,
+        canHandle: true
+      });
+    }
+
+    for (const row of nonOpIncomes) {
+      const isPending = row.status === "pending_review";
+      items.push({
+        [workItemNoticeAt]: (isPending ? row.updatedAt : row.returnedAt) ?? row.createdAt,
+        id: `non-operating-income:${row.id}:${row.status}:${row.revision}`,
+        type: isPending ? "approval" : "draft",
+        actionGroup: isPending ? "review" : "supplement",
+        businessType: "non_operating_income",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        title: isPending
+          ? `${row.accountNameSnapshot}营业外收入待复核（${row.code}）`
+          : `${row.accountNameSnapshot}营业外收入已退回待修改（${row.code}）`,
+        projectName: row.projectNameSnapshot ?? "公司日常",
+        ...(row.projectId ? { projectId: row.projectId } : {}),
+        amountText: `¥${formatMoneyCentsAsYuan(row.amountCents)}`,
+        currentNode: isPending ? "财务主管复核" : "已退回待修改",
+        stayedText: "",
+        nextAction: isPending ? "复核确认或退回" : "修改重提或作废放弃",
+        targetPath: `/资金账户/营业外收入/${encodeURIComponent(row.id)}`,
+        tone: isPending ? "warning" : "danger",
+        applicantName: row.createdBy?.name,
+        canHandle: true
+      });
+    }
+
+    for (const row of backfills) {
+      const isPending = row.status === "pending_review";
+      items.push({
+        [workItemNoticeAt]: (isPending ? row.updatedAt : row.returnedAt) ?? row.createdAt,
+        id: `offline-paid-backfill:${row.id}:${row.status}:${row.revision}`,
+        type: isPending ? "approval" : "draft",
+        actionGroup: isPending ? "review" : "supplement",
+        businessType: "offline_paid_backfill",
+        businessId: row.id,
+        businessCode: row.code,
+        businessStatus: row.status,
+        title: isPending
+          ? `${row.accountNameSnapshot}线下已付补录待复核（${row.code}）`
+          : `${row.accountNameSnapshot}线下已付补录已退回待修改（${row.code}）`,
+        projectName: row.projectNameSnapshot ?? "公司日常",
+        ...(row.projectId ? { projectId: row.projectId } : {}),
+        amountText: `¥${formatMoneyCentsAsYuan(row.paidAmountCents)}`,
+        currentNode: isPending ? "财务主管复核" : "已退回待修改",
+        stayedText: "",
+        nextAction: isPending ? "复核确认或退回" : "修改并重新提交",
+        targetPath: `/线下已付补录/${encodeURIComponent(row.id)}`,
+        tone: isPending ? "warning" : "danger",
+        applicantName: row.createdByNameSnapshot,
+        canHandle: true
+      });
+    }
+
+    return items;
   });
 }

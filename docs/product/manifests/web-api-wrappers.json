@@ -7,14 +7,14 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 76,
-    "exportedFunctionCount": 798,
-    "transportWrapperCount": 779,
+    "apiModuleCount": 77,
+    "exportedFunctionCount": 821,
+    "transportWrapperCount": 802,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 864,
+    "mainRequestBindingCount": 887,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 805,
-    "productionConsumerCount": 654,
+    "requestEdgeCount": 828,
+    "productionConsumerCount": 677,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 473,
-    "reachableProductionModuleCount": 457
+    "productionModuleCount": 483,
+    "reachableProductionModuleCount": 467
   },
   "wrappers": [
     {
@@ -9626,6 +9626,60 @@
       "unreachableConsumers": []
     },
     {
+      "name": "cancelFundAdvance",
+      "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 368,
+          "method": "POST",
+          "path": "/fund-account-advance-receipts/:param/cancel",
+          "normalizedPath": "/fund-account-advance-receipts/:param/cancel",
+          "normalizedKey": "POST /fund-account-advance-receipts/:param/cancel",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "cancelFundAdvance"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmFundAdvance",
+      "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 326,
+          "method": "POST",
+          "path": "/fund-account-advance-receipts/:param/confirm",
+          "normalizedPath": "/fund-account-advance-receipts/:param/confirm",
+          "normalizedKey": "POST /fund-account-advance-receipts/:param/confirm",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmFundAdvance"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "fetchCompanyOwnedBankOptions",
       "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
       "kind": "transport",
@@ -9633,7 +9687,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 53,
+          "sourceLine": 270,
           "method": "GET",
           "path": "/fund-account-advance-receipts/company-owned-bank-options?:param",
           "normalizedPath": "/fund-account-advance-receipts/company-owned-bank-options",
@@ -9660,7 +9714,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 41,
+          "sourceLine": 210,
           "method": "GET",
           "path": "/fund-account-advance-receipts/contributor-options",
           "normalizedPath": "/fund-account-advance-receipts/contributor-options",
@@ -9674,7 +9728,64 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/funds/FundAccountAdvanceReceipt.vue"
+        "apps/web-admin/src/pages/funds/FundAccountAdvanceReceipt.vue",
+        "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchFundAdvanceDetail",
+      "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 239,
+          "method": "GET",
+          "path": "/fund-account-advance-receipts/:param",
+          "normalizedPath": "/fund-account-advance-receipts/:param",
+          "normalizedKey": "GET /fund-account-advance-receipts/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchFundAdvanceDetail"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+        "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchFundAdvances",
+      "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 232,
+          "method": "GET",
+          "path": "/fund-account-advance-receipts",
+          "normalizedPath": "/fund-account-advance-receipts",
+          "normalizedKey": "GET /fund-account-advance-receipts",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchFundAdvances"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
+        "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -9687,7 +9798,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 72,
+          "sourceLine": 311,
           "method": "POST",
           "path": "/fund-account-advance-receipts/company-owned",
           "normalizedPath": "/fund-account-advance-receipts/company-owned",
@@ -9714,7 +9825,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 66,
+          "sourceLine": 297,
           "method": "POST",
           "path": "/fund-account-advance-receipts",
           "normalizedPath": "/fund-account-advance-receipts",
@@ -9727,8 +9838,201 @@
           ]
         }
       ],
+      "testConsumers": [
+        "apps/web-admin/src/api/fund-receipt-apis.test.ts"
+      ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/funds/FundAccountAdvanceReceipt.vue"
+        "apps/web-admin/src/pages/funds/FundAccountAdvanceReceipt.vue",
+        "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "resubmitFundAdvance",
+      "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 354,
+          "method": "POST",
+          "path": "/fund-account-advance-receipts/:param/resubmit",
+          "normalizedPath": "/fund-account-advance-receipts/:param/resubmit",
+          "normalizedKey": "POST /fund-account-advance-receipts/:param/resubmit",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "resubmitFundAdvance"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "returnFundAdvance",
+      "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 340,
+          "method": "POST",
+          "path": "/fund-account-advance-receipts/:param/return",
+          "normalizedPath": "/fund-account-advance-receipts/:param/return",
+          "normalizedKey": "POST /fund-account-advance-receipts/:param/return",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "returnFundAdvance"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reverseFundAdvance",
+      "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 389,
+          "method": "POST",
+          "path": "/fund-account-advance-receipts/:param/reversals",
+          "normalizedPath": "/fund-account-advance-receipts/:param/reversals",
+          "normalizedKey": "POST /fund-account-advance-receipts/:param/reversals",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reverseFundAdvance"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadFundAdvanceEvidence",
+      "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 252,
+          "method": "POST",
+          "path": "/fund-account-advance-receipts/evidence-file-uploads",
+          "normalizedPath": "/fund-account-advance-receipts/evidence-file-uploads",
+          "normalizedKey": "POST /fund-account-advance-receipts/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadFundAdvanceEvidence"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "cancelProjectCashReturn",
+      "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 348,
+          "method": "POST",
+          "path": "/project-cash-returns/:param/cancel",
+          "normalizedPath": "/project-cash-returns/:param/cancel",
+          "normalizedKey": "POST /project-cash-returns/:param/cancel",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "cancelProjectCashReturn"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmProjectCashReturn",
+      "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 306,
+          "method": "POST",
+          "path": "/project-cash-returns/:param/confirm",
+          "normalizedPath": "/project-cash-returns/:param/confirm",
+          "normalizedKey": "POST /project-cash-returns/:param/confirm",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmProjectCashReturn"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchProjectCashReturnDetail",
+      "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 259,
+          "method": "GET",
+          "path": "/project-cash-returns/:param",
+          "normalizedPath": "/project-cash-returns/:param",
+          "normalizedKey": "GET /project-cash-returns/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchProjectCashReturnDetail"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+        "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -9741,7 +10045,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 137,
+          "sourceLine": 234,
           "method": "GET",
           "path": "/project-cash-returns/options?:param",
           "normalizedPath": "/project-cash-returns/options",
@@ -9755,7 +10059,7 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+        "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -9768,7 +10072,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 148,
+          "sourceLine": 252,
           "method": "GET",
           "path": "/project-cash-returns",
           "normalizedPath": "/project-cash-returns",
@@ -9782,6 +10086,7 @@
         }
       ],
       "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
         "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
       ],
       "testConsumers": [],
@@ -9795,7 +10100,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 175,
+          "sourceLine": 281,
           "method": "POST",
           "path": "/project-cash-returns",
           "normalizedPath": "/project-cash-returns",
@@ -9808,8 +10113,64 @@
           ]
         }
       ],
+      "testConsumers": [
+        "apps/web-admin/src/api/fund-receipt-apis.test.ts"
+      ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+        "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "resubmitProjectCashReturn",
+      "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 334,
+          "method": "POST",
+          "path": "/project-cash-returns/:param/resubmit",
+          "normalizedPath": "/project-cash-returns/:param/resubmit",
+          "normalizedKey": "POST /project-cash-returns/:param/resubmit",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "resubmitProjectCashReturn"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "returnProjectCashReturn",
+      "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 320,
+          "method": "POST",
+          "path": "/project-cash-returns/:param/return",
+          "normalizedPath": "/project-cash-returns/:param/return",
+          "normalizedKey": "POST /project-cash-returns/:param/return",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "returnProjectCashReturn"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -9822,7 +10183,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 197,
+          "sourceLine": 366,
           "method": "POST",
           "path": "/project-cash-returns/:param/reversals",
           "normalizedPath": "/project-cash-returns/:param/reversals",
@@ -9836,7 +10197,7 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+        "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -9849,7 +10210,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 158,
+          "sourceLine": 269,
           "method": "POST",
           "path": "/project-cash-returns/evidence-file-uploads",
           "normalizedPath": "/project-cash-returns/evidence-file-uploads",
@@ -9863,7 +10224,7 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+        "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -9961,7 +10322,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 198,
+          "sourceLine": 215,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/confirm",
           "normalizedPath": "/fund-accounts/registrations/:param/confirm",
@@ -9988,7 +10349,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 199,
+          "sourceLine": 216,
           "method": "GET",
           "path": "/fund-accounts/:param",
           "normalizedPath": "/fund-accounts/:param",
@@ -10002,7 +10363,9 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/funds/FundAccountsPage.vue"
+        "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
+        "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue",
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -10015,7 +10378,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 194,
+          "sourceLine": 211,
           "method": "GET",
           "path": "/fund-accounts",
           "normalizedPath": "/fund-accounts",
@@ -10032,6 +10395,7 @@
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
         "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
         "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
+        "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
         "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue",
         "apps/web-admin/src/pages/payments/RegisteredPaymentExecutionPanel.vue",
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue"
@@ -10047,7 +10411,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 200,
+          "sourceLine": 217,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param",
           "normalizedPath": "/fund-accounts/registrations/:param",
@@ -10074,7 +10438,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 203,
+          "sourceLine": 220,
           "method": "GET",
           "path": "/fund-accounts/registrations/:param/review",
           "normalizedPath": "/fund-accounts/registrations/:param/review",
@@ -10101,7 +10465,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 196,
+          "sourceLine": 213,
           "method": "POST",
           "path": "/fund-accounts/openings",
           "normalizedPath": "/fund-accounts/openings",
@@ -10128,7 +10492,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 197,
+          "sourceLine": 214,
           "method": "POST",
           "path": "/fund-accounts/corrections",
           "normalizedPath": "/fund-accounts/corrections",
@@ -10155,7 +10519,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 201,
+          "sourceLine": 218,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/return",
           "normalizedPath": "/fund-accounts/registrations/:param/return",
@@ -10182,7 +10546,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 202,
+          "sourceLine": 219,
           "method": "POST",
           "path": "/fund-accounts/registrations/:param/withdraw",
           "normalizedPath": "/fund-accounts/registrations/:param/withdraw",
@@ -12431,6 +12795,280 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue"
       ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "cancelNonOperatingIncome",
+      "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 303,
+          "method": "POST",
+          "path": "/non-operating-incomes/:param/cancel",
+          "normalizedPath": "/non-operating-incomes/:param/cancel",
+          "normalizedKey": "POST /non-operating-incomes/:param/cancel",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "cancelNonOperatingIncome"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "confirmNonOperatingIncome",
+      "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 261,
+          "method": "POST",
+          "path": "/non-operating-incomes/:param/confirm",
+          "normalizedPath": "/non-operating-incomes/:param/confirm",
+          "normalizedKey": "POST /non-operating-incomes/:param/confirm",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "confirmNonOperatingIncome"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchNonOperatingIncomeDetail",
+      "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 211,
+          "method": "GET",
+          "path": "/non-operating-incomes/:param",
+          "normalizedPath": "/non-operating-incomes/:param",
+          "normalizedKey": "GET /non-operating-incomes/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchNonOperatingIncomeDetail"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchNonOperatingIncomeOptions",
+      "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 182,
+          "method": "GET",
+          "path": "/non-operating-incomes/options",
+          "normalizedPath": "/non-operating-incomes/options",
+          "normalizedKey": "GET /non-operating-incomes/options",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchNonOperatingIncomeOptions"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchNonOperatingIncomes",
+      "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 204,
+          "method": "GET",
+          "path": "/non-operating-incomes",
+          "normalizedPath": "/non-operating-incomes",
+          "normalizedKey": "GET /non-operating-incomes",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchNonOperatingIncomes"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
+        "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "registerNonOperatingIncome",
+      "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 236,
+          "method": "POST",
+          "path": "/non-operating-incomes",
+          "normalizedPath": "/non-operating-incomes",
+          "normalizedKey": "POST /non-operating-incomes",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "registerNonOperatingIncome"
+            ]
+          ]
+        }
+      ],
+      "testConsumers": [
+        "apps/web-admin/src/api/fund-receipt-apis.test.ts"
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
+      ],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "resubmitNonOperatingIncome",
+      "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 289,
+          "method": "POST",
+          "path": "/non-operating-incomes/:param/resubmit",
+          "normalizedPath": "/non-operating-incomes/:param/resubmit",
+          "normalizedKey": "POST /non-operating-incomes/:param/resubmit",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "resubmitNonOperatingIncome"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "returnNonOperatingIncome",
+      "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 275,
+          "method": "POST",
+          "path": "/non-operating-incomes/:param/return",
+          "normalizedPath": "/non-operating-incomes/:param/return",
+          "normalizedKey": "POST /non-operating-incomes/:param/return",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "returnNonOperatingIncome"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "reverseNonOperatingIncome",
+      "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 324,
+          "method": "POST",
+          "path": "/non-operating-incomes/:param/reversals",
+          "normalizedPath": "/non-operating-incomes/:param/reversals",
+          "normalizedKey": "POST /non-operating-incomes/:param/reversals",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "reverseNonOperatingIncome"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "uploadNonOperatingIncomeEvidence",
+      "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 224,
+          "method": "POST",
+          "path": "/non-operating-incomes/evidence-file-uploads",
+          "normalizedPath": "/non-operating-incomes/evidence-file-uploads",
+          "normalizedKey": "POST /non-operating-incomes/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadNonOperatingIncomeEvidence"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
+      ],
+      "testConsumers": [],
       "unreachableConsumers": []
     },
     {
@@ -14761,7 +15399,12 @@
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
         "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
         "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue",
+        "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+        "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue",
+        "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
         "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+        "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue",
         "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
@@ -14895,7 +15538,12 @@
         "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
         "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
+        "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+        "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue",
+        "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
         "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+        "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+        "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue",
         "apps/web-admin/src/pages/funds/OfflinePaidBackfillDetailPage.vue",
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
         "apps/web-admin/src/pages/payments/PaymentDetailPage.vue",

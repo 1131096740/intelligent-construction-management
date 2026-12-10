@@ -150,14 +150,139 @@ describe("fund-account-ledger.helpers", () => {
     });
   });
 
-  it("buildLedgerCsv 生成带 UTF-8 BOM 的标准对账单并防止文本列公式注入", () => {
+  it("buildLedgerCsv 生成带 UTF-8 BOM 的标准对账单，包含原单金额与口径列并防止公式注入", () => {
     const csv = buildLedgerCsv([
-      makeEntry({ reason: "=HYPERLINK(\"bad\"), 现场采购" })
+      makeEntry({ reason: "=HYPERLINK(\"bad\"), 现场采购" }),
+      makeEntry({
+        id: "noi:hist-1",
+        entrySource: "non_operating_income",
+        businessKind: "non_operating_income",
+        businessKindLabel: "营业外收入",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "3200.0000",
+        balanceAfterYuan: null,
+        reason: "历史废钢变卖"
+      })
     ]);
     expect(csv.startsWith("\uFEFF")).toBe(true);
-    expect(csv).toContain("业务日期,资金账户,业务类型");
+    expect(csv).toContain("业务日期,资金账户,业务类型,状态,口径（实时动余额 / 已含期初）");
+    expect(csv).toContain("原单金额（元）,本次变动金额（元）,变动后余额（元）");
     expect(csv).not.toContain("'-5,481.00");
     expect(csv).toContain("\"-5,481.00\"");
+    expect(csv).toContain("已含期初（不动余额）");
+    expect(csv).toContain("\"3,200.00\",0.00,");
     expect(csv).toContain("\"'=HYPERLINK(\"\"bad\"\"), 现场采购\"");
+  });
+
+  it("filterLedgerEntries 严格执行双门禁并支持营业外收入与垫资冲销分组，summarizeLedgerEntries 严格排除未生效与已含期初", () => {
+    const entries: FundAccountLedgerEntry[] = [
+      makeEntry({
+        id: "noi:confirmed-hist",
+        entrySource: "non_operating_income",
+        businessKind: "non_operating_income",
+        status: "confirmed",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "2000.0000"
+      }),
+      makeEntry({
+        id: "noi:pending-hist",
+        entrySource: "non_operating_income",
+        businessKind: "non_operating_income",
+        status: "pending_review",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "900.0000"
+      }),
+      makeEntry({
+        id: "adv:rev-1",
+        entrySource: "advance_receipt",
+        businessKind: "advance_reversal",
+        status: "confirmed",
+        affectsBalance: true,
+        includedInOpening: false,
+        direction: "outflow",
+        changeYuan: "-1000.0000",
+        originalAmountYuan: "1000.0000"
+      }),
+      makeEntry({
+        id: "noi:post-1",
+        entrySource: "non_operating_income",
+        businessKind: "non_operating_income",
+        status: "confirmed",
+        affectsBalance: true,
+        includedInOpening: false,
+        direction: "inflow",
+        changeYuan: "+2500.0000",
+        originalAmountYuan: "2500.0000"
+      })
+    ];
+
+    // 仅勾选包含已含期初时，绝不泄露 pending_review 历史单据
+    const openingOnly = filterLedgerEntries(entries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(openingOnly.map(item => item.id)).toContain("noi:confirmed-hist");
+    expect(openingOnly.map(item => item.id)).not.toContain("noi:pending-hist");
+
+    // 营业外收入分组与垫资冲销分组命中正确
+    const nonOpGroup = filterLedgerEntries(entries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "non_operating_income",
+      keyword: "",
+      includeNonEffective: true,
+      includeOpeningIncluded: true
+    });
+    expect(nonOpGroup.map(item => item.id).sort()).toEqual(["noi:confirmed-hist", "noi:pending-hist", "noi:post-1"]);
+
+    const advanceGroup = filterLedgerEntries(entries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "advance_and_return",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: false
+    });
+    expect(advanceGroup.map(item => item.id)).toEqual(["adv:rev-1"]);
+
+    // 汇总严格排除 includedInOpening 与非 confirmed（即使 affectsBalance 异常为 true）
+    const summary = summarizeLedgerEntries([
+      ...entries,
+      makeEntry({
+        id: "corrupt:hist",
+        status: "confirmed",
+        affectsBalance: true,
+        includedInOpening: true,
+        direction: "inflow",
+        changeYuan: "+8888.0000"
+      })
+    ]);
+    expect(summary).toEqual({
+      totalCount: 5,
+      businessCount: 2,
+      inflowYuan: "2500.0000",
+      outflowYuan: "1000.0000",
+      netYuan: "+1500.0000",
+      netSign: "positive"
+    });
   });
 });

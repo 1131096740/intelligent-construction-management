@@ -118,6 +118,18 @@ export function formatExecutiveMoneyCents(value: MoneyCents | null): string {
   return value === null ? "—" : `¥${centsTextToYuanText(value)}`;
 }
 
+export function formatNonOperatingIncome(
+  input: { nonOperatingIncomeYuan?: string | null; nonOperatingIncomeCents?: string | null } | null | undefined
+): string {
+  if (input?.nonOperatingIncomeYuan != null) {
+    return formatYuanDisplay(input.nonOperatingIncomeYuan, { emptyText: "¥0.00" });
+  }
+  if (input?.nonOperatingIncomeCents != null) {
+    return formatCentsDisplay(input.nonOperatingIncomeCents, { emptyText: "¥0.00" });
+  }
+  return "¥0.00";
+}
+
 export function formatV2ContractAmount(input: V2ContractAmountInput): string {
   const emptyText = input.emptyText ?? "暂无数据";
   const unknownCount = input.unknownCount ?? 0;

@@ -85,21 +85,32 @@ const BUSINESS_TYPE_GROUPS: Record<string, WorkItemActionGroupKey> = {
   upward_contract_amount_revision: "review",
   contract_bank_verification: "review",
   contract_proxy_execution: "review",
-  upward_receipt_match: "review"
+  upward_receipt_match: "review",
+  project_cash_return: "review",
+  fund_advance_receipt: "review",
+  non_operating_income: "review",
+  offline_paid_backfill: "review"
 };
 
 const UPLOAD_OR_SIGNATURE = /上传|签署|盖章|补录|填写|补充/;
 const SEAL = /用章/;
 const RECHECK = /复核|核对|核验|确认/;
+const RETURNED_REVISE = /已退回|修改重提|作废放弃|修改并重新提交/;
 
 export function workItemActionGroup(item: WorkItemActionGroupInput): WorkItemActionGroupKey {
   if (item.actionGroup) return item.actionGroup;
+  const text = `${item.title ?? ""} ${item.currentNode ?? ""} ${item.nextAction ?? ""}`;
+  if (
+    item.businessType &&
+    ["project_cash_return", "fund_advance_receipt", "non_operating_income", "offline_paid_backfill"].includes(item.businessType)
+  ) {
+    return item.type === "draft" || RETURNED_REVISE.test(text) ? "supplement" : "review";
+  }
   const businessTypeGroup = item.businessType
     ? BUSINESS_TYPE_GROUPS[item.businessType]
     : undefined;
   if (businessTypeGroup) return businessTypeGroup;
 
-  const text = `${item.title ?? ""} ${item.currentNode ?? ""} ${item.nextAction ?? ""}`;
   if (item.type === "approval") return "approval";
   if (item.type === "procurement") return "procurement";
   if (item.type === "payment_execution") return "payment";

@@ -349,6 +349,7 @@ const projectionFactItems = computed(() => {
     { label: "投影截止时间", value: projection ? formatDateTime(projection.cutoffAt) : "—" },
     { label: "完整性", value: projection?.view.integrity.statusLabel ?? "—" },
     { label: "已确认收入", value: formatCents(projection?.view.operating.confirmedIncomeCents) },
+    { label: "营业外收入", value: formatCents(projection?.view.operating.nonOperatingIncomeCents ?? "0") },
     { label: "已确认成本", value: formatCents(projection?.view.operating.confirmedCostCents) },
     { label: "预计待清算费用", value: formatCents(projection?.view.profitAndLoss.estimatedClearingExpenseCents) }
   ];

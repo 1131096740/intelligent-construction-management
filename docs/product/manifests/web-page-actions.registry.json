@@ -10352,78 +10352,6 @@
       ]
     },
     {
-      "id": "fund-cash-return.evidence.upload",
-      "usage": "background",
-      "routePaths": [
-        "/资金账户"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "uploadCashReturnEvidenceWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canRegister"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
-          "name": "uploadProjectCashReturnEvidence"
-        }
-      ]
-    },
-    {
-      "id": "fund-cash-return.register",
-      "usage": "background",
-      "routePaths": [
-        "/资金账户"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "registerCashReturnWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canRegister"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
-          "name": "registerProjectCashReturn"
-        }
-      ]
-    },
-    {
-      "id": "fund-cash-return.reverse",
-      "usage": "background",
-      "routePaths": [
-        "/资金账户"
-      ],
-      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
-      "trigger": {
-        "element": "module",
-        "event": "call",
-        "handler": "reverseCashReturnWithCapability"
-      },
-      "semantic": "business_write",
-      "capability": {
-        "kind": "server_boolean",
-        "source": "capability.canRegister"
-      },
-      "wrappers": [
-        {
-          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
-          "name": "reverseProjectCashReturn"
-        }
-      ]
-    },
-    {
       "id": "fund-cash-return.evidence.download",
       "usage": "background",
       "routePaths": [
@@ -11380,6 +11308,644 @@
         {
           "apiFile": "apps/web-admin/src/api/auth-sessions.api.ts",
           "name": "revokeOtherActiveSessions"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/新建",
+        "/资金账户/项目现金回流/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadCashReturnEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegister"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "uploadProjectCashReturnEvidence"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.register",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/新建",
+        "/资金账户/项目现金回流/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "registerCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegister"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "registerProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/新建",
+        "/资金账户/项目现金回流/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "resubmitProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "confirmProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.return",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "returnProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "cancelProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseCashReturnWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "name": "reverseProjectCashReturn"
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadCashReturnFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/新建",
+        "/资金账户/垫资借款/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadAdvanceEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterAdvance"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "uploadFundAdvanceEvidence"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.form.register",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/新建",
+        "/资金账户/垫资借款/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "registerAdvanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterAdvance"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "registerFundAdvance"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/新建",
+        "/资金账户/垫资借款/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitAdvanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "resubmitFundAdvance"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmAdvanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "confirmFundAdvance"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.return",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnAdvanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "returnFundAdvance"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelAdvanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "cancelFundAdvance"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseAdvanceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "name": "reverseFundAdvance"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadAdvanceFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.list.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadAdvanceEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/新建",
+        "/资金账户/营业外收入/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadNonOperatingIncomeEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterAdvance"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "uploadNonOperatingIncomeEvidence"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.register",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/新建",
+        "/资金账户/营业外收入/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "registerNonOperatingIncomeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterAdvance"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "registerNonOperatingIncome"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/新建",
+        "/资金账户/营业外收入/:id/修改"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitNonOperatingIncomeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "resubmitNonOperatingIncome"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmNonOperatingIncomeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "confirmNonOperatingIncome"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.return",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnNonOperatingIncomeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "returnNonOperatingIncome"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelNonOperatingIncomeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "cancelNonOperatingIncome"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseNonOperatingIncomeWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "name": "reverseNonOperatingIncome"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadNonOperatingIncomeFileWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.list.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadNonOperatingIncomeEvidenceWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "name": "downloadPrivateFileByTicket"
         }
       ]
     }

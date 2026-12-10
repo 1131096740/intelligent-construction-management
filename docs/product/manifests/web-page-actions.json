@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 450,
+    "registeredActionCount": 473,
     "pageActionCount": 97,
-    "backgroundActionCount": 353,
-    "reachableVueFileCount": 257,
-    "routeRootCount": 89,
-    "totalVueFileCount": 263,
-    "parsedVueFileCount": 263,
-    "reachableProductionModuleCount": 457,
-    "templateEventDirectiveCount": 1621,
+    "backgroundActionCount": 376,
+    "reachableVueFileCount": 265,
+    "routeRootCount": 98,
+    "totalVueFileCount": 271,
+    "parsedVueFileCount": 271,
+    "reachableProductionModuleCount": 467,
+    "templateEventDirectiveCount": 1680,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 453,
-    "candidateProductionMutationConsumerCount": 453,
-    "acceptedProductionMutationConsumerCount": 453,
-    "productionMutationConsumerPairCount": 453,
+    "coveredProductionMutationConsumerCount": 476,
+    "candidateProductionMutationConsumerCount": 476,
+    "acceptedProductionMutationConsumerCount": 476,
+    "productionMutationConsumerPairCount": 476,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 473,
-    "reachableProductionModuleCount": 457,
-    "totalVueFileCount": 263,
-    "parsedVueFileCount": 263
+    "totalProductionModuleCount": 483,
+    "reachableProductionModuleCount": 467,
+    "totalVueFileCount": 271,
+    "parsedVueFileCount": 271
   },
   "actions": [
     {
@@ -8092,7 +8092,7 @@
         "event": "call",
         "handler": "submitCostAttribution",
         "kind": "background_call",
-        "sourceLine": 3017,
+        "sourceLine": 3025,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8160,7 +8160,7 @@
         "event": "call",
         "handler": "submitCostAttributionReview",
         "kind": "background_call",
-        "sourceLine": 3060,
+        "sourceLine": 3068,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12663,7 +12663,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 1067,
+        "sourceLine": 1379,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12728,7 +12728,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 958,
+        "sourceLine": 1270,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12797,7 +12797,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 965,
+        "sourceLine": 1277,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12866,7 +12866,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1060,
+        "sourceLine": 1372,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12932,7 +12932,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1081,
+        "sourceLine": 1393,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -12985,6 +12985,515 @@
       ]
     },
     {
+      "id": "fund-advance.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelAdvanceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 114,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "wrapper": "cancelFundAdvance",
+          "method": "POST",
+          "path": "/fund-account-advance-receipts/:param/cancel",
+          "normalizedKey": "POST /fund-account-advance-receipts/:param/cancel",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/fund-account-advance-receipts/:id/cancel",
+            "normalizedKey": "POST /fund-account-advance-receipts/:param/cancel",
+            "controller": "FundAccountAdvanceController",
+            "handler": "cancel",
+            "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "cancelAdvanceWithCapability",
+              "cancelFundAdvance"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmAdvanceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 94,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "wrapper": "confirmFundAdvance",
+          "method": "POST",
+          "path": "/fund-account-advance-receipts/:param/confirm",
+          "normalizedKey": "POST /fund-account-advance-receipts/:param/confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/fund-account-advance-receipts/:id/confirm",
+            "normalizedKey": "POST /fund-account-advance-receipts/:param/confirm",
+            "controller": "FundAccountAdvanceController",
+            "handler": "confirm",
+            "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmAdvanceWithCapability",
+              "confirmFundAdvance"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadAdvanceFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 84,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadAdvanceFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 148,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadAdvanceFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 148,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id/修改",
+        "/资金账户/垫资借款/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/垫资借款/:id/修改",
+        "/资金账户/垫资借款/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadAdvanceEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 192,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterAdvance",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "wrapper": "uploadFundAdvanceEvidence",
+          "method": "POST",
+          "path": "/fund-account-advance-receipts/evidence-file-uploads",
+          "normalizedKey": "POST /fund-account-advance-receipts/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/fund-account-advance-receipts/evidence-file-uploads",
+            "normalizedKey": "POST /fund-account-advance-receipts/evidence-file-uploads",
+            "controller": "FundAccountAdvanceController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadAdvanceEvidenceWithCapability",
+              "uploadFundAdvanceEvidence"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.form.register",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id/修改",
+        "/资金账户/垫资借款/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/垫资借款/:id/修改",
+        "/资金账户/垫资借款/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "registerAdvanceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 203,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterAdvance",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "wrapper": "registerFundAdvance",
+          "method": "POST",
+          "path": "/fund-account-advance-receipts",
+          "normalizedKey": "POST /fund-account-advance-receipts",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/fund-account-advance-receipts",
+            "normalizedKey": "POST /fund-account-advance-receipts",
+            "controller": "FundAccountAdvanceController",
+            "handler": "register",
+            "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "registerAdvanceWithCapability",
+              "registerFundAdvance"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.list.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "ownerRoutePaths": [
+        "/资金余额复核/:registrationId",
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadAdvanceEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 91,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadAdvanceEvidenceWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 148,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceReceiptsPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadAdvanceEvidenceWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 148,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "fund-advance.recover-original",
       "usage": "page_action",
       "routePaths": [
@@ -13000,7 +13509,7 @@
         "event": "click",
         "handler": "retryPending",
         "kind": "event",
-        "sourceLine": 247,
+        "sourceLine": 257,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -13107,7 +13616,7 @@
         "event": "confirm",
         "handler": "submitRegistration",
         "kind": "event",
-        "sourceLine": 263,
+        "sourceLine": 273,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -13199,6 +13708,460 @@
       ]
     },
     {
+      "id": "fund-advance.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id/修改",
+        "/资金账户/垫资借款/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/垫资借款/:id/修改",
+        "/资金账户/垫资借款/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitAdvanceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 212,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "wrapper": "resubmitFundAdvance",
+          "method": "POST",
+          "path": "/fund-account-advance-receipts/:param/resubmit",
+          "normalizedKey": "POST /fund-account-advance-receipts/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/fund-account-advance-receipts/:id/resubmit",
+            "normalizedKey": "POST /fund-account-advance-receipts/:param/resubmit",
+            "controller": "FundAccountAdvanceController",
+            "handler": "resubmit",
+            "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitAdvanceWithCapability",
+              "resubmitFundAdvance"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.return",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnAdvanceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 104,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "wrapper": "returnFundAdvance",
+          "method": "POST",
+          "path": "/fund-account-advance-receipts/:param/return",
+          "normalizedKey": "POST /fund-account-advance-receipts/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/fund-account-advance-receipts/:id/return",
+            "normalizedKey": "POST /fund-account-advance-receipts/:param/return",
+            "controller": "FundAccountAdvanceController",
+            "handler": "returnRecord",
+            "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "returnAdvanceWithCapability",
+              "returnFundAdvance"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-advance.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/垫资借款/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseAdvanceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 124,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-advance.api.ts",
+          "wrapper": "reverseFundAdvance",
+          "method": "POST",
+          "path": "/fund-account-advance-receipts/:param/reversals",
+          "normalizedKey": "POST /fund-account-advance-receipts/:param/reversals",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/fund-account-advance-receipts/:id/reversals",
+            "normalizedKey": "POST /fund-account-advance-receipts/:param/reversals",
+            "controller": "FundAccountAdvanceController",
+            "handler": "reverse",
+            "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundAdvanceDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseAdvanceWithCapability",
+              "reverseFundAdvance"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelCashReturnWithCapability",
+        "kind": "background_call",
+        "sourceLine": 103,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "wrapper": "cancelProjectCashReturn",
+          "method": "POST",
+          "path": "/project-cash-returns/:param/cancel",
+          "normalizedKey": "POST /project-cash-returns/:param/cancel",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-cash-returns/:id/cancel",
+            "normalizedKey": "POST /project-cash-returns/:param/cancel",
+            "controller": "FundAccountCashReturnController",
+            "handler": "cancel",
+            "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "cancelCashReturnWithCapability",
+              "cancelProjectCashReturn"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmCashReturnWithCapability",
+        "kind": "background_call",
+        "sourceLine": 83,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "wrapper": "confirmProjectCashReturn",
+          "method": "POST",
+          "path": "/project-cash-returns/:param/confirm",
+          "normalizedKey": "POST /project-cash-returns/:param/confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-cash-returns/:id/confirm",
+            "normalizedKey": "POST /project-cash-returns/:param/confirm",
+            "controller": "FundAccountCashReturnController",
+            "handler": "confirm",
+            "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmCashReturnWithCapability",
+              "confirmProjectCashReturn"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadCashReturnFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 73,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadCashReturnFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 148,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadCashReturnFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 148,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "fund-cash-return.evidence.download",
       "usage": "background",
       "routePaths": [
@@ -13214,7 +14177,7 @@
         "event": "call",
         "handler": "downloadCashReturnEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 261,
+        "sourceLine": 90,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13320,19 +14283,20 @@
       "id": "fund-cash-return.evidence.upload",
       "usage": "background",
       "routePaths": [
-        "/资金账户"
+        "/资金账户/项目现金回流/:id/修改",
+        "/资金账户/项目现金回流/新建"
       ],
       "ownerRoutePaths": [
-        "/资金余额复核/:registrationId",
-        "/资金账户"
+        "/资金账户/项目现金回流/:id/修改",
+        "/资金账户/项目现金回流/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
       "trigger": {
         "element": "module",
         "event": "call",
         "handler": "uploadCashReturnEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 236,
+        "sourceLine": 282,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13369,10 +14333,10 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
-            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+            "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+            "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue"
           ],
           "causalVerified": true,
           "causalProof": {
@@ -13389,19 +14353,20 @@
       "id": "fund-cash-return.register",
       "usage": "background",
       "routePaths": [
-        "/资金账户"
+        "/资金账户/项目现金回流/:id/修改",
+        "/资金账户/项目现金回流/新建"
       ],
       "ownerRoutePaths": [
-        "/资金余额复核/:registrationId",
-        "/资金账户"
+        "/资金账户/项目现金回流/:id/修改",
+        "/资金账户/项目现金回流/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
       "trigger": {
         "element": "module",
         "event": "call",
         "handler": "registerCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 243,
+        "sourceLine": 289,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13438,10 +14403,10 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
-            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+            "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+            "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue"
           ],
           "causalVerified": true,
           "causalProof": {
@@ -13455,28 +14420,163 @@
       ]
     },
     {
-      "id": "fund-cash-return.reverse",
+      "id": "fund-cash-return.resubmit",
       "usage": "background",
       "routePaths": [
-        "/资金账户"
+        "/资金账户/项目现金回流/:id/修改",
+        "/资金账户/项目现金回流/新建"
       ],
       "ownerRoutePaths": [
-        "/资金余额复核/:registrationId",
-        "/资金账户"
+        "/资金账户/项目现金回流/:id/修改",
+        "/资金账户/项目现金回流/新建"
       ],
-      "sourceFile": "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue",
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
       "trigger": {
         "element": "module",
         "event": "call",
-        "handler": "reverseCashReturnWithCapability",
+        "handler": "resubmitCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 250,
+        "sourceLine": 298,
         "sourceColumn": 0
       },
       "semantic": "business_write",
       "capability": {
         "kind": "server_boolean",
-        "source": "capability.canRegister",
+        "source": "capability.canResubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "wrapper": "resubmitProjectCashReturn",
+          "method": "POST",
+          "path": "/project-cash-returns/:param/resubmit",
+          "normalizedKey": "POST /project-cash-returns/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-cash-returns/:id/resubmit",
+            "normalizedKey": "POST /project-cash-returns/:param/resubmit",
+            "controller": "FundAccountCashReturnController",
+            "handler": "resubmit",
+            "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitCashReturnWithCapability",
+              "resubmitProjectCashReturn"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.return",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnCashReturnWithCapability",
+        "kind": "background_call",
+        "sourceLine": 93,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/fund-account-cash-return.api.ts",
+          "wrapper": "returnProjectCashReturn",
+          "method": "POST",
+          "path": "/project-cash-returns/:param/return",
+          "normalizedKey": "POST /project-cash-returns/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/project-cash-returns/:id/return",
+            "normalizedKey": "POST /project-cash-returns/:param/return",
+            "controller": "FundAccountCashReturnController",
+            "handler": "returnRecord",
+            "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "returnCashReturnWithCapability",
+              "returnProjectCashReturn"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "fund-cash-return.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/项目现金回流/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseCashReturnWithCapability",
+        "kind": "background_call",
+        "sourceLine": 113,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse",
         "serverDerived": true,
         "dominatesTrigger": true
       },
@@ -13506,10 +14606,10 @@
             "requiredProjectAction": null
           },
           "productionConsumers": [
-            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
           ],
           "acceptedProductionConsumers": [
-            "apps/web-admin/src/pages/funds/FundProjectCashReturns.vue"
+            "apps/web-admin/src/pages/funds/FundCashReturnDetailPage.vue"
           ],
           "causalVerified": true,
           "causalProof": {
@@ -18601,6 +19701,718 @@
       ]
     },
     {
+      "id": "non-operating-income.cancel",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "cancelNonOperatingIncomeWithCapability",
+        "kind": "background_call",
+        "sourceLine": 103,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canCancel",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "wrapper": "cancelNonOperatingIncome",
+          "method": "POST",
+          "path": "/non-operating-incomes/:param/cancel",
+          "normalizedKey": "POST /non-operating-incomes/:param/cancel",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/non-operating-incomes/:id/cancel",
+            "normalizedKey": "POST /non-operating-incomes/:param/cancel",
+            "controller": "NonOperatingIncomeController",
+            "handler": "cancel",
+            "sourceFile": "services/api/src/fund-account/non-operating-income.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "cancelNonOperatingIncomeWithCapability",
+              "cancelNonOperatingIncome"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.confirm",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "confirmNonOperatingIncomeWithCapability",
+        "kind": "background_call",
+        "sourceLine": 83,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canConfirm",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "wrapper": "confirmNonOperatingIncome",
+          "method": "POST",
+          "path": "/non-operating-incomes/:param/confirm",
+          "normalizedKey": "POST /non-operating-incomes/:param/confirm",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/non-operating-incomes/:id/confirm",
+            "normalizedKey": "POST /non-operating-incomes/:param/confirm",
+            "controller": "NonOperatingIncomeController",
+            "handler": "confirm",
+            "sourceFile": "services/api/src/fund-account/non-operating-income.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "confirmNonOperatingIncomeWithCapability",
+              "confirmNonOperatingIncome"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.detail.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadNonOperatingIncomeFileWithCapability",
+        "kind": "background_call",
+        "sourceLine": 73,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadNonOperatingIncomeFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 148,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadNonOperatingIncomeFileWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 148,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.evidence.upload",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id/修改",
+        "/资金账户/营业外收入/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/营业外收入/:id/修改",
+        "/资金账户/营业外收入/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadNonOperatingIncomeEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 140,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterAdvance",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "wrapper": "uploadNonOperatingIncomeEvidence",
+          "method": "POST",
+          "path": "/non-operating-incomes/evidence-file-uploads",
+          "normalizedKey": "POST /non-operating-incomes/evidence-file-uploads",
+          "bodyKind": "form_data",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/non-operating-incomes/evidence-file-uploads",
+            "normalizedKey": "POST /non-operating-incomes/evidence-file-uploads",
+            "controller": "NonOperatingIncomeController",
+            "handler": "uploadEvidenceFile",
+            "sourceFile": "services/api/src/fund-account/non-operating-income.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "uploadNonOperatingIncomeEvidenceWithCapability",
+              "uploadNonOperatingIncomeEvidence"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.list.file.download",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户"
+      ],
+      "ownerRoutePaths": [
+        "/资金余额复核/:registrationId",
+        "/资金账户"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "downloadNonOperatingIncomeEvidenceWithCapability",
+        "kind": "background_call",
+        "sourceLine": 102,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "create_private_file_download_ticket",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "GET",
+          "path": "/files/:param/download-ticket-capability",
+          "normalizedKey": "GET /files/:param/download-ticket-capability",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "GET",
+            "path": "/files/:fileId/download-ticket-capability",
+            "normalizedKey": "GET /files/:param/download-ticket-capability",
+            "controller": "FileController",
+            "handler": "downloadTicketCapability",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadNonOperatingIncomeEvidenceWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 148,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        },
+        {
+          "apiFile": "apps/web-admin/src/api/private-file.api.ts",
+          "wrapper": "downloadPrivateFileByTicket",
+          "method": "POST",
+          "path": "/files/:param/download-ticket",
+          "normalizedKey": "POST /files/:param/download-ticket",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/files/:fileId/download-ticket",
+            "normalizedKey": "POST /files/:param/download-ticket",
+            "controller": "FileController",
+            "handler": "createDownloadTicket",
+            "sourceFile": "services/api/src/file/file.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomesPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "downloadNonOperatingIncomeEvidenceWithCapability",
+              "downloadPrivateFileByTicket"
+            ]
+          },
+          "ticketFollowups": [
+            {
+              "kind": "ticket_followup",
+              "sourceLine": 148,
+              "method": "GET",
+              "ticketField": "downloadUrl",
+              "bodyKind": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.register",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id/修改",
+        "/资金账户/营业外收入/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/营业外收入/:id/修改",
+        "/资金账户/营业外收入/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "registerNonOperatingIncomeWithCapability",
+        "kind": "background_call",
+        "sourceLine": 151,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canRegisterAdvance",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "wrapper": "registerNonOperatingIncome",
+          "method": "POST",
+          "path": "/non-operating-incomes",
+          "normalizedKey": "POST /non-operating-incomes",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/non-operating-incomes",
+            "normalizedKey": "POST /non-operating-incomes",
+            "controller": "NonOperatingIncomeController",
+            "handler": "register",
+            "sourceFile": "services/api/src/fund-account/non-operating-income.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "registerNonOperatingIncomeWithCapability",
+              "registerNonOperatingIncome"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.resubmit",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id/修改",
+        "/资金账户/营业外收入/新建"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/营业外收入/:id/修改",
+        "/资金账户/营业外收入/新建"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "resubmitNonOperatingIncomeWithCapability",
+        "kind": "background_call",
+        "sourceLine": 160,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canResubmit",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "wrapper": "resubmitNonOperatingIncome",
+          "method": "POST",
+          "path": "/non-operating-incomes/:param/resubmit",
+          "normalizedKey": "POST /non-operating-incomes/:param/resubmit",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/non-operating-incomes/:id/resubmit",
+            "normalizedKey": "POST /non-operating-incomes/:param/resubmit",
+            "controller": "NonOperatingIncomeController",
+            "handler": "resubmit",
+            "sourceFile": "services/api/src/fund-account/non-operating-income.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeFormPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "resubmitNonOperatingIncomeWithCapability",
+              "resubmitNonOperatingIncome"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.return",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "returnNonOperatingIncomeWithCapability",
+        "kind": "background_call",
+        "sourceLine": 93,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReturn",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "wrapper": "returnNonOperatingIncome",
+          "method": "POST",
+          "path": "/non-operating-incomes/:param/return",
+          "normalizedKey": "POST /non-operating-incomes/:param/return",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/non-operating-incomes/:id/return",
+            "normalizedKey": "POST /non-operating-incomes/:param/return",
+            "controller": "NonOperatingIncomeController",
+            "handler": "returnRecord",
+            "sourceFile": "services/api/src/fund-account/non-operating-income.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "returnNonOperatingIncomeWithCapability",
+              "returnNonOperatingIncome"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "non-operating-income.reverse",
+      "usage": "background",
+      "routePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "ownerRoutePaths": [
+        "/资金账户/营业外收入/:id"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "reverseNonOperatingIncomeWithCapability",
+        "kind": "background_call",
+        "sourceLine": 113,
+        "sourceColumn": 0
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "server_boolean",
+        "source": "capability.canReverse",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/non-operating-income.api.ts",
+          "wrapper": "reverseNonOperatingIncome",
+          "method": "POST",
+          "path": "/non-operating-incomes/:param/reversals",
+          "normalizedKey": "POST /non-operating-incomes/:param/reversals",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/non-operating-incomes/:id/reversals",
+            "normalizedKey": "POST /non-operating-incomes/:param/reversals",
+            "controller": "NonOperatingIncomeController",
+            "handler": "reverse",
+            "sourceFile": "services/api/src/fund-account/non-operating-income.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "positions",
+            "isPublic": false,
+            "requiredPositions": [
+              "comprehensive_director",
+              "finance_director"
+            ],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/funds/NonOperatingIncomeDetailPage.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "reverseNonOperatingIncomeWithCapability",
+              "reverseNonOperatingIncome"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
       "id": "offline-paid-backfill.confirm",
       "usage": "background",
       "routePaths": [
@@ -22495,7 +24307,7 @@
         "event": "call",
         "handler": "confirmProjectProfitDistributionWithCapability",
         "kind": "background_call",
-        "sourceLine": 620,
+        "sourceLine": 621,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22574,7 +24386,7 @@
         "event": "call",
         "handler": "submitProjectProfitDistributionWithCapability",
         "kind": "background_call",
-        "sourceLine": 598,
+        "sourceLine": 599,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22653,7 +24465,7 @@
         "event": "call",
         "handler": "attestProjectDownstreamContractCostWithCapability",
         "kind": "background_call",
-        "sourceLine": 568,
+        "sourceLine": 569,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22732,7 +24544,7 @@
         "event": "call",
         "handler": "attestProjectDownstreamFinanceCostWithCapability",
         "kind": "background_call",
-        "sourceLine": 575,
+        "sourceLine": 576,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22811,7 +24623,7 @@
         "event": "call",
         "handler": "confirmProjectFinalProfitWithCapability",
         "kind": "background_call",
-        "sourceLine": 582,
+        "sourceLine": 583,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22890,7 +24702,7 @@
         "event": "call",
         "handler": "submitProjectFinalProfitWithCapability",
         "kind": "background_call",
-        "sourceLine": 591,
+        "sourceLine": 592,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22969,7 +24781,7 @@
         "event": "call",
         "handler": "reconcileProjectCloseImpactsWithCapability",
         "kind": "background_call",
-        "sourceLine": 2780,
+        "sourceLine": 2788,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -23047,7 +24859,7 @@
         "event": "call",
         "handler": "completeProjectCloseStageWithCapability",
         "kind": "background_call",
-        "sourceLine": 561,
+        "sourceLine": 562,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23126,7 +24938,7 @@
         "event": "call",
         "handler": "persistTemporaryProfitWithCapability",
         "kind": "background_call",
-        "sourceLine": 543,
+        "sourceLine": 544,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23270,7 +25082,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseApprovalPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 4094,
+        "sourceLine": 4102,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23335,7 +25147,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 4061,
+        "sourceLine": 4069,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23400,7 +25212,7 @@
         "event": "call",
         "handler": "uploadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 3431,
+        "sourceLine": 3439,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23465,7 +25277,7 @@
         "event": "call",
         "handler": "createProjectExpenseRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 3415,
+        "sourceLine": 3423,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23768,7 +25580,7 @@
         "event": "call",
         "handler": "recordProjectExpensePurchaseExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 4025,
+        "sourceLine": 4033,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26896,7 +28708,7 @@
         "event": "call",
         "handler": "createProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2690,
+        "sourceLine": 2698,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26961,7 +28773,7 @@
         "event": "call",
         "handler": "uploadOwnerSettlementFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2018,
+        "sourceLine": 2019,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27026,7 +28838,7 @@
         "event": "call",
         "handler": "recordOwnerSettlementWithCapability",
         "kind": "background_call",
-        "sourceLine": 2009,
+        "sourceLine": 2010,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27439,7 +29251,7 @@
         "event": "call",
         "handler": "updateProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2699,
+        "sourceLine": 2707,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27504,7 +29316,7 @@
         "event": "call",
         "handler": "confirmProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3808,
+        "sourceLine": 3816,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27571,7 +29383,7 @@
         "event": "call",
         "handler": "uploadProjectUpstreamFundEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 3747,
+        "sourceLine": 3755,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27640,7 +29452,7 @@
         "event": "call",
         "handler": "recordProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3695,
+        "sourceLine": 3703,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27707,7 +29519,7 @@
         "event": "call",
         "handler": "validateProjectUpstreamFundDraftWithDefinition",
         "kind": "background_call",
-        "sourceLine": 3711,
+        "sourceLine": 3719,
         "sourceColumn": 0
       },
       "semantic": "business_write",

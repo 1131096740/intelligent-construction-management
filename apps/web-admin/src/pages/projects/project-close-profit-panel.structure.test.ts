@@ -54,6 +54,7 @@ describe("project close profit panel structure", () => {
     expect(panel).not.toContain("roleKeys");
     expect(panel).not.toContain("sourceBusinessId");
     expect(panel).toContain("projection?.view.operating.confirmedIncomeCents");
+    expect(panel).toContain("projection?.view.operating.nonOperatingIncomeCents");
     expect(panel).toContain("projection?.view.operating.confirmedCostCents");
     expect(panel).not.toContain("fetchProjectOperatingOverview");
   });
