@@ -5,6 +5,7 @@ import { Test } from "@nestjs/testing";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
 import { randomUUID } from "node:crypto";
+import PizZip from "pizzip";
 import { AppModule } from "../app.module";
 import { apiJsonReplacer } from "../api-json-replacer";
 import { ArchiveBundleService } from "../archive/archive-bundle.service";
@@ -488,7 +489,7 @@ acceptance(
         return String(res.body.id);
       };
 
-      // 1. Conflict check: mismatched bank account fails preview with 400
+      // 1. Conflict check: mismatched bank account / holder name / <2 claims fail preview & recordBatchPayment with 400
       const badPreview = await request(
         "/expense-claims/payment-batches/preview",
         "POST",
@@ -496,6 +497,90 @@ acceptance(
         cashier.token
       );
       expect(badPreview.status).toBe(400);
+
+      const claimHolderMismatch = await createApprovedClaim({
+        code: `BX-HLD-${suffix}`,
+        projectId: projectA.id,
+        amountCents: 2500n
+      });
+      await ownerDb.expenseClaim.update({
+        where: { id: claimHolderMismatch.id },
+        data: { payeeAccountNameSnapshot: "另一户名" }
+      });
+      expect(
+        (
+          await request(
+            "/expense-claims/payment-batches/preview",
+            "POST",
+            { claimIds: [claimA1.id, claimHolderMismatch.id], scopeKey: companyScopeKey },
+            cashier.token
+          )
+        ).status
+      ).toBe(400);
+
+      expect(
+        (
+          await request(
+            "/expense-claims/payment-batches/preview",
+            "POST",
+            { claimIds: [claimA1.id], scopeKey: companyScopeKey },
+            cashier.token
+          )
+        ).status
+      ).toBe(400);
+
+      // Role separation: finance_director rejected (403) on company & public_cash; cashier rejected on public_cash; custodian rejected on company
+      expect(
+        (
+          await request(
+            "/expense-claims/payment-batches/preview",
+            "POST",
+            { claimIds: [claimA1.id, claimDaily.id], scopeKey: companyScopeKey },
+            financeDirector.token
+          )
+        ).status
+      ).toBe(403);
+      expect(
+        (
+          await request(
+            "/expense-claims/payment-batches/preview",
+            "POST",
+            { claimIds: [claimA1.id, claimDaily.id], scopeKey: "public_cash" },
+            financeDirector.token
+          )
+        ).status
+      ).toBe(403);
+      expect(
+        (
+          await request(
+            "/expense-claims/payment-batches/preview",
+            "POST",
+            { claimIds: [claimA1.id, claimDaily.id], scopeKey: "public_cash" },
+            cashier.token
+          )
+        ).status
+      ).toBe(403);
+      expect(
+        (
+          await request(
+            "/expense-claims/payment-batches/preview",
+            "POST",
+            { claimIds: [claimA1.id, claimDaily.id], scopeKey: companyScopeKey },
+            custodian.token
+          )
+        ).status
+      ).toBe(403);
+      const nonCustodianDir = await createUserAndLogin("非保管人综合主管", [{ roleKey: "comprehensive_director" }]);
+      expect(
+        (
+          await request(
+            "/expense-claims/payment-batches/preview",
+            "POST",
+            { claimIds: [claimA1.id, claimDaily.id], scopeKey: "public_cash" },
+            nonCustodianDir.token
+          )
+        ).status
+      ).toBe(403);
 
       // 2. Company account batch payment across projectA + company-daily (BX-A1 + BX-D1)
       const okPreview = await request(
@@ -508,6 +593,51 @@ acceptance(
       expect(okPreview.body.totalAmountCents).toBe("20000");
 
       const companyVoucherId = await uploadVoucher(cashier.token, companyScopeKey, "company-batch.png");
+
+      // Holder mismatch and bank mismatch hard-blocked (400) on POST /expense-claims/payment-batches too
+      expect(
+        (
+          await request(
+            "/expense-claims/payment-batches",
+            "POST",
+            {
+              idempotencyKey: `idem-bad-holder-${suffix}`,
+              voucherFileId: companyVoucherId,
+              paymentMethod: "bank_transfer",
+              paidAt: "2026-12-06",
+              confirmationPassword: password,
+              registeredFunding: { scopeKey: companyScopeKey, expectedRegistrationId: companyReg.id, openingTreatment: "not_included" },
+              items: [
+                { expenseClaimId: claimA1.id, amountCents: "12000", sourceAllocations: [{ sourceBatchId: srcProjA.id, amountCents: "12000" }] },
+                { expenseClaimId: claimHolderMismatch.id, amountCents: "2500", sourceAllocations: [{ sourceBatchId: srcCompanyOwned.id, amountCents: "2500" }] }
+              ]
+            },
+            cashier.token
+          )
+        ).status
+      ).toBe(400);
+      expect(
+        (
+          await request(
+            "/expense-claims/payment-batches",
+            "POST",
+            {
+              idempotencyKey: `idem-bad-bank-${suffix}`,
+              voucherFileId: companyVoucherId,
+              paymentMethod: "bank_transfer",
+              paidAt: "2026-12-06",
+              confirmationPassword: password,
+              registeredFunding: { scopeKey: companyScopeKey, expectedRegistrationId: companyReg.id, openingTreatment: "not_included" },
+              items: [
+                { expenseClaimId: claimA1.id, amountCents: "12000", sourceAllocations: [{ sourceBatchId: srcProjA.id, amountCents: "12000" }] },
+                { expenseClaimId: claimConflict.id, amountCents: "5000", sourceAllocations: [{ sourceBatchId: srcCompanyOwned.id, amountCents: "5000" }] }
+              ]
+            },
+            cashier.token
+          )
+        ).status
+      ).toBe(400);
+
       const batchPayload = {
         idempotencyKey: `idem-co-${suffix}`,
         voucherFileId: companyVoucherId,
@@ -536,6 +666,18 @@ acceptance(
       expect(createdBatch.status).toBe(201);
       expect(createdBatch.body.claimCount).toBe(2);
 
+      // Verify atomic chained split created 2 chained registrations (5000 -> 4880 -> 4800) and incremented writeRevision once
+      const companyRegsAfter = await ownerDb.fundAccountBalanceRegistration.findMany({
+        where: { accountId: companyAcc.id, status: "confirmed" },
+        orderBy: [{ version: "asc" }, { id: "asc" }]
+      });
+      expect(companyRegsAfter).toHaveLength(3);
+      const midExpected = claimDaily.id.localeCompare(claimA1.id) < 0 ? 4920 : 4880;
+      expect(companyRegsAfter.map((r) => Number(r.balanceYuan))).toEqual([5000, midExpected, 4800]);
+      expect(companyRegsAfter[1].previousRegistrationId).toBe(companyRegsAfter[0].id);
+      expect(companyRegsAfter[2].previousRegistrationId).toBe(companyRegsAfter[1].id);
+      expect((await ownerDb.registeredFundAccount.findUniqueOrThrow({ where: { id: companyAcc.id } })).writeRevision).toBe(1);
+
       // Idempotency replay returns same batch without re-executing
       const replayBatch = await request("/expense-claims/payment-batches", "POST", batchPayload, cashier.token);
       expect(replayBatch.status).toBe(201);
@@ -550,7 +692,7 @@ acceptance(
       );
       expect(conflictReplay.status).toBe(409);
 
-      // Shared voucher collision check: reusing companyVoucherId in another batch must be rejected
+      // Shared voucher collision check: reusing companyVoucherId in another batch OR in single execution payment must be rejected
       const reuseVoucherRes = await request(
         "/expense-claims/payment-batches",
         "POST",
@@ -562,7 +704,7 @@ acceptance(
           confirmationPassword: password,
           registeredFunding: {
             scopeKey: companyScopeKey,
-            expectedRegistrationId: companyReg.id,
+            expectedRegistrationId: companyRegsAfter[2].id,
             openingTreatment: "not_included"
           },
           items: [
@@ -574,9 +716,33 @@ acceptance(
       );
       expect([400, 409]).toContain(reuseVoucherRes.status);
 
-      // 3. ACL isolation: unrelated projectB material_staff cannot get ticket for companyVoucherId (linked to projectA + company-daily)
+      const reuseInSinglePayRes = await request(
+        `/expense-claims/${claimOpening1.id}/payments`,
+        "POST",
+        {
+          amountCents: "3000",
+          voucherFileId: companyVoucherId,
+          paymentMethod: "bank_transfer",
+          paidAt: "2026-12-06",
+          confirmationPassword: password,
+          registeredFunding: {
+            scopeKey: companyScopeKey,
+            expectedRegistrationId: companyRegsAfter[2].id,
+            sourceAllocations: [{ sourceBatchId: srcProjA.id, amountCents: "3000" }]
+          }
+        },
+        cashier.token
+      );
+      expect([400, 409]).toContain(reuseInSinglePayRes.status);
+
+      // 3. ACL isolation: unrelated projectB material_staff AND projectB-only project_manager CANNOT get ticket for companyVoucherId (projectA + daily),
+      //    while applicant & financeDirector CAN get ticket
       const deniedDl = await request(`/files/${companyVoucherId}/download-ticket`, "POST", {}, unrelatedB.token);
       expect(deniedDl.status).toBe(403);
+      expect((await request(`/files/${companyVoucherId}/download-ticket`, "POST", {}, projectManagerB.token)).status).toBe(403);
+      expect([200, 201]).toContain(
+        (await request(`/files/${companyVoucherId}/download-ticket`, "POST", {}, financeDirector.token)).status
+      );
       const allowedDl = await request(`/files/${companyVoucherId}/download-ticket`, "POST", {}, applicant.token);
       expect([200, 201]).toContain(allowedDl.status);
 
@@ -635,6 +801,39 @@ acceptance(
       );
       expect([200, 201]).toContain(finalPdfRes.status);
 
+      // Verify async/generated final payment PDF records exist for batch-paid claims and detail exposes paymentBatch
+      const finalPdfs = await ownerDb.pdfDocument.findMany({
+        where: {
+          businessType: "expense_claim",
+          businessId: { in: [claimA1.id, claimCashB1.id] },
+          templateKey: "expense_claim_final_payment_a5"
+        }
+      });
+      expect(finalPdfs.length).toBeGreaterThanOrEqual(2);
+      const claimA1Det = await request(`/expense-claims/${claimA1.id}`, "GET", undefined, cashier.token);
+      expect(claimA1Det.status).toBe(200);
+      expect(JSON.stringify(claimA1Det.body)).toContain("paymentBatch");
+
+      // Reusing cashVoucherId in single public_cash payment must be rejected by collision guard
+      const reuseCashVoucherSingle = await request(
+        `/expense-claims/${claimOpening1.id}/payments`,
+        "POST",
+        {
+          amountCents: "3000",
+          voucherFileId: cashVoucherId,
+          paymentMethod: "cash",
+          paidAt: "2026-12-06",
+          confirmationPassword: password,
+          registeredFunding: {
+            scopeKey: "public_cash",
+            expectedRegistrationId: cashReg.id,
+            sourceAllocations: [{ sourceBatchId: srcCashProjB.id, amountCents: "3000" }]
+          }
+        },
+        custodian.token
+      );
+      expect([400, 409]).toContain(reuseCashVoucherSingle.status);
+
       // 5. #704 included_in_opening batch payment on company account (dated <= 2026-12-01, no balance decrement)
       const latestCompanyReg = await ownerDb.fundAccountBalanceRegistration.findFirstOrThrow({
         where: { accountId: companyAcc.id, status: "confirmed" },
@@ -666,6 +865,147 @@ acceptance(
       );
       expect(openingBatchRes.status).toBe(201);
 
+      // Verify ZERO new FundAccountBalanceRegistration rows created by included_in_opening and balance stayed 4800
+      const companyRegsAfterOpening = await ownerDb.fundAccountBalanceRegistration.findMany({
+        where: { accountId: companyAcc.id, status: "confirmed" }
+      });
+      expect(companyRegsAfterOpening).toHaveLength(3);
+      const openingOpRows = await ownerDb.registeredOperationalPayment.findMany({
+        where: {
+          expenseExecution: {
+            expenseClaimId: { in: [claimOpening1.id, claimOpening2.id] }
+          }
+        }
+      });
+      expect(openingOpRows).toHaveLength(2);
+      expect(openingOpRows.every((r) => r.openingTreatment === "included_in_opening" && r.registrationId === null)).toBe(true);
+
+      // #704 included_in_opening on public_cash (dated <= 2026-12-05, external: same-phone payee across projectB + company-daily)
+      const extPhone = `139${suffix.replace(/\D/g, "1").padEnd(8, "9").slice(0, 8)}`;
+      const createExternalClaim = async (code: string, projectId: string | null, amountCents: bigint) => {
+        const res = await request(
+          "/expense-claims",
+          "POST",
+          {
+            claimType: "reimbursement",
+            applicantName: `外聘人员-${suffix}`,
+            applicantPhone: extPhone,
+            ...(projectId ? { projectId } : {}),
+            paymentSubjectKind: "public_cash",
+            requestedAmountCents: amountCents.toString(),
+            payeeName: `外聘人员-${suffix}`,
+            payeeAccountName: `外聘人员-${suffix}`,
+            reason: `现金期初-${code}`,
+            lines: [
+              {
+                expenseCategory: "办公费",
+                occurredOn: "2026-11-30",
+                purpose: `现金期初-${code}`,
+                amountCents: amountCents.toString(),
+                receiptCount: 1,
+                evidenceType: "invoice"
+              }
+            ]
+          },
+          custodian.token
+        );
+        expect(res.status).toBe(201);
+        const createdId = String(res.body.id);
+        expect((await request(`/expense-claims/${createdId}/submission`, "POST", {}, custodian.token)).status).toBe(201);
+        const approvers = [custodian, projectManagerB, financeDirector, chairman];
+        for (let round = 0; round < 10; round += 1) {
+          const check = await request(`/expense-claims/${createdId}`, "GET", undefined, chairman.token);
+          if (check.body.status === "approved_pending_payment") {
+            return ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: createdId } });
+          }
+          for (const actor of approvers) {
+            const det = await request(`/expense-claims/${createdId}`, "GET", undefined, actor.token);
+            const approval = det.body.approval as {
+              approvalInstanceId?: string;
+              requiresSelfReviewConfirmation?: boolean;
+              actionableDuties?: Array<{ index: number }>;
+            } | null;
+            const duty = approval?.actionableDuties?.[0];
+            if (duty && approval?.approvalInstanceId) {
+              const appRes = await request(
+                `/expense-claims/${createdId}/approval`,
+                "POST",
+                {
+                  decision: "approve",
+                  approvalInstanceId: approval.approvalInstanceId,
+                  approvalDutyIndex: duty.index,
+                  ...(approval.requiresSelfReviewConfirmation
+                    ? { selfReviewReason: "代填复核", confirmationPassword: password }
+                    : {})
+                },
+                actor.token
+              );
+              expect(appRes.status).toBe(201);
+            }
+          }
+        }
+        throw new Error(`External claim ${createdId} failed to approve`);
+      };
+      const extCash1 = await createExternalClaim(`BX-EC1-${suffix}`, null, 1500n);
+      const extCash2 = await createExternalClaim(`BX-EC2-${suffix}`, projectB.id, 2500n);
+      const latestCashReg = await ownerDb.fundAccountBalanceRegistration.findFirstOrThrow({
+        where: { accountId: cashAcc.id, status: "confirmed" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }]
+      });
+      const cashOpeningVoucherId = await uploadVoucher(custodian.token, "public_cash", "cash-opening-batch.png");
+      const cashOpeningRes = await request(
+        "/expense-claims/payment-batches",
+        "POST",
+        {
+          idempotencyKey: `idem-cash-open-${suffix}`,
+          voucherFileId: cashOpeningVoucherId,
+          paymentMethod: "cash",
+          paidAt: "2026-12-01",
+          confirmationPassword: password,
+          registeredFunding: {
+            scopeKey: "public_cash",
+            expectedRegistrationId: latestCashReg.id,
+            openingTreatment: "included_in_opening",
+            openingReason: "公共现金期初前已合付",
+            openingEvidence: "CASH-HIST-01"
+          },
+          items: [
+            { expenseClaimId: extCash1.id, amountCents: "1500", sourceAllocations: [] },
+            { expenseClaimId: extCash2.id, amountCents: "2500", sourceAllocations: [] }
+          ]
+        },
+        custodian.token
+      );
+      expect(cashOpeningRes.status).toBe(201);
+
+      // Verify OperatingFact + OperatingImpactEntry for batch executions (not_included & included_in_opening)
+      const claimA1ExecForFact = await ownerDb.expenseClaimPaymentExecution.findFirstOrThrow({
+        where: { expenseClaimId: claimA1.id }
+      });
+      const claimOpen1ExecForFact = await ownerDb.expenseClaimPaymentExecution.findFirstOrThrow({
+        where: { expenseClaimId: claimOpening1.id }
+      });
+      const [factA1, factOpen1] = await Promise.all([
+        ownerDb.operatingFact.findFirstOrThrow({
+          where: { sourceType: "expense_claim_payment_execution", sourceBusinessId: claimA1ExecForFact.id },
+          include: { impacts: true }
+        }),
+        ownerDb.operatingFact.findFirstOrThrow({
+          where: { sourceType: "expense_claim_payment_execution", sourceBusinessId: claimOpen1ExecForFact.id },
+          include: { impacts: true }
+        })
+      ]);
+      expect(factA1.sourceSnapshot).toMatchObject({
+        paymentBatchId: String(createdBatch.body.id),
+        voucherFileId: companyVoucherId
+      });
+      expect(factOpen1.sourceSnapshot).toMatchObject({
+        paymentBatchId: String(openingBatchRes.body.id),
+        voucherFileId: openingVoucherId,
+        openingTreatment: "included_in_opening"
+      });
+      expect(factOpen1.impacts.map((i) => i.impactKind)).toEqual(["payable_decrease"]);
+
       // Verify FundAccount ledger entries show paymentBatch metadata
       const ledgerRes = await request(
         `/fund-accounts/${encodeURIComponent(companyScopeKey)}`,
@@ -678,7 +1018,7 @@ acceptance(
       expect(ledgerText).toContain("paymentBatch");
       expect(ledgerText).toContain("批量合付");
 
-      // 6. Verify Project B executions share 1 batch voucher and ArchiveBundleService deduplicates it
+      // 6. Verify Project B executions share 1 batch voucher and ArchiveBundleService deduplicates it inside ZIP entries
       const projectBExecs = await ownerDb.expenseClaimPaymentExecution.findMany({
         where: { expenseClaimId: { in: [claimCashB1.id, claimCashB2.id] } },
         include: { paymentBatch: { select: { voucherFileId: true } } }
@@ -688,8 +1028,93 @@ acceptance(
       const archiveBundle = app.get(ArchiveBundleService);
       const projectBZip = await archiveBundle.downloadProject(projectB.id, financeDirector.user.id);
       expect(projectBZip.buffer.length).toBeGreaterThan(0);
+      const parsedZip = new PizZip(projectBZip.buffer);
+      const cashBatchEntries = Object.keys(parsedZip.files).filter((name) => name.includes("cash-batch"));
+      expect(cashBatchEntries).toHaveLength(1);
+      const manifestEntry = parsedZip.file("项目档案清单.json")?.asText() ?? "";
+      expect(manifestEntry.match(/cash-batch\.png/g)?.length).toBe(1);
 
-      // 7. Single-execution refund compatibility on claimA1's execution from company batch (DB guard + detail capacity)
+      // 7. DB triggers: witness trigger rejects wrong secret (42501), non-keeper (42501), and unfunded public_cash batch (23514);
+      //    immutable trigger blocks UPDATE and DELETE even by DB owner
+      const secret = process.env.OPERATING_LEDGER_DB_WRITE_SECRET ?? "";
+      expect(secret.length).toBeGreaterThan(0);
+      const dummyVoucher = await ownerDb.fileObject.create({
+        data: {
+          bucket: "local-private",
+          objectKey: `fixture/witness-guard-${randomUUID()}.png`,
+          originalName: "witness.png",
+          mimeType: "image/png",
+          sizeBytes: 68,
+          uploadedByUserId: custodian.user.id,
+          contentSha256: "b".repeat(64),
+          storageStatus: "active"
+        }
+      });
+      const witClaim1 = await createApprovedClaim({
+        code: `BX-WT1-${suffix}`,
+        projectId: projectB.id,
+        amountCents: 1500n,
+        withApprovedCostFact: true
+      });
+      const witClaim2 = await createApprovedClaim({
+        code: `BX-WT2-${suffix}`,
+        projectId: projectB.id,
+        amountCents: 2500n,
+        withApprovedCostFact: true
+      });
+      const dummyItemsJson = JSON.stringify([
+        { expenseClaimId: witClaim1.id, amountCents: "1500" },
+        { expenseClaimId: witClaim2.id, amountCents: "2500" }
+      ]);
+      const callCashBatchFn = (actorId: string, cred: string, enforceImmediate = false) =>
+        db.$transaction(async (tx) => {
+          await tx.$queryRawUnsafe(
+            `SELECT public.jg_record_expense_public_cash_batch_voucher($1,$2,$3,$4,$5,$6,$7,$8::timestamp,$9,$10,$11,$12,$13::jsonb,$14,$15)`,
+            randomUUID(),
+            `HBFK-WIT-${suffix}`,
+            `idem-wit-${randomUUID()}`,
+            "c".repeat(64),
+            actorId,
+            "user:emp-1",
+            "张三",
+            "2026-12-06T00:00:00Z",
+            "cash",
+            dummyVoucher.id,
+            null,
+            latestCashReg.id,
+            dummyItemsJson,
+            cred,
+            "not_included"
+          );
+          if (enforceImmediate) {
+            await tx.$executeRawUnsafe(
+              `SET CONSTRAINTS public."jg_expense_public_cash_batch_debit_trg" IMMEDIATE`
+            );
+          }
+        });
+
+      await expect(callCashBatchFn(custodian.user.id, "wrong-secret")).rejects.toThrow(
+        /EXPENSE_PUBLIC_CASH_VOUCHER_AUTHORITY|42501/
+      );
+      await expect(callCashBatchFn(nonCustodianDir.user.id, secret)).rejects.toThrow(
+        /EXPENSE_PUBLIC_CASH_VOUCHER_KEEPER|42501/
+      );
+      await expect(callCashBatchFn(custodian.user.id, secret, true)).rejects.toThrow(
+        /EXPENSE_PUBLIC_CASH_BATCH_DEBIT_REQUIRED|23514/
+      );
+
+      await expect(
+        ownerDb.$executeRawUnsafe(
+          `UPDATE public."ExpenseClaimPaymentBatch" SET "note" = 'tamper' WHERE "id" = '${String(createdBatch.body.id)}'`
+        )
+      ).rejects.toThrow(/不可修改|不可删除|23514/);
+      await expect(
+        ownerDb.$executeRawUnsafe(
+          `DELETE FROM public."ExpenseClaimPaymentBatch" WHERE "id" = '${String(createdBatch.body.id)}'`
+        )
+      ).rejects.toThrow(/不可修改|不可删除|23514/);
+
+      // 8. Single-execution refund compatibility on claimA1's execution from company batch (sibling claimDaily stays paid)
       const claimA1Exec = await ownerDb.expenseClaimPaymentExecution.findFirstOrThrow({
         where: { expenseClaimId: claimA1.id }
       });
@@ -716,6 +1141,12 @@ acceptance(
       expect(
         (detailAfterRefund.body.paymentCapacity as { netPaidCents: string }).netPaidCents
       ).toBe("10000");
+      const siblingAfterRefund = await request(`/expense-claims/${claimDaily.id}`, "GET", undefined, cashier.token);
+      expect(siblingAfterRefund.status).toBe(200);
+      expect(siblingAfterRefund.body.status).toBe("paid");
+      expect(
+        (siblingAfterRefund.body.paymentCapacity as { refundedCents: string }).refundedCents
+      ).toBe("0");
     } finally {
       await app.close();
       await ownerDb.$disconnect();

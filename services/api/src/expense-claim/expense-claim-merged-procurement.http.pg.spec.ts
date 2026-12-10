@@ -4,6 +4,7 @@ import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { PrismaClient } from "@prisma/client";
 import { hash } from "bcryptjs";
+import * as ExcelJS from "exceljs";
 import { randomUUID } from "node:crypto";
 import { AppModule } from "../app.module";
 import { apiJsonReplacer } from "../api-json-replacer";
@@ -592,8 +593,14 @@ acceptance(
           throw new Error(`${step.role} review failed (${res.status}): ${JSON.stringify(res.body)}`);
         }
       }
-      expect((await ownerDb.generalProcurement.findUniqueOrThrow({ where: { id: gpV2.id } })).status).toBe("closed");
-      expect((await ownerDb.generalProcurement.findUniqueOrThrow({ where: { id: gpV1.id } })).status).toBe("closed");
+      const gpV2Closed = await ownerDb.generalProcurement.findUniqueOrThrow({ where: { id: gpV2.id } });
+      const gpV1Closed = await ownerDb.generalProcurement.findUniqueOrThrow({ where: { id: gpV1.id } });
+      expect(gpV2Closed.status).toBe("closed");
+      expect(gpV2Closed.revision).toBe(gpV2.revision + 1);
+      expect(gpV2Closed.closedByUserId).toBe(users.chairman.id);
+      expect(gpV1Closed.status).toBe("closed");
+      expect(gpV1Closed.revision).toBe(gpV1.revision + 1);
+      expect(gpV1Closed.closedByUserId).toBe(users.chairman.id);
 
       // Submit SP merged claim -> verify deputy_general_manager is NOT included -> approve all -> auto-closes SP V2 & SP V1 AND invalidates SP V1 placeholder!
       const submitSp = await request(`/expense-claims/${spClaimId}/submission`, "POST", {}, users.employee.token);
@@ -608,6 +615,10 @@ acceptance(
       expect(compReadSp.status).toBe(200);
       expect(compReadSp.body.isMergedReimbursement).toBe(true);
       expect(compReadSp.body.mergedProcurementCount).toBe(2);
+
+      // Comprehensive_staff cannot mutate or close SP (read-only)
+      const compCloseSp = await request(`/spot-procurements/${spV2.id}/close`, "POST", { reason: "越权" }, users.comprehensive_staff.token);
+      expect(compCloseSp.status).toBe(403);
 
       const spReviewPlan = [
         { role: "comprehensive_director", token: users.comprehensive_director.token },
@@ -642,6 +653,678 @@ acceptance(
       const gpV2Row = gpItems.find((item) => item.id === gpV2.id);
       expect(gpV2Row?.actualAmountCents).toBeNull();
       expect(gpV2Row?.linkedProcurementCount).toBe(2);
+
+      // GP Excel export anti-double-count verification
+      const gpExportRes = await fetch(`${base}/general-procurements/ledger-export?projectId=${project.id}`, {
+        headers: { authorization: `Bearer ${users.comprehensive_staff.token}` }
+      });
+      expect(gpExportRes.status).toBe(200);
+      const gpWorkbook = new ExcelJS.Workbook();
+      await gpWorkbook.xlsx.load(Buffer.from(await gpExportRes.arrayBuffer()) as unknown as ExcelJS.Buffer);
+      const gpSheet = gpWorkbook.getWorksheet("综合采购台账");
+      expect(gpSheet).toBeDefined();
+      const exportTexts: string[] = [];
+      gpSheet!.eachRow((row) => {
+        row.eachCell((cell) => {
+          if (cell.value != null) exportTexts.push(String(cell.value));
+        });
+      });
+      expect(exportTexts.some((t) => t.includes("合并报销（共2单合计¥250.00"))).toBe(true);
+      expect(exportTexts.some((t) => t.includes("不含待确定金额及合并报销整单金额"))).toBe(true);
+
+      // =========================================================================
+      // 4. Same-project / company-daily constraints, bidirectional mutex,
+      //    occupation & release state machine, active-only proxy, draft SP ACL,
+      //    attachment ACL, and dual-hit self-review (actor === instance.applicant)
+      // =========================================================================
+      const project2 = await ownerDb.project.create({
+        data: { code: `EP707-P2-${suffix}`, name: `跨项目隔离-${suffix}`, isActive: true }
+      });
+      await ownerDb.userPosition.create({
+        data: { userId: users.employee.id, positionId: empPos.id, projectId: project2.id }
+      });
+      const gpProj2 = await ownerDb.generalProcurement.create({
+        data: {
+          code: `ZHCG-P2-${suffix}`,
+          requestKey: randomUUID(),
+          creationFingerprint: `fp-${randomUUID()}`,
+          projectId: project2.id,
+          companyEntityId: company.id,
+          companyNameSnapshot: company.name,
+          applicantUserId: users.employee.id,
+          applicantNameSnapshot: users.employee.name,
+          category: "office_supplies",
+          reason: "二号项目采购",
+          estimatedAmount: "100.0000",
+          lines: [
+            {
+              id: randomUUID(),
+              name: "文件夹",
+              specification: "标准",
+              unit: "个",
+              quantity: "10",
+              unitPrice: "10",
+              estimatedAmount: "100",
+              requiredOn: null,
+              note: null
+            }
+          ],
+          requestProtocolVersion: 2,
+          scope: "project",
+          status: "approved_pending_procurement"
+        }
+      });
+      const spProj2 = await ownerDb.spotProcurement.create({
+        data: {
+          projectId: project2.id,
+          code: `LXCG-P2-${suffix}`,
+          applicantUserId: users.material_staff.id,
+          handlerUserId: users.material_staff.id,
+          status: "approved_in_progress"
+        }
+      });
+      const spProj2Ver = await ownerDb.spotProcurementVersion.create({
+        data: {
+          procurementId: spProj2.id,
+          versionNo: 1,
+          requestProtocolVersion: 2,
+          status: "approved",
+          reason: "二号项目零采",
+          estimatedTotalAmount: "100.0000",
+          handlerUserId: users.material_staff.id,
+          applicationDepartmentSnapshot: "工程部",
+          applicationNameSnapshot: users.material_staff.name,
+          purchaserNameSnapshot: users.material_staff.name,
+          purchaserDepartmentNameSnapshot: "物资部",
+          createdByUserId: users.material_staff.id,
+          submittedAt: new Date("2026-12-10T01:00:00.000Z"),
+          approvedAt: new Date("2026-12-10T02:00:00.000Z")
+        }
+      });
+      await ownerDb.spotProcurement.update({ where: { id: spProj2.id }, data: { currentVersionId: spProj2Ver.id } });
+
+      const spDraft = await ownerDb.spotProcurement.create({
+        data: {
+          projectId: project.id,
+          code: `LXCG-DR-${suffix}`,
+          applicantUserId: users.material_staff.id,
+          handlerUserId: users.material_staff.id,
+          status: "draft"
+        }
+      });
+      // comprehensive_staff CANNOT read draft SpotProcurement
+      expect((await request(`/spot-procurements/${spDraft.id}`, "GET", undefined, users.comprehensive_staff.token)).status).toBe(403);
+
+      // Seed lifecycle GPs, company-daily GPs, GP direct payment target, and lifecycle SP
+      const createSeededGp = (code: string, scope: "project" | "company_daily", projId: string | null) =>
+        ownerDb.generalProcurement.create({
+          data: {
+            code,
+            requestKey: randomUUID(),
+            creationFingerprint: `fp-${randomUUID()}`,
+            projectId: projId,
+            companyEntityId: company.id,
+            companyNameSnapshot: company.name,
+            applicantUserId: users.employee.id,
+            applicantNameSnapshot: users.employee.name,
+            category: "office_supplies",
+            reason: `测试-${code}`,
+            estimatedAmount: "120.0000",
+            lines: [
+              {
+                id: randomUUID(),
+                name: "测试物料",
+                specification: "标准",
+                unit: "批",
+                quantity: "1",
+                unitPrice: "120",
+                estimatedAmount: "120",
+                requiredOn: null,
+                note: null
+              }
+            ],
+            requestProtocolVersion: 2,
+            scope,
+            status: "approved_pending_procurement"
+          }
+        });
+      const gpLc1 = await createSeededGp(`ZHCG-LC1-${suffix}`, "project", project.id);
+      const gpLc2 = await createSeededGp(`ZHCG-LC2-${suffix}`, "project", project.id);
+      const gpDaily1 = await createSeededGp(`ZHCG-DL1-${suffix}`, "company_daily", null);
+      const gpDaily2 = await createSeededGp(`ZHCG-DL2-${suffix}`, "company_daily", null);
+      const gpDirectTarget = await createSeededGp(`ZHCG-DIR-${suffix}`, "project", project.id);
+
+      const spLc = await ownerDb.spotProcurement.create({
+        data: {
+          projectId: project.id,
+          code: `LXCG-LC-${suffix}`,
+          applicantUserId: users.material_staff.id,
+          handlerUserId: users.material_staff.id,
+          status: "approved_in_progress"
+        }
+      });
+      const spLcVer = await ownerDb.spotProcurementVersion.create({
+        data: {
+          procurementId: spLc.id,
+          versionNo: 1,
+          requestProtocolVersion: 2,
+          status: "approved",
+          reason: "生命周期零采",
+          estimatedTotalAmount: "100.0000",
+          handlerUserId: users.material_staff.id,
+          applicationDepartmentSnapshot: "工程部",
+          applicationNameSnapshot: users.material_staff.name,
+          purchaserNameSnapshot: users.material_staff.name,
+          purchaserDepartmentNameSnapshot: "物资部",
+          createdByUserId: users.material_staff.id,
+          submittedAt: new Date("2026-12-10T01:00:00.000Z"),
+          approvedAt: new Date("2026-12-10T02:00:00.000Z")
+        }
+      });
+      await ownerDb.spotProcurement.update({ where: { id: spLc.id }, data: { currentVersionId: spLcVer.id } });
+      await ownerDb.spotProcurementLine.create({
+        data: {
+          versionId: spLcVer.id,
+          sortOrder: 1,
+          materialName: "水泥",
+          specification: "42.5",
+          unit: "袋",
+          quantity: "2",
+          unitPrice: "50",
+          amountCents: 10000n
+        }
+      });
+
+      const baseLine = {
+        expenseCategory: "办公用品",
+        occurredOn: "2026-12-11",
+        purpose: "物料",
+        receiptCount: 1,
+        amountCents: "10000",
+        evidenceType: "invoice"
+      };
+
+      // Cross-project GP merge (400), cross-project SP merge (400), company-daily + project GP mix (400)
+      expect(
+        (
+          await request(
+            "/expense-claims",
+            "POST",
+            {
+              claimType: "reimbursement",
+              generalProcurementIds: [gpLc1.id, gpProj2.id],
+              projectId: project.id,
+              paymentSubjectKind: "company",
+              companyEntityId: company.id,
+              reason: "跨项目GP应被拒",
+              requestedAmountCents: "10000",
+              lines: [baseLine]
+            },
+            users.employee.token
+          )
+        ).status
+      ).toBe(400);
+
+      expect(
+        (
+          await request(
+            "/expense-claims",
+            "POST",
+            {
+              claimType: "reimbursement",
+              spotProcurementIds: [spLc.id, spProj2.id],
+              projectId: project.id,
+              paymentSubjectKind: "company",
+              companyEntityId: company.id,
+              reason: "跨项目SP应被拒",
+              requestedAmountCents: "10000",
+              lines: [baseLine]
+            },
+            users.employee.token
+          )
+        ).status
+      ).toBe(400);
+
+      expect(
+        (
+          await request(
+            "/expense-claims",
+            "POST",
+            {
+              claimType: "reimbursement",
+              generalProcurementIds: [gpDaily1.id, gpLc1.id],
+              projectId: project.id,
+              paymentSubjectKind: "company",
+              companyEntityId: company.id,
+              reason: "公司日常与项目混选应被拒",
+              requestedAmountCents: "10000",
+              lines: [baseLine]
+            },
+            users.employee.token
+          )
+        ).status
+      ).toBe(400);
+
+      // Inactive employee proxy rejected
+      const inactiveEmp = await ownerDb.user.create({
+        data: {
+          name: `停用员工-${suffix}`,
+          phone: `187${suffix.replace(/\D/g, "1").padEnd(8, "2").slice(0, 8)}`,
+          passwordHash,
+          mustChangePassword: false,
+          isActive: false
+        }
+      });
+      expect(
+        (
+          await request(
+            "/expense-claims",
+            "POST",
+            {
+              claimType: "reimbursement",
+              generalProcurementIds: [gpLc1.id],
+              projectId: project.id,
+              paymentSubjectKind: "company",
+              companyEntityId: company.id,
+              applicantUserId: inactiveEmp.id,
+              reason: "代填停用员工应被拒",
+              requestedAmountCents: "10000",
+              lines: [baseLine]
+            },
+            users.comprehensive_staff.token
+          )
+        ).status
+      ).toBeGreaterThanOrEqual(400);
+
+      // Proxy role revocation check: temporary comprehensive_staff creates draft, loses role, then submit/delete rejected 403
+      const tempCompPhone = `188${String(20000000 + (Number.parseInt(suffix.slice(0, 4), 16) % 900)).slice(0, 8)}`;
+      const tempCompUser = await ownerDb.user.create({
+        data: { name: `临时综合员-${suffix}`, phone: tempCompPhone, passwordHash, mustChangePassword: false, isActive: true }
+      });
+      const compStaffPos = await ownerDb.position.findUniqueOrThrow({ where: { key: "comprehensive_staff" } });
+      const tempCompPosAssign = await ownerDb.userPosition.create({
+        data: { userId: tempCompUser.id, positionId: compStaffPos.id, projectId: null }
+      });
+      const tempLogin = await request("/auth/login", "POST", { phone: tempCompPhone, password });
+      const tempToken = String((tempLogin.body.tokens as { accessToken: string }).accessToken);
+      const revDraft = await request(
+        "/expense-claims",
+        "POST",
+        {
+          claimType: "reimbursement",
+          generalProcurementIds: [gpLc1.id],
+          projectId: project.id,
+          paymentSubjectKind: "company",
+          companyEntityId: company.id,
+          applicantUserId: users.employee.id,
+          reason: "权限收回前代填草稿",
+          requestedAmountCents: "10000",
+          lines: [baseLine]
+        },
+        tempToken
+      );
+      expect(revDraft.status).toBe(201);
+      const revDraftId = String(revDraft.body.id);
+      const revDraftDet = await request(`/expense-claims/${revDraftId}`, "GET", undefined, tempToken);
+      await ownerDb.userPosition.delete({ where: { id: tempCompPosAssign.id } });
+      expect((await request(`/expense-claims/${revDraftId}/submission`, "POST", {}, tempToken)).status).toBe(403);
+      expect(
+        (
+          await request(
+            `/expense-claims/${revDraftId}/draft-deletion`,
+            "POST",
+            { expectedUpdatedAt: revDraftDet.body.updatedAt },
+            tempToken
+          )
+        ).status
+      ).toBe(403);
+      // Restore role so tempCompUser can delete the draft cleanly, freeing gpLc1
+      await ownerDb.userPosition.create({
+        data: { userId: tempCompUser.id, positionId: compStaffPos.id, projectId: null }
+      });
+      expect(
+        (
+          await request(
+            `/expense-claims/${revDraftId}/draft-deletion`,
+            "POST",
+            { expectedUpdatedAt: revDraftDet.body.updatedAt },
+            tempToken
+          )
+        ).status
+      ).toBe(201);
+
+      // Bidirectional mutex + occupation & release state machine for GP (gpLc1 + gpLc2)
+      const lcGpDraft = await request(
+        "/expense-claims",
+        "POST",
+        {
+          claimType: "reimbursement",
+          generalProcurementIds: [gpLc1.id, gpLc2.id],
+          projectId: project.id,
+          paymentSubjectKind: "company",
+          companyEntityId: company.id,
+          reason: "生命周期测试合并报销",
+          requestedAmountCents: "15000",
+          lines: [{ ...baseLine, amountCents: "15000" }]
+        },
+        users.employee.token
+      );
+      expect(lcGpDraft.status).toBe(201);
+      const lcGpId = String(lcGpDraft.body.id);
+
+      // GP -> Direct payment (incidental_expense) blocked 409; GP -> ActualPurchaseBatch blocked 409
+      expect(
+        (
+          await request(
+            "/expense-claims",
+            "POST",
+            {
+              claimType: "incidental_expense",
+              generalProcurementId: gpLc1.id,
+              generalProcurementRequestKey: randomUUID(),
+              projectId: project.id,
+              paymentSubjectKind: "company",
+              companyEntityId: company.id,
+              incidentalExpenseCategory: "procurement_office_supplies",
+              payeeName: "供应商A",
+              reason: "互斥直付",
+              requestedAmountCents: "10000"
+            },
+            users.comprehensive_staff.token
+          )
+        ).status
+      ).toBe(409);
+
+      expect(
+        (
+          await request(
+            "/actual-purchase-batches",
+            "POST",
+            {
+              kind: "general",
+              procurementId: gpLc1.id,
+              companyEntityId: company.id,
+              supplierName: "供应商A",
+              totalAmountCents: "10000",
+              idempotencyKey: `apb-gp-${suffix}`,
+              lines: [{ materialName: "打印纸", amountCents: "10000" }]
+            },
+            users.comprehensive_staff.token
+          )
+        ).status
+      ).toBe(409);
+
+      // Direct payment -> GP reimbursement blocked 409
+      const directGpRes = await request(
+        "/expense-claims",
+        "POST",
+        {
+          claimType: "incidental_expense",
+          generalProcurementId: gpDirectTarget.id,
+          generalProcurementRequestKey: randomUUID(),
+          projectId: project.id,
+          paymentSubjectKind: "company",
+          companyEntityId: company.id,
+          incidentalExpenseCategory: "procurement_office_supplies",
+          payeeName: "办公供应商",
+          reason: "先有对公直付",
+          requestedAmountCents: "10000"
+        },
+        users.comprehensive_staff.token
+      );
+      expect(directGpRes.status).toBe(201);
+      expect(
+        (
+          await request(
+            "/expense-claims",
+            "POST",
+            {
+              claimType: "reimbursement",
+              generalProcurementIds: [gpDirectTarget.id],
+              projectId: project.id,
+              paymentSubjectKind: "company",
+              companyEntityId: company.id,
+              reason: "已有直付应被拒",
+              requestedAmountCents: "10000",
+              lines: [baseLine]
+            },
+            users.employee.token
+          )
+        ).status
+      ).toBe(409);
+
+      // Submit lcGpId -> Withdraw -> keeps occupation!
+      const subLcGp1 = await request(`/expense-claims/${lcGpId}/submission`, "POST", {}, users.employee.token);
+      expect(subLcGp1.status).toBe(201);
+      const wdRes = await request(
+        `/expense-claims/${lcGpId}/withdrawal`,
+        "POST",
+        { approvalInstanceId: subLcGp1.body.approvalInstanceId },
+        users.employee.token
+      );
+      expect(wdRes.status).toBe(201);
+      expect(
+        await ownerDb.expenseClaimProcurementLink.count({
+          where: { expenseClaimId: lcGpId, isActive: true }
+        })
+      ).toBe(2);
+
+      // Re-submit -> comprehensive_director returns to draft -> keeps occupation!
+      const subLcGp2 = await request(`/expense-claims/${lcGpId}/submission`, "POST", {}, users.employee.token);
+      expect(subLcGp2.status).toBe(201);
+      const lcApprovalId2 = String(subLcGp2.body.approvalInstanceId);
+      const lcInst2 = await ownerDb.approvalInstance.findUniqueOrThrow({ where: { id: lcApprovalId2 } });
+      const lcNodes2 = lcInst2.frozenNodes as Array<{ roleKeys: string[] }>;
+      const retRes = await request(
+        `/expense-claims/${lcGpId}/approval`,
+        "POST",
+        {
+          decision: "reject",
+          comment: "退回补充",
+          approvalInstanceId: lcApprovalId2,
+          approvalDutyIndex: lcNodes2.findIndex((n) => n.roleKeys.includes("comprehensive_director"))
+        },
+        users.comprehensive_director.token
+      );
+      expect(retRes.status).toBe(201);
+      expect(retRes.body.status).toBe("draft");
+      expect(
+        await ownerDb.expenseClaimProcurementLink.count({
+          where: { expenseClaimId: lcGpId, isActive: true }
+        })
+      ).toBe(2);
+
+      // Draft remove gpLc2 via PATCH /draft -> soft-releases gpLc2!
+      const detAfterRet = await request(`/expense-claims/${lcGpId}`, "GET", undefined, users.employee.token);
+      const editRes = await request(
+        `/expense-claims/${lcGpId}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: detAfterRet.body.updatedAt,
+          reason: "移除二号采购单",
+          generalProcurementIds: [gpLc1.id]
+        },
+        users.employee.token
+      );
+      expect(editRes.status).toBe(200);
+      const releasedGp2 = await ownerDb.expenseClaimProcurementLink.findFirstOrThrow({
+        where: { expenseClaimId: lcGpId, generalProcurementId: gpLc2.id }
+      });
+      expect(releasedGp2.isActive).toBe(false);
+      expect(releasedGp2.releasedAt).not.toBeNull();
+      expect(releasedGp2.releaseReason).toBe("draft_removed");
+
+      // gpLc2 is selectable again!
+      const selAfterRemove = await request(
+        `/expense-claims/selectable-procurements?projectId=${project.id}&kind=general`,
+        "GET",
+        undefined,
+        users.employee.token
+      );
+      const selAfterRemoveIds = ((selAfterRemove.body.items as Array<{ id: string }>) ?? []).map((i) => i.id);
+      expect(selAfterRemoveIds).toContain(gpLc2.id);
+      expect(selAfterRemoveIds).not.toContain(gpLc1.id);
+
+      // Abandon returned claim -> releases gpLc1!
+      const detAfterEdit = await request(`/expense-claims/${lcGpId}`, "GET", undefined, users.employee.token);
+      const abandonRes = await request(
+        `/expense-claims/${lcGpId}/abandonment`,
+        "POST",
+        { expectedUpdatedAt: detAfterEdit.body.updatedAt, reason: "放弃测试" },
+        users.employee.token
+      );
+      expect(abandonRes.status).toBe(201);
+      const releasedGp1 = await ownerDb.expenseClaimProcurementLink.findFirstOrThrow({
+        where: { expenseClaimId: lcGpId, generalProcurementId: gpLc1.id }
+      });
+      expect(releasedGp1.isActive).toBe(false);
+      expect(releasedGp1.releaseReason).toBe("claim_voided");
+
+      // DB guard blocks physical DELETE on ExpenseClaimProcurementLink even by owner without GUC
+      await expect(
+        ownerDb.$executeRawUnsafe(`DELETE FROM public."ExpenseClaimProcurementLink" WHERE "id" = '${releasedGp1.id}'`)
+      ).rejects.toThrow(/不能直接物理删除采购关联记录|23514/);
+
+      // SP bidirectional mutex (createDirectPayment / recreateDraft / ActualPurchaseBatch) + attachment ACL
+      const spLcDraft = await request(
+        "/expense-claims",
+        "POST",
+        {
+          claimType: "reimbursement",
+          spotProcurementIds: [spLc.id],
+          projectId: project.id,
+          paymentSubjectKind: "company",
+          companyEntityId: company.id,
+          reason: "SP互斥与附件权限测试",
+          requestedAmountCents: "10000",
+          lines: [baseLine]
+        },
+        users.employee.token
+      );
+      expect(spLcDraft.status).toBe(201);
+      const spLcClaimId = String(spLcDraft.body.id);
+
+      // Attach invoice on draft -> material_staff (procurement viewer) CANNOT download while claim is still draft
+      const invFd = new FormData();
+      invFd.append("file", new Blob([ONE_PIXEL_PNG], { type: "image/png" }), "invoice.png");
+      const upInv = await request(`/expense-claims/${spLcClaimId}/draft-attachment-file-uploads`, "POST", invFd, users.employee.token);
+      expect(upInv.status).toBe(201);
+      const invFileId = String(upInv.body.id);
+      const attInv = await request(
+        `/expense-claims/${spLcClaimId}/attachments`,
+        "POST",
+        { fileId: invFileId, category: "invoice", expenseCategory: "办公用品" },
+        users.employee.token
+      );
+      expect(attInv.status).toBe(201);
+      expect((await request(`/files/${invFileId}/download-ticket`, "POST", {}, users.material_staff.token)).status).toBe(403);
+
+      // SP direct payment entrypoints blocked 409 while linked
+      expect(
+        (
+          await request(
+            `/spot-procurements/${spLc.id}/payments`,
+            "POST",
+            {
+              requestedAmountCents: "10000",
+              paymentType: "company_direct",
+              merchantName: "建材商",
+              paymentMethods: ["bank_transfer"],
+              channels: [
+                { channelType: "bank_transfer", isPrimary: true, accountName: "建材商", bankName: "建行", accountNumber: "123456" }
+              ]
+            },
+            users.material_staff.token
+          )
+        ).status
+      ).toBe(409);
+      expect((await request(`/spot-procurements/${spLc.id}/payment-drafts`, "POST", {}, users.material_staff.token)).status).toBe(409);
+      expect(
+        (
+          await request(
+            "/actual-purchase-batches",
+            "POST",
+            {
+              kind: "spot_material",
+              procurementId: spLc.id,
+              supplierName: "建材商",
+              totalAmountCents: "10000",
+              idempotencyKey: `apb-sp-${suffix}`,
+              lines: [{ materialName: "水泥", amountCents: "10000" }]
+            },
+            users.material_staff.token
+          )
+        ).status
+      ).toBe(409);
+
+      // Submit spLcClaimId -> non-draft claim invoice IS readable by SP procurement viewer (material_staff), denied to unrelated user
+      expect((await request(`/expense-claims/${spLcClaimId}/submission`, "POST", {}, users.employee.token)).status).toBe(201);
+      expect([200, 201]).toContain(
+        (await request(`/files/${invFileId}/download-ticket`, "POST", {}, users.material_staff.token)).status
+      );
+
+      // Company-daily merged GP reimbursement (gpDaily1 + gpDaily2, projectId: null) + comprehensive_director proxy self-review!
+      const dailyMerged = await request(
+        "/expense-claims",
+        "POST",
+        {
+          claimType: "reimbursement",
+          generalProcurementIds: [gpDaily1.id, gpDaily2.id],
+          paymentSubjectKind: "company",
+          companyEntityId: company.id,
+          applicantUserId: users.employee.id,
+          reason: "公司日常合并报销",
+          requestedAmountCents: "18000",
+          lines: [{ ...baseLine, amountCents: "18000" }]
+        },
+        users.comprehensive_director.token
+      );
+      expect(dailyMerged.status).toBe(201);
+      const dailyId = String(dailyMerged.body.id);
+      const subDaily = await request(`/expense-claims/${dailyId}/submission`, "POST", {}, users.comprehensive_director.token);
+      expect(subDaily.status).toBe(201);
+      const dailyAppId = String(subDaily.body.approvalInstanceId);
+      const dailyInst = await ownerDb.approvalInstance.findUniqueOrThrow({ where: { id: dailyAppId } });
+      const dailyNodes = dailyInst.frozenNodes as Array<{ roleKeys: string[] }>;
+
+      // comprehensive_director submitted this proxy claim (instance.applicantUserId === comprehensive_director.id) -> self-review on node 0!
+      const cdDetail = await request(`/expense-claims/${dailyId}`, "GET", undefined, users.comprehensive_director.token);
+      expect((cdDetail.body.approval as { requiresSelfReviewConfirmation: boolean }).requiresSelfReviewConfirmation).toBe(true);
+      const cdIdx = dailyNodes.findIndex((n) => n.roleKeys.includes("comprehensive_director"));
+      expect(
+        (
+          await request(
+            `/expense-claims/${dailyId}/approval`,
+            "POST",
+            { decision: "approve", approvalInstanceId: dailyAppId, approvalDutyIndex: cdIdx },
+            users.comprehensive_director.token
+          )
+        ).status
+      ).toBe(400);
+
+      for (const step of [
+        { role: "comprehensive_director", token: users.comprehensive_director.token, self: true },
+        { role: "finance_director", token: users.finance_director.token, self: false },
+        { role: "deputy_general_manager", token: users.deputy_general_manager.token, self: false },
+        { role: "chairman", token: users.chairman.token, self: false }
+      ]) {
+        const idx = dailyNodes.findIndex((n) => n.roleKeys.includes(step.role));
+        if (idx < 0) continue;
+        const r = await request(
+          `/expense-claims/${dailyId}/approval`,
+          "POST",
+          {
+            decision: "approve",
+            approvalInstanceId: dailyAppId,
+            approvalDutyIndex: idx,
+            ...(step.self ? { selfReviewReason: "代填人复核", confirmationPassword: password } : {})
+          },
+          step.token
+        );
+        expect(r.status).toBe(201);
+      }
+      expect((await ownerDb.generalProcurement.findUniqueOrThrow({ where: { id: gpDaily1.id } })).status).toBe("closed");
+      expect((await ownerDb.generalProcurement.findUniqueOrThrow({ where: { id: gpDaily2.id } })).status).toBe("closed");
     } finally {
       await app.close();
       await ownerDb.$disconnect();

@@ -2,13 +2,16 @@ import {
   BadRequestException,
   ConflictException
 } from "@nestjs/common";
+import * as ExcelJS from "exceljs";
 import * as approvalPdfRenderer from "../approval/approval-pdf-html-renderer";
+import { GeneralProcurementService } from "../general-procurement/general-procurement.service";
 import { renderExpenseClaimApprovalForm } from "./expense-claim-approval-form-renderer";
 import {
   autoCloseLinkedProcurementsOnApproval,
   isUntouchedSpotPlaceholderPayment,
   MAX_MERGED_PROCUREMENT_LINKS,
-  normalizeProcurementLinkInput
+  normalizeProcurementLinkInput,
+  validateEligibleProcurementsForReimbursement
 } from "./expense-claim-procurement-links";
 import { isPureExpenseReimbursement } from "./expense-claim-parallel-approval";
 
@@ -310,6 +313,399 @@ describe("expense-claim merged procurement rules (M1)", () => {
           linkedProcurementKind: "spot_material"
         })
       ).rejects.toThrow(ConflictException);
+    });
+
+    it("rejects auto-closure when linked GP or SP is abandoned/voided/abnormally_terminated, and locks reviewed SP receipt", async () => {
+      const gpTx = {
+        expenseClaimProcurementLink: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "l-1",
+              procurementKind: "general",
+              generalProcurementId: "gp-void",
+              spotProcurementId: null,
+              sortOrder: 1
+            }
+          ])
+        },
+        generalProcurement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "gp-void",
+              code: "ZHCG-VOID",
+              projectId: "p-1",
+              status: "voided",
+              requestProtocolVersion: 2,
+              closedAt: null
+            }
+          ])
+        }
+      };
+      await expect(
+        autoCloseLinkedProcurementsOnApproval(gpTx as never, undefined, {
+          claimId: "claim-1",
+          claimCode: "BX-1",
+          actorUserId: "leader-1",
+          linkedProcurementKind: "general"
+        })
+      ).rejects.toThrow(ConflictException);
+
+      const receiptUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
+      const spTx = {
+        expenseClaimProcurementLink: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "l-2",
+              procurementKind: "spot_material",
+              generalProcurementId: null,
+              spotProcurementId: "sp-1",
+              sortOrder: 1
+            }
+          ])
+        },
+        spotProcurement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "sp-1",
+              code: "LXCG-001",
+              projectId: "p-1",
+              currentVersionId: "ver-1",
+              status: "approved_in_progress",
+              closedAt: null,
+              abandonedAt: null,
+              voidedAt: null
+            }
+          ]),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 })
+        },
+        spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+        spotProcurementReceipt: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "rec-1", procurementId: "sp-1", status: "reviewed", lockedAt: null }
+          ]),
+          updateMany: receiptUpdateMany
+        }
+      };
+      await autoCloseLinkedProcurementsOnApproval(spTx as never, undefined, {
+        claimId: "claim-2",
+        claimCode: "BX-2",
+        actorUserId: "leader-1",
+        linkedProcurementKind: "spot_material"
+      });
+      expect(receiptUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "rec-1", status: "reviewed", lockedAt: null },
+          data: expect.objectContaining({ status: "locked" })
+        })
+      );
+
+      spTx.spotProcurement.findMany.mockResolvedValue([
+        {
+          id: "sp-1",
+          code: "LXCG-001",
+          projectId: "p-1",
+          currentVersionId: "ver-1",
+          status: "abnormally_terminated",
+          closedAt: null,
+          abandonedAt: null,
+          voidedAt: null
+        }
+      ]);
+      await expect(
+        autoCloseLinkedProcurementsOnApproval(spTx as never, undefined, {
+          claimId: "claim-2",
+          claimCode: "BX-2",
+          actorUserId: "leader-1",
+          linkedProcurementKind: "spot_material"
+        })
+      ).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe("validateEligibleProcurementsForReimbursement", () => {
+    it("enforces same-project/company-daily constraints and bidirectional direct-payment mutex", async () => {
+      const gpTx = {
+        generalProcurement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "gp-1",
+              code: "ZHCG-1",
+              scope: "project",
+              projectId: "p-1",
+              companyEntityId: "c-1",
+              status: "approved_pending_procurement",
+              requestProtocolVersion: 2
+            },
+            {
+              id: "gp-2",
+              code: "ZHCG-2",
+              scope: "project",
+              projectId: "p-2",
+              companyEntityId: "c-1",
+              status: "approved_pending_procurement",
+              requestProtocolVersion: 2
+            }
+          ])
+        },
+        actualPurchaseBatch: { findFirst: jest.fn().mockResolvedValue(null) },
+        expenseClaim: { findFirst: jest.fn().mockResolvedValue(null) },
+        expenseClaimProcurementLink: { findFirst: jest.fn().mockResolvedValue(null) }
+      };
+
+      await expect(
+        validateEligibleProcurementsForReimbursement(gpTx as never, {
+          kind: "general",
+          procurementIds: ["gp-1", "gp-2"],
+          expectedProjectId: "p-1",
+          allowSameScopeCompanyDaily: true
+        })
+      ).rejects.toThrow(BadRequestException);
+
+      // Mixing company_daily GP with project claim fails
+      gpTx.generalProcurement.findMany.mockResolvedValue([
+        {
+          id: "gp-daily",
+          code: "ZHCG-D1",
+          scope: "company_daily",
+          projectId: null,
+          companyEntityId: "c-1",
+          status: "approved_pending_procurement",
+          requestProtocolVersion: 2
+        }
+      ]);
+      await expect(
+        validateEligibleProcurementsForReimbursement(gpTx as never, {
+          kind: "general",
+          procurementIds: ["gp-daily"],
+          expectedProjectId: "p-1",
+          allowSameScopeCompanyDaily: true
+        })
+      ).rejects.toThrow(BadRequestException);
+
+      // Active direct payment (incidental_expense) blocks reimbursement
+      gpTx.generalProcurement.findMany.mockResolvedValue([
+        {
+          id: "gp-1",
+          code: "ZHCG-1",
+          scope: "project",
+          projectId: "p-1",
+          companyEntityId: "c-1",
+          status: "approved_pending_procurement",
+          requestProtocolVersion: 2
+        }
+      ]);
+      gpTx.expenseClaim.findFirst.mockResolvedValue({
+        code: "LXFY-001",
+        generalProcurementId: "gp-1"
+      });
+      await expect(
+        validateEligibleProcurementsForReimbursement(gpTx as never, {
+          kind: "general",
+          procurementIds: ["gp-1"],
+          expectedProjectId: "p-1",
+          allowSameScopeCompanyDaily: true
+        })
+      ).rejects.toThrow(ConflictException);
+
+      // SP direct payment (non-placeholder) blocks reimbursement while untouched placeholder is exempt
+      const spTx = {
+        spotProcurement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "sp-1",
+              code: "LXCG-1",
+              projectId: "p-1",
+              status: "approved_in_progress",
+              currentVersionId: "ver-1",
+              closedAt: null,
+              abandonedAt: null,
+              voidedAt: null
+            }
+          ])
+        },
+        spotProcurementVersion: {
+          findMany: jest.fn().mockResolvedValue([{ id: "ver-1", requestProtocolVersion: 1 }])
+        },
+        actualPurchaseBatch: { findFirst: jest.fn().mockResolvedValue(null) },
+        expenseClaim: { findFirst: jest.fn().mockResolvedValue(null) },
+        expenseClaimProcurementLink: { findFirst: jest.fn().mockResolvedValue(null) },
+        spotProcurementPayment: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              procurementId: "sp-1",
+              code: "LXCG-1-P1",
+              status: "draft",
+              draftOrigin: "auto_after_procurement_approval",
+              paymentType: null,
+              payeeNameSnapshot: null,
+              settlementAmountCents: 0n,
+              companyPaymentAmountCents: 0n,
+              supplierBalanceAmountCents: 0n,
+              approvalAmountCents: 0n,
+              submittedAt: null,
+              actualPurchaseBatchId: null,
+              paidAmountCents: 0n,
+              executedSupplierBalanceAmountCents: 0n,
+              canceledAmountCents: 0n
+            }
+          ])
+        }
+      };
+
+      await expect(
+        validateEligibleProcurementsForReimbursement(spTx as never, {
+          kind: "spot_material",
+          procurementIds: ["sp-1"],
+          expectedProjectId: "p-1"
+        })
+      ).resolves.toEqual({ resolvedProjectId: "p-1", resolvedCompanyEntityId: null });
+
+      spTx.spotProcurementPayment.findMany.mockResolvedValue([
+        {
+          procurementId: "sp-1",
+          code: "LXCG-1-P1",
+          status: "draft",
+          draftOrigin: "auto_after_procurement_approval",
+          paymentType: "company_direct",
+          payeeNameSnapshot: "供应商",
+          settlementAmountCents: 1000n,
+          companyPaymentAmountCents: 1000n,
+          supplierBalanceAmountCents: 0n,
+          approvalAmountCents: 0n,
+          submittedAt: null,
+          actualPurchaseBatchId: null,
+          paidAmountCents: 0n,
+          executedSupplierBalanceAmountCents: 0n,
+          canceledAmountCents: 0n
+        }
+      ]);
+      await expect(
+        validateEligibleProcurementsForReimbursement(spTx as never, {
+          kind: "spot_material",
+          procurementIds: ["sp-1"],
+          expectedProjectId: "p-1"
+        })
+      ).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe("GeneralProcurementService.exportLedger anti-double-count", () => {
+    it("exports non-numeric merged reimbursement label and anti-double-count footer note", async () => {
+      const now = new Date("2026-12-11T00:00:00.000Z");
+      const gpRows = [
+        {
+          id: "gp-1",
+          code: "ZHCG-20261211-001",
+          scope: "project",
+          projectId: "p-1",
+          companyEntityId: "c-1",
+          companyNameSnapshot: "一公司",
+          applicantUserId: "u-1",
+          applicantNameSnapshot: "张三",
+          category: "office_supplies",
+          reason: "打印纸",
+          requestProtocolVersion: 2,
+          estimatedAmount: "100.0000",
+          requestedAmountCents: null,
+          status: "closed",
+          revision: 2,
+          createdAt: now,
+          updatedAt: now
+        },
+        {
+          id: "gp-2",
+          code: "ZHCG-20261211-002",
+          scope: "project",
+          projectId: "p-1",
+          companyEntityId: "c-1",
+          companyNameSnapshot: "一公司",
+          applicantUserId: "u-1",
+          applicantNameSnapshot: "张三",
+          category: "office_supplies",
+          reason: "硒鼓",
+          requestProtocolVersion: 2,
+          estimatedAmount: "150.0000",
+          requestedAmountCents: null,
+          status: "closed",
+          revision: 2,
+          createdAt: now,
+          updatedAt: now
+        }
+      ];
+      const prisma = {
+        user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+        userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-1", projectId: null }]) },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-1", key: "comprehensive_director" }]) },
+        project: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "测试项目" }]) },
+        generalProcurement: { findMany: jest.fn().mockResolvedValue(gpRows) },
+        actualPurchaseBatch: { findMany: jest.fn().mockResolvedValue([]) },
+        expenseClaim: { findMany: jest.fn().mockResolvedValue([]) },
+        expenseClaimProcurementLink: {
+          findMany: jest
+            .fn()
+            .mockResolvedValueOnce([
+              {
+                generalProcurementId: "gp-1",
+                expenseClaimId: "claim-merged",
+                expenseClaim: {
+                  id: "claim-merged",
+                  code: "BX-20261211-001",
+                  claimType: "reimbursement",
+                  status: "approved_pending_payment",
+                  payeeNameSnapshot: "张三",
+                  applicantNameSnapshot: "张三",
+                  requestedAmountCents: 25000n,
+                  fundedAmountCents: 0n
+                }
+              },
+              {
+                generalProcurementId: "gp-2",
+                expenseClaimId: "claim-merged",
+                expenseClaim: {
+                  id: "claim-merged",
+                  code: "BX-20261211-001",
+                  claimType: "reimbursement",
+                  status: "approved_pending_payment",
+                  payeeNameSnapshot: "张三",
+                  applicantNameSnapshot: "张三",
+                  requestedAmountCents: 25000n,
+                  fundedAmountCents: 0n
+                }
+              }
+            ])
+            .mockResolvedValueOnce([
+              { expenseClaimId: "claim-merged" },
+              { expenseClaimId: "claim-merged" }
+            ])
+        },
+        approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+        approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const svc = new GeneralProcurementService(
+        prisma as never,
+        { visibleProjectIds: jest.fn() } as never,
+        {} as never,
+        audit as never,
+        {} as never,
+        {} as never,
+        {} as never
+      );
+
+      const exported = await svc.exportLedger("actor-1", {});
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(exported.buffer as unknown as ExcelJS.Buffer);
+      const sheet = workbook.getWorksheet("综合采购台账");
+      expect(sheet).toBeDefined();
+      const texts: string[] = [];
+      sheet!.eachRow((row) => {
+        row.eachCell((cell) => {
+          if (cell.value != null) texts.push(String(cell.value));
+        });
+      });
+      expect(texts.some((t) => t.includes("合并报销（共2单合计¥250.00，单号BX-20261211-001）"))).toBe(true);
+      expect(texts.some((t) => t.includes("不含待确定金额及合并报销整单金额"))).toBe(true);
     });
   });
 });

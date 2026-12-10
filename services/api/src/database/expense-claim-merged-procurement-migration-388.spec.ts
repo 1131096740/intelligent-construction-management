@@ -1,16 +1,16 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 const ROOT = resolve(__dirname, "../../../..");
 const MIGRATION_DIR = "20261211120000_expense_claim_merged_procurement_links";
-const MIGRATION_PATH = resolve(
-  ROOT,
-  "services/api/prisma/migrations",
-  MIGRATION_DIR,
-  "migration.sql"
-);
+const MIGRATIONS_DIR = resolve(ROOT, "services/api/prisma/migrations");
+const MIGRATION_PATH = resolve(MIGRATIONS_DIR, MIGRATION_DIR, "migration.sql");
 const SCHEMA_PATH = resolve(ROOT, "services/api/prisma/schema.prisma");
+const STAGED_TAIL_PATH = resolve(
+  ROOT,
+  "services/api/prisma/local-staged-tail-qualification.cjs"
+);
 const MANIFEST_PATH = resolve(
   ROOT,
   "services/api/prisma/database-dynamic-gate-manifest.json"
@@ -94,9 +94,30 @@ describe("migration #388: expense claim merged procurement links", () => {
     expect(sql).toContain("auto_after_procurement_approval");
   });
 
-  it("keeps schema.prisma and all dynamic gate/zeroing baseline files synchronized at 388", () => {
+  it("keeps schema.prisma and all dynamic gate/zeroing baseline files synchronized at >= 388", () => {
     expect(schema).toContain("model ExpenseClaimProcurementLink");
     expect(schema).toContain("linkedProcurementKind");
+
+    const migrationNames = readdirSync(MIGRATIONS_DIR)
+      .filter((name) => existsSync(join(MIGRATIONS_DIR, name, "migration.sql")))
+      .sort();
+    expect(migrationNames.length).toBeGreaterThanOrEqual(388);
+    expect(migrationNames.indexOf(MIGRATION_DIR)).toBe(387);
+
+    const ledger388 = migrationNames.slice(0, 388).map((name) => ({
+      name,
+      sha256: createHash("sha256")
+        .update(readFileSync(join(MIGRATIONS_DIR, name, "migration.sql")))
+        .digest("hex"),
+      finished: true,
+      rolledBack: false
+    }));
+    const expectedCandidate388 = createHash("sha256")
+      .update(JSON.stringify(ledger388))
+      .digest("hex");
+    const stagedTailSource = readFileSync(STAGED_TAIL_PATH, "utf8");
+    const match = /\bCANDIDATE388='([a-f0-9]{64})'/u.exec(stagedTailSource);
+    expect(match?.[1]).toBe(expectedCandidate388);
 
     const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as {
       migrationBaseline: {
@@ -107,9 +128,11 @@ describe("migration #388: expense claim merged procurement links", () => {
       executionInventory: { ciEligible: { groups: number } };
     };
     const actualChecksum = createHash("sha256").update(sql).digest("hex");
-    expect(manifest.migrationBaseline.expectedDirectoryCount).toBe(388);
-    expect(manifest.migrationBaseline.terminalMigration).toBe(MIGRATION_DIR);
-    expect(manifest.migrationBaseline.terminalMigrationChecksum).toBe(actualChecksum);
+    expect(manifest.migrationBaseline.expectedDirectoryCount).toBeGreaterThanOrEqual(388);
+    if (manifest.migrationBaseline.expectedDirectoryCount === 388) {
+      expect(manifest.migrationBaseline.terminalMigration).toBe(MIGRATION_DIR);
+      expect(manifest.migrationBaseline.terminalMigrationChecksum).toBe(actualChecksum);
+    }
     expect(manifest.executionInventory.ciEligible.groups).toBe(47);
 
     const zeroingPolicy = readFileSync(

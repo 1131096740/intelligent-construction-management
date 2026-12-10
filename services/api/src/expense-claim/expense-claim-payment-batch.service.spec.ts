@@ -595,4 +595,239 @@ describe("ExpenseClaimPaymentBatchService & chained funding (#710)", () => {
 
     await expect(svc.getDownloadTicketCapability("batch-voucher-1", "unrelated-user")).rejects.toThrow(ForbiddenException);
   });
+
+  it("enforces same-payee rules across user:, custom:, and external: (phone/bank collisions & holder mismatch)", async () => {
+    const makeSvc = (claims: Array<Record<string, unknown>>) => {
+      const prisma = {
+        ...makeRolePrisma("finance_staff"),
+        expenseClaim: { findMany: jest.fn().mockResolvedValue(claims) },
+        expenseClaimPaymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecutionRefund: { findMany: jest.fn().mockResolvedValue([]) },
+        project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1", code: "PRJ-1", name: "测试项目" }]) }
+      };
+      return new ExpenseClaimPaymentBatchService(
+        prisma as never,
+        { record: jest.fn() } as never,
+        { allocateDaily: jest.fn() } as never,
+        { appendConfirmedSourceIfEnabledInTransaction: jest.fn() } as never,
+        { generateReimbursementFinalPaymentPdf: jest.fn() } as never
+      );
+    };
+
+    // 1. Holder (account name) mismatch -> 400
+    const holderMismatch = makeBaseClaims();
+    holderMismatch[1].payeeAccountNameSnapshot = "李四";
+    await expect(
+      makeSvc(holderMismatch).preview("cashier-1", { claimIds: ["claim-1", "claim-2"], scopeKey: "company:company-1" })
+    ).rejects.toThrow(BadRequestException);
+
+    // 2. Custom payee (differs from applicantNameSnapshot) -> same custom payee allowed
+    const customClaims = makeBaseClaims().map((c) => ({
+      ...c,
+      payeeNameSnapshot: "第三方收款户",
+      payeeAccountNameSnapshot: "第三方收款户"
+    }));
+    const customOk = await makeSvc(customClaims).preview("cashier-1", {
+      claimIds: ["claim-1", "claim-2"],
+      scopeKey: "company:company-1"
+    });
+    expect(customOk.payeeCompatibility.payeeIdentityKey).toBe("custom:第三方收款户");
+
+    // Mixing custom: with user: rejected (even for same applicantUserId)
+    const customMixed = makeBaseClaims();
+    customMixed[1].payeeNameSnapshot = "第三方收款户";
+    customMixed[1].payeeAccountNameSnapshot = "第三方收款户";
+    await expect(
+      makeSvc(customMixed).preview("cashier-1", { claimIds: ["claim-1", "claim-2"], scopeKey: "company:company-1" })
+    ).rejects.toThrow(BadRequestException);
+
+    // 3. External (account-less employee) payee: identical phone allowed, conflicting phone rejected, missing phone+bank rejected
+    const externalClaims = makeBaseClaims().map((c) => ({
+      ...c,
+      applicantUserId: null,
+      applicantNameSnapshot: "外聘王五",
+      payeeNameSnapshot: "外聘王五",
+      payeeAccountNameSnapshot: "外聘王五",
+      payeeBankAccountSnapshot: null,
+      applicantPhoneSnapshot: "13911112222"
+    }));
+    const extPhoneOk = await makeSvc(externalClaims).preview("cashier-1", {
+      claimIds: ["claim-1", "claim-2"],
+      scopeKey: "company:company-1"
+    });
+    expect(extPhoneOk.payeeCompatibility.payeeIdentityKey).toBe("external:外聘王五");
+
+    const extPhoneConflict = externalClaims.map((c, idx) =>
+      idx === 1 ? { ...c, applicantPhoneSnapshot: "13911113333" } : c
+    );
+    await expect(
+      makeSvc(extPhoneConflict).preview("cashier-1", { claimIds: ["claim-1", "claim-2"], scopeKey: "company:company-1" })
+    ).rejects.toThrow(BadRequestException);
+
+    const extNoPhoneNoBank = externalClaims.map((c) => ({ ...c, applicantPhoneSnapshot: null }));
+    await expect(
+      makeSvc(extNoPhoneNoBank).preview("cashier-1", { claimIds: ["claim-1", "claim-2"], scopeKey: "company:company-1" })
+    ).rejects.toThrow(BadRequestException);
+
+    // Mixing external: and user: for same name rejected
+    const extVsUser: Array<Record<string, unknown>> = makeBaseClaims().map((c, idx) =>
+      idx === 1 ? { ...c, applicantUserId: null } : c
+    );
+    await expect(
+      makeSvc(extVsUser).preview("cashier-1", { claimIds: ["claim-1", "claim-2"], scopeKey: "company:company-1" })
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("enforces role separation (finance_director rejected on both company & public_cash, custodian rejected on company) and batch size bounds", async () => {
+    const buildSvc = (roleKey: string, custodianId = "custodian-1") => {
+      const prisma = {
+        ...makeRolePrisma(roleKey),
+        registeredFundAccount: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "cash-acc",
+            publicCashCustody: { currentCustodianId: custodianId }
+          })
+        }
+      };
+      return new ExpenseClaimPaymentBatchService(
+        prisma as never,
+        { record: jest.fn() } as never,
+        { allocateDaily: jest.fn() } as never,
+        { appendConfirmedSourceIfEnabledInTransaction: jest.fn() } as never,
+        { generateReimbursementFinalPaymentPdf: jest.fn() } as never
+      );
+    };
+
+    // finance_director rejected on company & public_cash preview and voucher upload
+    const fdSvc = buildSvc("finance_director");
+    await expect(
+      fdSvc.preview("fd-1", { claimIds: ["c1", "c2"], scopeKey: "company:company-1" })
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      fdSvc.preview("fd-1", { claimIds: ["c1", "c2"], scopeKey: "public_cash" })
+    ).rejects.toThrow(ForbiddenException);
+    await expect(fdSvc.assertCanUploadBatchVoucher("fd-1", "company:company-1")).rejects.toThrow(ForbiddenException);
+    await expect(fdSvc.assertCanUploadBatchVoucher("fd-1", "public_cash")).rejects.toThrow(ForbiddenException);
+
+    // comprehensive_director custodian rejected on company
+    const custodianSvc = buildSvc("comprehensive_director", "custodian-1");
+    await expect(
+      custodianSvc.preview("custodian-1", { claimIds: ["c1", "c2"], scopeKey: "company:company-1" })
+    ).rejects.toThrow(ForbiddenException);
+    await expect(custodianSvc.assertCanUploadBatchVoucher("custodian-1", "company:company-1")).rejects.toThrow(
+      ForbiddenException
+    );
+
+    // non-custodian comprehensive_director rejected on public_cash
+    await expect(
+      custodianSvc.preview("other-director", { claimIds: ["c1", "c2"], scopeKey: "public_cash" })
+    ).rejects.toThrow(ForbiddenException);
+    await expect(custodianSvc.assertCanUploadBatchVoucher("other-director", "public_cash")).rejects.toThrow(
+      ForbiddenException
+    );
+
+    // < 2 or > 50 claims rejected with 400
+    const cashierSvc = buildSvc("finance_staff");
+    await expect(
+      cashierSvc.preview("cashier-1", { claimIds: ["only-1"], scopeKey: "company:company-1" })
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      cashierSvc.preview("cashier-1", {
+        claimIds: Array.from({ length: 51 }, (_, i) => `c-${i}`),
+        scopeKey: "company:company-1"
+      })
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("recordBatchPayment rejects holder/bank mismatch (400) before account debit and enforces #704 paidAt date boundaries", async () => {
+    const claims = makeBaseClaims();
+    claims[1].payeeAccountNameSnapshot = "另一户名";
+    const tx = { $queryRaw: jest.fn().mockResolvedValue(claims), expenseClaimPaymentBatch: { findUnique: jest.fn().mockResolvedValue(null) } };
+    const prisma = {
+      ...makeRolePrisma("finance_staff"),
+      $transaction: jest.fn().mockImplementation(async (fn) => fn(tx))
+    };
+    const svc = new ExpenseClaimPaymentBatchService(
+      prisma as never,
+      { record: jest.fn() } as never,
+      { allocateDaily: jest.fn() } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn() } as never,
+      { generateReimbursementFinalPaymentPdf: jest.fn() } as never,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
+    );
+
+    await expect(
+      svc.recordBatchPayment("cashier-1", {
+        idempotencyKey: "idem-mismatch",
+        voucherFileId: "file-1",
+        paymentMethod: "bank_transfer",
+        paidAt: "2026-12-10",
+        confirmationPassword: "pw",
+        registeredFunding: { scopeKey: "company:company-1", expectedRegistrationId: "reg-1", openingTreatment: "not_included" },
+        items: [
+          { expenseClaimId: "claim-1", amountCents: "10000", sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "10000" }] },
+          { expenseClaimId: "claim-2", amountCents: "5000", sourceAllocations: [{ sourceBatchId: "src-2", amountCents: "5000" }] }
+        ]
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // Date boundary checks in appendRegisteredOperationalPaymentBatch
+    const boundaryTx = {
+      ...makeRolePrisma("finance_staff"),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "reg-base" }]),
+      registeredFundAccount: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "acc-1",
+          scopeKey: "company:c1",
+          kind: "company",
+          companyEntityId: "c1",
+          company: { id: "c1", name: "一公司", isActive: true, unifiedSocialCreditCode: "91530100TEST000001" },
+          writeRevision: 1
+        })
+      },
+      fundAccountBalanceRegistration: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "reg-base",
+          accountId: "acc-1",
+          asOfDate: "2026-12-05",
+          balanceYuan: new Prisma.Decimal("500.0000"),
+          status: "confirmed",
+          kind: "reconciliation",
+          version: 1,
+          coveredExecutionIds: [],
+          createdAt: new Date("2026-12-05T00:00:00Z"),
+          sources: []
+        })
+      }
+    };
+
+    // not_included with paidAt < asOfDate (2026-12-04 < 2026-12-05) -> 400
+    await expect(
+      appendRegisteredOperationalPaymentBatch(boundaryTx as never, {
+        scopeKey: "company:c1",
+        expectedRegistrationId: "reg-base",
+        openingTreatment: "not_included",
+        actorUserId: "cashier-1",
+        paidAt: new Date("2026-12-04T00:00:00Z"),
+        items: [
+          { executionId: "e1", projectId: "p1", originalDebtorCompanyId: "c1", amountCents: 100n, sourceAllocations: [{ sourceBatchId: "s1", amountCents: "100" }] }
+        ]
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // included_in_opening with paidAt > asOfDate (2026-12-06 > 2026-12-05) -> 400
+    await expect(
+      appendRegisteredOperationalPaymentBatch(boundaryTx as never, {
+        scopeKey: "company:c1",
+        expectedRegistrationId: "reg-base",
+        openingTreatment: "included_in_opening",
+        openingReason: "期初前已合付",
+        actorUserId: "cashier-1",
+        paidAt: new Date("2026-12-06T00:00:00Z"),
+        items: [
+          { executionId: "e1", projectId: "p1", originalDebtorCompanyId: "c1", amountCents: 100n, sourceAllocations: [] }
+        ]
+      })
+    ).rejects.toThrow(BadRequestException);
+  });
 });
