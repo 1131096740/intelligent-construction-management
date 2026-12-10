@@ -2,6 +2,7 @@ import {CompanyTransferModule} from "./company-transfer/company-transfer.module"
 import { ContractRelationshipLedgerModule } from "./contract-ledger/contract-relationship-ledger.module";
 import { MiddlewareConsumer, Module, NestModule } from "@nestjs/common";
 import { APP_FILTER } from "@nestjs/core";
+import { RequestAuthContextMiddleware } from "./auth/request-auth-context";
 import { RequestIdMiddleware } from "./common/request-id.middleware";
 import { ArchiveModule } from "./archive/archive.module";
 import { ApprovalModule } from "./approval/approval.module";
@@ -116,6 +117,6 @@ import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/tem
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(RequestIdMiddleware).forRoutes("*");
+    consumer.apply(RequestIdMiddleware, RequestAuthContextMiddleware).forRoutes("*");
   }
 }

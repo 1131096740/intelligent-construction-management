@@ -31,12 +31,57 @@ export class FundAccountService {
     @Optional() private readonly balanceReviewNotifications?: FundBalanceReviewNotificationService,
     @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService) { this.roles = new CompanyRoleResolverService(prisma); }
   async list(actorUserId: string, includeSourceOwnership = false) {
+    return this.loadAccountViews(actorUserId, includeSourceOwnership);
+  }
+
+  private async loadAccountViews(
+    actorUserId: string,
+    includeSourceOwnership = false,
+    filter?: { scopeKey?: string; registrationId?: string; includeProjects?: boolean }
+  ) {
     return runReadOnlyTransaction(this.prisma, async tx => {
       const roles = await this.authorize(tx, actorUserId, READ_ROLES);
-      const [companies, persisted] = await Promise.all([
+      let targetScopeKey = filter?.scopeKey;
+      if (!targetScopeKey && filter?.registrationId) {
+        const targetRegistration = await tx.fundAccountBalanceRegistration.findUnique({
+          where: { id: filter.registrationId },
+          select: { accountId: true }
+        });
+        if (!targetRegistration) {
+          return { accounts: [], projects: [], notice: "" };
+        }
+        const targetAccount = await tx.registeredFundAccount.findUnique({
+          where: { id: targetRegistration.accountId },
+          select: { scopeKey: true }
+        });
+        if (!targetAccount) {
+          return { accounts: [], projects: [], notice: "" };
+        }
+        targetScopeKey = targetAccount.scopeKey;
+      }
+      const targetCompanyId = targetScopeKey?.startsWith("company:")
+        ? targetScopeKey.slice("company:".length)
+        : undefined;
+      const includePublicCash = !targetScopeKey || targetScopeKey === "public_cash";
+
+      const [allCompanies, persisted, allAccountNames] = await Promise.all([
         tx.companyEntity.findMany({ orderBy: { name: "asc" } }),
-        tx.registeredFundAccount.findMany({ include: { registrations: { include: { sources: true } }, publicCashCustody: { select: { currentCustodianId: true } } } })
+        tx.registeredFundAccount.findMany({
+          ...(targetScopeKey ? { where: { scopeKey: targetScopeKey } } : {}),
+          include: {
+            registrations: { include: { sources: true } },
+            publicCashCustody: { select: { currentCustodianId: true } }
+          }
+        }),
+        targetScopeKey
+          ? tx.registeredFundAccount.findMany({ select: { id: true, scopeKey: true, kind: true } })
+          : Promise.resolve(undefined)
       ]);
+      const companies = targetScopeKey === "public_cash"
+        ? []
+        : targetCompanyId
+          ? allCompanies.filter(company => company.id === targetCompanyId)
+          : allCompanies;
       const availableByAccount = new Map<string, Awaited<ReturnType<typeof availableRegisteredBalance>>>();
       for (const account of persisted) {
         const current = [...account.registrations].sort((a,b)=>b.version-a.version).find(row=>row.status === "confirmed");
@@ -49,10 +94,14 @@ export class FundAccountService {
       const ownership = includeSourceOwnership && sourcesWithAdvanceHistory
         ? await readRegisteredCompanyOwnedSources(tx, [...availableByAccount.values()]
           .flatMap(available => available.sources.filter(row => row.projectStatus !== "project").map(row => row.id))) : null;
-      const payments = await registeredPaymentSummaries(tx,{accountIds:persisted.map(row=>row.id)});
+      const payments = persisted.length
+        ? await registeredPaymentSummaries(tx,{accountIds:persisted.map(row=>row.id)})
+        : [];
       const roundIds = persisted.flatMap(account => account.registrations.map(row => row.approvalInstanceId).filter((id): id is string => Boolean(id)));
-      const approvalLogs = roundIds.length ? await tx.approvalActionLog.findMany({ where: { approvalInstanceId: { in: roundIds } }, orderBy: { createdAt: "asc" } }) : [];
-      const reviewerAvailable = await fundReviewerAvailable(tx);
+      const [approvalLogs, reviewerAvailable] = await Promise.all([
+        roundIds.length ? tx.approvalActionLog.findMany({ where: { approvalInstanceId: { in: roundIds } }, orderBy: { createdAt: "asc" } }) : Promise.resolve([]),
+        fundReviewerAvailable(tx)
+      ]);
       const validPending = new Set<string>();
       const reviewable = new Set<string>();
       for (const row of persisted.flatMap(account => account.registrations).filter(row => row.status === "pending_review")) {
@@ -64,16 +113,18 @@ export class FundAccountService {
       }
       const actorIds = [...new Set(persisted.flatMap(account => account.registrations.flatMap(row => [row.createdByUserId, row.confirmedByUserId, row.closedByUserId].filter((id): id is string => Boolean(id)))))];
       const actors = actorIds.length ? await tx.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } }) : [];
-      const actorName = (id: string | null) => actors.find(actor => actor.id === id)?.name ?? "原登记人员";
+      const actorNameById = new Map(actors.map(actor => [actor.id, actor.name]));
+      const actorName = (id: string | null) => (id ? actorNameById.get(id) : undefined) ?? "原登记人员";
       const scopes = [
         ...companies.map(company => ({ scopeKey: `company:${company.id}`, name: company.name, companyEntityId: company.id as string | null, kind: "company" as const, active: company.isActive })),
-        { scopeKey: "public_cash", name: "公共现金", companyEntityId: null, kind: "public_cash" as const, active: true }
+        ...(includePublicCash ? [{ scopeKey: "public_cash", name: "公共现金", companyEntityId: null, kind: "public_cash" as const, active: true }] : [])
       ];
       const historyDetails = await buildFundAccountHistoryDetails({
         tx,
         persisted,
+        allAccountNames,
         scopes,
-        companies,
+        companies: allCompanies,
         availableByAccount,
         approvalLogs,
         actorName,
@@ -83,16 +134,35 @@ export class FundAccountService {
         roles,
         actorUserId
       });
+      const persistedByScope = new Map(persisted.map(account => [account.scopeKey, account]));
+      const paymentsByAccountId = new Map<string, typeof payments>();
+      for (const payment of payments) {
+        if (payment.accountId) {
+          const list = paymentsByAccountId.get(payment.accountId);
+          if (list) list.push(payment);
+          else paymentsByAccountId.set(payment.accountId, [payment]);
+        }
+      }
+      const approvalLogsByInstanceId = new Map<string, Array<(typeof approvalLogs)[number]>>();
+      for (const log of approvalLogs) {
+        const list = approvalLogsByInstanceId.get(log.approvalInstanceId);
+        if (list) list.push(log);
+        else approvalLogsByInstanceId.set(log.approvalInstanceId, [log]);
+      }
+      const projects = filter?.includeProjects === false
+        ? []
+        : await tx.project.findMany({ where: { isActive: true }, select: { id: true, name: true } });
       return { accounts: scopes.map(scope => {
-        const account = persisted.find(account => account.scopeKey === scope.scopeKey);
+        const account = persistedByScope.get(scope.scopeKey);
         const history = [...(account?.registrations ?? [])].sort((a, b) => b.version - a.version);
         const current = history.find(row => row.status === "confirmed");
         const available = account ? availableByAccount.get(account.id) : undefined;
         const pendingReview = history.some(row => row.status === "pending_review");
+        const accountPayments = account ? (paymentsByAccountId.get(account.id) ?? []) : [];
         return { ...scope, label: "系统登记余额", balanceYuan: available?.balanceYuan?.toFixed(4) ?? null,
           currentRegistrationId: current?.id ?? null, asOfDate: current?.asOfDate ?? null,
           custodianLabel: scope.kind === "public_cash" ? "当前综合部主管" : "财务",
-          registeredPayments: payments.filter(row=>row.accountId===account?.id),
+          registeredPayments: accountPayments,
           unallocatedPaymentAmountYuan: new Prisma.Decimal((available?.pendingAllocations.reduce((sum,row)=>sum+row.amountCents,0n)??0n).toString()).div(100).toFixed(4),
           heldTransferAmountYuan: historyDetails.heldTransferAmountByScope.get(scope.scopeKey) ?? "0.0000",
           ledgerEntries: historyDetails.ledgerEntriesByScope.get(scope.scopeKey) ?? [],
@@ -104,7 +174,14 @@ export class FundAccountService {
               ...(includeSourceOwnership && scope.companyEntityId
                 ? { isCompanyOwnedUnadvanced: ownership?.get(source.id) === scope.companyEntityId } : {}),
             };
-          }) : [], projectBalances: this.projectBalances(available?.sources ?? [], available?.pendingAllocations ?? []), history: history.map(row => ({ ...this.registrationView(row), coveredPayments: payments.filter(payment=>(row.coveredExecutionIds??[]).includes(payment.executionId)), pendingConfiguration: row.status === "pending_review" && !reviewerAvailable, approvalEvidence: approvalLogs.filter(log => log.approvalInstanceId === row.approvalInstanceId).map(log => ({ actorUserId: log.actorUserId, representedUserId: log.representedUserId, action: log.action, signed: Boolean(log.signatureVersionIdSnapshot && log.signatureSha256Snapshot && log.signatureFileIdSnapshot), signatureVersionId: log.signatureVersionIdSnapshot, signedAt: log.createdAt.toISOString(), metadata: log.metadata })), createdByName: actorName(row.createdByUserId), confirmedByName: row.confirmedByUserId ? actorName(row.confirmedByUserId) : null, closedByName: row.closedByUserId ? actorName(row.closedByUserId) : null, canWithdraw: validPending.has(row.id) && row.createdByUserId === actorUserId && roles.some(role => role === "finance_staff" || role === "finance_director"), canConfirm: reviewable.has(row.id), requiresSelfPassword: row.createdByUserId === actorUserId })),
+          }) : [], projectBalances: this.projectBalances(available?.sources ?? [], available?.pendingAllocations ?? []), history: history.map(row => {
+            const coveredSet = row.coveredExecutionIds?.length ? new Set(row.coveredExecutionIds) : null;
+            const coveredPayments = coveredSet
+              ? payments.filter(payment => coveredSet.has(payment.executionId))
+              : [];
+            const rowLogs = row.approvalInstanceId ? (approvalLogsByInstanceId.get(row.approvalInstanceId) ?? []) : [];
+            return { ...this.registrationView(row), coveredPayments, pendingConfiguration: row.status === "pending_review" && !reviewerAvailable, approvalEvidence: rowLogs.map(log => ({ actorUserId: log.actorUserId, representedUserId: log.representedUserId, action: log.action, signed: Boolean(log.signatureVersionIdSnapshot && log.signatureSha256Snapshot && log.signatureFileIdSnapshot), signatureVersionId: log.signatureVersionIdSnapshot, signedAt: log.createdAt.toISOString(), metadata: log.metadata })), createdByName: actorName(row.createdByUserId), confirmedByName: row.confirmedByUserId ? actorName(row.confirmedByUserId) : null, closedByName: row.closedByUserId ? actorName(row.closedByUserId) : null, canWithdraw: validPending.has(row.id) && row.createdByUserId === actorUserId && roles.some(role => role === "finance_staff" || role === "finance_director"), canConfirm: reviewable.has(row.id), requiresSelfPassword: row.createdByUserId === actorUserId };
+          }),
           canRegisterBalance: !pendingReview && (roles.includes("finance_director") || (current ? roles.includes("finance_staff") : normalizedOpeningPermission(scope.kind, roles))),
           canRegisterOpening: !history.length && roles.some(role => scope.kind === "public_cash" ? role === "comprehensive_director" || role === "finance_director" : role === "finance_staff" || role === "finance_director"),
           canRequestCorrection: !pendingReview && Boolean(current) && roles.some(role => role === "finance_staff" || role === "finance_director"),
@@ -123,18 +200,24 @@ export class FundAccountService {
           canRegisterCompanyOwned: scope.kind === "company" && scope.active && current?.balanceYuan != null && !pendingReview && roles.includes("finance_director"),
           canReview: roles.includes("finance_director")
         };
-      }), projects: await tx.project.findMany({ where: { isActive: true }, select: { id: true, name: true } }),
+      }), projects,
       notice: "仅为核对后的系统登记余额；不代表银行实时余额。期初已含的历史支出不再扣减；补录须明确期初归属。" };
     });
   }
   async readAccount(actorUserId: string, scopeKey: string) {
-    const result = await this.list(actorUserId);
+    const result = await this.loadAccountViews(actorUserId, false, {
+      scopeKey,
+      includeProjects: false
+    });
     const account = result.accounts.find(account => account.scopeKey === scopeKey);
     if (!account) throw new NotFoundException("资金账户不存在，请刷新公司资料");
     return account;
   }
   async readRegistration(actorUserId: string, registrationId: string) {
-    const result = await this.list(actorUserId);
+    const result = await this.loadAccountViews(actorUserId, false, {
+      registrationId,
+      includeProjects: false
+    });
     const row = result.accounts.flatMap(account => account.history).find(row => row.id === registrationId);
     if (!row) throw new NotFoundException("资金核对记录不存在，请刷新账户");
     return row;

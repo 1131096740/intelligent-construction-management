@@ -86,7 +86,7 @@ export class ContractNumberingService {
     return this.prisma.$transaction(async (tx) => {
       await this.assertGlobalRole(tx, actorUserId, ["contract_director"]);
       if (input.companyEntityId) {
-        await lockMasterDataRow(tx, "CompanyEntity", input.companyEntityId);
+        await lockMasterDataRow(tx, "CompanyEntity", input.companyEntityId, "share");
         if (!await tx.companyEntity.findUnique({ where: { id: input.companyEntityId, isActive: true }, select: { id: true } })) {
           throw new BadRequestException("我方公司不存在或已停用，不能用于新编号规则");
         }
@@ -115,7 +115,7 @@ export class ContractNumberingService {
         throw new BadRequestException("合同编号规则已停用，不能继续修改");
       }
       if (input.companyEntityId) {
-        await lockMasterDataRow(tx, "CompanyEntity", input.companyEntityId);
+        await lockMasterDataRow(tx, "CompanyEntity", input.companyEntityId, "share");
         if (!await tx.companyEntity.findUnique({ where: { id: input.companyEntityId, isActive: true }, select: { id: true } })) {
           throw new BadRequestException("我方公司不存在或已停用，不能用于新编号规则");
         }

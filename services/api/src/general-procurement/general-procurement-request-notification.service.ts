@@ -8,7 +8,12 @@ import { DutyNotificationPollingBase } from "../approval/duty-notification-polli
 import { PrismaService } from "../database/prisma.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { activeApprovalNodeIndexes } from "../approval/parallel-approval-protocol";
-import { generalRequestActor, generalRequestDutyIdentity } from "./general-procurement-request-access";
+import {
+  GENERAL_REQUEST_DUTY_RESOURCE,
+  generalRequestActor,
+  generalRequestDutyId,
+  generalRequestDutyIdentity
+} from "./general-procurement-request-access";
 
 export const GENERAL_REQUEST_NOTIFICATION_KIND = "general_request_duty_notification_v2";
 const KIND = GENERAL_REQUEST_NOTIFICATION_KIND;
@@ -57,22 +62,143 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
     const correction = row.status === "returned" && round.status === "returned";
     if (!approval && !procurement && !correction) return false;
     const stage = approval ? "approval" : procurement ? "procurement" : "correction";
-    const users = await tx.user.findMany({
-      where: { isActive: true, ...(correction ? { id: row.applicantUserId } : {}) }, select: { id: true }
-    });
     const nodes = Array.isArray(round.frozenNodes) ? round.frozenNodes as Array<Record<string, unknown>> : [];
     const indexes = approval ? activeApprovalNodeIndexes(round.frozenNodes, round.currentNodeIndex) : [nodes.length];
+    const candidateUserIds = await this.loadCandidateRecipientIds(tx, row, round, stage, indexes, nodes);
     const intents: Prisma.ApprovalActionLogCreateManyInput[] = [];
-    for (const index of indexes) for (const user of users) {
-      const authorized = approval ? Boolean(await generalRequestDutyIdentity(tx, this.visibility, row, round, index, user.id))
-        : correction ? user.id === row.applicantUserId
-        : (await generalRequestActor(tx, this.visibility, user.id, null)).globalRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role));
+    for (const index of indexes) for (const userId of candidateUserIds) {
+      const authorized = approval ? Boolean(await generalRequestDutyIdentity(tx, this.visibility, row, round, index, userId))
+        : correction ? userId === row.applicantUserId
+        : (await generalRequestActor(tx, this.visibility, userId, null)).globalRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff"].includes(role));
       if (!authorized) continue;
-      intents.push({ id: digest(KIND, round.id, stage, index, user.id), approvalInstanceId: round.id, actorUserId: row.applicantUserId, action: "system_notification",
-        metadata: { kind: KIND, event: "queued", stage, nodeIndex: index, recipientId: user.id, businessCode: row.code, dutyName: approval ? String(nodes[index].name) : correction ? "修改退回的申请" : "综合部采购" } });
+      intents.push({ id: digest(KIND, round.id, stage, index, userId), approvalInstanceId: round.id, actorUserId: row.applicantUserId, action: "system_notification",
+        metadata: { kind: KIND, event: "queued", stage, nodeIndex: index, recipientId: userId, businessCode: row.code, dutyName: approval ? String(nodes[index].name) : correction ? "修改退回的申请" : "综合部采购" } });
     }
     if (!intents.length) return false;
     return (await tx.approvalActionLog.createMany({ data: intents, skipDuplicates: true })).count > 0;
+  }
+
+  private async loadCandidateRecipientIds(
+    tx: Prisma.TransactionClient,
+    row: GeneralProcurement,
+    round: ApprovalInstance,
+    stage: "approval" | "procurement" | "correction",
+    indexes: readonly number[],
+    nodes: readonly Record<string, unknown>[]
+  ): Promise<string[]> {
+    if (stage === "correction") {
+      const applicant = await tx.user.findUnique({
+        where: { id: row.applicantUserId },
+        select: { id: true, isActive: true }
+      });
+      return applicant?.isActive ? [applicant.id] : [];
+    }
+
+    if (
+      typeof tx.position?.findMany !== "function" ||
+      typeof tx.userPosition?.findMany !== "function"
+    ) {
+      const users = await tx.user.findMany({ where: { isActive: true }, select: { id: true } });
+      return users.map((u) => u.id);
+    }
+
+    if (stage === "procurement") {
+      const positions = await tx.position.findMany({
+        where: { key: { in: ["comprehensive_director", "comprehensive_staff"] } },
+        select: { id: true }
+      });
+      const positionIds = positions.map((p) => p.id);
+      if (!positionIds.length) return [];
+      const assignments = await tx.userPosition.findMany({
+        where: { projectId: null, positionId: { in: positionIds } },
+        select: { userId: true }
+      });
+      const candidateIds = [...new Set(assignments.map((a) => a.userId))];
+      if (!candidateIds.length) return [];
+      const activeUsers = await tx.user.findMany({
+        where: { id: { in: candidateIds }, isActive: true },
+        select: { id: true }
+      });
+      return activeUsers.map((u) => u.id);
+    }
+
+    const neededRoleKeys = new Set<string>();
+    const dutyResourceIds: string[] = [];
+    for (const index of indexes) {
+      const nodeRoles = nodes[index]?.roleKeys;
+      if (Array.isArray(nodeRoles)) {
+        for (const key of nodeRoles) {
+          if (typeof key === "string") neededRoleKeys.add(key);
+        }
+      }
+      dutyResourceIds.push(generalRequestDutyId(round.id, index));
+    }
+
+    const positions = neededRoleKeys.size
+      ? await tx.position.findMany({
+          where: { key: { in: [...neededRoleKeys] } },
+          select: { id: true, key: true }
+        })
+      : [];
+    const globalRolePositionIds = positions
+      .filter((p) => p.key === "comprehensive_director")
+      .map((p) => p.id);
+    const projectRolePositionIds = positions
+      .filter((p) => p.key === "comprehensive_director" || p.key === "project_manager")
+      .map((p) => p.id);
+    const now = new Date();
+
+    const [globalAssignments, projectAssignments, projectMembers, delegations] = await Promise.all([
+      globalRolePositionIds.length
+        ? tx.userPosition.findMany({
+            where: { projectId: null, positionId: { in: globalRolePositionIds } },
+            select: { userId: true }
+          })
+        : Promise.resolve([]),
+      row.projectId && projectRolePositionIds.length
+        ? tx.userPosition.findMany({
+            where: { projectId: row.projectId, positionId: { in: projectRolePositionIds } },
+            select: { userId: true }
+          })
+        : Promise.resolve([]),
+      row.projectId && typeof tx.projectMember?.findMany === "function"
+        ? tx.projectMember.findMany({
+            where: {
+              projectId: row.projectId,
+              positionKey: { in: [...neededRoleKeys] }
+            },
+            select: { userId: true }
+          })
+        : Promise.resolve([]),
+      dutyResourceIds.length && typeof tx.approvalDelegation?.findMany === "function"
+        ? tx.approvalDelegation.findMany({
+            where: {
+              enabled: true,
+              actionKey: "general_procurement.approve",
+              resourceType: GENERAL_REQUEST_DUTY_RESOURCE,
+              resourceId: { in: dutyResourceIds },
+              startsAt: { lte: now },
+              endsAt: { gt: now }
+            },
+            select: { toUserId: true }
+          })
+        : Promise.resolve([])
+    ]);
+
+    const candidateIds = [
+      ...new Set([
+        ...globalAssignments.map((a) => a.userId),
+        ...projectAssignments.map((a) => a.userId),
+        ...projectMembers.map((m) => m.userId),
+        ...delegations.map((d) => d.toUserId)
+      ])
+    ];
+    if (!candidateIds.length) return [];
+    const activeUsers = await tx.user.findMany({
+      where: { id: { in: candidateIds }, isActive: true },
+      select: { id: true }
+    });
+    return activeUsers.map((u) => u.id);
   }
 
   async reconcilePending(options: { dispatchAfterReconcile?: boolean } = {}): Promise<boolean> {

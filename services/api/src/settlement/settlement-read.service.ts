@@ -1,4 +1,7 @@
-import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
+import {
+  sensitiveBusinessReadAllowed,
+  sensitiveBusinessReadAllowedBatch
+} from "../auth/sensitive-business-read";
 import { downstreamContractRelationship, CONTRACT_RELATIONSHIP_LABELS } from "@jiangkong/shared-domain";
 import { contractClassifications } from "../contract-ledger/contract-classification-read";
 import { Injectable, NotFoundException, Optional } from "@nestjs/common";
@@ -1425,10 +1428,42 @@ export class SettlementReadService {
   }
 
   private async filterReadableSettlements<T extends { id: string; projectId: string; preparedByUserId?: string | null }>(rows: T[], actorUserId?: string): Promise<T[]> {
-    if (!actorUserId) return rows;
-    const allowed = await Promise.all(rows.map(async row => sensitiveBusinessReadAllowed(this.prisma, "settlement", row.id, actorUserId,
-      await this.actorRoleKeys(actorUserId, row.projectId), row.preparedByUserId)));
-    return rows.filter((_row, index) => allowed[index]);
+    if (!actorUserId || !rows.length) return rows;
+    const roleKeysByProject = await this.actorRoleKeysByProject(
+      actorUserId,
+      rows.map((row) => row.projectId)
+    );
+    const allowedIds = await sensitiveBusinessReadAllowedBatch(
+      this.prisma,
+      "settlement",
+      actorUserId,
+      rows.map((row) => ({
+        businessId: row.id,
+        roleKeys: roleKeysByProject.get(row.projectId) ?? [],
+        preparedByUserId: row.preparedByUserId
+      }))
+    );
+    return rows.filter((row) => allowedIds.has(row.id));
+  }
+
+  private async actorRoleKeysByProject(
+    actorUserId: string | undefined,
+    rawProjectIds: readonly string[]
+  ): Promise<Map<string, RoleKey[]>> {
+    const projectIds = Array.from(new Set(rawProjectIds.filter(Boolean)));
+    if (!actorUserId || !this.projectVisibility || !projectIds.length) {
+      return new Map();
+    }
+    if (typeof this.projectVisibility.effectiveRoleKeysByProject === "function") {
+      return this.projectVisibility.effectiveRoleKeysByProject(actorUserId, projectIds);
+    }
+    const entries = await Promise.all(
+      projectIds.map(async (projectId) => [
+        projectId,
+        await this.projectVisibility!.effectiveRoleKeys(actorUserId, projectId)
+      ] as const)
+    );
+    return new Map(entries);
   }
 
   private async actorRoleKeys(actorUserId: string | undefined, projectId: string): Promise<RoleKey[]> {

@@ -179,9 +179,15 @@ export class ProjectOwnerContractService {
     const projectNameById = new Map(projects.map((p) => [p.id, p.name]));
     const supplementsByContractId = groupByOwnerContract(supplements);
 
-    const roleMap = new Map<string, RoleKey[]>();
-    for (const pid of new Set(contracts.map((c) => c.projectId))) {
-      roleMap.set(pid, await loadActorRoleKeys(this.prisma, actorUserId, pid));
+    const contractProjectIds = [...new Set(contracts.map((c) => c.projectId))];
+    let roleMap: Map<string, RoleKey[]>;
+    if (this.visibility && typeof this.visibility.effectiveRoleKeysByProject === "function") {
+      roleMap = await this.visibility.effectiveRoleKeysByProject(actorUserId, contractProjectIds);
+    } else {
+      roleMap = new Map<string, RoleKey[]>();
+      for (const pid of contractProjectIds) {
+        roleMap.set(pid, await loadActorRoleKeys(this.prisma, actorUserId, pid));
+      }
     }
 
     const items = contracts.map((contract) => {
@@ -225,16 +231,72 @@ export class ProjectOwnerContractService {
   }
 
   async getDetail(projectId: string, ownerContractId: string, actorUserId: string) {
-    const result = await this.listByProject(projectId, actorUserId);
-    const found = result.contracts.find((item) => item.id === ownerContractId);
-    if (!found) {
-      throw new NotFoundException("业主主合同不存在");
-    }
-    return {
-      project: result.project,
-      constructionEnterprise: result.constructionEnterprise,
-      contract: found
-    };
+    return this.prisma.$transaction(async (tx) => {
+      const project = await tx.project.findUnique({
+        where: { id: projectId },
+        select: { id: true, name: true, code: true, isActive: true }
+      });
+      if (!project) {
+        throw new NotFoundException("项目不存在，请刷新后重试");
+      }
+      const [roles, activeAffiliate, contract, supplements] = await Promise.all([
+        loadActorRoleKeys(tx, actorUserId, projectId),
+        tx.projectAffiliateAssignment.findFirst({
+          where: { projectId, endedAt: null },
+          select: {
+            id: true,
+            affiliateNameSnapshot: true,
+            affiliateCreditCodeSnapshot: true
+          }
+        }),
+        tx.projectOwnerContract.findFirst({
+          where: { id: ownerContractId, projectId }
+        }),
+        tx.projectOwnerContractSupplement.findMany({
+          where: { ownerContractId, projectId },
+          orderBy: [{ signedAt: "asc" }, { createdAt: "asc" }]
+        })
+      ]);
+      if (!contract) {
+        throw new NotFoundException("业主主合同不存在");
+      }
+      const userIds = collectUserIds([contract], supplements);
+      const users = userIds.length
+        ? await tx.user.findMany({
+            where: { id: { in: userIds } },
+            select: { id: true, name: true }
+          })
+        : [];
+      const userNameById = new Map(users.map((u) => [u.id, u.name]));
+      const canRecord =
+        project.isActive &&
+        (roles.includes("contract_staff") || roles.includes("contract_director"));
+      const canConfirm = roles.includes("contract_director");
+      return {
+        project: {
+          id: project.id,
+          name: project.name,
+          code: project.code,
+          isActive: project.isActive
+        },
+        constructionEnterprise: activeAffiliate
+          ? {
+              assignmentId: activeAffiliate.id,
+              name: activeAffiliate.affiliateNameSnapshot,
+              unifiedSocialCreditCode: activeAffiliate.affiliateCreditCodeSnapshot
+            }
+          : null,
+        contract: formatOwnerContractItem(
+          contract,
+          supplements,
+          userNameById,
+          actorUserId,
+          canRecord,
+          canConfirm,
+          project.name
+        )
+      };
+    });
   }
 
   async returnOwnerContract(
