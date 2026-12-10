@@ -25,7 +25,7 @@ const MINIMAX_ENV_PATH = resolve(CONFIG_DIR, "minimax.env");
 const VOICE_PROFILE_PATH = resolve(CONFIG_DIR, "voice/voice_profile.json");
 
 function parseArgs(argv) {
-  const args = { dryRun: false, all: false, chapter: null, scene: null, provider: null, out: null, force: false };
+  const args = { dryRun: false, all: false, chapter: null, scene: null, provider: null, out: null, script: null, force: false };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === "--dry-run") args.dryRun = true;
@@ -35,6 +35,7 @@ function parseArgs(argv) {
     else if (a === "--scene") args.scene = argv[++i];
     else if (a === "--provider") args.provider = argv[++i];
     else if (a === "--out") args.out = argv[++i];
+    else if (a === "--script") args.script = argv[++i];
   }
   return args;
 }
@@ -118,11 +119,13 @@ async function synthesizeVolcengineStub() {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const scriptData = JSON.parse(readFileSync(SCRIPTS_JSON, "utf8"));
+  const scriptPath = args.script ? resolve(args.script) : SCRIPTS_JSON;
+  const scriptData = JSON.parse(readFileSync(scriptPath, "utf8"));
   const provider = args.provider || scriptData.voiceProfile?.provider || "minimax";
 
+  const chapters = Array.isArray(scriptData.chapters) ? scriptData.chapters : [scriptData];
   const targets = [];
-  for (const ch of scriptData.chapters) {
+  for (const ch of chapters) {
     if (args.chapter && ch.chapterId !== args.chapter) continue;
     for (const s of ch.scenes) {
       if (args.scene && s.sceneId !== args.scene) continue;

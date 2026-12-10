@@ -1,0 +1,32 @@
+{
+  "name": "jgzg-training-video",
+  "version": "1.0.0",
+  "private": true,
+  "description": "《建工智管 · 合同部实战操作指南》Remotion 1080p 视频渲染工程（独立隔离，不污染主工程依赖）",
+  "scripts": {
+    "prepare:assets": "node scripts/prepare-assets.mjs --chapter ch01",
+    "studio": "remotion studio src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "render:ch01": "node scripts/render-chapter.mjs --chapter ch01",
+    "render:ch02": "node scripts/render-chapter.mjs --chapter ch02",
+    "render:ch03": "node scripts/render-chapter.mjs --chapter ch03",
+    "render:ch04": "node scripts/render-chapter.mjs --chapter ch04",
+    "render:ch05": "node scripts/render-chapter.mjs --chapter ch05",
+    "render:ch06": "node scripts/render-chapter.mjs --chapter ch06",
+    "render:ch07": "node scripts/render-chapter.mjs --chapter ch07",
+    "render:ch08": "node scripts/render-chapter.mjs --chapter ch08",
+    "concat:full": "node scripts/concat-full-course.mjs"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "@remotion/media": "4.0.549",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "typescript": "^5.7.2"
+  }
+}

@@ -421,7 +421,7 @@ const SECTION_ATTACHMENTS = {
     { type: "img", key: "ch01_business_parties", fig: "图 1-5", caption: "「合作单位档案」：下游合同生效后系统自动建档并按业务类型打标签，支持随时查询" }
   ],
   "### 2.1 进入路径与三步在线起草": [
-    { type: "img", key: "ch02_step1_basic_and_amount", fig: "图 2-1", caption: "表内新签步骤 1：切换「无固定总价」模式后自动隐藏总额，并可设置「预付款固定上限」" },
+    { type: "img", key: "ch02_step1_basic_and_amount", fig: "图 2-1", caption: "表内新签步骤 1：「计价方式」四选一选定「无固定总价（按实结算）」后自动隐藏总额，并可设置「预付款固定上限」" },
     { type: "img", key: "ch02_step2_body_editor", fig: "图 2-2", caption: "表内新签步骤 2：一键套用模板生成规范合同正文并下载 PDF 交乙方盖章" },
     { type: "img", key: "ch02_step3_submit_approval", fig: "图 2-3", caption: "表内新签步骤 3：敞口合同送审提示、三项检查全部变绿后点击「发起合同审批」" }
   ],
@@ -433,7 +433,7 @@ const SECTION_ATTACHMENTS = {
     { type: "img", key: "ch02_seal_and_archive_confirm", fig: "图 2-5", caption: "表内合同双签归档复核：综合部已盖章、专员已上传双签原件，合同部主管核对后点「确认归档并生效」" }
   ],
   "### 3.1 起草与提交审批": [
-    { type: "img", key: "ch03_external_upward_create", fig: "图 3-1", caption: "表外 / 对上新签送审页：选定项目后「甲方（施工企业）」自动锁定，支持固定总价与无固定总价" }
+    { type: "img", key: "ch03_external_upward_create", fig: "图 3-1", caption: "表外 / 对上新签送审页：选定项目后「甲方（施工企业）」自动锁定，「计价方式」统一四选一" }
   ],
   "### 3.2 审批链与关键分叉：表外免我方用印与对上须综合部用印": [
     { type: "svg", key: "outside_vs_upward_fork" },
@@ -456,7 +456,7 @@ const SECTION_ATTACHMENTS = {
   ],
   "### 6.1 第 1 步": [
     { type: "img", key: "ch06_takeover_list", fig: "图 6-1", caption: "历史合同接管列表：表内合同（HT-2025-088）与对上合同（DS-TK-）全打通，按分类徽标一眼区分" },
-    { type: "img", key: "ch06_takeover_step1_upward", fig: "图 6-2", caption: "对上历史合同接管步骤 1：支持固定总价与无固定总价切换，期初支持填写历史已结与历史已收金额" }
+    { type: "img", key: "ch06_takeover_step1_upward", fig: "图 6-2", caption: "对上历史合同接管步骤 1：「计价方式」同样支持四选一，期初支持填写历史已结与历史已收金额" }
   ],
   "### 6.2 第 2 步": [
     { type: "img", key: "ch06_takeover_step2_finance_director", fig: "图 6-3", caption: "历史合同接管步骤 2：财务已核对期初金额（历史已结 ¥20 万 / 历史已收 ¥15 万），合同部主管核验后点「复核通过并归档」" }
@@ -761,7 +761,7 @@ function renderCheatSheetPage() {
       <div class="cheat-box cheat-box--emerald">
         <h3>④ 无固定总价、撤回与急付补救</h3>
         <ul>
-          <li><strong>无固定总价</strong>：全入口支持切换，不填总额、<strong>不计作 ¥0.00</strong>；默认禁预付，合同有明确上限才可填「预付款固定上限」</li>
+          <li><strong>无固定总价</strong>：全入口在「计价方式」四选一中选 <code>无固定总价（按实结算）</code>，不填总额、<strong>不计作 ¥0.00</strong>；默认禁预付，有明确上限才可填「预付款固定上限」</li>
           <li><strong>填错怎么撤</strong>：新签审批中可点 <code>撤回</code>；历史接管推财务、已签结算交主管后<strong>不可撤回</strong>，请财务/主管退回驳回后重改</li>
           <li><strong>合同没签完急着付钱</strong>：严禁录假合同！走 <code>财务岗 → 待补合同暂付款</code>，待表内合同生效后由主管一键绑定核销转预付</li>
         </ul>

@@ -479,7 +479,7 @@ async function seedDemoWorkflows(api, { projectId, ourCompanyId }) {
         amountYuan,
         taxRatePercent: "13",
         invoiceType: "增值税专用发票",
-        pricingMode: amountNature === "uncapped" ? "固定单价" : "固定总价",
+        pricingMode: amountNature === "uncapped" ? "无固定总价（按实结算）" : "固定总价",
         signDate: "2026-02-15",
         startDate: "2026-02-20",
         endDate: "2026-11-30",
