@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import { Prisma, type ApprovalInstance, type AuditLog, type RegisteredPrincipalReturnApplication } from "@prisma/client";
-import { auditDutyNoticeId, auditDutyNoticeStatus, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import { auditDutyNoticeId, auditDutyNoticeStatus, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, retryFailedAuditDutyNotice, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { approvalDutyTarget } from "../approval/approval-duty-sms-intent";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
@@ -30,7 +31,7 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
     return this.afterCommit();
   }
 
-  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
     const access = this.noticeAccess();
     return dispatchAuditDutyNotices(
       this.prisma,
@@ -40,6 +41,22 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
       access.currentMessage,
       undefined,
       intentIds
+    );
+  }
+
+  protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    const access = this.noticeAccess();
+    return collectAuditDutyDigestCandidates(
+      this.prisma,
+      KIND,
+      access.lockDuty,
+      access.currentMessage,
+      undefined,
+      (intent) => {
+        const meta = (intent.metadata ?? {}) as Prisma.JsonObject;
+        if (meta.kind !== "review" || typeof meta.roundId !== "string" || typeof meta.nodeIndex !== "number") return undefined;
+        return { kind: "approval_instance", approvalInstanceId: meta.roundId, nodeIndex: meta.nodeIndex };
+      }
     );
   }
 

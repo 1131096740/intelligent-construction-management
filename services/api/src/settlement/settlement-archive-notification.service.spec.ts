@@ -75,3 +75,11 @@ it("发送前重新核对主管权限，超时记为待确认且重复派发不�
   expect(records.filter(row => row.metadata.intentId === one.id).map(row => row.action)).toEqual(["dispatch_claimed", "unknown"]);
   expect(records.filter(row => row.metadata.intentId === two.id).map(row => row.action)).toEqual(["cancelled"]);
 });
+
+// Legacy per-service direct dispatch protocol tests run with digest batching disabled.
+const __origApprovalSmsDigestEnabled = process.env.APPROVAL_SMS_DIGEST_ENABLED;
+beforeEach(() => { process.env.APPROVAL_SMS_DIGEST_ENABLED = "false"; });
+afterAll(() => {
+  if (__origApprovalSmsDigestEnabled === undefined) delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
+  else process.env.APPROVAL_SMS_DIGEST_ENABLED = __origApprovalSmsDigestEnabled;
+});

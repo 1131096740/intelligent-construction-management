@@ -6,6 +6,8 @@ import {
   onLocalWorkerWake
 } from "../common/background-worker-runtime";
 import { subscribeSharedPgChannel } from "../common/pg-notify-listener";
+import type { ApprovalSmsDomain } from "./approval-sms-template-routing";
+import { nextDutyDigestWindowAt } from "./duty-digest-schedule";
 
 export const DUTY_OUTBOX_IDLE_BASE_MS = 60_000;
 export const DUTY_OUTBOX_IDLE_MAX_MS = 300_000;
@@ -15,12 +17,48 @@ export const DUTY_OUTBOX_MAX_ATTEMPTS = 10;
 export const DUTY_OUTBOX_RECONCILE_INTERVAL_MS = 5 * 60_000;
 export const DUTY_OUTBOX_STARTUP_JITTER_MS = 5_000;
 
+export type DutyManualRemindMatch =
+  | {
+      readonly kind: "approval_instance";
+      readonly approvalInstanceId: string;
+      readonly nodeIndex?: number;
+    }
+  | {
+      readonly kind: "independent_review";
+      readonly independentId: string;
+      readonly nodeIndex?: number;
+    };
+
+export interface DutyDigestCandidate {
+  readonly key: string;
+  readonly sourceTable: "AuditLog" | "ApprovalActionLog";
+  readonly noticeKind: string;
+  readonly intentId: string;
+  readonly recipientId: string;
+  readonly phone: string;
+  readonly domain: ApprovalSmsDomain;
+  readonly createdAt: Date;
+  readonly manualRemindMatch?: DutyManualRemindMatch;
+  readonly finalize: (
+    outcome: "accepted" | "unknown" | "cancelled",
+    meta?: { digestId?: string; reason?: string }
+  ) => Promise<void>;
+}
+
+export interface DutyBatchDispatchResult {
+  readonly deferredIntentIds?: readonly string[];
+}
+
 export interface DutyOutboxHandler {
   readonly id: string;
   readonly noticeKinds: readonly string[];
   readonly canDispatch: () => boolean;
-  readonly dispatchBatch: (kind: string, intentIds: readonly string[]) => Promise<void>;
+  readonly dispatchBatch: (
+    kind: string,
+    intentIds: readonly string[]
+  ) => Promise<void | DutyBatchDispatchResult>;
   readonly reconcilePending?: () => Promise<boolean | void>;
+  readonly collectDigestCandidates?: (now: Date) => Promise<readonly DutyDigestCandidate[]>;
 }
 
 interface ClaimedOutboxRow {
@@ -261,14 +299,33 @@ export class DutyNotificationOutboxDispatcher {
         const owners = handlersByKind.get(kind) ?? [];
         const intentIds = [...new Set(rows.map((row) => row.sourceIntentId))];
         try {
+          const deferredSet = new Set<string>();
           for (const owner of owners) {
-            await owner.dispatchBatch(kind, intentIds);
+            const outcome = await owner.dispatchBatch(kind, intentIds);
+            if (outcome?.deferredIntentIds?.length) {
+              for (const deferredId of outcome.deferredIntentIds) {
+                deferredSet.add(deferredId);
+              }
+            }
           }
-          await this.markDispatched(
-            rows.map((row) => row.id),
-            options.now ?? new Date()
-          );
-          dispatched += rows.length;
+          const finishNow = options.now ?? new Date();
+          const deferredRows = rows.filter((row) => deferredSet.has(row.sourceIntentId));
+          const immediateRows = rows.filter((row) => !deferredSet.has(row.sourceIntentId));
+          if (immediateRows.length > 0) {
+            await this.markDispatched(
+              immediateRows.map((row) => row.id),
+              finishNow
+            );
+            dispatched += immediateRows.length;
+          }
+          if (deferredRows.length > 0) {
+            const nextDigestAt = nextDutyDigestWindowAt(finishNow);
+            await this.deferRowsToDigest(
+              deferredRows.map((row) => row.id),
+              nextDigestAt,
+              finishNow
+            );
+          }
         } catch (error) {
           const reason = summarizeError(error);
           const failedAt = options.now ?? new Date();
@@ -350,6 +407,50 @@ export class DutyNotificationOutboxDispatcher {
         target."sourceIntentId",
         target."businessId",
         target."attempts"
+    `);
+  }
+
+  async collectDigestCandidates(now: Date = new Date()): Promise<DutyDigestCandidate[]> {
+    const collected = new Map<string, DutyDigestCandidate>();
+    for (const handler of this.handlers) {
+      if (!handler.collectDigestCandidates) continue;
+      let ready = false;
+      try {
+        ready = handler.canDispatch();
+      } catch {
+        ready = false;
+      }
+      if (!ready) continue;
+      try {
+        const items = await handler.collectDigestCandidates(now);
+        for (const item of items) {
+          if (!collected.has(item.key)) {
+            collected.set(item.key, item);
+          }
+        }
+      } catch {
+        this.logger.warn(`定时汇总候选采集暂未完成（${handler.id}），已跳过本服务`);
+      }
+    }
+    return [...collected.values()];
+  }
+
+  private async deferRowsToDigest(
+    outboxIds: readonly string[],
+    nextDigestAt: Date,
+    now: Date
+  ): Promise<void> {
+    if (typeof this.prisma.$executeRaw !== "function" || outboxIds.length === 0) return;
+    await this.prisma.$executeRaw(Prisma.sql`
+      UPDATE public."DutyNotificationOutbox"
+      SET "status" = 'pending',
+          "lockedAt" = NULL,
+          "attempts" = GREATEST(0, "attempts" - 1),
+          "nextAttemptAt" = ${nextDigestAt},
+          "lastError" = NULL,
+          "updatedAt" = ${now}
+      WHERE "id" IN (${Prisma.join(outboxIds)})
+        AND "status" = 'processing'
     `);
   }
 

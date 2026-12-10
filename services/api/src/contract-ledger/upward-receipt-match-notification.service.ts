@@ -1,7 +1,8 @@
 import { ledgerDutySmsStatus, retryLedgerDutySms, retryLedgerDutySmsMessage } from "./independent-ledger-duty-sms";
 import { Injectable } from "@nestjs/common";
 import type { AuditLog, UpwardReceiptMatch, Prisma } from "@prisma/client";
-import { auditDutyNoticeId, dispatchAuditDutyNotices, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import { auditDutyNoticeId, collectAuditDutyDigestCandidates, dispatchAuditDutyNotices, type AuditDutySmsMessage } from "../approval/audit-duty-notification-delivery";
+import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
 import { approvalIndependentDutyTarget } from "../approval/approval-duty-sms-intent";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
@@ -32,7 +33,7 @@ export class UpwardReceiptMatchNotificationService extends DutyNotificationPolli
     return this.afterCommit();
   }
 
-  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<DutyBatchDispatchResult> {
     const access = this.noticeAccess();
     return dispatchAuditDutyNotices(
       this.prisma,
@@ -42,6 +43,20 @@ export class UpwardReceiptMatchNotificationService extends DutyNotificationPolli
       (tx, intent) => retryLedgerDutySmsMessage(access, tx, intent),
       undefined,
       intentIds
+    );
+  }
+
+  protected override collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    const access = this.noticeAccess();
+    return collectAuditDutyDigestCandidates(
+      this.prisma,
+      kind,
+      access.lockDuty,
+      (tx, intent) => retryLedgerDutySmsMessage(access, tx, intent),
+      undefined,
+      (intent) => intent.businessId
+        ? { kind: "independent_review", independentId: `independent:upward_receipt_match:${intent.businessId}` }
+        : undefined
     );
   }
 
@@ -78,9 +93,9 @@ export class UpwardReceiptMatchNotificationService extends DutyNotificationPolli
   }
 
   afterCommit() {
-    return this.runAfterCommit("对上到账核销通知暂未完成，保留记录以供核对", () => {
+    return this.runAfterCommit("对上到账核销通知暂未完成，保留记录以供核对", async () => {
       const access = this.noticeAccess();
-      return dispatchAuditDutyNotices(this.prisma, this.sms, kind, access.lockDuty,
+      await dispatchAuditDutyNotices(this.prisma, this.sms, kind, access.lockDuty,
         (tx, intent) => retryLedgerDutySmsMessage(access, tx, intent));
     });
   }

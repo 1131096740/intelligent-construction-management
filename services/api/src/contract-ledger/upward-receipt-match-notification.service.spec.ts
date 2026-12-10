@@ -84,3 +84,11 @@ it.each(["match","release","mismatch","revoked","wrong-project","unknown","close
     expect([...records.values()].map(event=>event.action)).toEqual(sent?["queued","dispatch_claimed",scenario==="unknown"?"unknown":"accepted"]:
       scenario==="wrong-project"?[]:["queued","cancelled"]);
   });
+
+// Legacy per-service direct dispatch protocol tests run with digest batching disabled.
+const __origApprovalSmsDigestEnabled = process.env.APPROVAL_SMS_DIGEST_ENABLED;
+beforeEach(() => { process.env.APPROVAL_SMS_DIGEST_ENABLED = "false"; });
+afterAll(() => {
+  if (__origApprovalSmsDigestEnabled === undefined) delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
+  else process.env.APPROVAL_SMS_DIGEST_ENABLED = __origApprovalSmsDigestEnabled;
+});

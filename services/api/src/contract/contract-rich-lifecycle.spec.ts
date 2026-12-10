@@ -304,3 +304,11 @@ it("提交冻结正文和乙方回传件，依次交付审批单、盖章待办�
   });
   expect(ledger.rows).toEqual([expect.objectContaining({ contractVersionId: versionId, status: "effective", contractNo: "HT-001" })]);
 });
+
+// Legacy per-service direct dispatch protocol tests run with digest batching disabled.
+const __origApprovalSmsDigestEnabled = process.env.APPROVAL_SMS_DIGEST_ENABLED;
+beforeEach(() => { process.env.APPROVAL_SMS_DIGEST_ENABLED = "false"; });
+afterAll(() => {
+  if (__origApprovalSmsDigestEnabled === undefined) delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
+  else process.env.APPROVAL_SMS_DIGEST_ENABLED = __origApprovalSmsDigestEnabled;
+});

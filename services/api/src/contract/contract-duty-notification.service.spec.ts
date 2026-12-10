@@ -408,3 +408,11 @@ it.each(["reject", "return_to_applicant"] as const)("真实合同审批服务在
   expect(notifications.queueCorrection).toHaveBeenCalledWith(tx, contract,
     expect.objectContaining({ status: "draft" }), expect.objectContaining({ id: round.id, status: "rejected" }), "HT-09");
 });
+
+// Legacy per-service direct dispatch protocol tests run with digest batching disabled.
+const __origApprovalSmsDigestEnabled = process.env.APPROVAL_SMS_DIGEST_ENABLED;
+beforeEach(() => { process.env.APPROVAL_SMS_DIGEST_ENABLED = "false"; });
+afterAll(() => {
+  if (__origApprovalSmsDigestEnabled === undefined) delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
+  else process.env.APPROVAL_SMS_DIGEST_ENABLED = __origApprovalSmsDigestEnabled;
+});

@@ -1,5 +1,6 @@
 import { recordIndependentApproval } from "../approval/independent-approval-evidence";
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, UnauthorizedException } from "@nestjs/common";
 import { Prisma, type EmployeeRegistration } from "@prisma/client";
 import { AuthService } from "../auth/auth.service";
 import { JwtTokenService } from "../auth/jwt-token.service";
@@ -29,7 +30,25 @@ export function applicationSummary(row: EmployeeRegistration) {
 @Injectable()
 export class EmployeeOnboardingService {
   constructor(private readonly prisma: PrismaService, private readonly auth: AuthService,
-    private readonly tokens: JwtTokenService, private readonly audit: AuditService, private readonly sms: SmsVerificationService) {}
+    private readonly tokens: JwtTokenService, private readonly audit: AuditService, private readonly sms: SmsVerificationService,
+    @Optional() private readonly independentNotices?: IndependentRejectionNotificationService) {}
+
+  private async loadGlobalActiveRoleHolderIds(tx: Prisma.TransactionClient, roleKey: "comprehensive_director" | "chairman"): Promise<string[]> {
+    if (typeof tx.position?.findUnique !== "function" || typeof tx.userPosition?.findMany !== "function") return [];
+    const position = await tx.position.findUnique({ where: { key: roleKey }, select: { id: true } });
+    if (!position) return [];
+    const assignments = await tx.userPosition.findMany({
+      where: { positionId: position.id, projectId: null },
+      select: { userId: true }
+    });
+    const candidateIds = [...new Set(assignments.map(item => item.userId))];
+    if (!candidateIds.length) return [];
+    const activeUsers = await tx.user.findMany({
+      where: { id: { in: candidateIds }, isActive: true },
+      select: { id: true }
+    });
+    return activeUsers.map(user => user.id);
+  }
 
   async register(input: EmployeeRegistrationDto) {
     const smsEnabled = this.sms.enabled();
@@ -49,8 +68,23 @@ export class EmployeeOnboardingService {
         } });
         await this.audit.record(tx, { action: "employee.registration.submit", businessType: "employee_registration",
           businessId: application.id, metadata: { revision: application.revision } });
+        if (this.independentNotices) {
+          const directors = await this.loadGlobalActiveRoleHolderIds(tx, "comprehensive_director");
+          if (directors.length) {
+            await this.independentNotices.queueDuty(tx, {
+              domain: "employee_onboarding",
+              reviewKind: "employee_registration",
+              businessId: application.id,
+              recipientUserIds: directors,
+              actorUserId: null,
+              eventKey: `submit:rev:${application.revision}`,
+              stage: "pending"
+            });
+          }
+        }
         return application;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      void this.independentNotices?.afterCommit();
       return this.session(row);
     } catch (error) {
       if (isConcurrentConflict(error)) {
@@ -102,7 +136,24 @@ export class EmployeeOnboardingService {
       const row = await tx.employeeRegistration.findUniqueOrThrow({ where: { id: payload.sub } });
       await this.audit.record(tx, { action: "employee.registration.resubmit", businessType: "employee_registration",
         businessId: row.id, metadata: { revision: row.revision } });
+      if (this.independentNotices) {
+        const directors = await this.loadGlobalActiveRoleHolderIds(tx, "comprehensive_director");
+        if (directors.length) {
+          await this.independentNotices.queueDuty(tx, {
+            domain: "employee_onboarding",
+            reviewKind: "employee_registration",
+            businessId: row.id,
+            recipientUserIds: directors,
+            actorUserId: null,
+            eventKey: `resubmit:rev:${row.revision}`,
+            stage: "pending"
+          });
+        }
+      }
       return applicationSummary(row);
+    }).then(summary => {
+      void this.independentNotices?.afterCommit();
+      return summary;
     });
   }
 
@@ -212,8 +263,27 @@ export class EmployeeOnboardingService {
         await this.audit.record(tx, { actorUserId: actorId, action: `employee.registration.${input.decision}`,
           businessType: "employee_registration", businessId: id,
           metadata: { revision: updated.revision, reason, status, ...(userId ? { userId } : {}) } });
+        if (status === "chairman_review" && this.independentNotices) {
+          const chairmen = await this.loadGlobalActiveRoleHolderIds(tx, "chairman");
+          if (chairmen.length) {
+            await this.independentNotices.queueDuty(tx, {
+              domain: "employee_onboarding",
+              reviewKind: "employee_registration",
+              businessId: id,
+              recipientUserIds: chairmen,
+              actorUserId: actorId,
+              eventKey: `refer:rev:${updated.revision}`,
+              stage: "chairman_review"
+            });
+          }
+        }
         return applicationSummary(updated);
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15_000 }).then(summary => {
+        if (summary.status === "chairman_review") {
+          void this.independentNotices?.afterCommit();
+        }
+        return summary;
+      });
     } catch (error) {
       if (isConcurrentConflict(error)) {
         throw new ConflictException("申请或人员信息已变化，请刷新后查看最新结果");

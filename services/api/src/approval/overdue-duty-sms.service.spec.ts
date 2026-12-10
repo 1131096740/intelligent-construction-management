@@ -233,7 +233,17 @@ describe("OverdueDutySmsService（超期自动催办短信）", () => {
         msUntilNextOverdueSendWindow(new Date("2026-12-07T01:00:00.000Z"), { hour: 9, minute: 30 })
       ).toBe(30 * 60_000);
 
+      // 默认开启工作日汇总模式时，OverdueDutySmsService 不独立启动后台循环（由 DutyDigestSmsService 09:30 合流）
       delete process.env.BACKGROUND_WORKERS_ENABLED;
+      delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
+      const mergedHarness = createHarness({});
+      const mergedSweep = jest.spyOn(mergedHarness.service, "runDueSweep");
+      mergedHarness.service.onModuleInit();
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect(mergedSweep).not.toHaveBeenCalled();
+
+      // 显式关闭汇总模式（APPROVAL_SMS_DIGEST_ENABLED=false）时，回退启动 15m 窗口调度而非 60s setInterval
+      process.env.APPROVAL_SMS_DIGEST_ENABLED = "false";
       const enabledHarness = createHarness({});
       const enabledSweep = jest.spyOn(enabledHarness.service, "runDueSweep").mockResolvedValue({
         skipped: false,

@@ -1,6 +1,9 @@
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { sensitiveBusinessReadAllowed } from "../auth/sensitive-business-read";
-import type { AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
+import { decorateAuditDutyNoticeStatus, type AuditDutyNoticeStatus } from "../approval/audit-duty-notification-delivery";
+import { isDutySmsDigestEnabled } from "../approval/duty-digest-schedule";
+import type { DutyBatchDispatchResult, DutyDigestCandidate } from "../approval/duty-notification-outbox-dispatcher";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
 import { Prisma, type ApprovalActionLog } from "@prisma/client";
 import { createHash } from "node:crypto";
@@ -59,11 +62,12 @@ function registeredNotificationEvents(row:ApprovalActionLog,claim?:ApprovalActio
       data.paymentId===intent.paymentId && data.roundId===intent.roundId && data.duty===DUTY && data.recipientId===intent.recipientId;
   };
   if(!claim && !result)return "queued";
+  if(matches(result,dispatchKey(row.id,"dispatch_result"),"cancelled"))return "cancelled";
   if(!matches(claim,claimId,"dispatch_started") || object(claim?.metadata).anchorId!==intent.anchorId ||
      !matches(result,dispatchKey(row.id,"dispatch_result"),"dispatch_result"))return "unknown";
   const outcome=object(result?.metadata);
   if(outcome.claimId!==claimId)return "unknown";
-  return outcome.status==="failed"||outcome.status==="accepted"?outcome.status:"unknown";
+  return outcome.status==="failed"||outcome.status==="accepted"||outcome.status==="cancelled"?outcome.status:"unknown";
 }
 
 function sameRegisteredDuty(candidate:ApprovalActionLog|null|undefined,row:ApprovalActionLog) {
@@ -145,6 +149,7 @@ async function paymentDutyIntent(tx: Prisma.TransactionClient,
     amountText:approved == null ? "待确定" : `待实付 ${yuan(approved - payment.paidAmountCents)}`,
     details:[`本申请已付 ${yuan(payment.paidAmountCents)}`,...(detail ? [detail] : [])],
     targetPath:approvalDutyTarget("payment",payment.id),
+    smsRoute:{domain:"payment_execution",kind:"duty"}
   };
 }
 
@@ -175,8 +180,190 @@ export async function queueApprovedRegisteredPaymentNotifications(tx: Prisma.Tra
 
 /** Targeted payment notifications only; reading never queues or sends anything. */
 @Injectable()
-export class RegisteredPaymentNotificationService {
-  constructor(private readonly prisma: PrismaService, private readonly sms: ApprovalSmsService) {}
+export class RegisteredPaymentNotificationService extends DutyNotificationPollingBase {
+  constructor(prisma: PrismaService, sms: ApprovalSmsService) {
+    super(prisma, sms);
+  }
+
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [KIND];
+  }
+
+  protected override runPollingTick(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  protected override async dispatchOutboxBatch(
+    _kind: string,
+    intentIds: readonly string[]
+  ): Promise<DutyBatchDispatchResult> {
+    if (!this.sms.available() || intentIds.length === 0) return { deferredIntentIds: [] };
+    if (isDutySmsDigestEnabled()) {
+      return { deferredIntentIds: [...intentIds] };
+    }
+    const rows = await this.prisma.approvalActionLog.findMany({
+      where: { id: { in: [...intentIds] }, action: "system_notification" }
+    });
+    const paymentIds = [...new Set(rows.map(row => object(row.metadata).paymentId).filter((id): id is string => typeof id === "string"))];
+    for (const paymentId of paymentIds) {
+      await this.dispatchQueued(paymentId);
+    }
+    return { deferredIntentIds: [] };
+  }
+
+  protected override async collectDigestCandidates(): Promise<readonly DutyDigestCandidate[]> {
+    const rows = await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
+      SELECT queued.* FROM "ApprovalActionLog" queued
+      WHERE queued."action" = 'system_notification'
+        AND queued."metadata"->>'kind' = ${KIND}
+        AND queued."metadata"->>'event' = 'queued'
+        AND NOT EXISTS (
+          SELECT 1 FROM "ApprovalActionLog" receipt
+          WHERE receipt."approvalInstanceId" = queued."approvalInstanceId"
+            AND receipt."action" = 'system_notification'
+            AND receipt."metadata"->>'kind' = ${KIND}
+            AND receipt."metadata"->>'intentId' = queued."id"
+            AND receipt."metadata"->>'event' IN ('dispatch_started', 'dispatch_result', 'cancelled')
+        )
+      ORDER BY queued."createdAt" ASC, queued."id" ASC
+      LIMIT 200
+    `);
+    const candidates: DutyDigestCandidate[] = [];
+    for (const row of rows) {
+      const data = object(row.metadata);
+      if (data.event !== "queued" || typeof data.paymentId !== "string" || typeof data.recipientId !== "string") continue;
+      const paymentId = data.paymentId;
+      const recipientId = data.recipientId;
+      const evaluated = await this.prisma.$transaction(async tx => {
+        const [previousClaim, previousResult] = await Promise.all([
+          tx.approvalActionLog.findUnique({ where: { id: dispatchKey(row.id, "dispatch_claim") } }),
+          tx.approvalActionLog.findUnique({ where: { id: dispatchKey(row.id, "dispatch_result") } })
+        ]);
+        if (registeredNotificationEvents(row, previousClaim, previousResult) !== "queued") return null;
+        const allowed = await mayReceivePaymentNotice(tx, recipientId);
+        const source = allowed ? await notificationPayment(tx, row, recipientId) : null;
+        let readable = Boolean(source);
+        if (source && data.origin === "manual_retry") {
+          const roles = await assertRegisteredPaymentActor(tx, recipientId);
+          readable = await mayReadPaymentDuty(tx, recipientId, paymentId, source.payment.projectId, roles);
+        }
+        const user = readable
+          ? await tx.user.findUnique({ where: { id: recipientId }, select: { id: true, isActive: true, phone: true } })
+          : null;
+        if (!source || !readable || !user?.isActive) {
+          await tx.approvalActionLog.createMany({
+            skipDuplicates: true,
+            data: [
+              {
+                id: dispatchKey(row.id, "dispatch_result"),
+                approvalInstanceId: row.approvalInstanceId,
+                action: "system_notification",
+                actorUserId: row.actorUserId,
+                metadata: {
+                  kind: KIND,
+                  event: "cancelled",
+                  paymentId,
+                  roundId: typeof data.roundId === "string" ? data.roundId : row.approvalInstanceId,
+                  duty: DUTY,
+                  recipientId,
+                  intentId: row.id,
+                  reason: "no_longer_pending"
+                }
+              }
+            ]
+          });
+          return null;
+        }
+        return { phone: user.phone ?? "", roundId: source.roundId, anchorId: source.anchorId };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      if (!evaluated) continue;
+      const claimId = dispatchKey(row.id, "dispatch_claim");
+      candidates.push({
+        key: `ApprovalActionLog:${KIND}:${row.id}`,
+        sourceTable: "ApprovalActionLog",
+        noticeKind: KIND,
+        intentId: row.id,
+        recipientId,
+        phone: evaluated.phone,
+        domain: "payment_execution",
+        createdAt: row.createdAt,
+        finalize: async (outcome, extra) => {
+          if (outcome === "cancelled") {
+            await this.prisma.approvalActionLog.createMany({
+              skipDuplicates: true,
+              data: [
+                {
+                  id: dispatchKey(row.id, "dispatch_result"),
+                  approvalInstanceId: evaluated.roundId,
+                  action: "system_notification",
+                  actorUserId: row.actorUserId,
+                  metadata: {
+                    kind: KIND,
+                    event: "cancelled",
+                    paymentId,
+                    roundId: evaluated.roundId,
+                    duty: DUTY,
+                    recipientId,
+                    intentId: row.id,
+                    ...(extra?.reason ? { reason: extra.reason } : {})
+                  }
+                }
+              ]
+            });
+            return;
+          }
+          await this.prisma.$transaction(async tx => {
+            await tx.approvalActionLog.createMany({
+              skipDuplicates: true,
+              data: [
+                {
+                  id: claimId,
+                  approvalInstanceId: evaluated.roundId,
+                  action: "system_notification",
+                  actorUserId: row.actorUserId,
+                  metadata: {
+                    kind: KIND,
+                    event: "dispatch_started",
+                    paymentId,
+                    roundId: evaluated.roundId,
+                    duty: DUTY,
+                    recipientId,
+                    intentId: row.id,
+                    anchorId: evaluated.anchorId,
+                    ...(extra?.digestId ? { digestId: extra.digestId } : {})
+                  }
+                }
+              ]
+            });
+            await tx.approvalActionLog.createMany({
+              skipDuplicates: true,
+              data: [
+                {
+                  id: dispatchKey(row.id, "dispatch_result"),
+                  approvalInstanceId: evaluated.roundId,
+                  action: "system_notification",
+                  actorUserId: row.actorUserId,
+                  metadata: {
+                    kind: KIND,
+                    event: "dispatch_result",
+                    paymentId,
+                    roundId: evaluated.roundId,
+                    duty: DUTY,
+                    recipientId,
+                    intentId: row.id,
+                    claimId,
+                    status: outcome,
+                    ...(extra?.digestId ? { digestId: extra.digestId } : {})
+                  }
+                }
+              ]
+            });
+          });
+        }
+      });
+    }
+    return candidates;
+  }
 
   /** Product caller invokes this only after its genuine approval transaction.
    * Claim and result are append-only. A missing result after a claim is unknown,
@@ -184,6 +371,7 @@ export class RegisteredPaymentNotificationService {
   async dispatchQueued(paymentId: string, attemptId?: string) {
     const counts = {accepted:0,failed:0,unknown:0,deferred:false};
     if (!this.sms.available()) return {...counts,deferred:true};
+    if (isDutySmsDigestEnabled() && !attemptId) return {...counts,deferred:true};
     const rows = await this.prisma.$transaction(tx => tx.approvalActionLog.findMany({where:{action:"system_notification",metadata:{path:["kind"],equals:KIND}},orderBy:{createdAt:"asc"}}));
     for (const row of rows) {
       const data = object(row.metadata);
@@ -219,8 +407,13 @@ export class RegisteredPaymentNotificationService {
       let outcome: SmsOutcome;
       if (!claim.phone || !/^(?:1\d{10}|\+[1-9]\d{7,14})$/.test(claim.phone)) outcome={status:"failed",message:"当前接收人没有有效手机号，网页付款待办仍可办理"};
       else {
-        try { outcome = claim.richIntent ? await this.sms.sendDutyIntent(claim.phone,claim.richIntent)
-          : await this.sms.send(claim.phone,"付款申请","实际付款登记",claim.code); }
+        try {
+          outcome = claim.richIntent
+            ? await this.sms.sendDutyIntent(claim.phone, claim.richIntent)
+            : typeof this.sms.sendForRoute === "function"
+              ? await this.sms.sendForRoute(claim.phone, { domain: "payment_execution", kind: "duty" })
+              : await this.sms.send(claim.phone, "付款申请", "实际付款登记", claim.code);
+        }
         catch { outcome={status:"unknown",message:"通知发送结果待确认，请勿重复发送"}; }
       }
       // Persist only the safe normalized status, never provider text or phone.
@@ -267,7 +460,11 @@ export class RegisteredPaymentNotificationService {
   async notificationStatus(paymentId:string,actorId:string):Promise<AuditDutyNoticeStatus|null> {
     return this.prisma.$transaction(async tx=>{
       const current=await this.currentNotice(tx,paymentId,actorId);
-      return current ? {attemptId:current.attempt.id,status:current.status,canRetry:current.status==="failed" && this.sms.available()}:null;
+      if (!current) return null;
+      return decorateAuditDutyNoticeStatus(
+        { attemptId: current.attempt.id, status: current.status, canRetry: current.status === "failed" && this.sms.available() },
+        { available: this.sms.available(), isImmediate: false }
+      );
     },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
   }
 

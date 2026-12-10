@@ -4,6 +4,7 @@ import {
   inferSmsRouteFromLegacyLabel,
   resolveGenericApprovalSmsTemplateId,
   resolveTencentSmsTemplateId,
+  type ApprovalSmsDomain,
   type ApprovalSmsRoute
 } from "./approval-sms-template-routing";
 import { Injectable } from "@nestjs/common";
@@ -37,6 +38,17 @@ export class ApprovalSmsService {
 
   async sendOverdue(phone: string): Promise<SmsOutcome> {
     return this.sendForRoute(phone, { domain: "generic", kind: "overdue" });
+  }
+
+  async sendRemind(phone: string, domain: ApprovalSmsDomain = "generic"): Promise<SmsOutcome> {
+    return this.sendForRoute(phone, { domain, kind: "remind" });
+  }
+
+  async sendDigest(
+    phone: string,
+    kind: "morning_digest" | "afternoon_digest" | "overdue_with_new"
+  ): Promise<SmsOutcome> {
+    return this.sendForRoute(phone, { domain: "generic", kind });
   }
 
   async sendDutyIntent(phone: string, intent: ApprovalDutySmsIntent): Promise<SmsOutcome> {
