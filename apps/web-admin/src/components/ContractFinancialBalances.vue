@@ -58,7 +58,7 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
         theme="error"
         :message="error"
       />
-      <template v-if="data">
+      <template v-if="data && data.asOf && data.integrity && data.operating && data.actualFunds">
         <div class="financial-balances__meta-bar">
           <span>业务基准日：{{ data.asOf.businessDate }} · {{ data.integrity.statusLabel }} · 金额单位：元</span>
           <span v-if="companyEntityId">此处为公司主体余额；项目整体利润不重复归属于各参与公司。</span>
