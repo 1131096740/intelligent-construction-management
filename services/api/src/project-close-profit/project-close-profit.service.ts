@@ -24,7 +24,11 @@ import { OperatingProjectionService, OwnerSettlementBelowCentForCloseError } fro
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
 import { resolveProjectCloseImpactPolicy } from "./project-close-impact-policy";
-import { projectParticipationChangeFingerprint } from "./project-close-impact-invalidation";
+import {
+  nonOperatingIncomeCloseImpactDescriptor,
+  projectCashReturnCloseImpactDescriptor,
+  projectParticipationChangeFingerprint
+} from "./project-close-impact-invalidation";
 
 type StageVersionSnapshot = Pick<
   ProjectCloseStageVersion,
@@ -1213,7 +1217,17 @@ export class ProjectCloseProfitService {
         await saveReconcileReceipt(tx, projectId, idempotencyKey, payloadFingerprint, response);
         return response;
       }
-      const [operatingImpacts, participantChanges, existingImpacts] = await Promise.all([
+      const txOptional = tx as unknown as {
+        projectCashReturnRegistration?: Prisma.TransactionClient["projectCashReturnRegistration"];
+        nonOperatingIncomeRegistration?: Prisma.TransactionClient["nonOperatingIncomeRegistration"];
+      };
+      const [
+        operatingImpacts,
+        participantChanges,
+        existingImpacts,
+        cashReturnChanges,
+        nonOperatingIncomeChanges
+      ] = await Promise.all([
         tx.operatingImpactEntry.findMany({
           where: { projectId, createdAt: { gt: oldestCutoff, lte: projection.cutoffAt } },
           select: {
@@ -1242,7 +1256,52 @@ export class ProjectCloseProfitService {
         tx.projectCloseImpact.findMany({
           where: { projectId },
           select: { sourceType: true, sourceId: true, sourceFingerprint: true }
-        })
+        }),
+        typeof txOptional.projectCashReturnRegistration?.findMany === "function"
+          ? txOptional.projectCashReturnRegistration.findMany({
+              where: {
+                projectId,
+                status: { in: ["confirmed", "reversed"] },
+                OR: [
+                  { confirmedAt: { gt: oldestCutoff, lte: projection.cutoffAt } },
+                  { reversedAt: { gt: oldestCutoff, lte: projection.cutoffAt } }
+                ]
+              },
+              select: {
+                id: true,
+                projectId: true,
+                openingTreatment: true,
+                grossReturnedAmountCents: true,
+                handlingFeeAmountCents: true,
+                netCashReceivedCents: true,
+                reduceOriginalCost: true,
+                confirmedAt: true,
+                reversedAt: true
+              }
+            })
+          : Promise.resolve([]),
+        typeof txOptional.nonOperatingIncomeRegistration?.findMany === "function"
+          ? txOptional.nonOperatingIncomeRegistration.findMany({
+              where: {
+                projectId,
+                status: { in: ["confirmed", "reversed"] },
+                OR: [
+                  { confirmedAt: { gt: oldestCutoff, lte: projection.cutoffAt } },
+                  { reversedAt: { gt: oldestCutoff, lte: projection.cutoffAt } }
+                ]
+              },
+              select: {
+                id: true,
+                projectId: true,
+                openingTreatment: true,
+                accountKind: true,
+                companyEntityId: true,
+                amountCents: true,
+                confirmedAt: true,
+                reversedAt: true
+              }
+            })
+          : Promise.resolve([])
       ]);
       const seen = new Set(existingImpacts.map((row) =>
         `${row.sourceType}:${row.sourceId}:${row.sourceFingerprint}`));
@@ -1295,6 +1354,86 @@ export class ProjectCloseProfitService {
           });
         }
       }
+      for (const cashReturn of cashReturnChanges) {
+        const events: Array<{ event: "confirmed" | "reversed"; observedAt: Date }> = [];
+        if (
+          cashReturn.confirmedAt &&
+          cashReturn.confirmedAt > oldestCutoff &&
+          cashReturn.confirmedAt <= projection.cutoffAt
+        ) {
+          events.push({ event: "confirmed", observedAt: cashReturn.confirmedAt });
+        }
+        if (
+          cashReturn.reversedAt &&
+          cashReturn.reversedAt > oldestCutoff &&
+          cashReturn.reversedAt <= projection.cutoffAt
+        ) {
+          events.push({ event: "reversed", observedAt: cashReturn.reversedAt });
+        }
+        for (const item of events) {
+          const descriptor = projectCashReturnCloseImpactDescriptor({
+            id: cashReturn.id,
+            projectId: cashReturn.projectId,
+            openingTreatment: cashReturn.openingTreatment,
+            grossReturnedAmountCents: cashReturn.grossReturnedAmountCents,
+            handlingFeeAmountCents: cashReturn.handlingFeeAmountCents,
+            netCashReceivedCents: cashReturn.netCashReceivedCents,
+            reduceOriginalCost: cashReturn.reduceOriginalCost,
+            event: item.event,
+            observedAt: item.observedAt
+          });
+          if (!seen.has(`${descriptor.sourceType}:${descriptor.sourceId}:${descriptor.sourceFingerprint}`)) {
+            candidates.push({
+              sourceType: descriptor.sourceType,
+              sourceId: descriptor.sourceId,
+              sourceFingerprint: descriptor.sourceFingerprint,
+              reason: descriptor.reason,
+              affectedStages: [...descriptor.affectedStages],
+              observedAt: item.observedAt
+            });
+          }
+        }
+      }
+      for (const income of nonOperatingIncomeChanges) {
+        if (!income.projectId) continue;
+        const events: Array<{ event: "confirmed" | "reversed"; observedAt: Date }> = [];
+        if (
+          income.confirmedAt &&
+          income.confirmedAt > oldestCutoff &&
+          income.confirmedAt <= projection.cutoffAt
+        ) {
+          events.push({ event: "confirmed", observedAt: income.confirmedAt });
+        }
+        if (
+          income.reversedAt &&
+          income.reversedAt > oldestCutoff &&
+          income.reversedAt <= projection.cutoffAt
+        ) {
+          events.push({ event: "reversed", observedAt: income.reversedAt });
+        }
+        for (const item of events) {
+          const descriptor = nonOperatingIncomeCloseImpactDescriptor({
+            id: income.id,
+            projectId: income.projectId,
+            openingTreatment: income.openingTreatment,
+            accountKind: income.accountKind,
+            companyEntityId: income.companyEntityId,
+            amountCents: income.amountCents,
+            event: item.event,
+            observedAt: item.observedAt
+          });
+          if (!seen.has(`${descriptor.sourceType}:${descriptor.sourceId}:${descriptor.sourceFingerprint}`)) {
+            candidates.push({
+              sourceType: descriptor.sourceType,
+              sourceId: descriptor.sourceId,
+              sourceFingerprint: descriptor.sourceFingerprint,
+              reason: descriptor.reason,
+              affectedStages: [...descriptor.affectedStages],
+              observedAt: item.observedAt
+            });
+          }
+        }
+      }
       const affected = new Set<ProjectStage>();
       let createdImpactCount = 0;
       for (const candidate of candidates) {
@@ -1321,6 +1460,7 @@ export class ProjectCloseProfitService {
         createdImpactCount += 1;
         relevant.forEach((stage) => affected.add(stage));
       }
+      const priorLatest = new Map(latest);
       for (const stage of PROJECT_STAGES.filter((candidate) => affected.has(candidate))) {
         const previous = latest.get(stage);
         if (!previous || previous.status !== "completed") continue;
@@ -1332,7 +1472,7 @@ export class ProjectCloseProfitService {
             revision: previous.revision + 1,
             status: "needs_reconfirmation",
             previousVersionId: previous.id,
-            prerequisiteStageVersionIds: prerequisiteStageVersionIds(latest, stage),
+            prerequisiteStageVersionIds: currentPrerequisiteStageVersionIds(priorLatest, stage) ?? [],
             projectionReadAt: projection.readAt,
             projectionCutoffAt: projection.cutoffAt,
             projectionFingerprint: projection.fingerprint,

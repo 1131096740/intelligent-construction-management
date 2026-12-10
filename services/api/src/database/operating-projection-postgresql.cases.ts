@@ -846,7 +846,10 @@ export function operatingProjectionPostgresCases(shard: "core" | "facts" | "impa
 
     const governed = new Set(["necessary_expense_reserve_increase", "necessary_expense_reserve_decrease",
       "project_disputed_funds_increase", "project_disputed_funds_decrease"]);
-    const baselineKinds = OPERATING_IMPACT_KINDS.filter((kind) => kind !== registeredCashKind);
+    // non_operating_income is projected read-side from NonOperatingIncomeRegistration (never written to OperatingImpactEntry).
+    const baselineKinds = OPERATING_IMPACT_KINDS.filter(
+      (kind) => kind !== registeredCashKind && kind !== "non_operating_income"
+    );
     const ordinaryKinds = baselineKinds.filter((kind) => !governed.has(kind));
     await append("fund_movement", {
       sourceBusinessId: `a18-mapping-${runId}`, sourceBusinessCode: "A18-MAPPING",

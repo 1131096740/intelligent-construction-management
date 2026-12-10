@@ -60,6 +60,11 @@ import {
   summarizeProjectCashReturnPublicCashInflow
 } from "./project-cash-return-projection";
 import {
+  loadActiveNonOperatingIncomes,
+  nonOperatingIncomeProjectionFacts,
+  summarizeNonOperatingIncomeBypassInflow
+} from "./non-operating-income-projection";
+import {
   loadActiveOfflinePaidBackfills,
   offlinePaidBackfillProjectionFacts
 } from "./offline-paid-backfill-projection";
@@ -173,6 +178,15 @@ type ExpenseCashProjectionRow = {
   attributionNeedsReview: boolean;
 };
 
+type SyntheticFactImpactDetailEntry = {
+  source: "cash_return" | "non_operating_income";
+  id: string;
+  occurredAt: string;
+  fact: ProjectionFactInput;
+  impact: ProjectionFactInput["impacts"][number];
+  subjectLabels: string[];
+};
+
 type ProjectionReadContext = {
   numericProtocolVersion?: 1 | 2;
   readAt: Date;
@@ -198,6 +212,7 @@ type ProjectionReadContext = {
   projectionContextFingerprint: string;
   refundRows: Map<string, { refund: OwnedProjectionRefund; original: ProjectionFactInput; subjectLabel: string }>;
   correctionRows: Map<string, { correction: ProjectionCorrectionFact; original: ProjectionFactInput; subjectLabel: string; cashKind: "company" | "enterprise" | "public_cash" | "opening_basis"; leg: "original" | "corrected" }>;
+  syntheticFactDetails: SyntheticFactImpactDetailEntry[];
 };
 
 export class OwnerSettlementBelowCentForCloseError extends ConflictException {
@@ -1100,7 +1115,8 @@ export class OperatingProjectionService {
                 sourceReferenceTotals: hydratedProjection.sourceReferenceTotals,
                 projectionContextFingerprint: persistedHit.contextFingerprint,
                 refundRows: new Map(),
-                correctionRows: new Map()
+                correctionRows: new Map(),
+                syntheticFactDetails: []
               };
               this.snapshotCache.set(
                 cacheSlotKey,
@@ -1589,6 +1605,10 @@ export class OperatingProjectionService {
         accumulator.finishFacts();
       }
       const activeCashReturns = await loadActiveProjectCashReturns(tx, projectIds, cutoffAt, readAt);
+      const syntheticFactDetails: SyntheticFactImpactDetailEntry[] = [];
+      const companyVersionIdArray = companyEntityVersionIds
+        ? Array.from(companyEntityVersionIds)
+        : undefined;
       for (const cashReturn of activeCashReturns) {
         const project = projectById.get(cashReturn.projectId);
         if (!project) continue;
@@ -1596,6 +1616,66 @@ export class OperatingProjectionService {
           accumulator.startFacts([{ ...fact, impacts: [] }]);
           accumulator.addImpacts(fact.impacts.map((impact) => ({ ...impact, factId: fact.id })));
           accumulator.finishFacts();
+          if (input.requireDetailPermission) {
+            for (const impact of fact.impacts) {
+              if (
+                projectionFactMatchesFilters(
+                  fact,
+                  impact,
+                  scope.filters,
+                  constructionEnterpriseSubjectIds,
+                  companyVersionIdArray
+                )
+              ) {
+                syntheticFactDetails.push({
+                  source: "cash_return",
+                  id: impact.id,
+                  occurredAt: fact.occurredAt,
+                  fact,
+                  impact,
+                  subjectLabels: fact.costBearingCompanySubject?.name
+                    ? [fact.costBearingCompanySubject.name]
+                    : []
+                });
+              }
+            }
+          }
+        }
+      }
+      const activeNonOperatingIncomes = await loadActiveNonOperatingIncomes(tx, projectIds, cutoffAt, readAt);
+      for (const income of activeNonOperatingIncomes) {
+        const project = projectById.get(income.projectId);
+        if (!project) continue;
+        for (const fact of nonOperatingIncomeProjectionFacts(income, project, participatingCompanies)) {
+          accumulator.startFacts([{ ...fact, impacts: [] }]);
+          accumulator.addImpacts(fact.impacts.map((impact) => ({ ...impact, factId: fact.id })));
+          accumulator.finishFacts();
+          if (input.requireDetailPermission) {
+            for (const impact of fact.impacts) {
+              if (
+                projectionFactMatchesFilters(
+                  fact,
+                  impact,
+                  scope.filters,
+                  constructionEnterpriseSubjectIds,
+                  companyVersionIdArray
+                )
+              ) {
+                syntheticFactDetails.push({
+                  source: "non_operating_income",
+                  id: impact.id,
+                  occurredAt: fact.occurredAt,
+                  fact,
+                  impact,
+                  subjectLabels: [
+                    income.accountKind === "company"
+                      ? income.accountNameSnapshot
+                      : "公共现金"
+                  ]
+                });
+              }
+            }
+          }
         }
       }
       const activeOfflineBackfills = await loadActiveOfflinePaidBackfills(tx, projectIds, cutoffAt, readAt);
@@ -1900,7 +1980,8 @@ export class OperatingProjectionService {
         refundPayableRestorations,
         publicCashRefundInflowCents:
           refundSummary.publicCashInflowCents +
-          summarizeProjectCashReturnPublicCashInflow(activeCashReturns, scope.filters),
+          summarizeProjectCashReturnPublicCashInflow(activeCashReturns, scope.filters) +
+          summarizeNonOperatingIncomeBypassInflow(activeNonOperatingIncomes, participatingCompanies, scope.filters),
         projectExternalPaymentBasisAdjustmentCents: includedPaymentBasis + correctionOnlyAdjustment,
         integrityFacts: [
           ...streamed.integrityFacts,
@@ -2018,7 +2099,26 @@ export class OperatingProjectionService {
       const detailContextFingerprint = projectionContextFingerprint({ base: contextFingerprint,
         refunds: [...refundRows].map(([id, row]) => ({ id, owner: row.refund.owner, accountId: row.refund.accountId, subjectLabel: row.subjectLabel })),
         corrections: [...correctionRows].map(([id, row]) => ({ id, subjectLabel: row.subjectLabel,
-          originalPaidAt: row.correction.originalPaidAt.toISOString(), correctedPaidAt: row.correction.correctedPaidAt.toISOString(), chainDigest: row.correction.chainDigest ?? null })) });
+          originalPaidAt: row.correction.originalPaidAt.toISOString(), correctedPaidAt: row.correction.correctedPaidAt.toISOString(), chainDigest: row.correction.chainDigest ?? null })),
+        cashReturns: activeCashReturns.map((row) => ({
+          id: row.id,
+          openingTreatment: row.openingTreatment,
+          receivedOn: row.receivedOn,
+          grossReturnedAmountCents: row.grossReturnedAmountCents.toString(),
+          handlingFeeAmountCents: row.handlingFeeAmountCents.toString(),
+          netCashReceivedCents: row.netCashReceivedCents.toString(),
+          reduceOriginalCost: row.reduceOriginalCost,
+          confirmedAt: row.confirmedAt.toISOString()
+        })),
+        nonOperatingIncomes: activeNonOperatingIncomes.map((row) => ({
+          id: row.id,
+          openingTreatment: row.openingTreatment,
+          accountKind: row.accountKind,
+          companyEntityId: row.companyEntityId,
+          receivedOn: row.receivedOn,
+          amountCents: row.amountCents.toString(),
+          confirmedAt: row.confirmedAt.toISOString()
+        })) });
       const readContext: ProjectionReadContext = {
         readAt,
         cutoffAt,
@@ -2040,7 +2140,8 @@ export class OperatingProjectionService {
         sourceReferenceTotals: projection.sourceReferenceTotals,
         projectionContextFingerprint: detailContextFingerprint,
         refundRows,
-        correctionRows
+        correctionRows,
+        syntheticFactDetails
       };
       let pendingPersist: PersistProjectSnapshotInput | undefined;
       let expiredBoundaryProjectIds: readonly string[] | undefined =
@@ -2800,11 +2901,12 @@ async function preflightDetailSnapshotPageResources(
   after: Extract<OperatingProjectionCursorPosition, { phase: "facts" }> | null
 ): Promise<void> {
   if (!context.scope.projectIds.length) return;
+  const afterSource = after?.source ?? "fact";
   const afterSql = after
     ? Prisma.sql`AND (
         fact."occurredAt" < ${new Date(after.occurredAt)} OR
-        (${after.source === "correction"} AND fact."occurredAt" = ${new Date(after.occurredAt)}) OR
-        (${after.source !== "refund" && after.source !== "correction"} AND fact."occurredAt" = ${new Date(after.occurredAt)} AND impact.id > ${after.impactId})
+        (${afterSource < "fact"} AND fact."occurredAt" = ${new Date(after.occurredAt)}) OR
+        (${afterSource === "fact"} AND fact."occurredAt" = ${new Date(after.occurredAt)} AND impact.id > ${after.impactId})
       )`
     : Prisma.empty;
   const result = (await tx.$queryRaw<Array<{ snapshotBytes: bigint }>>(Prisma.sql`
@@ -2868,10 +2970,11 @@ async function readFactDetailPageInTransaction(
         ...(after ? {
           OR: [
             { fact: { occurredAt: { lt: new Date(after.occurredAt) } } },
-            ...(after.source === "correction" ? [{ fact: { occurredAt: new Date(after.occurredAt) } }] : after.source !== "refund" ? [{
-              fact: { occurredAt: new Date(after.occurredAt) },
-              id: { gt: after.impactId }
-            }] : [])
+            ...((after.source ?? "fact") < "fact"
+              ? [{ fact: { occurredAt: new Date(after.occurredAt) } }]
+              : (after.source ?? "fact") === "fact"
+                ? [{ fact: { occurredAt: new Date(after.occurredAt) }, id: { gt: after.impactId } }]
+                : [])
           ]
         } : {})
       },
@@ -3064,9 +3167,61 @@ async function readMergedDetailPageInTransaction(
       entry.cashKind, context.cutoffAt, context.numericProtocolVersion ?? 1, entry.subjectLabel, includeExportMetadata) };
   });
   const after = position ? { occurredAt: position.occurredAt, source: position.source ?? "fact", id: position.impactId } : null;
+  const compareTimeline = (
+    left: { occurredAt: string; source: string; id: string },
+    right: { occurredAt: string; source: string; id: string }
+  ) => {
+    const byDate = Date.parse(right.occurredAt) - Date.parse(left.occurredAt);
+    if (byDate) return byDate;
+    if (left.source !== right.source) return left.source < right.source ? -1 : 1;
+    return left.id === right.id ? 0 : left.id < right.id ? -1 : 1;
+  };
+  const syntheticFacts = (context.syntheticFactDetails ?? [])
+    .filter((entry) => !after || compareTimeline(entry, after) > 0)
+    .sort(compareTimeline);
+  const formattedSyntheticFacts = syntheticFacts.slice(0, pageSize).map((entry) => {
+    const publicDetail = toOperatingProjectionPublicDetail(
+      entry.fact,
+      entry.impact,
+      context.cutoffAt.toISOString()
+    );
+    return {
+      source: entry.source,
+      occurredAt: entry.occurredAt,
+      id: entry.id,
+      item: {
+        ...publicDetail,
+        ...(context.numericProtocolVersion === 2
+          ? {
+              numericProtocolVersion: 1,
+              amountYuan: businessAmountFromLegacyCents(entry.fact.amountCents),
+              signedImpactYuan: businessAmountFromLegacyCents(publicDetail.signedImpactCents),
+              amountState: publicDetail.signedImpactCents === null ? "unknown" : "known"
+            }
+          : {}),
+        ...(includeExportMetadata
+          ? {
+              _export: {
+                sourceType: entry.fact.sourceType,
+                factKind: entry.fact.factKind,
+                impactKind: entry.impact.impactKind,
+                factAmountCents: entry.fact.amountCents.toString(),
+                subjectLabels: entry.subjectLabels
+              } satisfies ProjectionExportMetadata
+            }
+          : {})
+      }
+    };
+  });
+  const mergedSynthetic = [...refunds, ...formattedSyntheticFacts].sort(compareTimeline);
+  const syntheticPageRows = mergedSynthetic.slice(0, pageSize);
+  const syntheticHasMore =
+    mergedSynthetic.length > pageSize ||
+    syntheticRows.length > pageSize ||
+    syntheticFacts.length > pageSize;
   const merged = mergeProjectionTimeline(
     { rows: facts, hasMore: factPage.nextPosition?.phase === "facts" },
-    { rows: refunds, hasMore: syntheticRows.length > pageSize }, after, pageSize
+    { rows: syntheticPageRows, hasMore: syntheticHasMore }, after, pageSize
   );
   return {
     items: merged.items.map((row) => row.item),
@@ -3400,6 +3555,10 @@ function costBearingSubject(
     id?: string;
     sourceType?: string;
     sourceBusinessId?: string;
+    factKind?: string;
+    sourceSnapshot?: unknown;
+    debtorSubjectKind?: string | null;
+    debtorSubjectId?: string | null;
     costBearingCompanySubjectKind: string | null;
     costBearingCompanySubjectId: string | null;
     subjectSnapshot: unknown;
@@ -3428,13 +3587,31 @@ function costBearingSubject(
       name: projectionSubjectName(fact.subjectSnapshot, "costBearingCompany")
     };
   }
-  return attribution
-    ? {
-        kind: "participating_company",
-        id: attribution.companyEntityVersionId,
-        name: attribution.companyName
-      }
-    : null;
+  if (attribution) {
+    return {
+      kind: "participating_company",
+      id: attribution.companyEntityVersionId,
+      name: attribution.companyName
+    };
+  }
+  // #665 fix: for inside downstream settlements whose historical takeover / settlement fact
+  // omitted explicit costBearingCompanySubject, derive the bearing company from debtorSubject
+  // so inside-contract cash return offsets net cleanly against the same company instead of
+  // splitting into "+X unattributed / -X company negative cost".
+  if (
+    fact.factKind === "downstream_settlement" &&
+    fact.debtorSubjectKind === "participating_company" &&
+    fact.debtorSubjectId &&
+    fact.sourceType &&
+    operatingContractRelationship(fact.sourceType, fact.sourceSnapshot) === "inside"
+  ) {
+    return {
+      kind: "participating_company",
+      id: fact.debtorSubjectId,
+      name: projectionSubjectName(fact.subjectSnapshot, "debtor")
+    };
+  }
+  return null;
 }
 
 function projectionReplacementTargetFromStored(

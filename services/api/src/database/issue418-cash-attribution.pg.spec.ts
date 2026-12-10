@@ -87,7 +87,7 @@ run("issue #418 public cash attribution and fund flow on the ordered ledger", ()
     const view = await projections.getProjectView(directorId, { projectId });
     expect(view.costAttribution.unattributedCostCents).toBe("8000");
     expect(view.costAttribution.byBearingCompany).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: bearing.versionId, name: "丙公司", costCents: "700" })
+      expect.objectContaining({ id: bearing.id, name: "丙公司", costCents: "700" })
     ]));
     expect(view.operating.confirmedCostCents).toBe("12700");
     const after = await attributions.list(projectId, directorId);

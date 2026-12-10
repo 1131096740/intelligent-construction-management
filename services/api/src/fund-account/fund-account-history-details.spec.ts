@@ -426,13 +426,13 @@ describe("buildFundAccountHistoryDetails", () => {
       employeeProjectLoanAccount: [{ id: "la-1", userId: "u-emp", projectId: "proj-1", companyEntityId: null }],
       expenseClaim: [{ id: "claim-loan", code: "ZZ-2026-01", claimType: "loan", projectId: "proj-1", applicantNameSnapshot: "赵工", payeeNameSnapshot: null, reason: "工地临时备用金", companyEntityId: null, companyEntityNameSnapshot: null }],
       projectCashReturnRegistration: [
-        { id: "cr-1", code: "HL-2026-01", projectId: "proj-1", registrationId: "reg-cr", reversalRegistrationId: null, sourceKind: "other", linkedCompanyNameSnapshot: null, contractCodeSnapshot: null, contractNameSnapshot: "劳务退费协议", counterpartyName: "云南某工程队", receivedOn: "2026-12-09", evidenceReference: "现金收据01", note: "多余款退回", reversedAt: null, reversalReason: null }
+        { id: "cr-1", code: "HL-2026-01", accountId: "acc-cash", openingTreatment: "post_opening_add", status: "confirmed", projectId: "proj-1", registrationId: "reg-cr", reversalRegistrationId: null, sourceKind: "other", linkedCompanyNameSnapshot: null, contractCodeSnapshot: null, contractNameSnapshot: "劳务退费协议", counterpartyName: "云南某工程队", netCashReceivedCents: 250000n, receivedOn: "2026-12-09", evidenceReference: "现金收据01", note: "多余款退回", createdByUserId: "u-keeper", confirmedByUserId: "u-keeper", confirmedAt: new Date("2026-12-09T02:00:00Z"), createdAt: new Date("2026-12-09T02:00:00Z"), reversedAt: null, reversalReason: null }
       ],
       registeredFundTransfer: [
         { id: "tr-1", sourceAccountId: "acc-co", destinationAccountId: "acc-cash", amountYuan: dec("3000.0000"), transferredOn: "2026-12-09", evidenceReference: "公户提现补现金" }
       ],
       registeredFundAdvanceReceipt: [
-        { id: "adv-1", registrationId: "reg-adv", contributorKind: "person", contributorNameSnapshot: "林总", projectId: "proj-1", amountYuan: dec("5000.0000"), receivedOn: "2026-12-09", evidenceReference: "股东垫资收条" }
+        { id: "adv-1", code: "DZJK-20261209-001", accountId: "acc-cash", openingTreatment: "post_opening_add", status: "confirmed", registrationId: "reg-adv", reversalRegistrationId: null, contributorKind: "person", contributorNameSnapshot: "林总", projectId: "proj-1", amountYuan: dec("5000.0000"), historicalRepaymentStatus: "unrepaid", historicalRepaidYuan: dec("0.0000"), receivedOn: "2026-12-09", evidenceReference: "股东垫资收条", note: null, createdByUserId: "u-keeper", confirmedByUserId: "u-keeper", confirmedAt: new Date("2026-12-09T04:00:00Z"), createdAt: new Date("2026-12-09T04:00:00Z"), reversedAt: null, reversalReason: null }
       ],
       registeredPrincipalReturnPayment: [
         { id: "prp-1", applicationId: "pra-1", registrationId: "reg-pr", amountYuan: dec("2000.0000"), paidOn: "2026-12-09", evidenceReference: "退还部分垫资", paidByUserId: "u-keeper" }
@@ -506,7 +506,8 @@ describe("buildFundAccountHistoryDetails", () => {
     });
     expect(byId.get("reg-cr")).toMatchObject({
       businessKind: "cash_return_receipt", direction: "inflow", changeYuan: "+2500.0000",
-      payerName: "云南某工程队", payeeName: "公共现金", businessCode: "HL-2026-01", detailPath: "/资金账户?tab=cash-returns"
+      payerName: "云南某工程队", payeeName: "公共现金", businessCode: "HL-2026-01",
+      detailPath: "/资金账户/项目现金回流/cr-1", detailActionLabel: "查看原单"
     });
     expect(byId.get("reg-tr")).toMatchObject({
       businessKind: "transfer_in", direction: "inflow", changeYuan: "+3000.0000",
@@ -514,7 +515,8 @@ describe("buildFundAccountHistoryDetails", () => {
     });
     expect(byId.get("reg-adv")).toMatchObject({
       businessKind: "advance_receipt", direction: "inflow", changeYuan: "+5000.0000",
-      payerName: "林总", payeeName: "公共现金"
+      payerName: "林总", payeeName: "公共现金", businessCode: "DZJK-20261209-001",
+      detailPath: "/资金账户/垫资借款/adv-1", detailActionLabel: "查看原单"
     });
     expect(byId.get("reg-pr")).toMatchObject({
       businessKind: "principal_return", direction: "outflow", changeYuan: "-2000.0000",
@@ -662,6 +664,320 @@ describe("buildFundAccountHistoryDetails", () => {
       payerName: "公共现金",
       payeeName: "顺丰速运",
       detailPath: "/线下已付补录/ob-hist-1"
+    });
+  });
+
+  it("完整映射三类历史收款补录（included_in_opening）及垫资冲销/营业外收入入账与冲销，绝不跌落为 correction (#689)", async () => {
+    const tx = makeFakeTx({
+      projectCashReturnRegistration: [
+        {
+          id: "cr-hist-1",
+          code: "XJHL-20261120-001",
+          accountId: "acc-cash",
+          openingTreatment: "included_in_opening",
+          status: "confirmed",
+          projectId: "proj-hist-cr",
+          registrationId: null,
+          reversalRegistrationId: null,
+          sourceKind: "inside_contract",
+          linkedCompanyNameSnapshot: "甲公司",
+          contractCodeSnapshot: "HT-HIST-01",
+          contractNameSnapshot: "历史劳务合同",
+          counterpartyName: "历史供应商",
+          netCashReceivedCents: 980000n,
+          receivedOn: "2026-11-20",
+          evidenceReference: "历史回流收据01",
+          note: "接管前现金回流补录",
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-09T01:00:00Z"),
+          createdAt: new Date("2026-12-09T00:30:00Z"),
+          reversedAt: null,
+          reversalReason: null
+        },
+        {
+          id: "cr-hist-pending",
+          code: "XJHL-20261121-002",
+          accountId: "acc-cash",
+          openingTreatment: "included_in_opening",
+          status: "pending_review",
+          projectId: "proj-hist-cr",
+          registrationId: null,
+          reversalRegistrationId: null,
+          sourceKind: "other",
+          linkedCompanyNameSnapshot: null,
+          contractCodeSnapshot: null,
+          contractNameSnapshot: null,
+          counterpartyName: "待复核回流方",
+          netCashReceivedCents: 100000n,
+          receivedOn: "2026-11-21",
+          evidenceReference: "待复核",
+          note: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: null,
+          confirmedAt: null,
+          createdAt: new Date("2026-12-09T01:10:00Z"),
+          reversedAt: null,
+          reversalReason: null
+        }
+      ],
+      registeredFundAdvanceReceipt: [
+        {
+          id: "adv-post-1",
+          code: "DZJK-20261209-001",
+          accountId: "acc-cash",
+          openingTreatment: "post_opening_add",
+          status: "reversed",
+          registrationId: "reg-adv-in",
+          reversalRegistrationId: "reg-adv-rev",
+          contributorKind: "person",
+          contributorNameSnapshot: "林总",
+          projectId: "proj-1",
+          amountYuan: dec("5000.0000"),
+          historicalRepaymentStatus: "unrepaid",
+          historicalRepaidYuan: dec("0.0000"),
+          receivedOn: "2026-12-09",
+          evidenceReference: "垫资收据01",
+          note: "日常垫资",
+          createdByUserId: "u-keeper",
+          confirmedByUserId: "u-keeper",
+          confirmedAt: new Date("2026-12-09T02:00:00Z"),
+          createdAt: new Date("2026-12-09T02:00:00Z"),
+          reversedAt: new Date("2026-12-09T03:00:00Z"),
+          reversalReason: "录错账号冲销"
+        },
+        {
+          id: "adv-hist-1",
+          code: "DZJK-20261118-001",
+          accountId: "acc-cash",
+          openingTreatment: "included_in_opening",
+          status: "confirmed",
+          registrationId: null,
+          reversalRegistrationId: null,
+          contributorKind: "person",
+          contributorNameSnapshot: "王股东",
+          projectId: "proj-hist-adv",
+          amountYuan: dec("20000.0000"),
+          historicalRepaymentStatus: "partial",
+          historicalRepaidYuan: dec("5000.0000"),
+          receivedOn: "2026-11-18",
+          evidenceReference: "历史垫资借条01",
+          note: "接管前部分归还的历史垫资",
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-09T01:30:00Z"),
+          createdAt: new Date("2026-12-09T01:20:00Z"),
+          reversedAt: null,
+          reversalReason: null
+        }
+      ],
+      nonOperatingIncomeRegistration: [
+        {
+          id: "noi-post-1",
+          code: "YYW-20261209-001",
+          accountId: "acc-cash",
+          openingTreatment: "post_opening_add",
+          status: "reversed",
+          projectId: "proj-1",
+          projectNameSnapshot: "一号项目",
+          incomeCategory: "scrap_sale",
+          payerName: "废钢回收公司",
+          amountCents: 300000n,
+          receivedOn: "2026-12-09",
+          evidenceReference: "废钢过磅单01",
+          note: "工地废钢筋变卖",
+          registrationId: "reg-noi-in",
+          reversalRegistrationId: "reg-noi-rev",
+          createdByUserId: "u-keeper",
+          confirmedByUserId: "u-keeper",
+          confirmedAt: new Date("2026-12-09T04:00:00Z"),
+          createdAt: new Date("2026-12-09T04:00:00Z"),
+          reversedAt: new Date("2026-12-09T05:00:00Z"),
+          reversalReason: "收款金额有误冲销"
+        },
+        {
+          id: "noi-hist-1",
+          code: "YYW-20261115-001",
+          accountId: "acc-cash",
+          openingTreatment: "included_in_opening",
+          status: "confirmed",
+          projectId: "proj-hist-noi",
+          projectNameSnapshot: null,
+          incomeCategory: "insurance_claim",
+          payerName: "人保财险",
+          amountCents: 1200000n,
+          receivedOn: "2026-11-15",
+          evidenceReference: "理赔结案通知书",
+          note: "接管前设备保险理赔款",
+          registrationId: null,
+          reversalRegistrationId: null,
+          createdByUserId: "u-cashier",
+          confirmedByUserId: "u-fin-dir",
+          confirmedAt: new Date("2026-12-09T01:45:00Z"),
+          createdAt: new Date("2026-12-09T01:40:00Z"),
+          reversedAt: null,
+          reversalReason: null
+        }
+      ],
+      project: [
+        { id: "proj-1", name: "一号项目" },
+        { id: "proj-hist-cr", name: "历史回流项目" },
+        { id: "proj-hist-adv", name: "历史垫资项目" },
+        { id: "proj-hist-noi", name: "历史理赔项目" }
+      ],
+      user: [
+        { id: "u-cashier", name: "梁出纳" },
+        { id: "u-fin-dir", name: "王主管" }
+      ]
+    });
+
+    const baseReg = {
+      accountId: "acc-cash", approvalInstanceId: null, coveredExecutionIds: [], transferId: null,
+      asOfDate: "2026-12-08", evidenceReference: "ref", reconciliationNote: "note", reason: "reason",
+      payloadFingerprint: "fp", createdByUserId: "u-keeper", confirmedByUserId: "u-keeper",
+      reviewNote: null, closedByUserId: null, closedAt: null, closeReason: null, sources: []
+    };
+
+    const result = await buildFundAccountHistoryDetails({
+      tx,
+      persisted: [
+        {
+          id: "acc-cash",
+          scopeKey: "public_cash",
+          kind: "public_cash",
+          companyEntityId: null,
+          registrations: [
+            { ...baseReg, id: "reg-open", version: 1, kind: "opening", status: "confirmed", previousRegistrationId: null, balanceYuan: dec("10000.0000"), idempotencyKey: "1", confirmedAt: new Date("2026-12-08T01:00:00Z"), createdAt: new Date("2026-12-08T01:00:00Z") },
+            { ...baseReg, id: "reg-adv-in", version: 2, kind: "advance_receipt", status: "confirmed", previousRegistrationId: "reg-open", balanceYuan: dec("15000.0000"), idempotencyKey: "2", confirmedAt: new Date("2026-12-09T02:00:00Z"), createdAt: new Date("2026-12-09T02:00:00Z") },
+            { ...baseReg, id: "reg-adv-rev", version: 3, kind: "advance_reversal", status: "confirmed", previousRegistrationId: "reg-adv-in", balanceYuan: dec("10000.0000"), idempotencyKey: "3", confirmedAt: new Date("2026-12-09T03:00:00Z"), createdAt: new Date("2026-12-09T03:00:00Z") },
+            { ...baseReg, id: "reg-noi-in", version: 4, kind: "non_operating_income_receipt", status: "confirmed", previousRegistrationId: "reg-adv-rev", balanceYuan: dec("13000.0000"), idempotencyKey: "4", confirmedAt: new Date("2026-12-09T04:00:00Z"), createdAt: new Date("2026-12-09T04:00:00Z") },
+            { ...baseReg, id: "reg-noi-rev", version: 5, kind: "non_operating_income_reversal", status: "confirmed", previousRegistrationId: "reg-noi-in", balanceYuan: dec("10000.0000"), idempotencyKey: "5", confirmedAt: new Date("2026-12-09T05:00:00Z"), createdAt: new Date("2026-12-09T05:00:00Z") }
+          ]
+        }
+      ],
+      scopes: [{ scopeKey: "public_cash", name: "公共现金", companyEntityId: null, kind: "public_cash", active: true }],
+      companies: [],
+      availableByAccount: new Map(),
+      approvalLogs: [],
+      actorName: () => "杨颖",
+      validPending: new Set(),
+      reviewable: new Set(),
+      reviewerAvailable: true,
+      roles: ["comprehensive_director"],
+      actorUserId: "u-keeper"
+    });
+
+    const rows = result.ledgerEntriesByScope.get("public_cash") ?? [];
+    const byId = new Map(rows.map(row => [row.id, row]));
+
+    // None of the new kinds may fall back to "correction"
+    expect(rows.filter(row => row.businessKind === "correction")).toHaveLength(0);
+    // Pending historical cash return must NOT leak into ledger
+    expect(byId.has("cash-return:cr-hist-pending")).toBe(false);
+
+    expect(byId.get("reg:reg-adv-rev")).toMatchObject({
+      businessKind: "advance_reversal",
+      businessKindLabel: "垫资/借款冲销",
+      affectsBalance: true,
+      direction: "outflow",
+      changeYuan: "-5000.0000",
+      balanceAfterYuan: "10000.0000",
+      businessCode: "DZJK-20261209-001",
+      payerName: "公共现金",
+      payeeName: "林总",
+      reason: "录错账号冲销",
+      detailPath: "/资金账户/垫资借款/adv-post-1",
+      detailActionLabel: "查看原单"
+    });
+
+    expect(byId.get("reg:reg-noi-in")).toMatchObject({
+      businessKind: "non_operating_income",
+      businessKindLabel: "营业外收入",
+      affectsBalance: true,
+      direction: "inflow",
+      changeYuan: "+3000.0000",
+      balanceAfterYuan: "13000.0000",
+      businessCode: "YYW-20261209-001",
+      projectName: "一号项目",
+      payerName: "废钢回收公司",
+      payeeName: "公共现金",
+      detailPath: "/资金账户/营业外收入/noi-post-1",
+      detailActionLabel: "查看原单"
+    });
+
+    expect(byId.get("reg:reg-noi-rev")).toMatchObject({
+      businessKind: "non_operating_income_reversal",
+      businessKindLabel: "营业外收入冲销",
+      affectsBalance: true,
+      direction: "outflow",
+      changeYuan: "-3000.0000",
+      balanceAfterYuan: "10000.0000",
+      businessCode: "YYW-20261209-001",
+      payerName: "公共现金",
+      payeeName: "废钢回收公司",
+      reason: "收款金额有误冲销",
+      detailPath: "/资金账户/营业外收入/noi-post-1",
+      detailActionLabel: "查看原单"
+    });
+
+    expect(byId.get("cash-return:cr-hist-1")).toMatchObject({
+      entrySource: "cash_return",
+      businessKind: "cash_return_receipt",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "9800.0000",
+      balanceAfterYuan: null,
+      occurredDate: "2026-11-20",
+      businessCode: "XJHL-20261120-001",
+      projectName: "历史回流项目",
+      payerName: "历史供应商",
+      payeeName: "公共现金",
+      actorName: "梁出纳",
+      confirmedByName: "王主管",
+      detailPath: "/资金账户/项目现金回流/cr-hist-1",
+      detailActionLabel: "查看原单"
+    });
+
+    expect(byId.get("advance:adv-hist-1")).toMatchObject({
+      entrySource: "advance_receipt",
+      businessKind: "advance_receipt",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "20000.0000",
+      balanceAfterYuan: null,
+      occurredDate: "2026-11-18",
+      businessCode: "DZJK-20261118-001",
+      projectName: "历史垫资项目",
+      payerName: "王股东",
+      payeeName: "公共现金",
+      actorName: "梁出纳",
+      confirmedByName: "王主管",
+      detailPath: "/资金账户/垫资借款/adv-hist-1",
+      detailActionLabel: "查看原单"
+    });
+
+    expect(byId.get("non-operating-income:noi-hist-1")).toMatchObject({
+      entrySource: "non_operating_income",
+      businessKind: "non_operating_income",
+      affectsBalance: false,
+      includedInOpening: true,
+      direction: "none",
+      changeYuan: null,
+      originalAmountYuan: "12000.0000",
+      balanceAfterYuan: null,
+      occurredDate: "2026-11-15",
+      businessCode: "YYW-20261115-001",
+      projectName: "历史理赔项目",
+      payerName: "人保财险",
+      payeeName: "公共现金",
+      actorName: "梁出纳",
+      confirmedByName: "王主管",
+      detailPath: "/资金账户/营业外收入/noi-hist-1",
+      detailActionLabel: "查看原单"
     });
   });
 });

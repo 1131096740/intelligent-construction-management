@@ -16,7 +16,12 @@ const CURSOR_MAX_LENGTH = 2_048;
 const CURSOR_TEXT_MAX_LENGTH = 256;
 
 export type OperatingProjectionCursorPosition =
-  | { phase: "facts"; occurredAt: string; impactId: string; source?: "fact" | "refund" | "correction" }
+  | {
+      phase: "facts";
+      occurredAt: string;
+      impactId: string;
+      source?: "fact" | "refund" | "correction" | "cash_return" | "non_operating_income";
+    }
   | { phase: "risks"; projectId?: string; clearingCaseId?: string; itemOffset?: number }
   | { phase: "done" };
 
@@ -150,7 +155,8 @@ function validateClaims(value: unknown): asserts value is OperatingProjectionCur
   if (claims.position.phase === "facts" &&
       (!validDate(claims.position.occurredAt) ||
         !validBoundedText(claims.position.impactId) ||
-        (claims.position.source !== undefined && !["fact", "refund", "correction"].includes(claims.position.source)))) {
+        (claims.position.source !== undefined &&
+          !["fact", "refund", "correction", "cash_return", "non_operating_income"].includes(claims.position.source)))) {
     throw new Error("游标事实位置错误");
   }
   if (claims.position.phase === "risks" &&

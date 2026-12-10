@@ -1,4 +1,5 @@
 import {
+  loadActiveProjectCashReturns,
   projectCashReturnProjectionFacts,
   summarizeProjectCashReturnPublicCashInflow,
   type ActiveProjectCashReturnRow
@@ -72,7 +73,8 @@ describe("projectCashReturnProjectionFacts & OperatingProjection integration", (
       netCashReceivedCents: 98_000_000n,
       receivedOn: "2026-11-10",
       reduceOriginalCost: true,
-      createdAt: new Date("2026-11-10T06:00:00.000Z")
+      openingTreatment: "post_opening_add",
+      confirmedAt: new Date("2026-11-10T06:00:00.000Z")
     };
     const facts = [baseSettlementFact(100_000_000n), ...projectCashReturnProjectionFacts(cashReturn, project)];
 
@@ -148,7 +150,8 @@ describe("projectCashReturnProjectionFacts & OperatingProjection integration", (
       netCashReceivedCents: 39_200_000n,
       receivedOn: "2026-11-10",
       reduceOriginalCost: true,
-      createdAt: new Date("2026-11-10T06:00:00.000Z")
+      openingTreatment: "post_opening_add",
+      confirmedAt: new Date("2026-11-10T06:00:00.000Z")
     };
     const facts = [baseSettlementFact(100_000_000n), ...projectCashReturnProjectionFacts(partialReturn, project)];
     const projectView = reduceOperatingProjection({
@@ -192,7 +195,8 @@ describe("projectCashReturnProjectionFacts & OperatingProjection integration", (
       netCashReceivedCents: 19_600_000n,
       receivedOn: "2026-11-10",
       reduceOriginalCost: false,
-      createdAt: new Date("2026-11-10T06:00:00.000Z")
+      openingTreatment: "post_opening_add",
+      confirmedAt: new Date("2026-11-10T06:00:00.000Z")
     };
     const facts = projectCashReturnProjectionFacts(noOffsetReturn, project);
     expect(facts).toHaveLength(1);
@@ -209,5 +213,182 @@ describe("projectCashReturnProjectionFacts & OperatingProjection integration", (
     expect(projectView.operating.confirmedCostCents).toBe("400000");
     expect(projectView.operating.confirmedIncomeCents).toBe("0");
     expect(projectView.actualFunds.confirmedProjectInflowsCents).toBe("19600000");
+  });
+
+  it("loadActiveProjectCashReturns filters strictly by confirmed/reversed status, receivedOn <= cutoff, confirmedAt <= readAt, and reversedAt > readAt", async () => {
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: "cr-confirmed",
+        code: "XJHL-20261110-001",
+        projectId: project.id,
+        sourceKind: "inside_contract",
+        linkedCompanyEntityId: xiongchengId,
+        linkedCompanyNameSnapshot: "云南雄程商贸有限公司",
+        contractCodeSnapshot: "HT-001",
+        counterpartyName: "供应商甲",
+        grossReturnedAmountCents: 10_000_000n,
+        handlingFeeAmountCents: 200_000n,
+        netCashReceivedCents: 9_800_000n,
+        receivedOn: "2026-11-10",
+        reduceOriginalCost: true,
+        openingTreatment: "included_in_opening",
+        confirmedAt: new Date("2026-11-10T08:00:00.000Z")
+      },
+      {
+        id: "cr-null-confirmed",
+        code: "XJHL-20261110-002",
+        projectId: project.id,
+        sourceKind: "other",
+        linkedCompanyEntityId: null,
+        linkedCompanyNameSnapshot: null,
+        contractCodeSnapshot: null,
+        counterpartyName: "未确认记录",
+        grossReturnedAmountCents: 1_000_000n,
+        handlingFeeAmountCents: 0n,
+        netCashReceivedCents: 1_000_000n,
+        receivedOn: "2026-11-10",
+        reduceOriginalCost: false,
+        openingTreatment: "post_opening_add",
+        confirmedAt: null
+      }
+    ]);
+    const cutoffAt = new Date("2026-11-12T15:59:59.000Z");
+    const readAt = new Date("2026-11-12T16:00:00.000Z");
+
+    const rows = await loadActiveProjectCashReturns(
+      { projectCashReturnRegistration: { findMany } } as never,
+      [project.id],
+      cutoffAt,
+      readAt
+    );
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          projectId: { in: [project.id] },
+          status: { in: ["confirmed", "reversed"] },
+          receivedOn: { lte: "2026-11-12" },
+          confirmedAt: { lte: readAt },
+          OR: [{ reversedAt: null }, { reversedAt: { gt: readAt } }]
+        },
+        orderBy: [{ receivedOn: "asc" }, { confirmedAt: "asc" }, { id: "asc" }]
+      })
+    );
+    expect(rows.map((row) => row.id)).toEqual(["cr-confirmed"]);
+  });
+
+  it("excludes included_in_opening cash returns from actualFunds public cash inflows while preserving cost & fee accounting", () => {
+    const historicalReturn: ActiveProjectCashReturnRow = {
+      id: "cr-hist-1",
+      code: "XJHL-20261101-001",
+      projectId: project.id,
+      sourceKind: "inside_contract",
+      linkedCompanyEntityId: xiongchengId,
+      linkedCompanyNameSnapshot: "云南雄程商贸有限公司",
+      contractCodeSnapshot: "HT-001",
+      counterpartyName: "昆明建材商行",
+      grossReturnedAmountCents: 100_000_000n,
+      handlingFeeAmountCents: 2_000_000n,
+      netCashReceivedCents: 98_000_000n,
+      receivedOn: "2026-11-01",
+      reduceOriginalCost: true,
+      openingTreatment: "included_in_opening",
+      confirmedAt: new Date("2026-12-08T06:00:00.000Z")
+    };
+    const postOpeningReturn: ActiveProjectCashReturnRow = {
+      id: "cr-post-1",
+      code: "XJHL-20261209-001",
+      projectId: project.id,
+      sourceKind: "other",
+      linkedCompanyEntityId: null,
+      linkedCompanyNameSnapshot: null,
+      contractCodeSnapshot: null,
+      counterpartyName: "现期回流方",
+      grossReturnedAmountCents: 10_000_000n,
+      handlingFeeAmountCents: 100_000n,
+      netCashReceivedCents: 9_900_000n,
+      receivedOn: "2026-12-09",
+      reduceOriginalCost: false,
+      openingTreatment: "post_opening_add",
+      confirmedAt: new Date("2026-12-09T06:00:00.000Z")
+    };
+
+    // Only post_opening_add contributes to actualFunds public cash inflow (9.9万, NOT 98万 + 9.9万)
+    expect(
+      summarizeProjectCashReturnPublicCashInflow([historicalReturn, postOpeningReturn], undefined)
+    ).toBe(9_900_000n);
+    // costCategoryCode or counterpartyId filter suppresses bypass inflow
+    expect(
+      summarizeProjectCashReturnPublicCashInflow([postOpeningReturn], { costCategoryCode: "material" })
+    ).toBe(0n);
+    expect(
+      summarizeProjectCashReturnPublicCashInflow([postOpeningReturn], { counterpartyId: "cp-1" })
+    ).toBe(0n);
+
+    // Cost and fee accounting still uses confirmedAt timestamp and applies to operating cost
+    const facts = [
+      baseSettlementFact(100_000_000n),
+      ...projectCashReturnProjectionFacts(historicalReturn, project)
+    ];
+    expect(facts[1].confirmedAt).toBe("2026-12-08T06:00:00.000Z");
+    const projectView = reduceOperatingProjection({
+      scope: { kind: "project", projectIds: [project.id], projectId: project.id },
+      readAt: "2026-12-10T00:00:00.000Z",
+      cutoffAt: "2026-12-10T00:00:00.000Z",
+      facts,
+      riskByProject: [],
+      publicCashRefundInflowCents: summarizeProjectCashReturnPublicCashInflow([historicalReturn], undefined)
+    });
+    expect(projectView.operating.confirmedCostCents).toBe("2000000");
+    expect(projectView.actualFunds.confirmedProjectInflowsCents).toBe("0");
+  });
+
+  it("normalizes companyEntityVersionId -> companyEntityId in foldCostBearing to eliminate #665 fake negative company cost", () => {
+    const versionId = "co-xiongcheng-v1";
+    const versionedSettlement = baseSettlementFact(100_000_000n, versionId);
+    const cashReturn: ActiveProjectCashReturnRow = {
+      id: "cr-665",
+      code: "XJHL-20261115-001",
+      projectId: project.id,
+      sourceKind: "inside_contract",
+      linkedCompanyEntityId: xiongchengId,
+      linkedCompanyNameSnapshot: "云南雄程商贸有限公司",
+      contractCodeSnapshot: "HT-001",
+      counterpartyName: "昆明建材商行",
+      grossReturnedAmountCents: 100_000_000n,
+      handlingFeeAmountCents: 2_000_000n,
+      netCashReceivedCents: 98_000_000n,
+      receivedOn: "2026-11-15",
+      reduceOriginalCost: true,
+      openingTreatment: "included_in_opening",
+      confirmedAt: new Date("2026-12-08T08:00:00.000Z")
+    };
+    const projectView = reduceOperatingProjection({
+      scope: { kind: "project", projectIds: [project.id], projectId: project.id },
+      readAt: "2026-12-10T00:00:00.000Z",
+      cutoffAt: "2026-12-10T00:00:00.000Z",
+      facts: [versionedSettlement, ...projectCashReturnProjectionFacts(cashReturn, project)],
+      riskByProject: [],
+      holderAliases: [
+        {
+          projectId: project.id,
+          kind: "participating_company",
+          id: versionId,
+          canonicalId: xiongchengId
+        }
+      ]
+    });
+
+    // Must collapse into ONE row keyed by canonical companyEntityId with net cost 0 (NOT +100万 and -100万 split!)
+    expect(projectView.costAttribution.byBearingCompany).toEqual([
+      {
+        kind: "participating_company",
+        id: xiongchengId,
+        name: "云南雄程商贸有限公司",
+        costCents: "0"
+      }
+    ]);
+    expect(projectView.costAttribution.unattributedCostCents).toBe("2000000");
+    expect(projectView.operating.confirmedCostCents).toBe("2000000");
   });
 });

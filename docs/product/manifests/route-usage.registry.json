@@ -3,16 +3,16 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 871,
-    "classificationOverrideCount": 218,
+    "routeCount": 881,
+    "classificationOverrideCount": 228,
     "derivedProductionPageCount": 653,
-    "classificationOverrideSha256": "ab7a1e028683908194f75d9b9021370a00606d9562629d02fa5f409d5b4907cf",
-    "consumerSurfaceOverrideSha256": "591f30d523a519705f9ce5ee04d629fc5d75ed8d824028dce22b9fa3507b10c6",
+    "classificationOverrideSha256": "8849b2dd11016132fbf951f935ceab6b755eddabf07ac9cd0f4898010ba0e6a2",
+    "consumerSurfaceOverrideSha256": "b155e35a1ee405a43767d3d70e4f81cbd4ef193e7659da85ec3d648447d8a364",
     "usageCounts": {
       "page": 672,
       "external_takeover": 73,
       "exit_candidate": 13,
-      "internal_task": 113,
+      "internal_task": 123,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
@@ -20,7 +20,7 @@
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 111,
+      "operator_endpoint": 121,
       "none": 66
     }
   },
@@ -1332,6 +1332,66 @@
       "path": "/project-cash-returns/:id/return",
       "usage": "internal_task",
       "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "GET",
+      "path": "/non-operating-incomes",
+      "usage": "internal_task",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "GET",
+      "path": "/non-operating-incomes/:id",
+      "usage": "internal_task",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "GET",
+      "path": "/non-operating-incomes/options",
+      "usage": "internal_task",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes",
+      "usage": "internal_task",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes/:id/cancel",
+      "usage": "internal_task",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes/:id/confirm",
+      "usage": "internal_task",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes/:id/resubmit",
+      "usage": "internal_task",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes/:id/return",
+      "usage": "internal_task",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes/:id/reversals",
+      "usage": "internal_task",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes/evidence-file-uploads",
+      "usage": "internal_task",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
     }
   ],
   "consumerSurfaceOverrides": [
@@ -2040,6 +2100,66 @@
       "path": "/project-cash-returns/:id/return",
       "consumerSurface": "operator_endpoint",
       "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "GET",
+      "path": "/non-operating-incomes",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "GET",
+      "path": "/non-operating-incomes/:id",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "GET",
+      "path": "/non-operating-incomes/options",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes/:id/cancel",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes/:id/confirm",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes/:id/resubmit",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes/:id/return",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes/:id/reversals",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/non-operating-incomes/evidence-file-uploads",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_689_non_operating_income_backend_route_awaiting_issue_690_web_consumer"
     }
   ]
 }

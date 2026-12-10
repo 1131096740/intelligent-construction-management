@@ -1,0 +1,143 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors
+} from "@nestjs/common";
+import type { AuthenticatedUser } from "../auth/auth.types";
+import { CurrentUser } from "../auth/decorators/current-user.decorator";
+import { RequirePositions } from "../auth/decorators/require-positions.decorator";
+import { UploadPrivateFileDto } from "../file/dto/upload-private-file.dto";
+import { FileInterceptor, type MemoryUploadedFile } from "../file/uploaded-file";
+import {
+  CancelNonOperatingIncomeDto,
+  ConfirmNonOperatingIncomeDto,
+  ListNonOperatingIncomesQueryDto,
+  RegisterNonOperatingIncomeDto,
+  ResubmitNonOperatingIncomeDto,
+  ReturnNonOperatingIncomeDto,
+  ReverseNonOperatingIncomeDto
+} from "./non-operating-income.dto";
+import { NonOperatingIncomeService } from "./non-operating-income.service";
+
+@Controller("non-operating-incomes")
+export class NonOperatingIncomeController {
+  constructor(private readonly incomes: NonOperatingIncomeService) {}
+
+  @Get()
+  @RequirePositions(
+    "comprehensive_director",
+    "finance_staff",
+    "finance_accountant",
+    "finance_director",
+    "chairman",
+    "general_manager",
+    "deputy_general_manager"
+  )
+  list(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query() query: ListNonOperatingIncomesQueryDto
+  ) {
+    return this.incomes.list(actor.id, query);
+  }
+
+  @Get("options")
+  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  options(@CurrentUser() actor: AuthenticatedUser) {
+    return this.incomes.options(actor.id);
+  }
+
+  @Get(":id")
+  @RequirePositions(
+    "comprehensive_director",
+    "finance_staff",
+    "finance_accountant",
+    "finance_director",
+    "chairman",
+    "general_manager",
+    "deputy_general_manager"
+  )
+  detail(@CurrentUser() actor: AuthenticatedUser, @Param("id") id: string) {
+    return this.incomes.detail(actor.id, id);
+  }
+
+  @Post("evidence-file-uploads")
+  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: {
+        fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600)
+      }
+    })
+  )
+  uploadEvidenceFile(
+    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: UploadPrivateFileDto = new UploadPrivateFileDto()
+  ) {
+    return this.incomes.uploadEvidenceFile(actor.id, file, body?.idempotencyKey);
+  }
+
+  @Post()
+  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  register(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: RegisterNonOperatingIncomeDto
+  ) {
+    return this.incomes.register(actor.id, body);
+  }
+
+  @Post(":id/confirm")
+  @RequirePositions("finance_director")
+  confirm(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: ConfirmNonOperatingIncomeDto
+  ) {
+    return this.incomes.confirm(actor.id, id, body);
+  }
+
+  @Post(":id/return")
+  @RequirePositions("finance_director")
+  returnRecord(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: ReturnNonOperatingIncomeDto
+  ) {
+    return this.incomes.returnRecord(actor.id, id, body);
+  }
+
+  @Post(":id/resubmit")
+  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  resubmit(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: ResubmitNonOperatingIncomeDto
+  ) {
+    return this.incomes.resubmit(actor.id, id, body);
+  }
+
+  @Post(":id/cancel")
+  @RequirePositions("comprehensive_director", "finance_staff", "finance_director")
+  cancel(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: CancelNonOperatingIncomeDto
+  ) {
+    return this.incomes.cancel(actor.id, id, body);
+  }
+
+  @Post(":id/reversals")
+  @RequirePositions("comprehensive_director", "finance_director")
+  reverse(
+    @Param("id") id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Body() body: ReverseNonOperatingIncomeDto
+  ) {
+    return this.incomes.reverse(actor.id, id, body);
+  }
+}
