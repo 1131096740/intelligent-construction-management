@@ -723,7 +723,7 @@ export class PrivateFileStorage implements OnModuleInit {
         },
         body: body ? new Uint8Array(body.buffer, body.byteOffset, body.byteLength) : undefined,
         ...(versioned || sessionToken ? { redirect: "error" as const } : {}),
-        ...(versioned ? { signal: AbortSignal.timeout(60_000) } : {})
+        signal: AbortSignal.timeout(this.cosRequestTimeoutMs())
       });
     } catch {
       this.logger.error({
@@ -759,6 +759,11 @@ export class PrivateFileStorage implements OnModuleInit {
     }
 
     return response;
+  }
+
+  private cosRequestTimeoutMs(): number {
+    const parsed = Number(process.env.COS_REQUEST_TIMEOUT_MS ?? 60_000);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 60_000;
   }
 
   private cosSessionToken(): string | undefined {

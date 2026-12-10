@@ -3256,7 +3256,8 @@ describe("FileService", () => {
             Host: "private-bucket.cos.ap-guangzhou.myqcloud.com",
             Authorization: expect.stringContaining("q-ak=secret-id")
           }),
-          body: new Uint8Array(Buffer.from("private-file"))
+          body: new Uint8Array(Buffer.from("private-file")),
+          signal: expect.any(AbortSignal)
         })
       );
 
@@ -3264,12 +3265,24 @@ describe("FileService", () => {
         "https://private-bucket.cos.ap-guangzhou.myqcloud.com/uploads/%E5%90%88%E5%90%8C.pdf",
         expect.objectContaining({
           method: "GET",
+          signal: expect.any(AbortSignal),
           headers: expect.objectContaining({
             Authorization:
               "q-sign-algorithm=sha1&q-ak=secret-id&q-sign-time=1700000000;1700000600" +
               "&q-key-time=1700000000;1700000600&q-header-list=host&q-url-param-list=" +
               "&q-signature=a69c3d8d01bd4da652ef8cb81548968625404997"
           })
+        })
+      );
+
+      // Verify DELETE also attaches an AbortSignal timeout (#657).
+      fetchMock.mockClear();
+      await privateStorage.delete("uploads/合同.pdf");
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://private-bucket.cos.ap-guangzhou.myqcloud.com/uploads/%E5%90%88%E5%90%8C.pdf",
+        expect.objectContaining({
+          method: "DELETE",
+          signal: expect.any(AbortSignal)
         })
       );
 

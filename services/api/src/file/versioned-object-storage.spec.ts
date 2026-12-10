@@ -391,4 +391,24 @@ describe("CosVersionedObjectStorage", () => {
       restore();
     }
   });
+
+  it("attaches AbortSignal.timeout to both listObjectVersions and deleteObjectVersion requests (#657)", async () => {
+    const restore = configureCos();
+    const fetchMock = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
+      .mockResolvedValueOnce(xmlResponse("<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>"))
+      .mockResolvedValueOnce(xmlResponse("", 204));
+    try {
+      const client = new CosVersionedObjectStorage({ fetchImpl: fetchMock, requestTimeoutMs: 5_000 });
+      await client.listObjectVersions("uploads/timeout-check.pdf");
+      await client.deleteObjectVersion("uploads/timeout-check.pdf", "v1");
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const listInit = fetchMock.mock.calls[0]?.[1];
+      const deleteInit = fetchMock.mock.calls[1]?.[1];
+      expect(listInit?.signal).toBeInstanceOf(AbortSignal);
+      expect(deleteInit?.signal).toBeInstanceOf(AbortSignal);
+    } finally {
+      restore();
+    }
+  });
 });
