@@ -16,6 +16,7 @@ import * as ExcelJS from "exceljs";
 import type { Cell, Row, Worksheet } from "exceljs";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
+import { assertSafeXlsxArchive } from "../file/bounded-xlsx";
 import { FileService } from "../file/file.service";
 import { moneyCentsToApi } from "../money/decimal-money";
 import { ContractBillRowFactsValidationException, resolveContractBillRowFacts } from "./contract-bill-row-rules";
@@ -426,6 +427,10 @@ export class ContractBillExcelService {
     buffer: Buffer,
     existingRows: ExistingRow[]
   ): Promise<ResolvedPlan> {
+    await assertSafeXlsxArchive(buffer, 10_005, 100, {
+      allowMergedCells: true,
+      allowEmptyDimension: true
+    });
     const workbook = new ExcelJS.Workbook();
     try {
       await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
