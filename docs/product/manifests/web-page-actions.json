@@ -13224,7 +13224,9 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "comprehensive_director"
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
             ],
             "requiredProjectAction": null
           },
@@ -13291,7 +13293,9 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "comprehensive_director"
+              "comprehensive_director",
+              "finance_director",
+              "finance_staff"
             ],
             "requiredProjectAction": null
           },
@@ -13358,7 +13362,8 @@
             "guardAuthorization": "positions",
             "isPublic": false,
             "requiredPositions": [
-              "comprehensive_director"
+              "comprehensive_director",
+              "finance_director"
             ],
             "requiredProjectAction": null
           },
