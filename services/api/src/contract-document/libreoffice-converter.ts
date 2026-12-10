@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { currentOfficialDocumentScope } from "../../prisma/task12-official-document-profile.cjs";
+import { withHeavyDocumentConversionGate } from "./heavy-conversion-gate";
 
 const execFileAsync = promisify(execFile);
 export const CONVERSION_TIMEOUT_MS = 120_000;
@@ -142,6 +143,7 @@ async function convertOfficeToPdf(
     extension === "docx" ? CONTRACT_DOCX_ALLOWED_FONTS : LEGACY_OFFICE_ALLOWED_FONTS
   );
 
+  return withHeavyDocumentConversionGate(async () => {
   const tempDir = await mkdtemp(path.join(official?.temporaryDirectory ?? tmpdir(), "contract-doc-"));
   const owned = official ? await (await import("node:fs/promises")).lstat(tempDir) : undefined;
   const profilePath = path.join(tempDir, "profile");
@@ -203,4 +205,5 @@ async function convertOfficeToPdf(
       else rethrowOfficeCleanup(cleanupError);
     }
   }
+  });
 }
