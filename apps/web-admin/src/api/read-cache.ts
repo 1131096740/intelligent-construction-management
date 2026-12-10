@@ -89,6 +89,14 @@ export function resolveReadCachePolicy(path: string, init: ApiFetchInit): ReadCa
   if (pathname === "/fund-accounts") {
     return { ttlMs: 30_000, tag: "fund-accounts" };
   }
+  if (
+    pathname.startsWith("/fund-accounts/") &&
+    !pathname.includes("/registrations/") &&
+    !pathname.includes("/ledger") &&
+    !pathname.includes("/review")
+  ) {
+    return { ttlMs: 1_500, tag: "fund-accounts" };
+  }
   if (pathname === "/contract-relationship-ledger") {
     return { ttlMs: 15_000, tag: "contract-relationship-ledger" };
   }

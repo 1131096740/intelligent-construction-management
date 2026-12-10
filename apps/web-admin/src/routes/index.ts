@@ -6,7 +6,6 @@ import {
 import type { RouterScrollBehavior } from "vue-router";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../auth/auth.store";
-import { attemptStaleChunkReload, isStaleChunkError } from "../app/chunk-reload-guard";
 import { hasAnyRole, webAdminRoutes } from "./route-records";
 
 type SavedScrollPosition = Parameters<RouterScrollBehavior>[2];
@@ -388,14 +387,6 @@ router.beforeEach(async (to, from) => {
     if (serverAccess !== true) return serverAccess;
   }
   return resolveRouteNavigation(to, from, routeAuth);
-});
-
-router.onError((error, to) => {
-  if (isStaleChunkError(error)) {
-    attemptStaleChunkReload({
-      targetKey: to?.fullPath || (typeof window !== "undefined" ? window.location.pathname : undefined)
-    });
-  }
 });
 
 router.afterEach((to, _from, failure) => {

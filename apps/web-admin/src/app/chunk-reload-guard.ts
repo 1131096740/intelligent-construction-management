@@ -1,3 +1,5 @@
+import type { App } from "vue";
+
 export const CHUNK_RELOAD_GUARD_KEY = "jiangkong:web-admin:chunk-reload-guard";
 export const CHUNK_RELOAD_COOLDOWN_MS = 30_000;
 
@@ -119,3 +121,14 @@ export function installVitePreloadErrorHandler(
   win.addEventListener("vite:preloadError", handler);
   return () => win.removeEventListener("vite:preloadError", handler);
 }
+
+export const globalErrorHandlerPlugin = {
+  install(app: App): void {
+    app.config.errorHandler = (error, _instance, info) => {
+      if (isStaleChunkError(error) && attemptStaleChunkReload()) {
+        return;
+      }
+      console.error("[web-admin] 未捕获界面异常", info, error);
+    };
+  }
+};

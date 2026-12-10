@@ -2559,16 +2559,15 @@ async function fetchReconciledProjectCloseProfitWorkbenchWithCapability(projectI
     stage.currentVersion.projectionFingerprint !== projection.fingerprint
   );
   if (!hasProjectionDrift || !workbench.canReconcileImpacts) return workbench;
-  await reconcileProjectCloseImpactsWithCapability(projectId, projection.fingerprint, workbench);
+  await reconcileProjectCloseImpactsWithCapability(projectId, projection.fingerprint);
   return fetchProjectCloseProfitWorkbench(projectId);
 }
 
 async function reconcileProjectCloseImpactsWithCapability(
   projectId: string,
-  expectedProjectionFingerprint: string,
-  knownCapability?: Awaited<ReturnType<typeof fetchProjectCloseProfitWorkbench>>
+  expectedProjectionFingerprint: string
 ) {
-  const capability = knownCapability ?? await fetchProjectCloseProfitWorkbench(projectId);
+  const capability = await fetchProjectCloseProfitWorkbench(projectId);
   const operationAllowed = capability.canReconcileImpacts;
   if (!operationAllowed) throw new Error("当前用户不能同步项目收口影响");
   return reconcileProjectCloseImpacts(projectId, {
@@ -3009,17 +3008,19 @@ async function loadOverview() {
       nextUpstreamFundReferenceOptions,
       nextReceiptEntryDefinition
     ] = await companionRequests;
-    const nextCloseProfit = shouldLoadCloseProfit
-      ? await (async () => {
-          const nextCloseProfit = await fetchReconciledProjectCloseProfitWorkbenchWithCapability(projectId)
-            .then((workbench) => ({ workbench, error: "" }))
-            .catch((error: unknown) => ({
-              workbench: null,
-              error: formatUnknownApiError(error, "读取项目收口与盈亏失败")
-            }));
-          return nextCloseProfit;
-        })()
-      : { workbench: null, error: "" };
+    let closeProfitResult: { workbench: ProjectCloseProfitWorkbenchReadModel | null; error: string } = {
+      workbench: null,
+      error: ""
+    };
+    if (shouldLoadCloseProfit) {
+      const nextCloseProfit = await fetchReconciledProjectCloseProfitWorkbenchWithCapability(projectId)
+        .then((workbench) => ({ workbench, error: "" }))
+        .catch((error: unknown) => ({
+          workbench: null,
+          error: formatUnknownApiError(error, "读取项目收口与盈亏失败")
+        }));
+      closeProfitResult = nextCloseProfit;
+    }
     await costAttributionTask;
     if (
       !controller.signal.aborted &&
@@ -3048,8 +3049,8 @@ async function loadOverview() {
       }
       if (shouldLoadCloseProfit) {
         closeProfitLoadedForProject.value = projectId;
-        closeProfitWorkbench.value = nextCloseProfit.workbench;
-        closeProfitError.value = nextCloseProfit.error;
+        closeProfitWorkbench.value = closeProfitResult.workbench;
+        closeProfitError.value = closeProfitResult.error;
       }
       closeProfitLoading.value = false;
       if (!nextOverview && nextFinancingQuota.workbench && activeTab.value === "overview") {
