@@ -1,4 +1,9 @@
-import { Module } from "@nestjs/common";
+import { Global, Module } from "@nestjs/common";
+import { SharedChromiumService } from "./shared-chromium.service";
 
-@Module({})
+@Global()
+@Module({
+  providers: [SharedChromiumService],
+  exports: [SharedChromiumService]
+})
 export class PdfModule {}

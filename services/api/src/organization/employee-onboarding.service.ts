@@ -1,9 +1,9 @@
 import { recordIndependentApproval } from "../approval/independent-approval-evidence";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Prisma, type EmployeeRegistration } from "@prisma/client";
-import * as bcrypt from "bcryptjs";
 import { AuthService } from "../auth/auth.service";
 import { JwtTokenService } from "../auth/jwt-token.service";
+import { bcryptCompareAsync, prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { ApplicationLoginDto, EmployeeRegistrationDto, ReviewEmployeeRegistrationDto, type EmployeeRoleDto, type ResubmitEmployeeRegistrationDto } from "./dto/employee-registration.dto";
@@ -62,7 +62,7 @@ export class EmployeeOnboardingService {
 
   async login(input: ApplicationLoginDto) {
     const row = await this.prisma.employeeRegistration.findFirst({ where: { phone: input.phone, status: { not: "approved" } } });
-    if (!row || row.status === "approved" || (row.temporaryPasswordExpiresAt && row.temporaryPasswordExpiresAt <= new Date()) || !await bcrypt.compare(input.password, row.passwordHash)) {
+    if (!row || row.status === "approved" || (row.temporaryPasswordExpiresAt && row.temporaryPasswordExpiresAt <= new Date()) || !await bcryptCompareAsync(input.password, row.passwordHash)) {
       throw new UnauthorizedException("手机号或密码不正确，请重试或联系管理员");
     }
     await this.audit.record(this.prisma, { action: "auth.application.login", businessType: "employee_registration",
@@ -115,7 +115,7 @@ export class EmployeeOnboardingService {
         || (current.temporaryPasswordExpiresAt && current.temporaryPasswordExpiresAt <= new Date())) {
         throw new UnauthorizedException("申请凭证已失效，请重新登录");
       }
-      if (await bcrypt.compare(newPassword, current.passwordHash)) {
+      if (await bcryptCompareAsync(newPassword, current.passwordHash)) {
         throw new BadRequestException("新密码不能与当前密码相同，请设置本人新密码");
       }
       const changed = await tx.employeeRegistration.updateMany({ where: { id: payload.sub, credentialVersion: payload.ver ?? 0,
@@ -130,10 +130,16 @@ export class EmployeeOnboardingService {
   }
 
   async review(id: string, actorId: string, input: ReviewEmployeeRegistrationDto) {
+    const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
+      this.auth,
+      actorId,
+      input.confirmationPassword,
+      { passTxToLegacyMock: true }
+    );
     try {
       return await this.prisma.$transaction(async (tx) => {
         const actorRoles = await employeeManagerRoles(tx, actorId);
-        await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
+        await assertPasswordInTx(tx);
         await tx.$queryRaw`SELECT "id" FROM "EmployeeRegistration" WHERE "id" = ${id} FOR UPDATE`;
         const row = await tx.employeeRegistration.findUnique({ where: { id } });
         if (!row) throw new NotFoundException("入职申请不存在，请刷新后重试");

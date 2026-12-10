@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import type { AuditService } from "../audit/audit.service";
 import type { CreateApprovalDelegationDto } from "../approval/dto/create-approval-delegation.dto";
 import { currentFundCompanyRoles, FUND_REVIEW_ACTION, FUND_REVIEW_BUSINESS_TYPE, FUND_REVIEW_RESOURCE, fundReviewDutyId, loadFundReviewDuty, resolveFundReviewIdentity } from "./fund-account-duty";
@@ -20,7 +21,7 @@ export async function createFundReviewDelegation(prisma: PrismaService, audit: A
   if (input.actionKey !== FUND_REVIEW_ACTION || input.resourceType !== FUND_REVIEW_RESOURCE || !input.resourceId || !input.toUserId || input.toUserId === fromUserId) throw new BadRequestException("请选择本轮资金复核职责和另一名启用办理人");
   const startsAt = new Date(input.startsAt); const endsAt = new Date(input.endsAt);
   if (!Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) || endsAt <= startsAt || endsAt <= new Date()) throw new BadRequestException("请填写有效且尚未结束的委托起止时间");
-  return prisma.$transaction(async tx => {
+  return withSerializableRetry(prisma, async tx => {
     const roundId = /^([^:]+):0$/.exec(input.resourceId!)?.[1];
     if (!roundId) throw new BadRequestException("请选择明确的资金复核职责");
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ApprovalInstance" WHERE "id" = ${roundId} FOR UPDATE`);
@@ -33,7 +34,7 @@ export async function createFundReviewDelegation(prisma: PrismaService, audit: A
     const row = await tx.approvalDelegation.create({ data: { fromUserId, toUserId: input.toUserId, startsAt, endsAt, actionKey: FUND_REVIEW_ACTION, resourceType: FUND_REVIEW_RESOURCE, resourceId: fundReviewDutyId(duty.round.id) } });
     await audit.record(tx, { actorUserId: fromUserId, action: "approval.delegation.create", businessType: "approval_delegation", businessId: row.id, metadata: { toUserId: input.toUserId, actionKey: FUND_REVIEW_ACTION, resourceType: FUND_REVIEW_RESOURCE, resourceId: fundReviewDutyId(duty.round.id), dutyLabel: duty.label, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() } });
     return row;
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }, { label: "fund_review_delegation.create" });
 }
 export async function fundReviewDutyOptions(tx: Prisma.TransactionClient, actor: string) {
   const rounds = await tx.approvalInstance.findMany({ where: { businessType: FUND_REVIEW_BUSINESS_TYPE, status: "approval_pending" }, orderBy: { createdAt: "desc" } });

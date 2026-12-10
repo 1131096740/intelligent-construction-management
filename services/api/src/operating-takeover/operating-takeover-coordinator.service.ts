@@ -10,6 +10,7 @@ import { assertClearingActorsDisjoint } from "../clearing/clearing-domain";
 import { ClearingService } from "../clearing/clearing.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import { resolveAffiliateDeductionSource } from "../clearing/affiliate-clearing-authority.domain";
 import { lockWageConflictBuckets } from "../clearing/wage-conflict-lock";
@@ -537,7 +538,7 @@ export class OperatingTakeoverCoordinatorService {
   }
 
   private serializable<T>(work: (tx: Tx) => Promise<T>) {
-    return this.prisma.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return withSerializableRetry(this.prisma, work, { timeout: 30_000 });
   }
 }
 

@@ -19,6 +19,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
 import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
@@ -611,7 +612,7 @@ export class OfflinePaidBackfillService {
   }
 
   async create(actorUserId: string, input: CreateOfflinePaidBackfillDto) {
-    return this.prisma.$transaction(async tx => {
+    return withSerializableRetry(this.prisma, async tx => {
       const actorRoles = await this.resolveRoles(tx, actorUserId);
       if (!actorRoles.some(role => OFFLINE_BACKFILL_CREATE_ROLES.includes(role))) {
         throw new ForbiddenException("只有综合部主管、出纳或财务主管可以补录线下已付单据");
@@ -846,11 +847,11 @@ export class OfflinePaidBackfillService {
       });
 
       return this.loadDetailView(tx, recordId, actorUserId, actorRoles);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   async resubmit(actorUserId: string, id: string, input: ResubmitOfflinePaidBackfillDto) {
-    return this.prisma.$transaction(async tx => {
+    return withSerializableRetry(this.prisma, async tx => {
       const actorRoles = await this.resolveRoles(tx, actorUserId);
       const existing = await tx.offlinePaidBackfillRecord.findUnique({ where: { id } });
       if (!existing) throw new NotFoundException("线下补录单据不存在");
@@ -957,11 +958,11 @@ export class OfflinePaidBackfillService {
       });
 
       return this.loadDetailView(tx, existing.id, actorUserId, actorRoles);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   async confirm(actorUserId: string, id: string, input: ConfirmOfflinePaidBackfillDto) {
-    return this.prisma.$transaction(async tx => {
+    return withSerializableRetry(this.prisma, async tx => {
       const actorRoles = await this.resolveRoles(tx, actorUserId);
       if (!actorRoles.includes("finance_director")) {
         throw new ForbiddenException("只有财务主管可以复核确认待审的线下补录单据");
@@ -1079,11 +1080,11 @@ export class OfflinePaidBackfillService {
       });
 
       return this.loadDetailView(tx, record.id, actorUserId, actorRoles);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   async returnRecord(actorUserId: string, id: string, input: ReturnOfflinePaidBackfillDto) {
-    return this.prisma.$transaction(async tx => {
+    return withSerializableRetry(this.prisma, async tx => {
       const actorRoles = await this.resolveRoles(tx, actorUserId);
       if (!actorRoles.includes("finance_director")) {
         throw new ForbiddenException("只有财务主管可以退回待复核的线下补录单据");
@@ -1120,11 +1121,11 @@ export class OfflinePaidBackfillService {
       });
 
       return this.loadDetailView(tx, record.id, actorUserId, actorRoles);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   async reverse(actorUserId: string, id: string, input: ReverseOfflinePaidBackfillDto) {
-    return this.prisma.$transaction(async tx => {
+    return withSerializableRetry(this.prisma, async tx => {
       const actorRoles = await this.resolveRoles(tx, actorUserId);
       const record = await tx.offlinePaidBackfillRecord.findUnique({
         where: { id },
@@ -1366,7 +1367,7 @@ export class OfflinePaidBackfillService {
       });
 
       return this.loadDetailView(tx, record.id, actorUserId, actorRoles);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   async list(actorUserId: string, query: ListOfflinePaidBackfillsQueryDto = {}) {

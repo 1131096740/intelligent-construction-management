@@ -6,6 +6,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { runReadOnlyTransaction, withSerializableRetry } from "../database/serializable-transaction";
 import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import type { ConfirmPaymentCorrectionDto, RequestPaymentCorrectionDto } from "./dto/request-payment-correction.dto";
 import {
@@ -217,7 +218,7 @@ export class PaymentCorrectionService {
     const idempotencyKey = input.idempotencyKey?.trim();
     if (!idempotencyKey) throw new BadRequestException("请提供更正申请幂等键");
 
-    return this.prisma.$transaction(async tx => {
+    return withSerializableRetry(this.prisma, async tx => {
       await this.requireRequestActor(tx, actorUserId);
       const payment = await tx.paymentRequest.findFirst({ where: { OR: [{ id: paymentId }, { code: paymentId }] } });
       if (!payment) throw new NotFoundException("付款申请不存在，请刷新付款详情");
@@ -306,7 +307,7 @@ export class PaymentCorrectionService {
         }
       });
       return this.view(tx, correction, false);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   async confirm(correctionId: string, actorUserId: string, input: ConfirmPaymentCorrectionDto) {
@@ -314,7 +315,7 @@ export class PaymentCorrectionService {
     if (!confirmationKey) throw new BadRequestException("请提供更正确认幂等键");
     if (!input.confirmationPassword?.trim()) throw new BadRequestException("确认实付更正需要当前登录密码");
 
-    return this.prisma.$transaction(async tx => {
+    return withSerializableRetry(this.prisma, async tx => {
       await this.requireDirector(tx, actorUserId);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentExecutionCorrection" WHERE "id" = ${correctionId} FOR UPDATE`);
       const correction = await tx.paymentExecutionCorrection.findUnique({ where: { id: correctionId } });
@@ -436,26 +437,26 @@ export class PaymentCorrectionService {
         }
       });
       return this.view(tx, updated, false);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   async read(correctionId: string, actorUserId: string) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       await this.roleKeys(tx, actorUserId);
       const correction = await tx.paymentExecutionCorrection.findUnique({ where: { id: correctionId } });
       if (!correction) throw new NotFoundException("实付更正记录不存在，请刷新后重试");
       return this.view(tx, correction, false);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async listForPayment(paymentId: string, actorUserId: string) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       await this.roleKeys(tx, actorUserId);
       const payment = await tx.paymentRequest.findFirst({ where: { OR: [{ id: paymentId }, { code: paymentId }] } });
       if (!payment) throw new NotFoundException("付款申请不存在，请刷新付款详情");
       const rows = await tx.paymentExecutionCorrection.findMany({ where: { paymentRequestId: payment.id }, orderBy: { createdAt: "desc" } });
       return { paymentId: payment.id, items: await Promise.all(rows.map(row => this.view(tx, row, false))) };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   private async view(tx: Prisma.TransactionClient, correction: Prisma.PaymentExecutionCorrectionGetPayload<Record<string, never>>, idempotent: boolean) {

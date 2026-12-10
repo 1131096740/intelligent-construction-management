@@ -14,6 +14,7 @@ import { finalizeContractBodyLineBoxScope, isReviewedTypographyVersion, REVIEWED
   type ContractBodyLineBoxScope, type ReviewedTypographyVersion } from "./contract-body-document";
 
 import { currentOfficialDocumentScope } from "../../prisma/task12-official-document-profile.cjs";
+import { withHeavyDocumentConversionGate } from "./heavy-conversion-gate";
 
 const exec = promisify(execFile);
 const HASH = /^[a-f0-9]{64}$/u;
@@ -380,6 +381,7 @@ export async function convertContractBodyDocxToPdf(bytes: Buffer, expectedRuntim
   validateWord(bytes);
   if (runtime.descriptor.scopedBody25 !== Boolean(options.lineBoxScope)) throw new Error(RUNTIME_ERROR);
   const scoped = runtime.descriptor.scopedBody25 && options.lineBoxScope ? materialBody25ScopeXml(bytes, options.lineBoxScope) : undefined;
+  return withHeavyDocumentConversionGate(async () => {
   const scratch = await mkdtemp(join(runtime.manifest.scratchDirectory, "conversion-"));
   const input = join(scratch, "input.docx"), output = join(scratch, "output.pdf"), policyPath = join(scratch, "offline.policy");
   const scopePath = join(scratch, "body25-scope.xml"), proofPath = join(scratch, "body25-scope-proof.xml");
@@ -434,4 +436,5 @@ export async function convertContractBodyDocxToPdf(bytes: Buffer, expectedRuntim
   } finally {
     await cleanupConversionScratchPayloads(scratch);
   }
+  });
 }

@@ -5,6 +5,7 @@ import { assertRefundNotBeforePaymentChinaDate, chinaDateOnly, requiredPastChina
 import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import { appendPaymentFinancialFunding } from "../payment/payment-financial-funding";
 import {
@@ -136,7 +137,7 @@ export class ExpenseClaimPaymentRefundService {
     }
     const evidenceReference = input.evidenceReference?.trim() || null;
 
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const roles = await this.requireRefundActor(tx, actorUserId);
       const rows = await tx.$queryRaw<ClaimLockRow[]>(Prisma.sql`
         SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId", "companyEntityNameSnapshot",
@@ -240,6 +241,6 @@ export class ExpenseClaimPaymentRefundService {
         }
       });
       return this.view(claim.id, execution.id, capacity, refund, false);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 }

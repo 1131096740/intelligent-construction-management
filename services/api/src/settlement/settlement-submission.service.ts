@@ -62,6 +62,11 @@ export class SettlementSubmissionService {
     applicantUserId: string,
     expectedRevision: number
   ) {
+    const preloadedCounterpartyPdfs =
+      typeof this.counterpartyDocuments?.preloadInspectionFiles === "function"
+        ? await this.counterpartyDocuments.preloadInspectionFiles(draftId)
+        : undefined;
+
     let settlement;
     try {
       settlement = await this.prisma.$transaction(
@@ -109,7 +114,7 @@ export class SettlementSubmissionService {
             throw new BadRequestException("结算冻结事实复核服务暂不可用，请稍后重试");
           }
           await this.frozenDocuments.assertCurrentFacts(tx, draft);
-          await this.counterpartyDocuments.assertReadyForSubmission(tx, draft);
+          await this.counterpartyDocuments.assertReadyForSubmission(tx, draft, preloadedCounterpartyPdfs);
           const settlementLines = await this.submissionLines(tx, draft);
           if ((draft.calculationVersion ?? 0) >= 2) {
             const currentSourceSnapshotToken = await settlementSourceSnapshotToken(

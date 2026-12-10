@@ -31,9 +31,11 @@ import { snapshotApprovalSignature } from "../approval/approval-signature-snapsh
 import { assertProjectApprovalNodesConfigured } from "../approval/project-approval-configuration";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { BusinessNumberingService } from "../business-number/business-numbering.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
 import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
@@ -827,7 +829,8 @@ export class TemporaryContractAdvanceService {
       throw new BadRequestException("请至少上传 1 份急付依据附件");
     }
 
-    return this.prisma.$transaction(
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
           tx,
@@ -973,7 +976,7 @@ export class TemporaryContractAdvanceService {
           approvalInstanceId: approval.id
         };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { label: "temporary_contract_advance.create" }
     );
   }
 
@@ -986,7 +989,8 @@ export class TemporaryContractAdvanceService {
     const requestedAmountCents = parsePositiveCents(input.requestedAmountCents, "申请金额");
     const expectedSignDate = parseExpectedSignDateForSubmission(input.expectedSignDate);
 
-    return this.prisma.$transaction(
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const current = await this.lockAdvanceForUpdate(tx, id);
         if (current.status !== "returned_for_revision") {
@@ -1098,13 +1102,14 @@ export class TemporaryContractAdvanceService {
           approvalInstanceId: approval.id
         };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { label: "temporary_contract_advance.revise_and_submit" }
     );
   }
 
   async abandon(id: string, actorUserId: string, input: AbandonTemporaryContractAdvanceDto) {
     const expectedUpdatedAt = parseExpectedDate(input.expectedUpdatedAt, "单据更新时间");
-    return this.prisma.$transaction(
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const current = await this.lockAdvanceForUpdate(tx, id);
         if (current.status !== "returned_for_revision") {
@@ -1129,7 +1134,7 @@ export class TemporaryContractAdvanceService {
         });
         return { id: updated.id, code: updated.code, status: updated.status };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { label: "temporary_contract_advance.abandon" }
     );
   }
 
@@ -1138,7 +1143,8 @@ export class TemporaryContractAdvanceService {
     actorUserId: string,
     expectedApprovalInstanceId?: string
   ) {
-    return this.prisma.$transaction(
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const current = await this.lockAdvanceForUpdate(tx, id);
         if (current.status !== "approval_pending") {
@@ -1190,7 +1196,7 @@ export class TemporaryContractAdvanceService {
         });
         return { id: updated.id, code: updated.code, status: updated.status };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { label: "temporary_contract_advance.withdraw_approval" }
     );
   }
 
@@ -1209,7 +1215,20 @@ export class TemporaryContractAdvanceService {
       throw new BadRequestException("退回或驳回必须填写审批意见");
     }
 
-    return this.prisma.$transaction(
+    const verifySelfReviewPasswordInTx =
+      this.auth &&
+      typeof input.confirmationPassword === "string" &&
+      input.confirmationPassword.length > 0
+        ? await prepareDeferredOutOfTxPasswordCheck(
+            this.auth,
+            actorUserId,
+            input.confirmationPassword,
+            { passTxToLegacyMock: true }
+          )
+        : null;
+
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const current = await this.lockAdvanceForUpdate(tx, id);
         if (current.status !== "approval_pending") {
@@ -1280,7 +1299,10 @@ export class TemporaryContractAdvanceService {
           selfReviewReason: input.selfReviewReason,
           confirmationPassword: input.confirmationPassword,
           confirmPassword: this.auth
-            ? (pwd) => this.auth!.confirmPassword(actorUserId, pwd, tx)
+            ? (pwd) =>
+                verifySelfReviewPasswordInTx && pwd === input.confirmationPassword
+                  ? verifySelfReviewPasswordInTx(tx)
+                  : this.auth!.confirmPassword(actorUserId, pwd, tx)
             : undefined
         });
 
@@ -1384,7 +1406,7 @@ export class TemporaryContractAdvanceService {
               : null
         };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { label: "temporary_contract_advance.review_approval" }
     );
   }
 
@@ -1405,7 +1427,18 @@ export class TemporaryContractAdvanceService {
       );
     }
 
-    return this.prisma.$transaction(
+    const verifyPasswordInTx =
+      this.auth && typeof input.confirmationPassword === "string"
+        ? await prepareDeferredOutOfTxPasswordCheck(
+            this.auth,
+            actorUserId,
+            input.confirmationPassword,
+            { passTxToLegacyMock: true }
+          )
+        : null;
+
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const existing = await tx.temporaryContractAdvanceExecution.findUnique({
           where: { idempotencyKey }
@@ -1426,7 +1459,11 @@ export class TemporaryContractAdvanceService {
         if (!this.auth) {
           throw new BadRequestException("密码确认服务暂不可用");
         }
-        await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
+        if (verifyPasswordInTx) {
+          await verifyPasswordInTx(tx);
+        } else {
+          await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
+        }
 
         const current = await this.lockAdvanceForUpdate(tx, id);
         const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
@@ -1537,7 +1574,7 @@ export class TemporaryContractAdvanceService {
           idempotent: false
         };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { label: "temporary_contract_advance.record_execution" }
     );
   }
 
@@ -1554,7 +1591,8 @@ export class TemporaryContractAdvanceService {
     const amountCents = parsePositiveCents(input.amountCents, "转挂金额");
     const idempotencyKey = input.idempotencyKey.trim().toLowerCase();
 
-    return this.prisma.$transaction(
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const existing = await tx.temporaryContractAdvanceContractConversion.findUnique({
           where: { idempotencyKey }
@@ -1725,7 +1763,7 @@ export class TemporaryContractAdvanceService {
           idempotent: false
         };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { label: "temporary_contract_advance.bind_to_contract" }
     );
   }
 
@@ -1749,7 +1787,18 @@ export class TemporaryContractAdvanceService {
       );
     }
 
-    return this.prisma.$transaction(
+    const verifyPasswordInTx =
+      this.auth && typeof input.confirmationPassword === "string"
+        ? await prepareDeferredOutOfTxPasswordCheck(
+            this.auth,
+            actorUserId,
+            input.confirmationPassword,
+            { passTxToLegacyMock: true }
+          )
+        : null;
+
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const existing = await tx.temporaryContractAdvanceRefund.findUnique({
           where: { idempotencyKey }
@@ -1770,7 +1819,11 @@ export class TemporaryContractAdvanceService {
         if (!this.auth) {
           throw new BadRequestException("密码确认服务暂不可用");
         }
-        await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
+        if (verifyPasswordInTx) {
+          await verifyPasswordInTx(tx);
+        } else {
+          await this.auth.confirmPassword(actorUserId, input.confirmationPassword, tx);
+        }
 
         const current = await this.lockAdvanceForUpdate(tx, id);
         const actorScopes = await this.projectVisibility.effectiveRoleScopesInTransaction(
@@ -1897,7 +1950,7 @@ export class TemporaryContractAdvanceService {
           idempotent: false
         };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { label: "temporary_contract_advance.record_refund" }
     );
   }
 
@@ -1914,7 +1967,8 @@ export class TemporaryContractAdvanceService {
     const amountCents = parsePositiveCents(input.amountCents, "转费用金额");
     const idempotencyKey = input.idempotencyKey.trim().toLowerCase();
 
-    return this.prisma.$transaction(
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const existing = await tx.temporaryContractAdvanceExpenseConversion.findUnique({
           where: { idempotencyKey }
@@ -2024,7 +2078,7 @@ export class TemporaryContractAdvanceService {
           idempotent: false
         };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { label: "temporary_contract_advance.request_expense_conversion" }
     );
   }
 
@@ -2050,7 +2104,20 @@ export class TemporaryContractAdvanceService {
       throw new BadRequestException("驳回转无合同费用申请必须填写审批意见");
     }
 
-    return this.prisma.$transaction(
+    const verifySelfReviewPasswordInTx =
+      this.auth &&
+      typeof input.confirmationPassword === "string" &&
+      input.confirmationPassword.length > 0
+        ? await prepareDeferredOutOfTxPasswordCheck(
+            this.auth,
+            actorUserId,
+            input.confirmationPassword,
+            { passTxToLegacyMock: true }
+          )
+        : null;
+
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const current = await this.lockAdvanceForUpdate(tx, id);
         const [conversion] = await tx.$queryRaw<
@@ -2140,7 +2207,10 @@ export class TemporaryContractAdvanceService {
           selfReviewReason: input.selfReviewReason,
           confirmationPassword: input.confirmationPassword,
           confirmPassword: this.auth
-            ? (pwd) => this.auth!.confirmPassword(actorUserId, pwd, tx)
+            ? (pwd) =>
+                verifySelfReviewPasswordInTx && pwd === input.confirmationPassword
+                  ? verifySelfReviewPasswordInTx(tx)
+                  : this.auth!.confirmPassword(actorUserId, pwd, tx)
             : undefined
         });
 
@@ -2265,7 +2335,7 @@ export class TemporaryContractAdvanceService {
           advanceStatus: nextAdvanceStatus
         };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { label: "temporary_contract_advance.review_expense_conversion" }
     );
   }
 

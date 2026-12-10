@@ -11,6 +11,7 @@ import { canPerform, type BusinessAction } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import type { BoundedXlsxUpload } from "../file/bounded-xlsx";
 import { evaluateHistoryExpenseRows, normalizeHistoryExpenseInputRows } from "./history-expense-precheck";
 import { exportHistoryExpenseTemplate, parseHistoryExpenseExcel } from "./history-expense-excel";
@@ -253,7 +254,8 @@ export class HistoryExpenseService {
       throw new BadRequestException("来源文件不存在或已被移除");
     }
     try {
-      await this.prisma.$transaction(
+      await withSerializableRetry(
+        this.prisma,
         async (tx) => {
           const locked = await tx.$queryRaw<Array<{ id: string }>>(
             Prisma.sql`SELECT "id" FROM "Project" WHERE "id" = ${projectId} AND "isActive" = true FOR UPDATE`
@@ -323,7 +325,7 @@ export class HistoryExpenseService {
             }
           });
         },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+        { timeout: 20_000 }
       );
     } catch (error) {
       if (this.isUniqueViolation(error)) {
@@ -438,7 +440,8 @@ export class HistoryExpenseService {
     if (!isHistoryExpenseReviewOutcome(input.reviewOutcome)) {
       throw new BadRequestException("核实结论不正确");
     }
-    await this.prisma.$transaction(
+    await withSerializableRetry(
+      this.prisma,
       async (tx) => {
         await this.lockBatch(tx, projectId, batchId);
         const batch = await tx.operatingTakeoverBatch.findFirstOrThrow({
@@ -559,7 +562,7 @@ export class HistoryExpenseService {
           }
         });
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { timeout: 20_000 }
     );
     return this.detail(projectId, batchId, actorUserId);
   }
@@ -574,7 +577,8 @@ export class HistoryExpenseService {
     await this.authorize(projectId, actorUserId, "history_expense.correct");
     const reason = textValue(input.reason) ?? "";
     if (!reason) throw new BadRequestException("更正已入账历史费用必须填写原因");
-    await this.prisma.$transaction(
+    await withSerializableRetry(
+      this.prisma,
       async (tx) => {
         await this.lockBatch(tx, projectId, batchId);
         const batch = await tx.operatingTakeoverBatch.findFirstOrThrow({
@@ -801,7 +805,7 @@ export class HistoryExpenseService {
           }
         });
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { timeout: 20_000 }
     );
     return this.detail(projectId, batchId, actorUserId);
   }
@@ -813,7 +817,8 @@ export class HistoryExpenseService {
     input: ConfirmHistoryExpenseDto
   ): Promise<{ idempotencyKey: string; batchId: string; revision: number; confirmedAt: string }> {
     await this.authorize(projectId, actorUserId, "history_expense.confirm");
-    return this.prisma.$transaction(
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         await this.lockBatch(tx, projectId, batchId);
         const replay = await tx.operatingTakeoverConfirmation.findUnique({
@@ -893,7 +898,7 @@ export class HistoryExpenseService {
           confirmedAt: confirmation.confirmedAt.toISOString()
         };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { timeout: 20_000 }
     );
   }
 
@@ -904,7 +909,8 @@ export class HistoryExpenseService {
     input: ActivateHistoryExpenseDto
   ): Promise<HistoryExpenseBatchView> {
     await this.authorize(projectId, actorUserId, "history_expense.activate");
-    await this.prisma.$transaction(
+    await withSerializableRetry(
+      this.prisma,
       async (tx) => {
         await this.lockBatch(tx, projectId, batchId);
         const batch = await tx.operatingTakeoverBatch.findFirstOrThrow({
@@ -1039,7 +1045,7 @@ export class HistoryExpenseService {
           }
         });
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { timeout: 20_000 }
     );
     return this.detail(projectId, batchId, actorUserId);
   }
