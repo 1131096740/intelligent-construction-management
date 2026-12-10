@@ -640,7 +640,17 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     expect(takeoverUpdate.historicalPaidCents).toBe(12_000_000n);
     expect(takeoverUpdate.historicalAdvancePaidCents).toBe(3_000_000n);
 
-    expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(2);
+    expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(3);
+    expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenNthCalledWith(
+      3,
+      tx,
+      {
+        projectId: "proj-1",
+        sourceType: "contract_takeover_historical_payment",
+        sourceBusinessId: "simple-opening-paid:takeover-1"
+      },
+      "director-1"
+    );
   });
 
   it("#626: rejects upward takeover approval when partyB is not an active project participating company", async () => {
@@ -992,7 +1002,17 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         })
       })
     );
-    expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(2);
+    expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenCalledTimes(3);
+    expect(operatingSources.appendConfirmedSourceIfEnabledInTransaction).toHaveBeenNthCalledWith(
+      3,
+      tx,
+      {
+        projectId: "proj-1",
+        sourceType: "contract_takeover_historical_payment",
+        sourceBusinessId: "simple-opening-paid:takeover-1"
+      },
+      "director-1"
+    );
     expect(files.discardUnlinkedGeneratedFiles).not.toHaveBeenCalled();
 
     // Missing controlled counterparty on operating-ledger project returns clear 400 and cleans up uploaded evidence file

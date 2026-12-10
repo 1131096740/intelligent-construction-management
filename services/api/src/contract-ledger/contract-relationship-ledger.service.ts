@@ -315,14 +315,50 @@ export class ContractRelationshipLedgerService {
         }
         const requests = await tx.paymentRequest.findMany({ where: scope, take: MAX_ROWS + 1 }); assertBounded(requests);
         const requestById = new Map(requests.map((r) => [r.id, r]));
-        const takeovers = await tx.contractTakeover.findMany({ where: { ...scope, activatedAt: { not: null } }, select: { id: true, contractId: true, contractVersionId: true }, take: MAX_ROWS + 1 }); assertBounded(takeovers);
+        const takeovers = await tx.contractTakeover.findMany({
+          where: { ...scope, activatedAt: { not: null } },
+          select: {
+            id: true,
+            contractId: true,
+            contractVersionId: true,
+            takeoverStatus: true,
+            historicalPaidCents: true,
+            historicalAdvancePaidCents: true,
+            activatedAt: true
+          },
+          take: MAX_ROWS + 1
+        }); assertBounded(takeovers);
         const historicalPayments = await tx.contractTakeoverHistoricalPayment.findMany({ where: { takeoverId: { in: takeovers.map((t) => t.id) }, status: "activated" }, take: MAX_ROWS + 1 }); assertBounded(historicalPayments);
         const takeoverById = new Map(takeovers.map((t) => [t.id, t]));
+        const takeoverIdsWithDetailedPayments = new Set(historicalPayments.map((payment) => payment.takeoverId));
         for (const payment of historicalPayments) {
           const takeover = takeoverById.get(payment.takeoverId); if (!takeover) continue;
           const row = normal(takeover.contractId, takeover.contractVersionId, payment.id); if (!row) continue;
           rows.push({ ...row, actualPayer: payment.payerName ?? "待核对实际付款方", amountCents: payment.amountCents.toString(), occurredAt: payment.paidAt.toISOString(),
             accountingEffect: "已激活历史实付；不重复确认成本", detailPath: `/历史合同接管?projectId=${encodeURIComponent(row.projectId)}&takeoverId=${encodeURIComponent(takeover.id)}` });
+        }
+        for (const takeover of takeovers) {
+          if (takeoverIdsWithDetailedPayments.has(takeover.id)) continue;
+          if (takeover.takeoverStatus !== "confirmed") continue;
+          const version = versionById.get(takeover.contractVersionId);
+          if (!version || !isSimpleTakeoverDraft(version.draftData)) continue;
+          const paidCents = BigInt(takeover.historicalPaidCents ?? 0n);
+          const advancePaidCents = BigInt(takeover.historicalAdvancePaidCents ?? 0n);
+          const totalPaidCents = paidCents + advancePaidCents;
+          if (totalPaidCents <= 0n || !takeover.activatedAt) continue;
+          const row = normal(takeover.contractId, takeover.contractVersionId, `simple-opening-paid:${takeover.id}`);
+          if (!row || row.relationship === "upward") continue;
+          rows.push({
+            ...row,
+            actualPayer: row.signingParty,
+            amountCents: totalPaidCents.toString(),
+            occurredAt: takeover.activatedAt.toISOString(),
+            accountingEffect:
+              advancePaidCents > 0n
+                ? "历史合同接管期初已付（含历史预付余额；核销期初应付/历史已付成本，不扣减当前可用资金）"
+                : "历史合同接管期初已付（核销期初应付/历史已付成本，不扣减当前可用资金）",
+            detailPath: `/历史合同接管?projectId=${encodeURIComponent(row.projectId)}&takeoverId=${encodeURIComponent(takeover.id)}`
+          });
         }
         const [executions, payments] = await Promise.all([
           tx.paymentExecution.findMany({ where: { paymentRequestId: { in: requests.map((r) => r.id) } }, include: { payerAttestation: true }, take: MAX_ROWS + 1 }),
@@ -470,6 +506,18 @@ export class ContractRelationshipLedgerService {
   }
 }
 function signed(amount: bigint, direction: string) { return (direction === "decrease" ? -amount : amount).toString(); }
+function isSimpleTakeoverDraft(draftData: Prisma.JsonValue | null | undefined): boolean {
+  if (!draftData || typeof draftData !== "object" || Array.isArray(draftData)) {
+    return false;
+  }
+  const simple = (draftData as Record<string, unknown>).simpleTakeover;
+  return Boolean(
+    simple &&
+    typeof simple === "object" &&
+    !Array.isArray(simple) &&
+    (simple as Record<string, unknown>).entry === "simple_takeover"
+  );
+}
 function scaledYuan4(value: Prisma.Decimal | string | number | null | undefined): bigint | null {
   if (value === null || value === undefined) return null;
   const normalized = normalizeBusinessAmount(value.toString(), { allowNegative: true });

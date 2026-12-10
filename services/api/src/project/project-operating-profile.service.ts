@@ -13,6 +13,7 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { invalidateProjectCloseForParticipationChange } from "../project-close-profit/project-close-impact-invalidation";
 import { translateOperatingProfileConstraint } from "./project-operating-constraint";
+import { autoActivateProjectOperatingLedgerIfReadyInTransaction } from "./project-operating-activation";
 import { PARTICIPANT_DEACTIVATION_DEFINITION, freezeParticipantDeactivation, validateParticipantDeactivation } from "./project-base-entry";
 
 export interface UpdateProjectOperatingProfileInput {
@@ -368,6 +369,12 @@ export class ProjectOperatingProfileService {
         businessType: "project_participating_company",
         businessId: participant.id,
         metadata: { projectId, companyEntityId, effectiveFrom: input.effectiveFrom, changeReason }
+      });
+      await autoActivateProjectOperatingLedgerIfReadyInTransaction(tx, {
+        projectId,
+        actorUserId,
+        audit: this.audit,
+        triggerSource: "participating_company"
       });
       return toParticipatingCompanyReadModel(participant);
     }));

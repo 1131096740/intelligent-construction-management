@@ -304,4 +304,109 @@ describe("跨页面统一签约关系台账", () => {
     ]);
   });
 
+  it("emits synthetic simple-opening-paid rows ONLY for confirmed simple takeovers without detailed payments and annotates advance balances", async () => {
+    const { service, tx } = harness();
+    const activatedAt = new Date("2026-10-18T10:00:00.000Z");
+    tx.contract.findMany.mockResolvedValue([
+      { id: "c-simple-paid", projectId: "p", code: "HT-S1", name: "极简接管已付合同", counterparty: "供应商1", source: "historical_takeover" },
+      { id: "c-simple-adv", projectId: "p", code: "HT-S2", name: "极简接管含预付合同", counterparty: "供应商2", source: "historical_takeover" },
+      { id: "c-legacy", projectId: "p", code: "HT-L1", name: "旧接管非极简合同", counterparty: "供应商3", source: "historical_takeover" },
+      { id: "c-unconfirmed", projectId: "p", code: "HT-U1", name: "未确认极简接管合同", counterparty: "供应商4", source: "historical_takeover" },
+      { id: "c-detailed", projectId: "p", code: "HT-D1", name: "有实付明细接管合同", counterparty: "供应商5", source: "historical_takeover" },
+      { id: "c-upward", projectId: "p", code: "DS-U1", name: "对上极简接管合同", counterparty: "我方甲", source: "historical_takeover" }
+    ]);
+    tx.contractVersion.findMany.mockResolvedValue([
+      {
+        id: "v-simple-paid", contractId: "c-simple-paid", versionNo: 1, effectiveAt: date,
+        signingSubjectType: "our_company", companyEntityIdSnapshot: "company", companyEntityVersionId: "cv", companyEntityNameSnapshot: "我方甲",
+        amountCents: 1000000n, amountLimitType: "capped",
+        draftData: { simpleTakeover: { entry: "simple_takeover" } }
+      },
+      {
+        id: "v-simple-adv", contractId: "c-simple-adv", versionNo: 1, effectiveAt: date,
+        signingSubjectType: "affiliate", companyEntityIdSnapshot: null, companyEntityVersionId: null,
+        affiliateAssignmentId: "aff-1", affiliateBusinessPartyVersionId: "aff-v1", affiliateNameSnapshot: "施工企业甲",
+        amountCents: 2000000n, amountLimitType: "capped",
+        draftData: { simpleTakeover: { entry: "simple_takeover" } }
+      },
+      {
+        id: "v-legacy", contractId: "c-legacy", versionNo: 1, effectiveAt: date,
+        signingSubjectType: "our_company", companyEntityIdSnapshot: "company", companyEntityVersionId: "cv", companyEntityNameSnapshot: "我方甲",
+        amountCents: 3000000n, amountLimitType: "capped",
+        draftData: { historicalTakeover: true }
+      },
+      {
+        id: "v-unconfirmed", contractId: "c-unconfirmed", versionNo: 1, effectiveAt: date,
+        signingSubjectType: "our_company", companyEntityIdSnapshot: "company", companyEntityVersionId: "cv", companyEntityNameSnapshot: "我方甲",
+        amountCents: 4000000n, amountLimitType: "capped",
+        draftData: { simpleTakeover: { entry: "simple_takeover" } }
+      },
+      {
+        id: "v-detailed", contractId: "c-detailed", versionNo: 1, effectiveAt: date,
+        signingSubjectType: "our_company", companyEntityIdSnapshot: "company", companyEntityVersionId: "cv", companyEntityNameSnapshot: "我方甲",
+        amountCents: 5000000n, amountLimitType: "capped",
+        draftData: { simpleTakeover: { entry: "simple_takeover" } }
+      },
+      {
+        id: "v-upward", contractId: "c-upward", versionNo: 1, effectiveAt: date,
+        signingSubjectType: "upward", companyEntityIdSnapshot: "company", companyEntityVersionId: "cv",
+        affiliateAssignmentId: "aff-1", affiliateBusinessPartyVersionId: "aff-v1", affiliateNameSnapshot: "施工企业甲",
+        amountCents: 6000000n, amountLimitType: "capped",
+        draftData: { simpleTakeover: { entry: "simple_takeover" }, relationship: "upward" }
+      }
+    ]);
+    tx.contractTakeover.findMany.mockResolvedValue([
+      {
+        id: "tk-simple-paid", contractId: "c-simple-paid", contractVersionId: "v-simple-paid",
+        takeoverStatus: "confirmed", historicalPaidCents: 300000n, historicalAdvancePaidCents: 0n, activatedAt
+      },
+      {
+        id: "tk-simple-adv", contractId: "c-simple-adv", contractVersionId: "v-simple-adv",
+        takeoverStatus: "confirmed", historicalPaidCents: 500000n, historicalAdvancePaidCents: 150000n, activatedAt
+      },
+      {
+        id: "tk-legacy", contractId: "c-legacy", contractVersionId: "v-legacy",
+        takeoverStatus: "confirmed", historicalPaidCents: 700000n, historicalAdvancePaidCents: 0n, activatedAt
+      },
+      {
+        id: "tk-unconfirmed", contractId: "c-unconfirmed", contractVersionId: "v-unconfirmed",
+        takeoverStatus: "pending_review", historicalPaidCents: 800000n, historicalAdvancePaidCents: 0n, activatedAt
+      },
+      {
+        id: "tk-detailed", contractId: "c-detailed", contractVersionId: "v-detailed",
+        takeoverStatus: "confirmed", historicalPaidCents: 900000n, historicalAdvancePaidCents: 0n, activatedAt
+      },
+      {
+        id: "tk-upward", contractId: "c-upward", contractVersionId: "v-upward",
+        takeoverStatus: "confirmed", historicalPaidCents: 400000n, historicalAdvancePaidCents: 0n, activatedAt
+      }
+    ]);
+    tx.contractTakeoverHistoricalPayment.findMany.mockResolvedValue([
+      { id: "hp-detailed-1", takeoverId: "tk-detailed", amountCents: 900000n, paidAt: activatedAt, payerName: "我方甲" }
+    ]);
+
+    const result = await service.list("actor", { section: "payments", asOf: "2026-10-19" });
+
+    expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-simple-paid")).toMatchObject({
+      relationship: "inside",
+      amountCents: "300000",
+      actualPayer: "我方甲",
+      accountingEffect: "历史合同接管期初已付（核销期初应付/历史已付成本，不扣减当前可用资金）"
+    });
+    expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-simple-adv")).toMatchObject({
+      relationship: "outside",
+      amountCents: "650000",
+      actualPayer: "施工企业甲",
+      accountingEffect: "历史合同接管期初已付（含历史预付余额；核销期初应付/历史已付成本，不扣减当前可用资金）"
+    });
+    expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-legacy")).toBeUndefined();
+    expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-unconfirmed")).toBeUndefined();
+    expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-detailed")).toBeUndefined();
+    expect(result.rows.find((r) => r.id === "simple-opening-paid:tk-upward")).toBeUndefined();
+    expect(result.rows.find((r) => r.id === "hp-detailed-1")).toMatchObject({
+      relationship: "inside",
+      amountCents: "900000"
+    });
+  });
+
 });
