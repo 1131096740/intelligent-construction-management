@@ -32,11 +32,18 @@ const UNSAFE_MULTIPART_FIELD_CODES = new Set([
   "LIMIT_FIELD_NESTING"
 ]);
 
+export const DEFAULT_MULTIPART_FILE_SIZE_LIMIT_BYTES = 104_857_600;
+
 export function FileInterceptor(
   fieldName: string,
   localOptions: FileInterceptorOptions = {}
 ): Type<NestInterceptor> {
+  const configuredDefault = Number(process.env.FILE_UPLOAD_MAX_BYTES ?? DEFAULT_MULTIPART_FILE_SIZE_LIMIT_BYTES);
+  const fallbackFileSize = Number.isFinite(configuredDefault) && configuredDefault > 0
+    ? configuredDefault
+    : DEFAULT_MULTIPART_FILE_SIZE_LIMIT_BYTES;
   const limits: MulterLimits = {
+    fileSize: fallbackFileSize,
     ...localOptions.limits,
     fieldArrayIndexLimit: MULTIPART_FIELD_ARRAY_INDEX_LIMIT
   };

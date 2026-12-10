@@ -491,6 +491,12 @@ it("导入 Excel 时公式型百分比税率正确乘以 100", async () => {
   expect(imported.rows[0].cells.amountExclTax).toBe(1000);
 });
 
+it("导入简化合同清单 Excel 前拦截 ZIP 炸弹 (#657)", async () => {
+  const { buildXlsxZipBomb } = await import("../file/bounded-xlsx.test-support");
+  const bomb = buildXlsxZipBomb();
+  await expect(importSimpleBill(upload(bomb, "bomb.xlsx"))).rejects.toThrow("压缩包结构异常或解压后内容过大");
+});
+
 it("变更补充协议支持增项、减项、金额不变，校验减项不超原合同有效金额，并在正文中明确渲染变更方向与变更后金额", async () => {
   const { workbench, documents, tx, version } = fixture();
   const originalContract = {

@@ -1,10 +1,17 @@
 import type { ContractBusinessOptionReadModel, MoneyCents } from "@jiangkong/shared-domain";
+import type { PrimaryTableCol } from "tdesign-vue-next";
 import type {
   OperatingProjectionAggregateReadModel,
+  ProjectContractDrilldownRowReadModel,
+  ProjectOperatingOverviewReadModel,
   ProjectSetOperatingProjectionV2,
   ProjectOptionReadModel
 } from "../../api/core-flow-read.api";
-import { centsTextToYuanText } from "../../lib/money";
+import {
+  centsTextToYuanText,
+  formatCentsDisplay,
+  formatYuanDisplay
+} from "../../lib/money";
 
 export type ProjectProxySettlementOption = ContractBusinessOptionReadModel["settlements"][number];
 
@@ -31,6 +38,8 @@ export interface ExecutiveProjectOverviewSummary {
   projectCount: number;
   contractAmountCents: MoneyCents | null;
   contractAmountYuan?: string | null;
+  knownContractAmountYuan?: string;
+  unknownContractCount?: number;
   settlementAmountCents: MoneyCents | null;
   payableAmountCents: MoneyCents | null;
   actualReceiptsCents: MoneyCents | null;
@@ -46,9 +55,230 @@ export interface ExecutiveProjectOverview {
   rows: ExecutiveProjectOverviewRow[];
 }
 
+export interface V2ContractAmountInput {
+  amountYuan?: string | null;
+  knownAmountYuan?: string | null;
+  unknownCount?: number | null;
+  fallbackCents?: MoneyCents | null;
+  emptyText?: string;
+}
+
+export interface OperatingEvidenceLevelEntry {
+  factCount: number;
+  amountCents: string | null;
+  amountYuan?: string | null;
+  knownSubtotalYuan?: string;
+  unknownCount?: number;
+}
+
+export interface ContractDrilldownCategoryBadge {
+  label: string;
+  theme: "primary" | "warning" | "default";
+  note?: string;
+}
+
+const YUAN_DECIMAL_PATTERN = /^(-?)(\d+)(?:\.(\d+))?$/u;
+const SIGNED_CENTS_PATTERN = /^-?\d+$/u;
+const DOWNSTREAM_CONTRACT_RELATIONSHIPS = new Set(["inside", "outside"]);
+
+function parseSignedCentsBigInt(value: string | null | undefined): bigint | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!SIGNED_CENTS_PATTERN.test(trimmed)) return null;
+  return BigInt(trimmed);
+}
+
+function parseYuanToMicroUnits(value: string | null | undefined): bigint | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const match = YUAN_DECIMAL_PATTERN.exec(trimmed);
+  if (!match) return null;
+  const [, rawSign, rawWhole, rawFrac = ""] = match;
+  const whole = BigInt(rawWhole);
+  const frac = BigInt(rawFrac.padEnd(4, "0").slice(0, 4));
+  const magnitude = whole * 10_000n + frac;
+  return rawSign === "-" && magnitude !== 0n ? -magnitude : magnitude;
+}
+
+function microUnitsToYuan4(value: bigint): string {
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+  const whole = abs / 10_000n;
+  const frac = (abs % 10_000n).toString().padStart(4, "0");
+  return `${negative ? "-" : ""}${whole.toString()}.${frac}`;
+}
+
+function centsTextToMicroUnits(value: string | null | undefined): bigint | null {
+  const cents = parseSignedCentsBigInt(value);
+  return cents === null ? null : cents * 100n;
+}
+
 export function formatExecutiveMoneyCents(value: MoneyCents | null): string {
   return value === null ? "—" : `¥${centsTextToYuanText(value)}`;
 }
+
+export function formatV2ContractAmount(input: V2ContractAmountInput): string {
+  const emptyText = input.emptyText ?? "暂无数据";
+  const unknownCount = input.unknownCount ?? 0;
+
+  if (unknownCount > 0) {
+    const knownText = input.knownAmountYuan ?? input.amountYuan ?? null;
+    const knownMicro = parseYuanToMicroUnits(knownText);
+    if (knownText !== null && knownMicro !== null) {
+      return knownMicro === 0n
+        ? `无固定总价（${unknownCount} 份）`
+        : `${formatYuanDisplay(knownText)}（另含 ${unknownCount} 份无固定总价合同）`;
+    }
+    const fallbackCents = parseSignedCentsBigInt(input.fallbackCents);
+    if (fallbackCents !== null && fallbackCents !== 0n) {
+      return `${formatCentsDisplay(input.fallbackCents)}（另含 ${unknownCount} 份无固定总价合同）`;
+    }
+    return `无固定总价（${unknownCount} 份）`;
+  }
+
+  if (input.amountYuan != null) {
+    return formatYuanDisplay(input.amountYuan, { emptyText });
+  }
+  if (input.knownAmountYuan != null) {
+    return formatYuanDisplay(input.knownAmountYuan, { emptyText });
+  }
+  if (input.fallbackCents != null) {
+    return formatCentsDisplay(input.fallbackCents, { emptyText });
+  }
+  return emptyText;
+}
+
+export function hasUpwardContractCommitment(
+  business: ProjectOperatingOverviewReadModel["business"] | null | undefined
+): boolean {
+  if (!business) return false;
+  if ((business.upwardUnknownContractCount ?? 0) > 0) return true;
+  const knownMicro =
+    parseYuanToMicroUnits(business.upwardKnownContractAmountYuan) ??
+    parseYuanToMicroUnits(business.upwardContractAmountYuan);
+  return knownMicro !== null && knownMicro > 0n;
+}
+
+export function formatOperatingEvidenceSummary(
+  levels: ReadonlyArray<OperatingEvidenceLevelEntry | undefined>
+): string {
+  let factCount = 0;
+  let hasV2Fields = false;
+  for (const level of levels) {
+    if (!level) continue;
+    factCount += level.factCount;
+    if (
+      level.knownSubtotalYuan !== undefined ||
+      level.amountYuan !== undefined ||
+      level.unknownCount !== undefined
+    ) {
+      hasV2Fields = true;
+    }
+  }
+
+  if (hasV2Fields) {
+    let knownMicro = 0n;
+    let unknownCount = 0;
+    for (const level of levels) {
+      if (!level) continue;
+      unknownCount += level.unknownCount ?? 0;
+      const subtotalMicro =
+        parseYuanToMicroUnits(level.knownSubtotalYuan) ??
+        parseYuanToMicroUnits(level.amountYuan) ??
+        centsTextToMicroUnits(level.amountCents) ??
+        0n;
+      knownMicro += subtotalMicro;
+    }
+    const formattedKnown = formatYuanDisplay(microUnitsToYuan4(knownMicro));
+    if (unknownCount > 0) {
+      return knownMicro === 0n
+        ? `${factCount} 笔 · 含 ${unknownCount} 项无固定总价`
+        : `${factCount} 笔 · ${formattedKnown}（另含 ${unknownCount} 项无固定总价）`;
+    }
+    return `${factCount} 笔 · ${formattedKnown}`;
+  }
+
+  let totalCents = 0n;
+  for (const level of levels) {
+    const cents = parseSignedCentsBigInt(level?.amountCents);
+    if (cents !== null) totalCents += cents;
+  }
+  return `${factCount} 笔 · ${formatCentsDisplay(totalCents.toString())}`;
+}
+
+export function isContractDrilldownUpward(row: ProjectContractDrilldownRowReadModel): boolean {
+  return (
+    row.isInternalUpward === true ||
+    row.contractRelationship === "upward" ||
+    row.contractKindLabel === "对上合同"
+  );
+}
+
+export function contractDrilldownCategoryBadge(
+  row: ProjectContractDrilldownRowReadModel
+): ContractDrilldownCategoryBadge {
+  if (isContractDrilldownUpward(row)) {
+    return {
+      label: "对上·内部往来",
+      theme: "warning",
+      note: "对上·内部往来（已结/已收/未收），项目合并自动抵销"
+    };
+  }
+  if (row.contractRelationship === "inside" || row.contractKindLabel === "表内合同") {
+    return { label: "表内合同", theme: "primary" };
+  }
+  if (row.contractRelationship === "outside" || row.contractKindLabel === "表外合同") {
+    return { label: "表外合同", theme: "default" };
+  }
+  return { label: row.contractKindLabel || "下游合同", theme: "default" };
+}
+
+export function contractDrilldownSourceLabel(
+  sourceMode: ProjectContractDrilldownRowReadModel["sourceMode"]
+): string | null {
+  if (sourceMode === "historical_takeover") return "历史接管";
+  if (sourceMode === "post_sign_record") return "已签补录";
+  return null;
+}
+
+export function formatContractDrilldownAmount(row: ProjectContractDrilldownRowReadModel): string {
+  if (row.amountNature === "uncapped") return "无固定总价";
+  if (row.contractAmountYuan != null) {
+    return formatYuanDisplay(row.contractAmountYuan, { emptyText: "—" });
+  }
+  return "—";
+}
+
+export function contractDrilldownPaidHints(row: ProjectContractDrilldownRowReadModel): string[] {
+  const hints: string[] = [];
+  const advanceBalance = parseSignedCentsBigInt(row.historicalAdvanceBalanceCents);
+  if (advanceBalance !== null && advanceBalance > 0n) {
+    hints.push(`含预付余额 ${formatCentsDisplay(row.historicalAdvanceBalanceCents)}`);
+  }
+  const directCost = parseSignedCentsBigInt(row.historicalDirectCostCents);
+  if (directCost !== null && directCost > 0n) {
+    hints.push(`通用期初入成本 ${formatCentsDisplay(row.historicalDirectCostCents)}`);
+  }
+  return hints;
+}
+
+export function formatContractDrilldownMoneyCents(value: string | null): string {
+  if (value === null) return "暂无数据";
+  return formatCentsDisplay(value, { emptyText: "暂无数据" });
+}
+
+export const contractDrilldownTableColumns: PrimaryTableCol<ProjectContractDrilldownRowReadModel>[] = [
+  { colKey: "contract", title: "合同名称 / 编号 / 相对方", minWidth: 240 },
+  { colKey: "category", title: "分类", width: 176 },
+  { colKey: "contractAmount", title: "合同额", width: 144, align: "right" },
+  { colKey: "settled", title: "已结算 / 已结", width: 136, align: "right" },
+  { colKey: "paid", title: "已付 / 已收", width: 176, align: "right" },
+  { colKey: "unpaid", title: "未付 / 未收余额", width: 140, align: "right" },
+  { colKey: "approvalPending", title: "审批中申请", width: 128, align: "right" },
+  { colKey: "approvedPending", title: "已批准待付", width: 128, align: "right" },
+  { colKey: "actions", title: "操作", width: 148 }
+];
 
 export function findProjectProxyContract(
   contracts: ContractBusinessOptionReadModel[],
@@ -116,6 +346,87 @@ export function buildProjectBusinessEntries(
   ];
 }
 
+function summarizeExecutiveContractCommitments(
+  projection: OperatingProjectionAggregateReadModel | ProjectSetOperatingProjectionV2
+): Pick<
+  ExecutiveProjectOverviewSummary,
+  "contractAmountCents" | "contractAmountYuan" | "knownContractAmountYuan" | "unknownContractCount"
+> {
+  const relationshipTotals =
+    "relationshipTotals" in projection && Array.isArray(projection.relationshipTotals)
+      ? projection.relationshipTotals
+      : undefined;
+
+  if (relationshipTotals && relationshipTotals.length > 0) {
+    const downstreamRows = relationshipTotals.filter((row) =>
+      DOWNSTREAM_CONTRACT_RELATIONSHIPS.has(row.relationship)
+    );
+    const hasV2RelationshipCommitments = relationshipTotals.some(
+      (row) =>
+        row.knownContractCommitmentYuan !== undefined ||
+        row.contractCommitmentYuan !== undefined ||
+        row.unknownContractCommitmentCount !== undefined
+    );
+
+    if (hasV2RelationshipCommitments) {
+      let knownMicro = 0n;
+      let unknownCount = 0;
+      for (const row of downstreamRows) {
+        unknownCount += row.unknownContractCommitmentCount ?? 0;
+        const rowMicro =
+          parseYuanToMicroUnits(row.knownContractCommitmentYuan) ??
+          parseYuanToMicroUnits(row.contractCommitmentYuan) ??
+          centsTextToMicroUnits(row.contractCommitmentCents) ??
+          0n;
+        knownMicro += rowMicro;
+      }
+      const knownContractAmountYuan = microUnitsToYuan4(knownMicro);
+      const contractAmountYuan = unknownCount > 0 ? null : knownContractAmountYuan;
+      const contractAmountCents =
+        unknownCount === 0 && knownMicro % 100n === 0n
+          ? (knownMicro / 100n).toString()
+          : null;
+      return {
+        contractAmountCents,
+        contractAmountYuan,
+        knownContractAmountYuan,
+        unknownContractCount: unknownCount
+      };
+    }
+
+    let totalCents: bigint | null = 0n;
+    for (const row of downstreamRows) {
+      const cents = parseSignedCentsBigInt(row.contractCommitmentCents);
+      if (cents === null) {
+        totalCents = null;
+        break;
+      }
+      totalCents += cents;
+    }
+    return {
+      contractAmountCents: totalCents === null ? null : totalCents.toString()
+    };
+  }
+
+  const commitments = projection.commitments;
+  const hasKnownYuan =
+    "knownContractCommitmentYuan" in commitments &&
+    commitments.knownContractCommitmentYuan !== undefined;
+  const hasUnknownCount =
+    "unknownContractCommitmentCount" in commitments &&
+    commitments.unknownContractCommitmentCount !== undefined;
+  const hasCommitmentYuan =
+    "contractCommitmentYuan" in commitments &&
+    commitments.contractCommitmentYuan !== undefined;
+
+  return {
+    contractAmountCents: commitments.contractCommitmentCents,
+    ...(hasCommitmentYuan ? { contractAmountYuan: commitments.contractCommitmentYuan } : {}),
+    ...(hasKnownYuan ? { knownContractAmountYuan: commitments.knownContractCommitmentYuan } : {}),
+    ...(hasUnknownCount ? { unknownContractCount: commitments.unknownContractCommitmentCount } : {})
+  };
+}
+
 export function buildExecutiveProjectOverview(
   projection: OperatingProjectionAggregateReadModel | ProjectSetOperatingProjectionV2,
   projects: ProjectOptionReadModel[]
@@ -127,13 +438,13 @@ export function buildExecutiveProjectOverview(
       left.name.localeCompare(right.name, "zh-CN")
     );
 
+  const commitmentSummary = summarizeExecutiveContractCommitments(projection);
+
   return {
     rows,
     summary: {
       projectCount: projection.scope.projectCount,
-      contractAmountCents: projection.commitments.contractCommitmentCents,
-      ...("contractCommitmentYuan" in projection.commitments
-        ? { contractAmountYuan: projection.commitments.contractCommitmentYuan } : {}),
+      ...commitmentSummary,
       settlementAmountCents: null,
       payableAmountCents: null,
       actualReceiptsCents: null,

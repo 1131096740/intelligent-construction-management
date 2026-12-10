@@ -433,70 +433,120 @@
           </div>
 
           <section class="gap-panel overview-gap-panel">
-            <h2>按合同查看下游未付</h2>
+            <h2>按合同查看下游未付与全量在履约合同</h2>
             <p
               v-if="(overview.contractDrilldown ?? []).length === 0"
               class="hint"
             >
-              当前项目暂无按合同可显示的下游结算与付款。
+              当前项目暂无在履约合同与下游结算付款记录。
             </p>
             <div
               v-else
-              class="jg-workspace-scroll"
+              class="jg-table-region jg-table-region--wide drilldown-table-wrap"
             >
-              <table>
-                <thead>
-                  <tr>
-                    <th>合同</th>
-                    <th>关系</th>
-                    <th>已结算</th>
-                    <th>已付</th>
-                    <th>未结算未付</th>
-                    <th>审批中申请</th>
-                    <th>已批准待付</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="row in overview.contractDrilldown"
-                    :key="row.contractKey"
-                  >
-                    <td>
+              <t-table
+                class="drilldown-table"
+                row-key="contractKey"
+                size="small"
+                table-layout="auto"
+                :columns="contractDrilldownTableColumns"
+                :data="overview.contractDrilldown ?? []"
+                :row-class-name="contractDrilldownRowClassName"
+              >
+                <template #contract="{ row }">
+                  <div class="drilldown-contract-cell">
+                    <div class="drilldown-contract-title">
                       <JgBusinessRecordLink
-                        v-if="row.contractKindLabel === '下游合同' && row.contractKey"
-                        business-type="contract"
-                        :record-id="row.contractKey"
-                        :label="`${row.contractCode || '—'} · ${row.contractName}`"
+                        v-if="row.detailPath"
+                        :to="row.detailPath"
+                        :label="row.contractName"
                       />
-                      <template v-else>{{ row.contractCode || "—" }} · {{ row.contractName }}</template>
-                    </td>
-                    <td>{{ row.contractKindLabel }}</td>
-                    <td>{{ formatCents(row.settledCents) }}</td>
-                    <td>{{ formatCents(row.paidCents) }}</td>
-                    <td>{{ formatCents(row.unpaidCents) }}</td>
-                    <td>{{ formatCents(row.approvalPendingRequestCents) }}</td>
-                    <td>{{ formatCents(row.approvedPendingPaymentCents) }}</td>
-                    <td>
-                      <t-space size="small">
-                        <JgBusinessRecordLink
-                          v-if="row.contractKindLabel === '下游合同' && row.contractKey"
-                          business-type="contract"
-                          :record-id="row.contractKey"
-                          label="查看合同详情"
-                        />
-                        <JgBusinessRecordLink
-                          :to="{ path: '/结算工作台', query: { project: selectedProjectId } }"
-                          label="在结算台账查看"
-                        />
-                      </t-space>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+                      <strong v-else>{{ row.contractName }}</strong>
+                      <t-tag
+                        v-if="contractDrilldownSourceLabel(row.sourceMode)"
+                        size="small"
+                        variant="outline"
+                        theme="default"
+                      >
+                        {{ contractDrilldownSourceLabel(row.sourceMode) }}
+                      </t-tag>
+                    </div>
+                    <div class="drilldown-contract-meta">
+                      <JgBusinessRecordLink
+                        v-if="row.detailPath && row.contractCode"
+                        :to="row.detailPath"
+                        :label="row.contractCode"
+                        mono
+                      />
+                      <span
+                        v-else
+                        class="jg-mono-code"
+                      >{{ row.contractCode || "—" }}</span>
+                      <span v-if="row.counterpartyName">· {{ row.counterpartyName }}</span>
+                    </div>
+                  </div>
+                </template>
+                <template #category="{ row }">
+                  <div class="drilldown-category-cell">
+                    <t-tag
+                      size="small"
+                      variant="light"
+                      :theme="contractDrilldownCategoryBadge(row).theme"
+                    >
+                      {{ contractDrilldownCategoryBadge(row).label }}
+                    </t-tag>
+                    <span
+                      v-if="contractDrilldownCategoryBadge(row).note"
+                      class="drilldown-upward-note"
+                    >
+                      {{ contractDrilldownCategoryBadge(row).note }}
+                    </span>
+                  </div>
+                </template>
+                <template #contractAmount="{ row }">
+                  <span class="jg-money">{{ formatContractDrilldownAmount(row) }}</span>
+                </template>
+                <template #settled="{ row }">
+                  <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.settledCents) }}</span>
+                </template>
+                <template #paid="{ row }">
+                  <div class="drilldown-paid-cell">
+                    <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.paidCents) }}</span>
+                    <span
+                      v-for="hint in contractDrilldownPaidHints(row)"
+                      :key="hint"
+                      class="drilldown-paid-hint"
+                    >
+                      {{ hint }}
+                    </span>
+                  </div>
+                </template>
+                <template #unpaid="{ row }">
+                  <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.unpaidCents) }}</span>
+                </template>
+                <template #approvalPending="{ row }">
+                  <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.approvalPendingRequestCents) }}</span>
+                </template>
+                <template #approvedPending="{ row }">
+                  <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.approvedPendingPaymentCents) }}</span>
+                </template>
+                <template #actions="{ row }">
+                  <div class="drilldown-actions">
+                    <JgBusinessRecordLink
+                      v-if="row.detailPath"
+                      :to="row.detailPath"
+                      label="合同详情"
+                    />
+                    <JgBusinessRecordLink
+                      :to="{ path: '/结算工作台', query: { project: selectedProjectId } }"
+                      label="结算台账"
+                    />
+                  </div>
+                </template>
+              </t-table>
             </div>
             <p class="hint">
-              未结算未付 = 本合同已结算 − 已付；审批中申请与已批准待付只是未付的构成说明，不额外相加；不同合同预付与欠款不自动抵扣。
+              未付/未收余额 = 本合同已结算 − 已付（对上·内部往来按已结 − 已收展示，在项目合并时自动抵销不计入下游合同额、成本与未付）；审批中申请与已批准待付只是未付的构成说明，不额外相加；不同合同预付与欠款不自动抵扣。
             </p>
           </section>
 
@@ -1421,6 +1471,7 @@ import {
   uploadProjectOwnerSettlementFile,
   uploadProjectUpstreamFundPrivateFile,
   updateProject,
+  type ProjectContractDrilldownRowReadModel,
   type ProjectExpensePaymentMethod,
   type ProjectExpenseRequestListReadModel,
   type ProjectExpenseSubtype,
@@ -1497,7 +1548,17 @@ import {
 import {
   buildExecutiveProjectOverview,
   buildProjectBusinessEntries,
+  contractDrilldownCategoryBadge,
+  contractDrilldownPaidHints,
+  contractDrilldownSourceLabel,
+  contractDrilldownTableColumns,
+  formatContractDrilldownAmount,
+  formatContractDrilldownMoneyCents,
   formatExecutiveMoneyCents,
+  formatOperatingEvidenceSummary,
+  formatV2ContractAmount,
+  hasUpwardContractCommitment,
+  isContractDrilldownUpward,
   type ExecutiveProjectOverview
 } from "./project-operating.config";
 import { promptSensitiveActionReason } from "../confirm-sensitive-action";
@@ -2173,8 +2234,29 @@ const businessItems = computed(() => {
   const business = overview.value?.business;
   const upstream = overview.value?.upstreamFunds;
   const owner = overview.value?.ownerBalance;
+  const showUpwardContractAmount = hasUpwardContractCommitment(business);
   return [
-    { label: "生效合同额", value: formatCents(business?.effectiveContractAmountCents ?? "0") },
+    {
+      label: "生效合同额",
+      value: formatV2ContractAmount({
+        amountYuan: business?.effectiveContractAmountYuan,
+        knownAmountYuan: business?.knownEffectiveContractAmountYuan,
+        unknownCount: business?.unknownContractCount,
+        fallbackCents: business?.effectiveContractAmountCents ?? "0"
+      })
+    },
+    ...(showUpwardContractAmount
+      ? [
+          {
+            label: "对上合同额（内部往来，不并入下游合同额）",
+            value: formatV2ContractAmount({
+              amountYuan: business?.upwardContractAmountYuan,
+              knownAmountYuan: business?.upwardKnownContractAmountYuan,
+              unknownCount: business?.upwardUnknownContractCount
+            })
+          }
+        ]
+      : []),
     { label: "生效结算额", value: formatCents(business?.effectiveSettlementAmountCents ?? null) },
     { label: "结算可付额", value: formatCents(business?.payableSettlementAmountCents ?? null) },
     { label: "业主已结算", value: owner ? `¥${owner.settlementYuan}` : "暂无数据" },
@@ -2287,17 +2369,14 @@ const profitAndLossItems = computed(() => {
 const evidenceItems = computed(() => {
   const projection = overview.value?.operatingProjection;
   const evidence = projection?.evidence;
-  const parseCents = (value: string | undefined) => (value && /^-?\d+$/u.test(value) ? BigInt(value) : 0n);
-  const formalFactCount = (evidence?.A.factCount ?? 0) + (evidence?.B.factCount ?? 0);
-  const formalAmountCents = (parseCents(evidence?.A.amountCents) + parseCents(evidence?.B.amountCents)).toString();
   const gapFactCount = evidence?.C.factCount ?? 0;
   return [
     { label: "统计截止日", value: projection?.asOf.businessDate ?? "—" },
     { label: "完整性", value: projection?.integrity.statusLabel ?? "—" },
     { label: "对账关系", value: projection?.restrictions.relationshipCompletenessLabel ?? "—" },
-    { label: "已入账经营事实", value: `${formalFactCount} 笔 · ${formatCents(formalAmountCents)}` },
+    { label: "已入账经营事实", value: formatOperatingEvidenceSummary([evidence?.A, evidence?.B]) },
     ...(gapFactCount > 0
-      ? [{ label: "历史待补齐事项", value: `${gapFactCount} 笔 · ${formatCents(evidence?.C.amountCents ?? "0")}` }]
+      ? [{ label: "历史待补齐事项", value: formatOperatingEvidenceSummary([evidence?.C]) }]
       : [])
   ];
 });
@@ -2306,7 +2385,16 @@ const executiveSummaryItems = computed(() => {
   const summary = executiveOverview.value?.summary;
   return [
     { label: "项目数", value: String(summary?.projectCount ?? 0) },
-    { label: "生效合同额", value: summary?.contractAmountYuan ? `¥${summary.contractAmountYuan}` : formatExecutiveMoneyCents(summary?.contractAmountCents ?? null) },
+    {
+      label: "生效合同额",
+      value: formatV2ContractAmount({
+        amountYuan: summary?.contractAmountYuan,
+        knownAmountYuan: summary?.knownContractAmountYuan,
+        unknownCount: summary?.unknownContractCount,
+        fallbackCents: summary?.contractAmountCents ?? null,
+        emptyText: "—"
+      })
+    },
     { label: "生效结算额", value: formatExecutiveMoneyCents(summary?.settlementAmountCents ?? null) },
     { label: "结算可付额", value: formatExecutiveMoneyCents(summary?.payableAmountCents ?? null) },
     { label: "实际收款", value: formatExecutiveMoneyCents(summary?.actualReceiptsCents ?? null) },
@@ -2317,6 +2405,12 @@ const executiveSummaryItems = computed(() => {
     { label: "数据缺口", value: `${summary?.dataGapCount ?? 0} 项` }
   ];
 });
+
+function contractDrilldownRowClassName({ row }: { row: Record<string, unknown> }): string {
+  return isContractDrilldownUpward(row as unknown as ProjectContractDrilldownRowReadModel)
+    ? "drilldown-row--upward"
+    : "";
+}
 
 const visitedTabs = ref<Set<string>>(new Set(["overview"]));
 const operationsLoadedForProject = ref("");
@@ -4725,6 +4819,62 @@ dd {
 
 .overview-gap-panel p {
   margin-top: var(--jg-space-sm);
+}
+
+.drilldown-table-wrap {
+  margin-top: var(--jg-space-sm);
+}
+
+.drilldown-contract-cell,
+.drilldown-category-cell,
+.drilldown-paid-cell {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 0;
+}
+
+.drilldown-contract-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+}
+
+.drilldown-contract-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.drilldown-upward-note {
+  font-size: var(--jg-font-size-mini);
+  color: var(--jg-status-warning-ink);
+  line-height: var(--jg-line-height-body);
+}
+
+.drilldown-paid-cell {
+  justify-items: end;
+}
+
+.drilldown-paid-hint {
+  font-size: var(--jg-font-size-mini);
+  color: var(--jg-color-text-tertiary);
+  white-space: nowrap;
+}
+
+.drilldown-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+
+.drilldown-table :deep(.drilldown-row--upward td) {
+  background: var(--jg-color-bg-warning-soft);
 }
 
 .message {

@@ -253,7 +253,7 @@ export class BusinessEntryExcelService {
     const fields = importableFields(definition);
     const buffer = file.buffer;
     const maximumRows = bulkLimit(fields).maximumRows;
-    assertSafeXlsxArchive(buffer, (Number.isFinite(maximumRows) ? maximumRows : MAX_UNBOUNDED_WORKSHEET_ROWS) + 2, fields.length);
+    await assertSafeXlsxArchive(buffer, (Number.isFinite(maximumRows) ? maximumRows : MAX_UNBOUNDED_WORKSHEET_ROWS) + 2, fields.length);
     const workbook = new ExcelJS.Workbook();
     try {
       await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);

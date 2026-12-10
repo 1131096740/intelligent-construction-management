@@ -1,6 +1,14 @@
 import { BadRequestException } from "@nestjs/common";
-import { inflateRawSync } from "node:zlib";
+import { promisify } from "node:util";
+import { inflateRaw } from "node:zlib";
 import type { MemoryUploadedFile } from "./uploaded-file";
+
+const inflateRawAsync = promisify(inflateRaw);
+
+export interface SafeXlsxArchiveOptions {
+  allowMergedCells?: boolean;
+  allowEmptyDimension?: boolean;
+}
 
 export type BoundedXlsxUpload = Pick<MemoryUploadedFile, "originalname" | "mimetype" | "size" | "buffer">;
 
@@ -43,7 +51,12 @@ export function assertExcelUpload(file: BoundedXlsxUpload) {
   }
 }
 
-export function assertSafeXlsxArchive(buffer: Buffer, maximumRows: number, maximumColumns: number) {
+export async function assertSafeXlsxArchive(
+  buffer: Buffer,
+  maximumRows: number,
+  maximumColumns: number,
+  options: SafeXlsxArchiveOptions = {}
+): Promise<void> {
   const invalidArchive = () => new BadRequestException(
     "业务 Excel 压缩包结构异常或解压后内容过大"
   );
@@ -125,7 +138,7 @@ export function assertSafeXlsxArchive(buffer: Buffer, maximumRows: number, maxim
       const compressed = buffer.subarray(dataOffset, dataEnd);
       const uncompressed = compressionMethod === 0
         ? compressed
-        : inflateRawSync(compressed, {
+        : await inflateRawAsync(compressed, {
             maxOutputLength: MAX_ZIP_ENTRY_UNCOMPRESSED_BYTES + 1
           });
       if (uncompressed.length !== declaredUncompressedBytes) throw invalidArchive();
@@ -136,7 +149,7 @@ export function assertSafeXlsxArchive(buffer: Buffer, maximumRows: number, maxim
 
       if (/^xl\/worksheets\/sheet\d+\.xml$/iu.test(name)) {
         worksheetCount += 1;
-        assertWorksheetBounds(uncompressed.toString("utf8"), maximumRows, maximumColumns);
+        assertWorksheetBounds(uncompressed.toString("utf8"), maximumRows, maximumColumns, options);
       }
       cursor = nextCursor;
     }
@@ -160,16 +173,24 @@ function findZipEndRecord(buffer: Buffer) {
   return -1;
 }
 
-function assertWorksheetBounds(xml: string, maximumRows: number, maximumColumns: number) {
+function assertWorksheetBounds(
+  xml: string,
+  maximumRows: number,
+  maximumColumns: number,
+  options: SafeXlsxArchiveOptions = {}
+) {
   const invalidWorksheet = () => new BadRequestException(
     "业务 Excel 工作表范围超过当前字段定义允许的上限"
   );
-  if (/<mergeCell\b/iu.test(xml)) throw invalidWorksheet();
+  if (!options.allowMergedCells && /<mergeCell\b/iu.test(xml)) throw invalidWorksheet();
   const dimension = /<dimension\b[^>]*\bref=["']([^"']+)["']/iu.exec(xml)?.[1];
   const lastCell = dimension?.split(":").at(-1)?.replace(/\$/gu, "");
   const dimensionMatch = /^([A-Z]+)(\d+)$/iu.exec(lastCell ?? "");
-  if (
-    !dimensionMatch ||
+  if (!dimensionMatch) {
+    if (!options.allowEmptyDimension || /<row\b/iu.test(xml) || /<c\b/iu.test(xml)) {
+      throw invalidWorksheet();
+    }
+  } else if (
     Number(dimensionMatch[2]) > maximumRows ||
     worksheetColumnNumber(dimensionMatch[1]!) > maximumColumns
   ) {

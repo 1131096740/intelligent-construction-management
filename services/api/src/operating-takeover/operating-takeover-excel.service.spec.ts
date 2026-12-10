@@ -83,4 +83,12 @@ describe("OperatingTakeoverExcelService", () => {
     ]));
     expect(parsed.rows).toHaveLength(2);
   });
+
+  it("rejects ZIP-bomb XLSX payloads before invoking ExcelJS (#657)", async () => {
+    const { buildXlsxZipBomb } = await import("../file/bounded-xlsx.test-support");
+    const service = new OperatingTakeoverExcelService();
+    await expect(service.parse(buildXlsxZipBomb(), "historical_expense")).rejects.toThrow(
+      "压缩包结构异常或解压后内容过大"
+    );
+  });
 });

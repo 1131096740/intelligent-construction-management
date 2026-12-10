@@ -63,8 +63,8 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
     }
 
     const overview = readSrc("pages/projects/ProjectOperatingOverviewPage.vue");
-    expect(overview).toContain('business-type="contract"');
-    expect(overview).toContain(':record-id="row.contractKey"');
+    expect(overview).toContain(':to="row.detailPath"');
+    expect(overview).toContain('label="合同详情"');
     expect(overview).toContain("openRouteInNewTab(router, projectExpenseApprovalDetailPath");
     expect(overview).toContain("openRouteInNewTab(router, path)");
   });

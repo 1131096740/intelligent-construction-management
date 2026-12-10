@@ -526,9 +526,14 @@ export class ActualPurchaseBatchService {
     return calculateActualPurchaseBatchCapacity(row.effectiveTotalAmountCents, payments);
   }
 
+  private async lockBatchInTransaction(tx: Prisma.TransactionClient, batchId: string) {
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ActualPurchaseBatch" WHERE "id" = ${batchId} FOR UPDATE`);
+  }
+
   async assertSpotPaymentCommitInTransaction(tx: Prisma.TransactionClient, paymentId: string, requestedAmountCents: bigint) {
     const payment = await tx.spotProcurementPayment.findUnique({ where: { id: paymentId }, select: { actualPurchaseBatchId: true } });
     if (!payment?.actualPurchaseBatchId) return;
+    await this.lockBatchInTransaction(tx, payment.actualPurchaseBatchId);
     const capacity = await this.calculateCapacity(tx, payment.actualPurchaseBatchId, { excludeSpotPaymentId: paymentId });
     assertActualPurchaseBatchCommitment(capacity, requestedAmountCents);
   }
@@ -536,6 +541,7 @@ export class ActualPurchaseBatchService {
   async assertSpotPaymentExecutionInTransaction(tx: Prisma.TransactionClient, paymentId: string, amountCents: bigint) {
     const payment = await tx.spotProcurementPayment.findUnique({ where: { id: paymentId }, select: { actualPurchaseBatchId: true } });
     if (!payment?.actualPurchaseBatchId) return;
+    await this.lockBatchInTransaction(tx, payment.actualPurchaseBatchId);
     const capacity = await this.calculateCapacity(tx, payment.actualPurchaseBatchId);
     assertActualPurchaseBatchExecution(capacity, amountCents);
   }
@@ -546,6 +552,7 @@ export class ActualPurchaseBatchService {
   }
 
   async assertClaimCommitInTransaction(tx: Prisma.TransactionClient, input: { batchId: string; amountCents: bigint; excludeClaimId?: string }) {
+    await this.lockBatchInTransaction(tx, input.batchId);
     const capacity = await this.calculateCapacity(tx, input.batchId, { excludeClaimId: input.excludeClaimId });
     assertActualPurchaseBatchCommitment(capacity, input.amountCents);
   }
@@ -909,10 +916,16 @@ export class ActualPurchaseBatchService {
     const reason = this.text(input.reason, "退款原因");
     const receivedAt = requiredPastChinaDate(input.receivedAt, "退款到账日期");
     return this.prisma.$transaction(async (tx) => {
+      await this.lockBatchInTransaction(tx, batchId);
       const batch = await tx.actualPurchaseBatch.findUnique({ where: { id: batchId } });
       if (!batch) throw new NotFoundException("实际采购批次不存在");
       await this.requireAnyRole(tx, actorUserId, batch.projectId, FINANCE_ROLES, "只有财务人员或综合部主管可以登记实际收到的退款");
       if (!batch.projectId) throw new ConflictException("公司日常采购批次退款需由财务在资金账户登记后处理");
+      if (input.executionType === "spot_procurement_payment_execution") {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SpotProcurementPaymentExecution" WHERE "id" = ${input.executionId} AND "voidedAt" IS NULL FOR UPDATE`);
+      } else {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ExpenseClaimPaymentExecution" WHERE "id" = ${input.executionId} FOR UPDATE`);
+      }
       const execution = input.executionType === "spot_procurement_payment_execution"
         ? await tx.spotProcurementPaymentExecution.findFirst({ where: { id: input.executionId, voidedAt: null }, select: { id: true, paymentId: true, amountCents: true, paidAt: true } })
         : await tx.expenseClaimPaymentExecution.findFirst({ where: { id: input.executionId }, select: { id: true, expenseClaimId: true, amountCents: true, paidAt: true } });

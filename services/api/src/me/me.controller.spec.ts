@@ -1,4 +1,6 @@
-import { MeController } from "./me.controller";
+import { Test } from "@nestjs/testing";
+import { MeController, SIGNATURE_UPLOAD_MAX_BYTES } from "./me.controller";
+import { MeService } from "./me.service";
 
 describe("MeController", () => {
   it("permanently removed legacy image uploadSignature route", () => {
@@ -30,5 +32,37 @@ describe("MeController", () => {
     controller.canvasSignatureCapabilities({ id: "user-1" } as never);
 
     expect(service.getCanvasSignatureCapabilities).toHaveBeenCalledWith("user-1");
+  });
+
+  it.each([
+    "/me/signature/canvas",
+    "/me/signature/canvas-handoffs/test-token/complete"
+  ])("caps %s uploads at 5 MiB at the Multer layer before reaching MeService (#657)", async (route) => {
+    const setCanvasSignature = jest.fn();
+    const moduleRef = await Test.createTestingModule({
+      controllers: [MeController],
+      providers: [{ provide: MeService, useValue: { setCanvasSignature } }]
+    }).compile();
+    const app = moduleRef.createNestApplication({ logger: false });
+    app.use((request: { user?: unknown }, _response: unknown, next: () => void) => {
+      request.user = { id: "signer-1", name: "签批人", phone: null };
+      next();
+    });
+    try {
+      await app.listen(0, "127.0.0.1");
+      const oversized = Buffer.alloc(SIGNATURE_UPLOAD_MAX_BYTES + 1, 0x41);
+      const form = new FormData();
+      form.append("file", new Blob([oversized], { type: "image/png" }), "oversized-signature.png");
+
+      const response = await fetch(`${await app.getUrl()}${route}`, {
+        method: "POST",
+        body: form
+      });
+
+      expect([400, 413]).toContain(response.status);
+      expect(setCanvasSignature).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
   });
 });
