@@ -98,8 +98,7 @@
             <template #actions>
               <JgBusinessRecordLink
                 :to="row.targetPath"
-                appearance="button-text"
-                size="small"
+                appearance="mobile-primary"
                 label="打开"
               />
             </template>

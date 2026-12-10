@@ -170,7 +170,7 @@ describe("resolveBusinessRecordRoute", () => {
     expect(resolveBusinessRecordRoute("unknown_type", "id-1")).toBeNull();
   });
 
-  it("resolves archive rows and audit rows accurately with graceful fallback", () => {
+  it("resolves archive rows and audit rows without fabricating 403/404 code-as-ID detail URLs", () => {
     expect(
       resolveArchiveBusinessRecordRoute({
         documentType: "合同归档",
@@ -195,7 +195,43 @@ describe("resolveBusinessRecordRoute", () => {
         documentType: "零星材料付款凭证",
         businessRef: "LXFK-001"
       })
-    ).toBe("/零星材料付款/LXFK-001");
+    ).toEqual({ path: "/零星采购工作台", query: { tab: "payments" } });
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "零星采购申请",
+        businessRef: "LXCG-001"
+      })
+    ).toBe("/零星采购工作台");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "综合采购申请",
+        businessRef: "CG-001"
+      })
+    ).toBe("/综合采购申请");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "费用报销凭证",
+        businessRef: "BX-001"
+      })
+    ).toBe("/费用与报销工作台");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "报销PDF留档",
+        businessRef: "ZC-2026-001"
+      })
+    ).toBe("/项目经营");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "零星采购PDF留档",
+        businessRef: "ZC-2026-002"
+      })
+    ).toBe("/项目经营");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "项目支出PDF留档",
+        businessRef: "ZC-2026-003"
+      })
+    ).toBe("/项目经营");
     expect(
       resolveArchiveBusinessRecordRoute({
         documentType: "未知归档",
@@ -205,16 +241,39 @@ describe("resolveBusinessRecordRoute", () => {
 
     expect(
       resolveAuditBusinessRoute({
+        action: "审批通过",
         businessType: "合同",
         businessTarget: "HT-2026-001"
       })
     ).toBe("/合同管理/HT-2026-001");
     expect(
       resolveAuditBusinessRoute({
+        action: "审批通过",
         businessType: "付款",
         businessTarget: "相关业务"
       })
     ).toBe("/付款工作台");
+    expect(
+      resolveAuditBusinessRoute({
+        action: "删除费用草稿",
+        businessType: "费用申请",
+        businessTarget: "BX-2026-001"
+      })
+    ).toBeNull();
+    expect(
+      resolveAuditBusinessRoute({
+        action: "删除合同草稿",
+        businessType: "合同",
+        businessTarget: "HT-2026-009"
+      })
+    ).toBeNull();
+    expect(
+      resolveAuditBusinessRoute({
+        action: "审批通过",
+        businessType: "费用申请",
+        businessTarget: "BX-2026-002"
+      })
+    ).toBe("/费用与报销工作台");
     expect(
       resolveAuditBusinessRoute({
         businessType: "人员账号",

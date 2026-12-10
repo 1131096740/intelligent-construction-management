@@ -215,8 +215,69 @@ function statusTone(status: string) {
   return "default";
 }
 
+async function resolveDeepLinkedBatch(batchId: string, allowCrossScopeSearch: boolean) {
+  if (batches.value.some((item) => item.id === batchId) && selectedScope.value) {
+    await openBatch(batchId);
+    return;
+  }
+  if (!allowCrossScopeSearch) {
+    if (selectedScope.value) {
+      await openBatch(batchId);
+    } else {
+      message.value = "未找到对应的历史费用批次，可能无查看权限或批次不存在。";
+    }
+    return;
+  }
+  for (const candidate of projects.value) {
+    if (scopeKind.value === "project" && candidate.id === selectedProjectId.value) continue;
+    try {
+      const list = await fetchHistoryExpenseBatches(candidate.id);
+      if (list.some((item) => item.id === batchId)) {
+        scopeKind.value = "project";
+        selectedProjectId.value = candidate.id;
+        await loadProject();
+        await openBatch(batchId);
+        return;
+      }
+    } catch {
+      // Ignore unauthorized scope probe and keep searching.
+    }
+  }
+  if (canSeeCompanyHistory.value) {
+    try {
+      if (!companies.value.length) {
+        companies.value = (await fetchCompanyEntityManagement({ status: "all" })).filter(
+          (company) => company.dataStatus === "complete"
+        );
+      }
+      for (const company of companies.value) {
+        if (scopeKind.value === "company" && company.id === selectedCompanyId.value) continue;
+        try {
+          const list = await fetchHistoryExpenseBatches({ companyEntityId: company.id });
+          if (list.some((item) => item.id === batchId)) {
+            scopeKind.value = "company";
+            selectedCompanyId.value = company.id;
+            await loadProject();
+            await openBatch(batchId);
+            return;
+          }
+        } catch {
+          // Ignore unauthorized company probe.
+        }
+      }
+    } catch {
+      // Ignore company list failure during cross-scope probe.
+    }
+  }
+  message.value = "未找到对应的历史费用批次，可能无查看权限或批次不存在。";
+}
+
 async function loadProjects() {
   loading.value = true;
+  const hasExplicitScopeQuery = Boolean(
+    readSingleRouteQuery(route.query, "projectId") ||
+    readSingleRouteQuery(route.query, "companyEntityId")
+  );
   try {
     projects.value = await fetchProjects();
     if (selectedCompanyId.value && canSeeCompanyHistory.value) {
@@ -229,7 +290,7 @@ async function loadProjects() {
     }
     if (selectedScope.value) await loadProject();
     if (routeRecordId.value) {
-      await openBatch(routeRecordId.value);
+      await resolveDeepLinkedBatch(routeRecordId.value, !hasExplicitScopeQuery);
     }
   } catch (error) {
     message.value = formatUnknownApiError(error, "读取项目失败");
@@ -241,9 +302,11 @@ async function loadProjects() {
 watch(routeRecordId, (nextRecordId) => {
   if (!nextRecordId) return;
   if (detail.value?.id === nextRecordId && historyTab.value === "detail") return;
-  if (selectedScope.value) {
-    void openBatch(nextRecordId);
-  }
+  const hasExplicitScopeQuery = Boolean(
+    readSingleRouteQuery(route.query, "projectId") ||
+    readSingleRouteQuery(route.query, "companyEntityId")
+  );
+  void resolveDeepLinkedBatch(nextRecordId, !hasExplicitScopeQuery);
 });
 
 watch(historyTab, (nextTab) => {
@@ -296,6 +359,10 @@ function onProjectChange() {
   batches.value = [];
   detail.value = null;
   companyLedger.value = null;
+  if (historyTab.value === "detail") {
+    historyTab.value = "batches";
+  }
+  clearRouteQueryKeys(router, route, ["recordId"]);
   if (selectedScope.value) void loadProject();
 }
 

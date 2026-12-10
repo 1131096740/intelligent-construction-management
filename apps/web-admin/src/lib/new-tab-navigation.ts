@@ -19,24 +19,43 @@ export interface OpenRouteInNewTabOptions {
   fallbackOnNullReturn?: boolean;
 }
 
+function hasAsciiControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * 校验目标链接为安全的站内路径，防止开放重定向或 javascript: 协议注入。
+ * 校验目标链接为安全的站内路径，防止开放重定向、反斜杠/控制字符绕过或 javascript: 协议注入。
  */
 export function isSafeInternalHref(href: string): boolean {
+  if (!href || hasAsciiControlChar(href)) return false;
   const trimmed = href.trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith("//")) return false;
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return false;
+  if (trimmed.includes("\\")) return false;
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return false;
-  return trimmed.startsWith("/");
+  try {
+    const parsed = new URL(trimmed, "https://internal.invalid");
+    return parsed.origin === "https://internal.invalid";
+  } catch {
+    return false;
+  }
 }
 
 /**
  * 校验外部/Blob/站内预览链接协议（用于独立全屏阅读 PDF / 图片 / 下载票据）。
  */
 export function isSafePreviewOrDownloadUrl(url: string): boolean {
+  if (!url || hasAsciiControlChar(url)) return false;
   const trimmed = url.trim();
   if (!trimmed) return false;
   if (isSafeInternalHref(trimmed)) return true;
+  if (trimmed.startsWith("/")) return false;
   try {
     const parsed = new URL(trimmed);
     return (

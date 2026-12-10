@@ -81,7 +81,7 @@ function compileGallery(api: {
     if (name === "../../../api/core-flow-read.api") return api;
     if (name === "../../../api/error-message") return errorMessage;
     if (name === "../../../lib/date-display") return dateDisplay;
-    if (name === "../../../lib/new-tab-navigation") return { openUrlInNewTab: vi.fn() };
+    if (name === "../../../lib/new-tab-navigation") return { openBlobInNewTab: vi.fn(), openUrlInNewTab: vi.fn() };
     if (name === "../../../components/files/LayoutPdfPreview.vue") {
       return {
         __esModule: true,

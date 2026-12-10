@@ -342,6 +342,7 @@ async function loadAuthorityOptions() {
 async function changeProject() {
   detail.value = null;
   allocationOptions.value = [];
+  clearRouteQueryKeys(router, route, ["recordId"]);
   loading.value = true;
   errorMessage.value = "";
   try {
@@ -364,8 +365,19 @@ async function openCase(caseId: unknown, options: { force?: boolean } = {}) {
   detail.value = null;
   allocationOptions.value = [];
   try {
-    detail.value = await fetchClearingCase(caseId);
-    allocationOptions.value = (await fetchClearingAllocationOptions(caseId)).options;
+    const loaded = await fetchClearingCase(caseId);
+    const loadedOptions = (await fetchClearingAllocationOptions(caseId)).options;
+    if (loaded.projectId && loaded.projectId !== selectedProjectId.value) {
+      selectedProjectId.value = loaded.projectId;
+      const [projectCases, projectAuthorities] = await Promise.all([
+        fetchClearingCases(loaded.projectId),
+        fetchAffiliateClearingAuthorityOptions(loaded.projectId)
+      ]);
+      cases.value = projectCases;
+      authorityOptions.value = projectAuthorities.options;
+    }
+    detail.value = loaded;
+    allocationOptions.value = loadedOptions;
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "载入清分事项失败");
   } finally {

@@ -82,12 +82,27 @@ describe("6 workbench pages ?recordId= deep-link auto-expand and URL cleanup (#6
     expect(source).toContain('clearRouteQueryKeys(router, route, ["recordId", "transferId"])');
   });
 
-  it("ProjectFundDisputeWorkbenchPage and NecessaryExpenseReserveWorkbenchPage open full detail via JgFullscreenActionPage", () => {
+  it("ProjectFundDisputeWorkbenchPage and NecessaryExpenseReserveWorkbenchPage open full detail via JgFullscreenActionPage, probe cross-project when projectId omitted, and clean state on project switch", () => {
     const dispute = readPage("./project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue");
     const reserve = readPage("./necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue");
     expect(dispute).toContain("<JgFullscreenActionPage");
     expect(dispute).toContain("closeEntryDetail");
+    expect(dispute).toContain("resolveDeepLinkedRecord");
+    expect(dispute).toContain('detailVisible.value = false;');
     expect(reserve).toContain("<JgFullscreenActionPage");
     expect(reserve).toContain("closeEntryDetail");
+    expect(reserve).toContain("resolveDeepLinkedRecord");
+    expect(reserve).toContain('detailVisible.value = false;');
+  });
+
+  it("ClearingWorkbenchPage syncs selectedProjectId on cross-project deep-link and HistoryExpensePage probes scopes & resets tab on project switch", () => {
+    const clearing = readPage("./clearing/ClearingWorkbenchPage.vue");
+    expect(clearing).toContain("loaded.projectId && loaded.projectId !== selectedProjectId.value");
+    expect(clearing).toContain("selectedProjectId.value = loaded.projectId;");
+
+    const history = readPage("./projects/HistoryExpensePage.vue");
+    expect(history).toContain("resolveDeepLinkedBatch");
+    expect(history).toContain('if (historyTab.value === "detail")');
+    expect(history).toContain('historyTab.value = "batches";');
   });
 });

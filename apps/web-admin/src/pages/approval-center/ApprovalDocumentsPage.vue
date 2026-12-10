@@ -740,8 +740,12 @@ onMounted(() => load(false));
 @container jg-page (width < 620px) {
   .document-filter--search, .document-filter--select, .document-filter--date { max-inline-size: none; min-width: 0; flex: 1 1 100%; }
   .document-cards { padding: var(--jg-space-sm); }
-  .card-heading .preview-link, .card-operation .t-button, .document-filter :deep(.t-input) {
+  .card-heading .preview-link, .card-operation .t-button, .card-operation :deep(.jg-business-link), .document-filter :deep(.t-input) {
     min-height: 44px;
+  }
+  .card-operation :deep(.jg-business-link) {
+    display: inline-flex;
+    align-items: center;
   }
 }
 </style>

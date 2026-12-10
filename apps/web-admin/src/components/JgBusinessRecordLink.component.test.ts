@@ -1,7 +1,7 @@
-import { createSSRApp, h } from "vue";
+import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Link } from "tdesign-vue-next";
 import { webAdminRoutes } from "../routes/route-records";
 import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
@@ -101,5 +101,69 @@ describe("JgBusinessRecordLink", () => {
     });
     expect(unsafeHtml).not.toContain("<a ");
     expect(unsafeHtml).toContain("拦截恶意协议");
+  });
+
+  it("performs SPA router.push on unmodified primary click when newTab is false", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: webAdminRoutes
+    });
+    const pushSpy = vi.spyOn(router, "push").mockResolvedValue(undefined);
+    let capturedClick: ((event: MouseEvent) => void) | undefined;
+
+    const app = createSSRApp({
+      render: () =>
+        h(JgBusinessRecordLink, {
+          to: "/合同管理/HT-001",
+          newTab: false,
+          label: "同页跳转"
+        })
+    });
+    app.component(
+      "TLink",
+      defineComponent({
+        props: { href: String, target: String, rel: String },
+        emits: ["click"],
+        setup(props, { slots, emit }) {
+          capturedClick = (event: MouseEvent) => emit("click", event);
+          return () =>
+            h("a", { href: props.href, target: props.target, rel: props.rel }, slots.default?.());
+        }
+      })
+    );
+    app.use(router);
+
+    const html = await renderToString(app);
+    expect(html).not.toContain('target="_blank"');
+    expect(capturedClick).toBeDefined();
+
+    const preventDefault = vi.fn();
+    capturedClick!({
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      defaultPrevented: false,
+      preventDefault,
+      stopPropagation: vi.fn()
+    } as unknown as MouseEvent);
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(pushSpy).toHaveBeenCalledWith("/合同管理/HT-001");
+
+    pushSpy.mockClear();
+    preventDefault.mockClear();
+    capturedClick!({
+      button: 0,
+      metaKey: true,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      defaultPrevented: false,
+      preventDefault,
+      stopPropagation: vi.fn()
+    } as unknown as MouseEvent);
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(pushSpy).not.toHaveBeenCalled();
   });
 });

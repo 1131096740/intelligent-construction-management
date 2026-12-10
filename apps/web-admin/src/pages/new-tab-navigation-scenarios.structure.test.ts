@@ -84,6 +84,7 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
     expect(approvalCenter).toContain("createReturnFocusRefreshController");
     expect(approvalNav).toContain("openRouteInNewTab");
     expect(approvalDocs).toContain("<JgBusinessRecordLink");
+    expect(approvalDocs).toContain(".card-operation :deep(.jg-business-link)");
     expect(notifications).toContain("<JgBusinessRecordLink");
   });
 
@@ -126,6 +127,7 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
 
     expect(search).toContain("<JgBusinessRecordLink");
     expect(search).toContain(':to="row.targetPath"');
+    expect(search).toContain('appearance="mobile-primary"');
 
     expect(archives).toContain("<JgBusinessRecordLink");
     expect(archives).toContain("resolveArchiveBusinessRecordRoute");
@@ -143,7 +145,7 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
     expect(readSrc("components/approval/ApprovalDocumentDownload.vue")).toContain("新标签页阅读");
     expect(readSrc("components/files/PrivatePdfActions.vue")).toContain("openBlobInNewTab");
     expect(readSrc("components/files/PrivatePdfActions.vue")).toContain("新标签页阅读");
-    expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue")).toContain("openUrlInNewTab");
+    expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue")).toContain("openBlobInNewTab");
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue")).toContain("新标签页阅读");
 
     const allSourceFiles = collectNonWageSourceFiles(srcRoot);

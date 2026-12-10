@@ -89,6 +89,20 @@ function handleClick(event: MouseEvent) {
     event.stopPropagation();
   }
   emit("click", event);
+  if (
+    !props.newTab &&
+    router &&
+    targetLocation.value &&
+    !event.defaultPrevented &&
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  ) {
+    event.preventDefault();
+    void router.push(targetLocation.value);
+  }
 }
 </script>
 

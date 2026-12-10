@@ -398,8 +398,10 @@ export function resolveBusinessRecordRoute(
 }
 
 /**
- * 解析资料库归档行对应的业务原单路由。
- * 优先使用服务端返回的精确 contractId；否则按资料类型与业务编号（如结算编号、付款编号、零星采购编号）解析。
+ * 解析资料库归档行对应的业务原单或工作台路由。
+ * - 合同 / 结算 / 合同付款后端详情接口支持按 id 或编号（code）直接查询，直接穿透原单详情页；
+ * - 零星采购 / 零星材料付款 / 综合采购 / 费用与报销详情接口仅接受数据库 ID，资料库 businessRef 仅含编号，
+ *   以及项目支出 PDF 留档来源于 project_expense_request，均安全导航至对应工作台，杜绝 403/404 死链。
  */
 export function resolveArchiveBusinessRecordRoute(row: {
   documentType?: string | null;
@@ -417,25 +419,20 @@ export function resolveArchiveBusinessRecordRoute(row: {
   if (docType.includes("结算")) {
     return primaryRef ? resolveBusinessRecordRoute("settlement", primaryRef) : null;
   }
-  if (docType.includes("零星") && docType.includes("付款")) {
-    return primaryRef
-      ? resolveBusinessRecordRoute("spot_procurement_payment", primaryRef)
-      : null;
+  if (docType.includes("项目支出") || docType.includes("pdf留档")) {
+    return "/项目经营";
   }
-  if (docType.includes("零星") || docType.includes("采购") && primaryRef.toUpperCase().startsWith("LX")) {
-    return primaryRef
-      ? resolveBusinessRecordRoute("spot_procurement", primaryRef)
-      : null;
+  if (docType.includes("零星") && docType.includes("付款")) {
+    return { path: "/零星采购工作台", query: { tab: "payments" } };
+  }
+  if (docType.includes("零星") || (docType.includes("采购") && primaryRef.toUpperCase().startsWith("LX"))) {
+    return "/零星采购工作台";
   }
   if (docType.includes("综合采购")) {
-    return primaryRef
-      ? resolveBusinessRecordRoute("general_procurement", primaryRef)
-      : null;
+    return "/综合采购申请";
   }
   if (docType.includes("费用") || docType.includes("报销")) {
-    return primaryRef
-      ? resolveBusinessRecordRoute("expense_claim", primaryRef)
-      : null;
+    return "/费用与报销工作台";
   }
   if (docType.includes("付款")) {
     return primaryRef ? resolveBusinessRecordRoute("payment", primaryRef) : null;
@@ -446,17 +443,35 @@ export function resolveArchiveBusinessRecordRoute(row: {
   return null;
 }
 
+const CODE_CAPABLE_AUDIT_DETAIL_TYPES = new Set([
+  "contract",
+  "contract_version",
+  "合同",
+  "合同业务",
+  "合同版本",
+  "settlement",
+  "结算",
+  "结算业务",
+  "payment",
+  "payment_request",
+  "付款",
+  "付款业务"
+]);
+
 /**
- * 当审计日志因脱敏策略仅展示“相关业务”而不暴露裸数据库 ID 时，按业务类型返回可直达的对应业务工作台路由；
- * 登录、系统安全或无法定位的类型返回 null，保持纯文本降级。
+ * 解析审计日志行的业务跳转目标：
+ * - 硬删除草稿动作（记录已不存在）返回 null，保持纯文本降级；
+ * - 仅对后端详情接口支持按编号/ID 双向解析的类型（合同/结算/合同付款）在存在真实对象标识时直达详情页；
+ * - 其余脱敏为“相关业务”或仅持编号的业务类型，按业务类型直达对应业务工作台，登录/系统安全/未知类型返回 null。
  */
 export function resolveAuditBusinessRoute(row: {
+  action?: string | null;
   businessType?: string | null;
   businessTarget?: string | null;
 }): RouteLocationRaw | null {
-  const direct = resolveBusinessRecordRoute(row.businessType, row.businessTarget);
-  if (direct) {
-    return direct;
+  const normalizedAction = normalizeText(row.action);
+  if (normalizedAction.includes("删除") && normalizedAction.includes("草稿")) {
+    return null;
   }
 
   const normalizedType = normalizeText(row.businessType);
@@ -465,6 +480,13 @@ export function resolveAuditBusinessRoute(row: {
   const targetTrimmed = typeof row.businessTarget === "string" ? row.businessTarget.trim() : "";
   if (!targetTrimmed || targetTrimmed === "—" || targetTrimmed === "-" || targetTrimmed === "已删除草稿") {
     return null;
+  }
+
+  if (CODE_CAPABLE_AUDIT_DETAIL_TYPES.has(normalizedType)) {
+    const direct = resolveBusinessRecordRoute(row.businessType, row.businessTarget);
+    if (direct) {
+      return direct;
+    }
   }
 
   switch (normalizedType) {

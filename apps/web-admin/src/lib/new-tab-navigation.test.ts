@@ -98,18 +98,35 @@ describe("new-tab-navigation", () => {
     expect(pushSpy).toHaveBeenCalledWith("/结算管理/JS-002");
   });
 
-  it("rejects unsafe protocols and external redirects in internal route helper", () => {
+  it("rejects unsafe protocols, backslash/control-char open redirects, and external redirects", () => {
     expect(isSafeInternalHref("/合同管理/HT-1")).toBe(true);
     expect(isSafeInternalHref("//evil.example/phish")).toBe(false);
+    expect(isSafeInternalHref("/\\evil.example")).toBe(false);
+    expect(isSafeInternalHref("/\t/evil.example")).toBe(false);
+    expect(isSafeInternalHref("/\n/evil.example")).toBe(false);
+    expect(isSafeInternalHref("/\r/evil.example")).toBe(false);
+    expect(isSafeInternalHref("/foo\r\nbar")).toBe(false);
     expect(isSafeInternalHref("javascript:alert(1)")).toBe(false);
+    expect(isSafeInternalHref("java\tscript:alert(1)")).toBe(false);
+    expect(isSafeInternalHref("data:text/html,<script>alert(1)</script>")).toBe(false);
+    expect(isSafeInternalHref("vbscript:msgbox(1)")).toBe(false);
     expect(isSafeInternalHref("https://evil.example")).toBe(false);
 
     expect(isSafePreviewOrDownloadUrl("blob:https://jgzg.site/123")).toBe(true);
     expect(isSafePreviewOrDownloadUrl("/api/files/download?ticket=abc")).toBe(true);
+    expect(isSafePreviewOrDownloadUrl("https://jgzg.site/files/doc.pdf")).toBe(true);
+    expect(isSafePreviewOrDownloadUrl("/\\evil.example")).toBe(false);
+    expect(isSafePreviewOrDownloadUrl("/\t/evil.example")).toBe(false);
+    expect(isSafePreviewOrDownloadUrl("/\r\n/evil.example")).toBe(false);
     expect(isSafePreviewOrDownloadUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafePreviewOrDownloadUrl("java\tscript:alert(1)")).toBe(false);
+    expect(isSafePreviewOrDownloadUrl("data:text/html,hi")).toBe(false);
+    expect(isSafePreviewOrDownloadUrl("vbscript:msgbox(1)")).toBe(false);
 
     const openSpy = vi.fn(() => null);
     expect(openUrlInNewTab("javascript:alert(1)", { open: openSpy })).toBe(false);
+    expect(openUrlInNewTab("/\\evil.example", { open: openSpy })).toBe(false);
+    expect(openUrlInNewTab("/\t/evil.example", { open: openSpy })).toBe(false);
     expect(openSpy).not.toHaveBeenCalled();
   });
 

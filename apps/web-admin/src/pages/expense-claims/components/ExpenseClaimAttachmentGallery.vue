@@ -8,7 +8,7 @@ import {
 import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { formatBeijingDateTime } from "../../../lib/date-display";
-import { openUrlInNewTab } from "../../../lib/new-tab-navigation";
+import { openBlobInNewTab } from "../../../lib/new-tab-navigation";
 
 const LayoutPdfPreview = defineAsyncComponent(
   () => import("../../../components/files/LayoutPdfPreview.vue")
@@ -26,6 +26,7 @@ const PREVIEWABLE_IMAGE_MIMES = new Set([
 interface PreviewEntry {
   status: "idle" | "loading" | "ready" | "error";
   objectUrl: string;
+  blob: Blob | null;
   error: string;
 }
 
@@ -144,7 +145,7 @@ async function loadPreviewForItem(item: AttachmentItem, generation: number) {
   const current = previews[item.fileId];
   if (current && (current.status === "loading" || current.status === "ready")) return;
 
-  previews[item.fileId] = { status: "loading", objectUrl: "", error: "" };
+  previews[item.fileId] = { status: "loading", objectUrl: "", blob: null, error: "" };
   try {
     const result = await readExpenseAttachmentWithCapability(
       item.fileId,
@@ -160,6 +161,7 @@ async function loadPreviewForItem(item: AttachmentItem, generation: number) {
     previews[item.fileId] = {
       status: "ready",
       objectUrl,
+      blob: result.blob,
       error: ""
     };
   } catch (failure) {
@@ -167,6 +169,7 @@ async function loadPreviewForItem(item: AttachmentItem, generation: number) {
     previews[item.fileId] = {
       status: "error",
       objectUrl: "",
+      blob: null,
       error: formatUnknownApiError(failure, "附件加载失败，请点击重试或下载原件查看")
     };
   }
@@ -251,8 +254,8 @@ function resetTransform() {
 }
 
 function openFullscreenInNewTab() {
-  if (fullscreenPreview.value?.status !== "ready" || !fullscreenPreview.value.objectUrl) return;
-  openUrlInNewTab(fullscreenPreview.value.objectUrl);
+  if (fullscreenPreview.value?.status !== "ready" || !fullscreenPreview.value.blob) return;
+  openBlobInNewTab(fullscreenPreview.value.blob);
 }
 
 function rotateImage() {
@@ -570,7 +573,7 @@ onBeforeUnmount(() => {
               </t-button>
             </template>
             <t-button
-              v-if="fullscreenPreview?.status === 'ready' && fullscreenPreview.objectUrl"
+              v-if="fullscreenPreview?.status === 'ready' && fullscreenPreview.blob"
               size="small"
               variant="outline"
               @click="openFullscreenInNewTab"

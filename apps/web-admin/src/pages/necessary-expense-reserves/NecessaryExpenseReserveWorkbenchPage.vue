@@ -168,26 +168,59 @@ function closeEntryDetail() {
   clearRouteQueryKeys(router, route, ["recordId"]);
 }
 
-function syncRecordIdFromRoute() {
-  const targetId = routeRecordId.value;
-  if (!targetId) return;
-  const direct = rows.value.find((row) => row.id === targetId);
-  if (direct) {
-    selectedEntryId.value = direct.id;
-    detailVisible.value = true;
-    return;
+function findMatchingEntryId(
+  items: NecessaryExpenseReserveReadModel[],
+  targetId: string
+): string | null {
+  for (const item of items) {
+    const direct = item.entries.find((entry) => entry.id === targetId);
+    if (direct) return direct.id;
   }
-  const byReserve = reserves.value.find((item) => item.id === targetId);
+  const byReserve = items.find((item) => item.id === targetId);
   const latestEntry = byReserve?.entries.at(-1);
-  if (latestEntry) {
-    selectedEntryId.value = latestEntry.id;
+  return latestEntry ? latestEntry.id : null;
+}
+
+function syncRecordIdFromRoute(): boolean {
+  const targetId = routeRecordId.value;
+  if (!targetId) return false;
+  const matchedEntryId = findMatchingEntryId(reserves.value, targetId);
+  if (matchedEntryId) {
+    selectedEntryId.value = matchedEntryId;
     detailVisible.value = true;
+    return true;
   }
+  return false;
+}
+
+async function resolveDeepLinkedRecord(targetId: string, allowCrossProjectSearch: boolean) {
+  if (syncRecordIdFromRoute()) return;
+  if (allowCrossProjectSearch) {
+    for (const candidate of projects.value) {
+      if (candidate.id === selectedProjectId.value) continue;
+      try {
+        const workbench = await fetchNecessaryExpenseReserveWorkbench(candidate.id);
+        const matchedEntryId = findMatchingEntryId(workbench.reserves, targetId);
+        if (matchedEntryId) {
+          selectedProjectId.value = candidate.id;
+          reserves.value = workbench.reserves;
+          capabilities.value = workbench.capabilities;
+          profile.value = await fetchProjectOperatingProfile(candidate.id);
+          selectedEntryId.value = matchedEntryId;
+          detailVisible.value = true;
+          return;
+        }
+      } catch {
+        // Ignore unauthorized or failed project probe and continue searching remaining visible projects.
+      }
+    }
+  }
+  errorMessage.value = "未找到对应的必要费用准备记录，可能无查看权限或记录不存在。";
 }
 
 watch(routeRecordId, (nextRecordId) => {
   if (!nextRecordId) return;
-  syncRecordIdFromRoute();
+  void resolveDeepLinkedRecord(nextRecordId, !readSingleRouteQuery(route.query, "projectId"));
 });
 
 function selectEntryAction(
@@ -226,10 +259,14 @@ onMounted(loadInitial);
 
 async function loadInitial() {
   loading.value = true;
+  const hasExplicitProjectQuery = Boolean(readSingleRouteQuery(route.query, "projectId"));
   try {
     projects.value = await fetchProjects();
     selectedProjectId.value ||= projects.value[0]?.id ?? "";
     await loadWorkbench();
+    if (routeRecordId.value) {
+      await resolveDeepLinkedRecord(routeRecordId.value, !hasExplicitProjectQuery);
+    }
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "加载必要费用准备工作台失败");
   } finally {
@@ -250,7 +287,9 @@ async function loadWorkbench() {
 }
 
 async function changeProject() {
+  detailVisible.value = false;
   selectedEntryId.value = "";
+  clearRouteQueryKeys(router, route, ["recordId"]);
   reserves.value = [];
   profile.value = null;
   capabilities.value = { ...emptyCapabilities };
