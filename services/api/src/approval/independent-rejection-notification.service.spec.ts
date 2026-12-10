@@ -134,38 +134,56 @@ describe("IndependentRejectionNotificationService（独立审核退回与已签�
     expect(sent).toHaveLength(1);
   });
 
-  it("已签结算提交待复核按人去重走结算待办模板；已办结或停用账号自动取消不外发", async () => {
-    const store = createSyntheticStore();
-    const sent: Array<{ phone: string; route: ApprovalSmsRoute }> = [];
-    const sms = {
-      available: () => true,
-      sendForRoute: jest.fn(async (phone: string, route: ApprovalSmsRoute): Promise<SmsOutcome> => {
-        sent.push({ phone, route });
-        return { status: "accepted", message: "ok", receipt: "serial-2" };
-      })
-    } as unknown as ApprovalSmsService;
-    const service = new IndependentRejectionNotificationService(store.client as unknown as PrismaService, sms);
+  it("默认汇总模式下新待办 afterCommit 不立即外发，由定时汇总核验有效候选并自动取消已办结/停用；关闭汇总时可回退即时发送", async () => {
+    const originalDigest = process.env.APPROVAL_SMS_DIGEST_ENABLED;
+    try {
+      delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
+      const store = createSyntheticStore();
+      const sent: Array<{ phone: string; route: ApprovalSmsRoute }> = [];
+      const sms = {
+        available: () => true,
+        sendForRoute: jest.fn(async (phone: string, route: ApprovalSmsRoute): Promise<SmsOutcome> => {
+          sent.push({ phone, route });
+          return { status: "accepted", message: "ok", receipt: "serial-2" };
+        })
+      } as unknown as ApprovalSmsService;
+      const service = new IndependentRejectionNotificationService(store.client as unknown as PrismaService, sms);
 
-    await service.queueDuty(store.client as never, {
-      domain: "settlement",
-      reviewKind: "signed_settlement",
-      businessId: "ss-1",
-      recipientUserIds: ["user-director-1", "user-director-1", "user-inactive"],
-      actorUserId: "user-applicant",
-      eventKey: "submit:1"
-    });
-    await service.queueDuty(store.client as never, {
-      domain: "settlement",
-      reviewKind: "signed_settlement",
-      businessId: "ss-done",
-      recipientUserIds: ["user-director-2"],
-      actorUserId: "user-applicant",
-      eventKey: "submit:1"
-    });
+      await service.queueDuty(store.client as never, {
+        domain: "settlement",
+        reviewKind: "signed_settlement",
+        businessId: "ss-1",
+        recipientUserIds: ["user-director-1", "user-director-1", "user-inactive"],
+        actorUserId: "user-applicant",
+        eventKey: "submit:1"
+      });
+      await service.queueDuty(store.client as never, {
+        domain: "settlement",
+        reviewKind: "signed_settlement",
+        businessId: "ss-done",
+        recipientUserIds: ["user-director-2"],
+        actorUserId: "user-applicant",
+        eventKey: "submit:1"
+      });
 
-    await service.afterCommit();
-    expect(sent).toEqual([{ phone: "13800000002", route: { domain: "settlement", kind: "duty" } }]);
-    const cancelled = store.auditLogs.filter(row => row.action === "cancelled");
-    expect(cancelled).toHaveLength(2);
+      // 默认开启工作日汇总：afterCommit 绝不立即外发 duty 新待办
+      await service.afterCommit();
+      expect(sent).toEqual([]);
+
+      // 汇总窗口实时核验：有效待办返回候选（domain=settlement），停用/已办结标 cancelled
+      const candidates = await (service as unknown as { collectDigestCandidates(): Promise<Array<{ recipientId: string; domain: string }>> }).collectDigestCandidates();
+      expect(candidates).toHaveLength(1);
+      expect(candidates[0]).toMatchObject({ recipientId: "user-director-1", domain: "settlement" });
+      const cancelled = store.auditLogs.filter(row => row.action === "cancelled");
+      expect(cancelled).toHaveLength(2);
+
+      // 显式关闭汇总模式（APPROVAL_SMS_DIGEST_ENABLED=false）：恢复即时发送兼容
+      process.env.APPROVAL_SMS_DIGEST_ENABLED = "false";
+      await service.afterCommit();
+      expect(sent).toEqual([{ phone: "13800000002", route: { domain: "settlement", kind: "duty" } }]);
+    } finally {
+      if (originalDigest === undefined) delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
+      else process.env.APPROVAL_SMS_DIGEST_ENABLED = originalDigest;
+    }
   });
 });

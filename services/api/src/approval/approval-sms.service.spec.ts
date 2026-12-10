@@ -156,6 +156,120 @@ describe("短信服务边界（不连接真实短信服务）", () => {
     ]);
   });
 
+  it("新增 15 条纯文字无变量模板（3 汇总 + 3 岗位细分 + 9 人工催办）全命中且零变量", async () => {
+    const service = enabled();
+    Object.assign(process.env, {
+      APPROVAL_SMS_TEMPLATE_MORNING_DIGEST_ID: "tpl-morning-digest",
+      APPROVAL_SMS_TEMPLATE_AFTERNOON_DIGEST_ID: "tpl-afternoon-digest",
+      APPROVAL_SMS_TEMPLATE_OVERDUE_WITH_NEW_ID: "tpl-overdue-with-new",
+      APPROVAL_SMS_TEMPLATE_PAYMENT_EXECUTION_DUTY_ID: "tpl-pay-exec-duty",
+      APPROVAL_SMS_TEMPLATE_SEAL_ARCHIVE_DUTY_ID: "tpl-seal-archive-duty",
+      APPROVAL_SMS_TEMPLATE_EMPLOYEE_ONBOARDING_DUTY_ID: "tpl-onboarding-duty",
+      APPROVAL_SMS_TEMPLATE_CONTRACT_REMIND_ID: "tpl-contract-remind",
+      APPROVAL_SMS_TEMPLATE_SETTLEMENT_REMIND_ID: "tpl-settlement-remind",
+      APPROVAL_SMS_TEMPLATE_PAYMENT_REMIND_ID: "tpl-payment-remind",
+      APPROVAL_SMS_TEMPLATE_PROCUREMENT_REMIND_ID: "tpl-procurement-remind",
+      APPROVAL_SMS_TEMPLATE_EXPENSE_REMIND_ID: "tpl-expense-remind",
+      APPROVAL_SMS_TEMPLATE_FUND_LEDGER_REMIND_ID: "tpl-fund-remind",
+      APPROVAL_SMS_TEMPLATE_SEAL_ARCHIVE_REMIND_ID: "tpl-seal-archive-remind",
+      APPROVAL_SMS_TEMPLATE_EMPLOYEE_ONBOARDING_REMIND_ID: "tpl-onboarding-remind",
+      APPROVAL_SMS_TEMPLATE_GENERIC_REMIND_ID: "tpl-generic-remind"
+    });
+    const fetchMock = jest.spyOn(global, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ Response: { SendStatusSet: [{ Code: "Ok", PhoneNumber: "+8613800000000", SerialNo: "ok-new" }] } }))
+    );
+
+    await service.sendDigest("13800000000", "morning_digest");
+    await service.sendDigest("13800000000", "afternoon_digest");
+    await service.sendDigest("13800000000", "overdue_with_new");
+    await service.sendForRoute("13800000000", { domain: "payment_execution", kind: "duty" });
+    await service.sendForRoute("13800000000", { domain: "seal_archive", kind: "duty" });
+    await service.sendForRoute("13800000000", { domain: "employee_onboarding", kind: "duty" });
+    await service.sendRemind("13800000000", "contract");
+    await service.sendRemind("13800000000", "settlement");
+    await service.sendRemind("13800000000", "payment");
+    await service.sendRemind("13800000000", "procurement");
+    await service.sendRemind("13800000000", "expense");
+    await service.sendRemind("13800000000", "fund_ledger");
+    await service.sendRemind("13800000000", "seal_archive");
+    await service.sendRemind("13800000000", "employee_onboarding");
+    await service.sendRemind("13800000000", "generic");
+
+    const sentTemplates = fetchMock.mock.calls.map(([, init]) => {
+      const parsed = JSON.parse(String(init?.body)) as { TemplateId: string; TemplateParamSet: unknown[] };
+      expect(parsed.TemplateParamSet).toEqual([]);
+      return parsed.TemplateId;
+    });
+    expect(sentTemplates).toEqual([
+      "tpl-morning-digest",
+      "tpl-afternoon-digest",
+      "tpl-overdue-with-new",
+      "tpl-pay-exec-duty",
+      "tpl-seal-archive-duty",
+      "tpl-onboarding-duty",
+      "tpl-contract-remind",
+      "tpl-settlement-remind",
+      "tpl-payment-remind",
+      "tpl-procurement-remind",
+      "tpl-expense-remind",
+      "tpl-fund-remind",
+      "tpl-seal-archive-remind",
+      "tpl-onboarding-remind",
+      "tpl-generic-remind"
+    ]);
+  });
+
+  it("新增 15 条模板按规格 4.4.3 逐级平滑回退且拒绝复用旧带参模板", () => {
+    const baseEnv: NodeJS.ProcessEnv = {
+      APPROVAL_SMS_GENERIC_TEMPLATE_ID: "generic-id",
+      APPROVAL_SMS_TEMPLATE_ID: "legacy-3",
+      APPROVAL_SMS_RICH_TEMPLATE_ID: "legacy-5",
+      APPROVAL_SMS_TEMPLATE_OVERDUE_ID: "overdue-id",
+      APPROVAL_SMS_TEMPLATE_PAYMENT_DUTY_ID: "payment-duty-id",
+      APPROVAL_SMS_TEMPLATE_CONTRACT_DUTY_ID: "contract-duty-id",
+      APPROVAL_SMS_TEMPLATE_GENERIC_REMIND_ID: "generic-remind-id"
+    };
+    // overdue_with_new -> overdue -> generic
+    expect(resolveTencentSmsTemplateId({ domain: "generic", kind: "overdue_with_new" }, baseEnv)).toBe("overdue-id");
+    expect(
+      resolveTencentSmsTemplateId({ domain: "generic", kind: "overdue_with_new" }, {
+        ...baseEnv,
+        APPROVAL_SMS_TEMPLATE_OVERDUE_WITH_NEW_ID: "legacy-3",
+        APPROVAL_SMS_TEMPLATE_OVERDUE_ID: ""
+      })
+    ).toBe("generic-id");
+    // morning/afternoon_digest -> generic
+    expect(resolveTencentSmsTemplateId({ domain: "generic", kind: "morning_digest" }, baseEnv)).toBe("generic-id");
+    expect(resolveTencentSmsTemplateId({ domain: "generic", kind: "afternoon_digest" }, baseEnv)).toBe("generic-id");
+    // payment_execution -> payment -> generic
+    expect(resolveTencentSmsTemplateId({ domain: "payment_execution", kind: "duty" }, baseEnv)).toBe("payment-duty-id");
+    expect(
+      resolveTencentSmsTemplateId({ domain: "payment_execution", kind: "duty" }, {
+        ...baseEnv,
+        APPROVAL_SMS_TEMPLATE_PAYMENT_EXECUTION_DUTY_ID: "legacy-5",
+        APPROVAL_SMS_TEMPLATE_PAYMENT_DUTY_ID: ""
+      })
+    ).toBe("generic-id");
+    // seal_archive -> contract -> generic
+    expect(resolveTencentSmsTemplateId({ domain: "seal_archive", kind: "duty" }, baseEnv)).toBe("contract-duty-id");
+    // employee_onboarding -> generic
+    expect(resolveTencentSmsTemplateId({ domain: "employee_onboarding", kind: "duty" }, baseEnv)).toBe("generic-id");
+    // remind(domain) -> generic_remind -> duty(domain) chain -> generic
+    expect(resolveTencentSmsTemplateId({ domain: "seal_archive", kind: "remind" }, baseEnv)).toBe("generic-remind-id");
+    expect(
+      resolveTencentSmsTemplateId({ domain: "seal_archive", kind: "remind" }, {
+        ...baseEnv,
+        APPROVAL_SMS_TEMPLATE_GENERIC_REMIND_ID: ""
+      })
+    ).toBe("contract-duty-id");
+    expect(
+      resolveTencentSmsTemplateId({ domain: "employee_onboarding", kind: "remind" }, {
+        ...baseEnv,
+        APPROVAL_SMS_TEMPLATE_GENERIC_REMIND_ID: ""
+      })
+    ).toBe("generic-id");
+  });
+
   it("细分模板缺失或复用旧带参模板时按级平滑回退", () => {
     const baseEnv: NodeJS.ProcessEnv = {
       APPROVAL_SMS_GENERIC_TEMPLATE_ID: "generic-id",
@@ -200,7 +314,13 @@ describe("短信服务边界（不连接真实短信服务）", () => {
       ["project_financing_quota", "fund_ledger"],
       ["contract_bank_verification", "fund_ledger"],
       ["takeover_review", "fund_ledger"],
-      ["employee_registration", "generic"]
+      ["registered_payment_execution", "payment_execution"],
+      ["spot_payment_execution_duty_notification", "payment_execution"],
+      ["expense_claim_funding_duty_notification", "payment_execution"],
+      ["contract_seal", "seal_archive"],
+      ["contract_archive", "seal_archive"],
+      ["settlement_archive", "seal_archive"],
+      ["employee_registration", "employee_onboarding"]
     ];
     for (const [businessType, expected] of cases) {
       expect(resolveSmsDomainFromBusinessType(businessType)).toBe(expected);

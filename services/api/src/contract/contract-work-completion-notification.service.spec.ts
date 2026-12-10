@@ -342,3 +342,11 @@ describe("合同履约确认待办短信的派发与重试", () => {
     expect(await rebased.retry("version", "director", "foreign")).toBeNull();
   });
 });
+
+// Legacy per-service direct dispatch protocol tests run with digest batching disabled.
+const __origApprovalSmsDigestEnabled = process.env.APPROVAL_SMS_DIGEST_ENABLED;
+beforeEach(() => { process.env.APPROVAL_SMS_DIGEST_ENABLED = "false"; });
+afterAll(() => {
+  if (__origApprovalSmsDigestEnabled === undefined) delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
+  else process.env.APPROVAL_SMS_DIGEST_ENABLED = __origApprovalSmsDigestEnabled;
+});

@@ -172,3 +172,11 @@ it("付款最终驳回或退回申请人时入队一条修改提醒，派发后�
   expect(sms.send).toHaveBeenCalledTimes(2);
   await expect(service.retry(payment.id, "author", retried.attemptId)).rejects.toThrow("仅确认发送失败");
 });
+
+// Legacy per-service direct dispatch protocol tests run with digest batching disabled.
+const __origApprovalSmsDigestEnabled = process.env.APPROVAL_SMS_DIGEST_ENABLED;
+beforeEach(() => { process.env.APPROVAL_SMS_DIGEST_ENABLED = "false"; });
+afterAll(() => {
+  if (__origApprovalSmsDigestEnabled === undefined) delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
+  else process.env.APPROVAL_SMS_DIGEST_ENABLED = __origApprovalSmsDigestEnabled;
+});

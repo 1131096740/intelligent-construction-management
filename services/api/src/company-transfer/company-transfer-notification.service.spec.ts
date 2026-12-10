@@ -300,3 +300,11 @@ it("公司互转出款与到账待办短信仅发给出纳（finance_staff），
   expect(sms.sendDutyIntent).toHaveBeenCalledTimes(1);
   expect(sms.sendDutyIntent).toHaveBeenCalledWith("138-cashier", expect.objectContaining({ businessCode: "HZ-TARGETED" }));
 });
+
+// Legacy per-service direct dispatch protocol tests run with digest batching disabled.
+const __origApprovalSmsDigestEnabled = process.env.APPROVAL_SMS_DIGEST_ENABLED;
+beforeEach(() => { process.env.APPROVAL_SMS_DIGEST_ENABLED = "false"; });
+afterAll(() => {
+  if (__origApprovalSmsDigestEnabled === undefined) delete process.env.APPROVAL_SMS_DIGEST_ENABLED;
+  else process.env.APPROVAL_SMS_DIGEST_ENABLED = __origApprovalSmsDigestEnabled;
+});

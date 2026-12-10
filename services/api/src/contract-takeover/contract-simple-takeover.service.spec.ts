@@ -3,6 +3,7 @@ import { Test } from "@nestjs/testing";
 import { Prisma } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
+import { IndependentRejectionNotificationService } from "../approval/independent-rejection-notification.service";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
@@ -213,6 +214,8 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       $transaction: jest.fn((cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
     };
 
+    const queueDuty = jest.fn().mockResolvedValue(true);
+    const afterCommit = jest.fn().mockResolvedValue(undefined);
     const module = await Test.createTestingModule({
       providers: [
         ContractSimpleTakeoverService,
@@ -229,6 +232,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         { provide: FileService, useValue: {} },
         { provide: ContractNumberingService, useValue: {} },
         { provide: ApprovalSmsService, useValue: { available: jest.fn().mockReturnValue(true), send: sendSms } },
+        { provide: IndependentRejectionNotificationService, useValue: { queueDuty, afterCommit } },
         { provide: OperatingSourceReplayService, useValue: { append: jest.fn() } },
         { provide: OperationalWriteFreezeService, useValue: { assertCanWrite: jest.fn() } }
       ]
@@ -238,8 +242,18 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     const result = await service.submitReview("takeover-1", "staff-1");
 
     expect(result.takeover.takeoverStatus).toBe("pending_finance");
-    expect(sendSms).toHaveBeenCalledTimes(1);
-    expect(sendSms).toHaveBeenCalledWith("13800001005", "历史合同期初金额核对", "财务");
+    expect(sendSms).not.toHaveBeenCalled();
+    expect(queueDuty).toHaveBeenCalledTimes(1);
+    expect(queueDuty).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        domain: "fund_ledger",
+        reviewKind: "contract_simple_takeover_finance",
+        businessId: "takeover-1",
+        recipientUserIds: ["finance-1"],
+        actorUserId: "staff-1"
+      })
+    );
   });
 
   it("blocks non-contract-director users from approving a takeover review", async () => {
@@ -1413,6 +1427,8 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       ...baseTakeover,
       takeoverStatus: "draft"
     });
+    const queueDuty = jest.fn().mockResolvedValue(true);
+    const afterCommit = jest.fn().mockResolvedValue(undefined);
     const submitModule = await Test.createTestingModule({
       providers: [
         ContractSimpleTakeoverService,
@@ -1429,6 +1445,7 @@ describe("ContractSimpleTakeoverService unit tests", () => {
         { provide: FileService, useValue: {} },
         { provide: ContractNumberingService, useValue: {} },
         { provide: ApprovalSmsService, useValue: { available: jest.fn().mockReturnValue(true), send: sendSms } },
+        { provide: IndependentRejectionNotificationService, useValue: { queueDuty, afterCommit } },
         { provide: OperatingSourceReplayService, useValue: { append: jest.fn() } },
         { provide: OperationalWriteFreezeService, useValue: { assertCanWrite: jest.fn() } }
       ]
@@ -1445,8 +1462,17 @@ describe("ContractSimpleTakeoverService unit tests", () => {
       where: { id: { in: ["accountant-1", "cashier-1"] }, isActive: true },
       select: { id: true, name: true, phone: true }
     });
-    expect(sendSms).toHaveBeenCalledTimes(2);
-    expect(sendSms).toHaveBeenCalledWith("13800001005", "历史合同期初金额核对", "财务");
-    expect(sendSms).toHaveBeenCalledWith("13800001006", "历史合同期初金额核对", "财务");
+    expect(sendSms).not.toHaveBeenCalled();
+    expect(queueDuty).toHaveBeenCalledTimes(1);
+    expect(queueDuty).toHaveBeenCalledWith(
+      submitTx,
+      expect.objectContaining({
+        domain: "fund_ledger",
+        reviewKind: "contract_simple_takeover_finance",
+        businessId: "takeover-cashier-1",
+        recipientUserIds: ["accountant-1", "cashier-1"],
+        actorUserId: "staff-1"
+      })
+    );
   });
 });
