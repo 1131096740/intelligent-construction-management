@@ -53,6 +53,13 @@
           一键打包电子归档 (ZIP)
         </t-button>
         <t-button
+          v-if="isEffectiveContract"
+          variant="outline"
+          @click="counterpartyStatementDialog = true"
+        >
+          生成《工程款对账单》
+        </t-button>
+        <t-button
           v-if="contractDetail?.richBodyLifecycle?.status === 'effective'"
           variant="outline"
           @click="router.push('/合同台账')"
@@ -108,6 +115,12 @@
         :message="archiveBundleError"
       />
     </t-dialog>
+
+    <ContractCounterpartyStatementDialog
+      v-if="isEffectiveContract && contractDetail"
+      v-model:visible="counterpartyStatementDialog"
+      :contract-key="contractDetail.id"
+    />
 
     <BusinessFeedback
       v-if="v2ConfirmedRefreshWarning"
@@ -893,6 +906,7 @@
 <script setup lang="ts">
 import type { ContractSigningCompletion } from "./use-contract-signed-archive";
 import ContractDetailFundsTab from "./components/ContractDetailFundsTab.vue";
+import ContractCounterpartyStatementDialog from "./components/ContractCounterpartyStatementDialog.vue";
 import ContractDetailOverviewSection, {
   type ContractOverviewDocument
 } from "./components/ContractDetailOverviewSection.vue";
@@ -1360,6 +1374,7 @@ type ContractDocument = ContractOverviewDocument;
 const documentBusy = ref(false);
 const documentPreview = ref<{ name: string; url: string; type: "pdf" | "image"; objectUrl: boolean } | null>(null);
 const archiveBundleDialog = ref(false);
+const counterpartyStatementDialog = ref(false);
 const archiveBundleBusy = ref(false);
 const archiveBundleError = ref("");
 const supplementBusy = ref(false);
@@ -1374,6 +1389,7 @@ watch(() => [routeContractId(), routeVersionId(), contractDetail.value?.contract
     if (next.every((value, index) => value === previous[index])) return;
     closeDocumentPreview();
     archiveBundleDialog.value = false;
+    counterpartyStatementDialog.value = false;
     archiveBundleError.value = "";
   }, { flush: "sync" }
 );
@@ -2124,6 +2140,7 @@ async function downloadArchiveBundle() {
     if (!current()) return;
     saveBlob(file.blob, file.fileName);
     archiveBundleDialog.value = false;
+    counterpartyStatementDialog.value = false;
   } catch (error) {
     if (current()) archiveBundleError.value = formatUnknownApiError(error, "打包下载档案失败，请重试");
   } finally {

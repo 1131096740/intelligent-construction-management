@@ -59,7 +59,8 @@ export class JwtAuthGuard implements CanActivate {
       id: user.id,
       name: user.name,
       phone: user.phone,
-      sessionVersion: user.sessionVersion
+      sessionVersion: user.sessionVersion,
+      ...(payload.sid ? { sessionId: payload.sid } : {})
     };
 
     const requestCtx = getRequestAuthContext(this.prisma, this.prisma);

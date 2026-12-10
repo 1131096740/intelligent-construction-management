@@ -48,6 +48,8 @@ import { OperatingTakeoverModule } from "./operating-takeover/operating-takeover
 import { PaymentModule } from "./payment/payment.module";
 import { PdfModule } from "./pdf/pdf.module";
 import { SecurityModule } from "./security/security.module";
+import { StatementsModule } from "./statements/statements.module";
+import { SystemHealthModule } from "./system-health/system-health.module";
 import { ProjectExpenseModule } from "./project-expense/project-expense.module";
 import { ProjectCloseProfitModule } from "./project-close-profit/project-close-profit.module";
 import { ProjectModule } from "./project/project.module";
@@ -64,6 +66,7 @@ import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/tem
     DatabaseModule,
     OrganizationModule,
     ProjectModule,
+    StatementsModule,
     ContractModule,
     ContractBillModule,
     ContractDocumentModule,
@@ -111,7 +114,8 @@ import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/tem
     AuthModule,
     JxcSsoModule,
     PdfModule,
-    SecurityModule
+    SecurityModule,
+    SystemHealthModule
   ],
   controllers: [HealthController],
   providers: [

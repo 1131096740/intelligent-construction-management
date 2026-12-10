@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  assertReadOnlySqlOnly,
+  CONSISTENCY_SQL_CHECKS,
+  evaluateConsistencySnapshot,
+  formatBossWeeklyDigest,
+  runWatchdogCli,
+  SECURITY_SUMMARY_SQL
+} from "./weekly-consistency-and-boss-digest.mjs";
+
+const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const DRILL_SCRIPT = join(REPO_ROOT, "deploy/ops/monthly-cos-restore-drill.sh");
+const WATCHDOG_SCRIPT = join(REPO_ROOT, "scripts/ops/weekly-consistency-and-boss-digest.mjs");
+
+test("monthly-cos-restore-drill.sh passes bash syntax check and enforces cleanup trap", () => {
+  execFileSync("bash", ["-n", DRILL_SCRIPT], { encoding: "utf8" });
+  const source = readFileSync(DRILL_SCRIPT, "utf8");
+  assert.match(source, /trap cleanup EXIT INT TERM/);
+  assert.match(source, /docker rm --force --volumes/);
+  assert.match(source, /--dry-run/);
+});
+
+test("monthly-cos-restore-drill.sh validates local dump SHA-256 and writes atomic JSON receipt in --dry-run", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jg-m4-drill-test-"));
+  try {
+    const dumpFile = join(dir, "sample-20261210.dump");
+    const checksumFile = `${dumpFile}.sha256`;
+    const receiptFile = join(dir, "receipts", "monthly-drill.json");
+    const content = Buffer.from("synthetic-pg-dump-payload-for-dry-run");
+    writeFileSync(dumpFile, content);
+    const digest = createHash("sha256").update(content).digest("hex");
+    writeFileSync(checksumFile, `${digest}  sample-20261210.dump\n`);
+
+    const stdout = execFileSync(
+      "bash",
+      [DRILL_SCRIPT, "--dry-run", "--local-dump", dumpFile, "--receipt-file", receiptFile],
+      { encoding: "utf8" }
+    );
+    assert.match(stdout, /\[DRY-RUN\]/);
+
+    const receipt = JSON.parse(readFileSync(receiptFile, "utf8"));
+    assert.equal(receipt.status, "dry_run");
+    assert.equal(receipt.backupKey, "sample-20261210.dump");
+    assert.equal(receipt.sha256Verified, true);
+    assert.match(receipt.summary, /SHA-256/);
+
+    // Tampered checksum must fail closed and record failed receipt
+    writeFileSync(checksumFile, `${"0".repeat(64)}  sample-20261210.dump\n`);
+    assert.throws(() => {
+      execFileSync(
+        "bash",
+        [DRILL_SCRIPT, "--dry-run", "--local-dump", dumpFile, "--receipt-file", receiptFile],
+        { encoding: "utf8", stdio: "pipe" }
+      );
+    });
+    const failedReceipt = JSON.parse(readFileSync(receiptFile, "utf8"));
+    assert.equal(failedReceipt.status, "failed");
+    assert.equal(failedReceipt.sha256Verified, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("weekly-consistency-and-boss-digest.mjs enforces read-only SQL on every built-in check", () => {
+  assert.equal(CONSISTENCY_SQL_CHECKS.length, 5);
+  for (const check of CONSISTENCY_SQL_CHECKS) {
+    assert.doesNotThrow(() => assertReadOnlySqlOnly(check.sql));
+  }
+  assert.doesNotThrow(() => assertReadOnlySqlOnly(SECURITY_SUMMARY_SQL));
+  assert.throws(() => assertReadOnlySqlOnly("DELETE FROM \"AuditLog\";"));
+  assert.throws(() => assertReadOnlySqlOnly("SELECT * FROM \"User\"; DROP TABLE \"User\";"));
+});
+
+test("evaluateConsistencySnapshot & formatBossWeeklyDigest render green and red plain-Chinese digests", () => {
+  const cleanReport = evaluateConsistencySnapshot({
+    generatedAt: "2026-12-10T01:00:00.000Z",
+    consistency: {},
+    security: {
+      windowDays: 7,
+      loginCount: 84,
+      failedLoginCount: 2,
+      twoFactorVerifiedCount: 4,
+      sessionRevokeCount: 1,
+      massDownloadAlertCount: 0,
+      exportAndDownloadCount: 19,
+      privilegeAndPasswordChanges: 1
+    }
+  });
+  assert.equal(cleanReport.overallStatus, "healthy");
+  assert.equal(cleanReport.totalViolationCount, 0);
+
+  const cleanDigest = formatBossWeeklyDigest(cleanReport);
+  assert.match(cleanDigest.subject, /全项平安/);
+  assert.match(cleanDigest.textBody, /绿灯通过/);
+  assert.match(cleanDigest.textBody, /正常登录：84 次/);
+
+  const alertReport = evaluateConsistencySnapshot({
+    generatedAt: "2026-12-10T01:00:00.000Z",
+    consistency: {
+      overpaid_settlements: [{ ref: "JS-2026-009" }],
+      outbox_dead_letters: [{ ref: "outbox-1" }, { ref: "outbox-2" }]
+    },
+    security: {
+      windowDays: 7,
+      loginCount: 40,
+      failedLoginCount: 18,
+      twoFactorVerifiedCount: 2,
+      sessionRevokeCount: 3,
+      massDownloadAlertCount: 1,
+      exportAndDownloadCount: 62,
+      privilegeAndPasswordChanges: 2
+    }
+  });
+  assert.equal(alertReport.overallStatus, "critical");
+  assert.equal(alertReport.totalViolationCount, 3);
+
+  const alertDigest = formatBossWeeklyDigest(alertReport);
+  assert.match(alertDigest.subject, /需立即核查/);
+  assert.match(alertDigest.textBody, /红灯告警/);
+  assert.match(alertDigest.textBody, /JS-2026-009/);
+  assert.match(alertDigest.textBody, /高频批量下载告警：1 次/);
+});
+
+test("weekly-consistency-and-boss-digest.mjs CLI supports --dry-run, --fixture-file, --receipt-file, and --json", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jg-m4-watchdog-test-"));
+  try {
+    const fixtureFile = join(dir, "snapshot.json");
+    const receiptFile = join(dir, "weekly-receipt.json");
+    writeFileSync(
+      fixtureFile,
+      JSON.stringify({
+        generatedAt: "2026-12-10T01:00:00.000Z",
+        consistency: {
+          orphaned_active_files: [{ ref: "file-orphan-01" }]
+        },
+        security: {
+          windowDays: 7,
+          loginCount: 12,
+          failedLoginCount: 0,
+          twoFactorVerifiedCount: 1,
+          sessionRevokeCount: 0,
+          massDownloadAlertCount: 0,
+          exportAndDownloadCount: 5,
+          privilegeAndPasswordChanges: 0
+        }
+      })
+    );
+
+    const result = await runWatchdogCli([
+      "--dry-run",
+      "--fixture-file",
+      fixtureFile,
+      "--receipt-file",
+      receiptFile,
+      "--json"
+    ]);
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.report.overallStatus, "warning");
+    const parsedOut = JSON.parse(result.stdout);
+    assert.equal(parsedOut.overallStatus, "warning");
+    assert.equal(parsedOut.totalViolationCount, 1);
+
+    const savedReceipt = JSON.parse(readFileSync(receiptFile, "utf8"));
+    assert.equal(savedReceipt.mode, "dry_run");
+    assert.equal(savedReceipt.overallStatus, "warning");
+
+    // Verify direct Node CLI invocation defaults to --dry-run safely
+    const cliStdout = execFileSync(process.execPath, [WATCHDOG_SCRIPT, "--dry-run"], {
+      encoding: "utf8"
+    });
+    assert.match(cliStdout, /建工智管每周对账与安全简报/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

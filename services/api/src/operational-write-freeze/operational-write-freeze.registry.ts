@@ -97,7 +97,12 @@ export const OPERATIONAL_WRITE_ALLOWED_ACTIONS: ReadonlySet<string> = new Set([
   "AuthController.changePassword",
   "AuthController.login",
   "AuthController.logout",
-  "AuthController.refresh"
+  "AuthController.refresh",
+  "AuthController.resendTwoFactor",
+  "AuthController.revokeOtherSessions",
+  "AuthController.revokeSession",
+  "AuthController.verifyPassword",
+  "AuthController.verifyTwoFactor"
 ]);
 
 export function operationalWriteActionKey(

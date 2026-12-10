@@ -3,10 +3,13 @@ export interface AuthenticatedUser {
   name: string;
   phone: string | null;
   sessionVersion?: number;
+  sessionId?: string;
 }
 
 export interface AuthenticatedRequest {
   user?: AuthenticatedUser;
+  secure?: boolean;
+  socket?: { remoteAddress?: string };
   params?: Record<string, string | undefined>;
   query?: Record<string, string | undefined>;
   body?: Record<string, unknown>;
@@ -25,6 +28,7 @@ export interface JwtPayload {
   phone?: string | null;
   type: "access" | "refresh" | "application";
   ver?: number;
+  sid?: string;
   jti?: string;
   iat: number;
   exp: number;

@@ -1,0 +1,313 @@
+<template>
+  <t-card
+    title="登录设备与在线会话"
+    :bordered="true"
+    class="jg-sessions-card"
+  >
+    <template #actions>
+      <t-button
+        v-if="otherSessionCount > 0 && sessionActionEnabled('revoke_other_sessions')"
+        theme="danger"
+        variant="outline"
+        size="small"
+        :loading="revokeOthersBusy"
+        @click="revokeOthersDialogOpen = true"
+      >
+        下线其他所有设备（{{ otherSessionCount }}）
+      </t-button>
+    </template>
+
+    <t-alert
+      v-if="errorMessage"
+      theme="error"
+      :message="errorMessage"
+      class="jg-sessions-alert"
+    >
+      <template #operation>
+        <t-button variant="text" size="small" @click="loadSessions">重试</t-button>
+      </template>
+    </t-alert>
+
+    <t-alert
+      v-if="feedbackMessage"
+      :theme="feedbackTone"
+      :message="feedbackMessage"
+      class="jg-sessions-alert"
+    />
+
+    <t-skeleton
+      v-if="loading && !sessions.length"
+      :loading="true"
+      theme="paragraph"
+    />
+
+    <div v-else-if="sessions.length" class="jg-table-region">
+      <t-table
+        row-key="id"
+        size="small"
+        hover
+        :columns="columns"
+        :data="sessions"
+      >
+        <template #device="{ row }">
+          <div class="jg-session-device-cell">
+            <strong>{{ row.deviceLabel }}</strong>
+            <t-tag
+              v-if="row.isCurrent"
+              theme="primary"
+              variant="light"
+              size="small"
+            >
+              当前设备
+            </t-tag>
+          </div>
+        </template>
+        <template #ipAddress="{ row }">
+          <span class="jg-session-mono">{{ row.ipAddress }}</span>
+        </template>
+        <template #loginAt="{ row }">
+          <span class="jg-session-mono">{{ formatSessionTime(row.loginAt) }}</span>
+        </template>
+        <template #lastActiveAt="{ row }">
+          <span class="jg-session-mono">{{ formatSessionTime(row.lastActiveAt) }}</span>
+        </template>
+        <template #action="{ row }">
+          <span v-if="row.isCurrent" class="jg-session-current-note">本机使用中</span>
+          <t-button
+            v-else-if="sessionActionEnabled('revoke_session')"
+            variant="text"
+            theme="danger"
+            size="small"
+            class="jg-session-action-btn"
+            :loading="revokingId === row.id"
+            @click="confirmSingleRevoke(row)"
+          >
+            下线
+          </t-button>
+        </template>
+      </t-table>
+    </div>
+
+    <p v-else class="jg-sessions-empty">暂无其他活跃登录会话。</p>
+
+    <t-dialog
+      v-if="sessionActionEnabled('revoke_other_sessions')"
+      v-model:visible="revokeOthersDialogOpen"
+      header="确认下线其他所有设备"
+      confirm-btn="确认下线"
+      cancel-btn="取消"
+      theme="warning"
+      :confirm-loading="revokeOthersBusy"
+      @confirm="handleRevokeOthers"
+    >
+      <p class="jg-session-confirm-text">
+        确认立即下线除当前设备外的全部 {{ otherSessionCount }} 台在线设备？下线后这些设备将无法续期访问，本操作会写入安全审计日志。
+      </p>
+    </t-dialog>
+
+    <t-dialog
+      v-if="sessionActionEnabled('revoke_session')"
+      v-model:visible="singleRevokeDialogOpen"
+      header="确认下线该设备"
+      confirm-btn="确认下线"
+      cancel-btn="取消"
+      theme="warning"
+      :confirm-loading="Boolean(revokingId)"
+      @confirm="handleRevokeSingle"
+    >
+      <p v-if="pendingRevokeTarget" class="jg-session-confirm-text">
+        确认下线「{{ pendingRevokeTarget.deviceLabel }}」（IP：{{ pendingRevokeTarget.ipAddress }}）的登录会话？
+      </p>
+    </t-dialog>
+  </t-card>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref, shallowRef } from "vue";
+import {
+  fetchActiveSessions,
+  revokeActiveSession,
+  revokeOtherActiveSessions,
+  type ActiveSessionItem
+} from "../../../api/auth-sessions.api";
+import { formatUnknownApiError } from "../../../api/error-message";
+import { useAuthStore } from "../../../auth/auth.store";
+
+const props = defineProps<{
+  preloaded?: ActiveSessionItem[];
+}>();
+
+const auth = useAuthStore();
+const sessions = ref<ActiveSessionItem[]>(props.preloaded ? [...props.preloaded] : []);
+const sessionAvailableActions = shallowRef<Array<
+  "revoke_session" | "revoke_other_sessions"
+> | null>(null);
+const loading = ref(false);
+const errorMessage = ref("");
+const feedbackMessage = ref("");
+const feedbackTone = ref<"success" | "warning">("success");
+const revokeOthersDialogOpen = ref(false);
+const revokeOthersBusy = ref(false);
+const singleRevokeDialogOpen = ref(false);
+const pendingRevokeTarget = ref<ActiveSessionItem | null>(null);
+const revokingId = ref<string | null>(null);
+
+const otherSessionCount = computed(
+  () => sessions.value.filter((item) => !item.isCurrent).length
+);
+
+const columns = [
+  { colKey: "device", title: "登录设备", minWidth: 180 },
+  { colKey: "ipAddress", title: "登录 IP", width: 140 },
+  { colKey: "loginAt", title: "登录时间", width: 164 },
+  { colKey: "lastActiveAt", title: "最近活跃", width: 164 },
+  { colKey: "action", title: "操作", width: 100, align: "right" as const }
+];
+
+function formatSessionTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  const parts = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false
+  }).formatToParts(date);
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "00";
+  return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")}`;
+}
+
+function sessionActionEnabled(key: "revoke_session" | "revoke_other_sessions") {
+  return sessionAvailableActions.value !== null
+    && sessionAvailableActions.value.includes(key);
+}
+
+async function loadSessions() {
+  loading.value = true;
+  errorMessage.value = "";
+  try {
+    const result = await fetchActiveSessions();
+    sessions.value = result.sessions;
+    sessionAvailableActions.value = result.availableActions;
+  } catch (error) {
+    errorMessage.value = formatUnknownApiError(error, "读取在线设备清单失败，请稍后重试");
+  } finally {
+    loading.value = false;
+  }
+}
+
+function confirmSingleRevoke(item: ActiveSessionItem) {
+  pendingRevokeTarget.value = item;
+  singleRevokeDialogOpen.value = true;
+}
+
+let revokeSinglePromise: Promise<void> | null = null;
+let revokeOthersPromise: Promise<void> | null = null;
+
+function handleRevokeSingle() {
+  if (revokeSinglePromise) return revokeSinglePromise;
+  const target = pendingRevokeTarget.value;
+  if (!target) return;
+  revokingId.value = target.id;
+  feedbackMessage.value = "";
+  errorMessage.value = "";
+  const request = revokeActiveSession(target.id);
+  revokeSinglePromise = request
+    .then(async () => {
+      singleRevokeDialogOpen.value = false;
+      pendingRevokeTarget.value = null;
+      feedbackTone.value = "success";
+      feedbackMessage.value = `已下线设备「${target.deviceLabel}」。`;
+      await loadSessions();
+    })
+    .catch((error: unknown) => {
+      errorMessage.value = formatUnknownApiError(error, "下线设备失败，请稍后重试");
+    })
+    .finally(() => {
+      revokingId.value = null;
+      revokeSinglePromise = null;
+    });
+  return revokeSinglePromise;
+}
+
+function handleRevokeOthers() {
+  if (revokeOthersPromise) return revokeOthersPromise;
+  revokeOthersBusy.value = true;
+  feedbackMessage.value = "";
+  errorMessage.value = "";
+  const request = revokeOtherActiveSessions(auth.refreshToken);
+  revokeOthersPromise = request
+    .then(async (result) => {
+      revokeOthersDialogOpen.value = false;
+      feedbackTone.value = "success";
+      feedbackMessage.value =
+        result.revokedCount > 0
+          ? `已下线其他 ${result.revokedCount} 台设备，当前设备保持登录状态。`
+          : "当前没有其他在线设备需要下线。";
+      await loadSessions();
+    })
+    .catch((error: unknown) => {
+      errorMessage.value = formatUnknownApiError(error, "下线其他设备失败，请稍后重试");
+    })
+    .finally(() => {
+      revokeOthersBusy.value = false;
+      revokeOthersPromise = null;
+    });
+  return revokeOthersPromise;
+}
+
+onMounted(() => {
+  if (!props.preloaded) {
+    void loadSessions();
+  }
+});
+</script>
+
+<style scoped>
+.jg-sessions-card {
+  margin-top: var(--jg-space-lg);
+  border-radius: var(--jg-radius-panel);
+  border-color: var(--jg-color-border);
+  background: var(--jg-color-bg-surface);
+}
+
+.jg-sessions-alert {
+  margin-bottom: var(--jg-space-md);
+}
+
+.jg-session-device-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  flex-wrap: wrap;
+}
+
+.jg-session-mono {
+  font-family: var(--jg-font-family-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.jg-session-current-note {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-tertiary);
+}
+
+.jg-sessions-empty,
+.jg-session-confirm-text {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-body);
+  line-height: var(--jg-line-height-body);
+}
+
+@media (max-width: 720px) {
+  .jg-session-action-btn {
+    min-height: 44px;
+  }
+}
+</style>
