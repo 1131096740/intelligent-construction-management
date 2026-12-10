@@ -97,6 +97,8 @@ export interface FundAccountLedgerEntry {
   entrySource:
     | "registration"
     | "contract_payment"
+    | "operational_payment"
+    | "employee_loan"
     | "offline_backfill"
     | "cash_return"
     | "advance_receipt"

@@ -701,9 +701,14 @@ export async function adjustExpenseClaimPaymentSubject(claimId: string, body: {
   }>;
 }
 
+export type OperationalOpeningTreatment = "not_included" | "included_in_opening";
+
 export interface ExpenseRegisteredFundingInput {
   scopeKey: string;
   expectedRegistrationId: string;
+  openingTreatment?: OperationalOpeningTreatment;
+  openingReason?: string;
+  openingEvidence?: string;
   sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
   costAllocations?: Array<{ costImpactId: string; amountCents: string }>;
 }
@@ -808,6 +813,9 @@ export interface LoanDisbursementInput {
   registeredFunding: {
     scopeKey: string;
     expectedRegistrationId: string;
+    openingTreatment?: OperationalOpeningTreatment;
+    openingReason?: string;
+    openingEvidence?: string;
     sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
   };
 }

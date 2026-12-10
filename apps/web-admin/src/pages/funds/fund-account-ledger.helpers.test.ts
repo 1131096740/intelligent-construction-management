@@ -4,6 +4,7 @@ import {
   buildLedgerCsv,
   filterLedgerEntries,
   formatLedgerMoney,
+  isLedgerReceiptEntry,
   summarizeLedgerEntries
 } from "./fund-account-ledger.helpers";
 
@@ -283,6 +284,72 @@ describe("fund-account-ledger.helpers", () => {
       outflowYuan: "1000.0000",
       netYuan: "+1500.0000",
       netSign: "positive"
+    });
+  });
+
+  it("默认隐藏已含期初的历史运营实付（BX/LXFY/LXFK）与暂支放款（JK），勾选后显示为原付且不计入收支小计", () => {
+    const entries: FundAccountLedgerEntry[] = [
+      makeEntry({
+        id: "op-opening:1",
+        entrySource: "operational_payment",
+        businessKind: "incidental_expense",
+        businessKindLabel: "无合同直接付款",
+        status: "confirmed",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "600.0000",
+        balanceAfterYuan: null
+      }),
+      makeEntry({
+        id: "loan-opening:1",
+        entrySource: "employee_loan",
+        businessKind: "employee_loan_disbursement",
+        businessKindLabel: "员工暂支放款",
+        status: "confirmed",
+        affectsBalance: false,
+        includedInOpening: true,
+        direction: "none",
+        changeYuan: null,
+        originalAmountYuan: "2000.0000",
+        balanceAfterYuan: null
+      })
+    ];
+
+    expect(isLedgerReceiptEntry(entries[0]!)).toBe(false);
+    expect(isLedgerReceiptEntry(entries[1]!)).toBe(false);
+
+    const defaultVisible = filterLedgerEntries(entries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: false
+    });
+    expect(defaultVisible).toHaveLength(0);
+
+    const toggledVisible = filterLedgerEntries(entries, {
+      scopeKey: "public_cash",
+      dateFrom: "",
+      dateTo: "",
+      direction: "",
+      businessKindGroup: "",
+      keyword: "",
+      includeNonEffective: false,
+      includeOpeningIncluded: true
+    });
+    expect(toggledVisible.map(e => e.id).sort()).toEqual(["loan-opening:1", "op-opening:1"]);
+    expect(summarizeLedgerEntries(toggledVisible)).toEqual({
+      totalCount: 2,
+      businessCount: 0,
+      inflowYuan: "0.0000",
+      outflowYuan: "0.0000",
+      netYuan: "0.0000",
+      netSign: "zero"
     });
   });
 });

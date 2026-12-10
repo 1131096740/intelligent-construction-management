@@ -10,6 +10,12 @@ import {
   eligibleOperationalFundingSources,
   operationalFundingSourceLabel
 } from "../../lib/registered-operational-funding";
+import {
+  resolveOperationalPaymentOpeningPolicy,
+  validateOperationalPaymentOpeningSelection,
+  type OperationalPaymentOpeningTreatment
+} from "../../lib/operational-payment-opening";
+import OperationalPaymentOpeningFieldset from "../../components/OperationalPaymentOpeningFieldset.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
@@ -304,6 +310,9 @@ const fundingAccounts = ref<FundAccount[]>([]);
 const fundingLoading = ref(false);
 const fundingError = ref("");
 const fundingScopeKey = ref("");
+const fundingOpeningTreatment = ref<OperationalPaymentOpeningTreatment>("not_included");
+const fundingOpeningReason = ref("");
+const fundingOpeningEvidence = ref("");
 const fundingAllocations = ref<Record<string, string>>({});
 const cashCostAllocations = ref<Record<string, string>>({});
 type FrozenPayment = Omit<ExpenseClaimPaymentInput, "confirmationPassword"> & { registeredFunding: ExpenseRegisteredFundingInput };
@@ -355,11 +364,21 @@ const payerAccounts = computed(() => fundingAccounts.value.filter(account => {
   const permission = account.kind === "public_cash"
     ? detail.value?.fundsPermissions?.canRecordPublicCashPayment
     : account.kind === "company" && account.companyEntityId && detail.value?.fundsPermissions?.canRecordPayment;
-  return permission && account.active && account.currentRegistrationId && account.balanceYuan !== null &&
-    account.asOfDate && account.asOfDate.slice(0, 10) < paymentForm.value.paidAt && eligibleFundingSources(account).length;
+  return permission && account.active && account.currentRegistrationId && Boolean(account.asOfDate);
 }));
 const payer = computed(() => payerAccounts.value.find(account => account.scopeKey === fundingScopeKey.value));
 const fundingSources = computed(() => payer.value ? eligibleFundingSources(payer.value) : []);
+const fundingOpeningPolicy = computed(() =>
+  payer.value
+    ? resolveOperationalPaymentOpeningPolicy({
+        asOfDate: payer.value.asOfDate,
+        balanceYuan: payer.value.balanceYuan,
+        paidAt: paymentForm.value.paidAt,
+        hasEligibleSources: fundingSources.value.length > 0,
+        actionLabel: "付款"
+      })
+    : null
+);
 const emptyFundingAccountsHint = computed(() => {
   const scoped = fundingAccounts.value.filter(account =>
     account.kind === "public_cash"
@@ -367,15 +386,16 @@ const emptyFundingAccountsHint = computed(() => {
       : account.kind === "company" && account.companyEntityId && detail.value?.fundsPermissions?.canRecordPayment
   );
   const fallbackSuffix = cashOnly.value ? "。" : "，或取消勾选改用项目收款/垫资额度付款。";
-  if (!scoped.some(account => account.active && account.currentRegistrationId && account.balanceYuan !== null)) {
-    return `当前尚未在「资金账户」完成公司或公共现金期初余额登记；请先登记期初（核对日期须早于本次付款日期）${fallbackSuffix}`;
+  if (!scoped.some(account => account.active && account.currentRegistrationId && Boolean(account.asOfDate))) {
+    return `当前尚未在「资金账户」完成公司或公共现金余额核对登记；请先登记期初核对${fallbackSuffix}`;
   }
-  if (!scoped.some(account => account.active && account.currentRegistrationId && account.balanceYuan !== null &&
-    account.asOfDate && account.asOfDate.slice(0, 10) < paymentForm.value.paidAt)) {
-    return `当前付款日期不晚于已登记资金账户的核对日期（期初已含的历史支出不再重复扣减）；请核对付款日期与期初核对日期${fallbackSuffix}`;
-  }
-  return `已登记资金账户中暂无适用于当前项目的可用资金来源；请前往「资金账户」核对来源归属${fallbackSuffix}`;
+  return `当前暂无可用的已核对资金账户；请前往「资金账户」核对账户状态${fallbackSuffix}`;
 });
+function formatPayerAccountOptionLabel(account: FundAccount) {
+  const asOf = account.asOfDate?.slice(0, 10) || "未核对";
+  const bal = account.balanceYuan !== null ? `余额 ¥${account.balanceYuan}` : "余额待核对";
+  return `${account.name}（核对日 ${asOf} · ${bal}）`;
+}
 watch(payerAccounts, (accounts) => {
   const wasClean = Boolean(
     props.actionPage === "record-payment" &&
@@ -398,6 +418,19 @@ watch(payerAccounts, (accounts) => {
   }
 });
 watch(fundingScopeKey, () => { fundingAllocations.value = {}; cashCostAllocations.value = {}; });
+watch(
+  () => fundingOpeningPolicy.value?.forcedTreatment,
+  (forced) => {
+    if (forced) fundingOpeningTreatment.value = forced;
+  },
+  { immediate: true }
+);
+watch(fundingOpeningTreatment, (treatment) => {
+  if (treatment === "included_in_opening") {
+    fundingAllocations.value = {};
+    cashCostAllocations.value = {};
+  }
+});
 watch(paymentScope, (scope) => {
   frozenPayment.value = null;
   paymentVisible.value = false;
@@ -1045,6 +1078,9 @@ function initPayment() {
   };
   paymentVoucherFiles.value = [];
   fundingScopeKey.value = "";
+  fundingOpeningTreatment.value = "not_included";
+  fundingOpeningReason.value = "";
+  fundingOpeningEvidence.value = "";
   fundingAllocations.value = {};
   cashCostAllocations.value = {};
   registeredFundingMode.value = Boolean(pending) || preferPublicCash || !detail.value.projectId;
@@ -1079,6 +1115,25 @@ async function loadFundingAccounts() {
 function selectedFunding(): ExpenseRegisteredFundingInput | undefined {
   if (!registeredFundingMode.value) return undefined;
   if (!canReadFunding.value || !payer.value?.currentRegistrationId) throw new Error("请选择有权使用的已登记付款账户");
+  const policy = fundingOpeningPolicy.value;
+  if (!policy) throw new Error("所选付款账户尚未完成余额核对登记");
+  const effectiveTreatment = policy.forcedTreatment ?? fundingOpeningTreatment.value;
+  const policyError = validateOperationalPaymentOpeningSelection(
+    policy,
+    effectiveTreatment,
+    fundingOpeningReason.value
+  );
+  if (policyError) throw new Error(policyError);
+  if (effectiveTreatment === "included_in_opening") {
+    return {
+      scopeKey: payer.value.scopeKey,
+      expectedRegistrationId: payer.value.currentRegistrationId,
+      openingTreatment: "included_in_opening",
+      openingReason: fundingOpeningReason.value.trim(),
+      ...(fundingOpeningEvidence.value.trim() ? { openingEvidence: fundingOpeningEvidence.value.trim() } : {}),
+      sourceAllocations: []
+    };
+  }
   const sourceAllocations = fundingSources.value.flatMap(source => {
     const input = fundingAllocations.value[source.id!] ?? "";
     if (!input || BigInt(input) === 0n) return [];
@@ -1099,7 +1154,10 @@ function selectedFunding(): ExpenseRegisteredFundingInput | undefined {
     throw new Error("费用分摊合计不能超过本次公共现金实付");
   }
   return {
-    scopeKey: payer.value.scopeKey, expectedRegistrationId: payer.value.currentRegistrationId, sourceAllocations,
+    scopeKey: payer.value.scopeKey,
+    expectedRegistrationId: payer.value.currentRegistrationId,
+    openingTreatment: "not_included",
+    sourceAllocations,
     ...(costAllocations.length ? { costAllocations } : {})
   };
 }
@@ -1736,26 +1794,39 @@ watch(
                       <t-select
                         v-model="fundingScopeKey"
                         :loading="fundingLoading"
-                        :options="payerAccounts.map(account => ({ value: account.scopeKey, label: account.name }))"
+                        :options="payerAccounts.map(account => ({ value: account.scopeKey, label: formatPayerAccountOptionLabel(account) }))"
                         placeholder="请选择实际付款的已登记账户"
                         aria-label="实际付款账户"
                       />
                     </t-form-item>
-                    <label
-                      v-for="source in fundingSources"
-                      :key="source.id"
-                      class="expense-payment-workbench__field"
-                    >
-                      <span class="jg-field-label">{{ fundingSourceLabel(source) }} · 可用 ¥{{ source.amountYuan }}</span>
-                      <YuanMoneyInput v-model="fundingAllocations[source.id!]" />
-                    </label>
+                    <template v-if="payer && fundingOpeningTreatment === 'not_included'">
+                      <label
+                        v-for="source in fundingSources"
+                        :key="source.id"
+                        class="expense-payment-workbench__field"
+                      >
+                        <span class="jg-field-label">{{ fundingSourceLabel(source) }} · 可用 ¥{{ source.amountYuan }}</span>
+                        <YuanMoneyInput v-model="fundingAllocations[source.id!]" />
+                      </label>
+                    </template>
                   </div>
+                  <OperationalPaymentOpeningFieldset
+                    v-if="payer"
+                    v-model:opening-treatment="fundingOpeningTreatment"
+                    v-model:opening-reason="fundingOpeningReason"
+                    v-model:opening-evidence="fundingOpeningEvidence"
+                    :as-of-date="payer.asOfDate"
+                    :balance-yuan="payer.balanceYuan"
+                    :paid-at="paymentForm.paidAt"
+                    :has-eligible-sources="fundingSources.length > 0"
+                    action-label="付款"
+                  />
                   <t-alert
                     v-if="!fundingLoading && !payerAccounts.length"
                     theme="warning"
                     :message="emptyFundingAccountsHint"
                   />
-                  <template v-if="payer?.kind === 'public_cash' && detail.cashCostAllocationOptions?.length">
+                  <template v-if="payer?.kind === 'public_cash' && fundingOpeningTreatment === 'not_included' && detail.cashCostAllocationOptions?.length">
                     <p class="expense-payment-workbench__muted-note">可填写本次实际支付对应的原费用，有待核对的金额可以留空。</p>
                     <div class="expense-payment-workbench__form-row jg-form-grid--2">
                       <label v-for="line in detail.cashCostAllocationOptions" :key="line.costImpactId" class="expense-payment-workbench__field">
@@ -2344,26 +2415,39 @@ watch(
                     <t-select
                       v-model="fundingScopeKey"
                       :loading="fundingLoading"
-                      :options="payerAccounts.map(account => ({ value: account.scopeKey, label: account.name }))"
+                      :options="payerAccounts.map(account => ({ value: account.scopeKey, label: formatPayerAccountOptionLabel(account) }))"
                       placeholder="请选择实际付款的已登记账户"
                       aria-label="实际付款账户"
                     />
                   </t-form-item>
-                  <label
-                    v-for="source in fundingSources"
-                    :key="source.id"
-                    class="expense-payment-workbench__field"
-                  >
-                    <span class="jg-field-label">{{ fundingSourceLabel(source) }} · 可用 ¥{{ source.amountYuan }}</span>
-                    <YuanMoneyInput v-model="fundingAllocations[source.id!]" />
-                  </label>
+                  <template v-if="payer && fundingOpeningTreatment === 'not_included'">
+                    <label
+                      v-for="source in fundingSources"
+                      :key="source.id"
+                      class="expense-payment-workbench__field"
+                    >
+                      <span class="jg-field-label">{{ fundingSourceLabel(source) }} · 可用 ¥{{ source.amountYuan }}</span>
+                      <YuanMoneyInput v-model="fundingAllocations[source.id!]" />
+                    </label>
+                  </template>
                 </div>
+                <OperationalPaymentOpeningFieldset
+                  v-if="payer"
+                  v-model:opening-treatment="fundingOpeningTreatment"
+                  v-model:opening-reason="fundingOpeningReason"
+                  v-model:opening-evidence="fundingOpeningEvidence"
+                  :as-of-date="payer.asOfDate"
+                  :balance-yuan="payer.balanceYuan"
+                  :paid-at="paymentForm.paidAt"
+                  :has-eligible-sources="fundingSources.length > 0"
+                  action-label="付款"
+                />
                 <t-alert
                   v-if="!fundingLoading && !payerAccounts.length"
                   theme="warning"
                   :message="emptyFundingAccountsHint"
                 />
-                <template v-if="payer?.kind === 'public_cash' && detail.cashCostAllocationOptions?.length">
+                <template v-if="payer?.kind === 'public_cash' && fundingOpeningTreatment === 'not_included' && detail.cashCostAllocationOptions?.length">
                   <p class="expense-payment-workbench__muted-note">可填写本次实际支付对应的原费用，有待核对的金额可以留空。</p>
                   <div class="expense-payment-workbench__form-row jg-form-grid--2">
                     <label

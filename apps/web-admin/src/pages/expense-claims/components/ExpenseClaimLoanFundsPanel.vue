@@ -18,6 +18,12 @@ import {
 } from "../../../api/expense-claim.api";
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../../lib/money";
+import {
+  resolveOperationalPaymentOpeningPolicy,
+  validateOperationalPaymentOpeningSelection,
+  type OperationalPaymentOpeningTreatment
+} from "../../../lib/operational-payment-opening";
+import OperationalPaymentOpeningFieldset from "../../../components/OperationalPaymentOpeningFieldset.vue";
 
 const props = defineProps<{
   detail: ExpenseClaimDetailReadModel;
@@ -54,6 +60,9 @@ const disburseForm = ref({
   note: "",
   confirmationPassword: ""
 });
+const disburseOpeningTreatment = ref<OperationalPaymentOpeningTreatment>("not_included");
+const disburseOpeningReason = ref("");
+const disburseOpeningEvidence = ref("");
 const disburseAllocations = ref<Record<string, string>>({});
 const disburseVoucherFiles = ref<UploadFile[]>([]);
 
@@ -162,10 +171,7 @@ const eligibleDisburseAccounts = computed(() =>
       channelMatch &&
       account.active &&
       Boolean(account.currentRegistrationId) &&
-      account.balanceYuan !== null &&
-      Boolean(account.asOfDate) &&
-      account.asOfDate!.slice(0, 10) < disburseForm.value.paidAt &&
-      eligibleLoanDisbursementSources(account).length > 0
+      Boolean(account.asOfDate)
     );
   })
 );
@@ -176,6 +182,23 @@ const selectedDisburseAccount = computed(() =>
 const selectedDisburseSources = computed(() =>
   selectedDisburseAccount.value ? eligibleLoanDisbursementSources(selectedDisburseAccount.value) : []
 );
+const disburseOpeningPolicy = computed(() =>
+  selectedDisburseAccount.value
+    ? resolveOperationalPaymentOpeningPolicy({
+        asOfDate: selectedDisburseAccount.value.asOfDate,
+        balanceYuan: selectedDisburseAccount.value.balanceYuan,
+        paidAt: disburseForm.value.paidAt,
+        hasEligibleSources: selectedDisburseSources.value.length > 0,
+        actionLabel: "放款"
+      })
+    : null
+);
+
+function formatDisburseAccountOptionLabel(account: FundAccount) {
+  const asOf = account.asOfDate?.slice(0, 10) || "未核对";
+  const bal = account.balanceYuan !== null ? `可用余额 ¥${account.balanceYuan}` : "余额待核对";
+  return `${account.name}（核对日 ${asOf} · ${bal}）`;
+}
 
 const eligibleRepayAccounts = computed(() =>
   accounts.value.filter((account) => {
@@ -210,9 +233,25 @@ watch(
   () => disburseForm.value.scopeKey,
   () => {
     disburseAllocations.value = {};
-    autoFillSingleSource();
+    if (disburseOpeningTreatment.value === "not_included") autoFillSingleSource();
   }
 );
+
+watch(
+  () => disburseOpeningPolicy.value?.forcedTreatment,
+  (forced) => {
+    if (forced) disburseOpeningTreatment.value = forced;
+  },
+  { immediate: true }
+);
+
+watch(disburseOpeningTreatment, (treatment) => {
+  if (treatment === "included_in_opening") {
+    disburseAllocations.value = {};
+  } else if (selectedDisburseSources.value.length === 1) {
+    autoFillSingleSource();
+  }
+});
 
 watch(
   () => disburseForm.value.amountYuan,
@@ -382,6 +421,9 @@ async function openDisburseDialog() {
     note: "",
     confirmationPassword: ""
   };
+  disburseOpeningTreatment.value = "not_included";
+  disburseOpeningReason.value = "";
+  disburseOpeningEvidence.value = "";
   disburseAllocations.value = {};
   disburseVoucherFiles.value = [];
   disburseDialogVisible.value = true;
@@ -424,16 +466,29 @@ async function submitDisbursement() {
       .find((file): file is File => file instanceof File);
     if (!voucher) throw new Error("请上传本次放款凭证");
 
-    const sourceAllocations = selectedDisburseSources.value.flatMap((source) => {
-      const yuan = (disburseAllocations.value[source.id!] ?? "").trim();
-      if (!yuan) return [];
-      const cents = yuanTextToCentsText(yuan);
-      if (BigInt(cents) <= 0n) return [];
-      return [{ sourceBatchId: source.id!, amountCents: cents }];
-    });
-    const allocatedTotal = sourceAllocations.reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
-    if (!sourceAllocations.length || allocatedTotal !== BigInt(amountCents)) {
-      throw new Error("请填写资金来源分摊，且合计必须等于本次放款金额");
+    const policy = disburseOpeningPolicy.value;
+    if (!policy) throw new Error("所选资金账户尚未完成余额核对登记");
+    const effectiveTreatment = policy.forcedTreatment ?? disburseOpeningTreatment.value;
+    const policyError = validateOperationalPaymentOpeningSelection(
+      policy,
+      effectiveTreatment,
+      disburseOpeningReason.value
+    );
+    if (policyError) throw new Error(policyError);
+
+    let sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }> = [];
+    if (effectiveTreatment === "not_included") {
+      sourceAllocations = selectedDisburseSources.value.flatMap((source) => {
+        const yuan = (disburseAllocations.value[source.id!] ?? "").trim();
+        if (!yuan) return [];
+        const cents = yuanTextToCentsText(yuan);
+        if (BigInt(cents) <= 0n) return [];
+        return [{ sourceBatchId: source.id!, amountCents: cents }];
+      });
+      const allocatedTotal = sourceAllocations.reduce((sum, item) => sum + BigInt(item.amountCents), 0n);
+      if (!sourceAllocations.length || allocatedTotal !== BigInt(amountCents)) {
+        throw new Error("请填写资金来源分摊，且合计必须等于本次放款金额");
+      }
     }
 
     disburseSubmitting.value = true;
@@ -453,6 +508,15 @@ async function submitDisbursement() {
       registeredFunding: {
         scopeKey: account.scopeKey,
         expectedRegistrationId: account.currentRegistrationId,
+        openingTreatment: effectiveTreatment,
+        ...(effectiveTreatment === "included_in_opening"
+          ? {
+              openingReason: disburseOpeningReason.value.trim(),
+              ...(disburseOpeningEvidence.value.trim()
+                ? { openingEvidence: disburseOpeningEvidence.value.trim() }
+                : {})
+            }
+          : {}),
         sourceAllocations
       }
     });
@@ -801,7 +865,10 @@ async function generateFinalDisbursementPdf() {
     v-model:visible="disburseDialogVisible"
     :header="effectiveChannel === 'public_cash' ? '登记公共现金放款' : '登记公司账户放款'"
     width="620px"
-    :confirm-btn="{ content: '确认放款并扣减资金账户', loading: disburseSubmitting }"
+    :confirm-btn="{
+      content: disburseOpeningTreatment === 'included_in_opening' ? '确认历史放款核销（不扣余额）' : '确认放款并扣减资金账户',
+      loading: disburseSubmitting
+    }"
     :close-on-overlay-click="false"
     @confirm="submitDisbursement"
   >
@@ -842,7 +909,7 @@ async function generateFinalDisbursementPdf() {
           <t-select
             v-model="disburseForm.scopeKey"
             :options="eligibleDisburseAccounts.map((acc) => ({
-              label: `${acc.name}（可用余额 ¥${acc.balanceYuan}）`,
+              label: formatDisburseAccountOptionLabel(acc),
               value: acc.scopeKey
             }))"
             placeholder="请选择已完成期初核对的放款资金账户"
@@ -851,12 +918,24 @@ async function generateFinalDisbursementPdf() {
             v-if="!accountsLoading && !eligibleDisburseAccounts.length"
             class="loan-funds-panel__hint"
           >
-            暂无满足条件的放款资金账户：请确认对应账户已在「资金账户」完成期初余额登记、核对日期早于放款日期且有可用非受限资金来源。
+            暂无满足条件的放款资金账户：请确认对应账户已在「资金账户」完成期初余额登记。
           </p>
         </t-form-item>
 
+        <OperationalPaymentOpeningFieldset
+          v-if="selectedDisburseAccount"
+          v-model:opening-treatment="disburseOpeningTreatment"
+          v-model:opening-reason="disburseOpeningReason"
+          v-model:opening-evidence="disburseOpeningEvidence"
+          :as-of-date="selectedDisburseAccount.asOfDate"
+          :balance-yuan="selectedDisburseAccount.balanceYuan"
+          :paid-at="disburseForm.paidAt"
+          :has-eligible-sources="selectedDisburseSources.length > 0"
+          action-label="放款"
+        />
+
         <t-form-item
-          v-if="selectedDisburseSources.length"
+          v-if="disburseOpeningTreatment === 'not_included' && selectedDisburseSources.length"
           label="资金来源分摊（元）"
           required-mark
         >

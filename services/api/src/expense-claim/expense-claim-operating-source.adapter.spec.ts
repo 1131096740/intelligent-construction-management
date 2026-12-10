@@ -349,6 +349,98 @@ describe("POL-06 expense operating source adapters", () => {
       expect.arrayContaining([expect.objectContaining({ impactKind: "confirmed_cost" })])
     );
   });
+
+  it("skips funds_decrease while retaining payable_decrease when expense payment execution is included_in_opening (#704)", () => {
+    const publicCashMapped = new ExpenseClaimPaymentExecutionOperatingSourceAdapter().toOperatingFactInput(
+      snapshot("expense_claim_payment_execution", "exec-lxfy-opening-1", {
+        expenseClaimId: "claim-lxfy-1",
+        claimType: "incidental_expense",
+        openingTreatment: "included_in_opening",
+        registeredFunding: {
+          id: "op-1",
+          actualPayerCompanyId: null,
+          actualPayerName: "公共现金",
+          originalDebtorCompanyId: "company-1"
+        },
+        applicantUserId: "user-1",
+        applicantNameSnapshot: "经办人",
+        applicantPhoneSnapshot: "13800000001",
+        payeeNameSnapshot: "保洁供应商",
+        amountCents: "60000",
+        paidAt: "2026-11-03T00:00:00.000Z",
+        confirmedAt: "2026-12-10T01:00:00.000Z",
+        paymentMethod: "现金",
+        voucherFileId: "voucher-1",
+        recordedByUserId: "keeper-1",
+        note: "12月7日前已付"
+      })
+    );
+    expect(publicCashMapped.input.impacts).toEqual([
+      expect.objectContaining({
+        impactKind: "payable_decrease",
+        amountCents: 60000n
+      })
+    ]);
+
+    const companyMapped = new ExpenseClaimPaymentExecutionOperatingSourceAdapter().toOperatingFactInput(
+      snapshot("expense_claim_payment_execution", "exec-bx-opening-1", {
+        expenseClaimId: "claim-bx-1",
+        claimType: "reimbursement",
+        openingTreatment: "included_in_opening",
+        registeredFunding: {
+          id: "op-2",
+          actualPayerCompanyId: "company-1",
+          actualPayerName: "甲公司",
+          originalDebtorCompanyId: "company-1"
+        },
+        applicantUserId: "emp-1",
+        applicantNameSnapshot: "报销人",
+        applicantPhoneSnapshot: "13800000002",
+        payeeNameSnapshot: null,
+        amountCents: "150000",
+        paidAt: "2026-10-27T00:00:00.000Z",
+        confirmedAt: "2026-12-10T01:05:00.000Z",
+        paymentMethod: "银行转账",
+        voucherFileId: "voucher-2",
+        recordedByUserId: "finance-1",
+        note: "核对前已付"
+      })
+    );
+    expect(companyMapped.input.impacts).toEqual([
+      expect.objectContaining({
+        impactKind: "payable_decrease",
+        amountCents: 150000n
+      })
+    ]);
+
+    const loanMapped = new EmployeeProjectLoanEntryOperatingSourceAdapter().toOperatingFactInput(
+      snapshot("employee_project_loan_entry", "loan-disb-opening-1", {
+        loanAccountId: "loan-acc-1",
+        employeeUserId: "emp-1",
+        companyEntityId: "company-1",
+        entryType: "disbursement",
+        openingTreatment: "included_in_opening",
+        amountCents: "200000",
+        balanceDeltaCents: "200000",
+        sourceExpenseClaimId: "claim-jk-1",
+        sourceExpenseClaimCode: "JK-20261101-001",
+        sourceRepaymentId: null,
+        reversalOfEntryId: null,
+        voucherFileId: "voucher-3",
+        paymentMethod: "银行转账",
+        note: "核对前已放款",
+        occurredAt: "2026-11-01T00:00:00.000Z",
+        confirmedByUserId: "finance-1",
+        confirmedAt: "2026-12-10T01:10:00.000Z"
+      })
+    );
+    expect(loanMapped.input.impacts).toEqual([
+      expect.objectContaining({
+        impactKind: "receivable_increase",
+        amountCents: 200000n
+      })
+    ]);
+  });
 })
 
 function snapshot(

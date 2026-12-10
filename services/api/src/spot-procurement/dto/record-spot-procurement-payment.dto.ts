@@ -1,10 +1,13 @@
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, ValidateNested,
+  ArrayMaxSize, IsArray, Validate, ValidateIf, ValidateNested,
   IsDateString,
   IsIn,
   IsOptional,
   IsString,
-  MaxLength
+  MaxLength,
+  type ValidationArguments,
+  ValidatorConstraint,
+  type ValidatorConstraintInterface
 } from "class-validator";
 import { Type } from "class-transformer";
 import {
@@ -16,6 +19,43 @@ import {
   IsRequiredText
 } from "../../validation/static-field-validation";
 
+@ValidatorConstraint({ name: "spotSourceAllocationsMatchOpening", async: false })
+class SpotSourceAllocationsMatchOpening implements ValidatorConstraintInterface {
+  validate(value: unknown, args: ValidationArguments) {
+    if (!Array.isArray(value)) return false;
+    const obj = args.object as { openingTreatment?: string };
+    if (obj.openingTreatment === "included_in_opening") {
+      return value.length === 0;
+    }
+    return value.length > 0;
+  }
+
+  defaultMessage(args: ValidationArguments) {
+    const obj = args.object as { openingTreatment?: string };
+    return obj.openingTreatment === "included_in_opening"
+      ? "已含在当前核对余额内的历史付款不能填写资金来源扣减分摊"
+      : "请至少选择一个资金来源";
+  }
+}
+
+@ValidatorConstraint({ name: "spotOpeningReasonRequired", async: false })
+class SpotOpeningReasonRequired implements ValidatorConstraintInterface {
+  validate(value: unknown, args: ValidationArguments) {
+    const obj = args.object as { openingTreatment?: string };
+    if (obj.openingTreatment === "included_in_opening") {
+      return typeof value === "string" && value.trim().length > 0;
+    }
+    return value === undefined || value === null || (typeof value === "string" && value.trim().length === 0);
+  }
+
+  defaultMessage(args: ValidationArguments) {
+    const obj = args.object as { openingTreatment?: string };
+    return obj.openingTreatment === "included_in_opening"
+      ? "请填写已含在当前核对余额内的核对说明"
+      : "非已含期初付款无需填写期初核对说明";
+  }
+}
+
 class SpotRegisteredSourceDto {
   @IsString() @MaxLength(128) sourceBatchId!: string;
   @IsCanonicalMoneyText({ typeMessage: "资金来源金额格式不正确", formatMessage: "资金来源金额须按整数分填写" })
@@ -25,7 +65,23 @@ class SpotRegisteredSourceDto {
 class SpotRegisteredFundingDto {
   @IsString() @MaxLength(200) scopeKey!: string;
   @IsString() @MaxLength(128) expectedRegistrationId!: string;
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @ValidateNested({ each: true })
+
+  @IsOptional()
+  @IsIn(["not_included", "included_in_opening"], { message: "期初核对口径必须是 not_included 或 included_in_opening" })
+  openingTreatment?: "not_included" | "included_in_opening";
+
+  @Validate(SpotOpeningReasonRequired)
+  @ValidateIf((obj: SpotRegisteredFundingDto, value) => obj.openingTreatment === "included_in_opening" || value !== undefined)
+  @IsString({ message: "期初核对说明必须是文字" })
+  @MaxLength(300, { message: "期初核对说明不能超过 300 个字符" })
+  openingReason?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString({ message: "核对依据必须是文字" })
+  @MaxLength(300, { message: "核对依据不能超过 300 个字符" })
+  openingEvidence?: string;
+
+  @IsArray() @Validate(SpotSourceAllocationsMatchOpening) @ArrayMaxSize(100) @ValidateNested({ each: true })
   @Type(() => SpotRegisteredSourceDto) sourceAllocations!: SpotRegisteredSourceDto[];
 }
 

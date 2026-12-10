@@ -167,8 +167,8 @@ acceptance("real expense HTTP records two independent registered payers and pres
     ] as const) {
       const row = funding.find((item) => item.expenseExecutionId === executionId);
       expect(row).toMatchObject({ originalDebtorCompanyId: debtor.company.id, actualPayerCompanyId: account.company.id, amountCents: amount });
-      expect(row?.registration.balanceYuan?.toFixed(4)).toBe(leftover);
-      expect(row?.registration.sources.map((source) => source.amountYuan.toFixed(4))).toEqual([leftover]);
+      expect(row?.registration?.balanceYuan?.toFixed(4)).toBe(leftover);
+      expect(row?.registration?.sources.map((source) => source.amountYuan.toFixed(4))).toEqual([leftover]);
       expect(row?.allocations).toMatchObject([{ sourceBatchId: account.registration.sources[0]!.id, amountCents: amount }]);
     }
     expect(funding.find((row) => row.expenseExecutionId === second.id)?.id).toBe(second.registeredFunding.relationshipEntryId);
@@ -237,7 +237,7 @@ acceptance("real expense HTTP records two independent registered payers and pres
       });
       expect(approval.status).toBe(index === reviewers.length - 1 ? "approved_pending_payment" : "approval_pending");
     }
-    const previousProxyRegistration = funding.find((row) => row.expenseExecutionId === second.id)!.registration;
+    const previousProxyRegistration = funding.find((row) => row.expenseExecutionId === second.id)!.registration!;
     const registered = await exchange("PROCUREMENT_PAYMENT", `${linkedExpensePath}/payments`, 201, token,
       command(200n, await voucher("PROCUREMENT_VOUCHER", linkedExpensePath), { ...proxy, registration: previousProxyRegistration }));
     expect(registered).toMatchObject({ status: "paid", registeredFunding: {
@@ -259,8 +259,8 @@ acceptance("real expense HTTP records two independent registered payers and pres
     });
     expect(procurementFunding).toMatchObject({ id: registered.registeredFunding.relationshipEntryId,
       originalDebtorCompanyId: debtor.company.id, actualPayerCompanyId: proxy.company.id, amountCents: 200n });
-    expect(procurementFunding.registration.balanceYuan?.toFixed(4)).toBe("12.0000");
-    expect(procurementFunding.registration.sources.map((source) => source.amountYuan.toFixed(4))).toEqual(["12.0000"]);
+    expect(procurementFunding.registration!.balanceYuan?.toFixed(4)).toBe("12.0000");
+    expect(procurementFunding.registration!.sources.map((source) => source.amountYuan.toFixed(4))).toEqual(["12.0000"]);
     const procurementFacts = await db.operatingFact.findMany({ where: { sourceBusinessId: { in: [linked.id, registered.id] } },
       include: { impacts: true } });
     expect(procurementFacts).toHaveLength(2);

@@ -543,13 +543,18 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
         executedByUserId: true,
         voucherFileId: true,
         createdAt: true,
-        registeredOperationalPayment: { select: { id: true, actualPayerCompanyId: true, originalDebtorCompanyId: true } }
+        registeredOperationalPayment: {
+          select: { id: true, actualPayerCompanyId: true, originalDebtorCompanyId: true, openingTreatment: true }
+        }
       },
       orderBy: [{ paidAt: "asc" }, { id: "asc" }]
     });
     const paymentById = new Map(payments.map((payment) => [payment.id, payment]));
+    const activeExecutions = executions.filter(
+      (execution) => execution.registeredOperationalPayment?.openingTreatment !== "included_in_opening"
+    );
     return Promise.all(
-      executions.map(async (execution) => {
+      activeExecutions.map(async (execution) => {
         const payment = paymentById.get(execution.paymentId);
         if (!payment) {
           throw new BadRequestException("零采实际付款缺少付款申请坐标");
@@ -574,10 +579,18 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
         voucherFileId: true,
         voidedAt: true,
         createdAt: true,
-        registeredOperationalPayment: { select: { id: true, actualPayerCompanyId: true, originalDebtorCompanyId: true } }
+        registeredOperationalPayment: {
+          select: { id: true, actualPayerCompanyId: true, originalDebtorCompanyId: true, openingTreatment: true }
+        }
       }
     });
-    if (!execution || execution.voidedAt) return null;
+    if (
+      !execution ||
+      execution.voidedAt ||
+      execution.registeredOperationalPayment?.openingTreatment === "included_in_opening"
+    ) {
+      return null;
+    }
     const payment = await tx.spotProcurementPayment.findFirst({
       where: {
         id: execution.paymentId,
@@ -728,7 +741,12 @@ export class SpotProcurementPaymentExecutionOperatingSourceAdapter
       executedByUserId: string;
       voucherFileId: string | null;
       createdAt: Date;
-      registeredOperationalPayment?: { id: string; actualPayerCompanyId: string | null; originalDebtorCompanyId: string | null } | null;
+      registeredOperationalPayment?: {
+        id: string;
+        actualPayerCompanyId: string | null;
+        originalDebtorCompanyId: string | null;
+        openingTreatment?: string;
+      } | null;
     },
     payment: {
       id: string;

@@ -265,7 +265,7 @@ async function seedCashCase(prisma: PrismaService) {
     where: { expenseExecutionId: assignedCash.executionId },
     select: { registration: { select: { id: true, sources: { select: { id: true } } } } }
   });
-  const next = firstPayment.registration;
+  const next = firstPayment.registration!;
   expect(next.sources).toHaveLength(1);
   const pendingCash = await payInPublicCash(pendingClaim, "2026-11-20", next.id, next.sources[0]!.id);
   return { projectId: project.id, staffId: staff.id, directorId: director.id, audit, auth, visibility,

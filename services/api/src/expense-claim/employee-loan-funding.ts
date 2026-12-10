@@ -14,10 +14,14 @@ import {
 } from "../payment/registered-payment-funding";
 
 export type LoanFundingChannel = "public_cash" | "company";
+export type LoanOpeningTreatment = "not_included" | "included_in_opening";
 
 export interface LoanDisbursementFundingInput {
   scopeKey: string;
   expectedRegistrationId: string;
+  openingTreatment?: LoanOpeningTreatment;
+  openingReason?: string;
+  openingEvidence?: string;
   sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
 }
 
@@ -26,7 +30,11 @@ export interface DebitLoanDisbursementResult {
   accountId: string;
   companyEntityId: string | null;
   accountName: string;
-  registrationId: string;
+  registrationId: string | null;
+  previousRegistrationId: string | null;
+  openingTreatment: LoanOpeningTreatment;
+  openingReason: string | null;
+  openingEvidence: string | null;
 }
 
 export interface CreditLoanRepaymentResult {
@@ -93,7 +101,30 @@ export async function debitFundAccountForLoanDisbursement(
   if (!isPublicCash && !scopeKey.startsWith("company:")) {
     throw new BadRequestException("当前暂支单已指定公司放款，请选择有效公司资金账户");
   }
-  const lines = normalizeSourceAllocations(input.amountCents, input.funding.sourceAllocations);
+  const openingTreatment: LoanOpeningTreatment =
+    input.funding.openingTreatment === "included_in_opening" ? "included_in_opening" : "not_included";
+  if (
+    input.funding.openingTreatment !== undefined &&
+    input.funding.openingTreatment !== "not_included" &&
+    input.funding.openingTreatment !== "included_in_opening"
+  ) {
+    throw new BadRequestException("期初核对口径不正确");
+  }
+  let openingReason: string | null = null;
+  let openingEvidence: string | null = null;
+  let lines: Array<{ sourceBatchId: string; amountCents: bigint }> = [];
+  if (openingTreatment === "included_in_opening") {
+    if (input.funding.sourceAllocations.length > 0) {
+      throw new BadRequestException("已含在当前核对余额内的历史放款不能填写资金来源扣减分摊");
+    }
+    openingReason = input.funding.openingReason?.trim() ?? "";
+    if (!openingReason) {
+      throw new BadRequestException("请填写已含在当前核对余额内的核对说明");
+    }
+    openingEvidence = input.funding.openingEvidence?.trim() || null;
+  } else {
+    lines = normalizeSourceAllocations(input.amountCents, input.funding.sourceAllocations);
+  }
 
   const account = await tx.registeredFundAccount.findUnique({
     where: { scopeKey },
@@ -121,7 +152,7 @@ export async function debitFundAccountForLoanDisbursement(
     ) {
       throw new ForbiddenException("只有当前具名公共现金保管人（综合部主管）可以办理现金放款");
     }
-  } else if (!input.actorRoles.includes("finance_staff")) {
+  } else if (!input.actorRoles.includes("finance_staff") && !input.actorRoles.includes("finance_director")) {
     throw new ForbiddenException("只有财务/出纳人员可以办理公司账户放款");
   }
 
@@ -133,7 +164,7 @@ export async function debitFundAccountForLoanDisbursement(
   if (!latest) {
     throw new ConflictException("资金账户尚未完成期初余额登记，请先在「资金账户」登记期初");
   }
-  if (latest.status === "pending_review") {
+  if (openingTreatment === "not_included" && latest.status === "pending_review") {
     throw new ConflictException("该资金账户存在待复核的余额更正，请先完成复核后再放款");
   }
 
@@ -145,11 +176,28 @@ export async function debitFundAccountForLoanDisbursement(
   if (!current || current.id !== input.funding.expectedRegistrationId) {
     throw new ConflictException("资金账户余额版本已变化，请刷新页面核对最新余额后重试");
   }
-  if (current.balanceYuan === null) {
-    throw new ConflictException("所选资金账户余额待核对，暂不能放款");
+  const paidDay = chinaDateOnly(input.paidAt);
+  if (openingTreatment === "included_in_opening") {
+    if (paidDay > current.asOfDate) {
+      throw new ConflictException("放款日期晚于已核对余额基准日，尚未含在当前核对余额内，请改按核对后实付放款登记");
+    }
+    return {
+      fundingChannel: isPublicCash ? "public_cash" : "company",
+      accountId: account.id,
+      companyEntityId: isPublicCash ? null : company!.id,
+      accountName: isPublicCash ? "公共现金" : company!.name,
+      registrationId: null,
+      previousRegistrationId: current.id,
+      openingTreatment: "included_in_opening",
+      openingReason,
+      openingEvidence
+    };
   }
-  if (chinaDateOnly(input.paidAt) <= current.asOfDate) {
-    throw new ConflictException("放款日期不晚于已核对余额基准日（期初已含的历史支出不再重复扣减），请核对日期");
+  if (current.balanceYuan === null) {
+    throw new ConflictException("所选资金账户余额待核对，暂不能扣减余额放款");
+  }
+  if (paidDay < current.asOfDate) {
+    throw new ConflictException("放款日期早于已核对余额基准日（期初已含的历史支出不再重复扣减），请改选「已含在当前核对余额内」");
   }
 
   const available = await availableRegisteredBalance(tx, current);
@@ -257,7 +305,11 @@ export async function debitFundAccountForLoanDisbursement(
     accountId: account.id,
     companyEntityId: isPublicCash ? null : company!.id,
     accountName: isPublicCash ? "公共现金" : company!.name,
-    registrationId: registration.id
+    registrationId: registration.id,
+    previousRegistrationId: null,
+    openingTreatment: "not_included",
+    openingReason: null,
+    openingEvidence: null
   };
 }
 

@@ -321,7 +321,7 @@ run("project company proxy repayment on real PostgreSQL", () => {
       } });
       return appendRegisteredOperationalPayment(tx, data);
     });
-    await expect(append({ ...input, paidAt: new Date("2026-08-19") })).rejects.toThrow("已覆盖付款日期");
+    await expect(append({ ...input, paidAt: new Date("2026-08-18") })).rejects.toThrow("已覆盖付款日期");
     await expect(append({ ...input, funding: { ...input.funding, sourceAllocations: [
       { sourceBatchId: projectSource.id, amountCents: "500" }, { sourceBatchId: unknownSource.id, amountCents: "300" },
     ] } })).rejects.toThrow("资金来源");
@@ -341,8 +341,8 @@ run("project company proxy repayment on real PostgreSQL", () => {
     const fact = await db.registeredOperationalPayment.findUniqueOrThrow({ where: { id: result.relationshipEntryId! }, include: {
       registration: { include: { sources: { orderBy: { lineNo: "asc" } } } },
     } });
-    expect(fact.registration.balanceYuan!.toFixed(4)).toBe("3.0000");
-    expect(fact.registration.sources.map(row => row.amountYuan.toFixed(4))).toEqual(["0.0000", "3.0000"]);
+    expect(fact.registration!.balanceYuan!.toFixed(4)).toBe("3.0000");
+    expect(fact.registration!.sources.map(row => row.amountYuan.toFixed(4))).toEqual(["0.0000", "3.0000"]);
     const debt = await call(accountant, `/company-transfers?projectId=${a.projectId}&originalSource=operational:${fact.id}`);
     expect(debt).toMatchObject({ originalSourceFound: true, canCreate: false, legacyOptions: [{
       originalOperationalPaymentId: fact.id, sourceCompanyId: a.companyId, destinationCompanyId: b.companyId,

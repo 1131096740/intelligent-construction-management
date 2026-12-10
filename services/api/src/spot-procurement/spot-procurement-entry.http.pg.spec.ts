@@ -582,7 +582,7 @@ describe("#115 零星采购申请生命周期真实 HTTP 与 PostgreSQL 16", () 
 
     const target = await prepareApprovedPayment(projectId, "核销正确目标");
     const snapshot = await prisma.fundAccountBalanceRegistration.findUniqueOrThrow({
-      where: {id: original.registrationId}, include: {sources: true},
+      where: {id: original.registrationId!}, include: {sources: true},
     });
     expectHttpStatus("登记第二笔零采原债", await json(`/spot-procurement-payments/${target.paymentId}/executions`, executor, "POST", {
       ...payload, amountCents: "5000", paymentChannelId: target.channelId, voucherFileId: target.voucherId, idempotencyKey: randomUUID(),

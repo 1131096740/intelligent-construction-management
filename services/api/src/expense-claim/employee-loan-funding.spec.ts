@@ -13,7 +13,7 @@ function makeAccountTx(options?: {
   companyName?: string;
   custodianId?: string | null;
   asOfDate?: string;
-  balanceYuan?: string;
+  balanceYuan?: string | null;
   sources?: Array<{
     id: string;
     lineNo: number;
@@ -41,14 +41,19 @@ function makeAccountTx(options?: {
     ...source,
     amountYuan: new RegisteredBalanceDecimal(source.amountYuan)
   }));
-  const balanceYuan = options?.balanceYuan ?? sources.reduce((sum, s) => sum.plus(s.amountYuan), new RegisteredBalanceDecimal(0)).toFixed(4);
+  const hasExplicitBalance = options !== undefined && "balanceYuan" in options;
+  const resolvedBalanceYuan = hasExplicitBalance
+    ? options!.balanceYuan === null
+      ? null
+      : new RegisteredBalanceDecimal(options!.balanceYuan!)
+    : sources.reduce((sum, s) => sum.plus(s.amountYuan), new RegisteredBalanceDecimal(0));
   const current = {
     id: "reg-1",
     accountId: "acc-1",
     version: 1,
     status: "confirmed",
     asOfDate: options?.asOfDate ?? "2026-12-01",
-    balanceYuan: new RegisteredBalanceDecimal(balanceYuan),
+    balanceYuan: resolvedBalanceYuan,
     coveredExecutionIds: [],
     sources
   };
@@ -278,7 +283,7 @@ describe("employee-loan-funding atomic fund account linkage", () => {
         projectId: null,
         expectedChannel: "company",
         amountCents: 10000n,
-        paidAt: new Date("2026-12-08T00:00:00Z"),
+        paidAt: new Date("2026-12-07T00:00:00Z"),
         actorUserId: "finance-1",
         actorRoles: ["finance_staff"],
         funding: {
@@ -287,7 +292,7 @@ describe("employee-loan-funding atomic fund account linkage", () => {
           sourceAllocations: [{ sourceBatchId: "batch-daily", amountCents: "10000" }]
         }
       })
-    ).rejects.toThrow("放款日期不晚于已核对余额基准日");
+    ).rejects.toThrow("放款日期早于已核对余额基准日");
   });
 
   it("supports one-step cross-channel repayment crediting company account or public cash", async () => {
@@ -406,5 +411,125 @@ describe("employee-loan-funding atomic fund account linkage", () => {
         })
       ])
     });
+  });
+
+  it("supports included_in_opening loan disbursement without debiting balance and enforces 3-state date bounds", async () => {
+    const { tx } = makeAccountTx({ kind: "public_cash", custodianId: "comp-director", asOfDate: "2026-12-07", balanceYuan: null });
+
+    // Unknown balance rejects not_included even on asOfDate
+    await expect(
+      debitFundAccountForLoanDisbursement(tx as never, {
+        claimId: "loan-hist-1",
+        claimCode: "JK-20261105-001",
+        projectId: "project-a",
+        expectedChannel: "public_cash",
+        amountCents: 200000n,
+        paidAt: new Date("2026-12-07T00:00:00Z"),
+        actorUserId: "comp-director",
+        actorRoles: ["comprehensive_director"],
+        funding: {
+          scopeKey: "public_cash",
+          expectedRegistrationId: "reg-1",
+          openingTreatment: "not_included",
+          sourceAllocations: [{ sourceBatchId: "batch-daily", amountCents: "200000" }]
+        }
+      })
+    ).rejects.toThrow("余额待核对");
+
+    // Non-empty sourceAllocations rejected for included_in_opening
+    await expect(
+      debitFundAccountForLoanDisbursement(tx as never, {
+        claimId: "loan-hist-1",
+        claimCode: "JK-20261105-001",
+        projectId: "project-a",
+        expectedChannel: "public_cash",
+        amountCents: 200000n,
+        paidAt: new Date("2026-11-05T00:00:00Z"),
+        actorUserId: "comp-director",
+        actorRoles: ["comprehensive_director"],
+        funding: {
+          scopeKey: "public_cash",
+          expectedRegistrationId: "reg-1",
+          openingTreatment: "included_in_opening",
+          openingReason: "盘点前已放款",
+          sourceAllocations: [{ sourceBatchId: "batch-daily", amountCents: "200000" }]
+        }
+      })
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    // Post-asOfDate rejected for included_in_opening
+    await expect(
+      debitFundAccountForLoanDisbursement(tx as never, {
+        claimId: "loan-hist-1",
+        claimCode: "JK-20261105-001",
+        projectId: "project-a",
+        expectedChannel: "public_cash",
+        amountCents: 200000n,
+        paidAt: new Date("2026-12-08T00:00:00Z"),
+        actorUserId: "comp-director",
+        actorRoles: ["comprehensive_director"],
+        funding: {
+          scopeKey: "public_cash",
+          expectedRegistrationId: "reg-1",
+          openingTreatment: "included_in_opening",
+          openingReason: "盘点前已放款",
+          sourceAllocations: []
+        }
+      })
+    ).rejects.toThrow("放款日期晚于已核对余额基准日");
+
+    // Pre-asOfDate included_in_opening succeeds even with null balanceYuan and writes zero registrations
+    const settled = await debitFundAccountForLoanDisbursement(tx as never, {
+      claimId: "loan-hist-1",
+      claimCode: "JK-20261105-001",
+      projectId: "project-a",
+      expectedChannel: "public_cash",
+      amountCents: 200000n,
+      paidAt: new Date("2026-11-05T00:00:00Z"),
+      actorUserId: "comp-director",
+      actorRoles: ["comprehensive_director"],
+      funding: {
+        scopeKey: "public_cash",
+        expectedRegistrationId: "reg-1",
+        openingTreatment: "included_in_opening",
+        openingReason: "12月7日前公共现金已放款",
+        openingEvidence: "现金收条第08号",
+        sourceAllocations: []
+      }
+    });
+    expect(settled).toEqual({
+      fundingChannel: "public_cash",
+      accountId: "acc-1",
+      companyEntityId: null,
+      accountName: "公共现金",
+      registrationId: null,
+      previousRegistrationId: "reg-1",
+      openingTreatment: "included_in_opening",
+      openingReason: "12月7日前公共现金已放款",
+      openingEvidence: "现金收条第08号"
+    });
+    expect(tx.fundAccountBalanceRegistration.create).not.toHaveBeenCalled();
+    expect(tx.fundAccountSourceBatch.createMany).not.toHaveBeenCalled();
+
+    // Same-day paidAt === asOfDate allows not_included when balance is known
+    const { tx: companyTx } = makeAccountTx({ kind: "company", asOfDate: "2026-12-07", balanceYuan: "5000.0000" });
+    const sameDayDebit = await debitFundAccountForLoanDisbursement(companyTx as never, {
+      claimId: "loan-same-day",
+      claimCode: "JK-20261207-001",
+      projectId: null,
+      expectedChannel: "company",
+      amountCents: 100000n,
+      paidAt: new Date("2026-12-07T00:00:00Z"),
+      actorUserId: "finance-1",
+      actorRoles: ["finance_staff"],
+      funding: {
+        scopeKey: "company:company-1",
+        expectedRegistrationId: "reg-1",
+        openingTreatment: "not_included",
+        sourceAllocations: [{ sourceBatchId: "batch-daily", amountCents: "100000" }]
+      }
+    });
+    expect(sameDayDebit.openingTreatment).toBe("not_included");
+    expect(sameDayDebit.registrationId).toBeTruthy();
   });
 });
