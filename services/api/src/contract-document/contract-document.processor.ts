@@ -19,6 +19,13 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
+import {
+  CONTRACT_DOCUMENT_JOBS_CHANNEL,
+  isBackgroundWorkersEnabled,
+  ManagedBackgroundLoop,
+  onLocalWorkerWake
+} from "../common/background-worker-runtime";
+import { subscribeSharedPgChannel } from "../common/pg-notify-listener";
 import { lockContractDraftMutationBoundary } from "../contract/contract-draft-lifecycle";
 import { PrismaService } from "../database/prisma.service";
 import { FileService } from "../file/file.service";
@@ -50,6 +57,7 @@ import { beginCon18WorkerJob, type Con18PublishPhase } from "./task12-con18-work
 
 const ERROR_MESSAGE_LIMIT = 2_000;
 const PROCESSING_LEASE_MS = 10 * 60 * 1_000;
+export const CONTRACT_DOCUMENT_FALLBACK_POLL_MS = 60_000;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
 const SAFE_PERSISTED_ERROR_MESSAGES = new Set([
   "合同版式版本不存在",
@@ -101,7 +109,10 @@ export class ContractDocumentProcessor
 {
   private automatic = true;
   private qualifiedPreviewPointer = false;
-  private timer?: NodeJS.Timeout;
+  private loop?: ManagedBackgroundLoop;
+  private unsubscribeLocalWake?: () => void;
+  private unsubscribePgNotify?: () => void;
+  private initialRecoveryDone = false;
   private running = false;
   private stopping = false;
   private activeWork?: Promise<void>;
@@ -121,12 +132,39 @@ export class ContractDocumentProcessor
   }
 
   onApplicationBootstrap() {
-    if (this.stopping || !this.automatic) return;
-    // ponytail: one DB-backed worker matches the current single API deployment;
-    // replace with a distributed queue before running multiple API replicas.
-    this.timer = setInterval(() => {
-      void this.processNext().catch(() => undefined);
-    }, 1_000);
+    if (this.stopping || !this.automatic || !isBackgroundWorkersEnabled()) return;
+    if (this.loop?.isActive()) return;
+    const fallbackIntervalMs = this.resolveFallbackPollMs();
+    this.unsubscribeLocalWake = onLocalWorkerWake(CONTRACT_DOCUMENT_JOBS_CHANNEL, () => {
+      this.wake();
+    });
+    this.unsubscribePgNotify = subscribeSharedPgChannel(
+      CONTRACT_DOCUMENT_JOBS_CHANNEL,
+      () => {
+        this.wake();
+      },
+      {
+        onReconnect: () => {
+          this.wake();
+        }
+      }
+    );
+    this.loop = new ManagedBackgroundLoop({
+      name: "ContractDocumentProcessor",
+      baseIntervalMs: fallbackIntervalMs,
+      maxIdleIntervalMs: fallbackIntervalMs,
+      activeIntervalMs: 0,
+      backoffFactor: 1,
+      initialDelayMs: 0,
+      startupJitterMs: 0,
+      tick: () => this.processNext({ backgroundProbe: true }),
+      onError: () => undefined
+    });
+    this.loop.start();
+  }
+
+  wake() {
+    this.loop?.wake();
   }
 
   async onModuleDestroy() {
@@ -135,12 +173,62 @@ export class ContractDocumentProcessor
 
   async onApplicationShutdown() {
     this.stopping = true;
-    if (this.timer) clearInterval(this.timer);
-    this.timer = undefined;
+    this.unsubscribeLocalWake?.();
+    this.unsubscribeLocalWake = undefined;
+    this.unsubscribePgNotify?.();
+    this.unsubscribePgNotify = undefined;
+    const activeLoop = this.loop;
+    this.loop = undefined;
+    if (activeLoop) {
+      await activeLoop.stop();
+    }
     await this.activeWork;
   }
 
-  async processNext() {
+  private resolveFallbackPollMs(): number {
+    const raw = Number(process.env.CONTRACT_DOCUMENT_FALLBACK_POLL_MS?.trim());
+    if (Number.isFinite(raw) && raw >= 1_000 && raw <= 300_000) {
+      return Math.floor(raw);
+    }
+    return CONTRACT_DOCUMENT_FALLBACK_POLL_MS;
+  }
+
+  private async probePendingOrExpiredJobs(): Promise<{
+    hasWork: boolean;
+    hasExpiredProcessing: boolean;
+  }> {
+    const expiredBefore = new Date(Date.now() - PROCESSING_LEASE_MS);
+    const where = {
+      OR: [
+        { status: "queued" },
+        { status: "processing", startedAt: { lt: expiredBefore } }
+      ]
+    };
+    const preview = await this.prisma.contractLayoutPreviewJob.findFirst({
+      where,
+      select: { id: true, status: true }
+    });
+    if (preview) {
+      return { hasWork: true, hasExpiredProcessing: preview.status === "processing" };
+    }
+    const revision = await this.prisma.contractOfflineRevision.findFirst({
+      where,
+      select: { id: true, status: true }
+    });
+    if (revision) {
+      return { hasWork: true, hasExpiredProcessing: revision.status === "processing" };
+    }
+    const document = await this.prisma.contractGeneratedDocument.findFirst({
+      where,
+      select: { id: true, status: true }
+    });
+    if (document) {
+      return { hasWork: true, hasExpiredProcessing: document.status === "processing" };
+    }
+    return { hasWork: false, hasExpiredProcessing: false };
+  }
+
+  async processNext(options: { backgroundProbe?: boolean } = {}) {
     if (this.stopping || this.running) return false;
     // Recovery and job claiming write even without an HTTP request. Reuse the
     // existing contract/file freeze before reaching any database or storage.
@@ -149,7 +237,20 @@ export class ContractDocumentProcessor
     let finished!: () => void;
     this.activeWork = new Promise<void>((resolve) => { finished = resolve; });
     try {
-      await this.recoverExpiredJobs();
+      let runRecovery = true;
+      if (options.backgroundProbe) {
+        const probe = await this.probePendingOrExpiredJobs();
+        if (this.stopping) return false;
+        if (!probe.hasWork) {
+          this.initialRecoveryDone = true;
+          return false;
+        }
+        runRecovery = !this.initialRecoveryDone || probe.hasExpiredProcessing;
+      }
+      if (runRecovery) {
+        await this.recoverExpiredJobs();
+        this.initialRecoveryDone = true;
+      }
       if (this.stopping) return false;
       const preview = await this.claimPreview();
       if (preview) {
