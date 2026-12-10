@@ -9,6 +9,7 @@ import ContractRelationshipLedger from "../../components/ContractRelationshipLed
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../api/error-message";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import {
   attestClearingEvent,
   confirmClearingEvent,
@@ -61,6 +62,7 @@ const submitting = ref(false);
 const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
 const route = useRoute();
+const isCompact = useCompactViewport(720);
 const selectedProjectId = ref(typeof route.query.projectId === "string" ? route.query.projectId : "");
 const capabilities = ref<ClearingCapabilities>({ ...emptyCapabilities });
 const cases = ref<ClearingCaseReadModel[]>([]);
@@ -740,7 +742,7 @@ function formatDate(value: string | null) {
         </label>
         <span class="clearing-toolbar-hint">点击下方对账事项即可展开版本明细与核验操作</span>
       </div>
-      <div class="jg-table-region desktop-tables">
+      <div v-if="!isCompact" class="jg-table-region desktop-tables">
         <t-table
           row-key="id"
           size="small"
@@ -788,7 +790,7 @@ function formatDate(value: string | null) {
           </template>
         </t-table>
       </div>
-      <div class="clearing-mobile-cards">
+      <div v-else class="clearing-mobile-cards">
         <article
           v-for="row in cases"
           :key="row.id"
@@ -870,7 +872,7 @@ function formatDate(value: string | null) {
           <dd>{{ detail.revision }}</dd>
         </div>
       </dl>
-      <div class="jg-table-region desktop-tables">
+      <div v-if="!isCompact" class="jg-table-region desktop-tables">
         <t-table row-key="id" :columns="eventColumns" :data="detail.events" empty="暂无清分事件">
           <template #kind="{ row }">{{ clearingKindLabel(row.kind) }}</template>
           <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? row.workflowStatus }}</template>
@@ -899,7 +901,7 @@ function formatDate(value: string | null) {
           </template>
         </t-table>
       </div>
-      <section class="compact-items fact-list" aria-label="清分事件">
+      <section v-else class="compact-items fact-list" aria-label="清分事件">
         <t-empty v-if="!detail.events.length" description="暂无清分事件" />
         <article v-for="event in detail.events" :key="event.id" class="fact-card">
           <div class="fact-heading">
@@ -943,14 +945,14 @@ function formatDate(value: string | null) {
       class="panel"
       title="变更历史记录"
     >
-      <div class="jg-table-region desktop-tables">
+      <div v-if="!isCompact" class="jg-table-region desktop-tables">
         <t-table row-key="key" :columns="timelineColumns" :data="timeline" empty="暂无版本记录">
           <template #workflowStatus="{ row }">{{ workflowLabels[row.workflowStatus] ?? row.workflowStatus }}</template>
           <template #createdAt="{ row }">{{ formatDate(row.createdAt) }}</template>
           <template #confirmedAt="{ row }">{{ formatDate(row.confirmedAt) }}</template>
         </t-table>
       </div>
-      <ol class="compact-items fact-list">
+      <ol v-else class="compact-items fact-list">
         <li v-if="!timeline.length"><t-empty description="暂无版本记录" /></li>
         <li v-for="version in timeline" :key="version.key" class="fact-card">
           <div class="fact-heading">

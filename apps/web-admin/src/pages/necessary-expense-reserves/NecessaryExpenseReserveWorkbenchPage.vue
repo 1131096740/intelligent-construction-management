@@ -4,6 +4,7 @@ import { MessagePlugin } from "tdesign-vue-next";
 
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import CashRestrictionEntryActions from "./components/CashRestrictionEntryActions.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -42,6 +43,7 @@ const emptyCapabilities: NecessaryExpenseReserveCapabilities = {
   return: false
 };
 const loading = ref(false);
+const isCompact = useCompactViewport(720);
 const submitting = ref(false);
 const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
@@ -529,7 +531,7 @@ async function sha256File(file: File) {
         </div>
       </div>
 
-      <div class="jg-table-region desktop-table">
+      <div v-if="!isCompact" class="jg-table-region desktop-table">
         <t-table :data="rows" :columns="columns" row-key="id" size="small" hover :loading="loading" empty="暂无准备分录">
           <template #businessCode="{ row }">
             <span class="jg-mono-code">{{ row.businessCode }}</span>
@@ -561,7 +563,7 @@ async function sha256File(file: File) {
           </template>
         </t-table>
       </div>
-      <div class="restriction-mobile-wrap">
+      <div v-else class="restriction-mobile-wrap">
         <BusinessMobileCards
           :items="mobileCards"
           :loading="loading"

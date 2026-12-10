@@ -500,6 +500,7 @@ import {
   writePersonalTablePreferences
 } from "../../app/personal-table-preferences";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
@@ -610,11 +611,7 @@ const ledgerLoading = ref(false);
 const exportLoading = ref(false);
 const showColumnSettings = ref(false);
 const showFilters = ref(false);
-const compactRecordQuery = window.matchMedia("(max-width: 720px)");
-const compactRecords = ref(compactRecordQuery.matches);
-function updateCompactRecords(event: MediaQueryListEvent) {
-  compactRecords.value = event.matches;
-}
+const compactRecords = useCompactViewport(720);
 const configurableContractColumnKeys = contractLedgerColumns
   .map((column) => String(column.colKey))
   .filter((key) => key !== "operation");
@@ -1013,7 +1010,6 @@ const relationshipLedgerMounted = ref(
 let relationshipLedgerObserver: IntersectionObserver | null = null;
 
 onMounted(() => {
-  compactRecordQuery.addEventListener("change", updateCompactRecords);
   if (!props.formalLedgerOnly && route.query.view !== activeTab.value) {
     void router.replace({ query: { ...route.query, view: activeTab.value } });
   }
@@ -1038,7 +1034,6 @@ onMounted(() => {
   }
 });
 onBeforeUnmount(() => {
-  compactRecordQuery.removeEventListener("change", updateCompactRecords);
   relationshipLedgerObserver?.disconnect();
   relationshipLedgerObserver = null;
 });

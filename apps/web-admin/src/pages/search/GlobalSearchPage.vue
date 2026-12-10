@@ -3,7 +3,7 @@
     class="global-search-page jg-responsive-ledger"
     title="全局搜索"
   >
-    <section class="jg-ledger-card search-ledger-card">
+    <section ref="ledgerCardRef" class="jg-ledger-card search-ledger-card">
       <div class="jg-ledger-card__tabs search-tabs-bar">
         <t-tabs v-model="activeType">
           <t-tab-panel value="all" :label="`全部 ${allItems.length}`" />
@@ -74,7 +74,7 @@
           {{ message }}
         </div>
 
-        <div class="search-result-cards">
+        <div v-if="isCompact" class="search-result-cards">
           <BusinessRecordCard
             v-for="row in filteredItems"
             :key="row.id"
@@ -108,7 +108,7 @@
           </BusinessRecordCard>
         </div>
 
-        <div class="result-panel jg-table-region jg-table-region--wide">
+        <div v-else class="result-panel jg-table-region jg-table-region--wide">
           <t-table
             row-key="id"
             size="small"
@@ -117,6 +117,8 @@
             :data="filteredItems"
             :loading="loading"
             :horizontal-scroll-affixed-bottom="true"
+            :max-height="filteredItems.length >= 60 ? 640 : undefined"
+            :scroll="{ type: 'virtual', rowHeight: 44, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
           >
             <template #type="{ row }">
               <t-tag
@@ -148,6 +150,7 @@ import { fetchContractRelationshipLedger } from "../../api/contract-relationship
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
+import { useCompactContainer } from "../../composables/useCompactViewport";
 import {
   fetchArchives,
   fetchContractLedger,
@@ -172,6 +175,8 @@ import {
 
 const router = useRouter();
 const auth = useAuthStore();
+const ledgerCardRef = ref<HTMLElement | null>(null);
+const isCompact = useCompactContainer(ledgerCardRef, 840);
 const query = ref("");
 const activeType = ref<"all" | GlobalSearchType>("all");
 const loading = ref(false);
@@ -517,10 +522,8 @@ function getPreferenceStorage(): Storage | null {
   background: var(--jg-color-bg-subtle);
 }
 .result-panel { min-width: 0; }
-.search-result-cards { display: none; padding: 12px; }
+.search-result-cards { display: grid; gap: 10px; padding: 12px; }
 @container jg-workbench-shell (max-width: 840px) {
-  .result-panel { display: none; }
-  .search-result-cards { display: grid; gap: 10px; }
   .search-tabs-count { display: none; }
   .column-strip { left: 0; right: auto; }
 }

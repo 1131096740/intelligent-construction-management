@@ -16,9 +16,11 @@ import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 
 const route = useRoute();
 const router = useRouter();
+const isCompact = useCompactViewport(720);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const companies = ref<ProjectParticipatingCompanyOption[]>([]);
 const projectId = ref(typeof route.query.project === "string" ? route.query.project : "");
@@ -296,15 +298,24 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
         empty-title="当前筛选暂无可查看的资金流水"
         @retry="load"
       >
-        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <div v-if="isCompact" class="flow-mobile-wrap">
+          <BusinessMobileCards
+            :items="mobileRows"
+            :loading="loading"
+            @open="openMobileSource"
+          />
+        </div>
+        <div v-else class="jg-table-region jg-table-region--wide jg-desktop-record-list">
           <t-table
             row-key="id"
             size="small"
             table-layout="fixed"
+            table-content-width="1650px"
             :columns="columns"
             :data="displayRows"
             :loading="loading"
-            :scroll="{ x: 1650 }"
+            :max-height="displayRows.length >= 60 ? 640 : undefined"
+            :scroll="{ type: 'virtual', rowHeight: 44, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
             horizontal-scroll-affixed-bottom
           >
             <template #occurredText="{ row }">
@@ -337,13 +348,6 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
               </t-link>
             </template>
           </t-table>
-        </div>
-        <div class="flow-mobile-wrap">
-          <BusinessMobileCards
-            :items="mobileRows"
-            :loading="loading"
-            @open="openMobileSource"
-          />
         </div>
       </JgResultState>
 

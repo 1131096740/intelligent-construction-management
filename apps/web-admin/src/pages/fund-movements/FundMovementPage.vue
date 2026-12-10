@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
@@ -16,6 +17,7 @@ import { centsTextToYuanText } from "../../lib/money";
 const rows = ref<FundMovementListItem[]>([]);
 const selectedMovement = ref<FundMovementListItem | null>(null);
 const loading = ref(false);
+const isCompact = useCompactViewport(720);
 const errorMessage = ref("");
 
 const kindLabels: Record<FundMovementKind, string> = {
@@ -110,7 +112,7 @@ onMounted(() => void load());
         empty-description="资金移动由受控来源流程产生，本页不创建银行付款事实。"
         @retry="load"
       >
-        <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
+        <div v-if="!isCompact" class="jg-table-region jg-table-region--wide jg-desktop-record-list">
           <t-table
             row-key="id"
             size="small"
@@ -142,7 +144,7 @@ onMounted(() => void load());
             </template>
           </t-table>
         </div>
-        <div class="movement-mobile-wrap">
+        <div v-else class="movement-mobile-wrap">
           <BusinessMobileCards
             :items="mobileRows"
             :loading="loading"

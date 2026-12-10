@@ -5,7 +5,7 @@ import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jia
 import { MessagePlugin } from "tdesign-vue-next";
 import { useAuthStore } from "../../auth/auth.store";
 import { formatUnknownApiError } from "../../api/error-message";
-import { localBusinessForm } from "../../lib/local-business-form";
+import { createDebouncedRecoverySaver, localBusinessForm } from "../../lib/local-business-form";
 import {
   createExpenseClaim,
   fetchExpenseClaimActionCapability,
@@ -102,10 +102,10 @@ const hasUnsavedChanges = computed(() => {
   return formDigest() !== initialFormDigest;
 });
 
-function persistRecovery() {
+function writeRecoveryNow() {
   if (!recoveryReady || !recovery) return false;
   try {
-    recovery.save({ form: JSON.parse(JSON.stringify(form)), submissionUncertain: submissionUncertain.value });
+    recovery.save({ form, submissionUncertain: submissionUncertain.value });
     recoveryMessage.value = "填写已按当前账号自动暂存在本机，尚未提交审批。";
     return true;
   } catch {
@@ -114,7 +114,18 @@ function persistRecovery() {
   }
 }
 
-watch(form, persistRecovery, { deep: true, flush: "sync" });
+const recoverySaver = createDebouncedRecoverySaver(writeRecoveryNow, 350);
+
+function persistRecovery() {
+  return recoverySaver.flush(true);
+}
+
+function schedulePersistRecovery() {
+  if (!recoveryReady || !recovery) return;
+  recoverySaver.schedule();
+}
+
+watch(form, schedulePersistRecovery, { deep: true });
 
 const applicationFields = computed({
   get: () => ({ reason: form.reason, requestedAmountYuan: form.requestedAmountYuan }),
@@ -669,9 +680,10 @@ async function save(submitImmediately = false) {
         throw new Error("本机暂存失败，本次尚未提交。请保留当前页面并检查浏览器存储。");
       }
       const result = await createExpenseClaimWithCapability(payload());
+      recoverySaver.cancel();
       recoveryReady = false;
       try {
-        current.complete({ form: JSON.parse(JSON.stringify(form)), submissionUncertain: false });
+        current.complete({ form, submissionUncertain: false });
       } catch {
         /* The server has confirmed the result; do not replay. */
       }
@@ -727,7 +739,8 @@ async function submitExpenseClaimWithCapability(claimId: string) {
 
 function finishRecovery() {
   try {
-    recovery?.complete({ form: JSON.parse(JSON.stringify(form)), submissionUncertain: true });
+    recoverySaver.cancel();
+    recovery?.complete({ form, submissionUncertain: true });
     recoveryReady = false;
     bypassLeaveGuard = true;
     void router.push(workbenchPath);
@@ -763,19 +776,27 @@ onBeforeRouteLeave((to) => {
 });
 
 function handleBeforeUnload(event: BeforeUnloadEvent) {
+  recoverySaver.flush(false);
   if (!saving.value && !hasUnsavedChanges.value) return;
   event.preventDefault();
   event.returnValue = "";
 }
 
+function handlePageHide() {
+  recoverySaver.flush(false);
+}
+
 onMounted(() => {
   window.addEventListener("beforeunload", handleBeforeUnload);
+  window.addEventListener("pagehide", handlePageHide);
   void loadOptions();
 });
 
 onBeforeUnmount(() => {
+  recoverySaver.flush(false);
   optionsLoadGeneration += 1;
   window.removeEventListener("beforeunload", handleBeforeUnload);
+  window.removeEventListener("pagehide", handlePageHide);
 });
 </script>
 
