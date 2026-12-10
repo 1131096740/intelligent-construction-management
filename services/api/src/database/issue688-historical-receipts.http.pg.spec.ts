@@ -1096,9 +1096,11 @@ testFn(
       ).rejects.toThrow(/permission denied/u);
 
       // P1-5: company_owned bank inflow predating account asOfDate MUST be rejected by Service with 409 Chinese message (never 500)
-      const earlyBankVerification = await bankSvc.submit(actors.financeStaff.id, {
-        projectId: project1.id,
+      const earlyBankVerification = await bankSvc.prepare(actors.financeStaff.id, {
+        projectId: null,
         companyEntityId: companyA.id,
+        accountNumber: bankAccountNo,
+        bankReference: `BANK-EARLY-688-${suffix}`,
         direction: "inflow",
         amountCents: "15000",
         occurredAt: "2026-12-05T02:00:00.000Z",
@@ -1913,21 +1915,24 @@ testFn(
           counterparty: affiliateParty.name,
           companyEntityId: companyA.id,
           companyEntityName: companyA.name,
-          createdById: actors.chairman.id
+          ownerUserId: actors.chairman.id
         }
       });
       await ownerDb.contractVersion.create({
         data: {
           contractId: optionAUpwardContract.id,
           versionNo: 1,
+          changeType: "original",
           status: "effective",
           signingSubjectType: "our_company",
           companyEntityIdSnapshot: companyA.id,
           companyEntityNameSnapshot: companyA.name,
           amountCents: 120_000_000n,
           settlementMode: "settlement_required",
+          effectiveAt: start,
           draftData: { historicalTakeover: true, relationship: "upward" },
-          createdById: actors.chairman.id
+          templateSnapshot: {},
+          clauseSnapshot: {}
         }
       });
 
@@ -1941,26 +1946,29 @@ testFn(
           contractTypeKey: "change_supplement",
           companyEntityId: companyA.id,
           companyEntityName: companyA.name,
-          createdById: actors.chairman.id
+          ownerUserId: actors.chairman.id
         }
       });
       await ownerDb.contractVersion.create({
         data: {
           contractId: bridgedInsideCarrier.id,
           versionNo: 1,
+          changeType: "original",
           status: "effective",
           signingSubjectType: "our_company",
           companyEntityIdSnapshot: companyA.id,
           companyEntityNameSnapshot: companyA.name,
           amountCents: 5_000_000n,
           settlementMode: "settlement_required",
+          effectiveAt: start,
           draftData: {
             simpleOriginalContractConvergence: {
               signedChangeId: `sc-in-${suffix}`,
               originalContractId: insideSnapshotContract.id
             }
           },
-          createdById: actors.chairman.id
+          templateSnapshot: {},
+          clauseSnapshot: {}
         }
       });
 
@@ -1971,25 +1979,31 @@ testFn(
           name: "桥接补充协议载体(表外)",
           counterparty: "表外供应商",
           contractTypeKey: "change_supplement",
-          createdById: actors.chairman.id
+          ownerUserId: actors.chairman.id
         }
       });
       await ownerDb.contractVersion.create({
         data: {
           contractId: bridgedAffCarrier.id,
           versionNo: 1,
+          changeType: "original",
           status: "effective",
           signingSubjectType: "affiliate",
+          affiliateAssignmentId: affiliateAssignment.id,
+          affiliateBusinessPartyVersionId: affiliateVersion.id,
           affiliateNameSnapshot: affiliateParty.name,
+          affiliateCreditCodeSnapshot: affiliateParty.unifiedSocialCreditCode,
           amountCents: 4_000_000n,
           settlementMode: "settlement_required",
+          effectiveAt: start,
           draftData: {
             simpleOriginalContractConvergence: {
               signedChangeId: `sc-aff-${suffix}`,
               originalContractId: affiliateContract.id
             }
           },
-          createdById: actors.chairman.id
+          templateSnapshot: {},
+          clauseSnapshot: {}
         }
       });
 
