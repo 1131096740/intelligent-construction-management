@@ -90,12 +90,14 @@ interface FastWatermarkRow {
   globalVersion?: bigint | number | string | null;
   projectRows?: FastWatermarkProjectEntry[] | string | null;
   nonOperatingIncomeWm?: string | null;
+  clearingReconciliationWm?: string | null;
 }
 
 /**
  * Atomically increments `ProjectLedgerWatermark.version` inside the caller's write
- * transaction for source tables that pre-date Migration #386 triggers (such as
- * `NonOperatingIncomeRegistration`). Safe no-op in unit-test mocks without
+ * transaction for source tables without Migration #386 triggers (such as
+ * `NonOperatingIncomeRegistration` and the 7 `jg_pol275_owner`-owned
+ * `ClearingReconciliation*` tables). Safe no-op in unit-test mocks without
  * `projectLedgerWatermark` or `$executeRaw`.
  */
 export async function bumpProjectLedgerWatermarks(
@@ -303,7 +305,11 @@ async function tryReadFastProjectionWatermark(
       (SELECT COUNT(*)::text || ':' || COALESCE(COUNT(*) FILTER (WHERE status = 'confirmed')::text, '0') || ':' || COALESCE(MAX("createdAt")::text, '') || ':' || COALESCE(MAX("updatedAt")::text, '') || ':' || COALESCE(MAX("confirmedAt")::text, '') || ':' || COALESCE(MAX("reversedAt")::text, '')
          FROM public."NonOperatingIncomeRegistration"
          WHERE "projectId" IN (${Prisma.join(sortedProjectIds)})
-           AND "createdAt" <= ${readAt}) AS "nonOperatingIncomeWm"
+           AND "createdAt" <= ${readAt}) AS "nonOperatingIncomeWm",
+      (SELECT COUNT(*)::text || ':' || COALESCE(MAX(s."sealedAt")::text, '') || ':' || COALESCE(MAX(s."decisionEventVersionId"), '')
+         FROM public."ClearingReconciliationDecisionSeal" s
+         JOIN public."ClearingCase" c ON c."id" = s."clearingCaseId"
+         WHERE c."projectId" IN (${Prisma.join(sortedProjectIds)})) AS "clearingReconciliationWm"
   `);
 
   const row = Array.isArray(rows) ? rows[0] : undefined;
@@ -348,7 +354,8 @@ async function tryReadFastProjectionWatermark(
       JSON.stringify({
         v: 2,
         metadataParts,
-        nonOperatingIncomeWm: row.nonOperatingIncomeWm ?? ""
+        nonOperatingIncomeWm: row.nonOperatingIncomeWm ?? "",
+        clearingReconciliationWm: row.clearingReconciliationWm ?? ""
       }),
       "utf8"
     )
@@ -513,7 +520,11 @@ async function readLegacyProjectionLedgerWatermark(
           FROM "ClearingImpactLink" cil
           JOIN "ClearingEventVersion" cev ON cev.id = cil."eventVersionId"
           JOIN "ClearingCase" c2 ON c2.id = cev."clearingCaseId"
-          WHERE c2."projectId" IN (${Prisma.join(sortedProjectIds)})), '0')
+          WHERE c2."projectId" IN (${Prisma.join(sortedProjectIds)})), '0') || ':' ||
+        COALESCE((SELECT COUNT(*)::text || ':' || COALESCE(MAX(s."sealedAt")::text, '') || ':' || COALESCE(MAX(s."decisionEventVersionId"), '')
+          FROM "ClearingReconciliationDecisionSeal" s
+          JOIN "ClearingCase" c2 ON c2.id = s."clearingCaseId"
+          WHERE c2."projectId" IN (${Prisma.join(sortedProjectIds)})), '0::')
         FROM "ClearingCase" cc
         WHERE cc."projectId" IN (${Prisma.join(sortedProjectIds)})
       ) AS "clearingWm",
