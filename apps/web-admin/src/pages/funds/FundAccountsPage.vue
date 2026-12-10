@@ -254,14 +254,14 @@ async function load() {
         returnedNonOpPromise
       ]);
       if (ownLoad === loadRevision && !isTargetReview.value) {
-        pendingBackfills.value = backfillRes.items;
-        returnedBackfills.value = returnedBackfillRes.items;
-        pendingCashReturns.value = pendingCrRes.items;
-        returnedCashReturns.value = returnedCrRes.items;
-        pendingAdvances.value = pendingAdvRes.items;
-        returnedAdvances.value = returnedAdvRes.items;
-        pendingNonOpIncomes.value = pendingNoiRes.items;
-        returnedNonOpIncomes.value = returnedNoiRes.items;
+        pendingBackfills.value = Array.isArray(backfillRes?.items) ? backfillRes.items : [];
+        returnedBackfills.value = Array.isArray(returnedBackfillRes?.items) ? returnedBackfillRes.items : [];
+        pendingCashReturns.value = Array.isArray(pendingCrRes?.items) ? pendingCrRes.items : [];
+        returnedCashReturns.value = Array.isArray(returnedCrRes?.items) ? returnedCrRes.items : [];
+        pendingAdvances.value = Array.isArray(pendingAdvRes?.items) ? pendingAdvRes.items : [];
+        returnedAdvances.value = Array.isArray(returnedAdvRes?.items) ? returnedAdvRes.items : [];
+        pendingNonOpIncomes.value = Array.isArray(pendingNoiRes?.items) ? pendingNoiRes.items : [];
+        returnedNonOpIncomes.value = Array.isArray(returnedNoiRes?.items) ? returnedNoiRes.items : [];
       }
     }
   } catch (failure) { if (ownLoad === loadRevision) error.value = formatUnknownApiError(failure, "资金账户读取失败"); } finally { if (ownLoad === loadRevision) loading.value = false; }
