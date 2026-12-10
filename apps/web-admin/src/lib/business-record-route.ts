@@ -419,7 +419,7 @@ export function resolveArchiveBusinessRecordRoute(row: {
   if (docType.includes("结算")) {
     return primaryRef ? resolveBusinessRecordRoute("settlement", primaryRef) : null;
   }
-  if (docType.includes("项目支出") || docType.includes("pdf留档")) {
+  if (docType.includes("项目支出") || docType === "报销pdf留档" || docType === "零星采购pdf留档") {
     return "/项目经营";
   }
   if (docType.includes("零星") && docType.includes("付款")) {

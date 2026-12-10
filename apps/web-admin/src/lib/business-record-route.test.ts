@@ -192,6 +192,25 @@ describe("resolveBusinessRecordRoute", () => {
     ).toBe("/付款管理/FK-2026-006");
     expect(
       resolveArchiveBusinessRecordRoute({
+        documentType: "付款PDF留档",
+        businessRef: "FK-2026-007"
+      })
+    ).toBe("/付款管理/FK-2026-007");
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "PDF留档",
+        businessRef: "DOC-001"
+      })
+    ).toBeNull();
+    expect(
+      resolveArchiveBusinessRecordRoute({
+        documentType: "PDF留档",
+        contractId: "c-200",
+        businessRef: "DOC-002"
+      })
+    ).toBe("/合同管理/c-200");
+    expect(
+      resolveArchiveBusinessRecordRoute({
         documentType: "零星材料付款凭证",
         businessRef: "LXFK-001"
       })
