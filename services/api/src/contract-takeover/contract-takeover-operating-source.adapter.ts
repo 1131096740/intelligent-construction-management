@@ -662,11 +662,9 @@ export class ContractTakeoverHistoricalPaymentOperatingSourceAdapter
       return null;
     }
 
-    const upwardDraft =
-      version.signingSubjectType === "upward" &&
-      isHistoricalUpwardDraft(version.draftData)
-        ? version.draftData
-        : null;
+    const upwardDraft = isHistoricalUpwardDraft(version.draftData)
+      ? version.draftData
+      : null;
     const isUpward = upwardDraft !== null;
     const isSettlementContract = SIMPLE_TAKEOVER_SETTLEMENT_TYPE_KEYS.has(
       contract.contractTypeKey ?? ""

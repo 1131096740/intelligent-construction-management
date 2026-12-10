@@ -1396,6 +1396,12 @@ export class ContractSimpleTakeoverService {
               : form.contractRelationship === "affiliate"
                 ? "affiliate"
                 : "our_company";
+            // Option A (#682): PG16 sealed upward closure (`20261110090000` + `ContractVersion_upward_draft_source_check`)
+            // reserves DB `signingSubjectType = "upward"` for V2 generated/direct-signed upward workflows.
+            // Historical upward takeovers persist `signingSubjectType = "our_company"` (with null `affiliate*` columns to
+            // satisfy `ContractVersion_signing_subject_check`) and freeze upward identity in `draftData.historicalTakeover`
+            // + `draftData.relationship = "upward"` + `draftData.historicalUpwardAuthority`.
+            const persistedSigningSubjectType = isUpwardContract ? "our_company" : signingSubjectType;
             const effectiveForm: SimpleContractForm = {
               ...form,
               partyA: { ...form.partyA },
@@ -1537,13 +1543,24 @@ export class ContractSimpleTakeoverService {
                 settlementModeSource: "backfill",
                 settlementModeConfirmedByUserId: actor,
                 settlementModeConfirmedAt: approvedAt,
-                signingSubjectType,
-                ...(signingSubjectType === "upward"
+                signingSubjectType: persistedSigningSubjectType,
+                ...(persistedSigningSubjectType === "affiliate"
                   ? {
                       affiliateAssignmentId: activeConstructionEnterprise.id,
                       affiliateBusinessPartyVersionId: activeConstructionEnterprise.businessPartyVersionId,
                       affiliateNameSnapshot: activeConstructionEnterprise.affiliateNameSnapshot,
                       affiliateCreditCodeSnapshot: activeConstructionEnterprise.affiliateCreditCodeSnapshot,
+                      companyEntityIdSnapshot: null,
+                      companyEntityVersionId: null,
+                      companyEntityNameSnapshot: null,
+                      companyEntityCreditCodeSnapshot: null,
+                      companyEntityRegisteredAddressSnapshot: null
+                    }
+                  : {
+                      affiliateAssignmentId: null,
+                      affiliateBusinessPartyVersionId: null,
+                      affiliateNameSnapshot: null,
+                      affiliateCreditCodeSnapshot: null,
                       ...(companySelection
                         ? {
                             companyEntityIdSnapshot: companySelection.id,
@@ -1553,34 +1570,7 @@ export class ContractSimpleTakeoverService {
                             companyEntityRegisteredAddressSnapshot: companySelection.registeredAddress
                           }
                         : {})
-                    }
-                  : signingSubjectType === "affiliate"
-                    ? {
-                        affiliateAssignmentId: activeConstructionEnterprise.id,
-                        affiliateBusinessPartyVersionId: activeConstructionEnterprise.businessPartyVersionId,
-                        affiliateNameSnapshot: activeConstructionEnterprise.affiliateNameSnapshot,
-                        affiliateCreditCodeSnapshot: activeConstructionEnterprise.affiliateCreditCodeSnapshot,
-                        companyEntityIdSnapshot: null,
-                        companyEntityVersionId: null,
-                        companyEntityNameSnapshot: null,
-                        companyEntityCreditCodeSnapshot: null,
-                        companyEntityRegisteredAddressSnapshot: null
-                      }
-                    : {
-                        affiliateAssignmentId: null,
-                        affiliateBusinessPartyVersionId: null,
-                        affiliateNameSnapshot: null,
-                        affiliateCreditCodeSnapshot: null,
-                        ...(companySelection
-                          ? {
-                              companyEntityIdSnapshot: companySelection.id,
-                              companyEntityVersionId: companySelection.versionId,
-                              companyEntityNameSnapshot: companySelection.name,
-                              companyEntityCreditCodeSnapshot: companySelection.unifiedSocialCreditCode,
-                              companyEntityRegisteredAddressSnapshot: companySelection.registeredAddress
-                            }
-                          : {})
-                      }),
+                    }),
                 draftData: this.mergeDraft(
                   draft,
                   effectiveForm,
@@ -1809,7 +1799,7 @@ export class ContractSimpleTakeoverService {
                 contractVersionId: updatedVersion.id,
                 formalCode,
                 contractRelationship: effectiveForm.contractRelationship ?? "in_ledger",
-                signingSubjectType,
+                signingSubjectType: persistedSigningSubjectType,
                 archivedScanCount: syncedMeta.signedScanIds.length,
                 historicalSettledCents: historicalSettledCents.toString(),
                 historicalPaidCents: normalAllocatedCents.toString(),
@@ -2385,21 +2375,34 @@ export class ContractSimpleTakeoverService {
   }
 
   private async loadFinanceReviewers(tx: Tx, projectId: string) {
+    const financeRoleKeys = ["finance_accountant", "finance_staff"];
     const positions = await tx.position.findMany({
-      where: { key: "finance_accountant" },
+      where: { key: { in: financeRoleKeys } },
       select: { id: true }
     });
-    if (!positions.length) return [];
-    const assignments = await tx.userPosition.findMany({
-      where: {
-        positionId: { in: positions.map(p => p.id) },
-        OR: [{ projectId: null }, { projectId }]
-      },
-      select: { userId: true }
-    });
-    if (!assignments.length) return [];
+    const [assignments, projectMembers] = await Promise.all([
+      positions.length
+        ? tx.userPosition.findMany({
+            where: {
+              positionId: { in: positions.map(p => p.id) },
+              OR: [{ projectId: null }, { projectId }]
+            },
+            select: { userId: true }
+          })
+        : Promise.resolve([]),
+      typeof tx.projectMember?.findMany === "function"
+        ? tx.projectMember.findMany({
+            where: { projectId, positionKey: { in: financeRoleKeys } },
+            select: { userId: true }
+          })
+        : Promise.resolve([])
+    ]);
+    const userIds = Array.from(
+      new Set([...assignments.map(a => a.userId), ...projectMembers.map(m => m.userId)])
+    );
+    if (!userIds.length) return [];
     return tx.user.findMany({
-      where: { id: { in: Array.from(new Set(assignments.map(a => a.userId))) }, isActive: true },
+      where: { id: { in: userIds }, isActive: true },
       select: { id: true, name: true, phone: true }
     });
   }
