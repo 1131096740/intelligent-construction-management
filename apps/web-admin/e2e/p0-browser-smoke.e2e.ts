@@ -1061,6 +1061,59 @@ test("contract detail retries one current duty while preserving the other notice
   expect(unexpectedApi).toEqual([]);
 });
 
+test("contract detail shows clear workday digest SMS copy without retry button on desktop and mobile", async ({ page }) => {
+  const unexpectedApi: string[] = [];
+  await page.route(url => url.pathname.startsWith("/api/"), async route => {
+    const path = new URL(route.request().url()).pathname;
+    unexpectedApi.push(path);
+    await route.fulfill({ json: {} });
+  });
+  await routeCoreDetailMocks(page);
+  await page.route("**/api/contracts/contract-version-e2e/duty-sms", route =>
+    route.fulfill({
+      json: {
+        configured: true,
+        notices: [
+          {
+            attemptId: "digest-approval",
+            dutyName: "合同部主管审批",
+            status: "queued",
+            deliveryMode: "digest",
+            nextDigestAt: "2026-12-07T01:30:00.000Z",
+            canRetry: false
+          },
+          {
+            attemptId: "reject-failed",
+            dutyName: "退回修改通知",
+            status: "failed",
+            deliveryMode: "immediate",
+            canRetry: true
+          }
+        ]
+      }
+    })
+  );
+
+  await loginWithMockedAuth(page, ["contract_staff"]);
+  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+  await page.goto("/合同管理/HT-E2E-001");
+  await page.locator(".detail-navigation").getByText("流程办理", { exact: true }).click();
+  const panel = page.getByRole("region", { name: "合同待办短信" });
+  const digestItem = panel.getByRole("listitem").filter({ hasText: "合同部主管审批" });
+  await expect(digestItem).toContainText("已加入工作日 09:30 / 14:30 定时汇总提醒，急件可点短信催办（下一次汇总：12月7日 09:30）");
+  await expect(digestItem).not.toContainText("等待发送");
+  await expect(digestItem.getByRole("button", { name: "重新发送" })).toHaveCount(0);
+
+  const failedItem = panel.getByRole("listitem").filter({ hasText: "退回修改通知" });
+  await expect(failedItem).toContainText("发送失败");
+  await expect(failedItem.getByRole("button", { name: "重新发送" })).toHaveCount(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(digestItem).toBeVisible();
+  await expect(failedItem).toBeVisible();
+  expect(unexpectedApi).toEqual([]);
+});
+
 test("fund account transfer SMS retry stays with the current eligible transfer", async ({ page }) => {
   const unexpectedApi: string[] = [];
   const statusReads: string[] = [];

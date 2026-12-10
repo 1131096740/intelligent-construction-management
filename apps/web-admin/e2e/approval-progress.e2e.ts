@@ -82,9 +82,10 @@ async function setup(page: Page, onRemind: (route: Route, body: ReminderRequest,
 
 async function confirmReminder(page: Page, recipient = "综合部主管") {
   await page.getByRole("region", { name: "完整审批进度" }).getByRole("button", { name: "短信催办", exact: true }).click();
-  await expect(page.getByText(`向${recipient}发送审批催办短信？`, { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "发送短信", exact: true }).click();
-  await expect(page.getByText(`向${recipient}发送审批催办短信？`, { exact: true })).not.toBeVisible();
+  await expect(page.getByText(`将立即向${recipient}发送催办短信？`, { exact: true })).toBeVisible();
+  await expect(page.getByText("确认后将立即向所选未办理人员发送催办短信，同节点 1 分钟内不可重复催办。", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "立即发送短信", exact: true }).click();
+  await expect(page.getByText(`将立即向${recipient}发送催办短信？`, { exact: true })).not.toBeVisible();
 }
 
 for (const outcome of [accepted, { status: "failed", message: "短信发送失败" }, { status: "unknown", message: "短信发送结果待确认，请勿重复发送" }]) {
@@ -352,7 +353,8 @@ test("并联待办短信按本人、职责和轮次分别显示，退回后只�
     currentNodeName: "流程已结束", pendingRecipients: [], canRemind: false,
     nodes: state.flow.nodes.map(node => ({ ...node, status: "已结束", pending: [] }))
   };
-  await page.getByRole("button", { name: "刷新相关流程" }).click();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "审批中心", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "查看完整进度与短信催办" }).click();
   const correction = page.getByRole("region", { name: "退回修改短信", exact: true });
   await expect(correction.getByText("发送失败", { exact: true })).toBeVisible();
@@ -391,6 +393,134 @@ test("资金执行待办短信从审批轮次读取，查看人没有本人通�
   await page.getByRole("button", { name: "刷新进度" }).click();
   await expect(page.getByText("你当前只有查看权", { exact: false })).toBeVisible();
   expect(reads).toBe(1);
+  expect(state.errors).toEqual([]);
+  expect(state.unexpected).toEqual([]);
+});
+
+test("待办短信定时汇总在 onlyOnError 模式下静默不误报，实时退回失败正常重发，手动催办展示立即发送与冷却倒计时", async ({ page }) => {
+  const holder = { id: "later", name: "项目经理" };
+  const digestQueued: DutySmsStatus = {
+    attemptId: "1".repeat(64),
+    status: "queued",
+    deliveryMode: "digest",
+    nextDigestAt: "2026-12-07T01:30:00.000Z",
+    canRetry: false
+  };
+  const failedCorrection: DutySmsStatus = {
+    attemptId: "2".repeat(64),
+    status: "failed",
+    deliveryMode: "immediate",
+    canRetry: true
+  };
+  const acceptedCorrection: DutySmsStatus = {
+    attemptId: "3".repeat(64),
+    status: "accepted",
+    deliveryMode: "immediate",
+    canRetry: false
+  };
+  let dutyReads = 0;
+  let retries = 0;
+  const state = await setup(page, async (route, body, current) => {
+    recordDispatch(current, body);
+    current.flow = {
+      ...current.flow,
+      nextRemindAt: new Date(Date.now() + 50_000).toISOString()
+    };
+    await route.fulfill({ json: current.flow });
+  }, {
+    configure({ flow }) {
+      flow.parallelCompletion = { completed: 0, total: 2 };
+      flow.pendingRecipients = [holder];
+      flow.nodes = [
+        { name: "综合部主管", mode: "或签", status: "处理中", participants: [holder], pending: [holder], legacyRoster: false },
+        { name: "财务主管", mode: "或签", status: "未审批", participants: [{ id: "finance", name: "财务主管" }], pending: [], legacyRoster: false }
+      ];
+    },
+    async dutySms(route, url) {
+      if (route.request().method() === "POST") {
+        retries++;
+        return route.fulfill({ json: acceptedCorrection });
+      }
+      dutyReads++;
+      const round = url.searchParams.get("approvalInstanceId");
+      if (round === "flow-returned") return route.fulfill({ json: { notice: failedCorrection } });
+      return route.fulfill({ json: { notice: digestQueued } });
+    }
+  });
+
+  await expect.poll(() => dutyReads).toBeGreaterThanOrEqual(1);
+  // 定时汇总状态在 onlyOnError 模式下静默，不弹出待办短信异常条
+  await expect(page.getByRole("region", { name: "综合部主管待办短信", exact: true })).toHaveCount(0);
+  await expect(page.getByText("等待发送")).toHaveCount(0);
+
+  // 手动短信催办确认弹窗明确提示立即发送，并展示 1 分钟冷却倒计时
+  const panel = page.getByRole("region", { name: "完整审批进度" });
+  await confirmReminder(page, "项目经理");
+  await expect(panel.getByText("刚刚已催办，请稍后再试")).toBeVisible();
+  await expect(panel.getByText(/下次可催办：.*约 \d+ 秒后/)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "短信催办", exact: true })).toBeDisabled();
+
+  // 切换到退回修改场景：实时退回短信发送失败仍正常展示并提供重新发送按钮
+  state.flow = {
+    ...state.flow,
+    id: "flow-returned",
+    status: "returned",
+    applicant: holder,
+    canHandle: false,
+    canRemind: false,
+    pendingRecipients: [],
+    currentNodeName: "流程已结束",
+    nodes: state.flow.nodes.map(node => ({ ...node, status: "已结束", pending: [] }))
+  };
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "审批中心", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "查看完整进度与短信催办" }).click();
+  const correction = page.getByRole("region", { name: "退回修改短信", exact: true });
+  await expect(correction.getByText("发送失败", { exact: true })).toBeVisible();
+  await correction.getByRole("button", { name: "重新发送" }).click();
+  await expect(correction.getByText("供应商已受理，送达待确认", { exact: true })).toBeVisible();
+  expect(retries).toBe(1);
+  await expectNoDocumentHorizontalOverflow(page);
+  expect(state.errors).toEqual([]);
+  expect(state.unexpected).toEqual([]);
+});
+
+test("手机端（390px）核对定时汇总静默、手动催办立即发送确认与无横向溢出", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const holder = { id: "later", name: "项目经理" };
+  const state = await setup(page, async (route, body, current) => {
+    recordDispatch(current, body);
+    current.flow = {
+      ...current.flow,
+      nextRemindAt: new Date(Date.now() + 55_000).toISOString()
+    };
+    await route.fulfill({ json: current.flow });
+  }, {
+    configure({ flow }) {
+      flow.nodes[0].pending = [holder];
+      flow.pendingRecipients = [holder];
+    },
+    async dutySms(route) {
+      return route.fulfill({
+        json: {
+          notice: {
+            attemptId: "4".repeat(64),
+            status: "queued",
+            deliveryMode: "digest",
+            nextDigestAt: "2026-12-07T06:30:00.000Z",
+            canRetry: false
+          }
+        }
+      });
+    }
+  });
+
+  const panel = page.getByRole("region", { name: "完整审批进度" });
+  await expect(page.getByRole("region", { name: "综合部主管待办短信", exact: true })).toHaveCount(0);
+  await confirmReminder(page, "项目经理");
+  await expect(panel.getByText(`项目经理：${accepted.message}`)).toBeVisible();
+  await expect(panel.getByText(/下次可催办：.*约 \d+ 秒后/)).toBeVisible();
+  await expectNoDocumentHorizontalOverflow(page);
   expect(state.errors).toEqual([]);
   expect(state.unexpected).toEqual([]);
 });

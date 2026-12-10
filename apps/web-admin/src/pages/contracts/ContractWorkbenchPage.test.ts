@@ -195,6 +195,9 @@ describe("ContractWorkbenchPage state", () => {
       bodySource: "rich_html_pdf", expectedRevision: 3, documentContentRevision: 4,
       documentContentFingerprint: body.contentSha256, counterpartySignedFileIds: ["scan"]
     }));
+    expect(mocks.success).toHaveBeenCalledWith(
+      "合同审批已发起，系统将在工作日 09:30 / 14:30 汇总短信提醒审批人；如紧急请点击【短信催办】"
+    );
     expect(mocks.push).toHaveBeenCalledWith({ path: "/合同管理/c1", query: { versionId: "v1" } });
   });
 
