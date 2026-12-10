@@ -111,7 +111,8 @@ describe("contract owner master risk", () => {
         contractId: true,
         amountCents: true,
         signingSubjectType: true,
-        amountLimitType: true
+        amountLimitType: true,
+        draftData: true
       }
     });
   });
@@ -140,5 +141,52 @@ describe("contract owner master risk", () => {
     expect(formatContractOwnerRiskMessage(risk)).toContain(
       "本合同/本项目含 3 份无固定总价敞口合同，请审批人重点核对单价及后续实际结算规模。"
     );
+  });
+
+  it("excludes Option A historical upward takeovers (our_company + isHistoricalUpwardDraft) from downstream owner occupancy and uncapped count (#682)", async () => {
+    const upwardDraft = {
+      historicalTakeover: true,
+      relationship: "upward",
+      simpleTakeover: { entry: "simple_takeover" }
+    };
+    const risk = calculateContractOwnerRisk({
+      ownerContracts: [{ id: "oc-1", amountNature: "fixed", amountCents: 1_000_000n }],
+      downstreamVersions: [
+        { contractId: "c-down", amountCents: 400_000n, signingSubjectType: "our_company", amountLimitType: "capped", draftData: {} },
+        { contractId: "c-up-fixed", amountCents: 1_304_000_000n, signingSubjectType: "our_company", amountLimitType: "capped", draftData: upwardDraft },
+        { contractId: "c-up-open", amountCents: 0n, signingSubjectType: "our_company", amountLimitType: "unlimited", draftData: upwardDraft }
+      ]
+    });
+
+    expect(risk).toEqual({
+      status: "clear",
+      ownerContractAmountCents: 1_000_000n,
+      downstreamContractAmountCents: 400_000n,
+      excessAmountCents: 0n
+    });
+
+    const tx = {
+      projectOwnerContract: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "oc-1", amountNature: "fixed", amountCents: 1_000_000n, estimatedAmountCents: null }
+        ])
+      },
+      projectOwnerContractSupplement: { findMany: jest.fn().mockResolvedValue([]) },
+      projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+      contract: { findMany: jest.fn().mockResolvedValue([{ id: "c-down" }, { id: "c-up-fixed" }]) },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          { contractId: "c-down", amountCents: 400_000n, signingSubjectType: "our_company", amountLimitType: "capped", draftData: {} },
+          { contractId: "c-up-fixed", amountCents: 1_304_000_000n, signingSubjectType: "our_company", amountLimitType: "capped", draftData: upwardDraft }
+        ])
+      }
+    };
+
+    await expect(loadContractOwnerRisk(tx as never, "project-1")).resolves.toEqual({
+      status: "clear",
+      ownerContractAmountCents: 1_000_000n,
+      downstreamContractAmountCents: 400_000n,
+      excessAmountCents: 0n
+    });
   });
 });

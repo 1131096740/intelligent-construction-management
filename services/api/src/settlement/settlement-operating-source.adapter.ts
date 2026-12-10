@@ -280,7 +280,7 @@ export class SettlementOperatingSourceAdapter implements OperatingSourceAdapter 
       isSimpleTakeoverDraft(version.draftData);
     const isSimpleUpward =
       isHistoricalTakeoverSettlement &&
-      version.signingSubjectType === "upward" &&
+      (version.signingSubjectType === "upward" || isSimpleTakeoverDraft(version.draftData)) &&
       isHistoricalUpwardDraft(version.draftData);
     const upward =
       (confirmation.takeoverLevel === "NONE" || isSimpleUpward) &&

@@ -6,7 +6,7 @@ export async function contractClassifications(prisma: PrismaService, versionIds:
   if (!ids.length) return new Map<string, string>();
   const versions = await prisma.contractVersion.findMany({ where: { id: { in: ids } }, select: {
     id: true, signingSubjectType: true, companyEntityIdSnapshot: true, companyEntityVersionId: true,
-    affiliateAssignmentId: true, affiliateBusinessPartyVersionId: true
+    affiliateAssignmentId: true, affiliateBusinessPartyVersionId: true, draftData: true
   } });
   return new Map(versions.map((v) => [v.id, CONTRACT_RELATIONSHIP_LABELS[downstreamContractRelationship(v)]]));
 }

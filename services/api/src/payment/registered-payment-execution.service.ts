@@ -62,8 +62,9 @@ export class RegisteredPaymentExecutionService {
     });
   }
 
+  /** Kept on direct `this.prisma.$transaction(..., { isolationLevel: RepeatableRead })` so `proveReadOnlyPaymentRecovery` can statically verify its exact read-only call set. */
   async recoveryProof(actorUserId: string, paymentId: string, input: RegisteredPaymentRecoveryProofDto) {
-    return runReadOnlyTransaction(this.prisma, async tx => {
+    return this.prisma.$transaction(async tx => {
       if (!(await this.canRegister(tx, actorUserId))) throw new ForbiddenException("只有当前财务人员或综合部主管可以查询实际付款登记");
       const unconfirmed = {status:"unconfirmed"} as const;
       const execution = await tx.paymentExecution.findUnique({where:{idempotencyKey:input.idempotencyKey.trim().toLowerCase()}});
@@ -77,7 +78,7 @@ export class RegisteredPaymentExecutionService {
         companyId: funding.actualPayerId, input: input.confirmedProjectAdvance
       }) !== "matched") return unconfirmed;
       return {status:"matched",executionId:execution.id} as const;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   async result(actorUserId: string, idempotencyKey: string) {

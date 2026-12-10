@@ -613,11 +613,14 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     expect(contractUpdate.counterparty).toBe("云南参与公司A");
 
     const versionUpdate = (tx.contractVersion.update as jest.Mock).mock.calls[0][0].data;
-    expect(versionUpdate.signingSubjectType).toBe("upward");
-    expect(versionUpdate.affiliateAssignmentId).toBe("aff-assign-1");
-    expect(versionUpdate.affiliateBusinessPartyVersionId).toBe("bpv-ce-1");
+    expect(versionUpdate.signingSubjectType).toBe("our_company");
+    expect(versionUpdate.affiliateAssignmentId).toBeNull();
+    expect(versionUpdate.affiliateBusinessPartyVersionId).toBeNull();
+    expect(versionUpdate.affiliateNameSnapshot).toBeNull();
+    expect(versionUpdate.affiliateCreditCodeSnapshot).toBeNull();
     expect(versionUpdate.companyEntityIdSnapshot).toBe("comp-1");
     expect(versionUpdate.companyEntityVersionId).toBe("comp-ver-1");
+    expect(versionUpdate.draftData.historicalTakeover).toBe(true);
     expect(versionUpdate.draftData.relationship).toBe("upward");
     expect(versionUpdate.draftData.historicalUpwardAuthority).toEqual({
       affiliate: {
@@ -1254,5 +1257,196 @@ describe("ContractSimpleTakeoverService unit tests", () => {
     expect(snap.form.amountNature).toBe("uncapped");
     expect(snap.form.amountYuan).toBeNull();
     expect(snap.version.amountYuan).toBeNull();
+  });
+
+  it("allows finance_staff (cashier) to see canFinanceReview=true, confirm/reject opening amounts, and receive submitReview SMS alongside finance_accountant", async () => {
+    const recordAudit = jest.fn().mockResolvedValue(undefined);
+    const sendSms = jest.fn().mockResolvedValue({ sent: true });
+    const baseTakeover = {
+      id: "takeover-cashier-1",
+      projectId: "proj-1",
+      contractId: "contract-1",
+      contractVersionId: "version-1",
+      paymentTermsVersionId: "terms-1",
+      takeoverStatus: "pending_finance",
+      signedAt: new Date("2025-05-01T00:00:00Z"),
+      historicalSettledCents: 0n,
+      historicalPaidCents: 0n,
+      historicalAdvancePaidCents: 0n,
+      historicalBalanceConfirmedByUserId: null,
+      historicalBalanceConfirmedAt: null,
+      createdByUserId: "staff-1",
+      submittedAt: new Date("2026-12-09T01:00:00Z"),
+      confirmedAt: null,
+      activatedAt: null,
+      reviewComment: null,
+      createdAt: new Date("2026-12-09T01:00:00Z"),
+      updatedAt: new Date("2026-12-09T01:00:00Z")
+    };
+    const baseContract = {
+      id: "contract-1",
+      projectId: "proj-1",
+      code: null,
+      temporaryCode: "HT-TK-CASHIER",
+      name: "出纳期初核对合同",
+      contractTypeKey: "material_purchase",
+      counterparty: "测试供应商",
+      companyEntityId: "comp-1",
+      companyEntityName: "我方公司",
+      updatedAt: new Date("2026-12-09T01:00:00Z")
+    };
+    const baseVersion = {
+      id: "version-1",
+      contractId: "contract-1",
+      status: "draft",
+      amountCents: 10_000_000n,
+      amountYuan: new Prisma.Decimal("100000.00"),
+      amountLimitType: "capped",
+      signingSubjectType: "our_company",
+      defaultTaxRatePercent: new Prisma.Decimal("13"),
+      invoiceType: "vat_special",
+      paymentAgreementText: "按期初确认付款",
+      draftRevision: 2,
+      draftData: {
+        simpleForm: {
+          contractName: "出纳期初核对合同",
+          contractNo: "",
+          contractTypeKey: "material_purchase",
+          contractRelationship: "in_ledger",
+          amountNature: "fixed",
+          amountYuan: 100_000,
+          taxRatePercent: "13",
+          invoiceType: "vat_special",
+          pricingMode: "fixed_total_price",
+          signDate: "2025-05-01",
+          partyA: { companyId: "comp-1", name: "我方公司" },
+          partyB: { name: "测试供应商" },
+          paymentTermsText: "按期初确认付款"
+        },
+        simpleTakeover: {
+          entry: "simple_takeover",
+          historicalSettledYuan: 0,
+          historicalPaidYuan: 0,
+          signedScanIds: ["scan-1"],
+          originalContractTypeKey: "material_purchase"
+        }
+      },
+      updatedAt: new Date("2026-12-09T01:00:00Z")
+    };
+    const makeCashierTx = () => ({
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "takeover-cashier-1" }]),
+      contractTakeover: {
+        findUnique: jest.fn().mockResolvedValue({ ...baseTakeover }),
+        update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          ...baseTakeover,
+          ...data
+        }))
+      },
+      contract: { findUnique: jest.fn().mockResolvedValue({ ...baseContract }) },
+      contractVersion: {
+        findUnique: jest.fn().mockResolvedValue({ ...baseVersion }),
+        update: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+          ...baseVersion,
+          ...data
+        }))
+      },
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", code: "JGXM-001", name: "测试项目" }) },
+      fileObject: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "scan-1", originalName: "已签合同.pdf", mimeType: "application/pdf", sizeBytes: 1024, createdAt: new Date("2026-06-01T00:00:00Z") }
+        ])
+      },
+      position: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-accountant" }, { id: "pos-cashier" }])
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ userId: "accountant-1" }, { userId: "cashier-1" }])
+      },
+      projectMember: {
+        findMany: jest.fn().mockResolvedValue([{ userId: "cashier-1" }])
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ name: "梁昆艳" }),
+        findMany: jest.fn().mockResolvedValue([
+          { id: "accountant-1", name: "曾颖", phone: "13800001005" },
+          { id: "cashier-1", name: "梁昆艳", phone: "13800001006" }
+        ])
+      }
+    });
+
+    // 1. finance_staff sees canFinanceReview=true on get() and can financeConfirm + financeReject
+    const confirmTx = makeCashierTx();
+    const { service: cashierService } = await buildService(confirmTx, { roles: ["finance_staff"] });
+    const beforeSnap = await cashierService.get("takeover-cashier-1", "cashier-1");
+    expect(beforeSnap.canFinanceReview).toBe(true);
+
+    const confirmed = await cashierService.financeConfirm("takeover-cashier-1", "cashier-1", {
+      historicalSettledYuan: 60_000,
+      historicalPaidYuan: 40_000
+    });
+    expect(confirmed.takeover.takeoverStatus).toBe("pending_review");
+    expect(confirmTx.contractTakeover.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          takeoverStatus: "pending_review",
+          historicalSettledCents: 6_000_000n,
+          historicalPaidCents: 4_000_000n,
+          historicalBalanceConfirmedByUserId: "cashier-1"
+        })
+      })
+    );
+
+    const rejectTx = makeCashierTx();
+    const { service: cashierRejectService } = await buildService(rejectTx, { roles: ["finance_staff"] });
+    const rejected = await cashierRejectService.financeReject("takeover-cashier-1", "cashier-1", "期初金额凭证不完整");
+    expect(rejected.takeover.takeoverStatus).toBe("returned");
+    expect(rejectTx.contractTakeover.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ takeoverStatus: "needs_supplement", reviewComment: "期初金额凭证不完整" })
+      })
+    );
+
+    // 2. submitReview queries both finance_accountant & finance_staff and sends deduplicated SMS to both
+    const submitTx = makeCashierTx();
+    submitTx.contractTakeover.findUnique.mockResolvedValue({
+      ...baseTakeover,
+      takeoverStatus: "draft"
+    });
+    const submitModule = await Test.createTestingModule({
+      providers: [
+        ContractSimpleTakeoverService,
+        { provide: PrismaService, useValue: { $transaction: jest.fn((cb: (c: typeof submitTx) => Promise<unknown>) => cb(submitTx)) } },
+        { provide: AuditService, useValue: { record: recordAudit } },
+        { provide: AuthService, useValue: { effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_staff"]) } },
+        {
+          provide: ProjectVisibilityService,
+          useValue: {
+            visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"]),
+            effectiveRoleKeys: jest.fn().mockResolvedValue(["contract_staff"])
+          }
+        },
+        { provide: FileService, useValue: {} },
+        { provide: ContractNumberingService, useValue: {} },
+        { provide: ApprovalSmsService, useValue: { available: jest.fn().mockReturnValue(true), send: sendSms } },
+        { provide: OperatingSourceReplayService, useValue: { append: jest.fn() } },
+        { provide: OperationalWriteFreezeService, useValue: { assertCanWrite: jest.fn() } }
+      ]
+    }).compile();
+
+    const submitService = submitModule.get(ContractSimpleTakeoverService);
+    await submitService.submitReview("takeover-cashier-1", "staff-1");
+
+    expect(submitTx.position.findMany).toHaveBeenCalledWith({
+      where: { key: { in: ["finance_accountant", "finance_staff"] } },
+      select: { id: true }
+    });
+    expect(submitTx.user.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ["accountant-1", "cashier-1"] }, isActive: true },
+      select: { id: true, name: true, phone: true }
+    });
+    expect(sendSms).toHaveBeenCalledTimes(2);
+    expect(sendSms).toHaveBeenCalledWith("13800001005", "历史合同期初金额核对", "财务");
+    expect(sendSms).toHaveBeenCalledWith("13800001006", "历史合同期初金额核对", "财务");
   });
 });
