@@ -51,7 +51,7 @@ async function refresh() {
 
 async function retry(attemptId: string) {
   const notice = notices.value.find(row => row.attemptId === attemptId);
-  if (!notice || !canRetryDutySms(notice) || busy.value) return;
+  if (!notice?.canRetry || !canRetryDutySms(notice) || busy.value) return;
   busy.value = true;
   message.value = "";
   try {
@@ -77,7 +77,7 @@ onMounted(() => { void refresh(); });
         <span>{{ notice.dutyName }}</span>
         <span aria-live="polite">{{ formatDutySmsStatusText(notice) }}</span>
         <t-button
-          v-if="canRetryDutySms(notice)"
+          v-if="notice.canRetry && canRetryDutySms(notice)"
           variant="outline"
           size="small"
           :loading="busy"
