@@ -1,4 +1,5 @@
-import { BadRequestException, Controller, Get, Header, HttpCode, Param, Post, Query, Res, StreamableFile } from "@nestjs/common";
+import { BadRequestException, Controller, Get, Header, HttpCode, Param, Post, Query, Req, Res, StreamableFile } from "@nestjs/common";
+import type { Readable } from "node:stream";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
@@ -22,8 +23,19 @@ export class ArchiveController {
   async downloadContractBundle(
     @Param("contractId") contractId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Res({ passthrough: true }) response: ArchiveDownloadResponse
+    @Res({ passthrough: true }) response: ArchiveDownloadResponse,
+    @Req() request?: ArchiveDownloadRequest
   ) {
+    if (typeof this.bundles.streamContract === "function") {
+      const { signal, cleanup } = createArchiveAbortSignal(response, request);
+      try {
+        const result = await this.bundles.streamContract(contractId, user.id, { signal });
+        return streamArchiveBundleReadable(result, response, cleanup);
+      } catch (error) {
+        cleanup();
+        throw error;
+      }
+    }
     return streamArchiveBundle(await this.bundles.downloadContract(contractId, user.id), response);
   }
 
@@ -32,8 +44,19 @@ export class ArchiveController {
   async downloadProjectBundle(
     @Param("projectId") projectId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Res({ passthrough: true }) response: ArchiveDownloadResponse
+    @Res({ passthrough: true }) response: ArchiveDownloadResponse,
+    @Req() request?: ArchiveDownloadRequest
   ) {
+    if (typeof this.bundles.streamProject === "function") {
+      const { signal, cleanup } = createArchiveAbortSignal(response, request);
+      try {
+        const result = await this.bundles.streamProject(projectId, user.id, { signal });
+        return streamArchiveBundleReadable(result, response, cleanup);
+      } catch (error) {
+        cleanup();
+        throw error;
+      }
+    }
     return streamArchiveBundle(await this.bundles.downloadProject(projectId, user.id), response);
   }
 
@@ -67,7 +90,55 @@ export class ArchiveController {
   }
 }
 
-type ArchiveDownloadResponse = { set(headers: Record<string, string>): void };
+type ArchiveDownloadRequest = {
+  on?: (event: string, listener: () => void) => void;
+  off?: (event: string, listener: () => void) => void;
+};
+
+type ArchiveDownloadResponse = {
+  set(headers: Record<string, string>): void;
+  on?: (event: string, listener: () => void) => void;
+  off?: (event: string, listener: () => void) => void;
+  writableEnded?: boolean;
+};
+
+function createArchiveAbortSignal(
+  response: ArchiveDownloadResponse,
+  request?: ArchiveDownloadRequest
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const onClose = () => {
+    if (!response.writableEnded) {
+      controller.abort();
+    }
+  };
+  response.on?.("close", onClose);
+  request?.on?.("aborted", onClose);
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      response.off?.("close", onClose);
+      request?.off?.("aborted", onClose);
+    }
+  };
+}
+
+function streamArchiveBundleReadable(
+  result: { stream: Readable; fileName: string },
+  response: ArchiveDownloadResponse,
+  cleanup: () => void
+) {
+  response.set({
+    "Content-Type": "application/zip",
+    "Content-Disposition": fileContentDisposition(result.fileName),
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff"
+  });
+  result.stream.once("close", cleanup);
+  result.stream.once("end", cleanup);
+  result.stream.once("error", cleanup);
+  return new StreamableFile(result.stream);
+}
 
 function streamArchiveBundle(
   result: { buffer: Buffer; fileName: string },

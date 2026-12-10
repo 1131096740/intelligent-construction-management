@@ -235,7 +235,7 @@ describe("ArchiveBundleService", () => {
       })
     );
     await expect(service.downloadContract(contract.id, "actor")).rejects.toBeInstanceOf(BadRequestException);
-    expect(files.getFileBuffer).toHaveBeenCalledTimes(200);
+    expect(files.getFileBuffer).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
