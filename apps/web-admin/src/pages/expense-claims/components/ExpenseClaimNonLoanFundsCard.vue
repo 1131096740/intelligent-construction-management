@@ -22,28 +22,59 @@
         <div
           v-for="payment in detail.paymentExecutions"
           :key="payment.id"
-          class="expense-claim-detail__payment-row"
+          class="expense-claim-detail__payment-item"
         >
-          <span>
-            {{ formatDate(payment.paidAt) }} · {{ formatPaymentMethod(payment.paymentMethod) }} · {{ formatAmount(payment.amountCents) }}
-            <template v-if="payment.registeredFunding">
-              · 实际付款账户 {{ payment.registeredFunding.actualPayerName }}
-              <JgBusinessRecordLink
-                v-if="payment.registeredFunding.relationshipEntryId"
-                :to="{ path: '/公司互转台账', query: { projectId: detail.projectId ?? undefined, originalOperationalPaymentId: payment.registeredFunding.relationshipEntryId, view: 'history' } }"
-                label="查看公司代付归还"
-              />
-            </template>
-          </span>
-          <t-button
-            v-if="payment.voucherFileId"
-            size="small"
-            theme="primary"
-            variant="text"
-            @click="emit('downloadFile', payment.voucherFileId, '下载费用付款凭证')"
+          <div class="expense-claim-detail__payment-row">
+            <span class="expense-claim-detail__payment-summary">
+              {{ formatDate(payment.paidAt) }} · {{ formatPaymentMethod(payment.paymentMethod) }} · {{ formatAmount(payment.amountCents) }}
+              <t-tag
+                v-if="payment.paymentBatch"
+                size="small"
+                theme="primary"
+                variant="light"
+              >
+                合并实付（{{ payment.paymentBatch.code }}，共 {{ payment.paymentBatch.claimCount }} 张合计 {{ formatAmount(payment.paymentBatch.totalAmountCents) }}）
+              </t-tag>
+              <t-tag
+                v-if="payment.registeredFunding?.openingTreatment === 'included_in_opening'"
+                size="small"
+                theme="warning"
+                variant="light"
+              >
+                已含核对余额内
+              </t-tag>
+              <template v-if="payment.registeredFunding">
+                · 实际付款账户 {{ payment.registeredFunding.actualPayerName }}
+                <JgBusinessRecordLink
+                  v-if="payment.registeredFunding.relationshipEntryId"
+                  :to="{ path: '/公司互转台账', query: { projectId: detail.projectId ?? undefined, originalOperationalPaymentId: payment.registeredFunding.relationshipEntryId, view: 'history' } }"
+                  label="查看公司代付归还"
+                />
+              </template>
+            </span>
+            <t-button
+              v-if="effectiveVoucherFileId(payment)"
+              size="small"
+              theme="primary"
+              variant="text"
+              @click="emit('downloadFile', effectiveVoucherFileId(payment)!, payment.paymentBatch ? '下载合并实付共同回单' : '下载费用付款凭证')"
+            >
+              {{ payment.paymentBatch ? "下载共同回单" : "下载凭证" }}
+            </t-button>
+          </div>
+          <div
+            v-if="siblingClaims(payment).length"
+            class="expense-claim-detail__batch-siblings"
           >
-            下载凭证
-          </t-button>
+            <span>同批合并报销单：</span>
+            <JgBusinessRecordLink
+              v-for="sibling in siblingClaims(payment)"
+              :key="sibling.id"
+              :to="`/费用与报销/${encodeURIComponent(sibling.id)}`"
+              :label="`${sibling.code}（${formatAmount(sibling.amountCents)}）`"
+              mono
+            />
+          </div>
         </div>
       </div>
       <span v-else>{{ detail.claimType === 'reimbursement' ? '尚未登记实际补付' : '尚未登记实际付款' }}</span>
@@ -79,13 +110,27 @@ import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api
 import { formatBeijingDateTime } from "../../../lib/date-display";
 import { centsTextToYuanText } from "../../../lib/money";
 
-defineProps<{
+const props = defineProps<{
   detail: ExpenseClaimDetailReadModel;
 }>();
 
 const emit = defineEmits<{
   downloadFile: [fileId: string, reason: string];
 }>();
+
+function effectiveVoucherFileId(
+  payment: ExpenseClaimDetailReadModel["paymentExecutions"][number]
+) {
+  return payment.effectiveVoucherFileId ?? payment.voucherFileId ?? payment.paymentBatch?.voucherFileId ?? null;
+}
+
+function siblingClaims(
+  payment: ExpenseClaimDetailReadModel["paymentExecutions"][number]
+) {
+  return (payment.paymentBatch?.siblingClaims ?? []).filter(
+    (sibling) => sibling.id !== props.detail.id
+  );
+}
 
 function formatAmount(value: string) {
   return `¥${centsTextToYuanText(value)}`;
@@ -110,11 +155,29 @@ function formatPaymentMethod(value: string | null | undefined) {
   display: grid;
   gap: var(--jg-space-xs);
 }
+.expense-claim-detail__payment-item {
+  display: grid;
+  gap: var(--jg-space-xs);
+}
 .expense-claim-detail__payment-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--jg-space-sm);
+}
+.expense-claim-detail__payment-summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+.expense-claim-detail__batch-siblings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 </style>

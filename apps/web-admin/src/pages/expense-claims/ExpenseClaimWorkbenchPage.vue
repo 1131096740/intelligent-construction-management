@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { hasNavigationEntryAccess } from "@jiangkong/shared-domain";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
@@ -82,6 +83,14 @@ const canCreateOfflineBackfill = computed(() =>
 );
 const canViewOfflineBackfills = computed(() =>
   [...userRoleSet.value].some(role => OFFLINE_BACKFILL_READ_ROLES.has(role))
+);
+const canOpenFundsBatchPayment = computed(() =>
+  hasNavigationEntryAccess(
+    "fund_handling_workbench",
+    auth.user?.roleKeys,
+    auth.user?.globalRoleKeys
+  ) &&
+  [...userRoleSet.value].some(role => role === "finance_staff" || role === "comprehensive_director")
 );
 
 const historyPosition = window.history.state?.expenseLedgerPosition as ExpenseLedgerPosition | undefined;
@@ -656,6 +665,13 @@ onMounted(async () => {
     title="费用与报销工作台"
   >
     <template #actions>
+      <JgBusinessRecordLink
+        v-if="view === 'pending_funds' && canOpenFundsBatchPayment"
+        :to="{ path: '/统一资金办理工作台', query: { view: 'pending_funds', source: 'expense_reimbursement' } }"
+        appearance="button-outline"
+        size="small"
+        label="去合并登记报销实付"
+      />
       <t-button
         variant="outline"
         size="small"

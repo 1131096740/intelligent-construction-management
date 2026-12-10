@@ -728,6 +728,15 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { title: "新建费用申请", activeNavigationPath: "/费用与报销工作台" }
       },
       {
+        path: "费用与报销/合并登记实付",
+        component: () => import("../pages/funds/ExpenseClaimBatchPaymentPage.vue"),
+        meta: {
+          requiredRoleKeys: ["finance_staff", "comprehensive_director"],
+          title: "合并登记报销实付",
+          activeNavigationPath: "/统一资金办理工作台"
+        }
+      },
+      {
         path: "费用与报销/:claimId",
         component: () => import("../pages/expense-claims/ExpenseClaimDetailPage.vue"),
         meta: { title: "费用与报销详情", activeNavigationPath: "/费用与报销工作台" }

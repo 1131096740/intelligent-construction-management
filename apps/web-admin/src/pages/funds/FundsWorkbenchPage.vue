@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import BatchSelectionActionBar from "../../components/BatchSelectionActionBar.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
+import {
+  MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE,
+  MIN_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE,
+  normAcct,
+  normName
+} from "@jiangkong/shared-domain";
 import {
   fetchFundsWorkbench,
   type FundsWorkbenchItem,
@@ -20,6 +27,7 @@ import { centsTextToYuanText } from "../../lib/money";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { useAuthStore } from "../../auth/auth.store";
 
+const route = useRoute();
 const router = useRouter();
 const isCompact = useCompactViewport(720);
 const auth = useAuthStore();
@@ -29,8 +37,32 @@ const canRegisterConstructionPayment = computed(
       ["comprehensive_director", "finance_accountant", "finance_director"].includes(role)
     ) ?? false
 );
-const view = ref<FundsWorkbenchView>("all");
-const source = ref<FundsWorkbenchSource>("all");
+const VALID_FUNDS_VIEWS: readonly FundsWorkbenchView[] = [
+  "all",
+  "pending_action",
+  "in_progress",
+  "pending_funds",
+  "partial_payment",
+  "pending_refund",
+  "pending_evidence",
+  "completed"
+];
+const VALID_FUNDS_SOURCES: readonly FundsWorkbenchSource[] = [
+  "all",
+  "contract_payment",
+  "spot_procurement_payment",
+  "expense_reimbursement",
+  "incidental_expense",
+  "loan_disbursement"
+];
+const initialView = VALID_FUNDS_VIEWS.includes(route.query.view as FundsWorkbenchView)
+  ? (route.query.view as FundsWorkbenchView)
+  : "all";
+const initialSource = VALID_FUNDS_SOURCES.includes(route.query.source as FundsWorkbenchSource)
+  ? (route.query.source as FundsWorkbenchSource)
+  : "all";
+const view = ref<FundsWorkbenchView>(initialView);
+const source = ref<FundsWorkbenchSource>(initialSource);
 const loading = ref(false);
 const loadError = ref("");
 const rows = ref<FundsWorkbenchItem[]>([]);
@@ -56,6 +88,7 @@ const sourceOptions = [
   { label: "借款放款", value: "loan_disbursement" }
 ];
 const columns = [
+  { colKey: "selection", title: "选单", width: 56, align: "center" as const, fixed: "left" as const },
   { colKey: "code", title: "业务编号", width: 150, fixed: "left" as const },
   { colKey: "source", title: "来源", width: 140 },
   { colKey: "project", title: "项目 / 来源单据", width: 220 },
@@ -67,6 +100,149 @@ const columns = [
   { colKey: "updatedAt", title: "更新时间", width: 165 },
   { colKey: "actions", title: "操作", width: 155, fixed: "right" as const }
 ];
+
+const selectedMap = ref<Map<string, FundsWorkbenchItem>>(new Map());
+const selectedRows = computed(() => [...selectedMap.value.values()]);
+const selectedCount = computed(() => selectedRows.value.length);
+
+function isEligibleBatchReimbursementRow(row: FundsWorkbenchItem): boolean {
+  if (row.source !== "expense_reimbursement") return false;
+  if (!row.canRecordPayment) return false;
+  if (!["approved_pending_payment", "partially_paid"].includes(row.status)) return false;
+  if (!row.remainingAmountCents) return false;
+  try {
+    return BigInt(row.remainingAmountCents) > 0n;
+  } catch {
+    return false;
+  }
+}
+
+function rowBatchSelectionDisabledReason(row: FundsWorkbenchItem): string | null {
+  if (selectedMap.value.has(row.id)) return null;
+  if (row.source !== "expense_reimbursement") {
+    return "仅员工费用报销补付单支持合并实付";
+  }
+  if (!["approved_pending_payment", "partially_paid"].includes(row.status) || row.remainingAmountCents === "0") {
+    return "仅已批待付或部分支付的报销单可合并实付";
+  }
+  if (!row.canRecordPayment) {
+    return "当前账号无本单实付权限";
+  }
+  if (!isEligibleBatchReimbursementRow(row)) {
+    return "当前报销单不可合并实付";
+  }
+  if (selectedMap.value.size >= MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE) {
+    return `单次合并实付最多支持 ${MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE} 张报销单`;
+  }
+  const anchor = selectedRows.value[0];
+  if (!anchor) return null;
+
+  const anchorKey = anchor.payeeIdentityKey?.trim() || "";
+  const rowKey = row.payeeIdentityKey?.trim() || "";
+  if (!anchorKey || !rowKey || anchorKey !== rowKey) {
+    return "仅支持同一收款人合并实付";
+  }
+
+  const rowAcct = normAcct(row.payeeBankAccountSnapshot);
+  if (rowAcct) {
+    const existingAcct = selectedRows.value
+      .map((item) => normAcct(item.payeeBankAccountSnapshot))
+      .find(Boolean);
+    if (existingAcct && existingAcct !== rowAcct) {
+      return "收款账号不一致，不可合并实付";
+    }
+  }
+
+  const rowAcctName = normName(row.payeeAccountNameSnapshot);
+  if (rowAcctName) {
+    const existingAcctName = selectedRows.value
+      .map((item) => normName(item.payeeAccountNameSnapshot))
+      .find(Boolean);
+    if (existingAcctName && existingAcctName !== rowAcctName) {
+      return "收款户名不一致，不可合并实付";
+    }
+  }
+
+  return null;
+}
+
+function toggleBatchRowSelection(row: FundsWorkbenchItem, checked: boolean) {
+  const next = new Map(selectedMap.value);
+  if (!checked) {
+    next.delete(row.id);
+    selectedMap.value = next;
+    return;
+  }
+  if (rowBatchSelectionDisabledReason(row)) return;
+  next.set(row.id, row);
+  selectedMap.value = next;
+}
+
+function clearBatchSelection() {
+  if (selectedMap.value.size === 0) return;
+  selectedMap.value = new Map();
+}
+
+const payeeQuickSelectGroups = computed(() => {
+  const groups = new Map<string, { key: string; payeeName: string; items: FundsWorkbenchItem[] }>();
+  for (const row of rows.value) {
+    if (!isEligibleBatchReimbursementRow(row)) continue;
+    const key = row.payeeIdentityKey?.trim();
+    const payeeName = row.effectivePayeeName?.trim() || row.payeeName?.trim() || "";
+    if (!key || !payeeName) continue;
+    const group = groups.get(key) ?? { key, payeeName, items: [] };
+    const candidateAcct = normAcct(row.payeeBankAccountSnapshot);
+    const candidateAcctName = normName(row.payeeAccountNameSnapshot);
+    const existingAcct = group.items.map((item) => normAcct(item.payeeBankAccountSnapshot)).find(Boolean);
+    const existingAcctName = group.items.map((item) => normName(item.payeeAccountNameSnapshot)).find(Boolean);
+    if (candidateAcct && existingAcct && candidateAcct !== existingAcct) continue;
+    if (candidateAcctName && existingAcctName && candidateAcctName !== existingAcctName) continue;
+    if (group.items.length < MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE) {
+      group.items.push(row);
+    }
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .filter((group) => group.items.length >= MIN_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE)
+    .map((group) => {
+      const totalCents = group.items.reduce(
+        (sum, item) => sum + BigInt(item.remainingAmountCents ?? "0"),
+        0n
+      );
+      return {
+        ...group,
+        totalYuan: centsTextToYuanText(totalCents.toString())
+      };
+    });
+});
+
+function selectAllByPayeeGroup(items: FundsWorkbenchItem[]) {
+  const next = new Map<string, FundsWorkbenchItem>();
+  for (const item of items.slice(0, MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE)) {
+    next.set(item.id, item);
+  }
+  selectedMap.value = next;
+}
+
+const batchSelectionSummaryText = computed(() => {
+  if (!selectedRows.value.length) return "";
+  const anchor = selectedRows.value[0]!;
+  const payeeName = anchor.effectivePayeeName || anchor.payeeName || "同一收款人";
+  const totalCents = selectedRows.value.reduce(
+    (sum, item) => sum + BigInt(item.remainingAmountCents ?? "0"),
+    0n
+  );
+  return `${payeeName} · 合并实付总额 ¥${centsTextToYuanText(totalCents.toString())}`;
+});
+
+function startBatchPayment() {
+  if (selectedRows.value.length < MIN_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE) return;
+  const claimIds = selectedRows.value.map((row) => row.id).join(",");
+  void router.push({
+    path: "/费用与报销/合并登记实付",
+    query: { claimIds }
+  });
+}
 const summary = computed(() => {
   const value = counts.value;
   return value ? `当前 ${value.all} 条 · 待我办理 ${value.pending_action} 条 · 审批中 ${value.in_progress} 条 · 已批待付 ${value.pending_funds} 条 · 部分支付 ${value.partial_payment} 条 · 待退款 ${value.pending_refund} 条 · 待补票据 ${value.pending_evidence} 条 · 已完成 ${value.completed} 条` : "";
@@ -138,7 +314,10 @@ async function loadWorkbench() {
   }
 }
 
-watch([view, source], () => void loadWorkbench());
+watch([view, source], () => {
+  clearBatchSelection();
+  void loadWorkbench();
+});
 onMounted(() => void loadWorkbench());
 </script>
 
@@ -211,6 +390,34 @@ onMounted(() => void loadWorkbench());
           </span>
         </div>
 
+        <div
+          v-if="payeeQuickSelectGroups.length > 0 && !loading && !loadError"
+          class="funds-batch-quick-bar"
+          role="region"
+          aria-label="按收款人一键全选合并实付"
+        >
+          <span class="funds-batch-quick-bar__label">按收款人一键全选：</span>
+          <t-button
+            v-for="group in payeeQuickSelectGroups"
+            :key="group.key"
+            size="small"
+            variant="outline"
+            @click="selectAllByPayeeGroup(group.items)"
+          >
+            {{ group.payeeName }}（{{ group.items.length }} 张待付，共 ¥{{ group.totalYuan }}）
+          </t-button>
+        </div>
+
+        <BatchSelectionActionBar
+          :selected-count="selectedCount"
+          :summary-text="batchSelectionSummaryText"
+          primary-label="合并登记实付"
+          :primary-disabled="selectedCount < MIN_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE"
+          :primary-disabled-reason="selectedCount === 1 ? '请至少选择 2 张同一收款人的报销单' : ''"
+          @clear="clearBatchSelection"
+          @primary="startBatchPayment"
+        />
+
         <JgResultState
           :loading="loading"
           :has-results="rows.length > 0"
@@ -227,9 +434,17 @@ onMounted(() => void loadWorkbench());
               :columns="columns"
               :data="rows"
               :loading="loading"
-              :scroll="{ x: 1540 }"
+              :scroll="{ x: 1600 }"
               horizontal-scroll-affixed-bottom
             >
+              <template #selection="{ row }">
+                <t-checkbox
+                  :checked="selectedMap.has(row.id)"
+                  :disabled="Boolean(rowBatchSelectionDisabledReason(row))"
+                  :title="rowBatchSelectionDisabledReason(row) || '选择加入合并实付'"
+                  @change="(checked: boolean) => toggleBatchRowSelection(row, checked)"
+                />
+              </template>
               <template #code="{ row }">
                 <JgBusinessRecordLink
                   :to="sourceLocation(row)"
@@ -284,7 +499,17 @@ onMounted(() => void loadWorkbench());
               :items="mobileRows"
               :loading="loading"
               @open="openMobileSource"
-            />
+            >
+              <template #selection="{ item }">
+                <t-checkbox
+                  v-if="rows.find((r) => r.id === item.id)"
+                  :checked="selectedMap.has(item.id)"
+                  :disabled="Boolean(rowBatchSelectionDisabledReason(rows.find((r) => r.id === item.id)!))"
+                  :title="rowBatchSelectionDisabledReason(rows.find((r) => r.id === item.id)!) || '选择加入合并实付'"
+                  @change="(checked: boolean) => toggleBatchRowSelection(rows.find((r) => r.id === item.id)!, checked)"
+                />
+              </template>
+            </BusinessMobileCards>
           </div>
         </JgResultState>
 
@@ -373,6 +598,22 @@ onMounted(() => void loadWorkbench());
 .funds-ledger__summary-text {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
+}
+
+.funds-batch-quick-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs) var(--jg-space-sm);
+  padding: var(--jg-space-sm) var(--jg-space-lg);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  background: var(--jg-color-bg-muted);
+}
+
+.funds-batch-quick-bar__label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
 }
 
 .funds-ledger :deep(.t-table th) {

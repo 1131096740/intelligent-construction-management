@@ -8,13 +8,13 @@
   },
   "summary": {
     "apiModuleCount": 77,
-    "exportedFunctionCount": 821,
-    "transportWrapperCount": 802,
+    "exportedFunctionCount": 824,
+    "transportWrapperCount": 805,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 887,
+    "mainRequestBindingCount": 890,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 828,
-    "productionConsumerCount": 677,
+    "requestEdgeCount": 831,
+    "productionConsumerCount": 680,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 486,
-    "reachableProductionModuleCount": 470
+    "productionModuleCount": 492,
+    "reachableProductionModuleCount": 476
   },
   "wrappers": [
     {
@@ -8362,7 +8362,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 611,
+          "sourceLine": 675,
           "method": "GET",
           "path": "/expense-claims/:param/capability",
           "normalizedPath": "/expense-claims/:param/capability",
@@ -8377,7 +8377,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 761,
+          "sourceLine": 825,
           "method": "POST",
           "path": "/expense-claims/:param/abandonment",
           "normalizedPath": "/expense-claims/:param/abandonment",
@@ -8404,7 +8404,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 774,
+          "sourceLine": 838,
           "method": "POST",
           "path": "/expense-claims/:param/loan-funding-channel",
           "normalizedPath": "/expense-claims/:param/loan-funding-channel",
@@ -8431,7 +8431,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 684,
+          "sourceLine": 748,
           "method": "POST",
           "path": "/expense-claims/:param/payment-subject",
           "normalizedPath": "/expense-claims/:param/payment-subject",
@@ -8460,7 +8460,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 584,
+          "sourceLine": 648,
           "method": "POST",
           "path": "/expense-claims/:param/attachments/append",
           "normalizedPath": "/expense-claims/:param/attachments/append",
@@ -8489,7 +8489,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 571,
+          "sourceLine": 635,
           "method": "POST",
           "path": "/expense-claims/:param/attachments",
           "normalizedPath": "/expense-claims/:param/attachments",
@@ -8519,7 +8519,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 497,
+          "sourceLine": 559,
           "method": "POST",
           "path": "/expense-claims",
           "normalizedPath": "/expense-claims",
@@ -8549,7 +8549,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 611,
+          "sourceLine": 675,
           "method": "GET",
           "path": "/expense-claims/:param/capability",
           "normalizedPath": "/expense-claims/:param/capability",
@@ -8564,7 +8564,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 746,
+          "sourceLine": 810,
           "method": "POST",
           "path": "/expense-claims/:param/draft-deletion",
           "normalizedPath": "/expense-claims/:param/draft-deletion",
@@ -8591,7 +8591,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 417,
+          "sourceLine": 474,
           "method": "GET",
           "path": "/expense-claims/ledger-export",
           "normalizedPath": "/expense-claims/ledger-export",
@@ -8618,7 +8618,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 541,
+          "sourceLine": 605,
           "method": "PATCH",
           "path": "/expense-claims/:param/draft",
           "normalizedPath": "/expense-claims/:param/draft",
@@ -8647,7 +8647,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 611,
+          "sourceLine": 675,
           "method": "GET",
           "path": "/expense-claims/:param/capability",
           "normalizedPath": "/expense-claims/:param/capability",
@@ -8667,6 +8667,7 @@
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
         "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+        "apps/web-admin/src/pages/funds/ExpenseClaimBatchPaymentPage.vue",
         "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
       ],
       "unreachableConsumers": []
@@ -8679,7 +8680,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 467,
+          "sourceLine": 524,
           "method": "GET",
           "path": "/expense-claims/create-options",
           "normalizedPath": "/expense-claims/create-options",
@@ -8708,7 +8709,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 604,
+          "sourceLine": 668,
           "method": "GET",
           "path": "/expense-claims/:param",
           "normalizedPath": "/expense-claims/:param",
@@ -8737,7 +8738,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 446,
+          "sourceLine": 503,
           "method": "GET",
           "path": "/expense-claims/expense-categories",
           "normalizedPath": "/expense-claims/expense-categories",
@@ -8766,7 +8767,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 398,
+          "sourceLine": 455,
           "method": "GET",
           "path": "/expense-claims/ledger",
           "normalizedPath": "/expense-claims/ledger",
@@ -8793,7 +8794,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 897,
+          "sourceLine": 961,
           "method": "GET",
           "path": "/expense-claims/:param/repayments/:param/capability",
           "normalizedPath": "/expense-claims/:param/repayments/:param/capability",
@@ -8820,7 +8821,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 491,
+          "sourceLine": 553,
           "method": "GET",
           "path": "/expense-claims/selectable-procurements",
           "normalizedPath": "/expense-claims/selectable-procurements",
@@ -8834,7 +8835,8 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue"
+        "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
+        "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -8847,7 +8849,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 459,
+          "sourceLine": 516,
           "method": "GET",
           "path": "/expense-claims/selectable-purchase-batches",
           "normalizedPath": "/expense-claims/selectable-purchase-batches",
@@ -8876,7 +8878,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 738,
+          "sourceLine": 802,
           "method": "POST",
           "path": "/expense-claims/:param/final-payment-pdf",
           "normalizedPath": "/expense-claims/:param/final-payment-pdf",
@@ -8905,7 +8907,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 843,
+          "sourceLine": 907,
           "method": "POST",
           "path": "/expense-claims/:param/final-disbursement-pdf",
           "normalizedPath": "/expense-claims/:param/final-disbursement-pdf",
@@ -8925,6 +8927,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "previewExpenseClaimPaymentBatch",
+      "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1044,
+          "method": "POST",
+          "path": "/expense-claims/payment-batches/preview",
+          "normalizedPath": "/expense-claims/payment-batches/preview",
+          "normalizedKey": "POST /expense-claims/payment-batches/preview",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "previewExpenseClaimPaymentBatch"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/ExpenseClaimBatchPaymentPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "recordExpenseClaimLoanDisbursement",
       "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
       "kind": "transport",
@@ -8932,7 +8961,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 824,
+          "sourceLine": 888,
           "method": "POST",
           "path": "/expense-claims/:param/disbursements",
           "normalizedPath": "/expense-claims/:param/disbursements",
@@ -8959,7 +8988,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 878,
+          "sourceLine": 942,
           "method": "POST",
           "path": "/expense-claims/:param/repayments",
           "normalizedPath": "/expense-claims/:param/repayments",
@@ -8986,7 +9015,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 726,
+          "sourceLine": 790,
           "method": "POST",
           "path": "/expense-claims/:param/payments",
           "normalizedPath": "/expense-claims/:param/payments",
@@ -9008,6 +9037,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "recordExpenseClaimPaymentBatch",
+      "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1132,
+          "method": "POST",
+          "path": "/expense-claims/payment-batches",
+          "normalizedPath": "/expense-claims/payment-batches",
+          "normalizedKey": "POST /expense-claims/payment-batches",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "recordExpenseClaimPaymentBatch"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/ExpenseClaimBatchPaymentPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "removeExpenseClaimAttachment",
       "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
       "kind": "transport",
@@ -9015,7 +9071,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 594,
+          "sourceLine": 658,
           "method": "POST",
           "path": "/expense-claims/:param/attachments/:param/removal",
           "normalizedPath": "/expense-claims/:param/attachments/:param/removal",
@@ -9044,7 +9100,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 909,
+          "sourceLine": 973,
           "method": "POST",
           "path": "/expense-claims/:param/repayments/:param/reversal",
           "normalizedPath": "/expense-claims/:param/repayments/:param/reversal",
@@ -9071,7 +9127,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 558,
+          "sourceLine": 622,
           "method": "POST",
           "path": "/expense-claims/:param/approval",
           "normalizedPath": "/expense-claims/:param/approval",
@@ -9100,7 +9156,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 507,
+          "sourceLine": 569,
           "method": "POST",
           "path": "/expense-claims/:param/submission",
           "normalizedPath": "/expense-claims/:param/submission",
@@ -9131,7 +9187,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 629,
+          "sourceLine": 693,
           "method": "POST",
           "path": "/expense-claims/:param/append-attachment-file-uploads",
           "normalizedPath": "/expense-claims/:param/append-attachment-file-uploads",
@@ -9159,7 +9215,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 629,
+          "sourceLine": 693,
           "method": "POST",
           "path": "/expense-claims/:param/disbursement-voucher-file-uploads",
           "normalizedPath": "/expense-claims/:param/disbursement-voucher-file-uploads",
@@ -9187,7 +9243,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 629,
+          "sourceLine": 693,
           "method": "POST",
           "path": "/expense-claims/:param/draft-attachment-file-uploads",
           "normalizedPath": "/expense-claims/:param/draft-attachment-file-uploads",
@@ -9209,6 +9265,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "uploadExpenseClaimPaymentBatchVoucherFile",
+      "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 1068,
+          "method": "POST",
+          "path": "/expense-claims/payment-batches/voucher-file-uploads",
+          "normalizedPath": "/expense-claims/payment-batches/voucher-file-uploads",
+          "normalizedKey": "POST /expense-claims/payment-batches/voucher-file-uploads",
+          "bodyKind": "form_data",
+          "localCallChains": [
+            [
+              "uploadExpenseClaimPaymentBatchVoucherFile"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/funds/ExpenseClaimBatchPaymentPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "uploadExpenseClaimPaymentVoucherFile",
       "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
       "kind": "transport",
@@ -9216,7 +9299,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 629,
+          "sourceLine": 693,
           "method": "POST",
           "path": "/expense-claims/:param/payment-voucher-file-uploads",
           "normalizedPath": "/expense-claims/:param/payment-voucher-file-uploads",
@@ -9244,7 +9327,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 629,
+          "sourceLine": 693,
           "method": "POST",
           "path": "/expense-claims/:param/repayment-voucher-file-uploads",
           "normalizedPath": "/expense-claims/:param/repayment-voucher-file-uploads",
@@ -9272,7 +9355,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 531,
+          "sourceLine": 595,
           "method": "POST",
           "path": "/expense-claims/:param/withdrawal",
           "normalizedPath": "/expense-claims/:param/withdrawal",
@@ -10394,6 +10477,7 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
         "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
+        "apps/web-admin/src/pages/funds/ExpenseClaimBatchPaymentPage.vue",
         "apps/web-admin/src/pages/funds/FundAccountsPage.vue",
         "apps/web-admin/src/pages/funds/FundCashReturnFormPage.vue",
         "apps/web-admin/src/pages/funds/FundPrincipalReturns.vue",
@@ -11278,7 +11362,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 41,
+          "sourceLine": 48,
           "method": "GET",
           "path": "/funds-workbench",
           "normalizedPath": "/funds-workbench",
@@ -11308,7 +11392,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/:param",
           "normalizedPath": "/general-procurements/:param",
@@ -11325,7 +11409,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "POST",
           "path": "/general-procurements/:param/abandonment",
           "normalizedPath": "/general-procurements/:param/abandonment",
@@ -11355,7 +11439,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/:param",
           "normalizedPath": "/general-procurements/:param",
@@ -11372,7 +11456,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "POST",
           "path": "/general-procurements/:param/archive",
           "normalizedPath": "/general-procurements/:param/archive",
@@ -11402,7 +11486,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/:param",
           "normalizedPath": "/general-procurements/:param",
@@ -11418,7 +11502,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "POST",
           "path": "/general-procurements/:param/payments/:param/cancellation",
           "normalizedPath": "/general-procurements/:param/payments/:param/cancellation",
@@ -11447,7 +11531,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/:param",
           "normalizedPath": "/general-procurements/:param",
@@ -11464,7 +11548,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "POST",
           "path": "/general-procurements/:param/close",
           "normalizedPath": "/general-procurements/:param/close",
@@ -11494,7 +11578,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/create-options",
           "normalizedPath": "/general-procurements/create-options",
@@ -11510,7 +11594,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "POST",
           "path": "/general-procurements",
           "normalizedPath": "/general-procurements",
@@ -11539,7 +11623,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/:param",
           "normalizedPath": "/general-procurements/:param",
@@ -11556,7 +11640,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "POST",
           "path": "/general-procurements/:param/draft-deletion",
           "normalizedPath": "/general-procurements/:param/draft-deletion",
@@ -11586,7 +11670,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 83,
+          "sourceLine": 113,
           "method": "GET",
           "path": "/general-procurements/ledger-export",
           "normalizedPath": "/general-procurements/ledger-export",
@@ -11613,7 +11697,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/:param",
           "normalizedPath": "/general-procurements/:param",
@@ -11644,7 +11728,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements?:param",
           "normalizedPath": "/general-procurements",
@@ -11672,7 +11756,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/create-options",
           "normalizedPath": "/general-procurements/create-options",
@@ -11702,7 +11786,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/:param",
           "normalizedPath": "/general-procurements/:param",
@@ -11719,7 +11803,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "POST",
           "path": "/general-procurements/:param/review",
           "normalizedPath": "/general-procurements/:param/review",
@@ -11749,7 +11833,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/:param",
           "normalizedPath": "/general-procurements/:param",
@@ -11766,7 +11850,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "POST",
           "path": "/general-procurements/:param/submission",
           "normalizedPath": "/general-procurements/:param/submission",
@@ -11796,7 +11880,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/:param",
           "normalizedPath": "/general-procurements/:param",
@@ -11813,7 +11897,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "POST",
           "path": "/general-procurements/:param/draft",
           "normalizedPath": "/general-procurements/:param/draft",
@@ -11844,7 +11928,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/:param",
           "normalizedPath": "/general-procurements/:param",
@@ -11860,7 +11944,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "POST",
           "path": "/general-procurements/:param/archive-file-uploads",
           "normalizedPath": "/general-procurements/:param/archive-file-uploads",
@@ -11888,7 +11972,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "GET",
           "path": "/general-procurements/:param",
           "normalizedPath": "/general-procurements/:param",
@@ -11905,7 +11989,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 42,
+          "sourceLine": 72,
           "method": "POST",
           "path": "/general-procurements/:param/withdrawal",
           "normalizedPath": "/general-procurements/:param/withdrawal",
@@ -15392,6 +15476,8 @@
       "productionConsumers": [
         "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
         "apps/web-admin/src/components/JgInlineFileGallery.vue",
+        "apps/web-admin/src/components/LinkedProcurementsSummaryCard.vue",
+        "apps/web-admin/src/components/MergedReimbursementNoticeCard.vue",
         "apps/web-admin/src/components/files/PrivatePdfActions.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
@@ -15532,6 +15618,8 @@
         "apps/web-admin/src/api/core-flow-read.api.test.ts"
       ],
       "productionConsumers": [
+        "apps/web-admin/src/components/LinkedProcurementsSummaryCard.vue",
+        "apps/web-admin/src/components/MergedReimbursementNoticeCard.vue",
         "apps/web-admin/src/components/files/PrivatePdfActions.vue",
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
@@ -22441,7 +22529,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/abandonment",
           "normalizedPath": "/spot-procurements/:param/abandonment",
@@ -22472,7 +22560,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurement-payments/:param/abandonment",
           "normalizedPath": "/spot-procurement-payments/:param/abandonment",
@@ -22503,7 +22591,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/close",
           "normalizedPath": "/spot-procurements/:param/close",
@@ -22532,7 +22620,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/abnormal-termination/confirmation",
           "normalizedPath": "/spot-procurements/:param/abnormal-termination/confirmation",
@@ -22563,7 +22651,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/payments",
           "normalizedPath": "/spot-procurements/:param/payments",
@@ -22592,7 +22680,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/discrepancy",
           "normalizedPath": "/spot-procurements/:param/discrepancy",
@@ -22623,7 +22711,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements",
           "normalizedPath": "/spot-procurements",
@@ -22654,7 +22742,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/versions",
           "normalizedPath": "/spot-procurements/:param/versions",
@@ -22685,7 +22773,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1545,
+          "sourceLine": 1580,
           "method": "GET",
           "path": "/spot-procurements/ledger-export",
           "normalizedPath": "/spot-procurements/ledger-export",
@@ -22712,7 +22800,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurement-payments/:param",
           "normalizedPath": "/spot-procurement-payments/:param",
@@ -22728,7 +22816,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurements/:param/receipt",
           "normalizedPath": "/spot-procurements/:param/receipt",
@@ -22744,7 +22832,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurement-payments/:param/invoices",
           "normalizedPath": "/spot-procurement-payments/:param/invoices",
@@ -22778,7 +22866,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurement-payments/:param/approval",
           "normalizedPath": "/spot-procurement-payments/:param/approval",
@@ -22810,7 +22898,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/approval",
           "normalizedPath": "/spot-procurements/:param/approval",
@@ -22842,7 +22930,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/approval-withdrawal",
           "normalizedPath": "/spot-procurements/:param/approval-withdrawal",
@@ -22874,7 +22962,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurements/projects/:param/application-definitions",
           "normalizedPath": "/spot-procurements/projects/:param/application-definitions",
@@ -22905,7 +22993,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurements/application-text-suggestions?:param",
           "normalizedPath": "/spot-procurements/application-text-suggestions",
@@ -22935,7 +23023,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurements/capabilities?projectId=:param",
           "normalizedPath": "/spot-procurements/capabilities",
@@ -22966,7 +23054,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurements/create-project-options",
           "normalizedPath": "/spot-procurements/create-project-options",
@@ -22996,7 +23084,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurements/:param",
           "normalizedPath": "/spot-procurements/:param",
@@ -23030,7 +23118,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurement-payments/:param",
           "normalizedPath": "/spot-procurement-payments/:param",
@@ -23062,7 +23150,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurement-payments",
           "normalizedPath": "/spot-procurement-payments",
@@ -23093,7 +23181,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurements/:param/receipt",
           "normalizedPath": "/spot-procurements/:param/receipt",
@@ -23123,7 +23211,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurements",
           "normalizedPath": "/spot-procurements",
@@ -23155,7 +23243,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurement-payments/:param/invoices/:param/invalidation",
           "normalizedPath": "/spot-procurement-payments/:param/invoices/:param/invalidation",
@@ -23188,7 +23276,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurement-payments/:param",
           "normalizedPath": "/spot-procurement-payments/:param",
@@ -23219,7 +23307,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurements/:param",
           "normalizedPath": "/spot-procurements/:param",
@@ -23250,7 +23338,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurements/:param",
           "normalizedPath": "/spot-procurements/:param",
@@ -23281,7 +23369,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurement-payments/:param/executions",
           "normalizedPath": "/spot-procurement-payments/:param/executions",
@@ -23312,7 +23400,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/refunds",
           "normalizedPath": "/spot-procurements/:param/refunds",
@@ -23343,7 +23431,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurement-payments/:param",
           "normalizedPath": "/spot-procurement-payments/:param",
@@ -23359,7 +23447,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/refunds",
           "normalizedPath": "/spot-procurements/:param/refunds",
@@ -23391,7 +23479,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/payment-drafts",
           "normalizedPath": "/spot-procurements/:param/payment-drafts",
@@ -23422,7 +23510,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/receipt/pdf-refresh",
           "normalizedPath": "/spot-procurements/:param/receipt/pdf-refresh",
@@ -23453,7 +23541,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/abnormal-termination",
           "normalizedPath": "/spot-procurements/:param/abnormal-termination",
@@ -23484,7 +23572,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/submission",
           "normalizedPath": "/spot-procurements/:param/submission",
@@ -23515,7 +23603,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurement-payments/:param/submission",
           "normalizedPath": "/spot-procurement-payments/:param/submission",
@@ -23546,7 +23634,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "PATCH",
           "path": "/spot-procurements/:param/draft",
           "normalizedPath": "/spot-procurements/:param/draft",
@@ -23578,7 +23666,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "PATCH",
           "path": "/spot-procurement-payments/:param/draft",
           "normalizedPath": "/spot-procurement-payments/:param/draft",
@@ -23609,7 +23697,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "PATCH",
           "path": "/spot-procurement-payments/:param/payer",
           "normalizedPath": "/spot-procurement-payments/:param/payer",
@@ -23640,7 +23728,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1348,
+          "sourceLine": 1383,
           "method": "POST",
           "path": "/spot-procurement-payments/:param/invoice-file-uploads",
           "normalizedPath": "/spot-procurement-payments/:param/invoice-file-uploads",
@@ -23668,7 +23756,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1348,
+          "sourceLine": 1383,
           "method": "POST",
           "path": "/spot-procurements/projects/:param/draft-file-uploads",
           "normalizedPath": "/spot-procurements/projects/:param/draft-file-uploads",
@@ -23696,7 +23784,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1348,
+          "sourceLine": 1383,
           "method": "POST",
           "path": "/spot-procurements/:param/payment-file-uploads",
           "normalizedPath": "/spot-procurements/:param/payment-file-uploads",
@@ -23724,7 +23812,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1348,
+          "sourceLine": 1383,
           "method": "POST",
           "path": "/spot-procurements/:param/draft-file-uploads",
           "normalizedPath": "/spot-procurements/:param/draft-file-uploads",
@@ -23752,7 +23840,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1348,
+          "sourceLine": 1383,
           "method": "POST",
           "path": "/spot-procurement-payments/:param/execution-voucher-file-uploads",
           "normalizedPath": "/spot-procurement-payments/:param/execution-voucher-file-uploads",
@@ -23780,7 +23868,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1348,
+          "sourceLine": 1383,
           "method": "POST",
           "path": "/spot-procurements/:param/invoice-file-uploads",
           "normalizedPath": "/spot-procurements/:param/invoice-file-uploads",
@@ -23808,7 +23896,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1348,
+          "sourceLine": 1383,
           "method": "POST",
           "path": "/spot-procurement-payments/:param/draft-file-uploads",
           "normalizedPath": "/spot-procurement-payments/:param/draft-file-uploads",
@@ -23836,7 +23924,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1348,
+          "sourceLine": 1383,
           "method": "POST",
           "path": "/spot-procurements/:param/refund-voucher-file-uploads",
           "normalizedPath": "/spot-procurements/:param/refund-voucher-file-uploads",
@@ -23864,7 +23952,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2449,
+          "sourceLine": 2484,
           "method": "GET",
           "path": "/spot-procurement-payments/:param",
           "normalizedPath": "/spot-procurement-payments/:param",
@@ -23880,7 +23968,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 1348,
+          "sourceLine": 1383,
           "method": "POST",
           "path": "/spot-procurements/:param/refund-voucher-file-uploads",
           "normalizedPath": "/spot-procurements/:param/refund-voucher-file-uploads",
@@ -23911,7 +23999,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurements/:param/voiding",
           "normalizedPath": "/spot-procurements/:param/voiding",
@@ -23942,7 +24030,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurement-payments/:param/voiding",
           "normalizedPath": "/spot-procurement-payments/:param/voiding",
@@ -23973,7 +24061,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 2467,
+          "sourceLine": 2502,
           "method": "POST",
           "path": "/spot-procurement-payments/:param/approval-withdrawal",
           "normalizedPath": "/spot-procurement-payments/:param/approval-withdrawal",

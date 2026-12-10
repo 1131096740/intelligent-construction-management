@@ -359,9 +359,18 @@ const workbenchPaymentRecords = computed(() => {
   const claim = detail.value;
   if (!claim || !props.workbenchAction) return [];
   if (claim.claimType === "loan") {
-    return claim.loanDisbursements.map(row => ({ ...row, paidAt: row.occurredAt, payerName: null }));
+    return claim.loanDisbursements.map(row => ({
+      ...row,
+      paidAt: row.occurredAt,
+      payerName: null as string | null,
+      paymentBatch: undefined as ExpenseClaimDetailReadModel["paymentExecutions"][number]["paymentBatch"]
+    }));
   }
-  return claim.paymentExecutions.map(row => ({ ...row, payerName: row.registeredFunding?.actualPayerName ?? null }));
+  return claim.paymentExecutions.map(row => ({
+    ...row,
+    voucherFileId: row.effectiveVoucherFileId ?? row.voucherFileId ?? row.paymentBatch?.voucherFileId ?? null,
+    payerName: row.registeredFunding?.actualPayerName ?? null
+  }));
 });
 function eligibleFundingSources(account: FundAccount) {
   return eligibleOperationalFundingSources(account, {
@@ -1997,11 +2006,29 @@ watch(
                             size="small"
                             theme="primary"
                             variant="text"
-                            @click="downloadExpenseFile(record.voucherFileId, '下载费用付款凭证')"
+                            @click="downloadExpenseFile(record.voucherFileId, record.paymentBatch ? '下载合并实付共同回单' : '下载费用付款凭证')"
                           >
-                            下载凭证
+                            {{ record.paymentBatch ? "下载共同回单" : "下载凭证" }}
                           </t-button>
                           <span v-else>凭证待核对</span>
+                        </dd>
+                      </div>
+                      <div v-if="record.paymentBatch">
+                        <dt>合并实付批次</dt>
+                        <dd>
+                          合并实付（{{ record.paymentBatch.code }}，共 {{ record.paymentBatch.claimCount }} 张合计 {{ amount(record.paymentBatch.totalAmountCents) }}）
+                        </dd>
+                      </div>
+                      <div v-if="record.paymentBatch?.siblingClaims?.some((s) => s.id !== detail?.id)">
+                        <dt>同批合并报销单</dt>
+                        <dd class="expense-claim-detail__bank-row">
+                          <JgBusinessRecordLink
+                            v-for="sibling in record.paymentBatch.siblingClaims.filter((s) => s.id !== detail?.id)"
+                            :key="sibling.id"
+                            :to="`/费用与报销/${encodeURIComponent(sibling.id)}`"
+                            :label="`${sibling.code}（${amount(sibling.amountCents)}）`"
+                            mono
+                          />
                         </dd>
                       </div>
                       <div><dt>付款方式</dt><dd>{{ formatPaymentMethodLabel(record.paymentMethod) }}</dd></div>
