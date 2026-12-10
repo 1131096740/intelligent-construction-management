@@ -194,7 +194,7 @@ export class PgNotifyClient {
 
   subscribe(channel: string, handlers: PgChannelSubscriptionHandlers): () => void {
     if (!isValidPgChannelName(channel)) {
-      throw new Error(`Invalid PostgreSQL LISTEN channel name: ${channel}`);
+      throw new Error(`无效的 PostgreSQL 监听频道名称：${channel}`);
     }
     let set = this.subscribers.get(channel);
     const isNewChannel = !set;

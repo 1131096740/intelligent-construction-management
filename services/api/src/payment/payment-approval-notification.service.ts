@@ -57,7 +57,7 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
   protected override async dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
     if (!this.sms.available() || intentIds.length === 0) return;
     if (this.writeFreeze.isFrozen("payment")) {
-      throw new Error("payment_write_freeze_active");
+      throw new Error("付款模块当前处于写入冻结状态，暂缓派发待办短信");
     }
     const intents = await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
       SELECT queued.* FROM "ApprovalActionLog" queued
@@ -71,7 +71,7 @@ export class PaymentApprovalNotificationService extends DutyNotificationPollingB
     `);
     for (const intent of intents) {
       if (this.writeFreeze.isFrozen("payment")) {
-        throw new Error("payment_write_freeze_active");
+        throw new Error("付款模块当前处于写入冻结状态，暂缓派发待办短信");
       }
       const dispatch = await this.prisma.$transaction(tx => this.claim(tx, intent));
       if (!dispatch) continue;
