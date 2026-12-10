@@ -16,7 +16,9 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessStatusText from "../../components/BusinessStatusText.vue";
 import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { centsTextToYuanText } from "../../lib/money";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import type { SpotProcurementPaymentStatus } from "@jiangkong/shared-domain";
 import PaymentTaskQueue from "./components/PaymentTaskQueue.vue";
 import { spotPaymentTaskPresentation } from "./spot-payment-workbench.config";
@@ -112,7 +114,7 @@ function updatedAt(value: string) {
 }
 
 function openDetail(paymentId: string) {
-  void router.push(`/零星材料付款/${encodeURIComponent(paymentId)}`);
+  openRouteInNewTab(router, `/零星材料付款/${encodeURIComponent(paymentId)}`);
 }
 
 async function loadPayments() {
@@ -177,7 +179,8 @@ const mobileRows = computed(() => rows.value.map((row) => ({
     { label: "发票资料", value: receiptInvoice(row) },
     { label: "当前办理", value: row.currentTask.label }
   ],
-  nextAction: taskPresentation(row).actionLabel
+  nextAction: taskPresentation(row).actionLabel,
+  to: `/零星材料付款/${encodeURIComponent(row.id)}`
 })));
 onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
 </script>
@@ -336,15 +339,20 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
           horizontal-scroll-affixed-bottom
         >
           <template #code="{ row }">
-            <t-link
-              theme="primary"
-              @click="openDetail(row.id)"
-            >
-              {{ row.code }}
-            </t-link>
+            <JgBusinessRecordLink
+              business-type="spot_procurement_payment"
+              :record-id="row.id"
+              :label="row.code"
+              mono
+            />
           </template>
           <template #procurementCode="{ row }">
-            {{ row.procurement.code }}
+            <JgBusinessRecordLink
+              business-type="spot_procurement"
+              :record-id="row.procurement.id"
+              :label="row.procurement.code"
+              mono
+            />
           </template>
           <template #project="{ row }">
             {{ row.project.code }} · {{ row.project.name }}
@@ -377,13 +385,11 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
             {{ updatedAt(row.updatedAt) }}
           </template>
           <template #operation="{ row }">
-            <t-button
-              size="small"
-              variant="outline"
-              @click="openDetail(row.id)"
-            >
-              {{ taskPresentation(row).actionLabel }}
-            </t-button>
+            <JgBusinessRecordLink
+              business-type="spot_procurement_payment"
+              :record-id="row.id"
+              :label="taskPresentation(row).actionLabel"
+            />
           </template>
         </t-table>
       </div>

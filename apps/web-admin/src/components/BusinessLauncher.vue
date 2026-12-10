@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { useRouter } from "vue-router";
 import { useAuthStore } from "../auth/auth.store";
 import { visibleBusinessTasks } from "../app/business-navigation";
 import { visibleAdminNavigationGroups } from "../routes/route-records";
+import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgNavIcon, { type JgNavIconName } from "./JgNavIcon.vue";
 
 const auth = useAuthStore();
-const router = useRouter();
 const tasks = computed(() => visibleBusinessTasks(
   visibleAdminNavigationGroups(auth.user?.roleKeys, auth.user?.globalRoleKeys)
 ));
@@ -37,12 +36,12 @@ function taskIcon(path: string): JgNavIconName {
       </h2>
     </header>
     <div class="business-launcher__grid">
-      <t-button
+      <JgBusinessRecordLink
         v-for="task in tasks"
         :key="task.path"
+        :to="task.path"
+        appearance="block"
         class="business-launcher__entry"
-        variant="text"
-        @click="router.push(task.path)"
       >
         <span class="business-launcher__body">
           <span class="business-launcher__title">
@@ -51,7 +50,7 @@ function taskIcon(path: string): JgNavIconName {
           </span>
           <small>{{ task.description }}</small>
         </span>
-      </t-button>
+      </JgBusinessRecordLink>
     </div>
   </section>
 </template>

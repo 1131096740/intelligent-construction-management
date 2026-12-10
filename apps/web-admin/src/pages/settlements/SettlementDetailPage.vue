@@ -572,14 +572,12 @@
             </div>
           </header>
           <div class="chain-links">
-            <t-link
+            <JgBusinessRecordLink
               v-for="link in settlementDetailChainLinksView"
               :key="link.to"
-              theme="primary"
-              @click="openChainLink(link.to)"
-            >
-              {{ link.label }}
-            </t-link>
+              :to="link.to"
+              :label="link.label"
+            />
           </div>
         </section>
 
@@ -669,7 +667,9 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessEntryGrid from "../../components/BusinessEntryGrid.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import { openRouteInNewTab, openUrlInNewTab } from "../../lib/new-tab-navigation";
 import { CORE_ARCHIVE_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
 import type { SettlementDetailTone } from "./settlement-detail.config";
@@ -889,14 +889,14 @@ function buttonVariant(key: string) {
 }
 
 function openChainLink(to: string) {
-  void router.push(to);
+  openRouteInNewTab(router, to);
 }
 
 function openPrimaryAction() {
   const action = settlementHeaderPrimaryAction.value;
   if (!action) return;
   if (action.key === "create_payment") {
-    void router.push("/付款工作台/新建");
+    openRouteInNewTab(router, "/付款工作台/新建");
     return;
   }
   activeTab.value = "evidence";
@@ -1285,7 +1285,7 @@ async function performSettlementFileDownload(values: { reason: string; password:
       confirmationPassword: values.password,
       downloadReason: values.reason
     });
-    window.open(apiDownloadUrl(ticket.downloadUrl), "_blank", "noopener");
+    openUrlInNewTab(apiDownloadUrl(ticket.downloadUrl));
   });
 }
 

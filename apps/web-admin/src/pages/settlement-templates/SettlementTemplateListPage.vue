@@ -2,13 +2,21 @@
   <section class="template-list-page jg-responsive-ledger">
     <BusinessPageHeader :title="isWorkbench ? '结算模板工作台' : '结算模板库'">
       <template #actions>
-        <t-button
+        <JgBusinessRecordLink
+          v-if="isWorkbench"
+          to="/结算模板工作台/新建"
+          appearance="button-primary"
           size="small"
-          :theme="isWorkbench ? 'primary' : 'default'"
-          :variant="isWorkbench ? 'base' : 'outline'"
-          @click="router.push(isWorkbench ? '/结算模板工作台/新建' : '/结算模板工作台')"
+          label="新建结算模板"
+        />
+        <t-button
+          v-else
+          size="small"
+          theme="default"
+          variant="outline"
+          @click="router.push('/结算模板工作台')"
         >
-          {{ isWorkbench ? "新建结算模板" : "进入模板工作台" }}
+          进入模板工作台
         </t-button>
       </template>
     </BusinessPageHeader>
@@ -66,12 +74,11 @@
           {{ formatDateTime(row.updatedAt) }}
         </template>
         <template #operation="{ row }">
-          <RouterLink
+          <JgBusinessRecordLink
             class="template-link"
             :to="templatePath(row)"
-          >
-            {{ isWorkbench ? "治理版本" : "查看版本" }}
-          </RouterLink>
+            :label="isWorkbench ? '治理版本' : '查看版本'"
+          />
         </template>
       </t-table>
     </div>
@@ -101,12 +108,11 @@
           </span>
           <span>{{ compatibilitySummary(row) }}</span>
           <span>更新时间 {{ formatDateTime(row.updatedAt) }}</span>
-          <RouterLink
+          <JgBusinessRecordLink
             class="template-link"
             :to="templatePath(row)"
-          >
-            {{ isWorkbench ? "治理版本" : "查看版本" }}
-          </RouterLink>
+            :label="isWorkbench ? '治理版本' : '查看版本'"
+          />
         </div>
       </t-card>
     </div>
@@ -117,7 +123,7 @@
 <script setup lang="ts">
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { listSettlementTemplates as listWorkbenchTemplates } from "../../api/settlement-template-workbench.api";
 import {
   listSettlementTemplates,
@@ -127,6 +133,7 @@ import {
 import { settlementTemplateStatusLabel } from "./settlement-template.state";
 import { formatUnknownApiError } from "../../api/error-message";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 
 const router = useRouter();
 const route = useRoute();

@@ -1,3 +1,5 @@
+import { openUrlInNewTab } from "./new-tab-navigation";
+
 /**
  * 通过隐藏 iframe 直接呼起浏览器原生打印对话框打印 PDF Blob（打印完毕后自动回收 ObjectURL）。
  * 若当前环境无法使用隐藏 iframe 打印，则退回新窗口打开。
@@ -24,7 +26,7 @@ export function printPdfBlob(blob: Blob): void {
     try {
       const frameWindow = iframe.contentWindow;
       if (!frameWindow) {
-        window.open(url, "_blank", "noopener");
+        openUrlInNewTab(url);
         window.setTimeout(cleanup, 60_000);
         return;
       }
@@ -33,7 +35,7 @@ export function printPdfBlob(blob: Blob): void {
       frameWindow.print();
       window.setTimeout(cleanup, 120_000);
     } catch {
-      window.open(url, "_blank", "noopener");
+      openUrlInNewTab(url);
       window.setTimeout(cleanup, 60_000);
     }
   };

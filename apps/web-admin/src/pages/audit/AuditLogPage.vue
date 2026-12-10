@@ -123,6 +123,13 @@
             </template>
             <template #details>
               <dl>
+                <dt>业务对象</dt>
+                <dd>
+                  <JgBusinessRecordLink
+                    :to="resolveAuditBusinessRoute(row)"
+                    :label="row.businessTarget || '—'"
+                  />
+                </dd>
                 <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt || '—' }}</dd>
                 <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress || '—' }}</dd>
                 <dt>追溯信息</dt><dd>{{ row.trace || '—' }}</dd>
@@ -164,6 +171,12 @@
               >
                 {{ row.action }}
               </t-tag>
+            </template>
+            <template #businessTarget="{ row }">
+              <JgBusinessRecordLink
+                :to="resolveAuditBusinessRoute(row)"
+                :label="row.businessTarget || '—'"
+              />
             </template>
             <template #resultRisk="{ row }">
               <t-tag
@@ -294,7 +307,13 @@
             <template #details>
               <dl>
                 <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt || '—' }}</dd>
-                <dt>业务对象</dt><dd>{{ row.businessTarget || '—' }}</dd>
+                <dt>业务对象</dt>
+                <dd>
+                  <JgBusinessRecordLink
+                    :to="resolveAuditBusinessRoute(row)"
+                    :label="row.businessTarget || '—'"
+                  />
+                </dd>
                 <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress || '—' }}</dd>
                 <dt>审计说明</dt><dd>{{ row.auditNote || '—' }}</dd>
               </dl>
@@ -336,6 +355,12 @@
                 {{ row.action }}
               </t-tag>
             </template>
+            <template #businessTarget="{ row }">
+              <JgBusinessRecordLink
+                :to="resolveAuditBusinessRoute(row)"
+                :label="row.businessTarget || '—'"
+              />
+            </template>
           </t-table>
         </div>
         <div
@@ -362,8 +387,10 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { fetchAuditLogs, fetchFileDownloadAudits } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { useCompactContainer } from "../../composables/useCompactViewport";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import { resolveAuditBusinessRoute } from "../../lib/business-record-route";
 import { formatBeijingDateTime, splitBeijingDateTime } from "../../lib/date-display";
 import type {
   AuditLogClientFilters,

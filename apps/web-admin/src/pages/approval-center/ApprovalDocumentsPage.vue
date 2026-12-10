@@ -233,15 +233,12 @@
           </template>
           <template #operation="{ row }">
             <div class="document-row-actions">
-              <t-button
+              <JgBusinessRecordLink
                 v-if="row.targetPath"
-                theme="primary"
-                variant="text"
+                :to="row.targetPath"
                 size="small"
-                @click="openOriginal(row)"
-              >
-                查看原单
-              </t-button>
+                label="查看原单"
+              />
               <t-button
                 v-if="row.available"
                 theme="primary"
@@ -338,15 +335,12 @@
               >提交于 {{ displayDate(item.submittedAt) }}</time>
             </div>
             <div class="document-row-actions">
-              <t-button
+              <JgBusinessRecordLink
                 v-if="item.targetPath"
-                theme="primary"
-                variant="text"
+                :to="item.targetPath"
                 size="small"
-                @click="openOriginal(item)"
-              >
-                查看原单
-              </t-button>
+                label="查看原单"
+              />
               <t-button
                 v-if="item.available"
                 theme="primary"
@@ -394,7 +388,6 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import {
   approvalDocumentCapability,
@@ -407,10 +400,10 @@ import {
 import { saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { printPdfBlob } from "../../lib/pdf-print";
 import { contractTypeLabel } from "../contracts/contract-labels";
 const ApprovalDocumentPreview = defineAsyncComponent(() => import("./ApprovalDocumentPreview.vue"));
-const router = useRouter();
 
 const items = ref<ApprovalDocumentItem[]>([]);
 const nextCursor = ref<string | null>(null);
@@ -461,11 +454,6 @@ function handlerDisplayName(item: ApprovalDocumentItem): string {
   const handler = item.handlerName ?? item.summary?.handlerName;
   if (!handler || handler === item.applicantName) return "";
   return handler;
-}
-
-function openOriginal(item: ApprovalDocumentItem) {
-  if (!item.targetPath) return;
-  void router.push(item.targetPath);
 }
 
 function toLocalDateKey(iso: string): string {
@@ -752,8 +740,12 @@ onMounted(() => load(false));
 @container jg-page (width < 620px) {
   .document-filter--search, .document-filter--select, .document-filter--date { max-inline-size: none; min-width: 0; flex: 1 1 100%; }
   .document-cards { padding: var(--jg-space-sm); }
-  .card-heading .preview-link, .card-operation .t-button, .document-filter :deep(.t-input) {
+  .card-heading .preview-link, .card-operation .t-button, .card-operation :deep(.jg-business-link), .document-filter :deep(.t-input) {
     min-height: 44px;
+  }
+  .card-operation :deep(.jg-business-link) {
+    display: inline-flex;
+    align-items: center;
   }
 }
 </style>

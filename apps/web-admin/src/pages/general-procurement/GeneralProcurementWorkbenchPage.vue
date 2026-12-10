@@ -24,8 +24,10 @@ import {
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import ProcurementDraftDrawer from "./components/ProcurementDraftDrawer.vue";
 
 const router = useRouter();
@@ -187,7 +189,8 @@ const mobileRows = computed(() =>
       { label: "申请人", value: row.applicantName },
       { label: "供应商", value: row.supplierName ?? "待确定" }
     ],
-    nextAction: "查看申请"
+    nextAction: "查看申请",
+    to: `/综合采购申请/${encodeURIComponent(row.id)}`
   }))
 );
 
@@ -279,7 +282,7 @@ function onSortChange(context: { sortBy?: string; descending?: boolean }) {
 }
 
 function open(id: string) {
-  void router.push(`/综合采购申请/${encodeURIComponent(id)}`);
+  openRouteInNewTab(router, `/综合采购申请/${encodeURIComponent(id)}`);
 }
 
 function onColumnsChange(keys: string[]) {
@@ -566,13 +569,12 @@ onMounted(() => void load());
             @sort-change="onSortChange"
           >
             <template #code="{ row }">
-              <t-link
-                class="jg-mono-code"
-                theme="primary"
-                @click="open(row.id)"
-              >
-                {{ row.code }}
-              </t-link>
+              <JgBusinessRecordLink
+                business-type="general_procurement"
+                :record-id="row.id"
+                :label="row.code"
+                mono
+              />
             </template>
             <template #estimatedAmount="{ row }">
               <span class="gp-amount">{{ estimatedAmountText(row) }}</span>
@@ -594,13 +596,11 @@ onMounted(() => void load());
             </template>
             <template #operation="{ row }">
               <t-space size="small">
-                <t-link
-                  theme="primary"
-                  hover="color"
-                  @click="open(row.id)"
-                >
-                  查看详情
-                </t-link>
+                <JgBusinessRecordLink
+                  business-type="general_procurement"
+                  :record-id="row.id"
+                  label="查看详情"
+                />
               </t-space>
             </template>
           </t-table>

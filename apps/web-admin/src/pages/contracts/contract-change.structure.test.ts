@@ -7,7 +7,7 @@ const signedChanges = readFileSync(new URL("./SignedContractChanges.vue", import
 
 describe("contract change Web closure", () => {
   it("opens one signed supplement workflow from the formal ledger and effective contract", () => {
-    expect(ledger).toContain('@click="openDetail(row.id, undefined, true)"');
+    expect(ledger).toContain(':route-context="{ signedChange: true }"');
     expect(detail).toContain('<SignedContractChanges');
     expect(detail).toContain(':version-id="contractDetail.contractVersionId"');
     expect(detail).not.toContain("createContractChangeDraftWithCapability");
