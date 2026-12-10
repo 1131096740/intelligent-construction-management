@@ -41,6 +41,7 @@ const page = compile("./DelegationListPage.vue", {
   "../../auth/auth.store": { useAuthStore },
   "../../components/BusinessPageHeader.vue": { default: compile("../../components/BusinessPageHeader.vue", {}) },
   "../../components/BusinessRecordCard.vue": { default: compile("../../components/BusinessRecordCard.vue", {}) },
+  "../../components/JgBusinessRecordLink.vue": { default: defineComponent({ props: ["to", "label"], setup: (p) => () => h("a", { href: p.to, target: "_blank", rel: "noopener noreferrer" }, p.label) }) },
   "./delegation-list.config": config
 });
 const cleanup: Array<() => void> = [];
