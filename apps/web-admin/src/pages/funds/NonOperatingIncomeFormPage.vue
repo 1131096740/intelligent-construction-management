@@ -1,0 +1,657 @@
+<script setup lang="ts">
+import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { computed, onMounted, reactive, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { MessagePlugin } from "tdesign-vue-next";
+import type {
+  FundReceiptEvidenceFile,
+  FundReceiptOpeningTreatment
+} from "../../api/fund-account-advance.api";
+import {
+  fetchNonOperatingIncomeDetail,
+  fetchNonOperatingIncomeOptions,
+  NON_OPERATING_INCOME_CATEGORY_OPTIONS,
+  registerNonOperatingIncome,
+  resubmitNonOperatingIncome,
+  uploadNonOperatingIncomeEvidence,
+  type NonOperatingIncomeCategory,
+  type NonOperatingIncomeOptions
+} from "../../api/non-operating-income.api";
+import { formatUnknownApiError } from "../../api/error-message";
+import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import { vInputMode } from "../../lib/input-mode";
+import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
+import { formatLedgerMoney } from "./fund-account-ledger.helpers";
+import {
+  useFundAccountOpeningTreatment,
+  type FundAccountOpeningContext
+} from "./useFundAccountOpeningTreatment";
+
+const route = useRoute();
+const router = useRouter();
+
+const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
+const isResubmit = computed(() => Boolean(editId.value));
+const loading = ref(true);
+const submitting = ref(false);
+const uploading = ref(false);
+const loadError = ref("");
+const submitError = ref("");
+
+const editRevision = ref(1);
+const editCode = ref("");
+const returnReasonBanner = ref("");
+const options = ref<NonOperatingIncomeOptions | null>(null);
+const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
+
+const form = reactive({
+  scopeKey: "",
+  receivedOn: chinaDateOnly(),
+  openingTreatment: "post_opening_add" as FundReceiptOpeningTreatment,
+  projectId: "",
+  incomeCategory: "scrap_sale" as NonOperatingIncomeCategory,
+  payerName: "",
+  amountYuan: "",
+  evidenceReference: "",
+  note: "",
+  confirmationPassword: "",
+  idempotencyKey: crypto.randomUUID()
+});
+
+const accountOptions = computed(() =>
+  (options.value?.accounts ?? []).map(acc => ({
+    label: `${acc.name}（最近核对 ${acc.asOfDate}）`,
+    value: acc.scopeKey
+  }))
+);
+
+const selectedAccountMeta = computed(() =>
+  options.value?.accounts.find(item => item.scopeKey === form.scopeKey) ?? null
+);
+
+const selectedAccount = computed<FundAccountOpeningContext | null>(() => {
+  const acc = selectedAccountMeta.value;
+  if (!acc) return null;
+  return {
+    asOfDate: acc.asOfDate,
+    balanceYuan: acc.balanceYuan,
+    pendingReview: acc.pendingReview,
+    allowedOpeningTreatments: acc.allowedOpeningTreatments,
+    canRegisterPostOpening: acc.canRegisterPostOpening,
+    canRegisterHistorical: acc.canRegisterHistorical,
+    directConfirmForHistorical: acc.directConfirmForHistorical,
+    requiresPasswordForHistorical: acc.requiresPasswordForHistorical
+  };
+});
+
+const receivedOnRef = computed({
+  get: () => form.receivedOn,
+  set: (value: string) => {
+    form.receivedOn = value;
+  }
+});
+
+const openingTreatmentRef = computed({
+  get: () => form.openingTreatment,
+  set: (value: FundReceiptOpeningTreatment) => {
+    form.openingTreatment = value;
+  }
+});
+
+const openingPolicy = useFundAccountOpeningTreatment({
+  account: selectedAccount,
+  receivedOn: receivedOnRef,
+  openingTreatment: openingTreatmentRef,
+  isResubmit,
+  receiptLabel: "营业外收入"
+});
+
+const projectOptions = computed(() => [
+  { label: "公司日常（不归属具体项目）", value: "" },
+  ...(options.value?.projects ?? []).map(project => ({
+    label: `${project.name}（${project.code}）`,
+    value: project.id
+  }))
+]);
+
+const categoryOptions = computed(() =>
+  options.value?.incomeCategories?.length
+    ? options.value.incomeCategories
+    : NON_OPERATING_INCOME_CATEGORY_OPTIONS
+);
+
+const amountRmbHint = computed(() => formatMoneyInputRmbHint(form.amountYuan));
+
+function parsePositiveCents(raw: string): bigint | null {
+  const trimmed = raw.trim();
+  if (!trimmed || !/^\d+(?:\.\d{1,2})?$/u.test(trimmed)) return null;
+  const [intPart, fracPart = ""] = trimmed.split(".");
+  const cents = BigInt(intPart) * 100n + BigInt(fracPart.padEnd(2, "0"));
+  return cents > 0n ? cents : null;
+}
+
+function centsToYuanInput(cents: bigint): string {
+  const whole = cents / 100n;
+  const frac = (cents % 100n).toString().padStart(2, "0");
+  return `${whole}.${frac}`;
+}
+
+async function uploadNonOperatingIncomeEvidenceWithCapability(file: File, idempotencyKey: string) {
+  const capability = await fetchNonOperatingIncomeOptions();
+  const operationAllowed = capability.accounts.some(
+    account => account.canRegisterPostOpening || account.canRegisterHistorical
+  );
+  if (!operationAllowed) throw new Error("当前岗位无权上传营业外收入凭证");
+  return uploadNonOperatingIncomeEvidence(file, idempotencyKey);
+}
+
+async function registerNonOperatingIncomeWithCapability(
+  payload: Parameters<typeof registerNonOperatingIncome>[0]
+) {
+  const capability = await fetchNonOperatingIncomeOptions();
+  const operationAllowed = capability.accounts.some(
+    account => account.scopeKey === payload.scopeKey && (account.canRegisterPostOpening || account.canRegisterHistorical)
+  );
+  if (!operationAllowed) throw new Error("当前岗位无权办理该账户营业外收入登记");
+  return registerNonOperatingIncome(payload);
+}
+
+async function resubmitNonOperatingIncomeWithCapability(
+  id: string,
+  payload: Parameters<typeof resubmitNonOperatingIncome>[1]
+) {
+  const capability = await fetchNonOperatingIncomeDetail(id);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许重新提交");
+  return resubmitNonOperatingIncome(id, payload);
+}
+
+async function onEvidenceFileChange(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  uploading.value = true;
+  submitError.value = "";
+  try {
+    evidenceFile.value = await uploadNonOperatingIncomeEvidenceWithCapability(file, crypto.randomUUID());
+    MessagePlugin.success(`已上传凭证：${evidenceFile.value.originalName}`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "凭证上传失败，请重新选择");
+  } finally {
+    uploading.value = false;
+  }
+}
+
+function clearEvidenceFile() {
+  evidenceFile.value = null;
+}
+
+async function submit() {
+  submitError.value = "";
+  if (!selectedAccountMeta.value) {
+    submitError.value = "请选择收款资金账户";
+    return;
+  }
+  if (openingPolicy.datePolicyError.value) {
+    submitError.value = openingPolicy.datePolicyError.value;
+    return;
+  }
+  if (!form.incomeCategory) {
+    submitError.value = "请选择营业外收入分类";
+    return;
+  }
+  if (!form.payerName.trim()) {
+    submitError.value = "请填写付款方或收入来源名称";
+    return;
+  }
+  const cents = parsePositiveCents(form.amountYuan);
+  if (!cents) {
+    submitError.value = "请填写正数的实收金额（元），最多保留两位小数";
+    return;
+  }
+  if (!form.receivedOn) {
+    submitError.value = "请选择实际到账日期";
+    return;
+  }
+  if (!form.evidenceReference.trim()) {
+    submitError.value = "请填写实际到账核对依据";
+    return;
+  }
+  if (openingPolicy.requiresPasswordForCreate.value && !form.confirmationPassword.trim()) {
+    submitError.value = "该笔历史补录将一步生效，请输入本人当前密码二次确认";
+    return;
+  }
+
+  submitting.value = true;
+  try {
+    if (isResubmit.value && editId.value) {
+      const updated = await resubmitNonOperatingIncomeWithCapability(editId.value, {
+        expectedRevision: editRevision.value,
+        scopeKey: form.scopeKey,
+        openingTreatment: "included_in_opening",
+        projectId: form.projectId || null,
+        incomeCategory: form.incomeCategory,
+        payerName: form.payerName.trim(),
+        amountYuan: centsToYuanInput(cents),
+        receivedOn: form.receivedOn,
+        evidenceReference: form.evidenceReference.trim(),
+        evidenceFileId: evidenceFile.value?.id ?? null,
+        note: form.note.trim() || null
+      });
+      MessagePlugin.success("已修改并重新提交财务主管复核");
+      await router.replace(`/资金账户/营业外收入/${encodeURIComponent(updated.id)}`);
+      return;
+    }
+
+    const receipt = await registerNonOperatingIncomeWithCapability({
+      scopeKey: form.scopeKey,
+      expectedRegistrationId:
+        form.openingTreatment === "post_opening_add"
+          ? selectedAccountMeta.value.currentRegistrationId
+          : null,
+      openingTreatment: form.openingTreatment,
+      idempotencyKey: form.idempotencyKey,
+      projectId: form.projectId || null,
+      incomeCategory: form.incomeCategory,
+      payerName: form.payerName.trim(),
+      amountYuan: centsToYuanInput(cents),
+      receivedOn: form.receivedOn,
+      evidenceReference: form.evidenceReference.trim(),
+      evidenceFileId: evidenceFile.value?.id ?? null,
+      note: form.note.trim() || null,
+      ...(openingPolicy.requiresPasswordForCreate.value
+        ? { confirmationPassword: form.confirmationPassword }
+        : {})
+    });
+    form.confirmationPassword = "";
+    MessagePlugin.success(
+      receipt.status === "pending_review"
+        ? "已提交财务主管复核（不动余额）"
+        : form.openingTreatment === "included_in_opening"
+          ? "历史营业外收入已直接生效（不动余额）"
+          : "营业外收入已生效，账户余额与项目经营台账已同步更新"
+    );
+    await router.replace(`/资金账户/营业外收入/${encodeURIComponent(receipt.id)}`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "营业外收入提交失败，请核对后重试");
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function initPage() {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    options.value = await fetchNonOperatingIncomeOptions();
+    if (editId.value) {
+      const detail = await fetchNonOperatingIncomeDetail(editId.value);
+      editRevision.value = detail.revision;
+      editCode.value = detail.code;
+      returnReasonBanner.value = detail.returnReason ?? "";
+      form.scopeKey = detail.scopeKey;
+      form.receivedOn = detail.receivedOn;
+      form.openingTreatment = "included_in_opening";
+      form.projectId = detail.projectId ?? "";
+      form.incomeCategory = detail.incomeCategory;
+      form.payerName = detail.payerName;
+      form.amountYuan = detail.amountYuan;
+      form.evidenceReference = detail.evidenceReference;
+      form.note = detail.note ?? "";
+      evidenceFile.value = detail.evidenceFile;
+    } else {
+      const accounts = options.value.accounts;
+      const queryScope = typeof route.query.account === "string" ? route.query.account : "";
+      const queryProject = typeof route.query.projectId === "string" ? route.query.projectId : "";
+      if (accounts.some(acc => acc.scopeKey === queryScope)) {
+        form.scopeKey = queryScope;
+      } else if (accounts.length === 1) {
+        form.scopeKey = accounts[0]!.scopeKey;
+      }
+      if (queryProject && options.value.projects.some(p => p.id === queryProject)) {
+        form.projectId = queryProject;
+      }
+    }
+  } catch (failure) {
+    loadError.value = formatUnknownApiError(failure, "营业外收入登记选项读取失败，请刷新重试");
+  } finally {
+    loading.value = false;
+  }
+}
+
+onMounted(initPage);
+</script>
+
+<template>
+  <JgActionPageShell
+    :title="isResubmit ? '修改并重新提交营业外收入' : '登记营业外收入'"
+    subtitle="用于记录废料/废钢变卖、违约金/罚款、保险理赔、政府补贴/退税、利息及其他杂项收入。支持归属具体项目（同步计入项目营业外收入与综合经营盈亏）或公司日常。"
+    :business-code="editCode"
+    back-to="/资金账户?tab=non-operating-income"
+    back-label="返回营业外收入列表"
+  >
+    <t-alert
+      v-if="loadError"
+      theme="error"
+      :message="loadError"
+    />
+    <t-alert
+      v-if="isResubmit && returnReasonBanner"
+      theme="warning"
+      :title="`财务主管退回原因：${returnReasonBanner}`"
+      message="退回单仅支持按「已含当前核对余额（不动余额）」修改重提；若实为核对日后到账，请返回详情页先点「作废放弃」再新建实时入账单。"
+    />
+
+    <div
+      v-if="!loading && !loadError"
+      class="fund-receipt-form"
+    >
+      <t-card
+        title="一、收款账户与接管基准日口径"
+        :bordered="true"
+      >
+        <div class="fund-receipt-form__grid">
+          <div class="fund-receipt-form__field">
+            <label>收款资金账户（必填）</label>
+            <t-select
+              v-model="form.scopeKey"
+              :options="accountOptions"
+              placeholder="选择公共现金或启用公司资金账户"
+              :disabled="submitting"
+            />
+          </div>
+
+          <div class="fund-receipt-form__field">
+            <label>实际到账日期（必填）</label>
+            <t-date-picker
+              v-model="form.receivedOn"
+              value-type="YYYY-MM-DD"
+              :disabled="submitting"
+            />
+          </div>
+        </div>
+
+        <div
+          v-if="selectedAccountMeta"
+          class="fund-receipt-form__anchor-bar"
+        >
+          <span>账户最近余额核对日：<strong class="jg-mono-code">{{ selectedAccountMeta.asOfDate }}</strong></span>
+          <span>当前系统登记余额：<strong class="jg-amount">{{ formatLedgerMoney(selectedAccountMeta.balanceYuan) }}</strong></span>
+        </div>
+
+        <div class="fund-receipt-form__field">
+          <label>余额口径（按核对基准日自动防错锁定）</label>
+          <t-radio-group
+            v-model="form.openingTreatment"
+            :disabled="submitting"
+          >
+            <t-radio
+              v-for="item in openingPolicy.openingTreatmentOptions.value"
+              :key="item.value"
+              :value="item.value"
+              :disabled="item.disabled"
+            >
+              {{ item.label }}
+            </t-radio>
+          </t-radio-group>
+          <p
+            v-if="openingPolicy.postOpeningDisabledReason.value"
+            class="fund-receipt-form__hint"
+          >
+            {{ openingPolicy.postOpeningDisabledReason.value }}
+          </p>
+          <p
+            v-if="openingPolicy.includedInOpeningDisabledReason.value"
+            class="fund-receipt-form__hint"
+          >
+            {{ openingPolicy.includedInOpeningDisabledReason.value }}
+          </p>
+        </div>
+
+        <t-alert
+          v-if="openingPolicy.sameDayReminder.value"
+          theme="warning"
+          :message="openingPolicy.sameDayReminder.value"
+        />
+        <t-alert
+          v-if="openingPolicy.datePolicyError.value"
+          theme="error"
+          :message="openingPolicy.datePolicyError.value"
+        />
+      </t-card>
+
+      <t-card
+        title="二、收入归属、分类与金额"
+        :bordered="true"
+      >
+        <div class="fund-receipt-form__grid">
+          <div class="fund-receipt-form__field">
+            <label>归属项目（留空视为公司日常）</label>
+            <t-select
+              v-model="form.projectId"
+              :options="projectOptions"
+              filterable
+              placeholder="选择所属项目或公司日常"
+              :disabled="submitting"
+            />
+          </div>
+
+          <div class="fund-receipt-form__field">
+            <label>营业外收入分类（必填）</label>
+            <t-select
+              v-model="form.incomeCategory"
+              :options="categoryOptions"
+              placeholder="请选择收入分类"
+              :disabled="submitting"
+            />
+          </div>
+
+          <div class="fund-receipt-form__field">
+            <label>付款方 / 收入来源名称（必填）</label>
+            <t-input
+              v-model="form.payerName"
+              placeholder="例如：XX 物资回收站、XX 保险公司"
+              :disabled="submitting"
+            />
+          </div>
+
+          <div class="fund-receipt-form__field">
+            <label>实收金额（元，必填，最多两位小数）</label>
+            <t-input
+              v-model="form.amountYuan"
+              v-input-mode="'decimal'"
+              placeholder="例如 12500.00"
+              :disabled="submitting"
+            />
+            <span
+              v-if="amountRmbHint"
+              class="fund-receipt-form__hint"
+            >{{ amountRmbHint }}</span>
+          </div>
+        </div>
+      </t-card>
+
+      <t-card
+        title="三、到账核对依据、选填凭证与确认"
+        :bordered="true"
+      >
+        <div class="fund-receipt-form__field">
+          <label>实际到账核对依据（必填）</label>
+          <t-textarea
+            v-model="form.evidenceReference"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="请写明过磅单号、保险理赔单号、银行回单号或现金收据编号"
+            :disabled="submitting"
+          />
+        </div>
+
+        <div class="fund-receipt-form__field">
+          <label>凭证附件（可选，图片或 PDF）</label>
+          <div class="fund-receipt-form__upload-row">
+            <label class="fund-receipt-form__file-picker">
+              <!-- ui-rules-ignore: native-file-input -->
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                :disabled="uploading || submitting"
+                @change="onEvidenceFileChange"
+              >
+              <span>{{ uploading ? '正在上传...' : (evidenceFile ? '更换凭证附件' : '选择并上传凭证附件') }}</span>
+            </label>
+            <span
+              v-if="evidenceFile"
+              class="fund-receipt-form__file-name"
+            >
+              已上传：{{ evidenceFile.originalName }}
+            </span>
+            <t-button
+              v-if="evidenceFile"
+              variant="text"
+              size="small"
+              :disabled="submitting"
+              @click="clearEvidenceFile"
+            >
+              移除附件
+            </t-button>
+          </div>
+        </div>
+
+        <div class="fund-receipt-form__field">
+          <label>备注说明（可选）</label>
+          <t-textarea
+            v-model="form.note"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="可补充项目现场变卖或理赔说明"
+            :disabled="submitting"
+          />
+        </div>
+
+        <div
+          v-if="openingPolicy.requiresPasswordForCreate.value"
+          class="fund-receipt-form__field"
+        >
+          <label>本人当前密码二次确认（一步生效必填，绝不缓存在本地）</label>
+          <t-input
+            v-model="form.confirmationPassword"
+            type="password"
+            autocomplete="off"
+            placeholder="请输入本人登录密码以一步确认历史营业外收入补录"
+            :disabled="submitting"
+          />
+        </div>
+
+        <t-alert
+          v-if="submitError"
+          theme="error"
+          :message="submitError"
+        />
+
+        <div class="fund-receipt-form__actions">
+          <t-button
+            variant="outline"
+            :disabled="submitting"
+            @click="router.push('/资金账户?tab=non-operating-income')"
+          >
+            取消返回
+          </t-button>
+          <t-button
+            theme="primary"
+            :loading="submitting"
+            :disabled="uploading || Boolean(openingPolicy.datePolicyError.value)"
+            @click="submit"
+          >
+            {{
+              isResubmit
+                ? '保存并重新提交复核'
+                : openingPolicy.willDirectConfirm.value
+                  ? '确认登记并生效'
+                  : '提交财务主管复核'
+            }}
+          </t-button>
+        </div>
+      </t-card>
+    </div>
+  </JgActionPageShell>
+</template>
+
+<style scoped>
+.fund-receipt-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-lg);
+}
+
+.fund-receipt-form__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+}
+
+.fund-receipt-form__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+  margin-bottom: var(--jg-space-sm);
+}
+
+.fund-receipt-form__field label {
+  font-size: var(--jg-font-sm);
+  font-weight: 500;
+  color: var(--jg-text-secondary);
+}
+
+.fund-receipt-form__anchor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-lg);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+  border-radius: var(--jg-radius-sm);
+  background: var(--jg-surface-muted);
+  font-size: var(--jg-font-sm);
+  color: var(--jg-text-secondary);
+}
+
+.fund-receipt-form__hint {
+  margin: 0;
+  font-size: var(--jg-font-xs);
+  color: var(--jg-text-muted);
+}
+
+.fund-receipt-form__upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-md);
+}
+
+.fund-receipt-form__file-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-xs) var(--jg-space-md);
+  border: 1px dashed var(--jg-border-strong);
+  border-radius: var(--jg-radius-sm);
+  cursor: pointer;
+  color: var(--jg-primary);
+  font-size: var(--jg-font-sm);
+}
+
+.fund-receipt-form__file-picker input {
+  display: none;
+}
+
+.fund-receipt-form__file-name {
+  font-size: var(--jg-font-sm);
+  color: var(--jg-text-primary);
+}
+
+.fund-receipt-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--jg-space-md);
+  margin-top: var(--jg-space-md);
+}
+</style>

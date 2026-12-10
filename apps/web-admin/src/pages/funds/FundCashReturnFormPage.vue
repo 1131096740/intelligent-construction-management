@@ -1,0 +1,943 @@
+<script setup lang="ts">
+import { chinaDateOnly } from "@jiangkong/shared-domain";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { MessagePlugin } from "tdesign-vue-next";
+import { fetchFundAccounts } from "../../api/fund-account.api";
+import type {
+  FundReceiptEvidenceFile,
+  FundReceiptOpeningTreatment
+} from "../../api/fund-account-advance.api";
+import {
+  fetchProjectCashReturnDetail,
+  fetchProjectCashReturnOptions,
+  registerProjectCashReturn,
+  resubmitProjectCashReturn,
+  uploadProjectCashReturnEvidence,
+  type ProjectCashReturnOptions,
+  type ProjectCashReturnSourceKind
+} from "../../api/fund-account-cash-return.api";
+import { formatUnknownApiError } from "../../api/error-message";
+import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
+import { vInputMode } from "../../lib/input-mode";
+import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
+import { formatLedgerMoney } from "./fund-account-ledger.helpers";
+import {
+  useFundAccountOpeningTreatment,
+  type FundAccountOpeningContext
+} from "./useFundAccountOpeningTreatment";
+
+const route = useRoute();
+const router = useRouter();
+
+const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
+const isResubmit = computed(() => Boolean(editId.value));
+const loading = ref(true);
+const loadingOptions = ref(false);
+const submitting = ref(false);
+const uploading = ref(false);
+const loadError = ref("");
+const submitError = ref("");
+
+const editRevision = ref(1);
+const editCode = ref("");
+const returnReasonBanner = ref("");
+const projects = ref<Array<{ id: string; name: string }>>([]);
+const options = ref<ProjectCashReturnOptions | null>(null);
+const evidenceFile = ref<FundReceiptEvidenceFile | null>(null);
+
+const form = reactive({
+  projectId: "",
+  sourceKind: "inside_contract" as ProjectCashReturnSourceKind,
+  contractId: "",
+  outsideSelectionKey: "",
+  linkedCompanyEntityId: "",
+  counterpartyName: "",
+  grossReturnedAmountYuan: "",
+  netCashReceivedYuan: "",
+  handlingFeeYuan: "0",
+  receivedOn: chinaDateOnly(),
+  openingTreatment: "post_opening_add" as FundReceiptOpeningTreatment,
+  reduceOriginalCost: true,
+  evidenceReference: "",
+  note: "",
+  confirmationPassword: "",
+  idempotencyKey: crypto.randomUUID()
+});
+
+const sourceKindOptions = [
+  { label: "表内合同", value: "inside_contract" },
+  { label: "表外合同", value: "outside_contract" },
+  { label: "其他", value: "other" }
+];
+
+const projectOptions = computed(() =>
+  projects.value.map(project => ({ label: project.name, value: project.id }))
+);
+
+const publicCashContext = computed<FundAccountOpeningContext | null>(() => {
+  const pub = options.value?.publicCash;
+  if (!pub?.currentRegistrationId) return null;
+  return {
+    asOfDate: pub.asOfDate,
+    balanceYuan: pub.balanceYuan,
+    pendingReview: pub.pendingReview,
+    allowedOpeningTreatments: pub.allowedOpeningTreatments,
+    canRegisterPostOpening: pub.canRegisterPostOpening,
+    canRegisterHistorical: pub.canRegisterHistorical,
+    directConfirmForHistorical: pub.directConfirmForHistorical,
+    requiresPasswordForHistorical: pub.requiresPasswordForHistorical
+  };
+});
+
+const receivedOnRef = computed({
+  get: () => form.receivedOn,
+  set: (value: string) => {
+    form.receivedOn = value;
+  }
+});
+
+const openingTreatmentRef = computed({
+  get: () => form.openingTreatment,
+  set: (value: FundReceiptOpeningTreatment) => {
+    form.openingTreatment = value;
+  }
+});
+
+const openingPolicy = useFundAccountOpeningTreatment({
+  account: publicCashContext,
+  receivedOn: receivedOnRef,
+  openingTreatment: openingTreatmentRef,
+  isResubmit,
+  receiptLabel: "项目现金回流"
+});
+
+const insideContractChoices = computed(() =>
+  (options.value?.insideContracts ?? []).map(contract => ({
+    label: [
+      contract.code,
+      contract.name,
+      contract.counterparty,
+      contract.unsettledHistoricalAdvanceWarning ? "（仅预付未结算）" : ""
+    ].filter(Boolean).join(" · "),
+    value: contract.id
+  }))
+);
+
+function outsideOptionKey(item: {
+  linkType?: "affiliate_fact" | "affiliate_contract";
+  affiliateContractFactId?: string | null;
+  contractId?: string | null;
+  id: string;
+}): string {
+  if (item.linkType === "affiliate_contract" || item.contractId) {
+    return `contract:${item.contractId ?? item.id}`;
+  }
+  return `fact:${item.affiliateContractFactId ?? item.id}`;
+}
+
+const outsideContractChoices = computed(() =>
+  (options.value?.outsideContracts ?? []).map(contract => ({
+    label: [
+      contract.code,
+      contract.name && contract.name !== contract.code ? contract.name : "",
+      contract.counterpartyName,
+      contract.affiliateName,
+      contract.unsettledHistoricalAdvanceWarning ? "（仅预付未结算）" : ""
+    ].filter(Boolean).join(" · "),
+    value: outsideOptionKey(contract)
+  }))
+);
+
+const companyChoices = computed(() =>
+  (options.value?.companies ?? []).map(company => ({
+    label: company.name,
+    value: company.id
+  }))
+);
+
+const selectedInsideContract = computed(() =>
+  form.sourceKind === "inside_contract"
+    ? (options.value?.insideContracts.find(item => item.id === form.contractId) ?? null)
+    : null
+);
+
+const selectedOutsideContract = computed(() =>
+  form.sourceKind === "outside_contract"
+    ? (options.value?.outsideContracts.find(item => outsideOptionKey(item) === form.outsideSelectionKey) ?? null)
+    : null
+);
+
+const showUnsettledHistoricalWarning = computed(() =>
+  Boolean(
+    selectedInsideContract.value?.unsettledHistoricalAdvanceWarning ||
+    selectedOutsideContract.value?.unsettledHistoricalAdvanceWarning
+  )
+);
+
+function parseCentsOrNull(raw: string): bigint | null {
+  const trimmed = raw.trim();
+  if (!trimmed || !/^\d+(?:\.\d{1,2})?$/u.test(trimmed)) return null;
+  const [intPart, fracPart = ""] = trimmed.split(".");
+  return BigInt(intPart) * 100n + BigInt(fracPart.padEnd(2, "0"));
+}
+
+function centsToInput(cents: bigint): string {
+  const whole = cents / 100n;
+  const frac = (cents % 100n).toString().padStart(2, "0");
+  return frac === "00" ? whole.toString() : `${whole}.${frac}`;
+}
+
+function formatCents(cents: bigint): string {
+  const whole = (cents / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
+  const frac = (cents % 100n).toString().padStart(2, "0");
+  return `¥${whole}.${frac}`;
+}
+
+function syncFromGross() {
+  const gross = parseCentsOrNull(form.grossReturnedAmountYuan);
+  const fee = parseCentsOrNull(form.handlingFeeYuan);
+  if (gross !== null && fee !== null && gross > fee) {
+    form.netCashReceivedYuan = centsToInput(gross - fee);
+  }
+}
+
+function syncFromNet() {
+  const gross = parseCentsOrNull(form.grossReturnedAmountYuan);
+  const net = parseCentsOrNull(form.netCashReceivedYuan);
+  if (gross !== null && net !== null && gross >= net) {
+    form.handlingFeeYuan = centsToInput(gross - net);
+  }
+}
+
+function syncFromFee() {
+  const gross = parseCentsOrNull(form.grossReturnedAmountYuan);
+  const fee = parseCentsOrNull(form.handlingFeeYuan);
+  if (gross !== null && fee !== null && gross > fee) {
+    form.netCashReceivedYuan = centsToInput(gross - fee);
+  }
+}
+
+const previewSummary = computed(() => {
+  const gross = parseCentsOrNull(form.grossReturnedAmountYuan);
+  const net = parseCentsOrNull(form.netCashReceivedYuan);
+  const fee = parseCentsOrNull(form.handlingFeeYuan);
+  if (gross === null || net === null || fee === null) return null;
+  return {
+    balanced: gross === net + fee && gross > 0n && net > 0n,
+    grossText: formatCents(gross),
+    netText: formatCents(net),
+    feeText: formatCents(fee)
+  };
+});
+
+const grossRmbHint = computed(() => formatMoneyInputRmbHint(form.grossReturnedAmountYuan));
+const netRmbHint = computed(() => formatMoneyInputRmbHint(form.netCashReceivedYuan));
+
+async function loadProjectOptions(projectId: string, preserveLinkedFields = false) {
+  if (!projectId) {
+    options.value = null;
+    return;
+  }
+  loadingOptions.value = true;
+  submitError.value = "";
+  try {
+    options.value = await fetchProjectCashReturnOptions(projectId);
+    if (!preserveLinkedFields) {
+      form.contractId = "";
+      form.outsideSelectionKey = "";
+      form.linkedCompanyEntityId = "";
+      form.counterpartyName = "";
+    }
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "项目现金回流选项读取失败");
+  } finally {
+    loadingOptions.value = false;
+  }
+}
+
+function onSourceKindChange() {
+  form.contractId = "";
+  form.outsideSelectionKey = "";
+  form.linkedCompanyEntityId = "";
+  form.counterpartyName = "";
+}
+
+function onInsideContractChange(contractId: string) {
+  const found = options.value?.insideContracts.find(item => item.id === contractId);
+  if (found) {
+    form.linkedCompanyEntityId = found.companyEntityId ?? "";
+    form.counterpartyName = found.counterparty;
+  }
+}
+
+function onOutsideContractChange(selectionKey: string) {
+  const found = options.value?.outsideContracts.find(item => outsideOptionKey(item) === selectionKey);
+  if (found) {
+    form.counterpartyName = found.counterpartyName;
+  }
+}
+
+async function uploadCashReturnEvidenceWithCapability(projectId: string, file: File, idempotencyKey: string) {
+  const capability = await fetchProjectCashReturnOptions(projectId);
+  const operationAllowed = capability.canRegister;
+  if (!operationAllowed) throw new Error("当前岗位无权上传现金回流凭证");
+  return uploadProjectCashReturnEvidence(file, idempotencyKey);
+}
+
+async function registerCashReturnWithCapability(
+  payload: Parameters<typeof registerProjectCashReturn>[0]
+) {
+  const capability = await fetchProjectCashReturnOptions(payload.projectId);
+  const operationAllowed = capability.canRegister;
+  if (!operationAllowed) throw new Error("当前岗位无权登记项目现金回流");
+  return registerProjectCashReturn(payload);
+}
+
+async function resubmitCashReturnWithCapability(
+  id: string,
+  payload: Parameters<typeof resubmitProjectCashReturn>[1]
+) {
+  const capability = await fetchProjectCashReturnDetail(id);
+  const operationAllowed = capability.canResubmit;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位不允许重新提交");
+  return resubmitProjectCashReturn(id, payload);
+}
+
+async function onEvidenceFileChange(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  if (!form.projectId) {
+    submitError.value = "请先选择所属项目后再上传凭证附件";
+    return;
+  }
+  uploading.value = true;
+  submitError.value = "";
+  try {
+    evidenceFile.value = await uploadCashReturnEvidenceWithCapability(
+      form.projectId,
+      file,
+      crypto.randomUUID()
+    );
+    MessagePlugin.success(`已上传凭证：${evidenceFile.value.originalName}`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "凭证上传失败，请重新选择");
+  } finally {
+    uploading.value = false;
+  }
+}
+
+function clearEvidenceFile() {
+  evidenceFile.value = null;
+}
+
+async function submit() {
+  submitError.value = "";
+  if (!form.projectId) {
+    submitError.value = "请选择所属项目";
+    return;
+  }
+  if (!options.value?.publicCash.currentRegistrationId) {
+    submitError.value = "公共现金账户尚未完成期初核对登记，暂不可办理现金回流";
+    return;
+  }
+  if (openingPolicy.datePolicyError.value) {
+    submitError.value = openingPolicy.datePolicyError.value;
+    return;
+  }
+  const gross = parseCentsOrNull(form.grossReturnedAmountYuan);
+  const net = parseCentsOrNull(form.netCashReceivedYuan);
+  const fee = parseCentsOrNull(form.handlingFeeYuan);
+  if (gross === null || net === null || fee === null || gross <= 0n || net <= 0n) {
+    submitError.value = "请填写正数的回流对应金额、实收现金金额以及非负手续费（最多两位小数）";
+    return;
+  }
+  if (gross !== net + fee) {
+    submitError.value = "金额不平衡：回流对应金额必须等于实收现金金额加上手续费";
+    return;
+  }
+  if (!form.receivedOn) {
+    submitError.value = "请选择实际到账日期";
+    return;
+  }
+  if (!form.evidenceReference.trim()) {
+    submitError.value = "请填写实际到账核对文字依据";
+    return;
+  }
+  if (openingPolicy.requiresPasswordForCreate.value && !form.confirmationPassword.trim()) {
+    submitError.value = "该笔历史补录将一步生效，请输入本人当前密码二次确认";
+    return;
+  }
+
+  let contractId: string | null = null;
+  let affiliateContractFactId: string | null = null;
+  if (form.sourceKind === "inside_contract") {
+    contractId = form.contractId || null;
+  } else if (form.sourceKind === "outside_contract" && selectedOutsideContract.value) {
+    if (selectedOutsideContract.value.linkType === "affiliate_contract" || selectedOutsideContract.value.contractId) {
+      contractId = selectedOutsideContract.value.contractId ?? selectedOutsideContract.value.id;
+    } else {
+      affiliateContractFactId = selectedOutsideContract.value.affiliateContractFactId ?? selectedOutsideContract.value.id;
+    }
+  }
+
+  submitting.value = true;
+  try {
+    if (isResubmit.value && editId.value) {
+      const updated = await resubmitCashReturnWithCapability(editId.value, {
+        expectedRevision: editRevision.value,
+        openingTreatment: "included_in_opening",
+        projectId: form.projectId,
+        sourceKind: form.sourceKind,
+        contractId,
+        affiliateContractFactId,
+        linkedCompanyEntityId: form.sourceKind === "inside_contract" ? (form.linkedCompanyEntityId || null) : null,
+        counterpartyName: form.counterpartyName.trim() || null,
+        grossReturnedAmountYuan: centsToInput(gross),
+        netCashReceivedYuan: centsToInput(net),
+        handlingFeeYuan: centsToInput(fee),
+        receivedOn: form.receivedOn,
+        reduceOriginalCost: form.reduceOriginalCost,
+        evidenceReference: form.evidenceReference.trim(),
+        evidenceFileId: evidenceFile.value?.id ?? null,
+        note: form.note.trim() || null
+      });
+      MessagePlugin.success("已修改并重新提交财务主管复核");
+      await router.replace(`/资金账户/项目现金回流/${encodeURIComponent(updated.id)}`);
+      return;
+    }
+
+    const receipt = await registerCashReturnWithCapability({
+      expectedRegistrationId:
+        form.openingTreatment === "post_opening_add"
+          ? options.value.publicCash.currentRegistrationId
+          : null,
+      openingTreatment: form.openingTreatment,
+      idempotencyKey: form.idempotencyKey,
+      projectId: form.projectId,
+      sourceKind: form.sourceKind,
+      contractId,
+      affiliateContractFactId,
+      linkedCompanyEntityId: form.sourceKind === "inside_contract" ? (form.linkedCompanyEntityId || null) : null,
+      counterpartyName: form.counterpartyName.trim() || null,
+      grossReturnedAmountYuan: centsToInput(gross),
+      netCashReceivedYuan: centsToInput(net),
+      handlingFeeYuan: centsToInput(fee),
+      receivedOn: form.receivedOn,
+      reduceOriginalCost: form.reduceOriginalCost,
+      evidenceReference: form.evidenceReference.trim(),
+      evidenceFileId: evidenceFile.value?.id ?? null,
+      note: form.note.trim() || null,
+      ...(openingPolicy.requiresPasswordForCreate.value
+        ? { confirmationPassword: form.confirmationPassword }
+        : {})
+    });
+    form.confirmationPassword = "";
+    MessagePlugin.success(
+      receipt.status === "pending_review"
+        ? "已提交财务主管复核（不动余额）"
+        : form.openingTreatment === "included_in_opening"
+          ? "历史项目现金回流已直接生效（不动余额）"
+          : "项目现金回流已生效，公共现金余额已增加"
+    );
+    await router.replace(`/资金账户/项目现金回流/${encodeURIComponent(receipt.id)}`);
+  } catch (failure) {
+    submitError.value = formatUnknownApiError(failure, "项目现金回流提交失败，请核对后重试");
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function initPage() {
+  loading.value = true;
+  loadError.value = "";
+  try {
+    const accountsModel = await fetchFundAccounts();
+    projects.value = accountsModel.projects;
+    if (editId.value) {
+      const detail = await fetchProjectCashReturnDetail(editId.value);
+      editRevision.value = detail.revision;
+      editCode.value = detail.code;
+      returnReasonBanner.value = detail.returnReason ?? "";
+      form.projectId = detail.project.id;
+      await loadProjectOptions(detail.project.id, true);
+      form.sourceKind = detail.sourceKind;
+      form.contractId = detail.sourceKind === "inside_contract" ? (detail.contractId ?? "") : "";
+      if (detail.sourceKind === "outside_contract") {
+        if (detail.contractId) form.outsideSelectionKey = `contract:${detail.contractId}`;
+        else if (detail.affiliateContractFactId) form.outsideSelectionKey = `fact:${detail.affiliateContractFactId}`;
+      }
+      form.linkedCompanyEntityId = detail.linkedCompanyEntityId ?? "";
+      form.counterpartyName = detail.counterpartyName ?? "";
+      form.grossReturnedAmountYuan = detail.grossReturnedAmountYuan;
+      form.netCashReceivedYuan = detail.netCashReceivedYuan;
+      form.handlingFeeYuan = detail.handlingFeeAmountYuan;
+      form.receivedOn = detail.receivedOn;
+      form.openingTreatment = "included_in_opening";
+      form.reduceOriginalCost = detail.reduceOriginalCost;
+      form.evidenceReference = detail.evidenceReference;
+      form.note = detail.note ?? "";
+      evidenceFile.value = detail.evidenceFile;
+    } else {
+      const queryProjectId = typeof route.query.projectId === "string" ? route.query.projectId : "";
+      const initialProjectId = projects.value.some(p => p.id === queryProjectId)
+        ? queryProjectId
+        : (projects.value.length === 1 ? projects.value[0]!.id : "");
+      if (initialProjectId) {
+        form.projectId = initialProjectId;
+        await loadProjectOptions(initialProjectId, false);
+      }
+    }
+  } catch (failure) {
+    loadError.value = formatUnknownApiError(failure, "页面初始化失败，请刷新重试");
+  } finally {
+    loading.value = false;
+  }
+}
+
+watch(
+  () => form.projectId,
+  (nextProjectId, prevProjectId) => {
+    if (loading.value || nextProjectId === prevProjectId) return;
+    void loadProjectOptions(nextProjectId, false);
+  }
+);
+
+onMounted(initPage);
+</script>
+
+<template>
+  <JgActionPageShell
+    :title="isResubmit ? '修改并重新提交项目现金回流' : '登记项目现金回流'"
+    subtitle="用于记录下游或表外合同款项回流至公共现金。系统以公共现金最近余额核对日自动锁定口径，防止历史回流重复增加当前余额。"
+    :business-code="editCode"
+    back-to="/资金账户?tab=cash-returns"
+    back-label="返回项目现金回流列表"
+  >
+    <t-alert
+      v-if="loadError"
+      theme="error"
+      :message="loadError"
+    />
+    <t-alert
+      v-if="isResubmit && returnReasonBanner"
+      theme="warning"
+      :title="`财务主管退回原因：${returnReasonBanner}`"
+      message="退回单仅支持按「已含当前核对余额（不动余额）」修改重提；若实为核对日后到账，请返回详情页先点「作废放弃」再新建实时入账单。"
+    />
+    <PublicCashCustodianSetupAlert
+      :visible="Boolean(options?.publicCash.needsCustodianSetup)"
+      action-context="登记核对日后实时增加余额的项目现金回流"
+      inline-action
+      @action="router.push('/资金账户?tab=handover')"
+    />
+
+    <div
+      v-if="!loading && !loadError"
+      class="fund-receipt-form"
+    >
+      <t-card
+        title="一、项目与接管基准日口径"
+        :bordered="true"
+      >
+        <div class="fund-receipt-form__grid">
+          <div class="fund-receipt-form__field">
+            <label>所属项目（必填）</label>
+            <t-select
+              v-model="form.projectId"
+              :options="projectOptions"
+              filterable
+              placeholder="请选择所属项目"
+              :disabled="submitting"
+            />
+          </div>
+
+          <div class="fund-receipt-form__field">
+            <label>实际到账日期（必填）</label>
+            <t-date-picker
+              v-model="form.receivedOn"
+              value-type="YYYY-MM-DD"
+              :disabled="submitting"
+            />
+          </div>
+        </div>
+
+        <div
+          v-if="options?.publicCash"
+          class="fund-receipt-form__anchor-bar"
+        >
+          <span>公共现金最近余额核对日：<strong class="jg-mono-code">{{ options.publicCash.asOfDate || '尚未核对登记' }}</strong></span>
+          <span>当前系统登记余额：<strong class="jg-amount">{{ formatLedgerMoney(options.publicCash.balanceYuan) }}</strong></span>
+        </div>
+
+        <div class="fund-receipt-form__field">
+          <label>余额口径（按核对基准日自动防错锁定）</label>
+          <t-radio-group
+            v-model="form.openingTreatment"
+            :disabled="submitting"
+          >
+            <t-radio
+              v-for="item in openingPolicy.openingTreatmentOptions.value"
+              :key="item.value"
+              :value="item.value"
+              :disabled="item.disabled"
+            >
+              {{ item.label }}
+            </t-radio>
+          </t-radio-group>
+          <p
+            v-if="openingPolicy.postOpeningDisabledReason.value"
+            class="fund-receipt-form__hint"
+          >
+            {{ openingPolicy.postOpeningDisabledReason.value }}
+          </p>
+          <p
+            v-if="openingPolicy.includedInOpeningDisabledReason.value"
+            class="fund-receipt-form__hint"
+          >
+            {{ openingPolicy.includedInOpeningDisabledReason.value }}
+          </p>
+        </div>
+
+        <t-alert
+          v-if="openingPolicy.sameDayReminder.value"
+          theme="warning"
+          :message="openingPolicy.sameDayReminder.value"
+        />
+        <t-alert
+          v-if="openingPolicy.datePolicyError.value"
+          theme="error"
+          :message="openingPolicy.datePolicyError.value"
+        />
+      </t-card>
+
+      <t-card
+        title="二、回流来源、金额与成本冲减"
+        :bordered="true"
+      >
+        <div class="fund-receipt-form__grid">
+          <div class="fund-receipt-form__field">
+            <label>来源类型（必填）</label>
+            <t-select
+              v-model="form.sourceKind"
+              :options="sourceKindOptions"
+              :disabled="submitting || loadingOptions"
+              @change="onSourceKindChange"
+            />
+          </div>
+
+          <div
+            v-if="form.sourceKind === 'inside_contract'"
+            class="fund-receipt-form__field"
+          >
+            <label>关联表内合同（可选，仅已生效下游表内合同）</label>
+            <t-select
+              v-model="form.contractId"
+              :options="insideContractChoices"
+              clearable
+              filterable
+              placeholder="选择已生效表内合同"
+              :disabled="submitting || loadingOptions"
+              @change="onInsideContractChange"
+            />
+          </div>
+
+          <div
+            v-if="form.sourceKind === 'inside_contract'"
+            class="fund-receipt-form__field"
+          >
+            <label>关联我方主体公司（可选）</label>
+            <t-select
+              v-model="form.linkedCompanyEntityId"
+              :options="companyChoices"
+              clearable
+              filterable
+              placeholder="用于归属单家公司分账成本冲减"
+              :disabled="submitting || loadingOptions"
+            />
+          </div>
+
+          <div
+            v-if="form.sourceKind === 'outside_contract'"
+            class="fund-receipt-form__field"
+          >
+            <label>关联表外合同（可选，含表外台账与历史接管表外合同）</label>
+            <t-select
+              v-model="form.outsideSelectionKey"
+              :options="outsideContractChoices"
+              clearable
+              filterable
+              placeholder="选择表外合同或历史接管表外合同"
+              :disabled="submitting || loadingOptions"
+              @change="onOutsideContractChange"
+            />
+          </div>
+
+          <div class="fund-receipt-form__field">
+            <label>对方单位 / 退回方名称（可选）</label>
+            <t-input
+              v-model="form.counterpartyName"
+              placeholder="例如：XX 劳务公司或材料供应商"
+              :disabled="submitting"
+            />
+          </div>
+        </div>
+
+        <t-alert
+          v-if="showUnsettledHistoricalWarning"
+          theme="warning"
+          title="历史合同尚未登记已结算金额提醒"
+          message="当前所选历史接管合同仅填写了历史预付/已付金额，历史已结算金额为 0（尚未计入项目已确认成本）。若此时勾选「同步冲减对应原成本」，会导致该项目或公司出现负成本；建议取消勾选「同步冲减对应原成本」，仅留存资金回流台账与凭证。"
+        />
+
+        <div class="fund-receipt-form__grid fund-receipt-form__grid--three">
+          <div class="fund-receipt-form__field">
+            <label>回流对应金额（元）</label>
+            <t-input
+              v-model="form.grossReturnedAmountYuan"
+              v-input-mode="'decimal'"
+              placeholder="例如 50000.00"
+              :disabled="submitting"
+              @change="syncFromGross"
+            />
+            <span
+              v-if="grossRmbHint"
+              class="fund-receipt-form__hint"
+            >{{ grossRmbHint }}</span>
+          </div>
+
+          <div class="fund-receipt-form__field">
+            <label>实收现金金额（元）</label>
+            <t-input
+              v-model="form.netCashReceivedYuan"
+              v-input-mode="'decimal'"
+              placeholder="例如 49900.00"
+              :disabled="submitting"
+              @change="syncFromNet"
+            />
+            <span
+              v-if="netRmbHint"
+              class="fund-receipt-form__hint"
+            >{{ netRmbHint }}</span>
+          </div>
+
+          <div class="fund-receipt-form__field">
+            <label>手续费（元，可填 0）</label>
+            <t-input
+              v-model="form.handlingFeeYuan"
+              v-input-mode="'decimal'"
+              placeholder="0"
+              :disabled="submitting"
+              @change="syncFromFee"
+            />
+          </div>
+        </div>
+
+        <t-alert
+          v-if="previewSummary"
+          :theme="previewSummary.balanced ? 'info' : 'error'"
+          :message="previewSummary.balanced
+            ? `入账预览：回流对应金额 ${previewSummary.grossText} = 实收现金 ${previewSummary.netText} + 手续费 ${previewSummary.feeText}（${form.openingTreatment === 'included_in_opening' ? '已含当前核对余额，不动公共现金余额' : '实时增加公共现金余额'}）`
+            : '金额不平衡：回流对应金额必须等于实收现金金额加上手续费。'"
+        />
+
+        <div class="fund-receipt-form__field">
+          <t-checkbox
+            v-model="form.reduceOriginalCost"
+            :disabled="submitting"
+          >
+            同步冲减对应原成本（勾选项按回流对应金额冲减项目已确认成本，手续费计回项目成本；净减成本 = 实收现金金额）
+          </t-checkbox>
+        </div>
+      </t-card>
+
+      <t-card
+        title="三、到账核对依据、选填凭证与确认"
+        :bordered="true"
+      >
+        <div class="fund-receipt-form__field">
+          <label>实际到账核对文字依据（必填）</label>
+          <t-textarea
+            v-model="form.evidenceReference"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="请写明收款日期、交款人/转账流水号、银行或现金收据编号等核对依据"
+            :disabled="submitting"
+          />
+        </div>
+
+        <div class="fund-receipt-form__field">
+          <label>凭证附件（可选，图片或 PDF）</label>
+          <div class="fund-receipt-form__upload-row">
+            <label class="fund-receipt-form__file-picker">
+              <!-- ui-rules-ignore: native-file-input -->
+              <input
+                type="file"
+                accept=".pdf,image/*"
+                :disabled="uploading || submitting"
+                @change="onEvidenceFileChange"
+              >
+              <span>{{ uploading ? '正在上传...' : (evidenceFile ? '更换凭证附件' : '选择并上传凭证附件') }}</span>
+            </label>
+            <span
+              v-if="evidenceFile"
+              class="fund-receipt-form__file-name"
+            >
+              已上传：{{ evidenceFile.originalName }}
+            </span>
+            <t-button
+              v-if="evidenceFile"
+              variant="text"
+              size="small"
+              :disabled="submitting"
+              @click="clearEvidenceFile"
+            >
+              移除附件
+            </t-button>
+          </div>
+        </div>
+
+        <div class="fund-receipt-form__field">
+          <label>备注说明（可选）</label>
+          <t-textarea
+            v-model="form.note"
+            :autosize="{ minRows: 2, maxRows: 4 }"
+            placeholder="可补充项目背景或特殊说明"
+            :disabled="submitting"
+          />
+        </div>
+
+        <div
+          v-if="openingPolicy.requiresPasswordForCreate.value"
+          class="fund-receipt-form__field"
+        >
+          <label>本人当前密码二次确认（一步生效必填，绝不缓存在本地）</label>
+          <t-input
+            v-model="form.confirmationPassword"
+            type="password"
+            autocomplete="off"
+            placeholder="请输入本人登录密码以一步确认历史回流补录"
+            :disabled="submitting"
+          />
+        </div>
+
+        <t-alert
+          v-if="submitError"
+          theme="error"
+          :message="submitError"
+        />
+
+        <div class="fund-receipt-form__actions">
+          <t-button
+            variant="outline"
+            :disabled="submitting"
+            @click="router.push('/资金账户?tab=cash-returns')"
+          >
+            取消返回
+          </t-button>
+          <t-button
+            theme="primary"
+            :loading="submitting"
+            :disabled="uploading || Boolean(openingPolicy.datePolicyError.value)"
+            @click="submit"
+          >
+            {{
+              isResubmit
+                ? '保存并重新提交复核'
+                : openingPolicy.willDirectConfirm.value
+                  ? '确认登记并生效'
+                  : '提交财务主管复核'
+            }}
+          </t-button>
+        </div>
+      </t-card>
+    </div>
+  </JgActionPageShell>
+</template>
+
+<style scoped>
+.fund-receipt-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-lg);
+}
+
+.fund-receipt-form__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+}
+
+.fund-receipt-form__grid--three {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.fund-receipt-form__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jg-space-xs);
+  margin-bottom: var(--jg-space-sm);
+}
+
+.fund-receipt-form__field label {
+  font-size: var(--jg-font-sm);
+  font-weight: 500;
+  color: var(--jg-text-secondary);
+}
+
+.fund-receipt-form__anchor-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jg-space-lg);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  margin-bottom: var(--jg-space-md);
+  border-radius: var(--jg-radius-sm);
+  background: var(--jg-surface-muted);
+  font-size: var(--jg-font-sm);
+  color: var(--jg-text-secondary);
+}
+
+.fund-receipt-form__hint {
+  margin: 0;
+  font-size: var(--jg-font-xs);
+  color: var(--jg-text-muted);
+}
+
+.fund-receipt-form__upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-md);
+}
+
+.fund-receipt-form__file-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-xs) var(--jg-space-md);
+  border: 1px dashed var(--jg-border-strong);
+  border-radius: var(--jg-radius-sm);
+  cursor: pointer;
+  color: var(--jg-primary);
+  font-size: var(--jg-font-sm);
+}
+
+.fund-receipt-form__file-picker input {
+  display: none;
+}
+
+.fund-receipt-form__file-name {
+  font-size: var(--jg-font-sm);
+  color: var(--jg-text-primary);
+}
+
+.fund-receipt-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--jg-space-md);
+  margin-top: var(--jg-space-md);
+}
+</style>

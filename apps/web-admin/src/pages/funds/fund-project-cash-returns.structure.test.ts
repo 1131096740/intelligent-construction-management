@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const fundsDir = path.resolve(import.meta.dirname);
 
-describe("Batch 2 Project Cash Return UI structure", () => {
+describe("Project Cash Return UI structure", () => {
   it("mounts FundProjectCashReturns toolbar + tab and renders cash_return history labels in FundAccountsPage", () => {
     const source = readFileSync(path.join(fundsDir, "FundAccountsPage.vue"), "utf8");
     expect(source).toContain("FundProjectCashReturns");
@@ -14,17 +14,30 @@ describe("Batch 2 Project Cash Return UI structure", () => {
     expect(source).toContain("cash_return_reversal: '项目现金回流冲销'");
   });
 
-  it("exposes three-ledger preview, partial-return linkage, optional voucher upload, and guarded reversal in FundProjectCashReturns", () => {
-    const source = readFileSync(path.join(fundsDir, "FundProjectCashReturns.vue"), "utf8");
-    expect(source).toContain("项目现金回流登记");
-    expect(source).toContain("回流对应金额（元）");
-    expect(source).toContain("实收现金金额（元）");
-    expect(source).toContain("手续费（元，可填 0）");
-    expect(source).toContain("同步冲减对应原成本");
-    expect(source).toContain("实际到账核对文字依据（必填）");
-    expect(source).toContain("凭证附件（可选，图片或 PDF）");
-    expect(source).toContain("确认冲销项目现金回流");
-    expect(source).toContain("downloadPrivateFileByTicket");
-    expect(source).not.toContain("挂靠");
+  it("exposes three-ledger preview, partial-return linkage, optional voucher upload, and guarded reversal across full-screen cash return pages", () => {
+    const listSource = readFileSync(path.join(fundsDir, "FundProjectCashReturns.vue"), "utf8");
+    const formSource = readFileSync(path.join(fundsDir, "FundCashReturnFormPage.vue"), "utf8");
+    const detailSource = readFileSync(path.join(fundsDir, "FundCashReturnDetailPage.vue"), "utf8");
+
+    expect(listSource).toContain("登记项目现金回流");
+    expect(listSource).toContain("downloadPrivateFileByTicket");
+    expect(listSource).toContain("useCompactViewport");
+    expect(listSource).toContain("type: 'virtual'");
+    expect(listSource).not.toContain("挂靠");
+
+    expect(formSource).toContain("JgActionPageShell");
+    expect(formSource).toContain("回流对应金额（元）");
+    expect(formSource).toContain("实收现金金额（元）");
+    expect(formSource).toContain("手续费（元，可填 0）");
+    expect(formSource).toContain("同步冲减对应原成本");
+    expect(formSource).toContain("实际到账核对文字依据（必填）");
+    expect(formSource).toContain("凭证附件（可选，图片或 PDF）");
+    expect(formSource).toContain("unsettledHistoricalAdvanceWarning");
+    expect(formSource).not.toContain("挂靠");
+
+    expect(detailSource).toContain("JgActionPageShell");
+    expect(detailSource).toContain("冲销作废项目现金回流");
+    expect(detailSource).toContain("downloadPrivateFileByTicket");
+    expect(detailSource).not.toContain("挂靠");
   });
 });

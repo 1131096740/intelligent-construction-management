@@ -504,6 +504,111 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         meta: { requiredGlobalRoleKeys: fundAccountRoleKeys, title: "资金账户" }
       },
       {
+        path: "资金账户/项目现金回流/新建",
+        component: () => import("../pages/funds/FundCashReturnFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "登记项目现金回流",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/项目现金回流/:id/修改",
+        component: () => import("../pages/funds/FundCashReturnFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "修改项目现金回流",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/项目现金回流/:id",
+        component: () => import("../pages/funds/FundCashReturnDetailPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: [
+            "comprehensive_director",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager"
+          ],
+          title: "项目现金回流详情",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/垫资借款/新建",
+        component: () => import("../pages/funds/FundAdvanceFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "登记项目垫资与借款",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/垫资借款/:id/修改",
+        component: () => import("../pages/funds/FundAdvanceFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "修改垫资与借款",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/垫资借款/:id",
+        component: () => import("../pages/funds/FundAdvanceDetailPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: [
+            "comprehensive_director",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager"
+          ],
+          title: "垫资与借款详情",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/营业外收入/新建",
+        component: () => import("../pages/funds/NonOperatingIncomeFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "登记营业外收入",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/营业外收入/:id/修改",
+        component: () => import("../pages/funds/NonOperatingIncomeFormPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: ["comprehensive_director", "finance_staff", "finance_director"],
+          title: "修改营业外收入",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
+        path: "资金账户/营业外收入/:id",
+        component: () => import("../pages/funds/NonOperatingIncomeDetailPage.vue"),
+        meta: {
+          requiredGlobalRoleKeys: [
+            "comprehensive_director",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director",
+            "chairman",
+            "general_manager",
+            "deputy_general_manager"
+          ],
+          title: "营业外收入详情",
+          activeNavigationPath: "/资金账户"
+        }
+      },
+      {
         path: "统一资金办理工作台",
         component: () => import("../pages/funds/FundsWorkbenchPage.vue"),
         meta: { requiredRoleKeys: fundsWorkbenchRoleKeys, title: "统一资金办理工作台" }

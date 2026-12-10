@@ -46,6 +46,9 @@ function compileFundAccountsPage(mocks: {
   fetchFundAccounts: ReturnType<typeof vi.fn>;
   fetchFundReview: ReturnType<typeof vi.fn>;
   fetchOfflinePaidBackfills?: ReturnType<typeof vi.fn>;
+  fetchProjectCashReturns?: ReturnType<typeof vi.fn>;
+  fetchFundAdvances?: ReturnType<typeof vi.fn>;
+  fetchNonOperatingIncomes?: ReturnType<typeof vi.fn>;
   routeQuery?: Record<string, string>;
   globalRoleKeys?: string[];
 }): Vue.Component {
@@ -78,6 +81,21 @@ function compileFundAccountsPage(mocks: {
     if (name === "../../api/offline-paid-backfill.api") {
       return {
         fetchOfflinePaidBackfills: mocks.fetchOfflinePaidBackfills ?? vi.fn().mockResolvedValue({ items: [], canCreate: false })
+      };
+    }
+    if (name === "../../api/fund-account-cash-return.api") {
+      return {
+        fetchProjectCashReturns: mocks.fetchProjectCashReturns ?? vi.fn().mockResolvedValue({ items: [] })
+      };
+    }
+    if (name === "../../api/fund-account-advance.api") {
+      return {
+        fetchFundAdvances: mocks.fetchFundAdvances ?? vi.fn().mockResolvedValue({ items: [] })
+      };
+    }
+    if (name === "../../api/non-operating-income.api") {
+      return {
+        fetchNonOperatingIncomes: mocks.fetchNonOperatingIncomes ?? vi.fn().mockResolvedValue({ items: [] })
       };
     }
     if (name === "../../api/error-message") return { formatUnknownApiError: (_e: unknown, fallback: string) => fallback };
@@ -373,7 +391,63 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
 
     expect(findNodes(accRoot, (node) => node.tag === "TAlert" && String(node.props.message ?? "").includes("会计只读查账视图"))).toHaveLength(1);
     expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "transfers")).toHaveLength(0);
+    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "advance-receipts")).toHaveLength(1);
+    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "non-operating-income")).toHaveLength(1);
+    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "principal-returns")).toHaveLength(1);
     expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "history")).toHaveLength(1);
     accApp.unmount();
+  });
+
+  it("顶部待复核提醒聚合三类历史收款待复核单，并为经办人展示已退回待修改提醒", async () => {
+    const Page = compileFundAccountsPage({
+      fetchFundAccounts: vi.fn().mockResolvedValue(makeReadModel()),
+      fetchFundReview: vi.fn(),
+      fetchNonOperatingIncomes: vi.fn().mockImplementation(async (query?: { status?: string }) => {
+        if (query?.status === "pending_review") {
+          return {
+            items: [{
+              id: "noi-1",
+              code: "YYW-20261205-001",
+              accountName: "公共现金",
+              incomeCategoryLabel: "废料/废钢变卖",
+              amountYuan: "3200.00",
+              receivedOn: "2026-12-05",
+              createdByName: "梁出纳",
+              canConfirm: true,
+              canResubmit: false
+            }]
+          };
+        }
+        return {
+          items: [{
+            id: "noi-ret-1",
+            code: "YYW-20261204-002",
+            accountName: "公共现金",
+            incomeCategoryLabel: "保险理赔",
+            amountYuan: "1500.00",
+            receivedOn: "2026-12-04",
+            returnReason: "请补全过磅单号",
+            canConfirm: false,
+            canResubmit: true
+          }]
+        };
+      })
+    });
+    const root = makeNode("root");
+    const app = testRenderer.createApp(Page);
+    registerTDesignStubs(app);
+    app.mount(root);
+    await flush();
+
+    const pendingBanner = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "待财务主管复核提醒")[0];
+    expect(pendingBanner).toBeDefined();
+    expect(collectText(pendingBanner)).toContain("YYW-20261205-001");
+    expect(collectText(pendingBanner)).toContain("去复核收入单");
+
+    const returnedBanner = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "已退回待修改提醒")[0];
+    expect(returnedBanner).toBeDefined();
+    expect(collectText(returnedBanner)).toContain("YYW-20261204-002");
+    expect(collectText(returnedBanner)).toContain("修改并重提");
+    app.unmount();
   });
 });
