@@ -41,7 +41,7 @@ async function refresh() {
 }
 
 async function retry() {
-  if (!notice.value || !canRetryDutySms(notice.value) || busy.value) return;
+  if (!notice.value?.canRetry || !canRetryDutySms(notice.value) || busy.value) return;
   const request = generation;
   busy.value = true;
   message.value = "";
@@ -71,7 +71,7 @@ watch(() => [props.domain, props.businessId, props.expectedApprovalInstanceId, p
     <strong>{{ label ?? "待办短信" }}</strong>
     <span aria-live="polite">{{ formatDutySmsStatusText(notice) }}</span>
     <t-button
-      v-if="canRetryDutySms(notice)"
+      v-if="notice.canRetry && canRetryDutySms(notice)"
       variant="outline"
       size="small"
       :loading="busy"
