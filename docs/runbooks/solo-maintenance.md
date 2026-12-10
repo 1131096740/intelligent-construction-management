@@ -21,7 +21,10 @@
 - **02:30 每日全量本机快照**：生成于 `/srv/backups/jiangkong/`（`db-*.sql.gz` + `files-*.tar.gz`）。
 - **03:00 每日数据库异机备份 + 每月 1 日 03:30 月备**：由 `/etc/cron.d/jiangkong-offsite-db-backup` 执行，导出全库并上传至成都 COS 备份桶。
 - **每 15 分钟备份核验**：`jiangkong-db-backup-monitor.timer` 自动核验当日异机备份有效。
-- **每 5 分钟健康检查**：`jiangkong-healthcheck.timer` 调用 `/usr/local/bin/jiangkong-healthcheck`，核验 API 健康接口、systemd 状态、磁盘占用（< 85%）与近 15 分钟告警日志。
+- **每 5 分钟健康检查**：`jiangkong-healthcheck.timer` 调用 `/usr/local/bin/jiangkong-healthcheck`（对应仓库 `scripts/ops/check-runtime-health.sh`），核验 API 健康接口、systemd 状态、磁盘占用（< 85%）与近 15 分钟告警日志；支持**故障指纹冷却去重（默认 1 小时防邮件轰炸）**、**故障消除自动发恢复通知**，且 SMTP 口令通过临时 `0600` `--config` 传入不落进程命令行。
+- **站外免费合成拨测**：按 [站外免费合成拨测接入手册](./external-uptime-probe.md) 配置腾讯云免费云拨测或 UptimeRobot，每 5 分钟从站外探测 `https://jgzg.site/api/health/readiness` 与 HTTPS 证书到期（提前 14 天），补齐整机宕机盲区。
+- **COS 防公开与防勒索 WORM**：应用上传默认开启 `AES256` 加密与 `Content-MD5` 校验；腾讯云控制台 Bucket Policy 与备份桶 WORM 不可变锁按 [COS 防公开与 WORM 操作手册](./cos-worm-and-bucket-policy.md) 经所有者确认后配置。
+- **发布快照自动留存清理与外网金丝雀**：`scripts/ops/deploy-production-server.sh` 在切流后自动验收外网首页入口脚本 `200`、`/api/health/readiness` 就绪以及受保护接口未鉴权 `401`（任一失败自动秒级回滚），发布成功后自动调用 `deploy/ops/prune-old-releases.sh` 仅保留最近 3 份历史快照（手工排查可先运行 `bash deploy/ops/prune-old-releases.sh --dry-run` 只读预览）。
 
 ## 3. 常见场景与安全边界
 

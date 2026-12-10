@@ -26,6 +26,20 @@ HEALTH_ATTEMPTS="${HEALTH_ATTEMPTS:-15}"
 BACKUP_SCRIPT="${BACKUP_SCRIPT:-$REPO_ROOT/scripts/ops/db-backup.sh}"
 DB_BACKUP_TRANSFER_SCRIPT="${DB_BACKUP_TRANSFER_SCRIPT:-$REPO_ROOT/scripts/ops/cos-backup-transfer.mjs}"
 RUNTIME_HEALTH_SCRIPT="${RUNTIME_HEALTH_SCRIPT:-$REPO_ROOT/scripts/ops/check-runtime-health.sh}"
+PRUNE_RELEASES_SCRIPT="${PRUNE_RELEASES_SCRIPT:-$REPO_ROOT/deploy/ops/prune-old-releases.sh}"
+DEPLOY_AUTO_PRUNE_ENABLED="${DEPLOY_AUTO_PRUNE_ENABLED:-true}"
+DEPLOY_RETENTION_KEEP_COUNT="${DEPLOY_RETENTION_KEEP_COUNT:-3}"
+EXTERNAL_CANARY_BASE_URL="${EXTERNAL_CANARY_BASE_URL:-https://jgzg.site}"
+EXTERNAL_CANARY_READINESS_PATH="${EXTERNAL_CANARY_READINESS_PATH:-/api/health/readiness}"
+EXTERNAL_CANARY_AUTH_CHECK_PATH="${EXTERNAL_CANARY_AUTH_CHECK_PATH:-/api/contracts}"
+EXTERNAL_CANARY_TIMEOUT_SECONDS="${EXTERNAL_CANARY_TIMEOUT_SECONDS:-10}"
+if [[ -z "${EXTERNAL_CANARY_ENABLED:-}" ]]; then
+  if [[ -z "${REPO_ROOT_OVERRIDE:-}" ]]; then
+    EXTERNAL_CANARY_ENABLED=true
+  else
+    EXTERNAL_CANARY_ENABLED=false
+  fi
+fi
 RUNTIME_MANIFEST_TOOL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/runtime-manifest.py"
 DEPLOY_EVIDENCE_DIR="${DEPLOY_EVIDENCE_DIR:-}"
 SYSTEMD_UNIT_DIR="${SYSTEMD_UNIT_DIR:-/etc/systemd/system}"
@@ -329,6 +343,95 @@ wait_for_readiness() {
   wait_for_url "$READINESS_URL"
 }
 
+run_external_canary() {
+  if [[ "$EXTERNAL_CANARY_ENABLED" != true ]]; then
+    return 0
+  fi
+
+  local base_url="${EXTERNAL_CANARY_BASE_URL%/}"
+  local timeout="$EXTERNAL_CANARY_TIMEOUT_SECONDS"
+
+  if [[ "$DEPLOY_WEB" == true ]]; then
+    local html_body=""
+    if ! html_body="$(curl -fsS --max-time "$timeout" "${base_url}/")"; then
+      echo "外网金丝雀验收失败：无法拉取外网首页 HTML（${base_url}/），即将自动回滚" >&2
+      return 1
+    fi
+    local entry_js=""
+    entry_js="$(
+      printf '%s' "$html_body" | python3 -c '
+import re, sys
+html = sys.stdin.read()
+match = re.search(r"<script[^>]+src=[\"'\''](/assets/[^\"'\'']+\.js)[\"'\'']", html)
+print(match.group(1) if match else "")
+'
+    )"
+    if [[ -z "$entry_js" ]]; then
+      echo "外网金丝雀验收失败：首页 HTML 未引用预期的 /assets/*.js 入口脚本，即将自动回滚" >&2
+      return 1
+    fi
+    local asset_status=""
+    asset_status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time "$timeout" "${base_url}${entry_js}" || echo "000")"
+    if [[ "$asset_status" != "200" ]]; then
+      echo "外网金丝雀验收失败：新版入口脚本 ${entry_js} 返回 HTTP ${asset_status}（预期 200），即将自动回滚" >&2
+      return 1
+    fi
+  fi
+
+  local readiness_body=""
+  if ! readiness_body="$(curl -fsS --max-time "$timeout" "${base_url}${EXTERNAL_CANARY_READINESS_PATH}")"; then
+    echo "外网金丝雀验收失败：外网就绪检查 ${EXTERNAL_CANARY_READINESS_PATH} 未返回 200，即将自动回滚" >&2
+    return 1
+  fi
+  if ! printf '%s' "$readiness_body" | grep -Eiq '"?(status|ok|ready)"?\s*:\s*("?(ok|ready)"?|true)|ready'; then
+    echo "外网金丝雀验收失败：外网就绪检查响应不包含就绪标识，即将自动回滚" >&2
+    return 1
+  fi
+
+  local auth_status=""
+  auth_status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time "$timeout" "${base_url}${EXTERNAL_CANARY_AUTH_CHECK_PATH}" || echo "000")"
+  if [[ "$auth_status" != "401" ]]; then
+    echo "外网金丝雀验收失败：受保护接口 ${EXTERNAL_CANARY_AUTH_CHECK_PATH} 未鉴权返回 HTTP ${auth_status}（预期 401），即将自动回滚" >&2
+    return 1
+  fi
+
+  echo "External canary passed: ${base_url} (readiness=200, unauth=${auth_status})"
+  return 0
+}
+
+prune_old_deploy_snapshots() {
+  if [[ "$DEPLOY_AUTO_PRUNE_ENABLED" != true ]]; then
+    return 0
+  fi
+  if [[ ! -f "$PRUNE_RELEASES_SCRIPT" ]]; then
+    return 0
+  fi
+  local apps_parent
+  apps_parent="$(dirname "$API_RUNTIME_DIR")"
+  local prune_args=(
+    --apply
+    --root "$STAGING_PARENT_DIR"
+    --apps-dir "$apps_parent"
+    --keep "$DEPLOY_RETENTION_KEEP_COUNT"
+    --protect "$API_RUNTIME_DIR"
+    --protect "$WEB_RUNTIME_DIR"
+  )
+  if [[ -n "$DEPLOY_EVIDENCE_DIR" ]]; then
+    prune_args+=(--protect "$DEPLOY_EVIDENCE_DIR")
+  fi
+  bash "$PRUNE_RELEASES_SCRIPT" "${prune_args[@]}" || echo "警告：自动清理历史部署快照失败（不影响本次已生效发布）" >&2
+  if [[ "$ROLLBACK_PARENT_DIR" != "$STAGING_PARENT_DIR" ]]; then
+    bash "$PRUNE_RELEASES_SCRIPT" \
+      --apply \
+      --root "$ROLLBACK_PARENT_DIR" \
+      --apps-dir "$apps_parent" \
+      --keep "$DEPLOY_RETENTION_KEEP_COUNT" \
+      --protect "$API_RUNTIME_DIR" \
+      --protect "$WEB_RUNTIME_DIR" \
+      ${DEPLOY_EVIDENCE_DIR:+--protect "$DEPLOY_EVIDENCE_DIR"} || true
+  fi
+}
+
 assert_dependency_tree_writable() {
   local path
   for path in \
@@ -469,6 +572,9 @@ cleanup() {
   fi
   if [[ -n "$ROLLBACK_DIR" && -d "$ROLLBACK_DIR" ]]; then
     mv "$ROLLBACK_DIR" "$DEPLOY_EVIDENCE_DIR/previous-runtime" || exit 1
+  fi
+  if [[ "$DEPLOY_SUCCEEDED" == true ]]; then
+    prune_old_deploy_snapshots
   fi
   exit "$exit_code"
 }
@@ -656,6 +762,10 @@ fi
 
 LOG_SINCE="2 minutes ago" \
   "$RUNTIME_HEALTH_SCRIPT"
+
+if ! run_external_canary; then
+  exit 1
+fi
 
 if ! await_deployment_confirmation; then
   exit 1

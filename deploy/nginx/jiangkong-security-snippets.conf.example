@@ -20,6 +20,7 @@ location = /api/auth/login {
   proxy_set_header X-Real-IP $remote_addr;
   proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
   proxy_set_header X-Forwarded-Proto https;
+  proxy_set_header X-Request-Id $request_id;
 }
 
 location = /api/auth/refresh {
@@ -31,4 +32,12 @@ location = /api/auth/refresh {
   proxy_set_header X-Real-IP $remote_addr;
   proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
   proxy_set_header X-Forwarded-Proto https;
+  proxy_set_header X-Request-Id $request_id;
 }
+
+# Incremental X-Request-Id snippet for the main jgzg.site /api/ proxy location
+# (strictly scoped to /api/, never modifies sibling /jxc/ or log_format directives):
+#
+# location /api/ {
+#   proxy_set_header X-Request-Id $request_id;
+# }
