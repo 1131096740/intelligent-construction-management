@@ -1,11 +1,12 @@
 import {
   BadRequestException,
-  Controller,
   Body,
+  Controller,
   Get,
   Param,
   Post,
   Query,
+  Req,
   Res,
   StreamableFile,
   UploadedFile,
@@ -22,13 +23,73 @@ import { UploadPrivateFileDto } from "./dto/upload-private-file.dto";
 import { FileService } from "./file.service";
 import {
   FileInterceptor,
-  type MemoryUploadedFile,
-  normalizeUploadedOriginalName
+  type DiskOrMemoryUploadedFile,
+  normalizeUploadedOriginalName,
+  resolveDiskUploadThresholdBytes
 } from "./uploaded-file";
 
 function parsePackageFileIds(raw: string | string[] | undefined): string[] {
   const values = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
   return values.flatMap((value) => value.split(",")).map((value) => value.trim()).filter(Boolean);
+}
+
+interface DownloadHttpRequest {
+  headers?: Record<string, string | string[] | undefined>;
+  on?: (event: string, listener: () => void) => void;
+  off?: (event: string, listener: () => void) => void;
+}
+
+interface DownloadHttpResponse {
+  set: (headers: Record<string, string>) => void;
+  status?: (code: number) => void;
+  end?: () => void;
+  on?: (event: string, listener: () => void) => void;
+  off?: (event: string, listener: () => void) => void;
+  writableEnded?: boolean;
+}
+
+function createResponseAbortSignal(
+  response: DownloadHttpResponse,
+  request?: DownloadHttpRequest
+): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const onClose = () => {
+    if (!response.writableEnded) {
+      controller.abort();
+    }
+  };
+  response.on?.("close", onClose);
+  request?.on?.("aborted", onClose);
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      response.off?.("close", onClose);
+      request?.off?.("aborted", onClose);
+    }
+  };
+}
+
+function shouldRedirectToPresignedCos(
+  delivery: string | undefined,
+  request?: DownloadHttpRequest
+): boolean {
+  if (delivery === "redirect") {
+    return true;
+  }
+  if (delivery === "stream") {
+    return false;
+  }
+  if (process.env.FILE_DOWNLOAD_COS_PRESIGNED_REDIRECT !== "true") {
+    return false;
+  }
+  const headers = request?.headers ?? {};
+  // Never redirect Authorization-bearing fetch/XHR requests (avoids cross-origin CORS issues).
+  const hasAuthHeader = Boolean(headers.authorization ?? headers.Authorization);
+  if (hasAuthHeader) {
+    return false;
+  }
+  const fetchMode = String(headers["sec-fetch-mode"] ?? "").toLowerCase();
+  return fetchMode === "navigate";
 }
 
 @Controller("files")
@@ -47,11 +108,12 @@ export class FileController {
     FileInterceptor("file", {
       limits: {
         fileSize: Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600)
-      }
+      },
+      diskThresholdBytes: resolveDiskUploadThresholdBytes()
     })
   )
   upload(
-    @UploadedFile() file: MemoryUploadedFile | undefined,
+    @UploadedFile() file: DiskOrMemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
@@ -59,15 +121,26 @@ export class FileController {
       throw new BadRequestException("请选择要上传的资料文件");
     }
 
-    return this.files.uploadPrivateFile({
+    const baseInput = {
       originalName: normalizeUploadedOriginalName(file.originalname),
       mimeType: file.mimetype,
       sizeBytes: file.size,
       uploadedByUserId: user.id,
-      buffer: file.buffer,
       ...(body.idempotencyKey === undefined
         ? {}
         : { idempotencyKey: body.idempotencyKey })
+    };
+
+    if (file.path) {
+      return this.files.uploadPrivateFileFromTempFile({
+        ...baseInput,
+        tempFilePath: file.path
+      });
+    }
+
+    return this.files.uploadPrivateFile({
+      ...baseInput,
+      buffer: file.buffer ?? Buffer.alloc(0)
     });
   }
 
@@ -83,8 +156,29 @@ export class FileController {
   async downloadPackage(
     @CurrentUser() user: AuthenticatedUser,
     @Body() input: CreateFilePackageDto,
-    @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void }
+    @Res({ passthrough: true }) response: DownloadHttpResponse,
+    @Req() request?: DownloadHttpRequest
   ) {
+    if (typeof this.files.createDownloadPackageStream === "function") {
+      const { signal, cleanup } = createResponseAbortSignal(response, request);
+      try {
+        const result = await this.files.createDownloadPackageStream(input.fileIds, user.id, { signal });
+        response.set({
+          "Content-Type": "application/zip",
+          "Content-Disposition": fileContentDisposition(result.fileName),
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff"
+        });
+        result.stream.once("close", cleanup);
+        result.stream.once("end", cleanup);
+        result.stream.once("error", cleanup);
+        return new StreamableFile(result.stream);
+      } catch (error) {
+        cleanup();
+        throw error;
+      }
+    }
+
     const result = await this.files.createDownloadPackage(input.fileIds, user.id);
 
     response.set({
@@ -102,14 +196,19 @@ export class FileController {
   async createDownloadTicket(
     @Param("fileId") fileId: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body() input: CreateDownloadTicketDto
+    @Body() input: CreateDownloadTicketDto,
+    @Query("delivery") delivery?: string
   ) {
-    return this.files.createDownloadTicket(fileId, {
+    const ticketInput = {
       actorUserId: user.id,
       ...(input.downloadReason?.trim() ? { downloadReason: input.downloadReason } : {}),
       ...(input.delegatorUserId ? { delegatorUserId: input.delegatorUserId } : {}),
       ...(input.accessMode ? { accessMode: input.accessMode } : {})
-    });
+    };
+    if (delivery === "presigned" && typeof this.files.createPresignedDownload === "function") {
+      return this.files.createPresignedDownload(fileId, ticketInput);
+    }
+    return this.files.createDownloadTicket(fileId, ticketInput);
   }
 
   @Get(":fileId/download-ticket-capability")
@@ -131,22 +230,80 @@ export class FileController {
     @Query("downloadReason") downloadReason: string,
     @Query("accessMode") accessMode: "download" | "preview" | undefined,
     @Query("token") token: string,
-    @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void },
-    @Query("delegatorUserId") delegatorUserId?: string
+    @Res({ passthrough: true }) response: DownloadHttpResponse,
+    @Query("delegatorUserId") delegatorUserId?: string,
+    @Query("delivery") delivery?: string,
+    @Req() request?: DownloadHttpRequest
   ) {
-    const result = await this.files.readPrivateFile(fileId, {
+    const readInput = {
       actorUserId,
       expiresAt,
       downloadReason,
       accessMode,
       ...(delegatorUserId ? { delegatorUserId } : {}),
       token
-    });
+    };
+
+    if (typeof this.files.openPrivateFileDownload === "function") {
+      const { signal, cleanup } = createResponseAbortSignal(response, request);
+      try {
+        const result = await this.files.openPrivateFileDownload(fileId, readInput, {
+          signal,
+          allowPresignedRedirect: shouldRedirectToPresignedCos(delivery, request)
+        });
+
+        if (result.mode === "redirect") {
+          cleanup();
+          response.set({
+            Location: result.presignedUrl,
+            "Cache-Control": "private, no-store",
+            Vary: "Authorization, Sec-Fetch-Mode",
+            "X-Content-Type-Options": "nosniff"
+          });
+          response.status?.(302);
+          return undefined;
+        }
+
+        const headers: Record<string, string> = {
+          "Content-Type": result.file.mimeType,
+          "Content-Disposition": fileContentDisposition(
+            result.file.originalName,
+            result.accessMode === "preview" ? "inline" : "attachment"
+          ),
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff"
+        };
+
+        if (result.mode === "buffer") {
+          cleanup();
+          headers["Content-Length"] = String(result.buffer.length);
+          response.set(headers);
+          return new StreamableFile(result.buffer);
+        }
+
+        if (Number.isSafeInteger(result.file.sizeBytes) && result.file.sizeBytes > 0) {
+          headers["Content-Length"] = String(result.file.sizeBytes);
+        }
+        response.set(headers);
+        result.stream.once("close", cleanup);
+        result.stream.once("end", cleanup);
+        result.stream.once("error", cleanup);
+        return new StreamableFile(result.stream);
+      } catch (error) {
+        cleanup();
+        throw error;
+      }
+    }
+
+    const result = await this.files.readPrivateFile(fileId, readInput);
 
     response.set({
       "Content-Type": result.file.mimeType,
       "Content-Length": String(result.buffer.length),
-      "Content-Disposition": fileContentDisposition(result.file.originalName, result.accessMode === "preview" ? "inline" : "attachment"),
+      "Content-Disposition": fileContentDisposition(
+        result.file.originalName,
+        result.accessMode === "preview" ? "inline" : "attachment"
+      ),
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff"
     });
