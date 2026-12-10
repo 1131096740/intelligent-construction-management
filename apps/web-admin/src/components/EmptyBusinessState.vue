@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { useRouter } from "vue-router";
+import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import {
   normalizeEmptyBusinessStateActions,
   type EmptyBusinessStateAction
@@ -12,12 +12,7 @@ const props = defineProps<{
   actions?: EmptyBusinessStateAction[];
 }>();
 
-const router = useRouter();
 const visibleActions = computed(() => normalizeEmptyBusinessStateActions(props.actions ?? []));
-
-function openAction(to: string) {
-  void router.push(to);
-}
 </script>
 
 <template>
@@ -27,15 +22,13 @@ function openAction(to: string) {
   >
     <template #actions>
       <t-space v-if="visibleActions.length">
-        <t-button
+        <JgBusinessRecordLink
           v-for="action in visibleActions"
           :key="action.label"
-          :theme="action.primary ? 'primary' : 'default'"
-          :variant="action.primary ? 'base' : 'outline'"
-          @click="openAction(action.to)"
-        >
-          {{ action.label }}
-        </t-button>
+          :to="action.to"
+          :appearance="action.primary ? 'button-primary' : 'button-outline'"
+          :label="action.label"
+        />
       </t-space>
     </template>
   </t-empty>
