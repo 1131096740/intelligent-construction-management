@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { ConflictException, ForbiddenException, GoneException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { canPerform, type RoleKey } from "@jiangkong/shared-domain";
+import { type RoleKey } from "@jiangkong/shared-domain";
 
 import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
@@ -67,7 +67,7 @@ export class PayableRegistryService {
       throw new ForbiddenException("当前用户不具备工资应付核销权限");
     }
     return {
-      read: canPerform("payable_settlement.read", roles),
+      read: roles.includes("finance_accountant") || roles.includes("finance_director"),
       allocate: false,
       submit: false,
       confirm: false,

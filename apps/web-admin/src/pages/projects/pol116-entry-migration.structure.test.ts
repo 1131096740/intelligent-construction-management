@@ -15,14 +15,6 @@ describe("POL-19D unified user entry migration", () => {
     expect(takeover).not.toContain("粘贴 JSON 数组");
   });
 
-  it("keeps historical wage browsing limited to aggregate previews", () => {
-    const wage = read("../wage/WageStatementWorkbenchPage.vue");
-    expect(wage).toContain("fetchWageStatementSummary");
-    expect(wage).toContain("fetchWageStatementImportPreview");
-    expect(wage).toContain("positionCategoryCount");
-    expect(wage).not.toContain("employeeName");
-  });
-
   it("migrates clearing fields while retaining the original confirmation capability", () => {
     const clearing = read("../clearing/ClearingWorkbenchPage.vue");
     expect(clearing).toContain("<BusinessEntryForm");

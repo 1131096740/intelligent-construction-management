@@ -98,10 +98,10 @@ describe("operational write freeze classification", () => {
     expect(staleAllowedActions).toEqual([]);
   });
 
-  it("keeps approved wage-source and statement writes in the finance control plane", () => {
-    expect(OPERATIONAL_WRITE_CONTROLLER_MODULES.WageStatementController).toBe(
-      "finance"
-    );
+  it("does not retain retired wage or payable-settlement controllers in the write-freeze registry", () => {
+    expect(OPERATIONAL_WRITE_CONTROLLER_MODULES.WageStatementController).toBeUndefined();
+    expect(OPERATIONAL_WRITE_CONTROLLER_MODULES.HistoricalWageTakeoverController).toBeUndefined();
+    expect(OPERATIONAL_WRITE_CONTROLLER_MODULES.PayableRegistryController).toBeUndefined();
   });
 
   it("keeps audited operating projection exports in the finance control plane", () => {

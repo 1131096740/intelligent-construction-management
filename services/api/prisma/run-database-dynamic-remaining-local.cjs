@@ -224,30 +224,6 @@ const GROUPS = [
     pendingTests: 20
   },
   {
-    id: "wage_statement",
-    database: "jiangkong_wage_statement_dynamic_test",
-    files: ["src/database/wage-statement-constraints.spec.ts"],
-    flags: {
-      RUN_WAGE_STATEMENT_DATABASE: "1",
-      WAGE_STATEMENT_DATABASE_URL: "databaseUrl"
-    },
-    pendingTests: 24,
-    requiresOperatingLedgerWriteSecret: true,
-    preTerminalMigrationFixture: "terminal_migration"
-  },
-  {
-    id: "historical_wage_takeover",
-    database: "jiangkong_historical_wage_takeover_dynamic_test",
-    files: ["src/operating-takeover/historical-wage-takeover.pg.spec.ts"],
-    flags: {
-      RUN_HISTORICAL_WAGE_TAKEOVER_DATABASE: "1",
-      HISTORICAL_WAGE_TAKEOVER_DATABASE_URL: "databaseUrl",
-      DATABASE_URL: "databaseUrl"
-    },
-    pendingTests: 6,
-    requiresCandidateBaselineSha: true
-  },
-  {
     id: "historical_financial_takeover",
     database: "jiangkong_historical_financial_takeover_dynamic_test",
     files: ["src/operating-takeover/historical-financial-takeover.pg.spec.ts"],

@@ -441,8 +441,11 @@ function toDateInput(value: string | undefined) {
 
 function paymentSummaryLabel(current: SpotProcurementDetailReadModel) {
   const payment = current.procurement.payment;
-  if (!payment || payment.approvalAmountCents === null) return "付款金额待确定";
-  return payment.statusLabel;
+  if (payment) {
+    if (payment.approvalAmountCents === null) return "付款金额待确定";
+    return payment.statusLabel;
+  }
+  return current.paymentSummary?.statusLabel ?? "付款金额待确定";
 }
 
 function actionEnabled(key: string) {
@@ -1885,6 +1888,7 @@ function clearDetailRouteContext() {
   actionBusy.value = false;
   loadError.value = "";
   actionMessage.value = "";
+  directPaymentVisible.value = false;
   confirmation.visible = false;
   confirmation.procurementId = "";
   confirmation.error = "";
@@ -1990,13 +1994,17 @@ onBeforeUnmount(() => {
         class="detail-panel"
       >
         <t-alert
-          v-if="detail.procurement.status === 'approved_in_progress' && detail.currentVersion.requestProtocolVersion === 2"
+          v-if="detail.procurement.status === 'approved_in_progress'"
           theme="info"
           title="审批已通过，可直接发起付款或报销"
-          message="采购完成后可直接发起 1 笔或多笔零星材料付款审批（不限 3000 元），或由垫付员工直接关联本采购单发起报销；全部买完后可点击「标记采购办结」。"
+          :message="
+            detail.currentVersion.requestProtocolVersion === 2
+              ? '采购完成后可直接发起 1 笔或多笔零星材料付款审批（不限 3000 元），或由垫付员工直接关联本采购单发起报销；全部买完后可点击「标记采购办结」。'
+              : '审批已通过：可直接发起 1 笔或多笔零星材料付款审批（不限原申请金额/数量，未提交旧付款草稿不影响新发起），或由垫付员工直接关联本采购单发起报销；历史付款单仍可在「关联付款」页签查阅，全部买完后可点击「标记采购办结」。'
+          "
         />
         <div
-          v-if="detail.currentVersion.requestProtocolVersion === 2 && detail.procurement.status === 'approved_in_progress'"
+          v-if="detail.procurement.status === 'approved_in_progress'"
           class="action-buttons"
         >
           <t-button
@@ -2241,7 +2249,7 @@ onBeforeUnmount(() => {
           <p>审批通过后可直接发起 1 笔或多笔零星材料付款审批，或由员工垫付后直接关联本采购单报销；发票照片/PDF 可在付款后于付款详情页补传。</p>
         </header>
         <div
-          v-if="detail.currentVersion.requestProtocolVersion === 2 && detail.procurement.status === 'approved_in_progress'"
+          v-if="detail.procurement.status === 'approved_in_progress'"
           class="action-buttons"
         >
           <t-button
@@ -2269,17 +2277,22 @@ onBeforeUnmount(() => {
           v-if="detail.currentVersion.requestProtocolVersion !== 2"
           theme="info"
           title="付款事实"
-          :message="paymentSummaryLabel(detail)"
+          :message="
+            detail.procurement.status === 'approved_in_progress'
+              ? `${paymentSummaryLabel(detail)}；未提交的旧付款草稿不阻断直接发起新付款审批，历史付款单均保留在下表可查阅。`
+              : paymentSummaryLabel(detail)
+          "
         />
         <t-button
           v-if="detail.currentVersion.requestProtocolVersion !== 2 && linkedPayment"
           theme="primary"
+          :variant="actionEnabled('create_direct_payment') ? 'outline' : 'base'"
           @click="openLinkedPayment"
         >
           {{ linkedPaymentActionLabel }}
         </t-button>
         <section>
-          <h3>直接付款审批记录（{{ detail.payments.length }} 笔）</h3>
+          <h3>{{ detail.currentVersion.requestProtocolVersion === 2 ? "直接付款审批记录" : "关联付款审批记录" }}（{{ detail.payments.length }} 笔）</h3>
           <t-table
             v-if="detail.payments.length"
             row-key="id"
@@ -2340,7 +2353,6 @@ onBeforeUnmount(() => {
       </section>
 
       <DirectSpotPaymentDialog
-        v-if="detail.currentVersion.requestProtocolVersion === 2"
         v-model:visible="directPaymentVisible"
         :procurement-id="detail.procurement.id"
         :procurement-code="detail.procurement.code"

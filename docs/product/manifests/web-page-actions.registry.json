@@ -6326,7 +6326,7 @@
       "routePaths": [
         "/综合采购申请/:procurementId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue",
       "trigger": {
         "element": "module",
         "event": "call",
@@ -11092,7 +11092,7 @@
       "routePaths": [
         "/综合采购申请/:procurementId"
       ],
-      "sourceFile": "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue",
       "trigger": {
         "element": "module",
         "event": "call",
@@ -11108,6 +11108,56 @@
         {
           "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
           "name": "submitExpenseClaim"
+        }
+      ]
+    },
+    {
+      "id": "general-procurement.uploadExpenseClaimDraftAttachment",
+      "usage": "background",
+      "routePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadExpenseClaimDraftAttachmentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "attach_expense_claim_attachment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "uploadExpenseClaimDraftAttachmentFile"
+        }
+      ]
+    },
+    {
+      "id": "general-procurement.attachExpenseClaimAttachment",
+      "usage": "background",
+      "routePaths": [
+        "/综合采购申请/:procurementId"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "attachExpenseClaimAttachmentWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "attach_expense_claim_attachment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "attachExpenseClaimAttachment"
         }
       ]
     },

@@ -8,14 +8,14 @@ function readSrc(relativePath: string): string {
   return readFileSync(path.join(srcRoot, relativePath), "utf8");
 }
 
-function collectNonWageSourceFiles(dir: string): string[] {
+function collectSourceFiles(dir: string): string[] {
   const results: string[] = [];
   for (const entry of readdirSync(dir)) {
     const fullPath = path.join(dir, entry);
     const stat = statSync(fullPath);
     if (stat.isDirectory()) {
-      if (entry === "wage" || entry === "__tests__") continue;
-      results.push(...collectNonWageSourceFiles(fullPath));
+      if (entry === "__tests__") continue;
+      results.push(...collectSourceFiles(fullPath));
     } else if (
       (entry.endsWith(".ts") || entry.endsWith(".vue")) &&
       !entry.endsWith(".test.ts")
@@ -48,7 +48,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       "pages/funds/components/FundAccountLedgerPanel.vue",
       "pages/fund-flow/FundFlowPage.vue",
       "pages/fund-movements/FundMovementPage.vue",
-      "pages/payable-settlements/PayableSettlementWorkbenchPage.vue",
       "pages/other-project-payment/OtherProjectPaymentPage.vue",
       "pages/corrections/FinancialCorrectionEntryPage.vue",
       "pages/business-parties/BusinessPartyListPage.vue",
@@ -148,7 +147,7 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue")).toContain("openBlobInNewTab");
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue")).toContain("新标签页阅读");
 
-    const allSourceFiles = collectNonWageSourceFiles(srcRoot);
+    const allSourceFiles = collectSourceFiles(srcRoot);
     for (const filePath of allSourceFiles) {
       const rel = path.relative(srcRoot, filePath);
       if (rel === "lib/new-tab-navigation.ts") continue;

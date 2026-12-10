@@ -42,7 +42,6 @@ import { FundFlowModule } from "./fund-flow/fund-flow.module";
 import { OperatingLedgerModule } from "./operating-ledger/operating-ledger.module";
 import { OperatingProjectionModule } from "./operating-projection/operating-projection.module";
 import { OperatingTakeoverModule } from "./operating-takeover/operating-takeover.module";
-import { PayableRegistryModule } from "./payable-registry/payable-registry.module";
 import { PaymentModule } from "./payment/payment.module";
 import { PdfModule } from "./pdf/pdf.module";
 import { ProjectExpenseModule } from "./project-expense/project-expense.module";
@@ -51,7 +50,6 @@ import { ProjectModule } from "./project/project.module";
 import { ProjectOperatingConstraintFilter } from "./project/project-operating-constraint.filter";
 import { SettlementModule } from "./settlement/settlement.module";
 import { SpotProcurementModule } from "./spot-procurement/spot-procurement.module";
-import { WageStatementModule } from "./wage-statement/wage-statement.module";
 import { NecessaryExpenseReserveModule } from "./necessary-expense-reserve/necessary-expense-reserve.module";
 import { ProjectFundDisputeModule } from "./project-fund-dispute/project-fund-dispute.module";
 import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/temporary-contract-advance.module";
@@ -79,7 +77,6 @@ import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/tem
     FundFlowModule,
     OperatingProjectionModule,
     OperatingTakeoverModule,
-    PayableRegistryModule,
     SettlementModule,
     PaymentModule,
     TemporaryContractAdvanceModule,
@@ -95,7 +92,6 @@ import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/tem
     FundExecutionModule,
     HistoryExpenseModule,
     SpotProcurementModule,
-    WageStatementModule,
     NecessaryExpenseReserveModule,
     ProjectFundDisputeModule,
     InvoiceLedgerModule,

@@ -206,9 +206,6 @@ describe("Non-buffering file transfer, COS presigned GET, and hybrid diskStorage
     jest.spyOn(service as unknown as {
       assertCanDownloadFileObject: (...args: unknown[]) => Promise<undefined>;
     }, "assertCanDownloadFileObject").mockResolvedValue(undefined);
-    jest.spyOn(service as unknown as {
-      isWageEvidenceFile: () => Promise<boolean>;
-    }, "isWageEvidenceFile").mockResolvedValue(false);
 
     const result = await service.createPresignedDownload("file-cos-1", {
       actorUserId: "actor-1",
@@ -468,9 +465,6 @@ describe("Non-buffering file transfer, COS presigned GET, and hybrid diskStorage
     jest.spyOn(service as unknown as {
       assertCanDownloadFileObject: () => Promise<undefined>;
     }, "assertCanDownloadFileObject").mockResolvedValue(undefined);
-    jest.spyOn(service as unknown as {
-      isWageEvidenceFile: () => Promise<boolean>;
-    }, "isWageEvidenceFile").mockResolvedValue(false);
     jest.spyOn(service as unknown as {
       openVerifiedFileReadStream: () => Promise<Readable>;
     }, "openVerifiedFileReadStream").mockResolvedValue(leakedStream);

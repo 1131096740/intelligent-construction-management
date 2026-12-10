@@ -1,0 +1,308 @@
+import { createPinia, setActivePinia } from "pinia";
+import { createSSRApp, defineComponent, h, nextTick, type Component, type Slots } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProcurementDetail } from "../../api/general-procurement.api";
+
+const runtime = vi.hoisted(() => ({
+  fetchProcurementDetail: vi.fn(),
+  fetchActiveCompanyEntities: vi.fn(),
+  cancelProcurementPayment: vi.fn(),
+  withdrawProcurement: vi.fn(),
+  closeProcurement: vi.fn(),
+  routerPush: vi.fn(),
+  routerReplace: vi.fn(),
+  routeParams: { procurementId: "gp-v1-1" }
+}));
+
+vi.mock("vue", async (importOriginal) => {
+  const original = await importOriginal<typeof import("vue")>();
+  return {
+    ...original,
+    onMounted: () => undefined,
+    useSSRContext: () => ({ modules: new Set<string>() })
+  };
+});
+
+vi.mock("vue-router", async (importOriginal) => {
+  const original = await importOriginal<typeof import("vue-router")>();
+  return {
+    ...original,
+    useRoute: () => ({ params: runtime.routeParams }),
+    useRouter: () => ({ push: runtime.routerPush, replace: runtime.routerReplace })
+  };
+});
+
+vi.mock("../../api/general-procurement.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/general-procurement.api")>();
+  return {
+    ...original,
+    fetchProcurementDetail: runtime.fetchProcurementDetail,
+    cancelProcurementPayment: runtime.cancelProcurementPayment,
+    withdrawProcurement: runtime.withdrawProcurement,
+    closeProcurement: runtime.closeProcurement
+  };
+});
+
+vi.mock("../../api/company-entity.api", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../api/company-entity.api")>();
+  return {
+    ...original,
+    fetchActiveCompanyEntities: runtime.fetchActiveCompanyEntities
+  };
+});
+
+import GeneralProcurementDetailPage from "./GeneralProcurementDetailPage.vue";
+
+function buildLegacyV1Detail(overrides: Partial<ProcurementDetail> = {}): ProcurementDetail {
+  return {
+    id: "gp-v1-1",
+    code: "ZCG-2026-0001",
+    requestProtocolVersion: 1,
+    scope: "project",
+    projectId: "proj-1",
+    projectName: "昆明示范项目",
+    companyEntityId: "company-old",
+    companyName: "旧主体建筑公司",
+    applicantName: "李综合",
+    category: "office_supplies",
+    categoryLabel: "办公用品",
+    reason: "项目部打印耗材采购",
+    requestedAmountCents: "10",
+    estimatedAmount: null,
+    status: "archived",
+    statusLabel: "已归档",
+    updatedAt: "2026-12-09T02:00:00.000Z",
+    revision: 3,
+    currentNodeName: null,
+    requiresSelfReviewConfirmation: false,
+    closedAt: null,
+    closedByName: null,
+    canDeleteDraft: false,
+    canAbandon: false,
+    canAdvanceReimburse: true,
+    canClose: true,
+    canCancelPayment: true,
+    canEdit: false,
+    canSubmit: false,
+    canReview: false,
+    canWithdraw: false,
+    canArchive: false,
+    canRequestPayment: true,
+    archive: {
+      fileId: "file-arch-1",
+      fileName: "归档凭证.pdf",
+      note: "已核对归档",
+      archivedAt: "2026-12-08T08:00:00.000Z"
+    },
+    approvals: [],
+    submissions: [],
+    payments: [
+      {
+        id: "claim-1",
+        code: "BX-2026-0101",
+        claimType: "incidental_expense",
+        payeeName: "云采办公商行",
+        applicantName: "李综合",
+        status: "approved_pending_payment",
+        requestedAmountCents: "8050",
+        fundedAmountCents: "0",
+        canOpen: true,
+        canCancel: false
+      }
+    ],
+    paymentSummary: {
+      paymentCount: 1,
+      totalRequestedAmountCents: "8050",
+      totalPaidAmountCents: "0",
+      reservedAmountCents: "8050",
+      availableAmountCents: null
+    },
+    ...overrides
+  };
+}
+
+async function renderDetailPageWith(detailData: ProcurementDetail) {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+
+  const pageComponent = GeneralProcurementDetailPage as Component & {
+    setup?: NonNullable<typeof GeneralProcurementDetailPage.setup>;
+    ssrRender?: unknown;
+  };
+
+  const PageWithPreloadedDetail = defineComponent({
+    setup() {
+      const setupResult = pageComponent.setup!(
+        {},
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      ) as Record<string, { value: unknown }>;
+      setupResult.loading.value = false;
+      setupResult.detail.value = detailData;
+      return setupResult;
+    }
+  });
+  Object.assign(PageWithPreloadedDetail, { ssrRender: pageComponent.ssrRender });
+
+  const ssrApp = createSSRApp(PageWithPreloadedDetail);
+  ssrApp.use(pinia);
+  ssrApp.component("RouterLink", {
+    props: ["to"],
+    setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {
+      return () => h("a", { href: String(props.to ?? "") }, slots.default?.());
+    }
+  });
+  for (const name of ["TButton", "TSpace", "TCard", "TAlert", "TDialog", "TTextarea", "TInput", "TSelect", "TUpload", "TPopconfirm", "TTag", "TRadio", "TRadioGroup", "TLoading"]) {
+    ssrApp.component(name, {
+      props: ["message", "header", "visible"],
+      setup(props: Record<string, unknown>, { slots }: { slots: Slots }) {
+        return () =>
+          h("div", [
+            props.message ? String(props.message) : null,
+            props.header ? String(props.header) : null,
+            slots.title?.(),
+            slots.default?.(),
+            slots.footer?.()
+          ]);
+      }
+    });
+  }
+
+  const html = await renderToString(ssrApp);
+  return { html };
+}
+
+describe("GeneralProcurementDetailPage V1/V2 展示对齐与弹窗报错隔离", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    runtime.fetchProcurementDetail.mockReset();
+    runtime.fetchActiveCompanyEntities.mockReset();
+    runtime.cancelProcurementPayment.mockReset();
+    runtime.withdrawProcurement.mockReset();
+    runtime.closeProcurement.mockReset();
+    runtime.routerPush.mockReset();
+    runtime.routerReplace.mockReset();
+  });
+
+  it("V1 0.10 元已归档单据展示「原申请金额（参考）」，无「还可申请」，并按能力位开放发起付款、员工垫付报销与标记办结", async () => {
+    const { html } = await renderDetailPageWith(buildLegacyV1Detail());
+
+    expect(html).toContain("原申请金额（参考）");
+    expect(html).toContain("0.10 元");
+    expect(html).not.toContain("还可申请");
+    expect(html).toContain("发起付款审批");
+    expect(html).toContain("员工垫付报销");
+    expect(html).toContain("标记采购办结");
+    expect(html).toContain("已发起申请合计");
+    expect(html).toContain("80.50 元");
+    expect(html).toContain("累计已实付");
+    expect(html).toContain("0.00 元");
+    expect(html).toContain("BX-2026-0101 · 综合采购付款 · 云采办公商行 · 待财务付款");
+  });
+
+  it("V1 即使 availableAmountCents 为 null 或 0，只要 canRequestPayment 为 true 仍显示「发起付款审批」", async () => {
+    const { html } = await renderDetailPageWith(
+      buildLegacyV1Detail({
+        canRequestPayment: true,
+        paymentSummary: {
+          paymentCount: 1,
+          totalRequestedAmountCents: "10",
+          totalPaidAmountCents: "10",
+          reservedAmountCents: "10",
+          availableAmountCents: "0"
+        }
+      })
+    );
+
+    expect(html).toContain("发起付款审批");
+    expect(html).not.toContain("还可申请");
+  });
+
+  it("V1 已办结单据仍展示办结提示与「关联付款与报销」卡片，并按能力位隐藏操作按钮", async () => {
+    const { html } = await renderDetailPageWith(
+      buildLegacyV1Detail({
+        status: "closed",
+        statusLabel: "已办结",
+        closedAt: "2026-12-10T03:00:00.000Z",
+        closedByName: "张综合",
+        canRequestPayment: false,
+        canAdvanceReimburse: false,
+        canClose: false
+      })
+    );
+
+    expect(html).toContain("本综合采购已办结（办理人：张综合）");
+    expect(html).toContain("关联付款与报销（1 笔）");
+    expect(html).toContain("累计已实付");
+    expect(html).not.toContain("发起付款审批");
+    expect(html).not.toContain("员工垫付报销");
+    expect(html).not.toContain("标记采购办结");
+  });
+
+  it("V2 单据继续展示「整单独立预计金额」并保留采购需求清单", async () => {
+    const { html } = await renderDetailPageWith(
+      buildLegacyV1Detail({
+        id: "gp-v2-1",
+        requestProtocolVersion: 2,
+        status: "approved_pending_procurement",
+        statusLabel: "待综合部采购",
+        requestedAmountCents: null,
+        estimatedAmount: "500.00",
+        lines: []
+      })
+    );
+
+    expect(html).toContain("整单独立预计金额");
+    expect(html).toContain("500.00 元");
+    expect(html).toContain("采购需求清单");
+    expect(html).toContain("已发起申请合计");
+    expect(html).toContain("累计已实付");
+  });
+
+  it("详情页内操作弹窗使用独立 dialogError，绝不穿透污染页面级 error，且重开/关闭自动清错", async () => {
+    runtime.fetchActiveCompanyEntities.mockResolvedValue([]);
+    const setupResult = GeneralProcurementDetailPage.setup!(
+      {},
+      { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+    ) as unknown as {
+      detail: { value: ProcurementDetail | undefined };
+      error: { value: string };
+      dialogError: { value: string };
+      paymentVisible: { value: boolean };
+      cancelVisible: { value: boolean };
+      withdrawVisible: { value: boolean };
+      openPayment: () => void;
+      openCancelPayment: (id: string) => void;
+      cancelPayment: () => Promise<void>;
+      openWithdraw: () => void;
+      withdraw: () => Promise<void>;
+      clearDialogError: () => void;
+    };
+
+    setupResult.detail.value = buildLegacyV1Detail({ canWithdraw: true });
+
+    // 1. 撤销付款草稿弹窗校验报错写入 dialogError，不污染页面级 error
+    setupResult.openCancelPayment("claim-1");
+    await setupResult.cancelPayment();
+    expect(setupResult.dialogError.value).toBe("请填写撤销原因");
+    expect(setupResult.error.value).toBe("");
+
+    // 关闭弹窗清空 dialogError
+    setupResult.clearDialogError();
+    expect(setupResult.dialogError.value).toBe("");
+
+    // 2. 打开付款弹窗清空旧页面错误
+    setupResult.error.value = "上次下载失败";
+    setupResult.openPayment();
+    await nextTick();
+    expect(setupResult.paymentVisible.value).toBe(true);
+    expect(setupResult.error.value).toBe("");
+    expect(setupResult.dialogError.value).toBe("");
+
+    // 3. 撤回弹窗报错隔离
+    setupResult.openWithdraw();
+    await setupResult.withdraw();
+    expect(setupResult.dialogError.value).toBe("请填写撤回原因");
+    expect(setupResult.error.value).toBe("");
+  });
+});

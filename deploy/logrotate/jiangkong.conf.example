@@ -1,0 +1,22 @@
+# =============================================================================
+# JiangKong Logrotate Policy Template (Issue #664 / Wave 3B)
+# Target path on jgzg-prod (OWNER-APPROVED PRODUCTION ROLLOUT ONLY):
+#   /etc/logrotate.d/jiangkong
+#
+# Rotates auxiliary operational logs under /var/log/jiangkong*.log so log files
+# cannot silently consume the 59 GiB disk.
+#
+# Verify:
+#   sudo logrotate -d /etc/logrotate.d/jiangkong
+# =============================================================================
+
+/var/log/jiangkong-*.log /var/log/jiangkong/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    create 0640 root adm
+}

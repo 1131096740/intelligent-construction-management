@@ -77,10 +77,6 @@ import { OperatingLedgerService } from "./operating-ledger.service";
 import { OperatingSourceAdapterRegistry } from "./operating-source-adapter";
 import { OperatingSourceReplayService } from "./operating-source-replay.service";
 import {
-  WageStatementOperatingSourceAdapter,
-  WAGE_STATEMENT_OPERATING_SOURCE_TYPE
-} from "./wage-statement-operating-source.adapter";
-import {
   NecessaryExpenseReserveOperatingSourceAdapter
 } from "../necessary-expense-reserve/necessary-expense-reserve-operating-source.adapter";
 import {
@@ -125,7 +121,6 @@ export const OPERATING_SOURCE_TYPES = Object.freeze([
   SPOT_PROCUREMENT_INVOICE_RECORD_SOURCE_TYPE,
   CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
   OPERATING_TAKEOVER_SOURCE_TYPE,
-  WAGE_STATEMENT_OPERATING_SOURCE_TYPE,
   NECESSARY_EXPENSE_RESERVE_SOURCE_TYPE,
   PROJECT_FUND_DISPUTE_SOURCE_TYPE,
   TEMPORARY_CONTRACT_ADVANCE_OPERATING_SOURCE_TYPE
@@ -163,7 +158,6 @@ export function createOperatingSourceRegistry(): OperatingSourceAdapterRegistry 
       new SpotProcurementInvoiceOperatingSourceAdapter(),
       new ContractTakeoverHistoricalPaymentOperatingSourceAdapter(),
       new OperatingTakeoverSourceAdapter(),
-      new WageStatementOperatingSourceAdapter(),
       new NecessaryExpenseReserveOperatingSourceAdapter(),
       new ProjectFundDisputeOperatingSourceAdapter(),
       new TemporaryContractAdvanceOperatingSourceAdapter()

@@ -140,16 +140,6 @@ export interface LinkFileReplacementInput {
   actorUserId: string;
 }
 
-class WageSensitiveFileAccessDeniedException extends ForbiddenException {
-  constructor(
-    readonly reasonCode = "wage_sensitive_download_not_authorized",
-    readonly includeDownloadReason = true,
-    message = "当前账号无权下载工资敏感依据"
-  ) {
-    super(message);
-  }
-}
-
 class GlobalInvoiceFileAccessDeniedException extends ForbiddenException {
   constructor(
     readonly invoiceRecordId: string,
@@ -1822,7 +1812,7 @@ export class FileService {
     const downloadReason = normalizeDownloadReason(input.downloadReason, accessMode);
     const delegatorUserId = normalizeOptionalDelegatorUserId(input.delegatorUserId);
 
-    return this.withWageDeniedAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
+    return this.withDeniedFileAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
       const file = await tx.fileObject.findUnique({
         where: { id: fileId }
       });
@@ -1894,7 +1884,7 @@ export class FileService {
             : ""
         }&token=${encodeURIComponent(token)}`
       };
-    }), downloadReason);
+    }));
   }
 
   async getDownloadTicketCapability(
@@ -1906,7 +1896,7 @@ export class FileService {
       throw new Error("下载人信息缺失，请重新登录后再下载资料");
     }
     const delegatorUserId = normalizeOptionalDelegatorUserId(requestedDelegatorUserId);
-    return this.withWageDeniedAccessAudit(fileId, actorUserId, () => this.prisma.$transaction(async (tx) => {
+    return this.withDeniedFileAccessAudit(fileId, actorUserId, () => this.prisma.$transaction(async (tx) => {
       const file = await tx.fileObject.findUnique({ where: { id: fileId } });
       if (!file) {
         throw new Error("资料文件不存在或已被移除");
@@ -2101,7 +2091,7 @@ export class FileService {
 
   /**
    * Authorizes a private file download/preview, records the audit log FIRST, and issues a short-lived
-   * COS presigned GET URL when eligible (standard COS file, non-pinned V2 archive, non-wage).
+   * COS presigned GET URL when eligible (standard COS file, non-pinned V2 archive).
    * Falls back cleanly to a signed backend streaming URL when local storage or pinned verification is required.
    */
   async createPresignedDownload(
@@ -2115,7 +2105,7 @@ export class FileService {
     const downloadReason = normalizeDownloadReason(input.downloadReason, accessMode);
     const delegatorUserId = normalizeOptionalDelegatorUserId(input.delegatorUserId);
 
-    const authorized = await this.withWageDeniedAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
+    const authorized = await this.withDeniedFileAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
       const found = await tx.fileObject.findUnique({ where: { id: fileId } });
       if (!found) {
         throw new Error("资料文件不存在或已被移除");
@@ -2147,16 +2137,14 @@ export class FileService {
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
       );
       return { file: found, access, generation };
-    }), downloadReason);
+    }));
 
     const { file, access, generation } = authorized;
     const effectiveName = access?.businessType === "contract_economic_review" ? access.fileName : file.originalName;
-    const wageEvidence = await this.isWageEvidenceFile(file.id);
     const presignedEnabled = process.env.FILE_DOWNLOAD_PRESIGNED_GET_ENABLED !== "false";
 
     if (
       generation === null &&
-      !wageEvidence &&
       presignedEnabled &&
       typeof this.storage.createPresignedGetUrl === "function"
     ) {
@@ -2173,7 +2161,6 @@ export class FileService {
           access,
           accessMode,
           downloadReason,
-          false,
           "presigned_cos"
         );
         return {
@@ -2209,21 +2196,10 @@ export class FileService {
     access: GlobalInvoiceFileAccessContext | ContractReviewFileAccess | undefined,
     accessMode: FileTicketAccessMode,
     downloadReason: string,
-    wageEvidence: boolean,
     delivery?: "stream" | "presigned_cos"
   ): Promise<void> {
     await this.prisma.$transaction((tx) =>
-      this.audit.record(tx, wageEvidence ? {
-        actorUserId,
-        action: accessMode === "preview" ? "wage_sensitive_download.preview" : "wage_sensitive_download",
-        businessType: "wage_evidence_file",
-        businessId: file.id,
-        metadata: {
-          reasonCode: "wage_sensitive_download_authorized",
-          downloadReason,
-          ...(accessMode === "preview" ? { accessMode } : {})
-        }
-      } : {
+      this.audit.record(tx, {
         actorUserId,
         action: accessMode === "preview" ? "file.preview" : "file.download",
         businessType: "file_object",
@@ -2262,11 +2238,7 @@ export class FileService {
     }
 
     if (Number.isNaN(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) < Date.now()) {
-      return this.rejectWageTicketPreflight(
-        fileId,
-        "wage_sensitive_download_ticket_expired",
-        new BadRequestException("下载链接已过期，请重新申请下载")
-      );
+      throw new BadRequestException("下载链接已过期，请重新申请下载");
     }
     const accessMode = input.accessMode ?? "download";
     const downloadReason = normalizeDownloadReason(input.downloadReason, accessMode);
@@ -2288,14 +2260,10 @@ export class FileService {
       downloadReason,
       input.token
     ))) {
-      return this.rejectWageTicketPreflight(
-        fileId,
-        "wage_sensitive_download_ticket_invalid",
-        new BadRequestException("下载链接校验失败，请重新申请下载")
-      );
+      throw new BadRequestException("下载链接校验失败，请重新申请下载");
     }
 
-    const authorized = await this.withWageDeniedAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
+    const authorized = await this.withDeniedFileAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
       const found = await tx.fileObject.findUnique({ where: { id: fileId } });
       if (!found) {
         throw new Error("资料文件不存在或已被移除");
@@ -2324,18 +2292,17 @@ export class FileService {
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
       );
       return { file: found, access, generation };
-    }), downloadReason);
+    }));
 
     const { file, access, generation } = authorized;
     const effectiveFile = access?.businessType === "contract_economic_review"
       ? { ...file, originalName: access.fileName }
       : file;
-    const wageEvidence = await this.isWageEvidenceFile(file.id);
 
     if (generation !== null) {
       const buffer = await this.readPinnedArchiveBuffer(file, generation);
       await this.recordPrivateFileDownloadAudit(
-        input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason, wageEvidence
+        input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason
       );
       return { mode: "buffer", file: effectiveFile, buffer, accessMode };
     }
@@ -2343,7 +2310,6 @@ export class FileService {
     const presignedEnabled = process.env.FILE_DOWNLOAD_PRESIGNED_GET_ENABLED !== "false";
     if (
       options.allowPresignedRedirect &&
-      !wageEvidence &&
       presignedEnabled &&
       file.storageStatus === "active" &&
       typeof this.storage.createPresignedGetUrl === "function"
@@ -2355,7 +2321,7 @@ export class FileService {
       });
       if (presigned) {
         await this.recordPrivateFileDownloadAudit(
-          input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason, false, "presigned_cos"
+          input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason, "presigned_cos"
         );
         return {
           mode: "redirect",
@@ -2370,7 +2336,7 @@ export class FileService {
     const stream = await this.openVerifiedFileReadStream(file, { signal: options.signal });
     try {
       await this.recordPrivateFileDownloadAudit(
-        input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason, wageEvidence, "stream"
+        input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason, "stream"
       );
     } catch (error) {
       stream.destroy();
@@ -2385,11 +2351,7 @@ export class FileService {
     }
 
     if (Number.isNaN(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) < Date.now()) {
-      return this.rejectWageTicketPreflight(
-        fileId,
-        "wage_sensitive_download_ticket_expired",
-        new BadRequestException("下载链接已过期，请重新申请下载")
-      );
+      throw new BadRequestException("下载链接已过期，请重新申请下载");
     }
     const accessMode = input.accessMode ?? "download";
     const downloadReason = normalizeDownloadReason(input.downloadReason, accessMode);
@@ -2411,14 +2373,10 @@ export class FileService {
       downloadReason,
       input.token
     ))) {
-      return this.rejectWageTicketPreflight(
-        fileId,
-        "wage_sensitive_download_ticket_invalid",
-        new BadRequestException("下载链接校验失败，请重新申请下载")
-      );
+      throw new BadRequestException("下载链接校验失败，请重新申请下载");
     }
 
-    const authorized = await this.withWageDeniedAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
+    const authorized = await this.withDeniedFileAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
       const found = await tx.fileObject.findUnique({
         where: { id: fileId }
       });
@@ -2451,25 +2409,14 @@ export class FileService {
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
       );
       return { file: found, access, generation };
-    }), downloadReason);
+    }));
     const { file, access, generation } = authorized;
 
     const buffer = generation === null
       ? await this.readVerifiedFileBuffer(file)
       : await this.readPinnedArchiveBuffer(file, generation);
-    const wageEvidence = await this.isWageEvidenceFile(file.id);
     await this.prisma.$transaction((tx) =>
-      this.audit.record(tx, wageEvidence ? {
-        actorUserId: input.actorUserId,
-        action: accessMode === "preview" ? "wage_sensitive_download.preview" : "wage_sensitive_download",
-        businessType: "wage_evidence_file",
-        businessId: file.id,
-        metadata: {
-          reasonCode: "wage_sensitive_download_authorized",
-          downloadReason,
-          ...(accessMode === "preview" ? { accessMode } : {})
-        }
-      } : {
+      this.audit.record(tx, {
         actorUserId: input.actorUserId,
         action: accessMode === "preview" ? "file.preview" : "file.download",
         businessType: "file_object",
@@ -3495,12 +3442,6 @@ export class FileService {
       }
       return;
     }
-    const wageEvidenceAccess = await this.resolveWageEvidenceFileAccess(
-      tx,
-      file.id,
-      actorUserId
-    );
-    if (wageEvidenceAccess === false) throw new WageSensitiveFileAccessDeniedException();
 
     const cashReturnClient = tx as unknown as {
       projectCashReturnRegistration?: Prisma.TransactionClient["projectCashReturnRegistration"];
@@ -4740,9 +4681,8 @@ export class FileService {
       }
     }
 
-    if (wageEvidenceAccess === true) return;
     // 仅未绑定任何业务记录（含已作废记录）的临时上传文件，允许原上传人读取。
-    if (file.uploadedByUserId === actorUserId && !matchedBusinessBinding && wageEvidenceAccess === null) {
+    if (file.uploadedByUserId === actorUserId && !matchedBusinessBinding) {
       const [voidedProxyPayment, voidedUpstreamSettlement, voidedExpenseRequest] = await Promise.all([
         projectProxyPaymentClient
           ? projectProxyPaymentClient.findFirst({
@@ -5223,54 +5163,10 @@ export class FileService {
     return roleKeys.some((role) => allowedRoles.includes(role));
   }
 
-  private async resolveWageEvidenceFileAccess(
-    tx: Prisma.TransactionClient,
-    fileId: string,
-    actorUserId: string
-  ): Promise<boolean | null> {
-    const wageApprovedSourceVersion = (tx as unknown as {
-      wageApprovedSourceVersion?: {
-        findMany(args: {
-          where: { evidenceFileId: string };
-          select: { id: true };
-          take: number;
-        }): Promise<Array<{ id: string }>>;
-      };
-    }).wageApprovedSourceVersion;
-    if (!wageApprovedSourceVersion) return null;
-
-    const sources = await wageApprovedSourceVersion.findMany({
-      where: { evidenceFileId: fileId },
-      select: { id: true },
-      take: 2
-    });
-    if (!sources.length) return null;
-    if (sources.length !== 1) {
-      throw new WageSensitiveFileAccessDeniedException(
-        "wage_sensitive_download_binding_ambiguous",
-        false,
-        "工资敏感依据存在异常绑定，暂不能下载"
-      );
-    }
-    let roleKeys: RoleKey[];
-    try {
-      roleKeys = await this.companyRoles.resolveActiveRoleScopesInTransaction(
-        tx,
-        actorUserId
-      );
-    } catch {
-      return false;
-    }
-    return roleKeys.some((roleKey) =>
-      ACTION_REQUIRED_ROLES["wage_sensitive_download"].includes(roleKey)
-    );
-  }
-
-  private async withWageDeniedAccessAudit<T>(
+  private async withDeniedFileAccessAudit<T>(
     fileId: string,
     actorUserId: string,
-    operation: () => Promise<T>,
-    downloadReason?: string
+    operation: () => Promise<T>
   ): Promise<T> {
     try {
       return await operation();
@@ -5292,57 +5188,8 @@ export class FileService {
         }));
         throw error;
       }
-      if (!(error instanceof WageSensitiveFileAccessDeniedException)) throw error;
-      // The guarded read transaction has rolled back.  Record the denied
-      // access in a separate transaction before returning the same 403.
-      await this.prisma.$transaction((tx) => this.audit.record(tx, {
-        actorUserId,
-        action: "wage_sensitive_download.denied",
-        businessType: "wage_evidence_file",
-        businessId: fileId,
-        metadata: {
-          reasonCode: error.reasonCode,
-          ...(error.includeDownloadReason && downloadReason ? { downloadReason } : {})
-        }
-      }));
       throw error;
     }
-  }
-
-  private async rejectWageTicketPreflight(
-    fileId: string,
-    reasonCode:
-      | "wage_sensitive_download_ticket_expired"
-      | "wage_sensitive_download_ticket_invalid",
-    error: BadRequestException
-  ): Promise<never> {
-    if (await this.isWageEvidenceFile(fileId)) {
-      await this.prisma.$transaction((tx) => this.audit.record(tx, {
-        actorUserId: null,
-        action: "wage_sensitive_download.denied",
-        businessType: "wage_evidence_file",
-        businessId: null,
-        metadata: { reasonCode }
-      }));
-    }
-    throw error;
-  }
-
-  private async isWageEvidenceFile(fileId: string): Promise<boolean> {
-    const wageApprovedSourceVersion = (this.prisma as unknown as {
-      wageApprovedSourceVersion?: {
-        findFirst(args: {
-          where: { evidenceFileId: string };
-          select: { id: true };
-        }): Promise<{ id: string } | null>;
-      };
-    }).wageApprovedSourceVersion;
-    if (!wageApprovedSourceVersion) return false;
-    const source = await wageApprovedSourceVersion.findFirst({
-      where: { evidenceFileId: fileId },
-      select: { id: true }
-    });
-    return Boolean(source);
   }
 
   private async hasGlobalRole(

@@ -816,8 +816,11 @@ export class SpotProcurementPaymentService {
             } : null
           }
         });
-        // Later actual purchase batches may still be entered for this request.
-        if (version.requestProtocolVersion !== 2) {
+        // Later actual purchase batches or direct_v2 payments may still be entered for this request.
+        if (
+          version.requestProtocolVersion !== 2 &&
+          payment.draftOrigin !== "direct_v2"
+        ) {
           await this.closure.recalculateAndClose(
             tx,
             version.procurementId,
@@ -1085,8 +1088,6 @@ export class SpotProcurementPaymentService {
             payerCompanyEntityId: payerCompany?.id ?? null,
             payerCompanyNameSnapshot,
             payerUnifiedSocialCreditCodeSnapshot: payerCompany?.unifiedSocialCreditCode ?? null,
-            originalDebtorCompanyId: payerCompany?.id ?? null,
-            originalDebtorCompanyName: payerCompany?.name ?? null,
             approvalAmountCents: requestedAmountCents,
             handlerUserId: actorUserId,
             createdByUserId: actorUserId,
@@ -4210,7 +4211,19 @@ export class SpotProcurementPaymentService {
             ? await this.loadActorRoleKeys(tx, actorUserId, payment.projectId)
             : [];
           if (!isFlexibleV2 || (!roles.includes("material_director") && !roles.includes("material_staff"))) {
-            throw new ForbiddenException("只有采购经办人可以编辑付款申请");
+            const ownerProcurement =
+              payment.draftOrigin === "direct_v2"
+                ? await tx.spotProcurement.findUnique({
+                    where: { id: payment.procurementId },
+                    select: { applicantUserId: true, handlerUserId: true }
+                  })
+                : null;
+            const isProcurementOwner =
+              ownerProcurement?.applicantUserId === actorUserId ||
+              ownerProcurement?.handlerUserId === actorUserId;
+            if (!isProcurementOwner) {
+              throw new ForbiddenException("只有采购经办人可以编辑付款申请");
+            }
           }
         }
         const [procurement, version, procurementLines] = await Promise.all([
@@ -4295,20 +4308,22 @@ export class SpotProcurementPaymentService {
                 payerAccountKind: "company",
                 payerCompanyEntityId: company.id,
                 payerCompanyNameSnapshot: company.name,
-                payerUnifiedSocialCreditCodeSnapshot: company.unifiedSocialCreditCode ?? null,
-                originalDebtorCompanyId: company.id,
-                originalDebtorCompanyName: company.name
+                payerUnifiedSocialCreditCodeSnapshot: company.unifiedSocialCreditCode ?? null
               };
             } else {
               payerPatch = {
                 payerAccountKind: input.payerAccountKind,
                 payerCompanyEntityId: null,
                 payerCompanyNameSnapshot: input.payerAccountKind === "public_cash" ? "公共现金" : "待付款时确定",
-                payerUnifiedSocialCreditCodeSnapshot: null,
-                originalDebtorCompanyId: null,
-                originalDebtorCompanyName: null
+                payerUnifiedSocialCreditCodeSnapshot: null
               };
             }
+          }
+          if (payment.primaryPaymentChannelId) {
+            await tx.spotProcurementPayment.update({
+              where: { id: payment.id },
+              data: { primaryPaymentChannelId: null }
+            });
           }
           await tx.spotProcurementPaymentChannel.deleteMany({ where: { paymentId: payment.id } });
           await tx.spotProcurementPaymentMethodOption.deleteMany({ where: { paymentId: payment.id } });
@@ -4404,6 +4419,12 @@ export class SpotProcurementPaymentService {
         await tx.spotProcurementPaymentLine.deleteMany({
           where: { paymentId: payment.id }
         });
+        if (payment.primaryPaymentChannelId) {
+          await tx.spotProcurementPayment.update({
+            where: { id: payment.id },
+            data: { primaryPaymentChannelId: null }
+          });
+        }
         await tx.spotProcurementPaymentChannel.deleteMany({
           where: { paymentId: payment.id }
         });
@@ -4538,7 +4559,18 @@ export class SpotProcurementPaymentService {
             ? await this.loadActorRoleKeys(tx, actorUserId, payment.projectId)
             : [];
           if (!flexibleV2 || (!roles.includes("material_director") && !roles.includes("material_staff"))) {
-            throw new ForbiddenException("只有采购经办人可以提交付款申请");
+            const ownerProcurement = directV2
+              ? await tx.spotProcurement.findUnique({
+                  where: { id: payment.procurementId },
+                  select: { applicantUserId: true, handlerUserId: true }
+                })
+              : null;
+            const isProcurementOwner =
+              ownerProcurement?.applicantUserId === actorUserId ||
+              ownerProcurement?.handlerUserId === actorUserId;
+            if (!isProcurementOwner) {
+              throw new ForbiddenException("只有采购经办人可以提交付款申请");
+            }
           }
         }
         const [lines, procurementLines, channels, methods, siblingPayments] = await Promise.all([

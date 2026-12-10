@@ -4331,6 +4331,46 @@ name: "签批人甲", id: "project-manager-1", isActive: true }
     );
   });
 
+  it("skips legacy auto-closure when executing a direct_v2 payment attached to a V1 procurement", async () => {
+    const payment = approvedExecutionPayment({
+      draftOrigin: "direct_v2",
+      paymentType: "company_direct",
+      payerCompanyEntityId: "company-1",
+      payerCompanyNameSnapshot: "云南建工集团",
+      payeeNameSnapshot: "昆明建材商行"
+    });
+    const current = executionHarness({ payment, requestProtocolVersion: 1 });
+    const input = validExecutionInput({
+      voucherFileId: undefined,
+      voucherFileIds: ["file-voucher-v1-direct"],
+      paymentChannelId: "channel-bank"
+    });
+    current.tx.fileObject.findMany.mockResolvedValue([
+      { id: "file-voucher-v1-direct", storageStatus: "active", uploadedByUserId: "finance-1" }
+    ]);
+    current.tx.spotProcurementPaymentMethodOption.findMany.mockResolvedValue([
+      { paymentMethod: "bank_transfer" }
+    ]);
+    current.tx.spotProcurementPaymentChannel.findMany.mockResolvedValue([
+      { id: "channel-bank", channelType: "bank_transfer" }
+    ]);
+    current.tx.spotProcurementPaymentExecution.create.mockResolvedValue({
+      id: "execution-direct-v1-1",
+      paymentId: "payment-1",
+      amountCents: 4_000n,
+      paidAt: new Date(input.paidAt),
+      paymentMethod: "bank_transfer",
+      paymentChannelId: "channel-bank",
+      executedByUserId: "finance-1",
+      voucherFileId: null,
+      idempotencyKey: input.idempotencyKey
+    });
+
+    await current.service.recordExecution("payment-1", "finance-1", input);
+
+    expect(current.closure.recalculateAndClose).not.toHaveBeenCalled();
+  });
+
   it.each([
     { paymentMethod: "cash" as const, paymentChannelId: "channel-cash" },
     { paymentMethod: "bank_transfer" as const, paymentChannelId: "channel-bank" }

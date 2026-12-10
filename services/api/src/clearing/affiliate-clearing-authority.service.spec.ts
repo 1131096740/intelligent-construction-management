@@ -2,7 +2,7 @@ import { ConflictException } from "@nestjs/common";
 
 import { AffiliateClearingAuthorityService } from "./affiliate-clearing-authority.service";
 import { resolveAffiliateDeductionSource } from "./affiliate-clearing-authority.domain";
-import { computePol219AssignedWageExclusionSet } from "../operating-takeover/historical-wage-takeover-fingerprint";
+import { computePol219AssignedWageExclusionSet } from "./assigned-wage-exclusion-fingerprint";
 
 const COMMAND_ID = "22222222-2222-4222-8222-222222222222";
 const CONTRACT_REF = "fac1.contract-selection-ref";

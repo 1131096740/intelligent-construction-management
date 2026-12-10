@@ -80,6 +80,39 @@ const showMismatchNote = computed(
     form.merchantName.trim() !== form.payeeName.trim()
 );
 
+function centsTextToPlainYuan(value: string | null | undefined): string {
+  const trimmed = value?.trim();
+  if (!trimmed || !/^\d+$/u.test(trimmed)) return "";
+  const normalized = trimmed.replace(/^0+(?=\d)/u, "");
+  if (normalized === "0") return "";
+  const padded = normalized.padStart(3, "0");
+  const yuan = padded.slice(0, -2).replace(/^0+(?=\d)/u, "");
+  const fraction = padded.slice(-2);
+  return `${yuan}.${fraction}`;
+}
+
+function prefillLineFromProcurement(line: SpotProcurementLineReadModel): EditableLine {
+  const quantity = line.quantity?.trim() ?? "";
+  const unitPrice = line.estimatedUnitPrice?.trim() || line.unitPrice?.trim() || "";
+  let amountYuan = line.estimatedAmount?.trim() || centsTextToPlainYuan(line.amountCents);
+  if (!amountYuan && quantity && unitPrice) {
+    const qty = Number(quantity);
+    const price = Number(unitPrice);
+    if (Number.isFinite(qty) && qty > 0 && Number.isFinite(price) && price > 0) {
+      amountYuan = (qty * price).toFixed(2);
+    }
+  }
+  return {
+    materialName: line.materialName,
+    specification: line.specification ?? "",
+    unit: line.unit ?? "",
+    quantity,
+    unitPrice,
+    amountYuan,
+    note: line.note ?? ""
+  };
+}
+
 function initFromProps() {
   errorMessage.value = "";
   uploadedAttachments.value = [];
@@ -89,6 +122,7 @@ function initFromProps() {
   form.merchantName = "";
   form.payeeName = "";
   form.merchantPayeeMismatchNote = "";
+  form.requestedAmountYuan = "";
   form.payerAccountKind = "pending";
   form.payerCompanyEntityId = "";
   form.paymentMethod = "bank_transfer";
@@ -97,15 +131,7 @@ function initFromProps() {
   form.accountNumber = "";
   form.channelNote = "";
   form.paymentNote = "";
-  form.actualLines = props.lines.map((line) => ({
-    materialName: line.materialName,
-    specification: line.specification ?? "",
-    unit: line.unit ?? "",
-    quantity: line.quantity ?? "",
-    unitPrice: line.estimatedUnitPrice ?? "",
-    amountYuan: line.estimatedAmount ?? "",
-    note: line.note ?? ""
-  }));
+  form.actualLines = props.lines.map(prefillLineFromProcurement);
   recomputeTotalFromLines();
 }
 
@@ -122,7 +148,8 @@ watch(
         // Optional when payerAccountKind stays pending or public_cash
       }
     }
-  }
+  },
+  { immediate: true }
 );
 
 watch(
@@ -372,7 +399,7 @@ async function submit(submitImmediately: boolean) {
     <div class="direct-payment-form">
       <t-alert
         theme="info"
-        :message="`关联采购：${procurementCode}（${projectName}）。支持分多次发起付款，不限 3000 元金额上限，提交后由综合部主管、项目经理、财务主管、董事长/总经理 4 岗并联审批。`"
+        :message="`关联采购：${procurementCode}（${projectName}）。支持分多次发起付款，不限原申请金额/数量及 3000 元上限，提交后由综合部主管、项目经理、财务主管、董事长/总经理 4 岗并联审批。`"
       />
       <t-alert
         v-if="errorMessage"
