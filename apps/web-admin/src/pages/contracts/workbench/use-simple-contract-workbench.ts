@@ -15,6 +15,7 @@ import { formatUnknownApiError } from "../../../api/error-message";
 import { fetchContractCreateCapabilities } from "../../../api/contract-workbench.api";
 import type { ContractDraftV2SubmissionIntent, ContractHtmlTemplateKey, ContractRichBodyDocument } from "../../../api/contract-workbench.api";
 import { emptyNotionBill, exportBillCsv, importBillCsv } from "./notion-bill.utils";
+import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../../lib/duty-sms-status";
 
 async function createDraftWithCapability(payload: SimpleContractSave & { projectId: string; originalContractId?: string }) {
   const capability = await fetchContractCreateCapabilities(payload.projectId);
@@ -557,7 +558,7 @@ export function useSimpleContractWorkbench() {
         if (submission?.coordinates !== coordinates) submission = { coordinates, key: crypto.randomUUID() };
         return submission.key;
       });
-      MessagePlugin.success("合同审批已发起，系统将向审批人发送短信提醒");
+      MessagePlugin.success(`合同审批已发起，${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
       submitted.value = true;
       if (details.value) await router.push(details.value);
     });

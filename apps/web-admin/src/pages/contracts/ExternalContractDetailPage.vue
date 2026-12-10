@@ -22,6 +22,7 @@ import {
   getPrivateFileDownloadTicketCapability
 } from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { normalizeExternalContractDetail } from "./external-contract-detail.normalize";
@@ -168,7 +169,7 @@ async function handleSubmit() {
   busy.value = true;
   try {
     await submitExternalContractApplication(detail.value.id);
-    MessagePlugin.success("已提交我方审批");
+    MessagePlugin.success(`已提交我方审批，${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
     await loadDetail();
   } catch (err) {
     MessagePlugin.error(formatUnknownApiError(err, "提交审批失败"));

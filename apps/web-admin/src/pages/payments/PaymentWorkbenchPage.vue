@@ -523,6 +523,7 @@ import {
 } from "../../api/signed-contract-settlement.api";
 import type { PaymentConfirmationSummaryItem } from "../../components/payment-confirmation-summary.config";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
+import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
   buildPaymentCreatePayload,
@@ -1307,7 +1308,7 @@ async function executeCreatePayment() {
       })
     );
     allowNavigation.value = true;
-    await MessagePlugin.success("付款申请已创建，正在打开详情。");
+    await MessagePlugin.success(`付款申请已创建，正在打开详情；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
     await router.push(`/payments/${payment.code}`);
   } catch (error) {
     const reason = formatUnknownApiError(error, "未知错误");

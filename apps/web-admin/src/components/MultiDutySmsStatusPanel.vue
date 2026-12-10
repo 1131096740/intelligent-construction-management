@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { fetchMultiDutySms, retryMultiDutySms, type MultiDutySmsNotice, type MultiDutySmsDomain } from "../api/multi-duty-sms.api";
 import { formatUnknownApiError } from "../api/error-message";
+import { canRetryDutySms, formatDutySmsStatusText, isDutySmsAbnormal } from "../lib/duty-sms-status";
 
-const props = defineProps<{ domain: MultiDutySmsDomain; businessId: string; showEmpty?: boolean }>();
+const props = defineProps<{ domain: MultiDutySmsDomain; businessId: string; showEmpty?: boolean; onlyOnError?: boolean }>();
 const notices = ref<MultiDutySmsNotice[]>([]);
+const revealed = ref(false);
 const busy = ref(false);
 const configured = ref<boolean>();
 const message = ref("");
@@ -14,13 +16,23 @@ const titles = {
   "general-procurements": "综合采购待办短信",
   "spot-procurements": "零星采购申请待办短信"
 };
-const labels = {
-  queued: "等待发送",
-  failed: "发送失败",
-  unknown: "发送结果待确认",
-  accepted: "供应商已受理，送达待确认",
-  cancelled: "已取消"
-};
+
+const visibleNotices = computed(() => {
+  if (!props.onlyOnError || revealed.value) return notices.value;
+  return notices.value.filter(isDutySmsAbnormal);
+});
+
+const visible = computed(() => {
+  if (props.onlyOnError) {
+    return Boolean(message.value) || revealed.value || notices.value.some(isDutySmsAbnormal);
+  }
+  return Boolean(notices.value.length || props.showEmpty);
+});
+
+watch(notices, (next, previous) => {
+  if (!next.length) revealed.value = false;
+  else if (next.some(isDutySmsAbnormal) || previous.some(isDutySmsAbnormal)) revealed.value = true;
+});
 
 async function refresh() {
   if (busy.value) return;
@@ -39,7 +51,7 @@ async function refresh() {
 
 async function retry(attemptId: string) {
   const notice = notices.value.find(row => row.attemptId === attemptId);
-  if (!notice?.canRetry || notice.status !== "failed" || busy.value) return;
+  if (!notice || !canRetryDutySms(notice) || busy.value) return;
   busy.value = true;
   message.value = "";
   try {
@@ -56,16 +68,16 @@ onMounted(() => { void refresh(); });
 </script>
 
 <template>
-  <section v-if="notices.length || showEmpty" class="duty-sms-status" :aria-label="titles[props.domain]">
+  <section v-if="visible" class="duty-sms-status" :aria-label="titles[props.domain]">
     <strong>{{ showEmpty ? "审批短信提醒状态" : "待办短信" }}</strong>
     <p v-if="configured === false">短信服务未配置</p>
     <p v-else-if="showEmpty && configured && !notices.length">当前账号暂无待办短信</p>
-    <ul v-if="notices.length">
-      <li v-for="notice in notices" :key="notice.attemptId">
+    <ul v-if="visibleNotices.length">
+      <li v-for="notice in visibleNotices" :key="notice.attemptId">
         <span>{{ notice.dutyName }}</span>
-        <span aria-live="polite">{{ labels[notice.status] }}</span>
+        <span aria-live="polite">{{ formatDutySmsStatusText(notice) }}</span>
         <t-button
-          v-if="notice.canRetry && notice.status === 'failed'"
+          v-if="canRetryDutySms(notice)"
           variant="outline"
           size="small"
           :loading="busy"
