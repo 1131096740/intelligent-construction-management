@@ -1,0 +1,81 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const REPO_ROOT = resolve(__dirname, "../../../..");
+const MIGRATION_383_NAME = "20261210080000_duty_notification_outbox_and_job_notify";
+const MIGRATION_383_PATH = join(
+  REPO_ROOT,
+  "services/api/prisma/migrations",
+  MIGRATION_383_NAME,
+  "migration.sql"
+);
+const SCHEMA_PATH = join(REPO_ROOT, "services/api/prisma/schema.prisma");
+
+function stripSqlComments(sql: string): string {
+  return sql
+    .replace(/\/\*[\s\S]*?\*\//gu, "")
+    .replace(/--[^\n]*/gu, "");
+}
+
+describe("Migration #383 SQL contract (DutyNotificationOutbox & LISTEN/NOTIFY wakeup)", () => {
+  it("exists, runs transactionally without CONCURRENTLY, and stays double-apply idempotent", () => {
+    expect(existsSync(MIGRATION_383_PATH)).toBe(true);
+    const sql = readFileSync(MIGRATION_383_PATH, "utf8");
+    const executableSql = stripSqlComments(sql);
+
+    expect(executableSql).not.toMatch(/\bCONCURRENTLY\b/iu);
+    expect(executableSql).toMatch(/\bBEGIN;/u);
+    expect(executableSql).toMatch(/\bCOMMIT;/u);
+    expect(executableSql).toContain('CREATE TABLE IF NOT EXISTS public."DutyNotificationOutbox"');
+    expect(executableSql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS "DutyNotificationOutbox_dedupeKey_key"');
+    expect(executableSql).toContain('CREATE INDEX IF NOT EXISTS "DutyNotificationOutbox_pending_due_idx"');
+    expect(executableSql).toContain('WHERE "status" = \'pending\'');
+    expect(executableSql).toContain('CREATE INDEX IF NOT EXISTS "DutyNotificationOutbox_processing_lockedAt_idx"');
+    expect(executableSql).toContain('WHERE "status" = \'processing\'');
+    expect(executableSql).toContain('ON CONFLICT ("dedupeKey") DO NOTHING');
+  });
+
+  it("installs partial active-job indexes and transactional pg_notify triggers for contract document jobs", () => {
+    const executableSql = stripSqlComments(readFileSync(MIGRATION_383_PATH, "utf8"));
+
+    expect(executableSql).toContain('CREATE INDEX IF NOT EXISTS "ContractLayoutPreviewJob_active_status_idx"');
+    expect(executableSql).toContain('CREATE INDEX IF NOT EXISTS "ContractGeneratedDocument_active_status_idx"');
+    expect(executableSql).toContain('CREATE INDEX IF NOT EXISTS "ContractOfflineRevision_active_status_idx"');
+    expect(executableSql).toContain('CREATE INDEX IF NOT EXISTS "ContractDocumentComparison_processing_startedAt_idx"');
+
+    expect(executableSql).toContain("pg_catalog.pg_notify('jg_contract_document_jobs'");
+    expect(executableSql).toContain("pg_catalog.pg_notify('jg_duty_notification_outbox'");
+    expect(executableSql).toContain('CREATE TRIGGER "jg_duty_outbox_audit_log_sync"');
+    expect(executableSql).toContain('CREATE TRIGGER "jg_duty_outbox_action_log_sync"');
+    expect(executableSql).toContain('CREATE TRIGGER "jg_notify_contract_layout_preview_job"');
+    expect(executableSql).toContain('CREATE TRIGGER "jg_notify_contract_generated_document_job"');
+    expect(executableSql).toContain('CREATE TRIGGER "jg_notify_contract_offline_revision_job"');
+  });
+
+  it("enforces least-privilege grants, revokes function execute from PUBLIC, and never mutates red-line SQL objects", () => {
+    const executableSql = stripSqlComments(readFileSync(MIGRATION_383_PATH, "utf8"));
+
+    expect(executableSql).toContain('REVOKE ALL ON FUNCTION public."jg_sync_duty_outbox_from_audit_log_v1"() FROM PUBLIC');
+    expect(executableSql).toContain('REVOKE ALL ON FUNCTION public."jg_sync_duty_outbox_from_action_log_v1"() FROM PUBLIC');
+    expect(executableSql).toContain('REVOKE ALL ON FUNCTION public."jg_notify_contract_document_job_v1"() FROM PUBLIC');
+    expect(executableSql).toContain('GRANT SELECT, INSERT, UPDATE ON TABLE public."DutyNotificationOutbox" TO jiangkong_runtime');
+    expect(executableSql).toContain('GRANT SELECT ON TABLE public."DutyNotificationOutbox" TO jiangkong_backup_reader');
+
+    expect(executableSql).not.toMatch(/GRANT\b[\s\S]*?\bTO\s+PUBLIC\b/iu);
+    expect(executableSql).not.toMatch(/\bWITH\s+GRANT\s+OPTION\b/iu);
+
+    // Must never alter file-binding trigger functions or 20261119003600 fund-balance notice lock objects
+    expect(executableSql).not.toContain("jg_enforce_exclusive_file_business_binding");
+    expect(executableSql).not.toContain("jg_file_business_binding_columns");
+    expect(executableSql).not.toContain("jg_lock_fund_balance_notice_v1");
+    expect(executableSql).not.toContain("jg_guard_fund_balance_notice_dispatch_v1");
+  });
+
+  it("keeps schema.prisma synchronized with DutyNotificationOutbox", () => {
+    const schema = readFileSync(SCHEMA_PATH, "utf8");
+    expect(schema).toContain("model DutyNotificationOutbox {");
+    expect(schema).toContain("dedupeKey      String    @unique");
+    expect(schema).toContain("DutyNotificationOutbox_status_nextAttemptAt_id_idx");
+    expect(schema).toContain("DutyNotificationOutbox_kind_status_nextAttemptAt_idx");
+  });
+});
