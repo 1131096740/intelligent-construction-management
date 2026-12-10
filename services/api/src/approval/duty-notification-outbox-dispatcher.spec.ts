@@ -1,8 +1,10 @@
 import type { PrismaClient } from "@prisma/client";
 import {
   DUTY_NOTIFICATION_OUTBOX_CHANNEL,
-  emitLocalWorkerWake
+  emitLocalWorkerWake,
+  onLocalWorkerWake
 } from "../common/background-worker-runtime";
+import { auditDutyNoticeId, retryFailedAuditDutyNotice } from "./audit-duty-notification-delivery";
 import {
   DUTY_OUTBOX_MAX_ATTEMPTS,
   DutyNotificationOutboxDispatcher,
@@ -264,6 +266,136 @@ describe("DutyNotificationOutboxDispatcher", () => {
       off1();
       off2();
       await resetDutyNotificationOutboxDispatcherForTest(prisma);
+    }
+  });
+
+  it("dead-letters poison-pill stale locks at max attempts and retries stale recovery on transient error", async () => {
+    const { prisma, mock, executedSql } = makeMockPrisma([]);
+    const dispatcher = new DutyNotificationOutboxDispatcher(prisma, {
+      enablePgListen: false,
+      startupJitterMs: 0
+    });
+    const off = dispatcher.register({
+      id: "StaleHandler",
+      noticeKinds: ["kind_stale"],
+      canDispatch: () => true,
+      dispatchBatch: jest.fn().mockResolvedValue(undefined)
+    });
+
+    try {
+      // Simulate transient DB error during first stale recovery -> lastStaleRecoveryAt must NOT advance
+      mock.$executeRaw.mockRejectedValueOnce(new Error("transient stale-lock error"));
+      await expect(dispatcher.runOnce({ now: new Date("2026-12-10T04:00:00.000Z") })).rejects.toThrow(
+        "transient stale-lock error"
+      );
+
+      // Next tick 1 second later must STILL run stale recovery and include max-attempts -> 'dead' SQL
+      await dispatcher.runOnce({ now: new Date("2026-12-10T04:00:01.000Z") });
+      const staleSql = executedSql.find((entry) => entry.sql.includes("stale_lock_max_attempts_exceeded"));
+      expect(staleSql).toBeDefined();
+      expect(staleSql!.sql).toContain("THEN 'dead'");
+      expect(staleSql!.values).toContain(DUTY_OUTBOX_MAX_ATTEMPTS);
+    } finally {
+      off();
+      await dispatcher.stop();
+    }
+  });
+
+  it("captures fresh claim timestamp after reconcilePending so newly reconciled rows are claimed on the same pass", async () => {
+    const { prisma, queriedSql } = makeMockPrisma([]);
+    const dispatcher = new DutyNotificationOutboxDispatcher(prisma, {
+      enablePgListen: false,
+      startupJitterMs: 0
+    });
+    let afterReconcileMs = 0;
+    const off = dispatcher.register({
+      id: "ReconcileClockHandler",
+      noticeKinds: ["kind_reconcile"],
+      canDispatch: () => true,
+      dispatchBatch: jest.fn().mockResolvedValue(undefined),
+      reconcilePending: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        afterReconcileMs = Date.now();
+        return true;
+      }
+    });
+
+    try {
+      await dispatcher.runOnce({ forceReconcile: true });
+      const claimQuery = queriedSql.find((entry) => entry.sql.includes("FOR UPDATE OF o SKIP LOCKED"));
+      const claimNow = claimQuery?.values.find((v): v is Date => v instanceof Date);
+      expect(claimNow).toBeInstanceOf(Date);
+      expect(claimNow!.getTime()).toBeGreaterThanOrEqual(afterReconcileMs);
+    } finally {
+      off();
+      await dispatcher.stop();
+    }
+  });
+
+  it("emits retry wakeup ONLY after retryFailedAuditDutyNotice commits and never on rollback", async () => {
+    const kind = "unit_retry_wake_kind";
+    const attemptId = "attempt-failed-1";
+    const wakes: string[] = [];
+    const offWake = onLocalWorkerWake(DUTY_NOTIFICATION_OUTBOX_CHANNEL, (payload) => {
+      wakes.push(payload);
+    });
+
+    try {
+      const makeAccess = (commitBehavior: "commit" | "rollback") => {
+        const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([
+            {
+              id: attemptId,
+              businessType: kind,
+              businessId: "biz-1",
+              action: "queued",
+              metadata: { recipientId: "user-1" }
+            }
+          ]),
+          auditLog: {
+            findMany: jest.fn().mockResolvedValue([
+              {
+                id: auditDutyNoticeId(kind, attemptId, "terminal"),
+                action: "failed"
+              }
+            ]),
+            createMany: jest.fn().mockResolvedValue({ count: 1 })
+          }
+        };
+        return {
+          prisma: {
+            $transaction: jest.fn(async (fn: (client: typeof tx) => Promise<unknown>) => {
+              const res = await fn(tx);
+              // Must NOT have woken yet while inside transaction before commit resolves!
+              expect(wakes).toEqual([]);
+              if (commitBehavior === "rollback") {
+                throw new Error("serialization rollback");
+              }
+              return res;
+            })
+          } as unknown as PrismaClient,
+          sms: { available: () => true } as never,
+          kind,
+          lockDuty: jest.fn().mockResolvedValue(undefined),
+          currentMessage: jest.fn().mockResolvedValue({ phone: "13800000000" })
+        };
+      };
+
+      await expect(
+        retryFailedAuditDutyNotice(makeAccess("rollback") as never, "biz-1", "user-1", attemptId)
+      ).rejects.toThrow("serialization rollback");
+      expect(wakes).toEqual([]);
+
+      const committed = await retryFailedAuditDutyNotice(
+        makeAccess("commit") as never,
+        "biz-1",
+        "user-1",
+        attemptId
+      );
+      expect(committed.enqueued).toBe(true);
+      expect(wakes).toEqual([kind]);
+    } finally {
+      offWake();
     }
   });
 });

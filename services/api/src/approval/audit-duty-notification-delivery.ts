@@ -150,8 +150,8 @@ export function auditDutyNoticeStatus(access: NoticeAccess, businessId: string, 
   });
 }
 
-export function retryFailedAuditDutyNotice(access: NoticeAccess, businessId: string, actorId: string, expectedAttempt: string) {
-  return access.prisma.$transaction(async tx => {
+export async function retryFailedAuditDutyNotice(access: NoticeAccess, businessId: string, actorId: string, expectedAttempt: string) {
+  const result = await access.prisma.$transaction(async tx => {
     await access.lockDuty(tx, businessId);
     const attempt = await currentAuditDutyAttempt(tx, access, businessId, actorId);
     if (!attempt || !await canAccessNotice(access, tx, attempt)) {
@@ -174,9 +174,10 @@ export function retryFailedAuditDutyNotice(access: NoticeAccess, businessId: str
       id: attemptId, action: "queued", businessType: access.kind, businessId, actorUserId: actorId,
       metadata: { ...attempt.metadata as Prisma.InputJsonObject, retryOf: expectedAttempt }
     }] });
-    if (inserted.count === 1) {
-      emitLocalWorkerWake(DUTY_NOTIFICATION_OUTBOX_CHANNEL, access.kind);
-    }
     return { status: { attemptId, status: "queued", canRetry: false } as const, enqueued: inserted.count === 1 };
   });
+  if (result.enqueued) {
+    emitLocalWorkerWake(DUTY_NOTIFICATION_OUTBOX_CHANNEL, access.kind);
+  }
+  return result;
 }

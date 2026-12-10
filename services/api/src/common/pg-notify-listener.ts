@@ -1,6 +1,6 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes, timingSafeEqual } from "node:crypto";
-import { Socket, connect as connectTcp } from "node:net";
-import { connect as connectTls, type TLSSocket } from "node:tls";
+import { Socket, connect as connectTcp, isIP } from "node:net";
+import { connect as connectTls, type ConnectionOptions as TlsConnectionOptions, type TLSSocket } from "node:tls";
 import { Logger } from "@nestjs/common";
 import { shouldRunBackgroundWorkers } from "./background-worker-runtime";
 
@@ -30,9 +30,19 @@ export function parsePgConnectionUrl(rawUrl: string | undefined): ParsedPgConnec
   if (parsed.protocol !== "postgresql:" && parsed.protocol !== "postgres:") {
     return null;
   }
-  const host = parsed.searchParams.get("host")?.trim() || parsed.hostname;
-  const database = decodeURIComponent(parsed.pathname.replace(/^\/+/u, ""));
-  const user = decodeURIComponent(parsed.username);
+  const rawHost = parsed.searchParams.get("host")?.trim() || parsed.hostname;
+  const host =
+    rawHost.startsWith("[") && rawHost.endsWith("]") ? rawHost.slice(1, -1) : rawHost;
+  let database: string;
+  let user: string;
+  let password: string;
+  try {
+    database = decodeURIComponent(parsed.pathname.replace(/^\/+/u, ""));
+    user = decodeURIComponent(parsed.username);
+    password = decodeURIComponent(parsed.password);
+  } catch {
+    return null;
+  }
   if (!host || !database || !user) return null;
   const rawPort = parsed.port ? Number(parsed.port) : 5432;
   if (!Number.isInteger(rawPort) || rawPort <= 0 || rawPort > 65535) return null;
@@ -40,10 +50,26 @@ export function parsePgConnectionUrl(rawUrl: string | undefined): ParsedPgConnec
     host,
     port: rawPort,
     user,
-    password: decodeURIComponent(parsed.password),
+    password,
     database,
     sslmode: (parsed.searchParams.get("sslmode") ?? "prefer").trim().toLowerCase()
   };
+}
+
+export function buildPgTlsConnectOptions(
+  cfg: Pick<ParsedPgConnection, "host" | "sslmode">,
+  socket: Socket
+): TlsConnectionOptions {
+  const strictTls = cfg.sslmode === "verify-full" || cfg.sslmode === "verify-ca";
+  const options: TlsConnectionOptions = {
+    socket,
+    rejectUnauthorized: strictTls
+  };
+  // RFC 6066 / Node DEP0123: TLS SNI servername must be a DNS hostname, never an IP literal.
+  if (isIP(cfg.host) === 0) {
+    options.servername = cfg.host;
+  }
+  return options;
 }
 
 export function isValidPgChannelName(channel: string): boolean {
@@ -148,11 +174,13 @@ export class PgNotifyClient {
   private buffer: Buffer = Buffer.alloc(0);
   private awaitingSslByte = false;
   private ready = false;
-  private hasConnectedOnce = false;
   private stopped = false;
   private reconnectAttempts = 0;
   private reconnectTimer?: ReturnType<typeof setTimeout>;
   private scramState?: ScramState;
+  private pendingQueryAcks: Array<
+    { kind: "listen"; channels: string[] } | { kind: "unlisten" }
+  > = [];
 
   constructor(options: PgNotifyClientOptions) {
     this.logger = options.logger ?? new Logger(PgNotifyClient.name);
@@ -181,6 +209,20 @@ export class PgNotifyClient {
     }
     if (this.ready && isNewChannel) {
       this.sendListen(channel);
+    } else if (
+      this.ready &&
+      !isNewChannel &&
+      handlers.onReconnect &&
+      !this.isChannelListenPending(channel)
+    ) {
+      queueMicrotask(() => {
+        if (this.stopped || !this.ready || !this.subscribers.get(channel)?.has(handlers)) return;
+        try {
+          handlers.onReconnect?.();
+        } catch {
+          // Isolate subscriber callback failures.
+        }
+      });
     } else if (!this.socket && !this.reconnectTimer) {
       this.connect();
     }
@@ -210,6 +252,7 @@ export class PgNotifyClient {
     this.stopped = true;
     this.ready = false;
     this.scramState = undefined;
+    this.pendingQueryAcks = [];
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = undefined;
@@ -230,12 +273,19 @@ export class PgNotifyClient {
     }
   }
 
+  private isChannelListenPending(channel: string): boolean {
+    return this.pendingQueryAcks.some(
+      (entry) => entry.kind === "listen" && entry.channels.includes(channel)
+    );
+  }
+
   private connect(): void {
     if (this.stopped || !this.config || this.socket) return;
     const cfg = this.config;
     this.buffer = Buffer.alloc(0);
     this.ready = false;
     this.scramState = undefined;
+    this.pendingQueryAcks = [];
 
     const tcpSocket = connectTcp({ host: cfg.host, port: cfg.port });
     tcpSocket.setKeepAlive(true, 30_000);
@@ -281,6 +331,7 @@ export class PgNotifyClient {
     this.ready = false;
     this.awaitingSslByte = false;
     this.scramState = undefined;
+    this.pendingQueryAcks = [];
     this.buffer = Buffer.alloc(0);
 
     if (this.stopped || this.subscribers.size === 0) return;
@@ -316,12 +367,7 @@ export class PgNotifyClient {
       if (responseByte === 0x53 /* 'S' */) {
         const plainSocket = this.socket as Socket;
         plainSocket.removeAllListeners();
-        const strictTls = cfg.sslmode === "verify-full" || cfg.sslmode === "verify-ca";
-        const tlsSocket = connectTls({
-          socket: plainSocket,
-          servername: cfg.host,
-          rejectUnauthorized: strictTls
-        });
+        const tlsSocket = connectTls(buildPgTlsConnectOptions(cfg, plainSocket));
         tlsSocket.unref?.();
         this.socket = tlsSocket;
         this.attachSocketHandlers(tlsSocket);
@@ -356,7 +402,10 @@ export class PgNotifyClient {
         return;
       }
       const payload = this.buffer.subarray(5, totalLength);
-      this.buffer = this.buffer.subarray(totalLength);
+      this.buffer =
+        this.buffer.length === totalLength
+          ? Buffer.alloc(0)
+          : this.buffer.subarray(totalLength);
       this.handleBackendMessage(msgType, payload);
       if (!this.socket || this.stopped) return;
     }
@@ -388,18 +437,22 @@ export class PgNotifyClient {
   }
 
   private extractErrorSeverity(payload: Buffer): string {
+    let nonLocalized = "";
+    let localized = "";
     let offset = 0;
     while (offset < payload.length) {
       const fieldType = payload[offset];
       if (fieldType === 0) break;
       const end = payload.indexOf(0, offset + 1);
       if (end < 0) break;
-      if (fieldType === 0x56 /* 'V' */ || fieldType === 0x53 /* 'S' */) {
-        return payload.subarray(offset + 1, end).toString("utf8");
+      if (fieldType === 0x56 /* 'V' (non-localized, PG >= 9.6) */) {
+        nonLocalized = payload.subarray(offset + 1, end).toString("utf8");
+      } else if (fieldType === 0x53 /* 'S' (localized fallback) */) {
+        localized = payload.subarray(offset + 1, end).toString("utf8");
       }
       offset = end + 1;
     }
-    return "";
+    return nonLocalized || localized;
   }
 
   private handleAuthMessage(payload: Buffer): void {
@@ -407,7 +460,11 @@ export class PgNotifyClient {
     const authType = payload.readInt32BE(0);
     switch (authType) {
       case 0: // AuthenticationOk
-        this.scramState = undefined;
+        if (this.scramState) {
+          // Fail closed if SCRAM started but AuthenticationSASLFinal was skipped.
+          this.handleDisconnect(this.socket);
+          return;
+        }
         break;
       case 3: // AuthenticationCleartextPassword
         this.socket.write(encodeFrontendMessage("p", Buffer.from(`${this.config.password}\0`, "utf8")));
@@ -458,6 +515,7 @@ export class PgNotifyClient {
         if (
           !fullNonce ||
           !fullNonce.startsWith(this.scramState.clientNonce) ||
+          fullNonce.length <= this.scramState.clientNonce.length ||
           !saltB64 ||
           !Number.isInteger(iterations) ||
           iterations < 1
@@ -494,6 +552,7 @@ export class PgNotifyClient {
           this.handleDisconnect(this.socket);
           return;
         }
+        this.scramState = undefined;
         break;
       }
       default:
@@ -503,25 +562,32 @@ export class PgNotifyClient {
   }
 
   private handleReadyForQuery(): void {
-    const wasReady = this.ready;
-    if (!wasReady) {
+    if (this.scramState) {
+      if (this.socket) this.handleDisconnect(this.socket);
+      return;
+    }
+    if (!this.ready) {
       this.ready = true;
       this.reconnectAttempts = 0;
       const channels = [...this.subscribers.keys()];
-      if (channels.length > 0 && this.socket) {
+      if (channels.length > 0 && this.socket && !this.socket.destroyed) {
         const sql = channels.map((ch) => `LISTEN "${ch}"`).join("; ");
+        this.pendingQueryAcks.push({ kind: "listen", channels });
         this.socket.write(encodeSimpleQuery(sql));
       }
-      const reconnected = this.hasConnectedOnce;
-      this.hasConnectedOnce = true;
-      if (reconnected) {
-        for (const set of this.subscribers.values()) {
-          for (const handler of set) {
-            try {
-              handler.onReconnect?.();
-            } catch {
-              // Isolate subscriber callback failures.
-            }
+      return;
+    }
+
+    const ack = this.pendingQueryAcks.shift();
+    if (ack?.kind === "listen") {
+      for (const channel of ack.channels) {
+        const set = this.subscribers.get(channel);
+        if (!set) continue;
+        for (const handler of [...set]) {
+          try {
+            handler.onReconnect?.();
+          } catch {
+            // Isolate subscriber callback failures.
           }
         }
       }
@@ -551,11 +617,13 @@ export class PgNotifyClient {
 
   private sendListen(channel: string): void {
     if (!this.ready || !this.socket || this.socket.destroyed) return;
+    this.pendingQueryAcks.push({ kind: "listen", channels: [channel] });
     this.socket.write(encodeSimpleQuery(`LISTEN "${channel}"`));
   }
 
   private sendUnlisten(channel: string): void {
     if (!this.ready || !this.socket || this.socket.destroyed) return;
+    this.pendingQueryAcks.push({ kind: "unlisten" });
     this.socket.write(encodeSimpleQuery(`UNLISTEN "${channel}"`));
   }
 }

@@ -91,7 +91,7 @@ AS $$
 DECLARE
   v_intent_id TEXT;
 BEGIN
-  IF NEW."businessType" IS NULL THEN
+  IF NULLIF(NEW."businessType", '') IS NULL THEN
     RETURN NEW;
   END IF;
 
@@ -120,14 +120,18 @@ BEGIN
       COALESCE(NEW."createdAt", CURRENT_TIMESTAMP),
       CURRENT_TIMESTAMP
     )
-    ON CONFLICT ("dedupeKey") DO NOTHING;
+    ON CONFLICT DO NOTHING;
 
-    PERFORM pg_catalog.pg_notify('jg_duty_notification_outbox', NEW."businessType");
+    PERFORM pg_catalog.pg_notify(
+      'jg_duty_notification_outbox',
+      pg_catalog.left(COALESCE(NEW."businessType", ''), 200)
+    );
   ELSIF NEW."action" IN ('dispatch_claimed', 'accepted', 'failed', 'unknown', 'cancelled')
     AND NEW."metadata" IS NOT NULL
     AND pg_catalog.jsonb_typeof(NEW."metadata") = 'object'
+    AND pg_catalog.jsonb_typeof(NEW."metadata"->'intentId') = 'string'
   THEN
-    v_intent_id := NEW."metadata"->>'intentId';
+    v_intent_id := NULLIF(NEW."metadata"->>'intentId', '');
     IF v_intent_id IS NOT NULL THEN
       UPDATE public."DutyNotificationOutbox"
       SET "status" = 'dispatched',
@@ -165,12 +169,14 @@ BEGIN
   IF NEW."action" <> 'system_notification'
     OR NEW."metadata" IS NULL
     OR pg_catalog.jsonb_typeof(NEW."metadata") <> 'object'
+    OR pg_catalog.jsonb_typeof(NEW."metadata"->'kind') <> 'string'
+    OR pg_catalog.jsonb_typeof(NEW."metadata"->'event') <> 'string'
   THEN
     RETURN NEW;
   END IF;
 
-  v_kind := NEW."metadata"->>'kind';
-  v_event := NEW."metadata"->>'event';
+  v_kind := NULLIF(NEW."metadata"->>'kind', '');
+  v_event := NULLIF(NEW."metadata"->>'event', '');
   IF v_kind IS NULL OR v_event IS NULL THEN
     RETURN NEW;
   END IF;
@@ -200,9 +206,12 @@ BEGIN
       COALESCE(NEW."createdAt", CURRENT_TIMESTAMP),
       CURRENT_TIMESTAMP
     )
-    ON CONFLICT ("dedupeKey") DO NOTHING;
+    ON CONFLICT DO NOTHING;
 
-    PERFORM pg_catalog.pg_notify('jg_duty_notification_outbox', v_kind);
+    PERFORM pg_catalog.pg_notify(
+      'jg_duty_notification_outbox',
+      pg_catalog.left(COALESCE(v_kind, ''), 200)
+    );
   ELSIF v_event IN (
     'dispatch_claimed',
     'dispatch_started',
@@ -211,8 +220,8 @@ BEGIN
     'unknown',
     'cancelled',
     'dispatch_result'
-  ) THEN
-    v_intent_id := NEW."metadata"->>'intentId';
+  ) AND pg_catalog.jsonb_typeof(NEW."metadata"->'intentId') = 'string' THEN
+    v_intent_id := NULLIF(NEW."metadata"->>'intentId', '');
     IF v_intent_id IS NOT NULL THEN
       UPDATE public."DutyNotificationOutbox"
       SET "status" = 'dispatched',
@@ -247,7 +256,10 @@ SET search_path = pg_catalog, public
 AS $$
 BEGIN
   IF NEW."status" = 'queued' AND (TG_OP = 'INSERT' OR OLD."status" IS DISTINCT FROM 'queued') THEN
-    PERFORM pg_catalog.pg_notify('jg_contract_document_jobs', TG_TABLE_NAME || ':' || NEW."id");
+    PERFORM pg_catalog.pg_notify(
+      'jg_contract_document_jobs',
+      pg_catalog.left(COALESCE(TG_TABLE_NAME || ':' || NEW."id", ''), 200)
+    );
   END IF;
   RETURN NEW;
 END $$;
@@ -301,16 +313,17 @@ SELECT
   CURRENT_TIMESTAMP
 FROM public."AuditLog" queued
 WHERE queued."action" = 'queued'
-  AND queued."businessType" IS NOT NULL
+  AND NULLIF(queued."businessType", '') IS NOT NULL
   AND NOT EXISTS (
     SELECT 1
     FROM public."AuditLog" outcome
     WHERE outcome."businessType" = queued."businessType"
       AND outcome."metadata" IS NOT NULL
       AND pg_catalog.jsonb_typeof(outcome."metadata") = 'object'
+      AND pg_catalog.jsonb_typeof(outcome."metadata"->'intentId') = 'string'
       AND outcome."metadata"->>'intentId' = queued."id"
   )
-ON CONFLICT ("dedupeKey") DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO public."DutyNotificationOutbox" (
   "id",
@@ -339,7 +352,9 @@ FROM public."ApprovalActionLog" queued
 WHERE queued."action" = 'system_notification'
   AND queued."metadata" IS NOT NULL
   AND pg_catalog.jsonb_typeof(queued."metadata") = 'object'
-  AND queued."metadata"->>'kind' IS NOT NULL
+  AND pg_catalog.jsonb_typeof(queued."metadata"->'kind') = 'string'
+  AND NULLIF(queued."metadata"->>'kind', '') IS NOT NULL
+  AND pg_catalog.jsonb_typeof(queued."metadata"->'event') = 'string'
   AND queued."metadata"->>'event' = 'queued'
   AND NOT EXISTS (
     SELECT 1
@@ -348,6 +363,9 @@ WHERE queued."action" = 'system_notification'
       AND receipt."action" = 'system_notification'
       AND receipt."metadata" IS NOT NULL
       AND pg_catalog.jsonb_typeof(receipt."metadata") = 'object'
+      AND pg_catalog.jsonb_typeof(receipt."metadata"->'kind') = 'string'
+      AND pg_catalog.jsonb_typeof(receipt."metadata"->'intentId') = 'string'
+      AND pg_catalog.jsonb_typeof(receipt."metadata"->'event') = 'string'
       AND receipt."metadata"->>'kind' = queued."metadata"->>'kind'
       AND receipt."metadata"->>'intentId' = queued."id"
       AND receipt."metadata"->>'event' IN (
@@ -360,7 +378,7 @@ WHERE queued."action" = 'system_notification'
         'dispatch_result'
       )
   )
-ON CONFLICT ("dedupeKey") DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- ============================================================================
 -- 6. Least-privilege grants for runtime & backup roles (never PUBLIC / WITH GRANT OPTION)

@@ -141,6 +141,7 @@ describe("ContractDocumentProcessor", () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       },
       contractDocumentComparison: {
+        findFirst: jest.fn().mockResolvedValue(null),
         findUnique: jest.fn(),
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       },
@@ -212,6 +213,7 @@ describe("ContractDocumentProcessor", () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       },
       contractDocumentComparison: {
+        findFirst: jest.fn().mockResolvedValue(null),
         findUnique: jest.fn(),
         updateMany: jest.fn().mockResolvedValue({ count: 1 })
       },
@@ -294,7 +296,7 @@ describe("ContractDocumentProcessor", () => {
     }
   });
 
-  it("skips idle UPDATE recovery writes during backgroundProbe when all three job tables are idle", async () => {
+  it("skips idle UPDATE recovery writes during backgroundProbe when all four job tables are idle", async () => {
     const prisma = makePrisma();
     const processor = new ContractDocumentProcessor(
       prisma as unknown as PrismaService,
@@ -304,12 +306,52 @@ describe("ContractDocumentProcessor", () => {
     const worked = await processor.processNext({ backgroundProbe: true });
     expect(worked).toBe(false);
     expect(prisma.contractLayoutPreviewJob.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.contractDocumentComparison.findFirst).toHaveBeenCalledTimes(1);
     expect(prisma.contractOfflineRevision.findFirst).toHaveBeenCalledTimes(1);
     expect(prisma.contractGeneratedDocument.findFirst).toHaveBeenCalledTimes(1);
     expect(prisma.contractLayoutPreviewJob.updateMany).not.toHaveBeenCalled();
     expect(prisma.contractGeneratedDocument.updateMany).not.toHaveBeenCalled();
     expect(prisma.contractOfflineRevision.updateMany).not.toHaveBeenCalled();
     expect(prisma.contractDocumentComparison.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("runs expired-job recovery BEFORE claiming a queued ContractOfflineRevision when a ContractDocumentComparison lease expired", async () => {
+    const prisma = makePrisma();
+    const processor = new ContractDocumentProcessor(
+      prisma as unknown as PrismaService,
+      {} as never,
+      {} as never
+    );
+
+    // First idle pass sets initialRecoveryDone = true
+    expect(await processor.processNext({ backgroundProbe: true })).toBe(false);
+    expect(prisma.contractDocumentComparison.updateMany).not.toHaveBeenCalled();
+
+    // Now a queued offline revision coexists with an expired processing comparison.
+    // backgroundProbe MUST detect the expired comparison and run recoverExpiredJobs()
+    // BEFORE claimOfflineRevision() executes (preventing false permanent failure).
+    const callOrder: string[] = [];
+    prisma.contractDocumentComparison.findFirst.mockResolvedValueOnce({ id: "cmp-expired-1" });
+    prisma.contractOfflineRevision.findFirst
+      .mockResolvedValueOnce({ id: "rev-queued-1", status: "queued" }) // probe
+      .mockImplementationOnce(async () => {
+        callOrder.push("claimOfflineRevision");
+        return null;
+      }); // claimOfflineRevision
+    prisma.contractDocumentComparison.updateMany.mockImplementationOnce(async () => {
+      callOrder.push("recoverComparison");
+      return { count: 1 };
+    });
+
+    await processor.processNext({ backgroundProbe: true });
+    expect(callOrder).toEqual(["recoverComparison", "claimOfflineRevision"]);
+    expect(prisma.contractDocumentComparison.updateMany).toHaveBeenCalledTimes(1);
+
+    // Orphaned expired comparison when all other 3 tables are idle is also recovered!
+    prisma.contractDocumentComparison.findFirst.mockResolvedValueOnce({ id: "cmp-orphan-1" });
+    prisma.contractOfflineRevision.findFirst.mockResolvedValue(null);
+    await processor.processNext({ backgroundProbe: true });
+    expect(prisma.contractDocumentComparison.updateMany).toHaveBeenCalledTimes(2);
   });
 
   it("publishes the qualified preview pointer inside the existing worker transaction", async () => {

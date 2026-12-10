@@ -32,7 +32,27 @@ describe("Migration #383 SQL contract (DutyNotificationOutbox & LISTEN/NOTIFY wa
     expect(executableSql).toContain('WHERE "status" = \'pending\'');
     expect(executableSql).toContain('CREATE INDEX IF NOT EXISTS "DutyNotificationOutbox_processing_lockedAt_idx"');
     expect(executableSql).toContain('WHERE "status" = \'processing\'');
-    expect(executableSql).toContain('ON CONFLICT ("dedupeKey") DO NOTHING');
+    // Unconstrained ON CONFLICT DO NOTHING prevents both PK ("id") and unique ("dedupeKey") 23505 commit aborts
+    expect(executableSql).toContain("ON CONFLICT DO NOTHING");
+    expect(executableSql).not.toMatch(/ON\s+CONFLICT\s*\(/iu);
+  });
+
+  it("guards triggers and backfill against commit-crashing pg_notify overflow and malformed JSON metadata", () => {
+    const executableSql = stripSqlComments(readFileSync(MIGRATION_383_PATH, "utf8"));
+
+    expect(executableSql).toContain("NULLIF(NEW.\"businessType\", '') IS NULL");
+    expect(executableSql).toContain("pg_catalog.jsonb_typeof(NEW.\"metadata\"->'kind') <> 'string'");
+    expect(executableSql).toContain("pg_catalog.jsonb_typeof(NEW.\"metadata\"->'event') <> 'string'");
+    expect(executableSql).toContain("pg_catalog.jsonb_typeof(NEW.\"metadata\"->'intentId') = 'string'");
+    expect(executableSql).toContain("pg_catalog.left(COALESCE(NEW.\"businessType\", ''), 200)");
+    expect(executableSql).toContain("pg_catalog.left(COALESCE(v_kind, ''), 200)");
+    expect(executableSql).toContain("pg_catalog.left(COALESCE(TG_TABLE_NAME || ':' || NEW.\"id\", ''), 200)");
+    // Every pg_notify call must truncate its payload well under PG's 8000-byte limit
+    const notifyCalls = executableSql.match(/pg_catalog\.pg_notify\([^;]+\);/gu) ?? [];
+    expect(notifyCalls.length).toBe(3);
+    for (const call of notifyCalls) {
+      expect(call).toContain("pg_catalog.left(");
+    }
   });
 
   it("installs partial active-job indexes and transactional pg_notify triggers for contract document jobs", () => {
@@ -43,8 +63,8 @@ describe("Migration #383 SQL contract (DutyNotificationOutbox & LISTEN/NOTIFY wa
     expect(executableSql).toContain('CREATE INDEX IF NOT EXISTS "ContractOfflineRevision_active_status_idx"');
     expect(executableSql).toContain('CREATE INDEX IF NOT EXISTS "ContractDocumentComparison_processing_startedAt_idx"');
 
-    expect(executableSql).toContain("pg_catalog.pg_notify('jg_contract_document_jobs'");
-    expect(executableSql).toContain("pg_catalog.pg_notify('jg_duty_notification_outbox'");
+    expect(executableSql).toMatch(/pg_catalog\.pg_notify\(\s*'jg_contract_document_jobs'/u);
+    expect(executableSql).toMatch(/pg_catalog\.pg_notify\(\s*'jg_duty_notification_outbox'/u);
     expect(executableSql).toContain('CREATE TRIGGER "jg_duty_outbox_audit_log_sync"');
     expect(executableSql).toContain('CREATE TRIGGER "jg_duty_outbox_action_log_sync"');
     expect(executableSql).toContain('CREATE TRIGGER "jg_notify_contract_layout_preview_job"');

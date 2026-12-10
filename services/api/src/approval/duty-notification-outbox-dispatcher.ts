@@ -231,15 +231,17 @@ export class DutyNotificationOutboxDispatcher {
         return { ...empty, reconciled };
       }
 
+      const staleNow = options.now ?? new Date();
       if (
         this.lastStaleRecoveryAt === 0 ||
-        now.getTime() - this.lastStaleRecoveryAt >= DUTY_OUTBOX_STALE_LOCK_MS
+        staleNow.getTime() - this.lastStaleRecoveryAt >= DUTY_OUTBOX_STALE_LOCK_MS
       ) {
-        this.lastStaleRecoveryAt = now.getTime();
-        await this.recoverStaleLocks(now);
+        await this.recoverStaleLocks(staleNow);
+        this.lastStaleRecoveryAt = staleNow.getTime();
       }
 
-      const claimed = await this.claimDueRows(readyKinds, now);
+      const claimNow = options.now ?? new Date();
+      const claimed = await this.claimDueRows(readyKinds, claimNow);
       if (claimed.length === 0) {
         return { ...empty, reconciled };
       }
@@ -264,14 +266,15 @@ export class DutyNotificationOutboxDispatcher {
           }
           await this.markDispatched(
             rows.map((row) => row.id),
-            now
+            options.now ?? new Date()
           );
           dispatched += rows.length;
         } catch (error) {
           const reason = summarizeError(error);
+          const failedAt = options.now ?? new Date();
           for (const row of rows) {
             const isDead = row.attempts >= DUTY_OUTBOX_MAX_ATTEMPTS;
-            await this.markFailedAttempt(row, isDead, reason, now);
+            await this.markFailedAttempt(row, isDead, reason, failedAt);
             if (isDead) dead += 1;
             else retried += 1;
           }
@@ -295,9 +298,20 @@ export class DutyNotificationOutboxDispatcher {
     const staleBefore = new Date(now.getTime() - DUTY_OUTBOX_STALE_LOCK_MS);
     await this.prisma.$executeRaw(Prisma.sql`
       UPDATE public."DutyNotificationOutbox"
-      SET "status" = 'pending',
+      SET "status" = CASE
+            WHEN "attempts" >= ${DUTY_OUTBOX_MAX_ATTEMPTS} THEN 'dead'
+            ELSE 'pending'
+          END,
           "lockedAt" = NULL,
-          "nextAttemptAt" = ${now},
+          "nextAttemptAt" = CASE
+            WHEN "attempts" >= ${DUTY_OUTBOX_MAX_ATTEMPTS} THEN "nextAttemptAt"
+            ELSE ${now}
+          END,
+          "lastError" = CASE
+            WHEN "attempts" >= ${DUTY_OUTBOX_MAX_ATTEMPTS}
+              THEN COALESCE("lastError", 'stale_lock_max_attempts_exceeded')
+            ELSE "lastError"
+          END,
           "updatedAt" = ${now}
       WHERE "status" = 'processing'
         AND "lockedAt" < ${staleBefore}

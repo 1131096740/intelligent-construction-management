@@ -386,7 +386,7 @@ function unadmittedGroups383(groups) {
 function matchesBaseline383(baseline) {
   return baseline?.expectedDirectoryCount===383&&
     baseline.terminalMigration==='20261210080000_duty_notification_outbox_and_job_notify'&&
-    baseline.terminalMigrationChecksum==='57e4d919d1fce9b28b7ccef6b7e66e972ec4d83a9db3c50276d4a56ec3e6f906';
+    baseline.terminalMigrationChecksum==='61dc23e44b2930f76f08eac6b22551d2411b0e4a855812a4b8a56b0ebb901e7d';
 }
 module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353,
   commandFor354,unadmittedGroups354,matchesBaseline354,

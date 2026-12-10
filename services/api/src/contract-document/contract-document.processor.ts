@@ -211,19 +211,35 @@ export class ContractDocumentProcessor
     if (preview) {
       return { hasWork: true, hasExpiredProcessing: preview.status === "processing" };
     }
+    const expiredComparison =
+      typeof this.prisma.contractDocumentComparison?.findFirst === "function"
+        ? await this.prisma.contractDocumentComparison.findFirst({
+            where: { status: "processing", startedAt: { lt: expiredBefore } },
+            select: { id: true }
+          })
+        : null;
     const revision = await this.prisma.contractOfflineRevision.findFirst({
       where,
       select: { id: true, status: true }
     });
     if (revision) {
-      return { hasWork: true, hasExpiredProcessing: revision.status === "processing" };
+      return {
+        hasWork: true,
+        hasExpiredProcessing: revision.status === "processing" || Boolean(expiredComparison)
+      };
     }
     const document = await this.prisma.contractGeneratedDocument.findFirst({
       where,
       select: { id: true, status: true }
     });
     if (document) {
-      return { hasWork: true, hasExpiredProcessing: document.status === "processing" };
+      return {
+        hasWork: true,
+        hasExpiredProcessing: document.status === "processing" || Boolean(expiredComparison)
+      };
+    }
+    if (expiredComparison) {
+      return { hasWork: true, hasExpiredProcessing: true };
     }
     return { hasWork: false, hasExpiredProcessing: false };
   }
