@@ -5,6 +5,7 @@ import {
 import * as ExcelJS from "exceljs";
 import * as approvalPdfRenderer from "../approval/approval-pdf-html-renderer";
 import { GeneralProcurementService } from "../general-procurement/general-procurement.service";
+import { ExpenseClaimService } from "./expense-claim.service";
 import { renderExpenseClaimApprovalForm } from "./expense-claim-approval-form-renderer";
 import {
   autoCloseLinkedProcurementsOnApproval,
@@ -760,6 +761,73 @@ describe("expense-claim merged procurement rules (M1)", () => {
       });
       expect(texts.some((t) => t.includes("合并报销（共2单合计¥250.00，单号BX-20261211-001）"))).toBe(true);
       expect(texts.some((t) => t.includes("不含待确定金额及合并报销整单金额"))).toBe(true);
+    });
+  });
+
+  describe("ExpenseClaimService.editReturnedDraft non-reimbursement guard", () => {
+    it("rejects linking procurements on returned incidental_expense or loan drafts with BadRequestException (400)", async () => {
+      const updatedAt = new Date("2026-12-10T08:00:00.000Z");
+      const makeService = (claimType: "incidental_expense" | "loan") => {
+        const tx = {
+          expenseClaim: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: "claim-1",
+              claimType,
+              generalProcurementId: null,
+              spotProcurementId: null,
+              linkedProcurementKind: null,
+              actualPurchaseBatchId: null,
+              handledByUserId: "user-1",
+              applicantUserId: "user-1",
+              status: "returned",
+              updatedAt
+            })
+          },
+          expenseClaimProcurementLink: {
+            findMany: jest.fn().mockResolvedValue([])
+          },
+          $queryRaw: jest.fn().mockResolvedValue([{ isActive: true }])
+        };
+        const prisma = {
+          $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) =>
+            cb(tx)
+          )
+        };
+        return new ExpenseClaimService(
+          prisma as never,
+          {} as never,
+          { record: jest.fn() } as never
+        );
+      };
+
+      const incidentalSvc = makeService("incidental_expense");
+      await expect(
+        incidentalSvc.editReturnedDraft("claim-1", "user-1", {
+          expectedUpdatedAt: updatedAt.toISOString(),
+          reason: "修改零星费用",
+          requestedAmountCents: "10000",
+          generalProcurementId: "gp-1"
+        })
+      ).rejects.toThrow(new BadRequestException("只有费用报销可以关联采购申请"));
+
+      await expect(
+        incidentalSvc.editReturnedDraft("claim-1", "user-1", {
+          expectedUpdatedAt: updatedAt.toISOString(),
+          reason: "修改零星费用",
+          requestedAmountCents: "10000",
+          generalProcurementIds: ["gp-1"]
+        })
+      ).rejects.toThrow(new BadRequestException("只有费用报销可以关联采购申请"));
+
+      const loanSvc = makeService("loan");
+      await expect(
+        loanSvc.editReturnedDraft("claim-1", "user-1", {
+          expectedUpdatedAt: updatedAt.toISOString(),
+          reason: "修改员工借款",
+          requestedAmountCents: "10000",
+          spotProcurementId: "sp-1"
+        })
+      ).rejects.toThrow(new BadRequestException("只有费用报销可以关联采购申请"));
     });
   });
 });

@@ -2215,9 +2215,16 @@ export class ExpenseClaimService {
   async editReturnedDraft(claimId: string, actorUserId: string, input: EditReturnedExpenseClaimDto) {
     const reason = requiredText(input.reason, "事由不能为空");
     const hasLinkPatch = hasProcurementLinkPatch(input);
-    const patchedLinks = hasLinkPatch
-      ? normalizeProcurementLinkInput({ claimType: "reimbursement", ...input })
-      : null;
+    const hasNonEmptyLinkValues = Boolean(
+      input.generalProcurementId?.trim() ||
+        input.spotProcurementId?.trim() ||
+        (input.generalProcurementIds ?? []).some(
+          (id) => typeof id === "string" && id.trim().length > 0
+        ) ||
+        (input.spotProcurementIds ?? []).some(
+          (id) => typeof id === "string" && id.trim().length > 0
+        )
+    );
     return this.prisma.$transaction(async (tx) => {
       const [source, preLinks] = await Promise.all([
         tx.expenseClaim.findUnique({
@@ -2232,13 +2239,17 @@ export class ExpenseClaimService {
         }),
         readActiveProcurementLinksForClaim(tx, claimId)
       ]);
-      if (source && hasLinkPatch) {
-        normalizeProcurementLinkInput({
-          claimType: source.claimType,
-          ...input,
-          actualPurchaseBatchId: source.actualPurchaseBatchId
-        });
+      if (hasLinkPatch && source && source.claimType !== "reimbursement" && hasNonEmptyLinkValues) {
+        throw new BadRequestException("只有费用报销可以关联采购申请");
       }
+      const prePatchedLinks =
+        hasLinkPatch && source?.claimType === "reimbursement"
+          ? normalizeProcurementLinkInput({
+              claimType: source.claimType,
+              ...input,
+              actualPurchaseBatchId: source.actualPurchaseBatchId
+            })
+          : null;
       if (input.paymentSubjectKind === "company" && input.companyEntityId?.trim()) {
         await lockMasterDataRow(tx, "CompanyEntity", input.companyEntityId.trim(), "share");
       }
@@ -2246,14 +2257,14 @@ export class ExpenseClaimService {
         ...new Set([
           ...(source?.generalProcurementId && !source.actualPurchaseBatchId ? [source.generalProcurementId] : []),
           ...preLinks.map((l) => l.generalProcurementId).filter((v): v is string => Boolean(v)),
-          ...(patchedLinks?.kind === "general" ? patchedLinks.ids : [])
+          ...(prePatchedLinks?.kind === "general" ? prePatchedLinks.ids : [])
         ])
       ];
       const preSpIds = [
         ...new Set([
           ...(source?.spotProcurementId ? [source.spotProcurementId] : []),
           ...preLinks.map((l) => l.spotProcurementId).filter((v): v is string => Boolean(v)),
-          ...(patchedLinks?.kind === "spot_material" ? patchedLinks.ids : [])
+          ...(prePatchedLinks?.kind === "spot_material" ? prePatchedLinks.ids : [])
         ])
       ];
       if (preGpIds.length) await lockProcurementsInCanonicalOrder(tx, "general", preGpIds);
@@ -2272,12 +2283,19 @@ export class ExpenseClaimService {
       if (!isEditableExpenseDraft(claim) || claim.updatedAt.getTime() !== new Date(input.expectedUpdatedAt).getTime()) {
         throw new ConflictException("费用草稿状态或版本已变化，请刷新后重试");
       }
-      if (hasLinkPatch) {
-        normalizeProcurementLinkInput({
-          claimType: claim.claimType,
-          ...input,
-          actualPurchaseBatchId: claim.actualPurchaseBatchId
-        });
+      if (hasLinkPatch && claim.claimType !== "reimbursement" && hasNonEmptyLinkValues) {
+        throw new BadRequestException("只有费用报销可以关联采购申请");
+      }
+      const applyReimbursementLinkPatch =
+        hasLinkPatch && claim.claimType === "reimbursement";
+      const patchedLinks = applyReimbursementLinkPatch
+        ? normalizeProcurementLinkInput({
+            claimType: claim.claimType,
+            ...input,
+            actualPurchaseBatchId: claim.actualPurchaseBatchId
+          })
+        : null;
+      if (applyReimbursementLinkPatch) {
         if (claim.applicantUserId !== actorUserId) {
           const isProxy = await hasComprehensiveProxyRole(tx, actorUserId, claim.projectId);
           if (!isProxy) {
@@ -2344,7 +2362,7 @@ export class ExpenseClaimService {
           requestedAmountCents = positiveCents(input.requestedAmountCents, "申请金额必须大于零");
         }
       }
-      if (hasLinkPatch) {
+      if (applyReimbursementLinkPatch) {
         if (patchedLinks) {
           await validateEligibleProcurementsForReimbursement(tx, {
             kind: patchedLinks.kind,
@@ -2402,7 +2420,7 @@ export class ExpenseClaimService {
           throw new ConflictException("关联的零星材料采购申请已办结或状态已变化，不能修改报销草稿");
         }
       }
-      const nextLinkedProcurementKind = hasLinkPatch
+      const nextLinkedProcurementKind = applyReimbursementLinkPatch
         ? patchedLinks?.kind ?? null
         : claim.linkedProcurementKind ?? null;
       const effectiveCostBearingUpdate =
@@ -2465,7 +2483,7 @@ export class ExpenseClaimService {
           reason,
           requestedAmountCents,
           ...(requestedAmountYuan === undefined ? {} : { requestedAmountYuan }),
-          ...(hasLinkPatch ? { linkedProcurementKind: nextLinkedProcurementKind } : {}),
+          ...(applyReimbursementLinkPatch ? { linkedProcurementKind: nextLinkedProcurementKind } : {}),
           ...paymentSubjectUpdate,
           ...costBearingCompany,
           ...(nextLinkedProcurementKind !== null && claim.claimType !== "loan"
@@ -2480,7 +2498,7 @@ export class ExpenseClaimService {
       });
       // Phase (c): Insert new target links AFTER ExpenseClaim.linkedProcurementKind is updated
       // so jg_guard_expense_claim_procurement_link() sees the matching linkedProcurementKind.
-      if (hasLinkPatch) {
+      if (applyReimbursementLinkPatch) {
         await syncDraftProcurementLinksInTransaction(tx, {
           claimId: claim.id,
           actorUserId,

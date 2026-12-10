@@ -782,7 +782,8 @@ export class SpotProcurementReadService {
           firstSubmittedAt: true,
           submittedAt: true,
           lockedAt: true,
-          invalidatedAt: true
+          invalidatedAt: true,
+          actualCostCents: true
         }
       }),
       this.prisma.spotProcurementDiscrepancy.findFirst({
@@ -884,19 +885,33 @@ export class SpotProcurementReadService {
         !["voided", "invalidated", "rejected"].includes(payment.status) &&
         !isUntouchedSpotPlaceholderPayment(payment)
     );
+    const hasPendingRevisionVersion = versions.some(
+      (version) => version.status === "approval_pending"
+    );
+    const hasBlockingReceipt =
+      receipt != null &&
+      (receipt.invalidatedAt ?? null) === null &&
+      (["submitted", "reviewed", "locked"].includes(receipt.status) ||
+        (receipt.actualCostCents ?? 0n) > 0n);
     const advanceReimburseBlockedReason =
       procurement.status !== "approved_in_progress" ||
       procurement.closedAt != null ||
       procurement.abandonedAt != null ||
       procurement.voidedAt != null
         ? "当前零星采购状态不可发起垫付报销"
-        : activeBatch
-          ? "已登记实际采购批次，请走对应批次报销"
-          : activeAdvanceClaims.length > 0
-            ? `已关联合并报销单 ${activeAdvanceClaims[0].code}，不可重复发起`
-            : blockingSpotPayment
-              ? `已存在有效付款单 ${blockingSpotPayment.code}，不能同时发起垫付报销`
-              : null;
+        : hasPendingRevisionVersion ||
+            (currentVersion.status !== undefined &&
+              currentVersion.status !== "approved")
+          ? "存在审批中的修订版本，不能发起垫付报销"
+          : hasBlockingReceipt
+            ? "已确认收货成本，不能发起垫付报销"
+            : activeBatch
+              ? "已登记实际采购批次，请走对应批次报销"
+              : activeAdvanceClaims.length > 0
+                ? `已关联合并报销单 ${activeAdvanceClaims[0].code}，不可重复发起`
+                : blockingSpotPayment
+                  ? `已存在有效付款单 ${blockingSpotPayment.code}，不能同时发起垫付报销`
+                  : null;
     const canAdvanceReimburse = advanceReimburseBlockedReason === null;
     const mergedReimbursementClaim =
       activeAdvanceClaims.find((claim) => claim.viaProcurementLink) ??
@@ -2292,7 +2307,8 @@ export class SpotProcurementReadService {
       refunds,
       activeProcurementLinks,
       activeLegacyClaims,
-      activeBatches
+      activeBatches,
+      pendingRevisionVersions
     ] =
       await Promise.all([
         this.prisma.project.findMany({
@@ -2330,6 +2346,8 @@ export class SpotProcurementReadService {
             firstSubmittedAt: true,
             submittedAt: true,
             lockedAt: true,
+            invalidatedAt: true,
+            actualCostCents: true,
             updatedAt: true
           }
         }),
@@ -2390,8 +2408,22 @@ export class SpotProcurementReadService {
               },
               select: { procurementId: true }
             })
+          : Promise.resolve([]),
+        typeof (this.prisma as { spotProcurementVersion?: { findMany?: unknown } }).spotProcurementVersion?.findMany === "function"
+          ? this.prisma.spotProcurementVersion.findMany({
+              where: {
+                procurementId: { in: procurementIds },
+                status: "approval_pending"
+              },
+              select: { procurementId: true, status: true }
+            })
           : Promise.resolve([])
       ]);
+    const pendingRevisionSpotIds = new Set(
+      pendingRevisionVersions
+        .filter((version) => version.status === "approval_pending")
+        .map((version) => version.procurementId)
+    );
     const listClaimIds = [
       ...new Set(activeProcurementLinks.map((link) => link.expenseClaimId))
     ];
@@ -2537,21 +2569,33 @@ export class SpotProcurementReadService {
           !["voided", "invalidated", "rejected"].includes(payment.status) &&
           !isUntouchedSpotPlaceholderPayment(payment)
       );
+      const hasPendingRevision =
+        pendingRevisionSpotIds.has(row.id) ||
+        (version.status !== undefined && version.status !== "approved");
+      const hasBlockingReceipt =
+        receipt != null &&
+        (receipt.invalidatedAt ?? null) === null &&
+        (["submitted", "reviewed", "locked"].includes(receipt.status) ||
+          (receipt.actualCostCents ?? 0n) > 0n);
       const rowAdvanceBlockedReason =
         row.status !== "approved_in_progress" ||
         row.closedAt != null ||
         row.abandonedAt != null ||
         row.voidedAt != null
           ? "当前零星采购状态不可发起垫付报销"
-          : hasActiveBatch
-            ? "已登记实际采购批次，请走对应批次报销"
-            : activeLink
-              ? `已关联合并报销单 ${activeLink.expenseClaim.code}，不可重复发起`
-              : activeLegacy
-                ? `已关联报销单 ${activeLegacy.code}，不可重复发起`
-                : blockingPayment
-                  ? `已存在有效付款单 ${blockingPayment.code}，不能同时发起垫付报销`
-                  : null;
+          : hasPendingRevision
+            ? "存在审批中的修订版本，不能发起垫付报销"
+            : hasBlockingReceipt
+              ? "已确认收货成本，不能发起垫付报销"
+              : hasActiveBatch
+                ? "已登记实际采购批次，请走对应批次报销"
+                : activeLink
+                  ? `已关联合并报销单 ${activeLink.expenseClaim.code}，不可重复发起`
+                  : activeLegacy
+                    ? `已关联报销单 ${activeLegacy.code}，不可重复发起`
+                    : blockingPayment
+                      ? `已存在有效付款单 ${blockingPayment.code}，不能同时发起垫付报销`
+                      : null;
       const mergedLinkCount = activeLink
         ? listLinkedCountByClaimId.get(activeLink.expenseClaim.id) ?? 1
         : null;
