@@ -125,6 +125,7 @@ type ApprovalLogLike = {
 export interface BuildFundAccountHistoryDetailsInput {
   tx: Prisma.TransactionClient;
   persisted: PersistedAccount[];
+  allAccountNames?: Array<{ id: string; scopeKey: string; kind: string }>;
   scopes: AccountScope[];
   companies: Array<{ id: string; name: string }>;
   availableByAccount: Map<string, Awaited<ReturnType<typeof availableRegisteredBalance>>>;
@@ -318,16 +319,27 @@ export async function buildFundAccountHistoryDetails(
   input: BuildFundAccountHistoryDetailsInput
 ): Promise<FundAccountHistoryDetailsResult> {
   const {
-    tx, persisted, scopes, companies, availableByAccount,
+    tx, persisted, allAccountNames, scopes, companies, availableByAccount,
     approvalLogs, actorName, validPending, reviewable, reviewerAvailable, roles, actorUserId
   } = input;
 
   const accountIds = persisted.map(account => account.id);
   const scopeByKey = new Map(scopes.map(scope => [scope.scopeKey, scope]));
-  const accountNameById = new Map(
-    persisted.map(account => [account.id, scopeByKey.get(account.scopeKey)?.name ?? (account.kind === "public_cash" ? "公共现金" : "资金账户")])
-  );
   const companyNameById = new Map(companies.map(company => [company.id, company.name]));
+  const resolveAccountName = (account: { scopeKey: string; kind: string }) => {
+    const scopeName = scopeByKey.get(account.scopeKey)?.name;
+    if (scopeName) return scopeName;
+    if (account.kind === "public_cash" || account.scopeKey === "public_cash") return "公共现金";
+    if (account.scopeKey.startsWith("company:")) {
+      const companyId = account.scopeKey.slice("company:".length);
+      const companyName = companyNameById.get(companyId);
+      if (companyName) return companyName;
+    }
+    return "资金账户";
+  };
+  const accountNameById = new Map(
+    (allAccountNames ?? persisted).map(account => [account.id, resolveAccountName(account)])
+  );
 
   const allRegs = persisted.flatMap(account => account.registrations);
   const sourceBatchById = new Map(allRegs.flatMap(reg => reg.sources.map(source => [source.id, source])));

@@ -59,7 +59,7 @@ export class PersonnelLifecycleService {
   async preview(actorId: string, input: PersonnelChangeDto): Promise<Preview> {
     const command = normalize(input);
     const needsSimulatedWrites =
-      (input.action === "rehire" && (command.additions.length > 0 || command.removals.length > 0)) ||
+      (input.action === "rehire" && (command.additions.length > 0 || command.removals.length > 0 || command.rosterChanges.length > 0)) ||
       command.additions.length > 1 ||
       (command.additions.length === 1 && (command.removals.length > 0 || command.rosterChanges.length > 0));
 
@@ -234,7 +234,7 @@ export class PersonnelLifecycleService {
 
     const needsSimulatedWrites =
       !previewOnly ||
-      (input.action === "rehire" && (command.additions.length > 0 || command.removals.length > 0)) ||
+      (input.action === "rehire" && (command.additions.length > 0 || command.removals.length > 0 || command.rosterChanges.length > 0)) ||
       command.additions.length > 1 ||
       (command.additions.length === 1 && (command.removals.length > 0 || command.rosterChanges.length > 0));
     if (input.action === "rehire" && needsSimulatedWrites) {

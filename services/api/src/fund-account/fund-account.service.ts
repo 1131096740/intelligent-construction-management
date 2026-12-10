@@ -64,21 +64,24 @@ export class FundAccountService {
         : undefined;
       const includePublicCash = !targetScopeKey || targetScopeKey === "public_cash";
 
-      const [companies, persisted] = await Promise.all([
-        targetScopeKey === "public_cash"
-          ? Promise.resolve([])
-          : tx.companyEntity.findMany({
-              ...(targetCompanyId ? { where: { id: targetCompanyId } } : {}),
-              orderBy: { name: "asc" }
-            }),
+      const [allCompanies, persisted, allAccountNames] = await Promise.all([
+        tx.companyEntity.findMany({ orderBy: { name: "asc" } }),
         tx.registeredFundAccount.findMany({
           ...(targetScopeKey ? { where: { scopeKey: targetScopeKey } } : {}),
           include: {
             registrations: { include: { sources: true } },
             publicCashCustody: { select: { currentCustodianId: true } }
           }
-        })
+        }),
+        targetScopeKey
+          ? tx.registeredFundAccount.findMany({ select: { id: true, scopeKey: true, kind: true } })
+          : Promise.resolve(undefined)
       ]);
+      const companies = targetScopeKey === "public_cash"
+        ? []
+        : targetCompanyId
+          ? allCompanies.filter(company => company.id === targetCompanyId)
+          : allCompanies;
       const availableByAccount = new Map<string, Awaited<ReturnType<typeof availableRegisteredBalance>>>();
       for (const account of persisted) {
         const current = [...account.registrations].sort((a,b)=>b.version-a.version).find(row=>row.status === "confirmed");
@@ -119,8 +122,9 @@ export class FundAccountService {
       const historyDetails = await buildFundAccountHistoryDetails({
         tx,
         persisted,
+        allAccountNames,
         scopes,
-        companies,
+        companies: allCompanies,
         availableByAccount,
         approvalLogs,
         actorName,
@@ -132,14 +136,12 @@ export class FundAccountService {
       });
       const persistedByScope = new Map(persisted.map(account => [account.scopeKey, account]));
       const paymentsByAccountId = new Map<string, typeof payments>();
-      const paymentByExecutionId = new Map<string, (typeof payments)[number]>();
       for (const payment of payments) {
         if (payment.accountId) {
           const list = paymentsByAccountId.get(payment.accountId);
           if (list) list.push(payment);
           else paymentsByAccountId.set(payment.accountId, [payment]);
         }
-        paymentByExecutionId.set(payment.executionId, payment);
       }
       const approvalLogsByInstanceId = new Map<string, Array<(typeof approvalLogs)[number]>>();
       for (const log of approvalLogs) {

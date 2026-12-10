@@ -1117,7 +1117,7 @@ export class PermissionGuard implements CanActivate {
         JOIN "ContractDocumentComparison" cmp ON cmp."id" = diff."comparisonId"
         LEFT JOIN "ContractOfflineRevision" rev ON rev."id" = cmp."offlineRevisionId"
         LEFT JOIN "ContractNegotiationRound" rnd ON rnd."id" = cmp."negotiationRoundId"
-        JOIN "ContractVersion" cv ON cv."id" = COALESCE(rev."contractVersionId", rnd."contractVersionId")
+        JOIN "ContractVersion" cv ON cv."id" = CASE WHEN cmp."offlineRevisionId" IS NOT NULL THEN rev."contractVersionId" ELSE rnd."contractVersionId" END
         JOIN "Contract" c ON c."id" = cv."contractId"
         WHERE diff."id" = ${differenceId}
         LIMIT 1

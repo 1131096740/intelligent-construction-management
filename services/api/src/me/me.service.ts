@@ -33,7 +33,7 @@ import { generalProcurementActor } from "../general-procurement/general-procurem
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { loadPositionsByIdsCached } from "../auth/position-catalog-cache";
 import { getRequestAuthContext } from "../auth/request-auth-context";
-import { getMeCachedEntry, setMeCachedEntry } from "./me-read-cache";
+import { getMeCachedEntry, getMeReadCacheEpoch, ME_READ_CACHE_TTL_MS, setMeCachedEntry } from "./me-read-cache";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Optional } from "@nestjs/common";
 import { Prisma, type ContractVersion } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
@@ -122,6 +122,7 @@ export type WorkItemKind =
   | "blocker";
 
 const workItemExpenseDutyIndexes = Symbol("expenseDutyIndexes");
+const scopeGlobalRoleKeys = Symbol("scopeGlobalRoleKeys");
 
 export interface WorkItem {
   contractRelationshipLabel?: string; signingParty?: string; accountingEffect?: string;
@@ -573,6 +574,7 @@ export class MeService {
   }
 
   async getWorkbenchSummary(userId: string): Promise<WorkbenchSummary> {
+    const loadEpoch = getMeReadCacheEpoch();
     const scopes = await this.loadProjectRoleScopes(userId);
     const scopeFingerprint = roleScopesFingerprint(scopes);
     const cached = getMeCachedEntry<{ scopeFingerprint: string; summary: WorkbenchSummary }>(
@@ -777,11 +779,20 @@ export class MeService {
       visibleProjectCount: scopes.length,
       cards
     };
-    setMeCachedEntry(this.prisma, "summary", userId, { scopeFingerprint, summary });
+    setMeCachedEntry(
+      this.prisma,
+      "summary",
+      userId,
+      { scopeFingerprint, summary },
+      ME_READ_CACHE_TTL_MS,
+      Date.now(),
+      loadEpoch
+    );
     return summary;
   }
 
   async getWorkItems(userId: string): Promise<WorkItemsReadModel> {
+    const loadEpoch = getMeReadCacheEpoch();
     const evaluatedAt = new Date();
     const scopes = await this.loadProjectRoleScopes(userId);
     const scopeFingerprint = roleScopesFingerprint(scopes);
@@ -893,7 +904,15 @@ export class MeService {
       // 分组计数取全量 pending（不受 30 条截断影响），摘要由投影层取前 3 条。
       groups: groupWorkItems(pending)
     };
-    setMeCachedEntry(this.prisma, "workItems", userId, { scopeFingerprint, result });
+    setMeCachedEntry(
+      this.prisma,
+      "workItems",
+      userId,
+      { scopeFingerprint, result },
+      ME_READ_CACHE_TTL_MS,
+      Date.now(),
+      loadEpoch
+    );
     return result;
   }
 
@@ -922,6 +941,7 @@ export class MeService {
   }
 
   private async readAuthorizedNotices(userId: string) {
+    const loadEpoch = getMeReadCacheEpoch();
     const scopes = await this.loadProjectRoleScopes(userId);
     const scopeFingerprint = roleScopesFingerprint(scopes);
     const cached = getMeCachedEntry<{
@@ -954,7 +974,15 @@ export class MeService {
     const noticeItems = [...pending, ...independent];
     const snapshot = workItemNoticeSnapshot(noticeItems);
     const result = { scopeFingerprint, evaluatedAt, scopes, pending, noticeItems, snapshot };
-    setMeCachedEntry(this.prisma, "notices", userId, result);
+    setMeCachedEntry(
+      this.prisma,
+      "notices",
+      userId,
+      result,
+      ME_READ_CACHE_TTL_MS,
+      Date.now(),
+      loadEpoch
+    );
     return result;
   }
 
@@ -1980,7 +2008,7 @@ export class MeService {
       ...projectMembers.map((member) => member.projectId)
     ]);
 
-    return activeProjects
+    const scopes: ProjectRoleScope[] & { [scopeGlobalRoleKeys]?: RoleKey[] } = activeProjects
       .filter((project) => globalRoleKeys.length > 0 || localProjectIds.has(project.id))
       .map((project) => {
         const projectRoleKeys = [
@@ -1993,6 +2021,8 @@ export class MeService {
           roleKeys: resolveEffectiveRoleKeys(globalRoleKeys, projectRoleKeys)
         };
       });
+    scopes[scopeGlobalRoleKeys] = globalRoleKeys;
+    return scopes;
   }
 
   private projectIdsFor(scopes: ProjectRoleScope[], actions: BusinessAction[]) {
@@ -4628,11 +4658,15 @@ function projectExpenseApprovalTitle(expenseType: string) {
   return "项目支出审批";
 }
 
-function roleScopesFingerprint(scopes: readonly ProjectRoleScope[]): string {
-  return scopes
+function roleScopesFingerprint(
+  scopes: readonly ProjectRoleScope[] & { [scopeGlobalRoleKeys]?: readonly RoleKey[] }
+): string {
+  const globalPart = [...new Set(scopes[scopeGlobalRoleKeys] ?? [])].sort().join(",");
+  const projectPart = scopes
     .map((scope) => `${scope.projectId}:${[...scope.roleKeys].sort().join(",")}`)
     .sort()
     .join("|");
+  return `${globalPart}#${projectPart}`;
 }
 
 async function runBounded<T>(

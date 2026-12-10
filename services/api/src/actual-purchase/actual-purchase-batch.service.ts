@@ -107,8 +107,9 @@ export class ActualPurchaseBatchService {
     actorUserId: string,
     rawProjectIds: readonly (string | null)[]
   ): Promise<{ globalRoles: RoleKey[]; rolesByProject: Map<string, RoleKey[]> }> {
+    const hasNullProject = rawProjectIds.some((id) => !id);
     const projectIds = [...new Set(rawProjectIds.filter((id): id is string => typeof id === "string" && id.length > 0))];
-    if (projectIds.length <= 1) {
+    if (projectIds.length === 0 || (projectIds.length === 1 && !hasNullProject)) {
       const singleProjectId = projectIds[0] ?? null;
       const roles = await this.actorRoles(tx, actorUserId, singleProjectId);
       const rolesByProject = new Map<string, RoleKey[]>();

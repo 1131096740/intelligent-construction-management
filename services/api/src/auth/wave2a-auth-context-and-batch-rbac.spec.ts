@@ -526,4 +526,56 @@ describe("Wave 2A (#661) Auth Request Context, Position Catalog Cache & Batch RB
       expect(getMeCachedEntry(client, "summary", "u1")).toBeUndefined();
     });
   });
+
+  describe("Wave 2A Round-2 Audit Regression Guards (Position Miss Refresh & Guard Difference CASE)", () => {
+    it("observes a brand-new Position inserted out-of-band within 0ms and refreshes unknown IDs at most once per snapshot", async () => {
+      const rows = [{ id: "pos-1", key: "employee", name: "普通员工" }];
+      const prisma = {
+        position: {
+          findMany: jest.fn(async () => [...rows])
+        }
+      };
+      enablePositionCatalogCacheForClient(prisma);
+
+      expect(await loadPositionsByIdsCached(prisma as never, ["pos-1"])).toEqual([
+        { id: "pos-1", key: "employee", name: "普通员工" }
+      ]);
+      expect(prisma.position.findMany).toHaveBeenCalledTimes(1);
+
+      // Out-of-band insert immediately (0ms after initial snapshot load)
+      rows.push({ id: "pos-new", key: "finance_director", name: "财务主管" });
+      expect(await loadPositionsByIdsCached(prisma as never, ["pos-new"])).toEqual([
+        { id: "pos-new", key: "finance_director", name: "财务主管" }
+      ]);
+      expect(prisma.position.findMany).toHaveBeenCalledTimes(2);
+
+      // Permanently missing ID refreshes once on this snapshot, then does not spam DB
+      expect(await loadPositionsByIdsCached(prisma as never, ["pos-missing"])).toEqual([]);
+      expect(prisma.position.findMany).toHaveBeenCalledTimes(3);
+      expect(await loadPositionsByIdsCached(prisma as never, ["pos-missing"])).toEqual([]);
+      expect(prisma.position.findMany).toHaveBeenCalledTimes(3);
+    });
+
+    it("PermissionGuard uses fail-closed CASE WHEN offlineRevisionId IS NOT NULL for document differences", async () => {
+      const rawQueries: string[] = [];
+      const prisma = {
+        $queryRaw: jest.fn(async (sql: { strings: readonly string[] }) => {
+          rawQueries.push(sql.strings.join(" ? "));
+          return [];
+        })
+      };
+      const guard = new PermissionGuard(
+        { getAllAndOverride: jest.fn() } as never,
+        prisma as never
+      );
+      await expect(
+        (guard as unknown as { extractProjectIdFromContractDocumentDifference(id: string): Promise<string> })
+          .extractProjectIdFromContractDocumentDifference("diff-orphaned")
+      ).rejects.toThrow("合同文档资源不存在或当前账号无权访问");
+
+      expect(rawQueries).toHaveLength(1);
+      expect(rawQueries[0]).toContain('CASE WHEN cmp."offlineRevisionId" IS NOT NULL THEN rev."contractVersionId" ELSE rnd."contractVersionId" END');
+      expect(rawQueries[0]).not.toContain("COALESCE(");
+    });
+  });
 });

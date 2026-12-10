@@ -284,9 +284,6 @@ export class FundAccountCashReturnService {
         if (list) list.push(batch.id);
         else childrenByParent.set(batch.previousSourceBatchId, [batch.id]);
       }
-      const currentConfirmedSourceIds = new Set(
-        currentConfirmed?.sources.map(source => source.id) ?? []
-      );
       const descendantCache = new Map<string, string[]>();
       const descendantOf = (ancestorId: string): string[] => {
         if (!currentConfirmed) return [];
@@ -304,7 +301,9 @@ export class FundAccountCashReturnService {
             }
           }
         }
-        const matched = [...reached].filter(id => currentConfirmedSourceIds.has(id));
+        const matched = currentConfirmed.sources
+          .filter(source => reached.has(source.id))
+          .map(source => source.id);
         descendantCache.set(ancestorId, matched);
         return matched;
       };

@@ -177,7 +177,7 @@ export class ApprovalProgressService {
           ) AS node
           WHERE (node ? 'roleKeys')
             AND jsonb_typeof(node->'roleKeys') = 'array'
-            AND NOT (node ? 'candidatePolicy' OR node ? 'selectedUserId' OR node ? 'candidateUserIds')
+            AND NOT (node ? 'candidateUserIdsByRole' OR node ? 'selectedUserId' OR node ? 'candidateUserIds')
             AND EXISTS (
               SELECT 1 FROM jsonb_array_elements_text(node->'roleKeys') AS rk(role_key)
               WHERE rk.role_key IN (${Prisma.join(subjectRoleKeys)})

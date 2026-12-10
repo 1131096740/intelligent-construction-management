@@ -29,6 +29,10 @@ const cacheByClient = new WeakMap<object, ClientMeCache>();
 const enabledMockClients = new WeakSet<object>();
 let globalInvalidationEpoch = 0;
 
+export function getMeReadCacheEpoch(): number {
+  return globalInvalidationEpoch;
+}
+
 export function enableMeReadCacheForClient(client: object): void {
   enabledMockClients.add(client);
 }
@@ -88,15 +92,19 @@ export function setMeCachedEntry<T>(
   userId: string,
   value: T,
   ttlMs = ME_READ_CACHE_TTL_MS,
-  now = Date.now()
+  now = Date.now(),
+  loadEpoch?: number
 ): void {
   if (!isMeReadCacheEnabled(client)) return;
+  if (loadEpoch !== undefined && loadEpoch !== globalInvalidationEpoch) {
+    return;
+  }
   const map = getClientCache(client)[bucket];
   evictOverflow(map, now);
   map.set(userId, {
     value,
     expiresAt: now + ttlMs,
-    epoch: globalInvalidationEpoch
+    epoch: loadEpoch ?? globalInvalidationEpoch
   });
 }
 

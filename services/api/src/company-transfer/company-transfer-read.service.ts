@@ -101,18 +101,20 @@ return this.prisma.$transaction(async tx => {
       const rowIds = rows.map(r => r.id);
       const approvalInstanceIds = [...new Set(rows.flatMap(r => r.approvalInstanceId ? [r.approvalInstanceId] : []))];
       const projectIdsToLoad = detailOnly
-        ? [...new Set(rows.flatMap(r => [r.sourceProjectId, r.destinationProjectId].filter((pid): pid is string => typeof pid === "string" && pid.length > 0 && (all || allowed.includes(pid)))))]
+        ? [...new Set(rows.flatMap(r => [r.sourceProjectId, r.destinationProjectId].filter((pid): pid is string => typeof pid === "string" && pid.length > 0 && (all ? visible.includes(pid) : allowed.includes(pid)))))]
         : (all ? visible : allowed);
       const [events, approvalActions, approvals, projects, participants] = await Promise.all([
         rowIds.length ? tx.companyTransferEvent.findMany({ where: { transferId: { in: rowIds }, occurredAt: { lte: until } } }) : Promise.resolve([]),
         approvalInstanceIds.length ? tx.approvalActionLog.findMany({ where: { approvalInstanceId: { in: approvalInstanceIds } }, orderBy: { createdAt: "asc" } }) : Promise.resolve([]),
         approvalInstanceIds.length ? tx.approvalInstance.findMany({ where: { id: { in: approvalInstanceIds } } }) : Promise.resolve([]),
         projectIdsToLoad.length ? tx.project.findMany({ where: { id: { in: projectIdsToLoad } }, select: { id: true, name: true } }) : Promise.resolve([]),
-        all || detailOnly ? Promise.resolve([]) : tx.projectParticipatingCompany.findMany({ where: { projectId: { in: allowed }, effectiveFrom: { lte: new Date() }, OR: [{ endedAt: null }, { endedAt: { gt: new Date() } }] }, select: { companyEntityId: true } })
+        all ? Promise.resolve([]) : tx.projectParticipatingCompany.findMany({ where: { projectId: { in: allowed }, effectiveFrom: { lte: new Date() }, OR: [{ endedAt: null }, { endedAt: { gt: new Date() } }] }, select: { companyEntityId: true } })
       ]);
       const outgoingEventIds = events.filter(event => event.kind === "outgoing").map(event => event.id);
       const actionActorIds = [...new Set(approvalActions.map(a => a.actorUserId))];
-      const companyIdsNeeded = [...new Set([...participants.map(p => p.companyEntityId), ...rows.map(r => r.repaymentDebtorCompanyId).filter((id): id is string => !!id)])];
+      const companyIdsNeeded = detailOnly && all
+        ? [...new Set(rows.map(r => r.repaymentDebtorCompanyId ?? r.sourceCompanyId).filter((id): id is string => !!id))]
+        : [...new Set([...participants.map(p => p.companyEntityId), ...rows.map(r => r.repaymentDebtorCompanyId).filter((id): id is string => !!id)])];
       const [correctedEvents, actionActors, companies, payerCompanies] = await Promise.all([
         finance && outgoingEventIds.length
           ? tx.companyTransferOriginalDebtCorrection.findMany({
@@ -194,7 +196,9 @@ return this.prisma.$transaction(async tx => {
       const proxyRows = finance || proxyProjects.length ? await tx.contractProxyExecution.findMany({ where: { entryKind: "payment", status: "confirmed", ...(!finance ? { projectId: { in: proxyProjects } } : {}) }, select: { id: true, projectId: true, amountCents: true, frozenSource: true } }) : [];
       const loanCandidates = result.filter(r => r.kind === "loan" && BigInt(r.receivedCents) > 0n);
       const loanReceiptByTransferId = new Map<string, bigint>();
+      let usedLoanGroupBy = false;
       if (loanCandidates.length && typeof tx.companyTransferEvent.groupBy === "function") {
+        usedLoanGroupBy = true;
         const grouped = await tx.companyTransferEvent.groupBy({
           by: ["transferId"],
           where: { transferId: { in: loanCandidates.map(r => r.id) }, kind: "incoming" },
@@ -207,8 +211,8 @@ return this.prisma.$transaction(async tx => {
       const loanOptions = [];
       for (const r of loanCandidates) {
         const usage = await transferRepaymentUsage(tx, { originalTransferId: r.id }, until);
-        const currentReceiptSum = loanReceiptByTransferId.has(r.id)
-          ? loanReceiptByTransferId.get(r.id)!
+        const currentReceiptSum = usedLoanGroupBy
+          ? (loanReceiptByTransferId.get(r.id) ?? 0n)
           : (await tx.companyTransferEvent.aggregate({ where: { transferId: r.id, kind: "incoming" }, _sum: { amountCents: true } }))._sum.amountCents ?? 0n;
         loanOptions.push({ ...r, remainingCents: (BigInt(r.receivedCents) - usage.received).toString(), availableCents: (currentReceiptSum - usage.reserved).toString() });
       }
@@ -238,7 +242,9 @@ return this.prisma.$transaction(async tx => {
           source.debtor.id !== source.actualPayer.id && (!query.companyId || [source.debtor.id, source.actualPayer.id].includes(query.companyId));
       });
       const proxyExistingByOriginalId = new Map<string, bigint>();
+      let usedProxyGroupBy = false;
       if (eligibleProxies.length && typeof tx.contractProxyExecution.groupBy === "function") {
+        usedProxyGroupBy = true;
         const grouped = await tx.contractProxyExecution.groupBy({
           by: ["originalId"],
           where: { originalId: { in: eligibleProxies.map(row => row.id) }, status: { in: ["pending_confirm", "confirmed"] } },
@@ -256,8 +262,8 @@ return this.prisma.$transaction(async tx => {
           reference?: string;
         };
         const usage = await transferRepaymentUsage(tx, { originalProxyId: row.id }, until);
-        const existingSum = proxyExistingByOriginalId.has(row.id)
-          ? proxyExistingByOriginalId.get(row.id)!
+        const existingSum = usedProxyGroupBy
+          ? (proxyExistingByOriginalId.get(row.id) ?? 0n)
           : (await tx.contractProxyExecution.aggregate({ where: { originalId: row.id, status: { in: ["pending_confirm", "confirmed"] } }, _sum: { amountCents: true } }))._sum.amountCents ?? 0n;
         originalProxies.push({ id: row.id, projectId: row.projectId, amountCents: row.amountCents.toString(),
           remainingCents: (row.amountCents - usage.received - existingSum).toString(),

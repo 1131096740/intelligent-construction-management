@@ -13,7 +13,7 @@ import { PrismaClient } from "@prisma/client";
  */
 
 export const POSITION_CATALOG_TTL_MS = 5 * 60 * 1000;
-const MISS_REFRESH_COOLDOWN_MS = 500;
+const MAX_MISS_REFRESHED_KEYS = 256;
 
 export interface CachedPositionRecord {
   id: string;
@@ -28,6 +28,7 @@ interface PositionCatalogEntry {
   loadedAt: number;
   expiresAt: number;
   epoch: number;
+  missRefreshedKeys: Set<string>;
 }
 
 interface ClientCatalogState {
@@ -121,7 +122,8 @@ async function fetchCatalogSnapshot(
         byKey: new Map(normalized.map((row) => [row.key, row])),
         loadedAt,
         expiresAt: loadedAt + POSITION_CATALOG_TTL_MS,
-        epoch: loadEpoch
+        epoch: loadEpoch,
+        missRefreshedKeys: new Set<string>()
       };
       if (loadEpoch === globalCatalogEpoch) {
         state.entry = entry;
@@ -177,9 +179,16 @@ export async function loadPositionsByIdsCached(
   }
 
   let snapshot = await fetchCatalogSnapshot(client);
-  const hasMissing = ids.some((id) => !snapshot.byId.has(id));
-  if (hasMissing && Date.now() - snapshot.loadedAt >= MISS_REFRESH_COOLDOWN_MS) {
+  const unrefreshedMissingIds = ids.filter(
+    (id) => !snapshot.byId.has(id) && !snapshot.missRefreshedKeys.has(`id:${id}`)
+  );
+  if (unrefreshedMissingIds.length > 0) {
     snapshot = await fetchCatalogSnapshot(client, true);
+    for (const id of unrefreshedMissingIds) {
+      if (!snapshot.byId.has(id) && snapshot.missRefreshedKeys.size < MAX_MISS_REFRESHED_KEYS) {
+        snapshot.missRefreshedKeys.add(`id:${id}`);
+      }
+    }
   }
 
   const matched: CachedPositionRecord[] = [];
@@ -213,8 +222,11 @@ export async function loadPositionByKeyCached(
   }
 
   let snapshot = await fetchCatalogSnapshot(client);
-  if (!snapshot.byKey.has(key) && Date.now() - snapshot.loadedAt >= MISS_REFRESH_COOLDOWN_MS) {
+  if (!snapshot.byKey.has(key) && !snapshot.missRefreshedKeys.has(`key:${key}`)) {
     snapshot = await fetchCatalogSnapshot(client, true);
+    if (!snapshot.byKey.has(key) && snapshot.missRefreshedKeys.size < MAX_MISS_REFRESHED_KEYS) {
+      snapshot.missRefreshedKeys.add(`key:${key}`);
+    }
   }
   return snapshot.byKey.get(key) ?? null;
 }
