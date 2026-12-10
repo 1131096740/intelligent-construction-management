@@ -22,8 +22,25 @@ export class FundPrincipalReturnNotificationService extends DutyNotificationPoll
     super(prisma, sms);
   }
 
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [KIND];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
+  }
+
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+    const access = this.noticeAccess();
+    return dispatchAuditDutyNotices(
+      this.prisma,
+      this.sms,
+      KIND,
+      access.lockDuty,
+      access.currentMessage,
+      undefined,
+      intentIds
+    );
   }
 
   async queueReview(tx: Tx, row: RegisteredPrincipalReturnApplication, actorId: string) {

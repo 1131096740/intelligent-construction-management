@@ -22,12 +22,35 @@ export class FundBalanceReviewNotificationService extends DutyNotificationPollin
     super(prisma, sms);
   }
 
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [kind];
+  }
+
   protected override canStartPolling(): boolean {
     return this.sms.available() && Boolean(this.worker.client);
   }
 
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
+  }
+
+  protected override async dispatchOutboxBatch(
+    _kind: string,
+    intentIds: readonly string[]
+  ): Promise<void> {
+    if (!this.worker.client || intentIds.length === 0) return;
+    await dispatchAuditDutyNotices(
+      this.worker.client,
+      this.sms,
+      kind,
+      async (tx, id, intent) => {
+        const lock = this.locks(tx, "dispatch", id, intent);
+        return lock ? lock("round") : false;
+      },
+      (tx, intent) => this.currentMessage(tx, intent),
+      prepareFundBalanceNoticeAudit,
+      intentIds
+    );
   }
 
   async queue(tx: Prisma.TransactionClient, registrationId: string, roundId: string, actorUserId: string, freshControlledRound = false) {

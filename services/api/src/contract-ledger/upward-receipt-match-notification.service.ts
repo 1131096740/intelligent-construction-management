@@ -24,8 +24,25 @@ export class UpwardReceiptMatchNotificationService extends DutyNotificationPolli
     super(prisma, sms);
   }
 
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [kind];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
+  }
+
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+    const access = this.noticeAccess();
+    return dispatchAuditDutyNotices(
+      this.prisma,
+      this.sms,
+      kind,
+      access.lockDuty,
+      (tx, intent) => retryLedgerDutySmsMessage(access, tx, intent),
+      undefined,
+      intentIds
+    );
   }
 
   async queue(tx:Prisma.TransactionClient,row:ReceiptDuty) {

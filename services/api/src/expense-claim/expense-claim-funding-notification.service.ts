@@ -26,8 +26,45 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
     super(prisma, sms);
   }
 
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [kind, approvalKind];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.reconcilePendingApprovalDuties();
+  }
+
+  protected override dispatchOutboxBatch(
+    noticeKind: string,
+    intentIds: readonly string[]
+  ): Promise<void> {
+    if (noticeKind === kind) {
+      return dispatchAuditDutyNotices(
+        this.prisma,
+        this.sms,
+        kind,
+        (tx, businessId) => this.lockDuty(tx, businessId),
+        (tx, intent) => this.currentMessage(tx, intent),
+        undefined,
+        intentIds
+      );
+    }
+    if (noticeKind === approvalKind) {
+      return dispatchAuditDutyNotices(
+        this.prisma,
+        this.sms,
+        approvalKind,
+        (tx, businessId) => this.lockDuty(tx, businessId),
+        (tx, intent) => this.currentApprovalMessage(tx, intent),
+        undefined,
+        intentIds
+      );
+    }
+    return Promise.resolve();
+  }
+
+  protected override reconcilePendingDuties(): Promise<boolean> {
+    return this.reconcilePendingApprovalDutiesInternal(false);
   }
 
   async queue(tx: Prisma.TransactionClient, claim: Claim, actorUserId: string) {
@@ -114,9 +151,14 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
     }] })).count > 0;
   }
 
-  async reconcilePendingApprovalDuties() {
-    if (this.approvalReconcileBusy) return;
+  async reconcilePendingApprovalDuties(): Promise<void> {
+    await this.reconcilePendingApprovalDutiesInternal(true);
+  }
+
+  private async reconcilePendingApprovalDutiesInternal(dispatchAfterReconcile: boolean): Promise<boolean> {
+    if (this.approvalReconcileBusy) return false;
     this.approvalReconcileBusy = true;
+    let enqueuedAny = false;
     try {
       // A newly staffed duty enters the same persistent queue as a duty that
       // had an assignee at submission. Migrated frozen candidates are not reseated.
@@ -143,13 +185,22 @@ export class ExpenseClaimFundingNotificationService extends DutyNotificationPoll
         if (!round || round.status !== "in_progress" || round.businessType !== "expense_claim" ||
             round.flowType !== "expense_claim.approve" || round.businessId !== claim.id ||
             !isParallelApprovalRound(nodes) || !nodes.some(node => node.candidatePolicy === EXPENSE_CURRENT_ROLE_SCOPE)) return;
-        await this.queueApprovalDuties(tx, claim, round, round.applicantUserId);
+        if (await this.queueApprovalDuties(tx, claim, round, round.applicantUserId)) {
+          enqueuedAny = true;
+        }
       });
+      return enqueuedAny;
     } catch {
       this.logger.warn("费用审批待办通知同步暂未完成，保留记录以供核对");
+      return enqueuedAny;
     } finally {
-      try { await this.afterCommit(); }
-      finally { this.approvalReconcileBusy = false; }
+      try {
+        if (dispatchAfterReconcile) {
+          await this.afterCommit();
+        }
+      } finally {
+        this.approvalReconcileBusy = false;
+      }
     }
   }
 
