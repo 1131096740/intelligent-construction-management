@@ -418,7 +418,7 @@ jobs:
         run: pnpm inspect:release-manifests --skip-build
 
       - name: Cache Playwright browsers
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || needs.changes.outputs.web == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.ci == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
@@ -427,11 +427,11 @@ jobs:
             playwright-web-${{ runner.os }}-
 
       - name: Install browser runtime
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || needs.changes.outputs.web == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.ci == 'true'
         run: pnpm --filter @jiangkong/web-admin exec playwright install --with-deps chromium webkit
 
       - name: Verify P0 browser smoke
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' || needs.changes.outputs.web == 'true' || needs.changes.outputs.shared == 'true' || needs.changes.outputs.ci == 'true'
         run: pnpm --filter @jiangkong/web-admin test:e2e:p0
 
   postgresql16-core-gate:
