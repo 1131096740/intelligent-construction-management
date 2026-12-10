@@ -11,6 +11,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { isPostgresSerializationFailure } from "../project/project-operating-constraint";
 import {
   settlementDedupKey,
@@ -128,7 +129,8 @@ export class OperatingCostAttributionService {
     if (!companyEntityId) throw new BadRequestException("请选择成本承担公司");
     const idempotencyKey = input.idempotencyKey?.trim();
     if (!idempotencyKey) throw new BadRequestException("缺少幂等键");
-    const operation = this.prisma.$transaction(
+    const operation = withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const roles = await this.requireProject(tx, projectId, actor);
         if (!canPerform(ROLE_KEYS.request, roles)) {
@@ -276,7 +278,7 @@ export class OperatingCostAttributionService {
         });
         return this.readModel(created);
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { timeout: 20_000 }
     );
     return input.expenseCashCostLinkId ? operation.catch(translateExpenseCashCostConflict) : operation;
   }
@@ -293,7 +295,8 @@ export class OperatingCostAttributionService {
     actor: string
   ) {
     let linked = false;
-    return this.prisma.$transaction(
+    return withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const roles = await this.requireProject(tx, projectId, actor);
         if (!canPerform(ROLE_KEYS.review, roles)) {
@@ -425,7 +428,7 @@ export class OperatingCostAttributionService {
         });
         return this.readModel(current);
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      { timeout: 20_000 }
     ).catch(error => {
       if (linked) translateExpenseCashCostConflict(error);
       throw error;

@@ -7,6 +7,8 @@ import {
 import { Prisma, type ProjectFinancingQuota } from "@prisma/client";
 import { canPerform } from "@jiangkong/shared-domain";
 import { snapshotApprovalSignature } from "../approval/approval-signature-snapshot";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import {
   acquireFileBusinessBindingTransactionLock,
   hasAnyBusinessFileBinding
@@ -367,8 +369,15 @@ export async function terminateProjectFinancingQuota(
     reason
   });
 
+  const verifyPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
+    deps.auth,
+    actorUserId,
+    confirmationPassword,
+    { passTxToLegacyMock: true }
+  );
+
   try {
-    return await deps.prisma.$transaction(async (tx) => {
+    return await withSerializableRetry(deps.prisma, async (tx) => {
       const project = await lockActiveProjectForFinancingQuotaMutation(
         tx,
         projectId
@@ -405,11 +414,7 @@ export async function terminateProjectFinancingQuota(
           "只有财务主管可以终止项目垫资额度"
         );
       }
-      await deps.auth!.confirmPassword(
-        actorUserId,
-        confirmationPassword,
-        tx
-      );
+      await verifyPasswordInTx(tx);
 
       if (quota.terminationActionId) {
         assertProjectFinancingQuotaTerminationReplay(quota, {
@@ -545,7 +550,7 @@ export async function terminateProjectFinancingQuota(
         projectId,
         quotaId
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { label: "project_financing_quota.terminate", rethrowRawOnExhausted: true });
   } catch (error) {
     if (isProjectFinancingQuotaReviewConcurrencyConflict(error)) {
       throw new ConflictException(

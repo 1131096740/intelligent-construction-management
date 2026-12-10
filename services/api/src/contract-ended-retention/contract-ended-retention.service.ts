@@ -8,6 +8,7 @@ import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { addShanghaiCalendarMonths } from "../contract/contract-retention-calendar";
 
 const DAY_MS = 86_400_000;
@@ -236,7 +237,7 @@ export class ContractEndedApplicationRetentionService {
     now = new Date()
   ) {
     const reason = this.requiredReason(input.reason);
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const version = await tx.contractVersion.findUnique({
         where: { id: contractVersionId }
       });
@@ -272,7 +273,7 @@ export class ContractEndedApplicationRetentionService {
         holdId: hold.id,
         reason
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   async releaseHold(
@@ -282,7 +283,7 @@ export class ContractEndedApplicationRetentionService {
     now = new Date()
   ) {
     const reason = this.requiredReason(input.reason);
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const [version, policy] = await Promise.all([
         tx.contractVersion.findUnique({ where: { id: contractVersionId } }),
         tx.contractEndedApplicationRetentionPolicy.findUnique({
@@ -340,7 +341,7 @@ export class ContractEndedApplicationRetentionService {
         releaseBufferUntil: toIso(releaseBufferUntil),
         purgeEligibleAt: purgeEligibleAt.toISOString()
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   private requiredReason(value: string) {

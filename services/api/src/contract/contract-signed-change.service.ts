@@ -4,6 +4,7 @@ import { Prisma, type ContractSignedChange, type ContractVersion } from "@prisma
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { fundBalanceWitnessBinding, signFundBalanceWitness } from "../fund-account/fund-balance-witness-signing";
 import { assessContractBalance, formatContractBalanceYuan, readContractBalancePosition } from "./contract-balance-warning";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
@@ -71,7 +72,7 @@ export class ContractSignedChangeService {
     if (!summary) throw new BadRequestException("请填写补充协议的变更说明");
     const amountDeltaYuan = this.amount(input.amountDeltaYuan);
     const paymentAgreementText = input.paymentAgreementText?.trim() || null;
-    return this.prisma.$transaction(async tx => {
+    return withSerializableRetry(this.prisma, async tx => {
       const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
       if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以提交补充协议");
       const signingKey = this.signingKey();
@@ -123,13 +124,13 @@ export class ContractSignedChangeService {
         if (error.meta?.code === "42501") throw new ForbiddenException("当前提交资格无法确认，请核对经办权限");
         throw error;
       }
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   review(versionId: string, changeId: string, actorUserId: string, input: ReviewSignedContractChangeDto) {
     const reason = input.reason?.trim() ?? null;
     if (input.decision === "reject" && !reason) throw new BadRequestException("驳回补充协议时请填写原因");
-    return this.prisma.$transaction(async tx => {
+    return withSerializableRetry(this.prisma, async tx => {
       const { contract, version, access } = await this.loadScope(tx, versionId, actorUserId);
       if (!access.canConfirm) throw new ForbiddenException("只有当前合同部主管可以复核补充协议");
       const signingKey = this.signingKey();
@@ -190,7 +191,7 @@ export class ContractSignedChangeService {
         if (error.meta?.code === "42501") throw new ForbiddenException("当前复核资格无法确认，请核对主管权限");
         throw error;
       }
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   private async loadScope(tx: Prisma.TransactionClient, versionId: string, actorUserId: string) {
