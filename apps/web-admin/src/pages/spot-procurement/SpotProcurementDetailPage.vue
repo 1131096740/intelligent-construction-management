@@ -7,6 +7,8 @@ import {buildApprovalSelfReviewPayload} from "../../components/approval-self-rev
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import type { BusinessSummaryTone } from "../../components/business-status-summary.config";
 import type { UploadFile } from "tdesign-vue-next";
 import {
@@ -471,7 +473,7 @@ function paymentActionLabel(
 
 function openLinkedPayment() {
   if (!linkedPayment.value) return;
-  void router.push(paymentDetailUrl(linkedPayment.value.id));
+  openRouteInNewTab(router, paymentDetailUrl(linkedPayment.value.id));
 }
 
 function reviewKind(kind: ActionKind): kind is ReviewConfirmationKind {
@@ -1828,7 +1830,7 @@ function runPrimaryAction() {
 
 function openEmployeeAdvanceReimbursement() {
   if (!detail.value) return;
-  void router.push({
+  openRouteInNewTab(router, {
     path: "/费用与报销工作台/新建",
     query: {
       spotProcurementId: detail.value.procurement.id,
@@ -2310,13 +2312,10 @@ onBeforeUnmount(() => {
             }))"
           >
             <template #operation="{ row }">
-              <t-link
-                theme="primary"
-                :href="paymentDetailUrl(row.id)"
-                @click.prevent="router.push(paymentDetailUrl(row.id))"
-              >
-                {{ paymentActionLabel(row) }}
-              </t-link>
+              <JgBusinessRecordLink
+                :to="paymentDetailUrl(row.id)"
+                :label="paymentActionLabel(row)"
+              />
             </template>
           </t-table>
           <t-empty
@@ -2342,12 +2341,11 @@ onBeforeUnmount(() => {
             }))"
           >
             <template #operation="{ row }">
-              <t-link
-                theme="primary"
-                @click.prevent="router.push(`/费用与报销/${encodeURIComponent(row.id)}`)"
-              >
-                查看报销
-              </t-link>
+              <JgBusinessRecordLink
+                business-type="expense_claim"
+                :record-id="row.id"
+                label="查看报销"
+              />
             </template>
           </t-table>
         </section>

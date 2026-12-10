@@ -96,14 +96,12 @@
               <dl><dt>更新时间</dt><dd>{{ row.updatedAt }}</dd></dl>
             </template>
             <template #actions>
-              <t-button
-                theme="primary"
-                variant="text"
+              <JgBusinessRecordLink
+                :to="row.targetPath"
+                appearance="button-text"
                 size="small"
-                @click="openResult(row.targetPath)"
-              >
-                打开
-              </t-button>
+                label="打开"
+              />
             </template>
           </BusinessRecordCard>
         </div>
@@ -129,13 +127,17 @@
                 {{ row.type }}
               </t-tag>
             </template>
+            <template #title="{ row }">
+              <JgBusinessRecordLink
+                :to="row.targetPath"
+                :label="row.title"
+              />
+            </template>
             <template #operation="{ row }">
-              <t-link
-                theme="primary"
-                @click="openResult(row.targetPath)"
-              >
-                打开
-              </t-link>
+              <JgBusinessRecordLink
+                :to="row.targetPath"
+                label="打开"
+              />
             </template>
           </t-table>
         </div>
@@ -148,7 +150,6 @@
 import { formatUnknownApiError } from "../../api/error-message";
 import { fetchContractRelationshipLedger } from "../../api/contract-relationship-ledger.api";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactContainer } from "../../composables/useCompactViewport";
 import {
@@ -163,6 +164,7 @@ import {
   writePersonalTablePreferences
 } from "../../app/personal-table-preferences";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import {
@@ -173,7 +175,6 @@ import {
   type GlobalSearchType
 } from "./global-search.config";
 
-const router = useRouter();
 const auth = useAuthStore();
 const ledgerCardRef = ref<HTMLElement | null>(null);
 const isCompact = useCompactContainer(ledgerCardRef, 840);
@@ -410,10 +411,6 @@ function typeCount(type: GlobalSearchType) {
 function searchResultContext(row: GlobalSearchItem) {
   const fields = ["type", "project", "subtitle"] as const;
   return fields.filter(key => visibleColumnKeys.value.includes(key)).map(key => row[key]).filter(Boolean).join(" · ");
-}
-
-function openResult(path: string) {
-  void router.push(path);
 }
 
 function typeTheme(type: GlobalSearchType) {

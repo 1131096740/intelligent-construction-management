@@ -8,6 +8,7 @@ import {
 import type { ExpenseClaimDetailReadModel } from "../../../api/expense-claim.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import { formatBeijingDateTime } from "../../../lib/date-display";
+import { openUrlInNewTab } from "../../../lib/new-tab-navigation";
 
 const LayoutPdfPreview = defineAsyncComponent(
   () => import("../../../components/files/LayoutPdfPreview.vue")
@@ -247,6 +248,11 @@ function adjustZoom(delta: number) {
 function resetTransform() {
   fullscreenZoom.value = 100;
   fullscreenRotation.value = 0;
+}
+
+function openFullscreenInNewTab() {
+  if (fullscreenPreview.value?.status !== "ready" || !fullscreenPreview.value.objectUrl) return;
+  openUrlInNewTab(fullscreenPreview.value.objectUrl);
 }
 
 function rotateImage() {
@@ -563,6 +569,14 @@ onBeforeUnmount(() => {
                 还原
               </t-button>
             </template>
+            <t-button
+              v-if="fullscreenPreview?.status === 'ready' && fullscreenPreview.objectUrl"
+              size="small"
+              variant="outline"
+              @click="openFullscreenInNewTab"
+            >
+              新标签页阅读
+            </t-button>
             <t-button
               size="small"
               theme="primary"

@@ -2,13 +2,13 @@
 import { useAuthStore } from "../auth/auth.store";
 import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
+import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import {computed,onBeforeUnmount,reactive,ref,watch} from "vue";
-import {useRouter} from "vue-router";
 import {fetchReceiptMatches,prepareReceiptMatch,decideReceiptMatch,type ReceiptMatchData} from "../api/upward-receipt-match.api";
 import {centsTextToYuanText,yuanTextToCentsText} from "../lib/money";
 import {formatUnknownApiError} from "../api/error-message";
 const auth = useAuthStore();
-const props=defineProps<{projectId:string}>(),emit=defineEmits<{changed:[]}>(),router=useRouter();
+const props=defineProps<{projectId:string}>(),emit=defineEmits<{changed:[]}>();
 const data=ref<ReceiptMatchData|null>(null),error=ref(""),busy=ref(false),visible=ref(false),password=ref(""),key=ref(crypto.randomUUID());
 const form=reactive({receiptFactId:"",settlementLedgerId:"",originalId:"",amountYuan:"",occurredAt:new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Shanghai"}),reason:""});
 let generation=0;
@@ -35,12 +35,11 @@ async function decideReceiptMatchWithCapability(arg0: Parameters<typeof decideRe
 <template>
   <section aria-label="对上到账匹配与核销">
     <h3>对上到账匹配与核销</h3><p>先在资金执行登记真实银行到账并归入项目，再匹配对上结算。核销沿用原到账，不重复增加现金、收入或成本。</p>
-    <t-button
-      variant="outline"
-      @click="router.push({path:'/资金执行案件',query:{projectId}})"
-    >
-      登记或核对真实到账
-    </t-button><t-button
+    <JgBusinessRecordLink
+      :to="{path:'/资金执行案件',query:{projectId}}"
+      appearance="button-outline"
+      label="登记或核对真实到账"
+    /><t-button
       :disabled="!data?.receipts.length"
       @click="open()"
     >

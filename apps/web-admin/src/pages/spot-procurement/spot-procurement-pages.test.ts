@@ -455,7 +455,8 @@ describe("spot procurement web pages", () => {
     expect(detail).toContain(':data="detail.procurementMaterials"');
     expect(detail).toContain("关联采购原单");
     expect(detail).toContain("row.approvedQuantity");
-    expect(detail).toContain("router.push(`/零星采购/${payment.procurement.id}`)");
+    expect(detail).toContain('business-type="spot_procurement"');
+    expect(detail).toContain(':record-id="payment.procurement.id"');
     expect(detail).toContain("colKey:'trigger'");
     expect(detail).not.toContain("colKey:'archiveTrigger'");
     expect(detail).toContain("查看当前采购单、审批与 PDF 可用性");
