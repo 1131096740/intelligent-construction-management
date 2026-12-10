@@ -144,14 +144,12 @@
                 <p class="card-current-label">当前办理</p>
                 <span>{{ row.currentNode || "—" }}</span>
               </div>
-              <t-button
-                shape="rectangle"
+              <JgBusinessRecordLink
+                :to="row.targetPath"
+                appearance="mobile-primary"
                 :theme="row.canHandle === false ? 'default' : 'primary'"
-                :variant="row.canHandle === false ? 'text' : 'base'"
-                @click="go(row.targetPath)"
-              >
-                {{ row.nextAction }}
-              </t-button>
+                :label="row.nextAction"
+              />
             </footer>
           </article>
         </div>
@@ -176,7 +174,12 @@
               <strong class="home-table-title">{{ row.title }}</strong>
             </template>
             <template #businessCode="{ row }">
-              <span class="home-table-code jg-mono-code">{{ row.businessCode || "—" }}</span>
+              <JgBusinessRecordLink
+                class="home-table-code"
+                :to="row.targetPath"
+                :label="row.businessCode"
+                mono
+              />
             </template>
             <template #contractRelationshipLabel="{ row }">{{ row.contractRelationshipLabel || "—" }}</template>
             <template #amountText="{ row }">
@@ -184,13 +187,10 @@
             </template>
             <template #currentNode="{ row }">{{ row.currentNode || "—" }}</template>
             <template #operation="{ row }">
-              <t-link
-                theme="primary"
-                :href="router.resolve(row.targetPath).href"
-                @click.exact.prevent="go(row.targetPath)"
-              >
-                {{ row.nextAction }}
-              </t-link>
+              <JgBusinessRecordLink
+                :to="row.targetPath"
+                :label="row.nextAction"
+              />
             </template>
           </t-table>
           <div v-if="visibleRows.length" class="jg-ledger-card__footer work-items-footer">
@@ -231,6 +231,11 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessLauncher from "../../components/BusinessLauncher.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import {
+  createReturnFocusRefreshController,
+  openRouteInNewTab
+} from "../../lib/new-tab-navigation";
 import HomeActionGroups from "./HomeActionGroups.vue";
 import HomeProjectSection from "./HomeProjectSection.vue";
 import {
@@ -344,8 +349,11 @@ watch(
     keywordQuerySyncTimer = window.setTimeout(syncWorkItemRouteQuery, 250);
   }
 );
+let returnFocusRefresh: ReturnType<typeof createReturnFocusRefreshController> | null = null;
 onBeforeUnmount(() => {
   window.clearTimeout(keywordQuerySyncTimer);
+  returnFocusRefresh?.dispose();
+  returnFocusRefresh = null;
 });
 
 async function loadSummary(force?: unknown) {
@@ -386,16 +394,24 @@ function viewGroup(groupKey: string) {
 }
 
 function openProject(projectId: string) {
-  void router.push({ path: "/项目经营", query: { projectId } });
+  openRouteInNewTab(router, { path: "/项目经营", query: { projectId } });
 }
 
 function go(path: string) {
-  void router.push(path);
+  openRouteInNewTab(router, path);
 }
 
 onMounted(() => {
   void loadSummary();
   void loadProjects();
+  returnFocusRefresh = createReturnFocusRefreshController(
+    () => {
+      void loadSummary(true);
+    },
+    {
+      shouldRefresh: () => !loading.value
+    }
+  );
 });
 </script>
 

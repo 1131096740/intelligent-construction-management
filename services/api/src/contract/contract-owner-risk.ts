@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 
 export const DOWNSTREAM_CONTRACT_OCCUPANCY_STATUSES = [
@@ -58,6 +59,7 @@ interface ContractOwnerRiskInput {
     amountCents: bigint;
     signingSubjectType: string;
     amountLimitType?: string | null;
+    draftData?: Prisma.JsonValue;
   }>;
   affiliateContractFacts?: AffiliateContractFactRiskSource[];
   additionalDownstreamAmountCents?: bigint;
@@ -123,9 +125,10 @@ export function calculateContractOwnerRisk(
   const uncappedDownstreamContractIds = new Set<string>();
   for (const version of input.downstreamVersions) {
     if (
-      version.signingSubjectType &&
-      version.signingSubjectType !== "our_company" &&
-      version.signingSubjectType !== "affiliate"
+      (version.signingSubjectType &&
+        version.signingSubjectType !== "our_company" &&
+        version.signingSubjectType !== "affiliate") ||
+      isHistoricalUpwardDraft(version.draftData ?? null)
     ) {
       continue;
     }
@@ -304,7 +307,8 @@ export async function loadContractOwnerRisk(
           contractId: true,
           amountCents: true,
           signingSubjectType: true,
-          amountLimitType: true
+          amountLimitType: true,
+          draftData: true
         }
       })
     : [];

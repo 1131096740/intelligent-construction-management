@@ -4,11 +4,11 @@ import {
   BadRequestException,
   ConflictException,
   Optional,
-  ServiceUnavailableException
+  ServiceUnavailableException,
+  type OnApplicationShutdown
 } from "@nestjs/common";
 import { ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import { Prisma, type User } from "@prisma/client";
-import * as bcrypt from "bcryptjs";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import type { AuthenticatedUser, AuthTokens } from "./auth.types";
@@ -18,6 +18,11 @@ import type { LogoutDto } from "./dto/logout.dto";
 import type { RefreshTokenDto } from "./dto/refresh-token.dto";
 import type { UpdateMyProfileDto } from "./dto/update-my-profile.dto";
 import { JwtTokenService } from "./jwt-token.service";
+import {
+  bcryptCompareAsync,
+  bcryptHashAsync,
+  shutdownPasswordCryptoWorkers
+} from "./password-crypto";
 import { SmsVerificationService } from "./sms-verification.service";
 import { recordPersonnelFact } from "../organization/personnel-fact";
 
@@ -33,13 +38,17 @@ type PasswordConfirmationPersistence = {
 };
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnApplicationShutdown {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokens: JwtTokenService,
     private readonly audit: AuditService = new AuditService(),
     @Optional() private readonly sms?: SmsVerificationService
   ) {}
+
+  async onApplicationShutdown(): Promise<void> {
+    await shutdownPasswordCryptoWorkers();
+  }
 
   async login(input: LoginDto) {
     const user = await this.prisma.user.findUnique({
@@ -51,7 +60,7 @@ export class AuthService {
       throw new UnauthorizedException("手机号或密码不正确");
     }
 
-    const passwordMatched = await bcrypt.compare(input.password, user.passwordHash);
+    const passwordMatched = await bcryptCompareAsync(input.password, user.passwordHash);
 
     if (!passwordMatched) {
       throw new UnauthorizedException("手机号或密码不正确");
@@ -224,13 +233,13 @@ export class AuthService {
       throw new UnauthorizedException("当前账号无效，请重新登录");
     }
 
-    const oldPasswordMatched = await bcrypt.compare(input.oldPassword, storedUser.passwordHash);
+    const oldPasswordMatched = await bcryptCompareAsync(input.oldPassword, storedUser.passwordHash);
 
     if (!oldPasswordMatched) {
       throw new BadRequestException("当前密码不正确，请重新输入");
     }
 
-    if (await bcrypt.compare(input.newPassword, storedUser.passwordHash)) {
+    if (await bcryptCompareAsync(input.newPassword, storedUser.passwordHash)) {
       throw new BadRequestException("新密码不能与当前密码相同，请设置本人新密码");
     }
 
@@ -288,7 +297,7 @@ export class AuthService {
       throw new UnauthorizedException("当前账号无效，请重新登录");
     }
 
-    const passwordMatched = await bcrypt.compare(input.currentPassword, storedUser.passwordHash);
+    const passwordMatched = await bcryptCompareAsync(input.currentPassword, storedUser.passwordHash);
     if (!passwordMatched) {
       throw new BadRequestException("当前密码不正确，请重新输入");
     }
@@ -354,6 +363,49 @@ export class AuthService {
     };
   }
 
+  /**
+   * Verifies password OUTSIDE any DB transaction (off-thread bcrypt) and returns the verified
+   * passwordHash so the subsequent DB transaction only performs a sub-millisecond equality check.
+   */
+  async preparePasswordConfirmation(
+    userId: string,
+    password: string
+  ): Promise<{ passwordHash: string }> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { isActive: true, passwordHash: true }
+    });
+
+    if (!user?.isActive || !user.passwordHash) {
+      throw new UnauthorizedException("当前密码不正确，请重新输入");
+    }
+
+    const passwordMatched = await bcryptCompareAsync(password, user.passwordHash);
+    if (!passwordMatched) {
+      throw new BadRequestException("当前密码不正确，请重新输入");
+    }
+
+    return { passwordHash: user.passwordHash };
+  }
+
+  /**
+   * Re-verifies inside a DB transaction that the user is still active and passwordHash has not
+   * changed since `preparePasswordConfirmation` ran — zero bcrypt CPU while holding DB locks.
+   */
+  async assertConfirmedPasswordInTransaction(
+    persistence: PasswordConfirmationPersistence,
+    userId: string,
+    verifiedPasswordHash: string
+  ): Promise<{ ok: true }> {
+    const user = await persistence.user.findUnique({
+      where: { id: userId }
+    });
+    if (!user?.isActive || !user.passwordHash || user.passwordHash !== verifiedPasswordHash) {
+      throw new UnauthorizedException("当前密码不正确，请重新输入");
+    }
+    return { ok: true };
+  }
+
   async confirmPassword(
     userId: string,
     password: string,
@@ -367,7 +419,7 @@ export class AuthService {
       throw new UnauthorizedException("当前密码不正确，请重新输入");
     }
 
-    const passwordMatched = await bcrypt.compare(password, user.passwordHash);
+    const passwordMatched = await bcryptCompareAsync(password, user.passwordHash);
 
     if (!passwordMatched) {
       throw new BadRequestException("当前密码不正确，请重新输入");
@@ -378,7 +430,7 @@ export class AuthService {
 
   async hashPassword(password: string) {
     this.assertPasswordPolicy(password);
-    return bcrypt.hash(password, 10);
+    return bcryptHashAsync(password, 10);
   }
 
   private assertPasswordPolicy(password: string) {

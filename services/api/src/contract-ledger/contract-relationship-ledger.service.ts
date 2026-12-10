@@ -1,4 +1,5 @@
 import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
+import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { fundBalanceWitnessBinding, signFundBalanceWitness } from "../fund-account/fund-balance-witness-signing";
 import { signedReadWitnessKey } from "../settlement/signed-settlement-read-key";
 import { readSignedSettlementContractSource } from "../settlement/signed-settlement-contract-source";
@@ -15,6 +16,16 @@ import {
 } from "@jiangkong/shared-domain";
 import { PrismaService } from "../database/prisma.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
+
+function readHistoricalUpwardAffiliateName(draftData: unknown): string | null {
+  if (!draftData || typeof draftData !== "object" || Array.isArray(draftData)) return null;
+  const authority = (draftData as Record<string, unknown>).historicalUpwardAuthority;
+  if (!authority || typeof authority !== "object" || Array.isArray(authority)) return null;
+  const affiliate = (authority as Record<string, unknown>).affiliate;
+  if (!affiliate || typeof affiliate !== "object" || Array.isArray(affiliate)) return null;
+  const name = (affiliate as Record<string, unknown>).name;
+  return typeof name === "string" && name.trim() ? name.trim() : null;
+}
 
 const FULL_ROLES = new Set<RoleKey>([...CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS, ...CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS]);
 const FORMAL_SETTLEMENT = ["effective", "partially_paid", "paid"];
@@ -126,8 +137,16 @@ export class ContractRelationshipLedgerService {
         const c = contractById.get(contractId); const v = versionById.get(versionId);
         if (!c) return null;
         if (!v) return { ...base(c.projectId, id, "unclassified"), reference: c.code ?? c.name, name: c.name, counterparty: c.counterparty, detailPath: `/合同管理/${encodeURIComponent(c.id)}` };
-        return { ...base(c.projectId, id, downstreamContractRelationship(v)), reference: c.code ?? c.temporaryCode ?? c.name,
-          name: c.name, signingParty: v.signingSubjectType === "affiliate" || v.signingSubjectType === "upward" ? v.affiliateNameSnapshot ?? "待核对施工企业" : v.companyEntityNameSnapshot ?? "待核对我方公司",
+        const relationship = downstreamContractRelationship(v);
+        const isUpward =
+          relationship === "upward" ||
+          v.signingSubjectType === "upward" ||
+          isHistoricalUpwardDraft(v.draftData);
+        return { ...base(c.projectId, id, relationship), reference: c.code ?? c.temporaryCode ?? c.name,
+          name: c.name,
+          signingParty: v.signingSubjectType === "affiliate" || isUpward
+            ? (v.affiliateNameSnapshot ?? readHistoricalUpwardAffiliateName(v.draftData) ?? "待核对施工企业")
+            : (v.companyEntityNameSnapshot ?? "待核对我方公司"),
           counterparty: c.counterparty, companyEntityId: v.companyEntityIdSnapshot,
           sourceMode: c.source === "historical_takeover" ? "legacy_takeover" as const : "approved_new_contract" as const,
           detailPath: `/合同管理/${encodeURIComponent(c.id)}` };

@@ -1,4 +1,4 @@
--- Issue #687 / #688 (Migration #383):
+-- Issue #687 / #688 (Migration #385):
 -- 1. Extend FundAccountBalanceRegistration allowed kinds for advance_reversal,
 --    non_operating_income_receipt, and non_operating_income_reversal.
 -- 2. Upgrade ProjectCashReturnRegistration and RegisteredFundAdvanceReceipt for
@@ -68,7 +68,7 @@ ALTER TABLE public."ProjectCashReturnRegistration"
   ADD COLUMN "cancelReason" TEXT,
   ADD COLUMN "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
 
--- Backfill existing rows strictly as post_opening_add (all pre-#383 rows already incremented balance).
+-- Backfill existing rows strictly as post_opening_add (all pre-#385 rows already incremented balance).
 UPDATE public."ProjectCashReturnRegistration" AS target
 SET
   "openingTreatment" = 'post_opening_add',

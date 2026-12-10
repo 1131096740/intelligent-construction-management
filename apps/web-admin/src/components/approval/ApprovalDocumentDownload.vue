@@ -52,6 +52,14 @@
         </div>
         <div class="approval-inline-preview__actions">
           <t-button
+            theme="default"
+            variant="outline"
+            :disabled="!previewBlob || previewLoading"
+            @click="openPreviewInNewTab"
+          >
+            新标签页阅读
+          </t-button>
+          <t-button
             theme="primary"
             variant="base"
             :disabled="!previewBlob || previewLoading"
@@ -121,6 +129,7 @@ import JgNavIcon from "../JgNavIcon.vue";
 import { approvalDocumentCapability } from "../../api/approval-forms.api";
 import { downloadApprovalForm } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { openBlobInNewTab } from "../../lib/new-tab-navigation";
 import { printPdfBlob } from "../../lib/pdf-print";
 
 const LayoutPdfPreview = defineAsyncComponent(() => import("../files/LayoutPdfPreview.vue"));
@@ -212,6 +221,11 @@ function closePreview() {
 function printPreview() {
   if (!previewBlob.value) return;
   printPdfBlob(previewBlob.value);
+}
+
+function openPreviewInNewTab() {
+  if (!previewBlob.value) return;
+  openBlobInNewTab(previewBlob.value);
 }
 
 async function download() {

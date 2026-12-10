@@ -588,11 +588,12 @@ async function submitPaymentRequest(
   }
   const settlementContractVersion = await tx.contractVersion.findUnique({
     where: { id: settlement.contractVersionId },
-    select: { signingSubjectType: true }
+    select: { signingSubjectType: true, draftData: true }
   });
   const paymentSubjectType = paymentSubjectForSigningSubject(
     normalizedInput.paymentSubjectType,
-    settlementContractVersion?.signingSubjectType
+    settlementContractVersion?.signingSubjectType,
+    settlementContractVersion?.draftData
   );
   await assertHistoricalTakeoverPaymentReady(deps, tx, {
     contractId: settlement.contractId,
@@ -714,7 +715,7 @@ async function createSignedSettlementPaymentRequest(
   const contractVersion = await tx.contractVersion.findFirst({
     where: { contractId: signedSettlement.contractId, status: "effective" },
     orderBy: { versionNo: "desc" },
-    select: { id: true, signingSubjectType: true }
+    select: { id: true, signingSubjectType: true, draftData: true }
   });
   if (!contractVersion) {
     throw new Error("合同尚未归档生效，不能发起付款申请");
@@ -729,7 +730,8 @@ async function createSignedSettlementPaymentRequest(
   }
   const paymentSubjectType = paymentSubjectForSigningSubject(
     input.paymentSubjectType,
-    contractVersion.signingSubjectType
+    contractVersion.signingSubjectType,
+    contractVersion.draftData
   );
   await assertHistoricalTakeoverPaymentReady(deps, tx, {
     contractId: signedSettlement.contractId,
@@ -824,7 +826,8 @@ async function createContractDuePaymentRequest(
       settlementModeConfirmedAt: true,
       settlementModeConfirmedByUserId: true,
       numericProtocolVersion: true,
-      signingSubjectType: true
+      signingSubjectType: true,
+      draftData: true
     }
   });
   if (!contractVersion) {
@@ -835,7 +838,8 @@ async function createContractDuePaymentRequest(
   }
   const paymentSubjectType = paymentSubjectForSigningSubject(
     input.paymentSubjectType,
-    contractVersion.signingSubjectType
+    contractVersion.signingSubjectType,
+    contractVersion.draftData
   );
   const contract = await tx.contract.findUnique({
     where: { id: contractVersion.contractId },
@@ -1016,7 +1020,8 @@ async function createContractAdvancePaymentRequest(
   }
   const paymentSubjectType = paymentSubjectForSigningSubject(
     input.paymentSubjectType,
-    contractVersion.signingSubjectType
+    contractVersion.signingSubjectType,
+    contractVersion.draftData
   );
   if (paymentSubjectType === "affiliate" && !revision) {
     throw new BadRequestException("施工企业合同预付款已停止新增申请");

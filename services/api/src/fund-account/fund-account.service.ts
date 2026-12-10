@@ -11,6 +11,7 @@ import { normalizeBusinessAmount, sumBusinessAmounts, requiredPastChinaDate, typ
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
+import { runReadOnlyTransaction } from "../database/serializable-transaction";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { readFundReviewReceipt, makeFundReviewReceipt, fundReviewReceiptMetadata } from "./fund-account-receipt";
 import { confirmApprovalSelfReview } from "../approval/approval-self-review";
@@ -30,7 +31,7 @@ export class FundAccountService {
     @Optional() private readonly balanceReviewNotifications?: FundBalanceReviewNotificationService,
     @Optional() private readonly rejectionNotifications?: IndependentRejectionNotificationService) { this.roles = new CompanyRoleResolverService(prisma); }
   async list(actorUserId: string, includeSourceOwnership = false) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       const roles = await this.authorize(tx, actorUserId, READ_ROLES);
       const [companies, persisted] = await Promise.all([
         tx.companyEntity.findMany({ orderBy: { name: "asc" } }),
@@ -136,7 +137,7 @@ export class FundAccountService {
         };
       }), projects: await tx.project.findMany({ where: { isActive: true }, select: { id: true, name: true } }),
       notice: "仅为核对后的系统登记余额；不代表银行实时余额。期初已含的历史支出不再扣减；补录须明确期初归属。" };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
   async readAccount(actorUserId: string, scopeKey: string) {
     const result = await this.list(actorUserId);
@@ -151,7 +152,7 @@ export class FundAccountService {
     return row;
   }
   async readReview(actorUserId: string, registrationId: string) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       const duty = await resolveFundReviewIdentity(tx, registrationId, actorUserId);
       const previous = await tx.fundAccountBalanceRegistration.findUnique({ where: { id: duty.row.previousRegistrationId! }, include: { sources: true } });
       if (!previous) throw new ConflictException("原登记缺失，不能办理复核");
@@ -164,7 +165,7 @@ export class FundAccountService {
       const account = { scopeKey: duty.account.scopeKey, name: company?.name ?? "公共现金", kind: duty.account.kind, companyEntityId: duty.account.companyEntityId, active: company?.isActive ?? true, balanceYuan: available.balanceYuan?.toFixed(4) ?? null, currentRegistrationId: previous.id, asOfDate: previous.asOfDate, custodianLabel: duty.account.kind === "public_cash" ? "当前综合部主管" : "财务", sources: this.availableSources(previous,available), projectBalances: this.projectBalances(available.sources,available.pendingAllocations), history: [row, { ...this.registrationView(previous), createdByName: name(previous.createdByUserId), canConfirm: false, canWithdraw: false }], canRegisterOpening: false, canRegisterBalance: false, canRequestCorrection: false, canReview: true };
       const projectIds = [...new Set([...duty.row.sources, ...previous.sources].map(source => source.projectId).filter((id): id is string => Boolean(id)))];
       return { ...row, account, projects: projectIds.length ? await tx.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, name: true } }) : [] };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
   async registerOpening(actorUserId: string, input: RegisterFundBalanceDto) {
     const normalized = this.normalize(input);

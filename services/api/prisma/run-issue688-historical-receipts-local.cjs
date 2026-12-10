@@ -3,10 +3,10 @@
 
 /**
  * Isolated disposable local PostgreSQL 16 verification runner for Issue #688:
- *   - Applies migrations through #382, seeds pre-#383 legacy ProjectCashReturnRegistration
+ *   - Applies migrations through #384, seeds pre-#385 legacy ProjectCashReturnRegistration
  *     & RegisteredFundAdvanceReceipt rows (including receivedOn < asOfDate), provisions
- *     non-superuser `jiangkong_runtime` (without pre-#383 UPDATE on RegisteredFundAdvanceReceipt
- *     or RegisteredFundCompanyOwnedReceipt) & `jiangkong_backup_reader`, then applies #383
+ *     non-superuser `jiangkong_runtime` (without pre-#385 UPDATE on RegisteredFundAdvanceReceipt
+ *     or RegisteredFundCompanyOwnedReceipt) & `jiangkong_backup_reader`, then applies #385
  *     verbatim as DB owner `jiangkong`.
  *   - Runs `src/database/issue688-historical-receipts.http.pg.spec.ts` with NestJS connected
  *     strictly as non-superuser `jiangkong_runtime`.
@@ -29,7 +29,7 @@ const image = "postgres:16";
 const database = "jiangkong_payment_execution_concurrency";
 const specFile = "src/database/issue688-historical-receipts.http.pg.spec.ts";
 const INSTALLER_GATE = "20261118221000_contract_legacy_guard_relation_namespace";
-const MIGRATION_383 = "20261210120000_historical_receipts_and_non_operating_income";
+const MIGRATION_385 = "20261210160000_historical_receipts_and_non_operating_income";
 
 const ARCHIVE_INSTALLER_ONLY = new Set([
   "20261118221000_contract_legacy_guard_relation_namespace",
@@ -290,13 +290,13 @@ async function main() {
       .map((e) => e.name)
       .sort((a, b) => a.localeCompare(b, "en"));
     const gateIdx = allMigrations.indexOf(INSTALLER_GATE);
-    const m383Idx = allMigrations.indexOf(MIGRATION_383);
-    if (gateIdx < 0 || m383Idx < 0) throw new Error("Missing gate or migration #383");
+    const m385Idx = allMigrations.indexOf(MIGRATION_385);
+    if (gateIdx < 0 || m385Idx < 0) throw new Error("Missing gate or migration #385");
 
-    const tailBefore383 = allMigrations.slice(gateIdx, m383Idx);
-    const tailAppliedBefore383 = [];
-    await phase("apply-tail-migrations-through-382", () => {
-      for (const name of tailBefore383) {
+    const tailBefore385 = allMigrations.slice(gateIdx, m385Idx);
+    const tailAppliedBefore385 = [];
+    await phase("apply-tail-migrations-through-384", () => {
+      for (const name of tailBefore385) {
         if (ARCHIVE_INSTALLER_ONLY.has(name)) continue;
         let sql = readFileSync(path.join(migrationsRoot, name, "migration.sql"), "utf8");
         if (name === "20261129013000_expense_public_cash_voucher") {
@@ -305,7 +305,7 @@ async function main() {
         }
         try {
           psqlOwner(sql);
-          tailAppliedBefore383.push(name);
+          tailAppliedBefore385.push(name);
         } catch (error) {
           throw new Error(`尾部迁移失败 ${name}: ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -313,12 +313,12 @@ async function main() {
     });
 
     // Provision real non-superuser `jiangkong_runtime` and `jiangkong_backup_reader`
-    // and install task16 runtime fences BEFORE seeding pre-#383 legacy rows and applying #383!
+    // and install task16 runtime fences BEFORE seeding pre-#385 legacy rows and applying #385!
     const runtimeRole = "jiangkong_runtime";
     const backupRole = "jiangkong_backup_reader";
     const runtimeDatabaseUrl = `postgresql://${runtimeRole}:${runtimePassword}@127.0.0.1:${port}/${database}`;
 
-    await phase("provision-pre-383-runtime-and-backup-roles", () => {
+    await phase("provision-pre-385-runtime-and-backup-roles", () => {
       psqlOwner(`
 BEGIN;
 CREATE ROLE ${runtimeRole} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD '${runtimePassword}';
@@ -367,7 +367,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${runtime
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${runtimeRole};
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${backupRole};
 
--- Simulate pre-#383 least-privilege boundaries so #383 MUST grant UPDATE on RegisteredFundAdvanceReceipt
+-- Simulate pre-#385 least-privilege boundaries so #385 MUST grant UPDATE on RegisteredFundAdvanceReceipt
 -- and MUST NEVER grant UPDATE/DELETE on RegisteredFundCompanyOwnedReceipt.
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."RegisteredFundAdvanceReceipt" FROM ${runtimeRole};
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE public."RegisteredFundCompanyOwnedReceipt" FROM ${runtimeRole};
@@ -404,8 +404,8 @@ COMMIT;
       );
     });
 
-    // Seed pre-#383 legacy cash return and advance receipt rows whose receivedOn < opening.asOfDate,
-    // to prove #383 strictly backfills them as `post_opening_add` (never guessing `included_in_opening`).
+    // Seed pre-#385 legacy cash return and advance receipt rows whose receivedOn < opening.asOfDate,
+    // to prove #385 strictly backfills them as `post_opening_add` (never guessing `included_in_opening`).
     const legacySeedIds = {
       userId: randomUUID(),
       positionId: randomUUID(),
@@ -421,7 +421,7 @@ COMMIT;
       advanceId: randomUUID()
     };
 
-    await phase("seed-pre-383-legacy-rows", () => {
+    await phase("seed-pre-385-legacy-rows", () => {
       const legacyFingerprint1 = "1".repeat(64);
       const legacyFingerprint2 = "2".repeat(64);
       const legacyFingerprint3 = "3".repeat(64);
@@ -467,7 +467,7 @@ INSERT INTO public."FundAccountSourceBatch" (
 );
 COMMIT;
 
--- Pre-#383 cash return whose receivedOn (2026-11-20) < opening asOfDate (2026-12-07)
+-- Pre-#385 cash return whose receivedOn (2026-11-20) < opening asOfDate (2026-12-07)
 BEGIN;
 UPDATE public."RegisteredFundAccount" SET "writeRevision" = "writeRevision" + 1 WHERE "id" = '${legacySeedIds.accountId}';
 INSERT INTO public."FundAccountBalanceRegistration" (
@@ -500,7 +500,7 @@ INSERT INTO public."ProjectCashReturnRegistration" (
 );
 COMMIT;
 
--- Pre-#383 advance receipt whose receivedOn (2026-11-25) < opening asOfDate (2026-12-07)
+-- Pre-#385 advance receipt whose receivedOn (2026-11-25) < opening asOfDate (2026-12-07)
 BEGIN;
 UPDATE public."RegisteredFundAccount" SET "writeRevision" = "writeRevision" + 1 WHERE "id" = '${legacySeedIds.accountId}';
 INSERT INTO public."FundAccountBalanceRegistration" (
@@ -543,10 +543,10 @@ COMMIT;
 `);
     });
 
-    // Apply Migration #383 VERBATIM as DB owner `jiangkong` AFTER roles & legacy rows exist!
-    await phase("apply-migration-383-verbatim", () => {
-      const m383Sql = readFileSync(path.join(migrationsRoot, MIGRATION_383, "migration.sql"), "utf8");
-      psqlOwner(m383Sql);
+    // Apply Migration #385 VERBATIM as DB owner `jiangkong` AFTER roles & legacy rows exist!
+    await phase("apply-migration-385-verbatim", () => {
+      const m385Sql = readFileSync(path.join(migrationsRoot, MIGRATION_385, "migration.sql"), "utf8");
+      psqlOwner(m385Sql);
     });
 
     const testEnv = {
@@ -594,8 +594,8 @@ COMMIT;
       containerImage: image,
       imageId,
       database,
-      tailAppliedBefore383Count: tailAppliedBefore383.length,
-      terminalMigration: MIGRATION_383,
+      tailAppliedBefore385Count: tailAppliedBefore385.length,
+      terminalMigration: MIGRATION_385,
       runtimeRole,
       runtimeSuperuser: false,
       backupRole,

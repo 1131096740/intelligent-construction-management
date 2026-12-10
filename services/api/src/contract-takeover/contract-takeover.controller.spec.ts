@@ -397,7 +397,7 @@ describe("ContractTakeoverController", () => {
     ],
     [
       ["finance_staff"],
-      []
+      ["confirm_finance_side"]
     ],
     [
       ["finance_accountant"],

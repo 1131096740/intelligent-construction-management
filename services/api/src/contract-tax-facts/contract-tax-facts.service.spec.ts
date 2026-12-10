@@ -425,7 +425,13 @@ describe("ContractTaxFactsService", () => {
       "contract-director-1"
     );
 
-    expect(tx.$queryRaw.mock.calls.filter(([sql]) => !/FROM "(User|HandwrittenSignatureVersion|FileObject)"/.test(sql.strings.join("?")))).toHaveLength(4);
+    const lockQueries = tx.$queryRaw.mock.calls
+      .map(([sql]) => sql.strings.join("?"))
+      .filter((sql) => !/FROM "(User|HandwrittenSignatureVersion|FileObject)"/.test(sql));
+    expect(lockQueries).toHaveLength(3);
+    expect(lockQueries[0]).toContain('FROM "ContractVersion"');
+    expect(lockQueries[1]).toContain('FROM "ContractTaxFactRevision"');
+    expect(lockQueries[2]).toContain('FROM "ContractBillRow"');
     expect(tx.contractBillRow.update).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({

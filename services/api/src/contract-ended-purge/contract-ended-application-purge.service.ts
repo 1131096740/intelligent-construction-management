@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { addShanghaiCalendarMonths } from "../contract/contract-retention-calendar";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { reviewReferenceCatalog } from "../file/contract-review-file-retention";
 import {
   acquireFileBusinessBindingTransactionLock
@@ -305,7 +306,7 @@ export class ContractEndedApplicationPurgeService {
   }
 
   private async prepare(contractVersionId: string, batchId: string, now: Date) {
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       await assertNotDirectPendingSource(tx, contractVersionId);
       const existingReceipt = await tx.contractEndedApplicationPurgeReceipt.findUnique({
         where: { contractVersionId },
@@ -360,7 +361,7 @@ export class ContractEndedApplicationPurgeService {
         select: { id: true }
       });
       return { completed: false, receiptId: receipt.id, resumeObjectCleanup: false };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   private async prepareLegacy(
@@ -369,7 +370,7 @@ export class ContractEndedApplicationPurgeService {
     now: Date,
     auditException?: LegacyAuditDeletionException
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       await assertNotDirectPendingSource(tx, contractVersionId);
       const existingReceipt = await tx.contractEndedApplicationPurgeReceipt.findUnique({
         where: { contractVersionId },
@@ -418,7 +419,7 @@ export class ContractEndedApplicationPurgeService {
         select: { id: true }
       });
       return { completed: false, receiptId: receipt.id, resumeObjectCleanup: false };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   private async purgeBusinessAggregate(
@@ -428,7 +429,7 @@ export class ContractEndedApplicationPurgeService {
     mode: "ended" | "legacy" = "ended",
     auditException?: LegacyAuditDeletionException
   ): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+    await withSerializableRetry(this.prisma, async (tx) => {
       await assertNotDirectPendingSource(tx, contractVersionId);
       const locked = await this.lockEndedApplication(tx, contractVersionId);
       if (!locked) {
@@ -498,16 +499,18 @@ export class ContractEndedApplicationPurgeService {
           completedAt: null
         }
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   /**
-   * 合同业务聚合已在前一独立事务中完全剥离；这里只能处理 receipt 指向的
-   * 无业务绑定 FileObject。即使 COS 成功后数据库提交失败，也只留下可重试的
-   * 技术行，不会留下合同业务记录指向已删对象。
+   * 两阶段非阻塞物理清理：
+   * Phase 1（短 Serializable 事务 + 全局绑定锁）：复核独占清单并把待删 FileObject 置为 `deleting` 提交，
+   *   彻底阻止并发下载或重绑定，同时立刻释放数据库锁与连接；
+   * Phase 2（事务外执行 COS 删除）：零 DB 锁、零连接占用下调用对象存储删除；若失败则回执保持可重试；
+   * Phase 3（短 Serializable 事务）：删除技术行并标记回执 completed。
    */
   private async finalizeObjectCleanup(receiptId: string): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+    const prepared = await withSerializableRetry(this.prisma, async (tx) => {
       const receipt = await tx.contractEndedApplicationPurgeReceipt.findUnique({
         where: { id: receiptId },
         select: { id: true, status: true, exclusiveFileCount: true, contractVersionId: true }
@@ -516,7 +519,9 @@ export class ContractEndedApplicationPurgeService {
         throw new ConflictException("结束申请清理回执不存在");
       }
       await assertNotDirectPendingSource(tx, receipt.contractVersionId);
-      if (receipt.status === "completed") return;
+      if (receipt.status === "completed") {
+        return { completed: true as const, objectKeys: [] as string[] };
+      }
       await acquireFileBusinessBindingTransactionLock(tx);
       const manifest = await this.resumableFileManifest(tx, receipt.id);
       if (manifest.rows.length !== receipt.exclusiveFileCount) {
@@ -537,14 +542,34 @@ export class ContractEndedApplicationPurgeService {
         if (await reviewReferenceCatalog(tx) !== "legacy") {
           throw new CleanupScopeError("当前清理回执无法确认履约复核原件保留，已停止删除文件");
         }
-        await this.fileCleanup.deleteExactObjects(objectKeys, this.storage);
+        await tx.fileObject.updateMany({
+          where: { purgeReceiptId: receipt.id, storageStatus: { not: "deleting" } },
+          data: { storageStatus: "deleting" }
+        });
       }
+      return { completed: false as const, objectKeys };
+    }, { timeout: 20_000 });
+
+    if (prepared.completed) {
+      return;
+    }
+
+    if (prepared.objectKeys.length > 0) {
+      await this.fileCleanup.deleteExactObjects(prepared.objectKeys, this.storage);
+    }
+
+    await withSerializableRetry(this.prisma, async (tx) => {
+      const receipt = await tx.contractEndedApplicationPurgeReceipt.findUnique({
+        where: { id: receiptId },
+        select: { id: true, status: true }
+      });
+      if (!receipt || receipt.status === "completed") return;
       await tx.fileObject.deleteMany({ where: { purgeReceiptId: receipt.id } });
       await tx.contractEndedApplicationPurgeReceipt.update({
         where: { id: receipt.id },
         data: { status: "completed", failureCode: null, completedAt: new Date() }
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   /**

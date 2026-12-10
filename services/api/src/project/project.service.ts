@@ -27,9 +27,11 @@ import {
 } from "./project-base-entry";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { snapshotApprovalSignature, withApprovalIdentity } from "../approval/approval-signature-snapshot";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { moneyCentsToApi } from "../money/decimal-money";
 import {
   ProjectFundingAvailabilityService
@@ -2057,9 +2059,17 @@ export class ProjectService {
       throw new Error("Auth service is required to review project financing quota");
     }
 
+    const verifyPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
+      this.auth!,
+      actorUserId,
+      confirmationPassword,
+      { passTxToLegacyMock: true }
+    );
+
     let noticeQueued = false;
     try {
-      const result = await this.prisma.$transaction(async (tx) => {
+      const result = await withSerializableRetry(this.prisma, async (tx) => {
+        noticeQueued = false;
         const project = await lockActiveProjectForFinancingQuotaMutation(
           tx,
           projectId
@@ -2086,11 +2096,7 @@ export class ProjectService {
         }
         const instance = approvalInstances[0]!;
 
-        await this.auth!.confirmPassword(
-          actorUserId,
-          confirmationPassword,
-          tx
-        );
+        await verifyPasswordInTx(tx);
         const actorRoleKeys = await loadActorRoleKeys(
           tx,
           actorUserId,
@@ -2280,7 +2286,7 @@ export class ProjectService {
           projectId,
           quotaId
         });
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      }, { label: "project_financing_quota.review", rethrowRawOnExhausted: true });
       if (noticeQueued) void this.approvalNotifications?.afterCommit();
       return result;
     } catch (error) {

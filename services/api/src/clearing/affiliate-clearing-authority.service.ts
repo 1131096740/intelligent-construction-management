@@ -13,6 +13,7 @@ import { activeScopedApprovalDelegatorIds } from "../approval/active-approval-de
 import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import {
   computePol219AssignedWageExclusionSet,
   strictJcs
@@ -1554,7 +1555,7 @@ export class AffiliateClearingAuthorityService {
   }
 
   private serializable<T>(work: (tx: AuthorityTx) => Promise<T>) {
-    return this.prisma.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return withSerializableRetry(this.prisma, work, { timeout: 20_000 });
   }
 
   private publicAuthority(value: PublicAuthorityValue, sourceDiscriminator = "affiliate_clearing_authority") {

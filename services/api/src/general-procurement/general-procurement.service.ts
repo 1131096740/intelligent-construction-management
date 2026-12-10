@@ -152,9 +152,9 @@ export class GeneralProcurementService {
     const comprehensiveProjects = roles.filter(role => ["comprehensive_director", "comprehensive_staff"].includes(role.key) && role.projectId).map(role => role.projectId!);
     const financeProjects = roles.filter((role) => ["finance_director", "finance_staff", "finance_accountant"].includes(role.key) && role.projectId).map((role) => role.projectId!);
     const access: Prisma.GeneralProcurementWhereInput = all ? {} : { OR: [
-      { applicantUserId: actorUserId }, { projectId: { in: managedProjects } }, { requestProtocolVersion: 2, projectId: { in: comprehensiveProjects } },
+      { applicantUserId: actorUserId }, { projectId: { in: managedProjects } }, { projectId: { in: comprehensiveProjects } },
       ...(financeGlobal ? [{ requestProtocolVersion: 2 }] : financeProjects.length ? [{ requestProtocolVersion: 2, projectId: { in: financeProjects } }] : []),
-      { status: "archived", ...(financeGlobal ? {} : { projectId: { in: financeProjects } }) }
+      { status: { in: ["archived", "closed"] }, ...(financeGlobal ? {} : { projectId: { in: financeProjects } }) }
     ] };
     const search = normalized.keyword?.trim() ?? query.search?.trim();
     const [matchedProjects, matchedPayeeClaims] = search
@@ -583,14 +583,25 @@ export class GeneralProcurementService {
 
   async cancelPayment(id: string, claimId: string, actorUserId: string, reason: string) {
     return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${id} FOR UPDATE`);
       const source = await tx.generalProcurement.findUnique({ where: { id } });
       if (!source) throw new NotFoundException("采购申请不存在");
       assertLegacyProcurement(source);
       const actor = await generalProcurementActor(tx, this.visibility, actorUserId, source.projectId);
-      if (!actor.globalRoleKeys.includes("comprehensive_director")) throw new ForbiddenException("只有综合部主管可以撤销付款草稿");
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
       const claim = await tx.expenseClaim.findUnique({ where: { id: claimId } });
       if (!claim || claim.generalProcurementId !== id) throw new NotFoundException("此付款申请不属于当前采购申请");
+      const isComprehensiveDirector =
+        actor.globalRoleKeys.includes("comprehensive_director") ||
+        actor.projectRoleKeys.includes("comprehensive_director");
+      const isClaimOwner =
+        claim.handledByUserId === actorUserId || claim.applicantUserId === actorUserId;
+      if (!isComprehensiveDirector && !isClaimOwner) {
+        throw new ForbiddenException("只有综合部主管或该付款草稿经办人可以撤销付款草稿");
+      }
+      if (claim.claimType !== "incidental_expense") {
+        throw new ConflictException("员工垫付报销草稿请由垫付人本人在报销单详情页删除");
+      }
       if (claim.status !== "draft") throw new ConflictException("付款已提交或已撤销，不能撤销草稿");
       await tx.expenseClaim.update({ where: { id: claimId }, data: { status: "rejected" } });
       await this.audit.record(tx, { actorUserId, action: "general_procurement.payment_draft.cancel", businessType: "expense_claim", businessId: claimId, metadata: { generalProcurementId: id, reason: reason.trim() } });
@@ -643,39 +654,144 @@ export class GeneralProcurementService {
       const project = await tx.project.findUnique({ where: { id: row.projectId }, select: { name: true } });
       const instances = await tx.approvalInstance.findMany({ where: { businessType: "general_procurement", businessId: id }, orderBy: { createdAt: "asc" } });
       const actions = await tx.approvalActionLog.findMany({ where: { approvalInstanceId: { in: instances.map((item) => item.id) } }, orderBy: { createdAt: "asc" } });
-      const users = await tx.user.findMany({ where: { id: { in: actions.map((item) => item.actorUserId) } }, select: { id: true, name: true } });
+      const userIds = [
+        ...new Set([
+          ...actions.map((item) => item.actorUserId),
+          ...(row.closedByUserId ? [row.closedByUserId] : [])
+        ])
+      ];
+      const users = userIds.length
+        ? await tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
+        : [];
       const names = new Map(users.map((item) => [item.id, item.name]));
       const current = instances.find((item) => item.id === row.approvalInstanceId && item.status === "in_progress");
       const nodes = current?.frozenNodes as unknown as ProcurementNode[] | undefined;
       const node = nodes?.[current!.currentNodeIndex];
       const identity = node && resolveApprovalReviewIdentity({ node, actorUserId, actorRoleKeys: [...actor.globalRoleKeys, ...actor.projectRoleKeys], actorRoleScopes: actor });
       const archiveFile = row.archiveFileId ? await tx.fileObject.findUnique({ where: { id: row.archiveFileId }, select: { id: true, originalName: true } }) : null;
-      const payments = await tx.expenseClaim.findMany({ where: { generalProcurementId: id }, orderBy: { createdAt: "asc" }, select: { id: true, code: true, status: true, requestedAmountCents: true, fundedAmountCents: true } });
-      const reserved = payments.filter((payment) => payment.status !== "rejected").reduce((sum, payment) => sum + payment.requestedAmountCents, 0n);
+      const payments = typeof tx.expenseClaim?.findMany === "function"
+        ? await tx.expenseClaim.findMany({
+            where: { generalProcurementId: id },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              code: true,
+              claimType: true,
+              status: true,
+              payeeNameSnapshot: true,
+              applicantNameSnapshot: true,
+              handledByUserId: true,
+              applicantUserId: true,
+              requestedAmountCents: true,
+              fundedAmountCents: true,
+              createdAt: true
+            }
+          })
+        : [];
+      const activePayments = payments.filter(
+        (payment) => !["rejected", "voided", "withdrawn"].includes(payment.status)
+      );
+      const totalRequestedAmountCents = activePayments.reduce(
+        (sum, payment) => sum + payment.requestedAmountCents,
+        0n
+      );
+      const totalPaidAmountCents = activePayments.reduce(
+        (sum, payment) => sum + payment.fundedAmountCents,
+        0n
+      );
+      const hasPendingApprovalPayments = payments.some((payment) => payment.status === "approval_pending");
       const canEdit = row.applicantUserId === actorUserId && ["draft", "returned"].includes(row.status);
       const isSuperAdmin = actor.globalRoleKeys.includes("super_admin");
       const hasSubmittedHistory = Boolean(row.approvalInstanceId) || instances.length > 0 || (Array.isArray(row.submissions) && row.submissions.length > 0);
-      const hasActivePayments = payments.some((payment) => !["voided", "rejected", "withdrawn"].includes(payment.status));
+      const hasActivePayments = activePayments.length > 0;
       const canAbandon = !hasActivePayments && (
         ((row.status === "returned" || (row.status === "draft" && hasSubmittedHistory)) &&
           (row.applicantUserId === actorUserId || isSuperAdmin)) ||
         (isSuperAdmin && row.status === "draft" && row.applicantUserId !== actorUserId)
       );
-      return { id: row.id, code: row.code, projectId: row.projectId, projectName: project?.name ?? "所属项目",
+      const isComprehensiveActor =
+        actor.globalRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role)) ||
+        actor.projectRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role));
+      const isComprehensiveDirector =
+        actor.globalRoleKeys.includes("comprehensive_director") ||
+        actor.projectRoleKeys.includes("comprehensive_director");
+      const canOpenAnyLinkedClaim =
+        actor.globalRoleKeys.some((role) =>
+          [
+            "chairman",
+            "general_manager",
+            "deputy_general_manager",
+            "comprehensive_director",
+            "comprehensive_staff",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director"
+          ].includes(role)
+        ) ||
+        actor.projectRoleKeys.some((role) =>
+          [
+            "project_manager",
+            "comprehensive_director",
+            "comprehensive_staff",
+            "finance_staff",
+            "finance_accountant",
+            "finance_director"
+          ].includes(role)
+        );
+      const mappedPayments = payments.map((payment) => ({
+        id: payment.id,
+        code: payment.code,
+        claimType: payment.claimType,
+        status: payment.status,
+        payeeName: payment.payeeNameSnapshot ?? payment.applicantNameSnapshot ?? null,
+        applicantName: payment.applicantNameSnapshot ?? null,
+        requestedAmountCents: payment.requestedAmountCents.toString(),
+        fundedAmountCents: payment.fundedAmountCents.toString(),
+        createdAt: payment.createdAt,
+        canOpen:
+          canOpenAnyLinkedClaim ||
+          payment.handledByUserId === actorUserId ||
+          payment.applicantUserId === actorUserId,
+        canCancel:
+          payment.claimType === "incidental_expense" &&
+          payment.status === "draft" &&
+          (isComprehensiveDirector ||
+            payment.handledByUserId === actorUserId ||
+            payment.applicantUserId === actorUserId)
+      }));
+      const canRequestPayment =
+        row.status === "archived" &&
+        (row.applicantUserId === actorUserId || isComprehensiveActor);
+      const canAdvanceReimburse = row.status === "archived";
+      const canClose =
+        row.status === "archived" &&
+        !hasPendingApprovalPayments &&
+        (row.applicantUserId === actorUserId ||
+          isComprehensiveActor ||
+          actor.projectRoleKeys.includes("project_manager"));
+      return { id: row.id, code: row.code, requestProtocolVersion: 1, scope: "project" as const, projectId: row.projectId, projectName: project?.name ?? "所属项目",
         companyEntityId: row.companyEntityId, companyName: row.companyNameSnapshot, applicantName: row.applicantNameSnapshot,
         category: row.category, categoryLabel: GENERAL_PROCUREMENT_CATEGORIES.find((item) => item.key === row.category)?.label ?? "其他物资或服务",
         reason: row.reason, requestedAmountCents: row.requestedAmountCents?.toString() ?? null, status: row.status,
         statusLabel: GENERAL_PROCUREMENT_STATUS_LABELS[row.status], revision: row.revision,
+        closedAt: row.closedAt ?? null,
+        closedByName: row.closedByUserId ? names.get(row.closedByUserId) ?? null : null,
         archive: archiveFile ? { fileId: archiveFile.id, fileName: archiveFile.originalName, note: row.archiveNote, archivedAt: row.archivedAt } : null,
         canDeleteDraft: canEdit && row.status === "draft" && !row.approvalInstanceId && instances.length === 0 && Array.isArray(row.submissions) && row.submissions.length === 0,
         canAbandon,
-        canCancelPayment: actor.globalRoleKeys.includes("comprehensive_director") && payments.some((payment) => payment.status === "draft"), canEdit, canSubmit: canEdit, canReview: Boolean(identity && !identity.viaAssignment), canWithdraw: row.applicantUserId === actorUserId && row.status === "approval_pending",
+        canCancelPayment: mappedPayments.some((payment) => payment.canCancel), canEdit, canSubmit: canEdit, canReview: Boolean(identity && !identity.viaAssignment), canWithdraw: row.applicantUserId === actorUserId && row.status === "approval_pending",
         canArchive: row.status === "approved_pending_archive" && actor.globalRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role)),
-        payments: payments.map((payment) => ({ ...payment,
-          canOpen: actor.globalRoleKeys.some((role) => ["chairman", "general_manager", "deputy_general_manager", "comprehensive_director", "finance_staff", "finance_accountant", "finance_director"].includes(role)) || actor.projectRoleKeys.some((role) => ["project_manager", "finance_staff", "finance_accountant", "finance_director"].includes(role)),
-          canCancel: payment.status === "draft" && actor.globalRoleKeys.includes("comprehensive_director"), requestedAmountCents: payment.requestedAmountCents.toString(), fundedAmountCents: payment.fundedAmountCents.toString() })),
-        paymentSummary: { reservedAmountCents: reserved.toString(), availableAmountCents: (row.requestedAmountCents - reserved).toString() },
-        canRequestPayment: row.status === "archived" && actor.globalRoleKeys.includes("comprehensive_director"),
+        payments: mappedPayments,
+        paymentSummary: {
+          paymentCount: activePayments.length,
+          totalRequestedAmountCents: totalRequestedAmountCents.toString(),
+          totalPaidAmountCents: totalPaidAmountCents.toString(),
+          reservedAmountCents: totalRequestedAmountCents.toString(),
+          availableAmountCents: null
+        },
+        canRequestPayment,
+        canAdvanceReimburse,
+        canClose,
         currentNodeName: node?.name ?? null, requiresSelfReviewConfirmation: Boolean(identity && row.applicantUserId === actorUserId), submissions: row.submissions,
         approvals: instances.map((item) => ({ id: item.id, status: item.status, nodes: (item.frozenNodes as unknown as ProcurementNode[]).map((entry) => ({ name: entry.name, approved: Boolean(entry.approvedRoleKeys?.length) })),
           actions: actions.filter((action) => action.approvalInstanceId === item.id).map((action) => ({ action: action.action, actorName: names.get(action.actorUserId) ?? "原审批人", comment: action.comment, createdAt: action.createdAt })) })),

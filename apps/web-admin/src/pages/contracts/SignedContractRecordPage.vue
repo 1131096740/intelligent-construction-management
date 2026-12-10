@@ -24,20 +24,18 @@
         </p>
       </div>
       <div class="signed-record-actions">
-        <t-button
-          variant="outline"
+        <JgBusinessRecordLink
+          to="/合同工作台/新建"
+          appearance="button-outline"
           size="small"
-          @click="router.push('/合同工作台/新建')"
-        >
-          前往新建合同（送审）
-        </t-button>
-        <t-button
-          variant="outline"
+          label="前往新建合同（送审）"
+        />
+        <JgBusinessRecordLink
+          to="/历史合同接管"
+          appearance="button-outline"
           size="small"
-          @click="router.push('/历史合同接管')"
-        >
-          前往历史合同接管
-        </t-button>
+          label="前往历史合同接管"
+        />
       </div>
     </header>
 
@@ -140,6 +138,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref, watch } from "vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
 import { listSimpleContractProjects } from "../../api/simple-contract-workbench.api";

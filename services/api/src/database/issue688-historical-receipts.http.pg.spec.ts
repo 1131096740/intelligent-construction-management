@@ -61,7 +61,7 @@ testFn(
       const passwordHash = await hash(password, 10);
 
       // =========================================================================
-      // SCENARIO 1: Migration #383 clean apply, legacy backfill strictly
+      // SCENARIO 1: Migration #385 clean apply, legacy backfill strictly
       // `post_opening_add`, non-superuser `jiangkong_runtime` & `jiangkong_backup_reader`
       // privilege assertions
       // =========================================================================
@@ -73,7 +73,7 @@ testFn(
       `;
       expect(identity).toEqual({ actor: "jiangkong_runtime", superuser: false });
 
-      // Legacy pre-#383 rows whose receivedOn < asOfDate MUST still be backfilled as post_opening_add
+      // Legacy pre-#385 rows whose receivedOn < asOfDate MUST still be backfilled as post_opening_add
       const legacyCashReturn = await ownerDb.projectCashReturnRegistration.findUniqueOrThrow({
         where: { id: legacy.cashReturnId }
       });

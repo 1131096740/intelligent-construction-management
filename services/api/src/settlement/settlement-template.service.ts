@@ -518,28 +518,40 @@ export class SettlementTemplateService {
   }
 
   async inspect(versionId: string, actorUserId: string, entry?: TemplateWorkbenchRevisionDto) {
-    return this.prisma.$transaction(async (tx) => {
+    const version = await this.prisma.$transaction(async (tx) => {
       await this.assertGovernance(tx, actorUserId);
-      const version = await this.findVersion(tx, versionId);
-      if (entry) this.assertEntryRevision(version, entry);
-      if (version.status !== "draft") {
+      const current = await this.findVersion(tx, versionId);
+      if (entry) this.assertEntryRevision(current, entry);
+      if (current.status !== "draft") {
         throw new BadRequestException("只有草稿状态的结算模板可以检查");
       }
       this.assertRuleSchemas(
-        version.columnSchema,
-        version.printRules,
-        version.evidenceRules,
-        version.anomalyRules
+        current.columnSchema,
+        current.printRules,
+        current.evidenceRules,
+        current.anomalyRules
       );
-      const source = await this.files.getFileBuffer(version.xlsxFileId);
-      this.assertXlsxFile(source.file, source.buffer);
-      const report = await this.inspectWorkbook(
-        source.buffer,
-        version.columnSchema,
-        version.evidenceRules
-      );
+      return current;
+    });
+
+    // Perform COS file download and Excel workbook parsing OUTSIDE any DB transaction
+    // so we never borrow a second pool connection (self-deadlock) or hold locks during I/O.
+    const source = await this.files.getFileBuffer(version.xlsxFileId);
+    this.assertXlsxFile(source.file, source.buffer);
+    const report = await this.inspectWorkbook(
+      source.buffer,
+      version.columnSchema,
+      version.evidenceRules
+    );
+
+    return this.prisma.$transaction(async (tx) => {
+      await this.assertGovernance(tx, actorUserId);
       const updated = await tx.settlementTemplateVersion.updateMany({
-        where: { id: versionId, status: "draft", draftRevision: version.draftRevision },
+        where: {
+          id: versionId,
+          status: "draft",
+          draftRevision: version.draftRevision
+        },
         data: {
           inspectionReport: report as unknown as Prisma.InputJsonValue,
           inspectionRevision: version.draftRevision

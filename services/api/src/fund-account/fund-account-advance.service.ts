@@ -19,6 +19,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { runReadOnlyTransaction } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
 import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
@@ -123,7 +124,7 @@ export class FundAccountAdvanceService {
   }
 
   async contributorOptions(actorId: string) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.some(role => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
         throw new ForbiddenException("当前公司级岗位无权登记垫资到账");
@@ -152,7 +153,6 @@ export class FundAccountAdvanceService {
           }
         })
       ]);
-
       const accounts = persistedAccounts.flatMap(account => {
         if (account.kind === "company" && !account.company?.isActive) return [];
         const latestConfirmed = account.registrations.find(row => row.status === "confirmed") ?? null;
@@ -194,11 +194,11 @@ export class FundAccountAdvanceService {
         accounts,
         canRegisterCompanyOwned: roles.includes("finance_director")
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async companyOwnedBankOptions(actorId: string, companyId: string) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       if (!(await this.activeRoles(tx, actorId)).includes("finance_director")) {
         throw new ForbiddenException("公司自有本金由财务主管核对登记");
       }
@@ -212,11 +212,11 @@ export class FundAccountAdvanceService {
         occurredOn: chinaDateOnly(row.occurredAt),
         amountYuan: businessAmountFromLegacyCents(row.amountCents)
       }));
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async list(actorId: string, query: ListFundAccountAdvancesQueryDto) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.some(role => FUND_RECEIPT_READ_ROLES.includes(role))) {
         throw new ForbiddenException("当前岗位无权查看垫资与借款记录");
@@ -267,13 +267,13 @@ export class FundAccountAdvanceService {
           )
         )
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async detail(actorId: string, receiptId: string) {
     const id = receiptId.trim();
     if (!id) throw new BadRequestException("请提供有效的垫资/借款记录编号");
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.some(role => FUND_RECEIPT_READ_ROLES.includes(role))) {
         throw new ForbiddenException("当前岗位无权查看垫资与借款记录");
@@ -295,18 +295,18 @@ export class FundAccountAdvanceService {
         contextsByAccountId.get(row.accountId),
         activeReturnSourceIds.has(row.id)
       );
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async uploadEvidenceFile(actorId: string, file: MemoryUploadedFile | undefined, idempotencyKey?: string) {
     if (!file) throw new BadRequestException("请选择要上传的垫资/借款凭证文件");
     if (!this.files) throw new BadRequestException("文件服务暂不可用，请稍后重试");
-    await this.prisma.$transaction(async tx => {
+    await runReadOnlyTransaction(this.prisma, async tx => {
       const roles = await this.activeRoles(tx, actorId);
       if (!roles.some(role => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
         throw new ForbiddenException("只有综合部主管、出纳或财务主管可以上传垫资/借款凭证");
       }
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
 
     return this.files.uploadPrivateFile({
       originalName: normalizeUploadedOriginalName(file.originalname),

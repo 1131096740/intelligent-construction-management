@@ -1,16 +1,18 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import type { FileObject, Prisma } from "@prisma/client";
-import PizZip from "pizzip";
+import type { Readable } from "node:stream";
 import { watermarkApprovalPdf } from "../approval/approval-pdf-watermark";
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import { zipExportConcurrencyGate } from "../common/concurrency-gate";
 import { readRichBodyDocument, recordValue } from "../contract-html-document/contract-html-document.types";
 import { QUALIFICATION_FILES_KEY, simpleFileIds } from "../contract-html-document/contract-simple-workbench.types";
 import { ContractReadService } from "../contract/contract-read.service";
 import { PrismaService } from "../database/prisma.service";
 import { contractCounterpartyScanObjectPrefix, contractQualificationObjectPrefix, contractRichBodyObjectPrefix } from "../file/contract-rich-body-file";
 import { FileService } from "../file/file.service";
+import { collectReadableToBuffer, StreamingZipWriter } from "../file/streaming-zip";
 import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
 import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
 import { SPOT_PROCUREMENT_RECEIPT_PDF_TEMPLATE_KEY } from "../spot-procurement/spot-procurement.constants";
@@ -83,6 +85,16 @@ export class ArchiveBundleService {
   }
 
   async downloadContract(contractId: string, actorUserId: string) {
+    const streamed = await this.streamContract(contractId, actorUserId);
+    const buffer = await collectReadableToBuffer(streamed.stream);
+    return { buffer, fileName: streamed.fileName };
+  }
+
+  async streamContract(
+    contractId: string,
+    actorUserId: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<{ stream: Readable; fileName: string }> {
     const contract = await this.getContractForBundle(contractId);
     const actor = await this.assertAccess(contract.projectId, actorUserId);
     const folders = await this.contractFolders(contract, actorUserId);
@@ -93,10 +105,20 @@ export class ArchiveBundleService {
         ...await this.paymentFiles(contract.projectId, contract.id)
       ]
     });
-    return this.build("contract", contract, actor, folders, { contract });
+    return this.buildStream("contract", contract, actor, folders, { contract }, options);
   }
 
   async downloadProject(projectId: string, actorUserId: string) {
+    const streamed = await this.streamProject(projectId, actorUserId);
+    const buffer = await collectReadableToBuffer(streamed.stream);
+    return { buffer, fileName: streamed.fileName };
+  }
+
+  async streamProject(
+    projectId: string,
+    actorUserId: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<{ stream: Readable; fileName: string }> {
     const actor = await this.assertAccess(projectId, actorUserId);
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
@@ -127,7 +149,7 @@ export class ArchiveBundleService {
       { path: "04-费用报销", files: expenses },
       { path: "05-发票与零星采购", files: procurements }
     );
-    return this.build("project", project, actor, folders, { project });
+    return this.buildStream("project", project, actor, folders, { project }, options);
   }
 
   private async assertAccess(projectId: string, actorUserId: string) {
@@ -467,20 +489,95 @@ export class ArchiveBundleService {
       ...approvals, ...paymentApprovals, ...receiptPdfs];
   }
 
-  private async build(
+  private async loadFileObjectsBatch(fileIds: readonly string[]): Promise<Map<string, FileObject>> {
+    const uniqueIds = [...new Set(fileIds)];
+    const byId = new Map<string, FileObject>();
+    if (!uniqueIds.length) return byId;
+    if (typeof this.prisma.fileObject?.findMany === "function") {
+      const rows = await this.prisma.fileObject.findMany({ where: { id: { in: uniqueIds } } });
+      for (const row of rows) byId.set(row.id, row);
+      return byId;
+    }
+    for (const id of uniqueIds) {
+      const row = await this.prisma.fileObject.findUnique({ where: { id } });
+      if (row) byId.set(id, row);
+    }
+    return byId;
+  }
+
+  private async openBundleEntryPayload(
+    file: FileObject,
+    ref: BundleFile,
+    actor: { id: string; name: string },
+    exportedAt: string,
+    signal?: AbortSignal
+  ): Promise<{ kind: "buffer"; buffer: Buffer } | { kind: "stream"; stream: Readable } | null> {
+    if (ref.approvalCopy || typeof this.files.openFileReadStream !== "function") {
+      const result = await this.files.getFileBuffer(file.id).catch(() => null);
+      if (
+        !result ||
+        result.file.storageStatus !== "active" ||
+        !matchesFacts(result.file, ref.facts) ||
+        result.buffer.length !== file.sizeBytes ||
+        result.buffer.length === 0
+      ) {
+        return null;
+      }
+      if (ref.approvalCopy) {
+        const watermarked = await watermarkApprovalPdf(result.buffer, [
+          "建工智管",
+          `下载人：${actor.name}`,
+          exportedAt
+        ]).catch(() => null);
+        return watermarked ? { kind: "buffer", buffer: watermarked } : null;
+      }
+      return { kind: "buffer", buffer: result.buffer };
+    }
+
+    if (file.sizeBytes <= 0) return null;
+    const opened = await this.files.openFileReadStream(file.id, { signal }).catch(() => null);
+    if (!opened || opened.file.storageStatus !== "active" || !matchesFacts(opened.file, ref.facts)) {
+      opened?.stream.destroy();
+      return null;
+    }
+    return { kind: "stream", stream: opened.stream };
+  }
+
+  private async buildStream(
     businessType: "contract" | "project",
     business: { id: string; code: string | null; temporaryCode?: string | null; name: string },
     actor: { id: string; name: string },
     folders: Folder[],
-    summary: { contract: ContractSummary } | { project: { id: string; name: string; code: string } }
-  ) {
-    const zip = new PizZip();
-    const included: Array<{ path: string; sizeBytes: number }> = [];
-    const skipped: Array<{ folder: string; item?: number; fileName?: string; reason: string }> = [];
+    summary: { contract: ContractSummary } | { project: { id: string; name: string; code: string } },
+    options: { signal?: AbortSignal } = {}
+  ): Promise<{ stream: Readable; fileName: string }> {
     const exportedAt = new Date().toISOString();
-    let totalBytes = 0;
+    const skipped: Array<{ folder: string; item?: number; fileName?: string; reason: string }> = [];
+
+    // 1. Batch fetch all referenced FileObject metadata in ONE DB query (eliminating up to 200 N+1 queries).
+    const allReferencedIds: string[] = [];
+    for (const folder of folders) {
+      for (const ref of folder.files) {
+        if (ref.fileId) allReferencedIds.push(ref.fileId);
+      }
+    }
+    const fileById = await this.loadFileObjectsBatch(allReferencedIds);
+
+    // 2. Preflight authorize, deduplicate, and enforce MAX_FILES / MAX_BYTES BEFORE fetching any COS bytes.
+    interface AuthorizedCandidate {
+      folderPath: string;
+      item: number;
+      file: FileObject;
+      ref: BundleFile;
+      fileName: string;
+      entryPath: string;
+    }
+    const candidates: AuthorizedCandidate[] = [];
+    const customAuthCache = new Map<() => Promise<void>, Promise<void>>();
+    const defaultAuthCache = new Map<string, Promise<void>>();
+    let estimatedTotalBytes = 0;
+
     for (const { path, files } of folders) {
-      zip.folder(path);
       if (!files.length) skipped.push({ folder: path, reason: "未找到可归档资料" });
       const names = new Set<string>();
       const includedIds = new Set<string>();
@@ -488,54 +585,256 @@ export class ArchiveBundleService {
         const item = index + 1;
         const { fileId } = ref;
         if (fileId && includedIds.has(fileId)) continue;
-        const file = fileId ? await this.prisma.fileObject.findUnique({ where: { id: fileId } }) : null;
+        const file = fileId ? (fileById.get(fileId) ?? null) : null;
         if (!fileId || file?.storageStatus !== "active" || !matchesFacts(file, ref.facts)) {
           skipped.push({ folder: path, item, reason: "资料文件缺失、已停用或与归档记录不一致" });
           continue;
         }
         try {
-          if (ref.authorize) await ref.authorize();
-          else await this.files.assertCanDownloadFileById(fileId, actor.id);
+          if (ref.authorize) {
+            let authPromise = customAuthCache.get(ref.authorize);
+            if (!authPromise) {
+              authPromise = ref.authorize();
+              customAuthCache.set(ref.authorize, authPromise);
+            }
+            await authPromise;
+          } else {
+            let authPromise = defaultAuthCache.get(fileId);
+            if (!authPromise) {
+              authPromise = this.files.assertCanDownloadFileById(fileId, actor.id);
+              defaultAuthCache.set(fileId, authPromise);
+            }
+            await authPromise;
+          }
         } catch (error) {
           if (!(error instanceof ForbiddenException || error instanceof NotFoundException ||
               error instanceof BadRequestException || error instanceof ConflictException)) throw error;
           skipped.push({ folder: path, item, reason: "当前账号无法下载该资料或资料尚未满足下载条件" });
           continue;
         }
-        if (included.length >= MAX_FILES) throw new BadRequestException("档案超过 200 份文件，请缩小范围后下载");
-        if (totalBytes + file.sizeBytes > MAX_BYTES) throw new BadRequestException("档案超过 150 MB，请缩小范围后下载");
-        const result = await this.files.getFileBuffer(fileId).catch(() => null);
-        if (!result || result.file.storageStatus !== "active" || !matchesFacts(result.file, ref.facts) ||
-            result.buffer.length !== file.sizeBytes || result.buffer.length === 0) {
-          skipped.push({ folder: path, item, fileName: safeName(file.originalName), reason: "资料文件暂时无法读取或文件大小不一致" });
-          continue;
+        if (candidates.length >= MAX_FILES) {
+          throw new BadRequestException("档案超过 200 份文件，请缩小范围后下载");
         }
-        const fileName = safeName(result.file.originalName);
-        const bytes = ref.approvalCopy
-          ? await watermarkApprovalPdf(result.buffer, ["建工智管", `下载人：${actor.name}`, exportedAt]).catch(() => null)
-          : result.buffer;
-        if (!bytes) {
-          skipped.push({ folder: path, item, fileName, reason: "审批单暂时无法生成带下载水印的副本" });
-          continue;
+        if (estimatedTotalBytes + file.sizeBytes > MAX_BYTES) {
+          throw new BadRequestException("档案超过 150 MB，请缩小范围后下载");
         }
-        if (totalBytes + bytes.length > MAX_BYTES) throw new BadRequestException("档案超过 150 MB，请缩小范围后下载");
+        const fileName = safeName(file.originalName);
         const entryPath = `${path}/${uniqueName(fileName, names)}`;
-        zip.file(entryPath, bytes);
         includedIds.add(fileId);
-        included.push({ path: entryPath, sizeBytes: bytes.length });
-        totalBytes += bytes.length;
+        estimatedTotalBytes += file.sizeBytes;
+        candidates.push({ folderPath: path, item, file, ref, fileName, entryPath });
       }
     }
-    if (!included.length) throw new BadRequestException("当前暂无可打包下载的归档资料");
+
+    if (!candidates.length) {
+      throw new BadRequestException("当前暂无可打包下载的归档资料");
+    }
+
+    // 3. Acquire global ZIP concurrency gate (max=2) before opening COS streams.
+    const releaseGate = await zipExportConcurrencyGate.acquire({ signal: options.signal });
+    const abortController = new AbortController();
+    const externalSignal = options.signal;
+    const onExternalAbort = () => abortController.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        releaseGate();
+        throw new Error("档案打包下载已取消");
+      }
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+
+    // 4. Preflight-open the first readable candidate before returning HTTP 200 headers so an
+    //    entirely unreadable export still throws HTTP 400 cleanly without recording an audit log.
+    let firstReadableIndex = -1;
+    let firstPayload: { kind: "buffer"; buffer: Buffer } | { kind: "stream"; stream: Readable } | null = null;
+    try {
+      for (let i = 0; i < candidates.length; i += 1) {
+        const candidate = candidates[i];
+        const payload = await this.openBundleEntryPayload(
+          candidate.file,
+          candidate.ref,
+          actor,
+          exportedAt,
+          abortController.signal
+        );
+        if (!payload) {
+          skipped.push({
+            folder: candidate.folderPath,
+            item: candidate.item,
+            fileName: candidate.fileName,
+            reason: candidate.ref.approvalCopy
+              ? "审批单暂时无法生成带下载水印的副本"
+              : "资料文件暂时无法读取或文件大小不一致"
+          });
+          continue;
+        }
+        firstReadableIndex = i;
+        firstPayload = payload;
+        break;
+      }
+
+      if (firstReadableIndex < 0 || !firstPayload) {
+        throw new BadRequestException("当前暂无可打包下载的归档资料");
+      }
+
+      // Record download audit BEFORE streaming any archive bytes so an early client
+      // disconnect cannot retrieve sensitive files without leaving an audit trail.
+      const authorizedCount = candidates.length - firstReadableIndex;
+      const estimatedTotalBytes = candidates
+        .slice(firstReadableIndex)
+        .reduce(
+          (sum, item, idx) =>
+            sum +
+            (idx === 0 && firstPayload!.kind === "buffer"
+              ? firstPayload!.buffer.length
+              : item.file.sizeBytes),
+          0
+        );
+      await this.audit.record(this.prisma, {
+        actorUserId: actor.id,
+        action: "archive.bundle.download",
+        businessType,
+        businessId: business.id,
+        metadata: { fileCount: authorizedCount, totalBytes: estimatedTotalBytes }
+      });
+    } catch (error) {
+      if (firstPayload?.kind === "stream") firstPayload.stream.destroy();
+      externalSignal?.removeEventListener("abort", onExternalAbort);
+      releaseGate();
+      throw error;
+    }
+
+    // 5. Stream entries directly into STORE ZIP without accumulating the whole bundle in RAM.
     const project = businessType === "project";
-    const manifest = JSON.stringify({ ...summary, exportedAt, included, skipped }, null, 2);
-    if (totalBytes + Buffer.byteLength(manifest) > MAX_BYTES) throw new BadRequestException("档案超过 150 MB，请缩小范围后下载");
-    zip.file(project ? "项目档案清单.json" : "档案清单.json", manifest);
-    const buffer = zip.generate({ type: "nodebuffer", compression: "STORE" });
-    await this.audit.record(this.prisma, {
-      actorUserId: actor.id, action: "archive.bundle.download", businessType, businessId: business.id,
-      metadata: { fileCount: included.length, totalBytes }
+    const fileName = `${project ? "项目" : "合同"}档案-${safeName(business.code || business.temporaryCode || business.name)}.zip`;
+    const writer = new StreamingZipWriter();
+    writer.output.once("close", () => {
+      if (!writer.output.writableEnded) {
+        abortController.abort();
+      }
     });
-    return { buffer, fileName: `${project ? "项目" : "合同"}档案-${safeName(business.code || business.temporaryCode || business.name)}.zip` };
+
+    const included: Array<{ path: string; sizeBytes: number }> = [];
+    let totalBytes = 0;
+
+    void (async () => {
+      let firstPayloadConsumed = false;
+      let nextPromise: Promise<{ kind: "buffer"; buffer: Buffer } | { kind: "stream"; stream: Readable } | null> | null =
+        null;
+      try {
+        for (const { path } of folders) {
+          await writer.addDirectory(path, { signal: abortController.signal });
+        }
+
+        const writeCandidate = async (
+          candidate: AuthorizedCandidate,
+          payload: { kind: "buffer"; buffer: Buffer } | { kind: "stream"; stream: Readable }
+        ) => {
+          if (payload.kind === "buffer") {
+            if (totalBytes + payload.buffer.length > MAX_BYTES) {
+              throw new BadRequestException("档案超过 150 MB，请缩小范围后下载");
+            }
+            await writer.addBufferEntry(candidate.entryPath, payload.buffer, {
+              compress: false,
+              signal: abortController.signal
+            });
+            included.push({ path: candidate.entryPath, sizeBytes: payload.buffer.length });
+            totalBytes += payload.buffer.length;
+            return;
+          }
+
+          if (totalBytes + candidate.file.sizeBytes > MAX_BYTES) {
+            payload.stream.destroy();
+            throw new BadRequestException("档案超过 150 MB，请缩小范围后下载");
+          }
+          const result = await writer.addStreamEntry(candidate.entryPath, payload.stream, {
+            compress: false,
+            expectedSizeBytes: candidate.file.sizeBytes,
+            signal: abortController.signal
+          });
+          included.push({ path: candidate.entryPath, sizeBytes: result.bytesWritten });
+          totalBytes += result.bytesWritten;
+        };
+
+        firstPayloadConsumed = true;
+        await writeCandidate(candidates[firstReadableIndex], firstPayload);
+
+        // Prefetch up to 1 next candidate concurrently (bounded concurrency = 2 total active streams)
+        // while writing strictly in deterministic order.
+        let nextIndex = firstReadableIndex + 1;
+        nextPromise =
+          nextIndex < candidates.length
+            ? this.openBundleEntryPayload(
+                candidates[nextIndex].file,
+                candidates[nextIndex].ref,
+                actor,
+                exportedAt,
+                abortController.signal
+              )
+            : null;
+
+        while (nextIndex < candidates.length) {
+          const current = candidates[nextIndex];
+          const currentPromise = nextPromise!;
+          const lookaheadIndex = nextIndex + 1;
+          nextPromise =
+            lookaheadIndex < candidates.length && !abortController.signal.aborted
+              ? this.openBundleEntryPayload(
+                  candidates[lookaheadIndex].file,
+                  candidates[lookaheadIndex].ref,
+                  actor,
+                  exportedAt,
+                  abortController.signal
+                )
+              : null;
+
+          const payload = await currentPromise;
+          if (!payload) {
+            skipped.push({
+              folder: current.folderPath,
+              item: current.item,
+              fileName: current.fileName,
+              reason: current.ref.approvalCopy
+                ? "审批单暂时无法生成带下载水印的副本"
+                : "资料文件暂时无法读取或文件大小不一致"
+            });
+          } else {
+            await writeCandidate(current, payload);
+          }
+          nextIndex = lookaheadIndex;
+        }
+
+        const manifestText = JSON.stringify({ ...summary, exportedAt, included, skipped }, null, 2);
+        const manifestBuffer = Buffer.from(manifestText, "utf8");
+        if (totalBytes + manifestBuffer.length > MAX_BYTES) {
+          throw new BadRequestException("档案超过 150 MB，请缩小范围后下载");
+        }
+        await writer.addBufferEntry(project ? "项目档案清单.json" : "档案清单.json", manifestBuffer, {
+          compress: false,
+          signal: abortController.signal
+        });
+        await writer.finalize(abortController.signal);
+      } catch (error) {
+        abortController.abort();
+        if (!firstPayloadConsumed && firstPayload.kind === "stream") {
+          firstPayload.stream.destroy();
+        }
+        if (nextPromise) {
+          void nextPromise
+            .then((prefetched) => {
+              if (prefetched?.kind === "stream") {
+                prefetched.stream.destroy();
+              }
+            })
+            .catch(() => undefined);
+        }
+        writer.abort(error instanceof Error ? error : new Error(String(error)));
+      } finally {
+        externalSignal?.removeEventListener("abort", onExternalAbort);
+        releaseGate();
+      }
+    })();
+
+    return { stream: writer.output, fileName };
   }
 }

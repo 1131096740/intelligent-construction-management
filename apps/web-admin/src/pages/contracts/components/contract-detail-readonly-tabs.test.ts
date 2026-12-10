@@ -17,10 +17,11 @@ async function renderWithStubs(component: Component, props: Record<string, unkno
     }
   }));
   app.component("TLink", defineComponent({
+    props: { href: String, target: String, rel: String },
     emits: ["click"],
-    setup(_, { slots, emit }) {
+    setup(linkProps, { slots, emit }) {
       linkClicks.push(() => emit("click"));
-      return () => h("a", slots.default?.());
+      return () => h("a", { href: linkProps.href, target: linkProps.target, rel: linkProps.rel }, slots.default?.());
     }
   }));
   app.component("TTable", defineComponent({
@@ -97,8 +98,7 @@ describe("contract detail extracted read-only tabs", () => {
   });
 
   it("renders contract fund facts, timeline, ledgers and emits chain links", async () => {
-    const onOpenChainLink = vi.fn();
-    const { html, linkClicks } = await renderWithStubs(ContractDetailFundsTab, {
+    const { html } = await renderWithStubs(ContractDetailFundsTab, {
       summary: [{ label: "累计结算", value: "¥120,000.00", tone: "primary" }],
       calculationNote: "以生效结算为准。",
       fundTimeline: [
@@ -132,8 +132,7 @@ describe("contract detail extracted read-only tabs", () => {
           voucherStatus: "已上传",
           executionStatus: "已实付"
         }
-      ],
-      onOpenChainLink
+      ]
     });
 
     expect(html).toContain("¥120,000.00");
@@ -142,10 +141,9 @@ describe("contract detail extracted read-only tabs", () => {
     expect(html).toContain("JS-2026-001");
     expect(html).toContain("FK-2026-001");
     expect(html).not.toContain("后端");
-    expect(linkClicks).toHaveLength(2);
-    linkClicks[0]!();
-    linkClicks[1]!();
-    expect(onOpenChainLink).toHaveBeenNthCalledWith(1, "/结算管理/JS-2026-001");
-    expect(onOpenChainLink).toHaveBeenNthCalledWith(2, "/付款管理/FK-2026-001");
+    expect(html).toContain('href="/结算管理/JS-2026-001"');
+    expect(html).toContain('href="/付款管理/FK-2026-001"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
   });
 });

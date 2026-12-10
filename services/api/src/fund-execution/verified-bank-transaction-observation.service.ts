@@ -3,6 +3,7 @@ import { Prisma, type VerifiedBankTransactionObservation } from "@prisma/client"
 import { randomUUID } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { fundExecutionCommandFingerprint } from "./fund-execution-command-receipt";
 
 export type RecordVerifiedBankTransactionObservationInput = Readonly<{
@@ -26,7 +27,7 @@ export class VerifiedBankTransactionObservationService {
   constructor(private readonly prisma: PrismaService) {}
 
   async record(input: RecordVerifiedBankTransactionObservationInput) {
-    return this.prisma.$transaction(tx=>this.recordInTransaction(tx,input),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    return withSerializableRetry(this.prisma, tx => this.recordInTransaction(tx, input), { timeout: 15_000 });
   }
 
   async recordInTransaction(tx:Prisma.TransactionClient,input:RecordVerifiedBankTransactionObservationInput){

@@ -17,9 +17,13 @@
         <section class="jg-ledger-card history-section" aria-labelledby="settlement-history-summary">
           <div class="jg-ledger-card__tabs history-section__head">
             <h2 id="settlement-history-summary">历史草稿</h2>
-            <RouterLink v-if="draft.submittedSettlementId" class="history-formal-link" :to="`/settlements/${draft.submittedSettlementId}`">
-              查看正式结算
-            </RouterLink>
+            <JgBusinessRecordLink
+              v-if="draft.submittedSettlementId"
+              business-type="settlement"
+              :record-id="draft.submittedSettlementId"
+              class="history-formal-link"
+              label="查看正式结算"
+            />
           </div>
           <dl class="history-facts">
             <div><dt>结算编号</dt><dd class="jg-mono-code">{{ draft.code || "—" }}</dd></div>
@@ -68,6 +72,7 @@ import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import {
   fetchSettlementDraftRecord,
   listSettlementDraftLineAttachments,

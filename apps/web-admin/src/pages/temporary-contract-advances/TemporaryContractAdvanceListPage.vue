@@ -16,6 +16,7 @@ import {
 } from "../../api/temporary-contract-advance.api";
 import { listBusinessParties } from "../../api/contract-workbench.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import MoneyInput from "../../components/MoneyInput.vue";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 
@@ -307,10 +308,6 @@ async function submitCreate() {
   }
 }
 
-function openDetail(id: string) {
-  void router.push(`/待补合同暂付款/${encodeURIComponent(id)}`);
-}
-
 watch([activeView, projectFilter], () => {
   void loadList();
 });
@@ -491,12 +488,12 @@ onMounted(async () => {
         empty="当前筛选条件下暂无待补合同暂付款记录"
       >
         <template #code="{ row }">
-          <t-link
-            theme="primary"
-            @click="openDetail(row.id)"
-          >
-            {{ row.code }}
-          </t-link>
+          <JgBusinessRecordLink
+            business-type="temporary_contract_advance"
+            :record-id="row.id"
+            :label="row.code"
+            mono
+          />
         </template>
 
         <template #expectedSignDate="{ row }">
@@ -537,14 +534,11 @@ onMounted(async () => {
         </template>
 
         <template #actions="{ row }">
-          <t-button
-            size="small"
-            variant="text"
-            theme="primary"
-            @click="openDetail(row.id)"
-          >
-            办理/查看
-          </t-button>
+          <JgBusinessRecordLink
+            business-type="temporary_contract_advance"
+            :record-id="row.id"
+            label="办理/查看"
+          />
         </template>
       </t-table>
     </t-card>

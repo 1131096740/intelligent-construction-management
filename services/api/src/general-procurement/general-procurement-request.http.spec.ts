@@ -254,7 +254,7 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
     row.updatedAt = new Date("2025-01-01");
     for (let i = 0; i < count; i++) {
       const id = randomUUID(), roundId = randomUUID();
-      harness.tables.generalProcurement.push({ ...structuredClone(row), id, approvalInstanceId: roundId, projectId: related ? harness.projectId : randomUUID(), updatedAt: new Date(2026, 0, 1, 0, 0, i) });
+      (harness.tables.generalProcurement ??= []).push({ ...structuredClone(row), id, approvalInstanceId: roundId, projectId: related ? harness.projectId : randomUUID(), updatedAt: new Date(2026, 0, 1, 0, 0, i) });
       harness.tables.approvalInstance.push({ ...structuredClone(round), id: roundId, businessId: id });
     }
     return created.body.id;
@@ -439,6 +439,238 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
       lines: [{ estimatedAmount: null }, { estimatedAmount: null }] });
     expect((await harness.request(`${root}/submission`, { revision: 1 })).status).toBe(201);
     expect((await harness.request(`${root}/review`, { revision: 2, expectedNodeIndex: 0, decision: "approve" }, harness.directorId))).toMatchObject({ status: 201, body: { status: "approved_pending_procurement" } });
+  });
+
+  it("旧版V1已归档综合采购详情对齐新版能力与统计、支持撤销本人草稿、手动办结并在办结后对财务与项目综合员保持列表/详情可读", async () => {
+    const staffId = randomUUID();
+    const financeId = randomUUID();
+    const projCompId = randomUUID();
+    harness.tables.position.push(
+      { id: "comprehensive_staff", key: "comprehensive_staff" },
+      { id: "finance_accountant", key: "finance_accountant" }
+    );
+    harness.tables.user.push(
+      { id: staffId, name: "综合员", phone: "13800000010", isActive: true, sessionVersion: 0, passwordHash: "x" },
+      { id: financeId, name: "项目会计", phone: "13800000011", isActive: true, sessionVersion: 0, passwordHash: "x" },
+      { id: projCompId, name: "项目综合员", phone: "13800000012", isActive: true, sessionVersion: 0, passwordHash: "x" }
+    );
+    harness.tables.userPosition.push(
+      { userId: staffId, positionId: "comprehensive_staff", projectId: null },
+      { userId: financeId, positionId: "finance_accountant", projectId: harness.projectId },
+      { userId: projCompId, positionId: "comprehensive_staff", projectId: harness.projectId }
+    );
+    const gpId = randomUUID();
+    const draftClaimId = randomUUID();
+    const paidClaimId = randomUUID();
+    const rejectedClaimId = randomUUID();
+    const now = new Date("2026-12-10T04:00:00.000Z");
+    const t1 = new Date("2026-12-10T04:01:00.000Z");
+    const t2 = new Date("2026-12-10T04:02:00.000Z");
+    const t3 = new Date("2026-12-10T04:03:00.000Z");
+    (harness.tables.generalProcurement ??= []).push({
+      id: gpId,
+      code: "ZHCG-20261124-001",
+      requestKey: randomUUID(),
+      creationFingerprint: "fp-v1",
+      requestProtocolVersion: 1,
+      scope: "project",
+      projectId: harness.projectId,
+      companyEntityId: randomUUID(),
+      companyNameSnapshot: "旧主体公司",
+      applicantUserId: harness.userId,
+      applicantNameSnapshot: "合成员工",
+      category: "office_supplies",
+      reason: "购买电热取暖器",
+      requestedAmountCents: 10n,
+      estimatedAmount: null,
+      lines: [],
+      status: "archived",
+      revision: 6,
+      approvalInstanceId: null,
+      submissions: [],
+      archiveFileId: null,
+      archivedAt: now,
+      archivedByUserId: harness.directorId,
+      archiveNote: "已归档",
+      closedAt: null,
+      closedByUserId: null,
+      createdAt: now,
+      updatedAt: now
+    });
+    (harness.tables.expenseClaim ??= []).push(
+      {
+        id: paidClaimId,
+        code: "LXFY-20261210-001",
+        generalProcurementId: gpId,
+        claimType: "incidental_expense",
+        status: "paid",
+        payeeNameSnapshot: "电器商城",
+        applicantNameSnapshot: "综合员",
+        handledByUserId: staffId,
+        applicantUserId: staffId,
+        requestedAmountCents: 8050n,
+        fundedAmountCents: 8050n,
+        createdAt: t1,
+        updatedAt: t1
+      },
+      {
+        id: draftClaimId,
+        code: "BX-20261210-002",
+        generalProcurementId: gpId,
+        claimType: "reimbursement",
+        status: "draft",
+        payeeNameSnapshot: null,
+        applicantNameSnapshot: "合成员工",
+        handledByUserId: harness.userId,
+        applicantUserId: harness.userId,
+        requestedAmountCents: 1200n,
+        fundedAmountCents: 0n,
+        createdAt: t2,
+        updatedAt: t2
+      },
+      {
+        id: rejectedClaimId,
+        code: "LXFY-20261210-003",
+        generalProcurementId: gpId,
+        claimType: "incidental_expense",
+        status: "rejected",
+        payeeNameSnapshot: "误录收款人",
+        applicantNameSnapshot: "综合主管",
+        handledByUserId: harness.directorId,
+        applicantUserId: harness.directorId,
+        requestedAmountCents: 9999n,
+        fundedAmountCents: 0n,
+        createdAt: t3,
+        updatedAt: t3
+      }
+    );
+
+    const root = `/general-procurements/${gpId}`;
+    const staffDetail = await harness.request(root, undefined, staffId);
+    expect(staffDetail).toMatchObject({
+      status: 200,
+      body: {
+        requestProtocolVersion: 1,
+        scope: "project",
+        closedAt: null,
+        closedByName: null,
+        canRequestPayment: true,
+        canAdvanceReimburse: true,
+        canClose: true,
+        canCancelPayment: false,
+        paymentSummary: {
+          paymentCount: 2,
+          totalRequestedAmountCents: "9250",
+          totalPaidAmountCents: "8050",
+          reservedAmountCents: "9250",
+          availableAmountCents: null
+        }
+      }
+    });
+    expect(staffDetail.body.payments).toEqual([
+      expect.objectContaining({
+        id: paidClaimId,
+        claimType: "incidental_expense",
+        payeeName: "电器商城",
+        applicantName: "综合员",
+        canOpen: true,
+        canCancel: false
+      }),
+      expect.objectContaining({
+        id: draftClaimId,
+        claimType: "reimbursement",
+        payeeName: "合成员工",
+        applicantName: "合成员工",
+        canOpen: true,
+        canCancel: false
+      }),
+      expect.objectContaining({
+        id: rejectedClaimId,
+        status: "rejected",
+        canCancel: false
+      })
+    ]);
+
+    // Employee reimbursement drafts cannot be cancelled via V1 cancelPayment (even by comprehensive_director)
+    const directorReimbOnly = await harness.request(root, undefined, harness.directorId);
+    expect(directorReimbOnly.body).toMatchObject({ canRequestPayment: true, canAdvanceReimburse: true, canClose: true, canCancelPayment: false });
+    expect((await harness.request(`${root}/payments/${draftClaimId}/cancellation`, { reason: "无权撤销" }, harness.managerId)).status).toBe(403);
+    expect((await harness.request(`${root}/payments/${draftClaimId}/cancellation`, { reason: "不应撤销员工垫付报销草稿" }, harness.directorId)).status).toBe(409);
+
+    // Incidental-expense payment drafts remain cancellable by comprehensive_director or the draft owner, while outsider/manager cannot
+    const draftPaymentId = randomUUID();
+    (harness.tables.expenseClaim ??= []).push({
+      id: draftPaymentId,
+      code: "LXFY-20261210-003B",
+      generalProcurementId: gpId,
+      claimType: "incidental_expense",
+      status: "draft",
+      payeeNameSnapshot: "待确认供应商",
+      applicantNameSnapshot: "合成员工",
+      handledByUserId: harness.userId,
+      applicantUserId: harness.userId,
+      requestedAmountCents: 1500n,
+      fundedAmountCents: 0n,
+      createdAt: t2,
+      updatedAt: t2
+    });
+    const directorDetail = await harness.request(root, undefined, harness.directorId);
+    expect(directorDetail.body).toMatchObject({ canRequestPayment: true, canAdvanceReimburse: true, canClose: true, canCancelPayment: true });
+    const ownerDetail = await harness.request(root, undefined, harness.userId);
+    expect(ownerDetail.body).toMatchObject({ canRequestPayment: true, canAdvanceReimburse: true, canClose: true, canCancelPayment: true });
+    expect((await harness.request(`${root}/payments/${draftPaymentId}/cancellation`, { reason: "无权撤销" }, harness.managerId)).status).toBe(403);
+    expect((await harness.request(`${root}/payments/${draftPaymentId}/cancellation`, { reason: "本人撤销误录付款草稿" }, harness.userId))).toMatchObject({
+      status: 201,
+      body: { id: draftPaymentId, status: "rejected" }
+    });
+
+    // While an approval_pending claim exists, canClose is false and close() is blocked with 409
+    const pendingClaimId = randomUUID();
+    (harness.tables.expenseClaim ??= []).push({
+      id: pendingClaimId,
+      code: "LXFY-20261210-004",
+      generalProcurementId: gpId,
+      claimType: "incidental_expense",
+      status: "approval_pending",
+      payeeNameSnapshot: "补充供应商",
+      applicantNameSnapshot: "综合员",
+      handledByUserId: staffId,
+      applicantUserId: staffId,
+      requestedAmountCents: 2000n,
+      fundedAmountCents: 0n,
+      createdAt: now,
+      updatedAt: now
+    });
+    expect((await harness.request(root, undefined, harness.managerId)).body.canClose).toBe(false);
+    expect((await harness.request(`${root}/close`, { revision: 6, reason: "尝试提前办结" }, harness.managerId)).status).toBe(409);
+
+    // Mark the pending claim paid, then project_manager closes V1 archived -> closed
+    const pendingRow = harness.tables.expenseClaim.find(item => item.id === pendingClaimId)!;
+    pendingRow.status = "paid";
+    pendingRow.fundedAmountCents = 2000n;
+    const closed = await harness.request(`${root}/close`, { revision: 6, reason: "采购付款全部完成" }, harness.managerId);
+    expect(closed).toMatchObject({ status: 201, body: { id: gpId, status: "closed", revision: 7 } });
+
+    // After closing, finance, project comprehensive staff, project_manager, and applicant can all read detail and list; outsider cannot
+    for (const readerId of [financeId, projCompId, harness.managerId, harness.userId, harness.directorId]) {
+      const detailAfter = await harness.request(root, undefined, readerId);
+      expect(detailAfter).toMatchObject({
+        status: 200,
+        body: {
+          requestProtocolVersion: 1,
+          status: "closed",
+          closedByName: "项目经理",
+          canRequestPayment: false,
+          canAdvanceReimburse: false,
+          canClose: false
+        }
+      });
+      const listAfter = await harness.request("/general-procurements?status=closed", undefined, readerId);
+      expect(listAfter.status).toBe(200);
+      expect(listAfter.body.items.map((item: { id: string }) => item.id)).toContain(gpId);
+    }
+    expect((await harness.request(root, undefined, harness.outsiderId)).status).toBe(403);
+    expect((await harness.request("/general-procurements?status=closed", undefined, harness.outsiderId)).body.items).toEqual([]);
   });
 
 });

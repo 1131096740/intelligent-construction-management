@@ -1,4 +1,6 @@
 import { ContractRelationshipLedgerService } from "./contract-relationship-ledger.service";
+import { contractClassifications } from "./contract-classification-read";
+import { addContractRelationshipSummaries } from "./contract-relationship-summary";
 const date = new Date("2026-10-19T00:00:00.000Z");
 function harness() {
   const tx = {upwardReceiptMatch:{findMany:jest.fn().mockResolvedValue([])},settlementArchiveFile:{findMany:jest.fn().mockResolvedValue([])},upwardContractAmountRevision:{findMany:jest.fn().mockResolvedValue([])}, contractProxyExecution: { findMany: jest.fn().mockResolvedValue([]) }, contractEconomicReview: { findMany: jest.fn().mockResolvedValue([]) },
@@ -406,6 +408,132 @@ describe("跨页面统一签约关系台账", () => {
     expect(result.rows.find((r) => r.id === "hp-detailed-1")).toMatchObject({
       relationship: "inside",
       amountCents: "900000"
+    });
+  });
+
+  it("classifies Option A simple-upward historical takeovers as upward and falls back signingParty to historicalUpwardAuthority (#682)", async () => {
+    const upwardDraftData = {
+      historicalTakeover: true,
+      relationship: "upward",
+      simpleTakeover: { entry: "simple_takeover" },
+      historicalUpwardAuthority: {
+        companyEntityId: "company",
+        companyEntityVersionId: "cv",
+        companyName: "我方甲",
+        affiliate: {
+          assignmentId: "aff-1",
+          businessPartyVersionId: "aff-v1",
+          name: "施工企业甲"
+        }
+      }
+    };
+    const { service, tx } = harness();
+    const activatedAt = new Date("2026-10-18T00:00:00.000Z");
+    tx.contract.findMany.mockResolvedValue([
+      { id: "c-opt-a-upward", projectId: "p", code: "DS-682", name: "对上简易接管合同", counterparty: "我方甲", source: "historical_takeover" }
+    ]);
+    tx.contractVersion.findMany.mockResolvedValue([
+      {
+        id: "v-opt-a-upward",
+        contractId: "c-opt-a-upward",
+        versionNo: 1,
+        effectiveAt: date,
+        signingSubjectType: "our_company",
+        companyEntityIdSnapshot: "company",
+        companyEntityVersionId: "cv",
+        companyEntityNameSnapshot: "我方甲",
+        affiliateAssignmentId: null,
+        affiliateBusinessPartyVersionId: null,
+        affiliateNameSnapshot: null,
+        amountCents: 6000000n,
+        amountLimitType: "capped",
+        draftData: upwardDraftData
+      }
+    ]);
+    tx.projectAffiliateContractFact.findMany.mockResolvedValue([]);
+    tx.projectAffiliateCompanyContract.findMany.mockResolvedValue([]);
+    tx.projectOwnerContract.findMany.mockResolvedValue([]);
+
+    const contractsLedger = await service.list("actor", { section: "contracts", asOf: "2026-10-19" });
+    expect(contractsLedger.rows).toHaveLength(1);
+    expect(contractsLedger.rows[0]).toMatchObject({
+      relationship: "upward",
+      signingParty: "施工企业甲",
+      counterparty: "我方甲",
+      accountingEffect: "对上往来依据；不并入下游合同额及项目成本"
+    });
+
+    tx.contractTakeover.findMany.mockResolvedValue([
+      {
+        id: "tk-opt-a-upward",
+        contractId: "c-opt-a-upward",
+        contractVersionId: "v-opt-a-upward",
+        takeoverStatus: "confirmed",
+        historicalPaidCents: 400000n,
+        historicalAdvancePaidCents: 0n,
+        activatedAt
+      }
+    ]);
+    const paymentsLedger = await service.list("actor", { section: "payments", asOf: "2026-10-19" });
+    expect(paymentsLedger.rows.find((r) => r.id === "simple-opening-paid:tk-opt-a-upward")).toBeUndefined();
+
+    // contractClassifications selects draftData and returns upward label
+    const classificationFindMany = jest.fn().mockResolvedValue([
+      {
+        id: "v-opt-a-upward",
+        signingSubjectType: "our_company",
+        companyEntityIdSnapshot: "company",
+        companyEntityVersionId: "cv",
+        affiliateAssignmentId: null,
+        affiliateBusinessPartyVersionId: null,
+        draftData: upwardDraftData
+      }
+    ]);
+    const labels = await contractClassifications(
+      { contractVersion: { findMany: classificationFindMany } } as never,
+      ["v-opt-a-upward"]
+    );
+    expect(classificationFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ draftData: true })
+      })
+    );
+    expect(labels.get("v-opt-a-upward")).toBe("对上（施工企业—我方）");
+
+    // addContractRelationshipSummaries resolves upward label + construction enterprise signingParty
+    const summaryItems = [{ businessType: "contract_version", businessId: "v-opt-a-upward" }] as Array<{
+      businessType?: string;
+      businessId?: string;
+      contractRelationshipLabel?: string;
+      signingParty?: string;
+      accountingEffect?: string;
+    }>;
+    await addContractRelationshipSummaries(
+      {
+        contract: { findMany: jest.fn().mockResolvedValue([]) },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "v-opt-a-upward",
+              contractId: "c-opt-a-upward",
+              signingSubjectType: "our_company",
+              companyEntityIdSnapshot: "company",
+              companyEntityVersionId: "cv",
+              companyEntityNameSnapshot: "我方甲",
+              affiliateNameSnapshot: null,
+              draftData: upwardDraftData
+            }
+          ])
+        }
+      } as never,
+      summaryItems
+    );
+    expect(summaryItems[0]).toMatchObject({
+      contractRelationshipLabel: "对上（施工企业—我方）",
+      signingParty: "施工企业甲"
     });
   });
 

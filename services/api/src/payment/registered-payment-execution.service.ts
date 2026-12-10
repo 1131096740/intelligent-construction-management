@@ -11,6 +11,7 @@ import { Prisma } from "@prisma/client";
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { runReadOnlyTransaction } from "../database/serializable-transaction";
 
 /** Records payments already made outside the system; it never initiates a bank transfer. */
 @Injectable()
@@ -32,14 +33,14 @@ export class RegisteredPaymentExecutionService {
   }
 
   async existingSource(actorUserId: string, paymentId: string, type: string, id: string) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       if (!(await this.canRegister(tx, actorUserId))) throw new ForbiddenException("只有当前财务人员或综合部主管可以核验实际付款来源");
       return resolveRegisteredExistingSource(tx,paymentId,type,id);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async recordedItems(actorUserId: string, paymentId?: string) {
-    return this.prisma.$transaction(async tx=>{
+    return runReadOnlyTransaction(this.prisma, async tx=>{
       if (!(await this.canRegister(tx,actorUserId))) throw new ForbiddenException("只有当前财务人员或综合部主管可以查看已登记实付");
       const funding = await tx.registeredPaymentFunding.findMany();
       const executions = funding.length ? await tx.paymentExecution.findMany({where:{id:{in:funding.map(row=>row.executionId)},...(paymentId ? {paymentRequestId:paymentId} : {})},orderBy:{createdAt:"desc"}}) : [];
@@ -58,9 +59,10 @@ export class RegisteredPaymentExecutionService {
           voucherPending,canSupplementVoucher:Boolean(receipt && execution.voucherFileId === null && voucherPending),resultKey:execution.idempotencyKey});
       }
       return {items,total:items.length};
-    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    });
   }
 
+  /** Kept on direct `this.prisma.$transaction(..., { isolationLevel: RepeatableRead })` so `proveReadOnlyPaymentRecovery` can statically verify its exact read-only call set. */
   async recoveryProof(actorUserId: string, paymentId: string, input: RegisteredPaymentRecoveryProofDto) {
     return this.prisma.$transaction(async tx => {
       if (!(await this.canRegister(tx, actorUserId))) throw new ForbiddenException("只有当前财务人员或综合部主管可以查询实际付款登记");
@@ -76,7 +78,7 @@ export class RegisteredPaymentExecutionService {
         companyId: funding.actualPayerId, input: input.confirmedProjectAdvance
       }) !== "matched") return unconfirmed;
       return {status:"matched",executionId:execution.id} as const;
-    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   async result(actorUserId: string, idempotencyKey: string) {
@@ -129,7 +131,7 @@ export class RegisteredPaymentExecutionService {
         throw error;
       }
     }
-    return this.prisma.$transaction(tx => operation(tx, reader), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return runReadOnlyTransaction(this.prisma, tx => operation(tx, reader));
   }
 
   async workItems(actorUserId: string) {
@@ -140,7 +142,7 @@ export class RegisteredPaymentExecutionService {
 
   /** A mixed business homepage omits duties the current account cannot perform. */
   async visibleWorkItems(actorUserId: string) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       if (!(await this.canRegister(tx, actorUserId))) return null;
       const requests = await tx.paymentRequest.findMany({
         where: { status: { in: ["approved_pending_payment", "partially_paid"] }, paymentSubjectType: "our_company", remainingWithdrawnCents: null },
@@ -158,6 +160,6 @@ export class RegisteredPaymentExecutionService {
           expectedPaymentUpdatedAt: request.updatedAt.toISOString() });
       }
       return { items, total: items.length };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 }

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import type { RouteLocationRaw } from "vue-router";
+import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
+
 export interface BusinessMobileCard {
   id: string;
   title: string;
@@ -9,6 +12,7 @@ export interface BusinessMobileCard {
   amount?: string;
   facts?: Array<{ label: string; value: string }>;
   nextAction: string;
+  to?: RouteLocationRaw | null;
 }
 defineProps<{ items: BusinessMobileCard[]; loading?: boolean; emptyText?: string }>();
 const emit = defineEmits<{ open: [id: string] }>();
@@ -38,6 +42,17 @@ const emit = defineEmits<{ open: [id: string] }>();
     >
       <div class="business-mobile-card__heading">
         <h3
+          v-if="item.to"
+          class="business-mobile-card__title"
+        >
+          <JgBusinessRecordLink
+            :to="item.to"
+            appearance="block"
+            :label="item.title"
+          />
+        </h3>
+        <h3
+          v-else
           class="business-mobile-card__title"
           @click="emit('open', item.id)"
         >
@@ -77,7 +92,15 @@ const emit = defineEmits<{ open: [id: string] }>();
           name="actions"
           :item="item"
         />
+        <JgBusinessRecordLink
+          v-if="item.to"
+          :to="item.to"
+          appearance="mobile-primary"
+          class="business-mobile-card__action"
+          :label="item.nextAction"
+        />
         <t-button
+          v-else
           variant="outline"
           theme="primary"
           class="business-mobile-card__action"

@@ -1,8 +1,9 @@
 import { Injectable } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { Prisma, type ApprovalActionLog } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { ApprovalSmsService } from "../approval/approval-sms.service";
 import { appendCorrectionIntentInTransaction } from "../approval/correction-notification-intent";
+import { DutyNotificationPollingBase } from "../approval/duty-notification-polling.base";
 import { PrismaService } from "../database/prisma.service";
 
 const KIND = "actual_purchase_batch_correction";
@@ -16,11 +17,27 @@ const metadata = (raw: unknown): Prisma.InputJsonObject =>
  * 提交后只由本领域投递器消费；不新增外部短信机制。
  */
 @Injectable()
-export class ActualPurchaseBatchNotificationService {
+export class ActualPurchaseBatchNotificationService extends DutyNotificationPollingBase {
   constructor(
-    private readonly prisma: PrismaService,
-    private readonly sms: ApprovalSmsService
-  ) {}
+    prisma: PrismaService,
+    sms: ApprovalSmsService
+  ) {
+    super(prisma, sms);
+  }
+
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [KIND];
+  }
+
+  protected runPollingTick(): Promise<void> {
+    return this.runAfterCommit("实际采购更正待办短信暂未完成，保留记录以供核对", () =>
+      this.dispatchQueued()
+    );
+  }
+
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+    return this.dispatchQueued(intentIds);
+  }
 
   async queueCorrectionInTransaction(
     tx: Prisma.TransactionClient,
@@ -55,16 +72,37 @@ export class ActualPurchaseBatchNotificationService {
     }
   }
 
-  async dispatchQueued(): Promise<void> {
+  async dispatchQueued(intentIds?: readonly string[]): Promise<void> {
     if (!this.sms.available()) return;
-    const queued = await this.prisma.approvalActionLog.findMany({
-      where: {
-        action: "system_notification",
-        metadata: { path: ["kind"], equals: KIND }
-      },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: 100
-    });
+    if (intentIds && intentIds.length === 0) return;
+    const queued =
+      typeof this.prisma.$queryRaw === "function"
+        ? await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
+            SELECT queued.* FROM "ApprovalActionLog" queued
+            WHERE queued."action" = 'system_notification'
+              AND queued."metadata"->>'kind' = ${KIND}
+              AND queued."metadata"->>'event' = 'queued'
+              ${intentIds?.length ? Prisma.sql`AND queued."id" IN (${Prisma.join(intentIds)})` : Prisma.empty}
+              AND NOT EXISTS (
+                SELECT 1 FROM "ApprovalActionLog" receipt
+                WHERE receipt."approvalInstanceId" = queued."approvalInstanceId"
+                  AND receipt."action" = 'system_notification'
+                  AND receipt."metadata"->>'kind' = ${KIND}
+                  AND receipt."metadata"->>'intentId' = queued."id"
+                  AND receipt."metadata"->>'event' IN ('dispatch_claimed', 'accepted', 'failed', 'unknown', 'cancelled')
+              )
+            ORDER BY queued."createdAt" ASC, queued."id" ASC
+            LIMIT 100
+          `)
+        : await this.prisma.approvalActionLog.findMany({
+            where: {
+              action: "system_notification",
+              metadata: { path: ["kind"], equals: KIND },
+              ...(intentIds?.length ? { id: { in: [...intentIds] } } : {})
+            },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            take: 100
+          });
     for (const intent of queued) {
       const data = metadata(intent.metadata);
       if (data.event !== "queued" || typeof data.recipientId !== "string") continue;

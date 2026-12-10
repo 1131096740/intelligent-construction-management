@@ -66,8 +66,27 @@ export class CompanyTransferNotificationService extends DutyNotificationPollingB
     super(prisma, sms);
   }
 
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [finalReviewKind, cashDutyKind, correctionKind];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
+  }
+
+  protected override dispatchOutboxBatch(kind: string, intentIds: readonly string[]): Promise<void> {
+    const lock = async (tx: Prisma.TransactionClient) => {
+      await lockCompanyTransfers(tx);
+    };
+    return dispatchAuditDutyNotices(
+      this.prisma,
+      this.sms,
+      kind,
+      lock,
+      (tx, intent) => this.dispatchTarget(tx, intent),
+      undefined,
+      intentIds
+    );
   }
 
   async queueFinalReview(tx: Prisma.TransactionClient, transfer: TransferDuty, round: ApprovalInstance, candidates: readonly string[]) {

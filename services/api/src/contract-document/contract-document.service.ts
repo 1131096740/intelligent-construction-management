@@ -36,6 +36,10 @@ import {
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
+import {
+  CONTRACT_DOCUMENT_JOBS_CHANNEL,
+  emitLocalWorkerWake
+} from "../common/background-worker-runtime";
 import { BusinessNumberingService } from "../business-number/business-numbering.service";
 import { assertContractBillDerivedUnitPrices } from "../contract-bill/contract-bill-totals";
 import { lockContractDraftMutationBoundary } from "../contract/contract-draft-lifecycle";
@@ -514,6 +518,7 @@ export class ContractDocumentService {
         return document;
       });
       if (result === COMPANY_ENTITY_DRIFT) throw this.companyEntityDriftError();
+      emitLocalWorkerWake(CONTRACT_DOCUMENT_JOBS_CHANNEL, `ContractGeneratedDocument:${result.id}`);
       return result;
     } catch (error) {
       if (!contestedKey || !this.isUniqueConflict(error)) throw error;
@@ -730,6 +735,9 @@ export class ContractDocumentService {
       return tx.contractGeneratedDocument.findUnique({ where: { id: documentId } });
     });
     if (result === COMPANY_ENTITY_DRIFT) throw this.companyEntityDriftError();
+    if (result) {
+      emitLocalWorkerWake(CONTRACT_DOCUMENT_JOBS_CHANNEL, `ContractGeneratedDocument:${result.id}`);
+    }
     return result;
   }
 

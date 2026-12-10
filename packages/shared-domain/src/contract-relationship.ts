@@ -14,8 +14,24 @@ export interface ContractSigningIdentity {
   companyEntityVersionId?: string | null;
   affiliateAssignmentId?: string | null;
   affiliateBusinessPartyVersionId?: string | null;
+  draftData?: unknown;
+}
+function isHistoricalUpwardIdentity(identity: ContractSigningIdentity): boolean {
+  const draft = identity.draftData;
+  if (!draft || typeof draft !== "object" || Array.isArray(draft)) return false;
+  const record = draft as Record<string, unknown>;
+  if (record.historicalTakeover !== true || record.relationship !== "upward") return false;
+  if (identity.companyEntityIdSnapshot || identity.companyEntityVersionId) return true;
+  const authority = record.historicalUpwardAuthority;
+  if (!authority || typeof authority !== "object" || Array.isArray(authority)) return false;
+  const auth = authority as Record<string, unknown>;
+  return (
+    (typeof auth.companyEntityId === "string" && auth.companyEntityId.length > 0) ||
+    (typeof auth.companyEntityVersionId === "string" && auth.companyEntityVersionId.length > 0)
+  );
 }
 export function downstreamContractRelationship(identity: ContractSigningIdentity): ContractRelationship {
+  if (isHistoricalUpwardIdentity(identity)) return "upward";
   if (identity.signingSubjectType === "our_company" &&
       (identity.companyEntityIdSnapshot || identity.companyEntityVersionId)) return "inside";
   if (identity.signingSubjectType === "affiliate" && identity.affiliateAssignmentId &&

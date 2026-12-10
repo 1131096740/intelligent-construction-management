@@ -5,7 +5,7 @@
 | 日期 | 2026-12-10 |
 | 决策来源 | Epic #687（业务所有者 `/grill-me` 逐轮确认 + 代码仓库核查结论，分 #688 / #689 / #690 三批落地） |
 | 适用范围 | 资金账户（公共现金与公司对公户）、项目现金回流、垫资/借款与待归还本金、营业外收入、项目经营总账与单公司分账、完工利润与资金明细账 |
-| 变更分档 | T1（资金与不可逆：涉及迁移 `#383`、资金守恒与不可变触发器、待归还本金并发锁、文件物理绑定守卫、经营总账投影与权限/冲销链路） |
+| 变更分档 | T1（资金与不可逆：涉及迁移 `#385`、资金守恒与不可变触发器、待归还本金并发锁、文件物理绑定守卫、经营总账投影与权限/冲销链路） |
 
 本规格在已确认范围内补充并细化 `docs/specs/2026-08-12-project-operating-ledger-construction-enterprise-takeover-unified-entry.md`、`docs/specs/2026-11-05-enterprise-simplification-spec.md` 与 `docs/specs/2026-12-08-public-cash-operational-payment-and-cash-return.md`。其中针对现金回流双轨权限、冲销权限（去除原制单人限制、补齐本人密码二次确认）、接管日防错及营业外收入的规则优先于旧条款；未触及的既有合同、结算、审批、私有文件与审计规则继续生效。
 
@@ -107,7 +107,7 @@
 
 ## 四、12 项 P0 技术红线汇总
 
-1. **迁移基线与授权**：衔接 `#657`（`#381`）与 `#658`（`#382`）后占迁移 `#383`（同步 5 处动态门禁链式哈希）；显式授予 `jiangkong_runtime` 对 `RegisteredFundAdvanceReceipt` 的 `SELECT, INSERT, UPDATE`（严禁授予 `RegisteredFundCompanyOwnedReceipt` `UPDATE/DELETE`）；`NonOperatingIncomeRegistration` 授 `runtime` 读写与 `jiangkong_backup_reader` 只读；新增写 Controller 登记到 `operational-write-freeze.registry.ts`（`"finance"` 模块）。
+1. **迁移基线与授权**：衔接 `#657`（`#381`）、`#658`（`#382`）、`#659`（`#383`）与 `#677`（`#384`）后占迁移 `#385`（`20261210160000_historical_receipts_and_non_operating_income`，同步 5 处动态门禁链式哈希与 `business-zeroing-policy`）；显式授予 `jiangkong_runtime` 对 `RegisteredFundAdvanceReceipt` 的 `SELECT, INSERT, UPDATE`（严禁授予 `RegisteredFundCompanyOwnedReceipt` `UPDATE/DELETE`）；`NonOperatingIncomeRegistration` 授 `runtime` 读写与 `jiangkong_backup_reader` 只读；新增写 Controller 登记到 `operational-write-freeze.registry.ts`（`"finance"` 模块）。
 2. **现存两表约束与触发器重构**：`ProjectCashReturnRegistration` 与 `RegisteredFundAdvanceReceipt` 放宽 `registrationId` / `sourceBatchId` / `custodianUserId` 可空、升级 5 态状态机与不可变触发器；更新 `ProjectCashReturnRegistration_contract_link_check` 支持 `#665` 历史表外合同关联 `contractId`；扩展 `FundAccountBalanceRegistration_transfer_kind_check`（补 `advance_reversal`、`non_operating_income_receipt`、`non_operating_income_reversal`）；存量行一律回填 `openingTreatment = 'post_opening_add'` 与对应 `anchorAsOfDate`（严禁按 `receivedOn < asOfDate` 倒推）。
 3. **跨 `correction` 冲销拦截与双向日期锁**：按版本号在 Service 与 SQL 双拦截跨 `correction` 的 `post_opening_add` 冲销；`included_in_opening` 不受阻塞；双向校验三态日期与重提口径锁死。
 4. **`company_owned` 硬隔离**：严禁任何 `UPDATE` / 冲销，强制保持 `projectStatus = 'pending'`，强化 `RegisteredFundCompanyOwnedReceipt_bank` 校验。
@@ -126,6 +126,6 @@
 
 | 批次 | 对应 Issue | 交付范围 | 验证分档 |
 | --- | --- | --- | --- |
-| 第 1 批 | `#688` | 本正式规格文档；迁移 `#383`（含 `NonOperatingIncomeRegistration` 建表/授权/触发器、两表改造、4 表文件守卫、5 处动态门禁同步）；共享策略模块；现金回流 / 垫资与借款 / 待归还本金服务与控制器升级（含 `#665` 合同选项兼容）；单元 + 真实 PG16（`jiangkong_runtime`）验收回归 | T1 |
+| 第 1 批 | `#688` | 本正式规格文档；迁移 `#385`（含 `NonOperatingIncomeRegistration` 建表/授权/触发器、两表改造、4 表文件守卫、5 处动态门禁与 `business-zeroing-policy` 同步）；共享策略模块；现金回流 / 垫资与借款 / 待归还本金服务与控制器升级（含 `#665` 合同选项兼容）；单元 + 真实 PG16（`jiangkong_runtime`）验收回归 | T1 |
 | 第 2 批 | `#689` | `NonOperatingIncomeService/Controller` 全链路；项目经营总账 V1/V2 与单公司分账「记法 B」投影、现金回流与 `#665` 投影修复、完工利润与缓存水印联动；资金明细账升级 | T1 |
 | 第 3 批 | `#690` | 资金账户三类收款合一升级、全屏 `JgActionPageShell` 工作页、双轨待办横幅与首页待办、明细账/CSV 修复、项目总览与收口面板营业外收入展示、`check:ui` 与全站 manifest 校验 | T2（触及 `me/` 待办按自动计算最高档） |
