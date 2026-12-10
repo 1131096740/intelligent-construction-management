@@ -1,5 +1,5 @@
 <template>
-  <section class="archive-page jg-responsive-ledger">
+  <section ref="pageRef" class="archive-page jg-responsive-ledger">
     <BusinessPageHeader title="资料库">
       <template #actions>
         <t-button
@@ -157,7 +157,7 @@
         {{ message }}
       </div>
 
-      <div class="record-cards" :aria-busy="loading">
+      <div v-if="isCompact" class="record-cards" :aria-busy="loading">
         <div
           v-if="archiveRows.length"
           class="record-cards__bar"
@@ -237,7 +237,7 @@
         </BusinessRecordCard>
       </div>
 
-      <div class="ledger-panel jg-table-region jg-table-region--wide">
+      <div v-else class="ledger-panel jg-table-region jg-table-region--wide">
         <t-table
           row-key="id"
           size="small"
@@ -248,6 +248,8 @@
           empty="没有符合条件的资料，请调整筛选条件或回到业务单据补齐附件。"
           :loading="loading"
           :horizontal-scroll-affixed-bottom="true"
+          :max-height="archiveRows.length >= 60 ? 640 : undefined"
+          :scroll="{ type: 'virtual', rowHeight: 46, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
           @select-change="onSelectChange"
         >
           <template #documentNo="{ row }">
@@ -374,6 +376,7 @@ import {
 } from "../../api/core-flow-read.api";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import { useCompactContainer } from "../../composables/useCompactViewport";
 import ArchiveFileActions from "./ArchiveFileActions.vue";
 import type { ArchiveLedgerRow, ArchiveTone } from "./archive-list.config";
 import {
@@ -388,6 +391,8 @@ import {
 } from "./archive-list.config";
 
 const router = useRouter();
+const pageRef = ref<HTMLElement | null>(null);
+const isCompact = useCompactContainer(pageRef, 840);
 const route = useRoute();
 const message = ref("");
 const messageTone = ref<"success" | "danger" | "default">("default");
@@ -815,7 +820,7 @@ function statusTagTheme(tone: ArchiveTone) {
 .selection-hint { color: var(--jg-color-text-secondary); }
 .ledger-panel { min-width: 0; }
 .ledger-panel :deep(.jg-mono-code) { white-space: nowrap; }
-.record-cards { display: none; padding: 12px; }
+.record-cards { display: grid; gap: 10px; min-width: 0; padding: 12px; }
 .record-cards__bar {
   display: flex;
   align-items: center;
@@ -839,11 +844,6 @@ function statusTagTheme(tone: ArchiveTone) {
 .list-message.danger { background: var(--jg-color-bg-danger-soft); color: var(--jg-color-danger); }
 .package-confirm-text { margin: 0; color: var(--jg-color-text-secondary); }
 .package-error { margin-top: var(--jg-space-sm); }
-
-@container jg-page (max-width: 840px) {
-  .ledger-panel { display: none; }
-  .record-cards { display: grid; gap: 10px; min-width: 0; }
-}
 
 @container jg-page (max-width: 620px) {
   .archive-kpi-strip { gap: 8px 16px; }

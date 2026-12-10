@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import ProcurementBusinessNav from "./components/ProcurementBusinessNav.vue";
 import {
   fetchSpotProcurementPayments,
@@ -22,6 +23,7 @@ import { spotPaymentTaskPresentation } from "./spot-payment-workbench.config";
 
 const props = defineProps<{ embedded?: boolean }>();
 const router = useRouter();
+const isCompact = useCompactViewport(720);
 const loading = ref(false);
 const loadError = ref("");
 const projectError = ref("");
@@ -313,18 +315,24 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
         title="结果已截断"
         message="为保护查询性能，当前只返回可访问结果的前一部分；请缩小项目、状态或关键词范围。"
       />
+      <BusinessMobileCards
+        v-if="isCompact && rows.length"
+        :items="mobileRows"
+        :loading="loading"
+        @open="openDetail"
+      />
       <div
-        v-if="rows.length"
+        v-else-if="rows.length"
         class="jg-table-region jg-table-region--wide jg-desktop-record-list"
       >
         <t-table
           row-key="id"
           size="small"
           table-layout="fixed"
+          table-content-width="1864px"
           :columns="columns"
           :data="rows"
           :loading="loading"
-          :scroll="{ x: 1_864 }"
           horizontal-scroll-affixed-bottom
         >
           <template #code="{ row }">
@@ -382,11 +390,6 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
       <t-empty
         v-else
         description="当前视图暂无可查看的零星材料付款申请"
-      />
-      <BusinessMobileCards
-        :items="mobileRows"
-        :loading="loading"
-        @open="openDetail"
       />
       <t-alert
         v-if="rows.some((row) => row.voucherStatus === 'anomaly')"

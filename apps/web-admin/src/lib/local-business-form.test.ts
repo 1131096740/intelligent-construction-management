@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { localBusinessForm } from "./local-business-form";
+import { createDebouncedRecoverySaver, localBusinessForm } from "./local-business-form";
 function memoryStorage() {
   const map = new Map<string, string>();
   return {
@@ -83,5 +83,42 @@ describe("local business form recovery", () => {
     storage.setItem = () => { throw new Error("quota"); };
     expect(() => local.save({ reason: "新内容" })).toThrow("quota");
     expect(localBusinessForm(storage, "owner", "form").restore()).toEqual({ reason: "原内容" });
+  });
+  it("debounces rapid edits and flushes synchronously on demand or unload", () => {
+    vi.useFakeTimers();
+    try {
+      const save = vi.fn(() => true);
+      const saver = createDebouncedRecoverySaver(save, 350);
+
+      saver.schedule();
+      vi.advanceTimersByTime(100);
+      saver.schedule();
+      vi.advanceTimersByTime(100);
+      saver.schedule();
+      expect(save).not.toHaveBeenCalled();
+      expect(saver.hasPending()).toBe(true);
+
+      // Flush pending writes synchronously (e.g. beforeunload / pagehide)
+      expect(saver.flush()).toBe(true);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(saver.hasPending()).toBe(false);
+
+      // Advancing timers afterwards does not double-save
+      vi.advanceTimersByTime(500);
+      expect(save).toHaveBeenCalledTimes(1);
+
+      // Normal debounce fires once after 350ms
+      saver.schedule();
+      vi.advanceTimersByTime(350);
+      expect(save).toHaveBeenCalledTimes(2);
+
+      // Cancel drops pending timer without saving
+      saver.schedule();
+      saver.cancel();
+      vi.advanceTimersByTime(500);
+      expect(save).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

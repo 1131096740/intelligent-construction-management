@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { inject, ref, watch } from "vue";
+import { routerKey } from "vue-router";
 import type { AdminNavigationGroup, AdminNavigationItem } from "../routes/route-records";
 import JgNavIcon, { type JgNavIconName } from "./JgNavIcon.vue";
 
@@ -11,6 +12,26 @@ const props = defineProps<{
   compactDrawer?: boolean;
 }>();
 const emit = defineEmits<{ navigate: [path: string]; external: [item: AdminNavigationItem] }>();
+const router = inject(routerKey, null);
+const prefetchedRoutes = new Set<string>();
+
+function prefetchNavigationRoute(path: string) {
+  if (!router || !path || path.startsWith("#") || prefetchedRoutes.has(path)) return;
+  prefetchedRoutes.add(path);
+  try {
+    const resolved = router.resolve(path);
+    for (const record of resolved.matched) {
+      const loader = record.components?.default;
+      if (typeof loader === "function") {
+        void Promise.resolve((loader as () => unknown)()).catch(() => {
+          prefetchedRoutes.delete(path);
+        });
+      }
+    }
+  } catch {
+    prefetchedRoutes.delete(path);
+  }
+}
 
 function buildInitialCollapsedGroups(): Record<string, boolean> {
   return {};
@@ -119,6 +140,8 @@ function iconForPath(path: string): JgNavIconName {
             :aria-label="collapsed ? item.label : undefined"
             :class="['business-navigation__item', { 'is-active': activePath === item.path }]"
             :aria-current="activePath === item.path ? 'page' : undefined"
+            @mouseenter="prefetchNavigationRoute(item.path)"
+            @focus="prefetchNavigationRoute(item.path)"
             @click="emit('navigate', item.path)"
           >
             <span class="business-navigation__label">

@@ -339,7 +339,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef } from "vue";
+import { computed, defineAsyncComponent, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
@@ -360,7 +360,7 @@ import SmsCodeField from "../../components/SmsCodeField.vue";
 import AccountCredentialDialog from "../../components/AccountCredentialDialog.vue";
 import { fetchAccountOptions } from "../../api/employee-onboarding.api";
 import JgSignaturePanel from "../../components/JgSignaturePanel.vue";
-import JgSignatureHandoff from "../../components/JgSignatureHandoff.vue";
+const JgSignatureHandoff = defineAsyncComponent(() => import("../../components/JgSignatureHandoff.vue"));
 import ApprovalFlowReadonlyPanel from "./ApprovalFlowReadonlyPanel.vue";
 import { roleNames } from "./approval-flow-readonly.config";
 import {
@@ -476,12 +476,22 @@ function signatureActionEnabled(
     && signatureAvailableActions.value.includes(key);
 }
 
+let signatureTabLoaded = false;
+let retentionTabLoaded = false;
+
+watch(activeTab, (tab) => {
+  if (tab === "signature" && !signatureTabLoaded) {
+    signatureTabLoaded = true;
+    void Promise.all([loadSignature(), loadSignatureCapabilities()]);
+  } else if (tab === "retention" && !retentionTabLoaded) {
+    retentionTabLoaded = true;
+    void loadRetentionPreview();
+  }
+});
+
 onMounted(async () => {
   await Promise.all([
     loadProfileDefinition(),
-    loadSignature(),
-    loadSignatureCapabilities(),
-    loadRetentionPreview(),
     fetchAccountOptions().then((options) => { smsAvailable.value = options.smsEnabled; }).catch(() => { /* 服务端仍会强制核验已开启的短信。 */ })
   ]);
 });

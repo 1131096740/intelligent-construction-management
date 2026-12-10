@@ -1,5 +1,5 @@
 <template>
-  <section class="home-page jg-responsive-workspace">
+  <section ref="pageRef" class="home-page jg-responsive-workspace">
     <BusinessPageHeader title="工作台" />
 
     <BusinessFeedback
@@ -120,45 +120,11 @@
           :description="hasOpenItems ? '试试切换队列或调整筛选条件。' : ''"
         />
 
-        <t-table
-          v-else
-          class="jg-desktop-record-list jg-table-region jg-ledger-card__table"
-          row-key="id"
-          size="small"
-          :columns="columns"
-          :data="visibleRows"
-          empty-cell-text="—"
-          :loading="loading"
-          table-layout="fixed"
+        <div
+          v-else-if="isCompact"
+          class="home-item-cards"
+          :aria-busy="loading"
         >
-          <template #statusLabel="{ row }">
-            <t-tag size="small" variant="light" :theme="row.statusTone">{{ row.statusLabel }}</t-tag>
-          </template>
-          <template #title="{ row }">
-            <strong class="home-table-title">{{ row.title }}</strong>
-          </template>
-          <template #businessCode="{ row }">
-            <span class="home-table-code jg-mono-code">{{ row.businessCode || "—" }}</span>
-          </template>
-          <template #contractRelationshipLabel="{ row }">{{ row.contractRelationshipLabel || "—" }}</template>
-          <template #amountText="{ row }">
-            <strong class="home-table-amount">{{ row.amountText || "—" }}</strong>
-          </template>
-          <template #currentNode="{ row }">{{ row.currentNode || "—" }}</template>
-          <template #operation="{ row }">
-            <t-link
-              theme="primary"
-              :href="router.resolve(row.targetPath).href"
-              @click.exact.prevent="go(row.targetPath)"
-            >
-              {{ row.nextAction }}
-            </t-link>
-          </template>
-        </t-table>
-        <div v-if="visibleRows.length" class="jg-ledger-card__footer work-items-footer">
-          <span>共 {{ visibleRows.length }} 条工作项</span>
-        </div>
-        <div v-if="visibleRows.length" class="home-item-cards" :aria-busy="loading">
           <article v-for="row in visibleRows" :key="row.id" class="home-item-card">
             <header>
               <h3>{{ row.title }}</h3>
@@ -189,6 +155,48 @@
             </footer>
           </article>
         </div>
+
+        <template v-else>
+          <t-table
+            class="jg-desktop-record-list jg-table-region jg-ledger-card__table"
+            row-key="id"
+            size="small"
+            :columns="columns"
+            :data="visibleRows"
+            empty-cell-text="—"
+            :loading="loading"
+            table-layout="fixed"
+            :max-height="visibleRows.length >= 60 ? 640 : undefined"
+            :scroll="{ type: 'virtual', rowHeight: 54, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
+          >
+            <template #statusLabel="{ row }">
+              <t-tag size="small" variant="light" :theme="row.statusTone">{{ row.statusLabel }}</t-tag>
+            </template>
+            <template #title="{ row }">
+              <strong class="home-table-title">{{ row.title }}</strong>
+            </template>
+            <template #businessCode="{ row }">
+              <span class="home-table-code jg-mono-code">{{ row.businessCode || "—" }}</span>
+            </template>
+            <template #contractRelationshipLabel="{ row }">{{ row.contractRelationshipLabel || "—" }}</template>
+            <template #amountText="{ row }">
+              <strong class="home-table-amount">{{ row.amountText || "—" }}</strong>
+            </template>
+            <template #currentNode="{ row }">{{ row.currentNode || "—" }}</template>
+            <template #operation="{ row }">
+              <t-link
+                theme="primary"
+                :href="router.resolve(row.targetPath).href"
+                @click.exact.prevent="go(row.targetPath)"
+              >
+                {{ row.nextAction }}
+              </t-link>
+            </template>
+          </t-table>
+          <div v-if="visibleRows.length" class="jg-ledger-card__footer work-items-footer">
+            <span>共 {{ visibleRows.length }} 条工作项</span>
+          </div>
+        </template>
       </section>
 
       <HomeProjectSection
@@ -209,6 +217,9 @@
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useAuthStore } from "../../auth/auth.store";
+import { useWorkItemsStore } from "../../stores/work-items.store";
+import { useCompactContainer } from "../../composables/useCompactViewport";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchProjects,
@@ -238,6 +249,10 @@ import {
 
 const router = useRouter();
 const route = useRoute();
+const auth = useAuthStore();
+const workItemsStore = useWorkItemsStore();
+const pageRef = ref<HTMLElement | null>(null);
+const isCompact = useCompactContainer(pageRef, 1080, { inclusive: false, fallbackViewportPx: 1079 });
 const initialState = readHomeWorkItemQuery(route.query as Record<string, unknown>);
 const loading = ref(false);
 const errorMessage = ref("");
@@ -333,11 +348,13 @@ onBeforeUnmount(() => {
   window.clearTimeout(keywordQuerySyncTimer);
 });
 
-async function loadSummary() {
+async function loadSummary(force?: unknown) {
   loading.value = true;
   errorMessage.value = "";
   try {
-    workItems.value = await fetchWorkItems();
+    workItems.value = await workItemsStore.load(auth.user?.id ?? "", fetchWorkItems, {
+      force: Boolean(force)
+    });
   } catch (error) {
     const reason = formatUnknownApiError(error, "工作项读取失败");
     errorMessage.value = `未能刷新工作项：${reason}。当前无法判断是否有新的待办；已加载内容不会被清空，请检查网络与账号权限后重试。`;
@@ -422,7 +439,6 @@ onMounted(() => {
 .home-table-code { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .home-table-amount { font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }
 .home-item-cards { display: grid; gap: var(--jg-space-sm); padding: var(--jg-space-md); }
-.work-items-panel .jg-desktop-record-list { display: none; }
 
 .home-item-card {
   display: flex;
@@ -503,10 +519,5 @@ onMounted(() => {
   .work-items-filter, .extra-filters { grid-template-columns: minmax(180px, 240px) minmax(180px, 240px) minmax(0, 1fr); }
   .filter-search { grid-column: auto; }
 }
-.work-items-footer { display: none; }
-@container jg-content (width >= 1080px) {
-  .work-items-panel .jg-desktop-record-list { display: block; }
-  .work-items-footer { display: flex; }
-  .home-item-cards { display: none; }
-}
+.work-items-footer { display: flex; }
 </style>

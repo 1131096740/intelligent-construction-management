@@ -90,10 +90,14 @@ describe("TDesign on-demand auto-import build plugin", () => {
     expect(wrapTDesignCssLayer(wrapped)).toBe(wrapped);
   });
 
-  it("keeps base styles unchunked and isolates heavy leaf TDesign widgets without circular groups", () => {
+  it("keeps base styles and login primitives unchunked while grouping admin and heavy widgets cleanly", () => {
     expect(resolveTDesignManualChunk("tdesign-vue-next/es/style/index.css")).toBeUndefined();
     expect(resolveTDesignManualChunk("tdesign-vue-next/es/index.mjs")).toBeUndefined();
     expect(resolveTDesignManualChunk("tdesign-vue-next/es/button/index.mjs")).toBeUndefined();
+    expect(resolveTDesignManualChunk("tdesign-vue-next/es/_chunks/dep-abc.mjs")).toBeUndefined();
+    expect(resolveTDesignManualChunk("tdesign-vue-next/es/select/index.mjs")).toBe("vendor-tdesign-core");
+    expect(resolveTDesignManualChunk("tdesign-vue-next/es/dialog/index.mjs")).toBe("vendor-tdesign-core");
+    expect(resolveTDesignManualChunk("tdesign-vue-next/es/date-picker/index.mjs")).toBe("vendor-tdesign-date");
     expect(resolveTDesignManualChunk("tdesign-vue-next/es/table/index.mjs")).toBe("vendor-tdesign-table");
     expect(resolveTDesignManualChunk("tdesign-vue-next/es/upload/index.mjs")).toBe("vendor-tdesign-upload");
   });

@@ -60,6 +60,8 @@
           :data="visibleParties"
           :loading="loading"
           :horizontal-scroll-affixed-bottom="true"
+          :max-height="visibleParties.length >= 60 ? 640 : undefined"
+          :scroll="{ type: 'virtual', rowHeight: 46, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
           empty="暂无合作单位"
         >
           <template #unifiedSocialCreditCode="{ row }">
@@ -155,8 +157,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import {
   BUSINESS_PARTY_CATEGORY_OPTIONS,
   businessPartyCategoryLabel
@@ -212,12 +215,7 @@ const tone = ref<"danger" | "warning">("danger");
 const createActions = ref<string[]>([]);
 const canCreate = computed(() => createActions.value.includes("business_party.create"));
 
-const compactRecordQuery = window.matchMedia("(max-width: 720px)");
-const compactRecords = ref(compactRecordQuery.matches);
-
-function updateCompactRecords(event: MediaQueryListEvent) {
-  compactRecords.value = event.matches;
-}
+const compactRecords = useCompactViewport(720);
 
 function goCreate() {
   void router.push("/business-parties/new");
@@ -248,7 +246,6 @@ async function loadCreateCapability() {
 }
 
 onMounted(() => {
-  compactRecordQuery.addEventListener("change", updateCompactRecords);
   if (route.query.notice === "create-forbidden") {
     message.value = "当前账号没有创建合作单位的服务端授权。";
     tone.value = "warning";
@@ -257,7 +254,6 @@ onMounted(() => {
   void loadParties();
   void loadCreateCapability();
 });
-onBeforeUnmount(() => compactRecordQuery.removeEventListener("change", updateCompactRecords));
 </script>
 
 <style scoped>

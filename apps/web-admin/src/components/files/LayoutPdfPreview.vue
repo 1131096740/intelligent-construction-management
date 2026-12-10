@@ -110,7 +110,7 @@ function loadPdfjs(): Promise<PdfjsModule> {
   if (!pdfjsPromise) {
     pdfjsPromise = import("pdfjs-dist")
       .then((module) => {
-        module.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.mjs", import.meta.url).toString();
+        module.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
         return module;
       })
       .catch((cause) => {
@@ -141,6 +141,7 @@ let renderTask: RenderTask | undefined;
 let generation = 0;
 let renderGeneration = 0;
 let observer: ResizeObserver | undefined;
+let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 let renderedWidth = 0;
 
 function release() {
@@ -241,13 +242,21 @@ watch(() => props.url, () => void load(), { immediate: true, flush: "post" });
 onMounted(() => {
   if (!props.fullHeight || !shell.value) return;
   observer = new ResizeObserver(() => {
-    if (zoomMode.value === "fit" && !busy.value && shell.value?.clientWidth !== renderedWidth) {
-      void showPage(pageNumber.value);
-    }
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      resizeTimer = undefined;
+      if (zoomMode.value === "fit" && !busy.value && shell.value?.clientWidth !== renderedWidth) {
+        void showPage(pageNumber.value);
+      }
+    }, 150);
   });
   observer.observe(shell.value);
 });
 onBeforeUnmount(() => {
+  if (resizeTimer) {
+    clearTimeout(resizeTimer);
+    resizeTimer = undefined;
+  }
   observer?.disconnect();
   release();
 });
