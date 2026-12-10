@@ -1,5 +1,6 @@
 import { lockPaymentRequestForUpdate, paymentSubjectForSigningSubject } from "./payment-request-common";
 import { assertDirectPaymentApplicationCapacity } from "./payment-request-capacity";
+import { createPaymentRequest } from "./payment-request-submission";
 
 describe("payment-request-common and direct capacity regressions (P0-2 & P0-6)", () => {
   it("uses LEFT JOIN CompanyEntity so affiliate and custom party-A payments lock without returning null (P0-2)", async () => {
@@ -118,5 +119,176 @@ describe("payment-request-common and direct capacity regressions (P0-2 & P0-6)",
     expect(() => paymentSubjectForSigningSubject("our_company", "upward")).toThrow(
       "对上合同不产生对外付款申请，严禁发起对外付款"
     );
+  });
+
+  it("blocks Option A historical upward draftData even when signingSubjectType is our_company (#682)", async () => {
+    const upwardDraftData = {
+      historicalTakeover: true,
+      relationship: "upward",
+      simpleTakeover: { entry: "simple_takeover" },
+      historicalUpwardAuthority: {
+        companyEntityId: "company-1",
+        companyEntityVersionId: "company-v1",
+        companyName: "我方公司",
+        affiliate: {
+          assignmentId: "aff-1",
+          businessPartyVersionId: "bp-v1",
+          name: "施工企业甲"
+        }
+      }
+    };
+
+    expect(() =>
+      paymentSubjectForSigningSubject(undefined, "our_company", upwardDraftData)
+    ).toThrow("对上合同不产生对外付款申请，严禁发起对外付款");
+    expect(() =>
+      paymentSubjectForSigningSubject("our_company", "our_company", upwardDraftData)
+    ).toThrow("对上合同不产生对外付款申请，严禁发起对外付款");
+    expect(
+      paymentSubjectForSigningSubject("our_company", "our_company", {
+        historicalTakeover: true,
+        relationship: "inside"
+      })
+    ).toBe("our_company");
+
+    const baseDeps = (tx: Record<string, unknown>) =>
+      ({
+        prisma: { $transaction: jest.fn((cb: (client: unknown) => unknown) => cb(tx)) },
+        assertSettlementEffective: jest.fn(),
+        amount: { assertCanRequest: jest.fn() },
+        audit: { record: jest.fn() },
+        businessEntry: undefined,
+        approvalNotifications: undefined,
+        takeoverBalances: undefined
+      }) as never;
+
+    // 1. settlement path selects draftData and rejects
+    const settlementVersionFindUnique = jest.fn().mockResolvedValue({
+      signingSubjectType: "our_company",
+      draftData: upwardDraftData
+    });
+    const txSettlement = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      settlement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "st-1",
+          projectId: "proj-1",
+          contractId: "c-up-1",
+          contractVersionId: "v-up-1",
+          paymentTermsVersionId: "pt-1",
+          status: "effective",
+          payableAmountCents: 10000n,
+          paidAmountCents: 0n
+        })
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({ contractTypeKey: "labor_subcontract" })
+      },
+      contractVersion: { findUnique: settlementVersionFindUnique }
+    };
+    await expect(
+      createPaymentRequest(
+        baseDeps(txSettlement),
+        { sourceType: "settlement", settlementId: "st-1", code: "FK-UP-1", requestedAmountCents: "1000" },
+        "user-1"
+      )
+    ).rejects.toThrow("对上合同不产生对外付款申请，严禁发起对外付款");
+    expect(settlementVersionFindUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ signingSubjectType: true, draftData: true })
+      })
+    );
+
+    // 2. signed_settlement path selects draftData and rejects
+    const signedVersionFindFirst = jest.fn().mockResolvedValue({
+      id: "v-up-1",
+      signingSubjectType: "our_company",
+      draftData: upwardDraftData
+    });
+    const txSigned = {
+      signedContractSettlement: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "ss-1",
+          projectId: "proj-1",
+          contractId: "c-up-1",
+          contractKind: "downstream",
+          state: "confirmed"
+        })
+      },
+      contract: {
+        findUnique: jest.fn().mockResolvedValue({
+          projectId: "proj-1",
+          contractTypeKey: "labor_subcontract",
+          voidedAt: null
+        })
+      },
+      contractVersion: { findFirst: signedVersionFindFirst },
+      paymentTermsVersion: { findFirst: jest.fn().mockResolvedValue({ id: "pt-1" }) }
+    };
+    await expect(
+      createPaymentRequest(
+        baseDeps(txSigned),
+        { sourceType: "signed_settlement", signedSettlementId: "ss-1", code: "FK-UP-2", requestedAmountCents: "1000" },
+        "user-1"
+      )
+    ).rejects.toThrow("对上合同不产生对外付款申请，严禁发起对外付款");
+    expect(signedVersionFindFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ signingSubjectType: true, draftData: true })
+      })
+    );
+
+    // 3. contract_due path selects draftData and rejects
+    const dueVersionFindUnique = jest.fn().mockResolvedValue({
+      id: "v-up-1",
+      contractId: "c-up-1",
+      status: "effective",
+      amountCents: 100000n,
+      amountYuan: null,
+      amountLimitType: "capped",
+      effectiveAt: new Date("2026-12-01T00:00:00.000Z"),
+      settlementMode: "direct_payment",
+      settlementModeConfirmedAt: new Date("2026-12-01T00:00:00.000Z"),
+      settlementModeConfirmedByUserId: "u-dir",
+      numericProtocolVersion: 1,
+      signingSubjectType: "our_company",
+      draftData: upwardDraftData
+    });
+    const txDue = { contractVersion: { findUnique: dueVersionFindUnique } };
+    await expect(
+      createPaymentRequest(
+        baseDeps(txDue),
+        { sourceType: "contract_due", contractVersionId: "v-up-1", code: "FK-UP-3", requestedAmountCents: "1000" },
+        "user-1"
+      )
+    ).rejects.toThrow("对上合同不产生对外付款申请，严禁发起对外付款");
+    expect(dueVersionFindUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ signingSubjectType: true, draftData: true })
+      })
+    );
+
+    // 4. contract_advance path passes draftData and rejects
+    const advVersionFindUnique = jest.fn().mockResolvedValue({
+      id: "v-up-1",
+      contractId: "c-up-1",
+      status: "effective",
+      amountCents: 100000n,
+      amountYuan: null,
+      amountLimitType: "capped",
+      numericProtocolVersion: 1,
+      draftData: upwardDraftData,
+      effectiveAt: new Date("2026-12-01T00:00:00.000Z"),
+      settlementMode: "settlement_required",
+      signingSubjectType: "our_company"
+    });
+    const txAdv = { contractVersion: { findUnique: advVersionFindUnique } };
+    await expect(
+      createPaymentRequest(
+        baseDeps(txAdv),
+        { sourceType: "contract_advance", contractVersionId: "v-up-1", code: "FK-UP-4", requestedAmountCents: "1000" },
+        "user-1"
+      )
+    ).rejects.toThrow("对上合同不产生对外付款申请，严禁发起对外付款");
   });
 });

@@ -100,7 +100,6 @@ describe("permission policy table", () => {
       "history_expense.verify",
       "operating_takeover.manage",
       "contract.takeover.finance_facts.edit",
-      "contract.takeover.finance_facts.confirm",
       "operating_cost_attribution.request",
       "project.financing_quota.request",
       "project.upstream_fund_fact.confirm",
@@ -448,6 +447,7 @@ describe("role-specific gates", () => {
       "finance_director"
     ]);
     expect(ACTION_REQUIRED_ROLES["contract.takeover.finance_facts.confirm"]).toEqual([
+      "finance_staff",
       "finance_accountant",
       "finance_director"
     ]);
@@ -461,11 +461,14 @@ describe("role-specific gates", () => {
     expect(canPerform("contract.takeover.finance_facts.edit", ["contract_director"])).toBe(
       false
     );
+    expect(canPerform("contract.takeover.finance_facts.edit", ["finance_staff"])).toBe(
+      false
+    );
     expect(canPerform("contract.takeover.finance_facts.confirm", ["finance_accountant"])).toBe(
       true
     );
     expect(canPerform("contract.takeover.finance_facts.confirm", ["finance_staff"])).toBe(
-      false
+      true
     );
   });
 
