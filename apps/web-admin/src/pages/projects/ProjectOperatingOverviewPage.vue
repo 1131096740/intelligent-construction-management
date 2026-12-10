@@ -1574,6 +1574,7 @@ import {
   formatContractDrilldownAmount,
   formatContractDrilldownMoneyCents,
   formatExecutiveMoneyCents,
+  formatNonOperatingIncome,
   formatOperatingEvidenceSummary,
   formatV2ContractAmount,
   hasUpwardContractCommitment,
@@ -2183,6 +2184,9 @@ const cockpitHeroKpis = computed(() => {
   const incomeText = business.operatingIncomeYuan
     ? `¥${business.operatingIncomeYuan}`
     : formatCents(business.operatingIncomeCents ?? null);
+  const nonOpIncomeText = formatNonOperatingIncome(business);
+  const hasNonOpIncome =
+    parseCentsBigInt(business.nonOperatingIncomeCents ?? proj.operating.nonOperatingIncomeCents ?? "0") !== 0n;
   const costText = business.operatingCostYuan
     ? `¥${business.operatingCostYuan}`
     : formatCents(business.operatingCostCents ?? null);
@@ -2196,7 +2200,9 @@ const cockpitHeroKpis = computed(() => {
     {
       label: "当前经营毛利",
       value: grossProfitText,
-      meta: `经营收入 ${incomeText} · 经营成本 ${costText}`,
+      meta: hasNonOpIncome
+        ? `经营收入 ${incomeText} · 营业外收入 ${nonOpIncomeText} · 经营成本 ${costText}`
+        : `经营收入 ${incomeText} · 经营成本 ${costText}`,
       tone: ""
     },
     {
@@ -2341,6 +2347,7 @@ const businessItems = computed(() => {
     { label: "施工企业扣款", value: formatCents(upstream?.affiliateDeductionCents ?? null) },
     { label: "待核对到账差额", value: formatCents(upstream?.unreconciledReceiptDifferenceCents ?? null) },
     { label: "经营收入", value: business?.operatingIncomeYuan ? `¥${business.operatingIncomeYuan}` : formatCents(business?.operatingIncomeCents ?? null) },
+    { label: "营业外收入（其他收入）", value: formatNonOperatingIncome(business) },
     {
       label: "施工企业已付金额（与项目对外支付不可相加）",
       value: formatCents(overview.value?.constructionEnterprisePaid?.paidCents ?? null)
@@ -2368,6 +2375,7 @@ const receivablePayableItems = computed(() => {
   const attribution = overview.value?.operatingProjection.costAttribution;
   return [
     { label: "已确认收入", value: formatCents(operating?.confirmedIncomeCents ?? null) },
+    { label: "营业外收入（其他收入）", value: formatNonOperatingIncome(operating) },
     { label: "已确认成本", value: operating?.confirmedCostYuan ? `¥${operating.confirmedCostYuan}` : formatCents(operating?.confirmedCostCents ?? null) },
     ...(overview.value?.operatingProjection.relationshipTotals ?? []).filter((row) => ["inside", "outside", "unclassified", "non_contract"].includes(row.relationship)).map((row) => ({ label: `${row.label}确认成本`, value: row.confirmedCostYuan != null ? `¥${row.confirmedCostYuan}` : formatCents(row.confirmedCostCents) })),
     { label: "对上内部应收（项目合并抵销）", value: formatReceivable(operating?.internalReceivableYuan, operating?.internalReceivableCents) },

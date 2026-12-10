@@ -1350,6 +1350,9 @@ export interface OperatingProjectionAggregateReadModel {
   }>;
   operating: {
     confirmedIncomeCents: string;
+    confirmedIncomeYuan?: string;
+    nonOperatingIncomeCents?: string;
+    nonOperatingIncomeYuan?: string;
     confirmedCostCents: string | null;
     confirmedCostYuan?: string | null;
     internalReceivableCents?: string | null;
@@ -1501,6 +1504,8 @@ export interface ProjectOperatingOverviewReadModel {
     payableSettlementAmountCents: string | null;
     operatingIncomeCents: string | null;
     operatingIncomeYuan?: string | null;
+    nonOperatingIncomeCents?: string | null;
+    nonOperatingIncomeYuan?: string | null;
     affiliateDownstreamPaymentCents: string | null;
     /** OPS-12：施工企业直接付下游 + 转我方；与 projectExternalPaidCents 成对定义，禁止相加。 */
     constructionEnterprisePaidCents?: string;
