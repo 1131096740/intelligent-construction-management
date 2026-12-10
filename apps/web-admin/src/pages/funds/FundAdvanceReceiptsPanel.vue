@@ -408,7 +408,7 @@ onMounted(load);
 .fund-receipt-panel__cell {
   display: flex;
   flex-direction: column;
-  gap: var(--jg-space-2xs);
+  gap: var(--jg-space-xs);
 }
 
 .fund-receipt-panel__cell--right {
@@ -417,8 +417,8 @@ onMounted(load);
 
 .fund-receipt-panel__sub {
   margin: 0;
-  font-size: var(--jg-font-xs);
-  color: var(--jg-text-muted);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-muted);
 }
 
 .fund-receipt-panel__mobile {
@@ -432,9 +432,9 @@ onMounted(load);
   flex-direction: column;
   gap: var(--jg-space-xs);
   padding: var(--jg-space-md);
-  border: 1px solid var(--jg-border-subtle);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-md);
-  background: var(--jg-surface-card);
+  background: var(--jg-color-bg-surface);
 }
 
 .fund-receipt-panel__card-head,

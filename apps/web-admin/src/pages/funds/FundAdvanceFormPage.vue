@@ -3,6 +3,7 @@ import { chinaDateOnly, normalizeBusinessAmount } from "@jiangkong/shared-domain
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin } from "tdesign-vue-next";
+import { fetchFundAccount } from "../../api/fund-account.api";
 import {
   fetchFundAdvanceContributorOptions,
   fetchFundAdvanceDetail,
@@ -188,11 +189,13 @@ function onContributorKindChange() {
   form.contributorName = "";
 }
 
-async function uploadAdvanceEvidenceWithCapability(file: File, idempotencyKey: string) {
-  const capability = await fetchFundAdvanceContributorOptions();
-  const operationAllowed = (capability.accounts ?? []).some(
-    account => account.canRegisterPostOpening || account.canRegisterHistorical
-  );
+async function uploadAdvanceEvidenceWithCapability(
+  scopeKey: string,
+  file: File,
+  idempotencyKey: string
+) {
+  const capability = await fetchFundAccount(scopeKey);
+  const operationAllowed = capability.canRegisterAdvance;
   if (!operationAllowed) throw new Error("当前岗位无权上传垫资/借款凭证");
   return uploadFundAdvanceEvidence(file, idempotencyKey);
 }
@@ -200,10 +203,8 @@ async function uploadAdvanceEvidenceWithCapability(file: File, idempotencyKey: s
 async function registerAdvanceWithCapability(
   payload: Parameters<typeof registerFundAdvance>[0]
 ) {
-  const capability = await fetchFundAdvanceContributorOptions();
-  const operationAllowed = (capability.accounts ?? []).some(
-    account => account.scopeKey === payload.scopeKey && (account.canRegisterPostOpening || account.canRegisterHistorical)
-  );
+  const capability = await fetchFundAccount(payload.scopeKey);
+  const operationAllowed = capability.canRegisterAdvance;
   if (!operationAllowed) throw new Error("当前岗位无权办理该账户垫资/借款登记");
   return registerFundAdvance(payload);
 }
@@ -223,10 +224,14 @@ async function onEvidenceFileChange(event: Event) {
   const file = input.files?.[0];
   input.value = "";
   if (!file) return;
+  if (!form.scopeKey) {
+    submitError.value = "请先选择收款资金账户后再上传凭证附件";
+    return;
+  }
   uploading.value = true;
   submitError.value = "";
   try {
-    evidenceFile.value = await uploadAdvanceEvidenceWithCapability(file, crypto.randomUUID());
+    evidenceFile.value = await uploadAdvanceEvidenceWithCapability(form.scopeKey, file, crypto.randomUUID());
     MessagePlugin.success(`已上传凭证：${evidenceFile.value.originalName}`);
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "凭证上传失败，请重新选择");
@@ -765,9 +770,9 @@ onMounted(initPage);
 }
 
 .fund-receipt-form__field label {
-  font-size: var(--jg-font-sm);
+  font-size: var(--jg-font-size-body);
   font-weight: 500;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .fund-receipt-form__anchor-bar {
@@ -777,15 +782,15 @@ onMounted(initPage);
   padding: var(--jg-space-sm) var(--jg-space-md);
   margin-bottom: var(--jg-space-md);
   border-radius: var(--jg-radius-sm);
-  background: var(--jg-surface-muted);
-  font-size: var(--jg-font-sm);
-  color: var(--jg-text-secondary);
+  background: var(--jg-color-bg-muted);
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-secondary);
 }
 
 .fund-receipt-form__hint {
   margin: 0;
-  font-size: var(--jg-font-xs);
-  color: var(--jg-text-muted);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-muted);
 }
 
 .fund-receipt-form__upload-row {
@@ -800,11 +805,11 @@ onMounted(initPage);
   align-items: center;
   gap: var(--jg-space-xs);
   padding: var(--jg-space-xs) var(--jg-space-md);
-  border: 1px dashed var(--jg-border-strong);
+  border: 1px dashed var(--jg-color-border-strong);
   border-radius: var(--jg-radius-sm);
   cursor: pointer;
-  color: var(--jg-primary);
-  font-size: var(--jg-font-sm);
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-body);
 }
 
 .fund-receipt-form__file-picker input {
@@ -812,8 +817,8 @@ onMounted(initPage);
 }
 
 .fund-receipt-form__file-name {
-  font-size: var(--jg-font-sm);
-  color: var(--jg-text-primary);
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
 }
 
 .fund-receipt-form__actions {

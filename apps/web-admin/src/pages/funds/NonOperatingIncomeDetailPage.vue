@@ -115,10 +115,8 @@ async function reverseNonOperatingIncomeWithCapability(
   payload: Parameters<typeof reverseNonOperatingIncome>[1]
 ) {
   const capability = await fetchNonOperatingIncomeDetail(id);
-  const operationAllowed = capability.canReverse && capability.reversible;
-  if (!operationAllowed) {
-    throw new Error(capability.reverseBlockedReason || "当前单据状态或岗位无权冲销作废");
-  }
+  const operationAllowed = capability.canReverse;
+  if (!operationAllowed) throw new Error("当前单据状态或岗位无权冲销作废");
   return reverseNonOperatingIncome(id, payload);
 }
 
@@ -504,15 +502,15 @@ onMounted(load);
 }
 
 .fund-receipt-detail__kv dt {
-  font-size: var(--jg-font-xs);
-  color: var(--jg-text-muted);
-  margin-bottom: var(--jg-space-2xs);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-muted);
+  margin-bottom: var(--jg-space-xs);
 }
 
 .fund-receipt-detail__kv dd {
   margin: 0;
-  font-size: var(--jg-font-sm);
-  color: var(--jg-text-primary);
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
   word-break: break-word;
 }
 

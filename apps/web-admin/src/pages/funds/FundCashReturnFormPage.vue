@@ -883,9 +883,9 @@ onMounted(initPage);
 }
 
 .fund-receipt-form__field label {
-  font-size: var(--jg-font-sm);
+  font-size: var(--jg-font-size-body);
   font-weight: 500;
-  color: var(--jg-text-secondary);
+  color: var(--jg-color-text-secondary);
 }
 
 .fund-receipt-form__anchor-bar {
@@ -895,15 +895,15 @@ onMounted(initPage);
   padding: var(--jg-space-sm) var(--jg-space-md);
   margin-bottom: var(--jg-space-md);
   border-radius: var(--jg-radius-sm);
-  background: var(--jg-surface-muted);
-  font-size: var(--jg-font-sm);
-  color: var(--jg-text-secondary);
+  background: var(--jg-color-bg-muted);
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-secondary);
 }
 
 .fund-receipt-form__hint {
   margin: 0;
-  font-size: var(--jg-font-xs);
-  color: var(--jg-text-muted);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-muted);
 }
 
 .fund-receipt-form__upload-row {
@@ -918,11 +918,11 @@ onMounted(initPage);
   align-items: center;
   gap: var(--jg-space-xs);
   padding: var(--jg-space-xs) var(--jg-space-md);
-  border: 1px dashed var(--jg-border-strong);
+  border: 1px dashed var(--jg-color-border-strong);
   border-radius: var(--jg-radius-sm);
   cursor: pointer;
-  color: var(--jg-primary);
-  font-size: var(--jg-font-sm);
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-body);
 }
 
 .fund-receipt-form__file-picker input {
@@ -930,8 +930,8 @@ onMounted(initPage);
 }
 
 .fund-receipt-form__file-name {
-  font-size: var(--jg-font-sm);
-  color: var(--jg-text-primary);
+  font-size: var(--jg-font-size-body);
+  color: var(--jg-color-text-primary);
 }
 
 .fund-receipt-form__actions {
