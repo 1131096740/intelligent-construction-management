@@ -149,7 +149,7 @@ watch(items, (files, _, onCleanup) => {
   const urls: string[] = [];
   thumbnails.value = {};
   onCleanup(() => { cancelled = true; urls.forEach(url => URL.revokeObjectURL(url)); });
-  for (const file of files.filter(item => item.mimeType.startsWith("image/"))) {
+  for (const file of files.filter(item => item.mimeType?.startsWith("image/"))) {
     const promise = file.local
       ? Promise.resolve(file.local)
       : (props.fetchBlob ? props.fetchBlob(file.id) : fetchSimpleContractFileBlob(props.versionId, file.id));
