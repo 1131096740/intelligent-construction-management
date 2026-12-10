@@ -1003,6 +1003,9 @@ export class SpotProcurementReadService {
       paymentArchives,
       abnormalTermination,
       hasActualPayment: Boolean(actualPayment),
+      hasPendingApprovalReimbursement: linkedAdvanceClaims.some(
+        (claim) => claim.status === "approval_pending"
+      ),
       pilotEnabled: this.pilot.isEnabled(procurement.projectId),
       canonicalRealRevisionSource
     });
@@ -2974,6 +2977,7 @@ export class SpotProcurementReadService {
       confirmedAt: Date | null;
     } | null;
     hasActualPayment: boolean;
+    hasPendingApprovalReimbursement?: boolean;
     pilotEnabled: boolean;
     canonicalRealRevisionSource: boolean;
   }): DetailActionReadModel[] {
@@ -3036,16 +3040,19 @@ export class SpotProcurementReadService {
       input.pilotEnabled &&
       input.procurement.status === "approved_in_progress" &&
       input.currentVersion.status === "approved" &&
-      input.currentVersion.requestProtocolVersion === 2 &&
       (isOwner || canCreate);
     const hasPendingApprovalPayment = input.allPayments.some(
       (payment) => payment.status === "approval_pending"
+    );
+    const hasPendingApprovalReimbursement = Boolean(
+      input.hasPendingApprovalReimbursement
     );
     const canCloseProcurement =
       input.pilotEnabled &&
       input.procurement.status === "approved_in_progress" &&
       input.currentVersion.status === "approved" &&
       !hasPendingApprovalPayment &&
+      !hasPendingApprovalReimbursement &&
       (isOwner || canCreate || input.roleKeys.includes("project_manager"));
     const canCreatePayment =
       input.canonicalRealRevisionSource &&
@@ -3205,7 +3212,9 @@ export class SpotProcurementReadService {
         enabled: canCloseProcurement,
         disabledReason: hasPendingApprovalPayment
           ? "存在审批中的付款申请，请待审批结束后再办结"
-          : "只有办理中的采购可由发起人、物资岗或项目经理标记办结"
+          : hasPendingApprovalReimbursement
+            ? "存在审批中的员工垫付报销，请待审批结束后再办结"
+            : "只有办理中的采购可由发起人、物资岗或项目经理标记办结"
       }),
       detailAction({
         key: "create_payment_draft",

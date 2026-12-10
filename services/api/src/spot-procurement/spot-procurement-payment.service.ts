@@ -816,8 +816,11 @@ export class SpotProcurementPaymentService {
             } : null
           }
         });
-        // Later actual purchase batches may still be entered for this request.
-        if (version.requestProtocolVersion !== 2) {
+        // Later actual purchase batches or direct_v2 payments may still be entered for this request.
+        if (
+          version.requestProtocolVersion !== 2 &&
+          payment.draftOrigin !== "direct_v2"
+        ) {
           await this.closure.recalculateAndClose(
             tx,
             version.procurementId,
@@ -4210,7 +4213,19 @@ export class SpotProcurementPaymentService {
             ? await this.loadActorRoleKeys(tx, actorUserId, payment.projectId)
             : [];
           if (!isFlexibleV2 || (!roles.includes("material_director") && !roles.includes("material_staff"))) {
-            throw new ForbiddenException("只有采购经办人可以编辑付款申请");
+            const ownerProcurement =
+              payment.draftOrigin === "direct_v2"
+                ? await tx.spotProcurement.findUnique({
+                    where: { id: payment.procurementId },
+                    select: { applicantUserId: true, handlerUserId: true }
+                  })
+                : null;
+            const isProcurementOwner =
+              ownerProcurement?.applicantUserId === actorUserId ||
+              ownerProcurement?.handlerUserId === actorUserId;
+            if (!isProcurementOwner) {
+              throw new ForbiddenException("只有采购经办人可以编辑付款申请");
+            }
           }
         }
         const [procurement, version, procurementLines] = await Promise.all([
@@ -4538,7 +4553,18 @@ export class SpotProcurementPaymentService {
             ? await this.loadActorRoleKeys(tx, actorUserId, payment.projectId)
             : [];
           if (!flexibleV2 || (!roles.includes("material_director") && !roles.includes("material_staff"))) {
-            throw new ForbiddenException("只有采购经办人可以提交付款申请");
+            const ownerProcurement = directV2
+              ? await tx.spotProcurement.findUnique({
+                  where: { id: payment.procurementId },
+                  select: { applicantUserId: true, handlerUserId: true }
+                })
+              : null;
+            const isProcurementOwner =
+              ownerProcurement?.applicantUserId === actorUserId ||
+              ownerProcurement?.handlerUserId === actorUserId;
+            if (!isProcurementOwner) {
+              throw new ForbiddenException("只有采购经办人可以提交付款申请");
+            }
           }
         }
         const [lines, procurementLines, channels, methods, siblingPayments] = await Promise.all([
