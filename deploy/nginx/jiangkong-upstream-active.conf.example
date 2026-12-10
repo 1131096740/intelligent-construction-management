@@ -1,0 +1,21 @@
+# =============================================================================
+# JiangKong Active Blue-Green Upstream Include (Issue #664 / Wave 3B)
+# Target path on jgzg-prod (OWNER-APPROVED PRODUCTION ROLLOUT ONLY):
+#   /etc/nginx/conf.d/jiangkong-upstream-active.conf
+#
+# Managed atomically by deploy/blue-green/deploy-blue-green.sh and
+# deploy/blue-green/rollback-blue-green.sh (temp file + nginx -t + atomic mv).
+#
+# Active slot toggles between 127.0.0.1:3000 and 127.0.0.1:3001 during the
+# transient cutover window; steady-state defaults to 127.0.0.1:3000.
+#
+# keepalive_timeout 3s sits safely below Node's keepAliveTimeout=65s (#660),
+# eliminating stale keepalive 502 races during reload/cutover.
+# =============================================================================
+
+upstream jiangkong_api_active {
+    server 127.0.0.1:3000 max_fails=2 fail_timeout=5s;
+    keepalive 16;
+    keepalive_timeout 3s;
+    keepalive_requests 1000;
+}
