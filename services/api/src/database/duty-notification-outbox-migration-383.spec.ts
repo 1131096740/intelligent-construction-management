@@ -1,15 +1,16 @@
-import { existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const REPO_ROOT = resolve(__dirname, "../../../..");
+const MIGRATIONS_DIR = join(REPO_ROOT, "services/api/prisma/migrations");
 const MIGRATION_383_NAME = "20261210080000_duty_notification_outbox_and_job_notify";
-const MIGRATION_383_PATH = join(
-  REPO_ROOT,
-  "services/api/prisma/migrations",
-  MIGRATION_383_NAME,
-  "migration.sql"
-);
+const MIGRATION_383_PATH = join(MIGRATIONS_DIR, MIGRATION_383_NAME, "migration.sql");
 const SCHEMA_PATH = join(REPO_ROOT, "services/api/prisma/schema.prisma");
+const STAGED_TAIL_PATH = join(
+  REPO_ROOT,
+  "services/api/prisma/local-staged-tail-qualification.cjs"
+);
 
 function stripSqlComments(sql: string): string {
   return sql
@@ -97,5 +98,29 @@ describe("Migration #383 SQL contract (DutyNotificationOutbox & LISTEN/NOTIFY wa
     expect(schema).toContain("dedupeKey      String    @unique");
     expect(schema).toContain("DutyNotificationOutbox_status_nextAttemptAt_id_idx");
     expect(schema).toContain("DutyNotificationOutbox_kind_status_nextAttemptAt_idx");
+  });
+
+  it("keeps CANDIDATE383 in local-staged-tail-qualification.cjs synchronized with the 383-migration ledger hash", () => {
+    const migrationNames = readdirSync(MIGRATIONS_DIR)
+      .filter((name) => existsSync(join(MIGRATIONS_DIR, name, "migration.sql")))
+      .sort();
+    const index383 = migrationNames.indexOf(MIGRATION_383_NAME);
+    expect(index383).toBe(382);
+
+    const ledger383 = migrationNames.slice(0, 383).map((name) => ({
+      name,
+      sha256: createHash("sha256")
+        .update(readFileSync(join(MIGRATIONS_DIR, name, "migration.sql")))
+        .digest("hex"),
+      finished: true,
+      rolledBack: false
+    }));
+    const expectedCandidate383 = createHash("sha256")
+      .update(JSON.stringify(ledger383))
+      .digest("hex");
+
+    const stagedTailSource = readFileSync(STAGED_TAIL_PATH, "utf8");
+    const match = /\bCANDIDATE383='([a-f0-9]{64})'/u.exec(stagedTailSource);
+    expect(match?.[1]).toBe(expectedCandidate383);
   });
 });
