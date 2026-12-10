@@ -2,12 +2,15 @@
 
 - **关联需求与候选基线**：
   - GitHub Issue：`#665`（总议题）、`#666`（项目经营账自动启账）、`#667`（历史合同接管期初已付全口径入账与红线隔离）、`#668`（项目经营看板 V2 指标与全量在执行合同钻取）、`#669`（受控幂等历史补账脚本与 PG16 端到端验证）
+  - 关联 PR 与后续 Issue：PR `#683`（`feat/665-historical-contract-operating-ledger` -> `main`）、`#682`（既有 `#626` 简易对上与 Migration `#248` 触发器冲突独立跟踪）
   - 开发分支：`feat/665-historical-contract-operating-ledger`（基线 `origin/main` `9e202775a`）
   - 候选提交链：
     - `62ed34278`：`feat(takeover,project): auto-activate project operating ledger and book simple takeover opening payments (#666, #667)`
     - `3520e7358`：`fix(takeover,project): harden operating activation coverage, settlement date guard, and ledger filter (#666, #667)`
     - `868b8e999`：`feat(project-operating): expose V2 contract totals and full active contracts drilldown (#668)`
     - `008790a35`：`feat(ops): add controlled historical takeover operating backfill script and PG16 E2E suite (#669)`
+    - `033d29fec`：`docs(progress): add T1 verification receipt for #665 historical takeover operating ledger`
+    - `6b2b87805`：`fix(test): rename issue #665 PG16 opt-in env var to ISSUE665_OPERATING_LEDGER_PG16_RUN`（对齐仓库 `issue*.pg.spec.ts` 的 `ISSUE<NNN>_*_RUN` 命名规范，通过 CI 动态门禁契约校验）
   - 变更分档：**T1（资金与不可逆）**
   - 数据库 Schema / 迁移：**零改动**（`services/api/prisma/schema.prisma` 与 `services/api/prisma/migrations/` 均未修改，保持迁移基线 `380`）
 
@@ -34,12 +37,16 @@
     - `pnpm --filter @jiangkong/web-admin lint`：**PASS（0 errors）**
     - `pnpm --filter @jiangkong/web-admin check:ui`：**PASS**
   - **真实隔离 PostgreSQL 16 集成套件（4/4 PASS，全部一次性容器与匿名卷已 `docker rm --force --volumes` 并二次校验清除，零残留）**：
-    1. `src/database/issue665-historical-takeover-operating-ledger.pg.spec.ts`（`postgres:16` `sha256:ce811508...`，全量迁移触发器 + 受限非超级用户 `jiangkong_runtime` + Migration `#380`）：**6/6 PASS**（覆盖触发器自动启账、下游 5 态矩阵含 2025 历史签约日、通用历史已付直进成本、对上历史接管内部应收与下游隔离、模拟 `jgzg-prod` `--dry-run` → `--apply` → 二次 `--apply` 严格幂等 + `compareProject` 0 差异，`cleanupVerified: true`）
+    1. `src/database/issue665-historical-takeover-operating-ledger.pg.spec.ts`（显式开关 `ISSUE665_OPERATING_LEDGER_PG16_RUN=1`，`postgres:16` `sha256:ce811508...`，全量迁移触发器 + 受限非超级用户 `jiangkong_runtime` + Migration `#380`）：默认单测守卫 **1 passed / 5 skipped**；隔离 PG16 复跑 **6/6 PASS**（`runId=ab40edd8-db67-4919-815f-5f769914cc6e`，覆盖触发器自动启账、下游 5 态矩阵含 2025 历史签约日、通用历史已付直进成本、对上历史接管内部应收与下游隔离、模拟 `jgzg-prod` `--dry-run` → `--apply` → 二次 `--apply` 严格幂等 + `compareProject` 0 差异，`cleanupVerified: true`）
     2. `src/contract-takeover/contract-simple-takeover.e2e.pg.spec.ts`（`pnpm verify:contract-simple-takeover:local`）：**6/6 PASS**（`SIMPLE_TAKEOVER_RECEIPT status=PASSED`）
     3. `src/database/issue418-contract-drilldown.pg.spec.ts`（TLS + `jg_task01_owner` 有序库）：**1/1 PASS**（`ISSUE418_DRILLDOWN_PG16_RECEIPT`, `cleanupVerified: true`）
     4. `src/database/project-operating-profile-db.spec.ts`（Profile + POL-284 参与公司连续覆盖）：**32/32 PASS**（`PROFILE_DB_PG16_RECEIPT`, `cleanupVerified: true`）
+  - **CI 编排契约、清理保护与语言/错误门禁（基于 `6b2b87805` 实测）**：
+    - `pnpm test:ci-orchestration`：**PASS（266/266 tests）**
+    - `node --test services/api/scripts/business-zeroing-tool.test.cjs`：**PASS（74/74 tests）**
+    - `node scripts/check-business-language.mjs` + `node services/api/scripts/check-business-errors.self-test.cjs` + `pnpm --filter @jiangkong/api check:business-errors`：**PASS（1123 files，136 sentinels）**
   - **变更分档校验**：`pnpm verify:verification-tier:local` 自动计算为 **`T1`**。
 
 - **未覆盖边界与后续事项**：
-  1. **既有 `#626` 与线上 Migration `#248` 触发器冲突（已另开独立 Issue 跟踪）**：在真实完整迁移 PG16 上暴露出既往 `#626`（`028699ced`）中 `ContractSimpleTakeoverService.approveReview` 对简易接管 `upward` 直接写 `ContractVersion(signingSubjectType='upward', status='effective')` 会被线上已生效的 `20261110090000_contract_generated_archive_version_transition_v1` 触发器以 `PG 23514`（`生成合同必须由本轮待归档状态生效`）拒绝；本单保持零迁移方案，场景 4 与读侧/钻取/补账均已验证生产合法的对上历史接管（`takeoverLevel='NONE'` + `isHistoricalUpwardDraft`），`#626` 简易对上归档适配留待独立 Issue 专项修复。
+  1. **既有 `#626` 与线上 Migration `#248` 触发器冲突（已另开独立 Issue `#682` 跟踪）**：在真实完整迁移 PG16 上暴露出既往 `#626`（`028699ced`）中 `ContractSimpleTakeoverService.approveReview` 对简易接管 `upward` 直接写 `ContractVersion(signingSubjectType='upward', status='effective')` 会被线上已生效的 `20261110090000_contract_generated_archive_version_transition_v1` 触发器以 `PG 23514`（`生成合同必须由本轮待归档状态生效`）拒绝；本单保持零迁移方案，场景 4 与读侧/钻取/补账均已验证生产合法的对上历史接管（`takeoverLevel='NONE'` + `isHistoricalUpwardDraft`），`#626` 简易对上归档适配留待独立 Issue `#682` 专项修复。
   2. **生产发布与受控补账待第二步确认**：本次仅完成代码推送、GitHub CI 全绿验证与合入 `main`；未触碰 `jgzg-prod` 生产主机/数据库/COS，生产发版及 `backfill-historical-takeover-operating-ledger` `--dry-run` / `--apply` 执行待所有者进入第二步确认后再按单人极简运维手册推进。
