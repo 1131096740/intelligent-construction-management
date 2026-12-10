@@ -203,7 +203,19 @@ export const NON_RECEIPT_FILE_BINDINGS = [
   {
     table: "ContractOfflineRevision",
     columns: ["fileId", "previewPdfFileId"]
-  }
+  },
+  { table: "ProjectCashReturnRegistration", columns: ["evidenceFileId"] },
+  {
+    table: "OfflinePaidBackfillRecord",
+    columns: [
+      "approvalProofFileId",
+      "paymentVoucherFileId",
+      "invoiceFileId",
+      "repaymentVoucherFileId"
+    ]
+  },
+  { table: "RegisteredFundAdvanceReceipt", columns: ["evidenceFileId"] },
+  { table: "NonOperatingIncomeRegistration", columns: ["evidenceFileId"] }
 ] as const;
 
 // The signed-change reference is to a formal-file row, not a FileObject ID.
@@ -224,6 +236,13 @@ export const TEMPORARY_CONTRACT_ADVANCE_FILE_BINDING_TABLES: ReadonlySet<string>
   "TemporaryContractAdvanceExecution",
   "TemporaryContractAdvanceRefund"
 ]);
+
+export const FUND_VOUCHER_FILE_BINDING_CATALOG_KEYS = {
+  ProjectCashReturnRegistration: "projectCashReturnFileBindings",
+  OfflinePaidBackfillRecord: "offlinePaidBackfillFileBindings",
+  RegisteredFundAdvanceReceipt: "registeredFundAdvanceFileBindings",
+  NonOperatingIncomeRegistration: "nonOperatingIncomeFileBindings"
+} as const;
 
 export interface NonReceiptFileBindingExclusion {
   table: string;
@@ -360,10 +379,17 @@ export async function nonReceiptBusinessFileBindingIds(
           pg_catalog.to_regprocedure(${procurementRoutine}), 'EXECUTE'), false) AS executable
     `)
     : [];
-  const availableBindings = NON_RECEIPT_FILE_BINDINGS.filter(({ table }) =>
-    (catalog.signedContractFileBindings || !SIGNED_CONTRACT_FILE_BINDING_SOURCES.has(table)) &&
-    (catalog.temporaryContractAdvanceFileBindings || !TEMPORARY_CONTRACT_ADVANCE_FILE_BINDING_TABLES.has(table))
-  );
+  const availableBindings = NON_RECEIPT_FILE_BINDINGS.filter(({ table }) => {
+    const fundCatalogKey =
+      FUND_VOUCHER_FILE_BINDING_CATALOG_KEYS[
+        table as keyof typeof FUND_VOUCHER_FILE_BINDING_CATALOG_KEYS
+      ];
+    return (
+      (catalog.signedContractFileBindings || !SIGNED_CONTRACT_FILE_BINDING_SOURCES.has(table)) &&
+      (catalog.temporaryContractAdvanceFileBindings || !TEMPORARY_CONTRACT_ADVANCE_FILE_BINDING_TABLES.has(table)) &&
+      (!fundCatalogKey || catalog[fundCatalogKey] === true)
+    );
+  });
   const bindingQueries = availableBindings.flatMap(
     ({ table, columns }) =>
       columns

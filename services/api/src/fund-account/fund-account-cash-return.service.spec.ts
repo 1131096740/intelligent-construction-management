@@ -1,25 +1,108 @@
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { FundAccountCashReturnService } from "./fund-account-cash-return.service";
 
-function makeService(roles: string[]) {
+function makeService(
+  roles: string[],
+  options?: {
+    custodianId?: string | null;
+    asOfDate?: string;
+    balanceYuan?: string | null;
+    passwordOk?: boolean;
+  }
+) {
+  const custodianId = options?.custodianId === undefined ? "actor-1" : options.custodianId;
+  const asOfDate = options?.asOfDate ?? "2026-11-01";
+  const balanceYuan = options?.balanceYuan === undefined ? "10000.0000" : options.balanceYuan;
   const tx = {
     user: { findUnique: jest.fn().mockResolvedValue({ id: "actor-1", isActive: true }) },
     userPosition: {
       findMany: jest.fn().mockResolvedValue(
-        roles.map(key => ({ projectId: null, position: { key } }))
+        roles.map((key, index) => ({ positionId: `pos-${index}`, projectId: null, position: { key } }))
       )
-    }
+    },
+    position: {
+      findMany: jest.fn().mockResolvedValue(
+        roles.map((key, index) => ({ id: `pos-${index}`, key }))
+      )
+    },
+    registeredFundAccount: {
+      findUnique: jest.fn().mockResolvedValue({
+        id: "acc-cash",
+        scopeKey: "public_cash",
+        kind: "public_cash",
+        publicCashCustody: custodianId ? { currentCustodianId: custodianId } : null,
+        registrations: [
+          {
+            id: "reg-1",
+            accountId: "acc-cash",
+            version: 1,
+            status: "confirmed",
+            asOfDate,
+            balanceYuan: balanceYuan === null ? null : { toFixed: () => balanceYuan },
+            coveredExecutionIds: [],
+            sources: []
+          }
+        ]
+      })
+    },
+    projectCashReturnRegistration: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([])
+    },
+    project: {
+      findFirst: jest.fn().mockResolvedValue({ id: "proj-1", code: "PRJ-1", name: "测试项目" })
+    },
+    contract: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null)
+    },
+    contractVersion: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null)
+    },
+    projectAffiliateContractFact: { findMany: jest.fn().mockResolvedValue([]) },
+    projectParticipatingCompany: { findMany: jest.fn().mockResolvedValue([]) },
+    companyEntity: { findMany: jest.fn().mockResolvedValue([]) },
+    settlement: { findMany: jest.fn().mockResolvedValue([]) },
+    signedContractSettlement: { findMany: jest.fn().mockResolvedValue([]) },
+    contractTakeover: { findMany: jest.fn().mockResolvedValue([]) },
+    fundAccountBalanceRegistration: {
+      findFirst: jest.fn().mockResolvedValue({
+        id: "reg-1",
+        accountId: "acc-cash",
+        version: 1,
+        status: "confirmed",
+        asOfDate,
+        balanceYuan: balanceYuan === null ? null : { toFixed: () => balanceYuan },
+        coveredExecutionIds: [],
+        sources: []
+      }),
+      findMany: jest.fn().mockResolvedValue([{ id: "reg-1" }]),
+      count: jest.fn().mockResolvedValue(0)
+    },
+    fundAccountSourceBatch: { findMany: jest.fn().mockResolvedValue([]) },
+    registeredFundPaymentAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+    registeredFundTransferLine: { findMany: jest.fn().mockResolvedValue([]) },
+    registeredPrincipalReturnSource: { findMany: jest.fn().mockResolvedValue([]) },
+    registeredPaymentFunding: { findMany: jest.fn().mockResolvedValue([]) }
   };
   const prisma = {
     $transaction: jest.fn((fn: (client: typeof tx) => unknown) => fn(tx))
   };
   const audit = { record: jest.fn() };
-  return new FundAccountCashReturnService(prisma as never, audit as never);
+  const auth = {
+    confirmPassword: jest.fn().mockImplementation(async () => {
+      if (options?.passwordOk === false) {
+        throw new ForbiddenException("密码核验失败");
+      }
+    })
+  };
+  return { service: new FundAccountCashReturnService(prisma as never, audit as never, auth as never), auth, tx };
 }
 
 describe("FundAccountCashReturnService validation & authorization", () => {
   it("rejects unbalanced gross != net + fee before opening any transaction", async () => {
-    const service = makeService(["comprehensive_director"]);
+    const { service } = makeService(["comprehensive_director"]);
     await expect(
       service.register("actor-1", {
         expectedRegistrationId: "reg-1",
@@ -36,8 +119,8 @@ describe("FundAccountCashReturnService validation & authorization", () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it("rejects outside_contract when linkedCompanyEntityId or contractId is supplied", async () => {
-    const service = makeService(["comprehensive_director"]);
+  it("rejects outside_contract when linkedCompanyEntityId is supplied or both contract links are supplied", async () => {
+    const { service } = makeService(["comprehensive_director"]);
     await expect(
       service.register("actor-1", {
         expectedRegistrationId: "reg-1",
@@ -53,14 +136,51 @@ describe("FundAccountCashReturnService validation & authorization", () => {
         evidenceReference: "现金签收"
       })
     ).rejects.toThrow(BadRequestException);
-  });
 
-  it("forbids finance_staff from registering project cash return", async () => {
-    const service = makeService(["finance_staff"]);
     await expect(
       service.register("actor-1", {
         expectedRegistrationId: "reg-1",
+        idempotencyKey: "key-2b",
+        projectId: "proj-1",
+        sourceKind: "outside_contract",
+        contractId: "c-1",
+        affiliateContractFactId: "f-1",
+        grossReturnedAmountYuan: "100000",
+        netCashReceivedYuan: "98000",
+        handlingFeeYuan: "2000",
+        receivedOn: "2026-11-10",
+        reduceOriginalCost: true,
+        evidenceReference: "现金签收"
+      })
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("forbids finance_staff and non-custodian comprehensive_director from registering post_opening_add cash return", async () => {
+    const { service: staffSvc } = makeService(["finance_staff"], { custodianId: "other-custodian" });
+    await expect(
+      staffSvc.register("actor-1", {
+        expectedRegistrationId: "reg-1",
+        openingTreatment: "post_opening_add",
         idempotencyKey: "key-3",
+        projectId: "proj-1",
+        sourceKind: "other",
+        grossReturnedAmountYuan: "10000",
+        netCashReceivedYuan: "10000",
+        handlingFeeYuan: "0",
+        receivedOn: "2026-11-10",
+        reduceOriginalCost: false,
+        evidenceReference: "现金签收单"
+      })
+    ).rejects.toThrow(ForbiddenException);
+
+    const { service: nonCustodianDualSvc } = makeService(["comprehensive_director", "finance_director"], {
+      custodianId: "other-custodian"
+    });
+    await expect(
+      nonCustodianDualSvc.register("actor-1", {
+        expectedRegistrationId: "reg-1",
+        openingTreatment: "post_opening_add",
+        idempotencyKey: "key-3b",
         projectId: "proj-1",
         sourceKind: "other",
         grossReturnedAmountYuan: "10000",
@@ -73,14 +193,299 @@ describe("FundAccountCashReturnService validation & authorization", () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it("forbids non-comprehensive_director from reversing a cash return", async () => {
-    const service = makeService(["finance_director"]);
+  it("enforces three-state opening date policy and password confirmation for direct-confirm historical cash return", async () => {
+    const { service: custodianSvc } = makeService(["comprehensive_director"], {
+      custodianId: "actor-1",
+      asOfDate: "2026-12-07"
+    });
+
+    // post_opening_add with receivedOn < asOfDate MUST be rejected
     await expect(
-      service.reverse("actor-1", "cr-1", {
+      custodianSvc.register("actor-1", {
+        expectedRegistrationId: "reg-1",
+        openingTreatment: "post_opening_add",
+        idempotencyKey: "key-4a",
+        projectId: "proj-1",
+        sourceKind: "other",
+        grossReturnedAmountYuan: "10000",
+        netCashReceivedYuan: "10000",
+        handlingFeeYuan: "0",
+        receivedOn: "2026-12-06",
+        reduceOriginalCost: false,
+        evidenceReference: "历史回流"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // included_in_opening with receivedOn > asOfDate MUST be rejected
+    await expect(
+      custodianSvc.register("actor-1", {
+        openingTreatment: "included_in_opening",
+        idempotencyKey: "key-4b",
+        projectId: "proj-1",
+        sourceKind: "other",
+        grossReturnedAmountYuan: "10000",
+        netCashReceivedYuan: "10000",
+        handlingFeeYuan: "0",
+        receivedOn: "2026-12-08",
+        reduceOriginalCost: false,
+        evidenceReference: "核对后日期错选历史",
+        confirmationPassword: "secret"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // included_in_opening direct confirm without confirmationPassword MUST be rejected
+    await expect(
+      custodianSvc.register("actor-1", {
+        openingTreatment: "included_in_opening",
+        idempotencyKey: "key-4c",
+        projectId: "proj-1",
+        sourceKind: "other",
+        grossReturnedAmountYuan: "10000",
+        netCashReceivedYuan: "10000",
+        handlingFeeYuan: "0",
+        receivedOn: "2026-12-05",
+        reduceOriginalCost: false,
+        evidenceReference: "12月5日历史回流"
+      })
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("forbids finance_staff from reversing and requires confirmationPassword on reversal", async () => {
+    const { service: staffSvc } = makeService(["finance_staff"], { custodianId: "other-custodian" });
+    await expect(
+      staffSvc.reverse("actor-1", "cr-1", {
         expectedRegistrationId: "reg-1",
         idempotencyKey: "rev-1",
-        reason: "录错金额"
+        reason: "录错金额",
+        confirmationPassword: "secret"
       })
     ).rejects.toThrow(ForbiddenException);
+
+    const { service: directorSvc } = makeService(["finance_director"], { custodianId: "other-custodian" });
+    await expect(
+      directorSvc.reverse("actor-1", "cr-1", {
+        expectedRegistrationId: "reg-1",
+        idempotencyKey: "rev-2",
+        reason: "录错金额",
+        confirmationPassword: "   "
+      })
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("excludes Option A historical upward contracts and bridged change-supplement carriers from options and register", async () => {
+    const { service, tx } = makeService(["comprehensive_director"], {
+      custodianId: "actor-1",
+      asOfDate: "2026-12-07"
+    });
+    const contracts = [
+      {
+        id: "c-inside-valid",
+        code: "HT-IN-1",
+        temporaryCode: null,
+        name: "正常表内下游合同",
+        counterparty: "供应商甲",
+        contractTypeKey: "subcontract",
+        companyEntityId: null,
+        companyEntityName: null
+      },
+      {
+        id: "c-upward-option-a",
+        code: "HT-UP-1",
+        temporaryCode: null,
+        name: "历史接管对上总包合同",
+        counterparty: "施工企业乙",
+        contractTypeKey: "main_contract",
+        companyEntityId: "co-a",
+        companyEntityName: "我方A公司"
+      },
+      {
+        id: "c-bridged-inside",
+        code: "HT-SUP-IN",
+        temporaryCode: null,
+        name: "已桥接补充协议载体(表内)",
+        counterparty: "供应商甲",
+        contractTypeKey: "change_supplement",
+        companyEntityId: "co-a",
+        companyEntityName: "我方A公司"
+      },
+      {
+        id: "c-aff-valid",
+        code: "HT-AFF-1",
+        temporaryCode: null,
+        name: "正常表外下游合同",
+        counterparty: "外部劳务队",
+        contractTypeKey: "labor",
+        companyEntityId: null,
+        companyEntityName: null
+      },
+      {
+        id: "c-bridged-aff",
+        code: "HT-SUP-AFF",
+        temporaryCode: null,
+        name: "已桥接补充协议载体(表外)",
+        counterparty: "外部劳务队",
+        contractTypeKey: "change_supplement",
+        companyEntityId: null,
+        companyEntityName: null
+      }
+    ];
+    const versions = [
+      {
+        contractId: "c-inside-valid",
+        versionNo: 1,
+        status: "effective",
+        signingSubjectType: "our_company",
+        settlementMode: "settlement_required",
+        draftData: { historicalTakeover: true, relationship: "downstream" },
+        companyEntityIdSnapshot: "co-a",
+        companyEntityNameSnapshot: "我方A公司",
+        affiliateNameSnapshot: null
+      },
+      {
+        contractId: "c-upward-option-a",
+        versionNo: 1,
+        status: "effective",
+        signingSubjectType: "our_company",
+        settlementMode: "settlement_required",
+        draftData: { historicalTakeover: true, relationship: "upward" },
+        companyEntityIdSnapshot: "co-a",
+        companyEntityNameSnapshot: "我方A公司",
+        affiliateNameSnapshot: null
+      },
+      {
+        contractId: "c-bridged-inside",
+        versionNo: 1,
+        status: "effective",
+        signingSubjectType: "our_company",
+        settlementMode: "settlement_required",
+        draftData: {
+          simpleOriginalContractConvergence: {
+            signedChangeId: "sc-1",
+            originalContractId: "c-inside-valid"
+          }
+        },
+        companyEntityIdSnapshot: "co-a",
+        companyEntityNameSnapshot: "我方A公司",
+        affiliateNameSnapshot: null
+      },
+      {
+        contractId: "c-aff-valid",
+        versionNo: 1,
+        status: "effective",
+        signingSubjectType: "affiliate",
+        settlementMode: "settlement_required",
+        draftData: null,
+        companyEntityIdSnapshot: null,
+        companyEntityNameSnapshot: null,
+        affiliateNameSnapshot: "某建工集团"
+      },
+      {
+        contractId: "c-bridged-aff",
+        versionNo: 1,
+        status: "effective",
+        signingSubjectType: "affiliate",
+        settlementMode: "settlement_required",
+        draftData: {
+          simpleOriginalContractConvergence: {
+            signedChangeId: "sc-2",
+            originalContractId: "c-aff-valid"
+          }
+        },
+        companyEntityIdSnapshot: null,
+        companyEntityNameSnapshot: null,
+        affiliateNameSnapshot: "某建工集团"
+      }
+    ];
+    tx.contract.findMany.mockResolvedValue(contracts);
+    tx.contractVersion.findMany.mockResolvedValue(versions);
+
+    const opts = await service.options("actor-1", "proj-1");
+    expect(opts.insideContracts.map(item => item.id)).toEqual(["c-inside-valid"]);
+    expect(opts.outsideContracts.map(item => item.id)).toEqual(["c-aff-valid"]);
+
+    // Submitting Option A historical upward contract as inside_contract MUST be rejected
+    tx.contract.findFirst.mockResolvedValueOnce(contracts[1]);
+    tx.contractVersion.findFirst.mockResolvedValueOnce(versions[1]);
+    await expect(
+      service.register("actor-1", {
+        openingTreatment: "included_in_opening",
+        idempotencyKey: "key-upward-reject",
+        projectId: "proj-1",
+        sourceKind: "inside_contract",
+        contractId: "c-upward-option-a",
+        grossReturnedAmountYuan: "1000",
+        netCashReceivedYuan: "1000",
+        handlingFeeYuan: "0",
+        receivedOn: "2026-12-05",
+        reduceOriginalCost: false,
+        evidenceReference: "历史对上误选",
+        confirmationPassword: "secret"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // Submitting bridged change-supplement carrier as inside_contract MUST be rejected
+    tx.contract.findFirst.mockResolvedValueOnce(contracts[2]);
+    tx.contractVersion.findFirst.mockResolvedValueOnce(versions[2]);
+    await expect(
+      service.register("actor-1", {
+        openingTreatment: "included_in_opening",
+        idempotencyKey: "key-bridge-in-reject",
+        projectId: "proj-1",
+        sourceKind: "inside_contract",
+        contractId: "c-bridged-inside",
+        grossReturnedAmountYuan: "1000",
+        netCashReceivedYuan: "1000",
+        handlingFeeYuan: "0",
+        receivedOn: "2026-12-05",
+        reduceOriginalCost: false,
+        evidenceReference: "桥接补充协议误选(表内)",
+        confirmationPassword: "secret"
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    // Submitting bridged change-supplement carrier as outside_contract MUST be rejected
+    tx.contract.findFirst.mockResolvedValueOnce(contracts[4]);
+    tx.contractVersion.findFirst.mockResolvedValueOnce(versions[4]);
+    await expect(
+      service.register("actor-1", {
+        openingTreatment: "included_in_opening",
+        idempotencyKey: "key-bridge-aff-reject",
+        projectId: "proj-1",
+        sourceKind: "outside_contract",
+        contractId: "c-bridged-aff",
+        grossReturnedAmountYuan: "1000",
+        netCashReceivedYuan: "1000",
+        handlingFeeYuan: "0",
+        receivedOn: "2026-12-05",
+        reduceOriginalCost: false,
+        evidenceReference: "桥接补充协议误选(表外)",
+        confirmationPassword: "secret"
+      })
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it("preserves explicit status filter when includeReversed=false and returns empty set for status=reversed&includeReversed=false", async () => {
+    const { service, tx } = makeService(["finance_accountant"], { custodianId: "other-custodian" });
+
+    await service.list("actor-1", { status: "pending_review", includeReversed: "false" });
+    expect(tx.projectCashReturnRegistration.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: "pending_review" })
+      })
+    );
+
+    await service.list("actor-1", { status: "reversed", includeReversed: "false" });
+    expect(tx.projectCashReturnRegistration.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: { in: [] } })
+      })
+    );
+
+    await service.list("actor-1", { includeReversed: "false" });
+    expect(tx.projectCashReturnRegistration.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: { not: "reversed" } })
+      })
+    );
   });
 });

@@ -16,32 +16,51 @@ import {
 import { Prisma } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { AuditService } from "../audit/audit.service";
+import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
+import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
+import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { PrismaService } from "../database/prisma.service";
-import { runReadOnlyTransaction } from "../database/serializable-transaction";
+import { isSerializationConflictError, runReadOnlyTransaction } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
 import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
 import { parseMoneyCentsInput } from "../money/decimal-money";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import {
+  type CancelProjectCashReturnDto,
+  type ConfirmProjectCashReturnDto,
   type ListProjectCashReturnsQueryDto,
   type ProjectCashReturnSourceKind,
   type RegisterProjectCashReturnDto,
+  type ResubmitProjectCashReturnDto,
+  type ReturnProjectCashReturnDto,
   type ReverseProjectCashReturnDto
 } from "./fund-account-cash-return.dto";
+import {
+  FUND_RECEIPT_OPENING_TREATMENT_LABELS,
+  FUND_RECEIPT_READ_ROLES,
+  FUND_RECEIPT_STATUS_LABELS,
+  FUND_RECEIPT_WRITE_ROLES,
+  allowedOpeningTreatmentsForActor,
+  assertFundVoucherFileBindable,
+  assertReceiptReversalAuthority,
+  canActorReverseReceipt,
+  isActivePublicCashCustodian,
+  resolveReceiptCreateGovernance,
+  validateReceiptOpeningDatePolicy,
+  type FundReceiptOpeningTreatment,
+  type FundReceiptStatus
+} from "./fund-receipt-opening-policy";
+import {
+  POST_OPENING_CORRECTION_BLOCKED_MESSAGE,
+  evaluatePostOpeningReceiptReversal,
+  hasSubsequentConfirmedCorrection
+} from "./fund-source-batch-occupancy";
 import { assertPublicCashCustodian } from "./public-cash-custodian";
 
 type Tx = Prisma.TransactionClient;
 
-const READ_ROLES: readonly RoleKey[] = [
-  "comprehensive_director",
-  "finance_staff",
-  "finance_accountant",
-  "finance_director",
-  "chairman",
-  "general_manager",
-  "deputy_general_manager"
-];
+const EFFECTIVE_SETTLEMENT_STATUSES = ["effective", "partially_paid", "paid"];
 
 export const PROJECT_CASH_RETURN_SOURCE_KIND_LABELS: Readonly<Record<ProjectCashReturnSourceKind, string>> = {
   inside_contract: "表内合同",
@@ -88,6 +107,30 @@ function buildSourceBatchLabel(sourceKind: ProjectCashReturnSourceKind, counterp
   return combined.length <= 120 ? combined : combined.slice(0, 120);
 }
 
+type CashReturnRowWithRelations = Prisma.ProjectCashReturnRegistrationGetPayload<{
+  include: {
+    project: { select: { id: true; code: true; name: true } };
+    evidenceFile: { select: { id: true; originalName: true; mimeType: true; sizeBytes: true } };
+    registration: { select: { id: true; version: true; balanceYuan: true } };
+    createdBy: { select: { id: true; name: true } };
+    confirmedBy: { select: { id: true; name: true } };
+    returnedBy: { select: { id: true; name: true } };
+    cancelledBy: { select: { id: true; name: true } };
+    reversedBy: { select: { id: true; name: true } };
+  };
+}>;
+
+const CASH_RETURN_DETAIL_INCLUDE = {
+  project: { select: { id: true, code: true, name: true } },
+  evidenceFile: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } },
+  registration: { select: { id: true, version: true, balanceYuan: true } },
+  createdBy: { select: { id: true, name: true } },
+  confirmedBy: { select: { id: true, name: true } },
+  returnedBy: { select: { id: true, name: true } },
+  cancelledBy: { select: { id: true, name: true } },
+  reversedBy: { select: { id: true, name: true } }
+} as const;
+
 @Injectable()
 export class FundAccountCashReturnService {
   private readonly roles: CompanyRoleResolverService;
@@ -95,6 +138,7 @@ export class FundAccountCashReturnService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly auth: AuthService,
     @Optional() private readonly files?: FileService
   ) {
     this.roles = new CompanyRoleResolverService(prisma);
@@ -104,7 +148,7 @@ export class FundAccountCashReturnService {
     const normalizedProjectId = projectId.trim();
     if (!normalizedProjectId) throw new BadRequestException("请选择所属项目");
     return runReadOnlyTransaction(this.prisma, async tx => {
-      await this.requireComprehensiveDirector(tx, actorId);
+      const roles = await this.requireWriteRole(tx, actorId);
       const project = await tx.project.findFirst({
         where: { id: normalizedProjectId, isActive: true },
         select: { id: true, code: true, name: true }
@@ -115,13 +159,38 @@ export class FundAccountCashReturnService {
         where: { scopeKey: "public_cash" },
         include: {
           publicCashCustody: { select: { currentCustodianId: true } },
-          registrations: { orderBy: { version: "desc" }, take: 5 }
+          registrations: { orderBy: { version: "desc" }, take: 10 }
         }
       });
-      const isCustodian = Boolean(account && account.publicCashCustody?.currentCustodianId === actorId);
-      const needsCustodianSetup = Boolean(account && !account.publicCashCustody?.currentCustodianId);
+      const isCustodian = isActivePublicCashCustodian(
+        roles,
+        account?.publicCashCustody?.currentCustodianId,
+        actorId
+      );
+      const needsCustodianSetup = Boolean(
+        roles.includes("comprehensive_director") &&
+        account &&
+        !account.publicCashCustody?.currentCustodianId
+      );
       const latestConfirmed = account?.registrations.find(row => row.status === "confirmed") ?? null;
       const pendingReview = Boolean(account?.registrations.some(row => row.status === "pending_review"));
+      const hasAccountOpening = Boolean(account && latestConfirmed);
+
+      const treatmentFlags = hasAccountOpening
+        ? allowedOpeningTreatmentsForActor({
+            accountKind: "public_cash",
+            roles,
+            isCustodian,
+            currentBalanceKnown: latestConfirmed?.balanceYuan != null,
+            hasPendingCorrection: pendingReview
+          })
+        : {
+            allowedOpeningTreatments: [] as FundReceiptOpeningTreatment[],
+            canRegisterPostOpening: false,
+            canRegisterHistorical: false,
+            directConfirmForHistorical: false,
+            requiresPasswordForHistorical: false
+          };
 
       const [contracts, outsideFacts, participating, activeCompanies] = await Promise.all([
         tx.contract.findMany({
@@ -132,6 +201,7 @@ export class FundAccountCashReturnService {
             temporaryCode: true,
             name: true,
             counterparty: true,
+            contractTypeKey: true,
             companyEntityId: true,
             companyEntityName: true
           },
@@ -162,29 +232,173 @@ export class FundAccountCashReturnService {
       ]);
 
       const contractIds = contracts.map(contract => contract.id);
-      const latestVersions = contractIds.length
+      const effectiveVersions = contractIds.length
         ? await tx.contractVersion.findMany({
-            where: { contractId: { in: contractIds } },
-            select: { contractId: true, versionNo: true, signingSubjectType: true },
+            where: { contractId: { in: contractIds }, status: "effective" },
+            select: {
+              contractId: true,
+              versionNo: true,
+              status: true,
+              signingSubjectType: true,
+              settlementMode: true,
+              draftData: true,
+              companyEntityIdSnapshot: true,
+              companyEntityNameSnapshot: true,
+              affiliateNameSnapshot: true
+            },
             orderBy: [{ contractId: "asc" }, { versionNo: "desc" }]
           })
         : [];
-      const signingTypeByContractId = new Map<string, string>();
-      for (const version of latestVersions) {
-        if (!signingTypeByContractId.has(version.contractId)) {
-          signingTypeByContractId.set(version.contractId, version.signingSubjectType);
+      const effectiveVersionByContractId = new Map<string, (typeof effectiveVersions)[number]>();
+      for (const version of effectiveVersions) {
+        if (!effectiveVersionByContractId.has(version.contractId)) {
+          effectiveVersionByContractId.set(version.contractId, version);
         }
       }
-      const insideContracts = contracts
-        .filter(contract => signingTypeByContractId.get(contract.id) !== "affiliate")
-        .map(contract => ({
+
+      const effectiveContractIds = [...effectiveVersionByContractId.keys()];
+      const txOptional = tx as unknown as {
+        settlement?: Prisma.TransactionClient["settlement"];
+        signedContractSettlement?: Prisma.TransactionClient["signedContractSettlement"];
+        contractTakeover?: Prisma.TransactionClient["contractTakeover"];
+      };
+      const [effectiveSettlements, confirmedSignedSettlements, activeTakeovers] = effectiveContractIds.length
+        ? await Promise.all([
+            typeof txOptional.settlement?.findMany === "function"
+              ? txOptional.settlement.findMany({
+                  where: {
+                    contractId: { in: effectiveContractIds },
+                    status: { in: EFFECTIVE_SETTLEMENT_STATUSES }
+                  },
+                  select: { contractId: true }
+                })
+              : Promise.resolve([]),
+            typeof txOptional.signedContractSettlement?.findMany === "function"
+              ? txOptional.signedContractSettlement.findMany({
+                  where: {
+                    contractId: { in: effectiveContractIds },
+                    state: "confirmed"
+                  },
+                  select: { contractId: true }
+                })
+              : Promise.resolve([]),
+            typeof txOptional.contractTakeover?.findMany === "function"
+              ? txOptional.contractTakeover.findMany({
+                  where: {
+                    contractId: { in: effectiveContractIds },
+                    abandonedAt: null,
+                    activatedAt: { not: null }
+                  },
+                  select: {
+                    contractId: true,
+                    historicalSettledCents: true,
+                    historicalAdvancePaidCents: true,
+                    historicalPaidCents: true
+                  }
+                })
+              : Promise.resolve([])
+          ])
+        : [[], [], []];
+
+      const settledContractIds = new Set<string>([
+        ...effectiveSettlements.map(row => row.contractId),
+        ...confirmedSignedSettlements.map(row => row.contractId)
+      ]);
+      const takeoverByContractId = new Map(
+        activeTakeovers.map(row => [row.contractId, row])
+      );
+
+      const settlementFlagsFor = (contractId: string, settlementMode: string | null) => {
+        const takeover = takeoverByContractId.get(contractId);
+        const hasConfirmedSettlement =
+          settledContractIds.has(contractId) ||
+          Boolean(takeover && takeover.historicalSettledCents > 0n);
+        const unsettledHistoricalAdvanceWarning = Boolean(
+          takeover &&
+          !hasConfirmedSettlement &&
+          takeover.historicalSettledCents === 0n &&
+          (takeover.historicalAdvancePaidCents > 0n ||
+            (settlementMode === "settlement_required" && takeover.historicalPaidCents > 0n))
+        );
+        return { hasConfirmedSettlement, unsettledHistoricalAdvanceWarning };
+      };
+
+      const isExcludedContract = (
+        contract: { contractTypeKey?: string | null },
+        effectiveVersion: { draftData?: Prisma.JsonValue | null; status?: string | null }
+      ): boolean =>
+        isHistoricalUpwardDraft((effectiveVersion.draftData ?? null) as Prisma.JsonValue) ||
+        isBridgedChangeSupplementCarrier(contract, {
+          draftData: effectiveVersion.draftData,
+          status: effectiveVersion.status ?? "effective"
+        });
+
+      // #665 fix: insideContracts strictly restricted to effective our_company downstream contracts
+      // (excludes Option A historical upward contracts, bridged change-supplement carriers, affiliate contracts, and drafts),
+      // falling back to ContractVersion.companyEntityIdSnapshot when Contract.companyEntityId is null.
+      const insideContracts = contracts.flatMap(contract => {
+        const effectiveVersion = effectiveVersionByContractId.get(contract.id);
+        if (
+          !effectiveVersion ||
+          effectiveVersion.signingSubjectType !== "our_company" ||
+          isExcludedContract(contract, effectiveVersion)
+        ) {
+          return [];
+        }
+        const companyEntityId = contract.companyEntityId ?? effectiveVersion.companyEntityIdSnapshot ?? null;
+        const companyEntityName = contract.companyEntityName ?? effectiveVersion.companyEntityNameSnapshot ?? null;
+        const flags = settlementFlagsFor(contract.id, effectiveVersion.settlementMode);
+        return [{
           id: contract.id,
           code: contract.code ?? contract.temporaryCode ?? "",
           name: contract.name,
           counterparty: contract.counterparty,
-          companyEntityId: contract.companyEntityId,
-          companyEntityName: contract.companyEntityName
-        }));
+          companyEntityId,
+          companyEntityName,
+          ...flags
+        }];
+      });
+
+      // #665 fix: outsideContracts merges confirmed ProjectAffiliateContractFact AND effective Contract(signingSubjectType='affiliate')
+      // while excluding Option A historical upward contracts and bridged change-supplement carriers.
+      const affiliateContracts = contracts.flatMap(contract => {
+        const effectiveVersion = effectiveVersionByContractId.get(contract.id);
+        if (
+          !effectiveVersion ||
+          effectiveVersion.signingSubjectType !== "affiliate" ||
+          isExcludedContract(contract, effectiveVersion)
+        ) {
+          return [];
+        }
+        const flags = settlementFlagsFor(contract.id, effectiveVersion.settlementMode);
+        return [{
+          id: contract.id,
+          linkType: "affiliate_contract" as const,
+          affiliateContractFactId: null as string | null,
+          contractId: contract.id as string | null,
+          code: contract.code ?? contract.temporaryCode ?? "",
+          name: contract.name,
+          counterpartyName: contract.counterparty,
+          affiliateName: effectiveVersion.affiliateNameSnapshot ?? contract.companyEntityName ?? "",
+          ...flags
+        }];
+      });
+
+      const outsideContracts = [
+        ...outsideFacts.map(fact => ({
+          id: fact.id,
+          linkType: "affiliate_fact" as const,
+          affiliateContractFactId: fact.id as string | null,
+          contractId: null as string | null,
+          code: fact.externalContractReference,
+          name: fact.externalContractReference,
+          counterpartyName: fact.counterpartyName,
+          affiliateName: fact.affiliateNameSnapshot,
+          hasConfirmedSettlement: true,
+          unsettledHistoricalAdvanceWarning: false
+        })),
+        ...affiliateContracts
+      ];
 
       const participatingMap = new Map<string, string>();
       for (const row of participating) {
@@ -194,26 +408,23 @@ export class FundAccountCashReturnService {
         ? [...participatingMap.entries()].map(([id, name]) => ({ id, name }))
         : activeCompanies;
 
-      const canRegister = Boolean(account && isCustodian && latestConfirmed?.balanceYuan != null && !pendingReview);
+      const canRegister = treatmentFlags.canRegisterPostOpening || treatmentFlags.canRegisterHistorical;
       return {
         canRegister,
         project,
         publicCash: {
           accountId: account?.id ?? null,
           currentRegistrationId: latestConfirmed?.id ?? null,
+          asOfDate: latestConfirmed?.asOfDate ?? null,
           balanceYuan: latestConfirmed?.balanceYuan?.toFixed(4) ?? null,
           pendingReview,
           isCustodian,
           needsCustodianSetup,
-          canRegister
+          canRegister,
+          ...treatmentFlags
         },
         insideContracts,
-        outsideContracts: outsideFacts.map(fact => ({
-          id: fact.id,
-          code: fact.externalContractReference,
-          counterpartyName: fact.counterpartyName,
-          affiliateName: fact.affiliateNameSnapshot
-        })),
+        outsideContracts,
         companies
       };
     });
@@ -222,169 +433,76 @@ export class FundAccountCashReturnService {
   async list(actorId: string, query: ListProjectCashReturnsQueryDto) {
     return runReadOnlyTransaction(this.prisma, async tx => {
       const roles = await this.activeRoles(tx, actorId);
-      if (!roles.some(role => READ_ROLES.includes(role))) {
+      if (!roles.some(role => FUND_RECEIPT_READ_ROLES.includes(role))) {
         throw new ForbiddenException("当前岗位无权查看项目现金回流记录");
       }
 
-      const account = await tx.registeredFundAccount.findUnique({
-        where: { scopeKey: "public_cash" },
-        include: {
-          publicCashCustody: { select: { currentCustodianId: true } },
-          registrations: {
-            where: { status: "confirmed" },
-            orderBy: { version: "desc" },
-            take: 1,
-            include: { sources: true }
-          }
-        }
-      });
-      const isCustodian = Boolean(
-        roles.includes("comprehensive_director") &&
-        account?.publicCashCustody?.currentCustodianId === actorId
-      );
-      const needsCustodianSetup = Boolean(
-        roles.includes("comprehensive_director") &&
-        account &&
-        !account.publicCashCustody?.currentCustodianId
-      );
-      const currentConfirmed = account?.registrations[0] ?? null;
-      const pendingReview = account
-        ? (await tx.fundAccountBalanceRegistration.count({
-            where: { accountId: account.id, status: "pending_review" }
-          })) > 0
-        : false;
-      const available = currentConfirmed ? await availableRegisteredBalance(tx, currentConfirmed) : null;
-      const lineageBatches = account
-        ? await tx.fundAccountSourceBatch.findMany({
-            where: { registration: { accountId: account.id } },
-            select: { id: true, previousSourceBatchId: true }
-          })
-        : [];
-
+      const context = await this.loadPublicCashContext(tx, actorId, roles);
       const includeReversed = query.includeReversed !== "false";
+      const statusWhere = query.status
+        ? (!includeReversed && query.status === "reversed"
+            ? { in: [] as string[] }
+            : query.status)
+        : (includeReversed ? undefined : { not: "reversed" });
       const rows = await tx.projectCashReturnRegistration.findMany({
         where: {
           ...(query.projectId?.trim() ? { projectId: query.projectId.trim() } : {}),
-          ...(includeReversed ? {} : { reversedAt: null })
+          ...(statusWhere !== undefined ? { status: statusWhere } : {}),
+          ...(query.openingTreatment ? { openingTreatment: query.openingTreatment } : {})
         },
-        include: {
-          project: { select: { id: true, code: true, name: true } },
-          evidenceFile: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } },
-          createdBy: { select: { id: true, name: true } },
-          reversedBy: { select: { id: true, name: true } }
-        },
+        include: CASH_RETURN_DETAIL_INCLUDE,
         orderBy: [{ receivedOn: "desc" }, { createdAt: "desc" }],
         take: 200
       });
 
-      const childrenByParent = new Map<string, string[]>();
-      for (const batch of lineageBatches) {
-        if (!batch.previousSourceBatchId) continue;
-        const list = childrenByParent.get(batch.previousSourceBatchId);
-        if (list) list.push(batch.id);
-        else childrenByParent.set(batch.previousSourceBatchId, [batch.id]);
-      }
-      const descendantCache = new Map<string, string[]>();
-      const descendantOf = (ancestorId: string): string[] => {
-        if (!currentConfirmed) return [];
-        const cached = descendantCache.get(ancestorId);
-        if (cached) return cached;
-        const reached = new Set<string>([ancestorId]);
-        const queue: string[] = [ancestorId];
-        for (let head = 0; head < queue.length; head += 1) {
-          const children = childrenByParent.get(queue[head]!);
-          if (!children) continue;
-          for (const childId of children) {
-            if (!reached.has(childId)) {
-              reached.add(childId);
-              queue.push(childId);
-            }
-          }
-        }
-        const matched = currentConfirmed.sources
-          .filter(source => reached.has(source.id))
-          .map(source => source.id);
-        descendantCache.set(ancestorId, matched);
-        return matched;
-      };
+      const treatmentFlags = context.currentConfirmed
+        ? allowedOpeningTreatmentsForActor({
+            accountKind: "public_cash",
+            roles,
+            isCustodian: context.isCustodian,
+            currentBalanceKnown: context.currentConfirmed.balanceYuan != null,
+            hasPendingCorrection: context.pendingReview
+          })
+        : {
+            allowedOpeningTreatments: [] as FundReceiptOpeningTreatment[],
+            canRegisterPostOpening: false,
+            canRegisterHistorical: false,
+            directConfirmForHistorical: false,
+            requiresPasswordForHistorical: false
+          };
 
       return {
         publicCash: {
-          currentRegistrationId: currentConfirmed?.id ?? null,
-          balanceYuan: available?.balanceYuan?.toFixed(4) ?? null,
-          pendingReview,
-          needsCustodianSetup,
-          canRegister: Boolean(isCustodian && currentConfirmed?.balanceYuan != null && !pendingReview)
+          accountId: context.account?.id ?? null,
+          currentRegistrationId: context.currentConfirmed?.id ?? null,
+          asOfDate: context.currentConfirmed?.asOfDate ?? null,
+          balanceYuan: context.available?.balanceYuan?.toFixed(4) ?? null,
+          pendingReview: context.pendingReview,
+          isCustodian: context.isCustodian,
+          needsCustodianSetup: context.needsCustodianSetup,
+          canRegister: treatmentFlags.canRegisterPostOpening || treatmentFlags.canRegisterHistorical,
+          ...treatmentFlags
         },
-        items: rows.map(row => {
-          const isOwnerCustodian = row.reversedAt === null && isCustodian && row.createdByUserId === actorId;
-          let reversible = false;
-          let reverseBlockedReason: string | null = null;
-          if (row.reversedAt !== null) {
-            reverseBlockedReason = "该笔记录已冲销";
-          } else if (!isOwnerCustodian) {
-            reverseBlockedReason = "仅原登记人且为当前在任综合部主管（公共现金保管人）可直接冲销";
-          } else if (pendingReview || !currentConfirmed || !available || available.balanceYuan === null) {
-            reverseBlockedReason = "公共现金账户存在待复核更正或余额未核对，暂不可冲销";
-          } else {
-            const descendants = descendantOf(row.sourceBatchId);
-            const expectedYuan = centsToYuanDecimal(row.netCashReceivedCents);
-            if (descendants.length !== 1) {
-              reverseBlockedReason = "该笔回流现金来源批次已拆分或已核对调整，无法自动整笔冲销";
-            } else {
-              const targetSource = available.sources.find(source => source.id === descendants[0]);
-              const currentSource = currentConfirmed.sources.find(source => source.id === descendants[0]);
-              if (
-                !targetSource ||
-                !currentSource ||
-                currentSource.amountYuan.lt(expectedYuan) ||
-                targetSource.amountYuan.lt(expectedYuan) ||
-                available.balanceYuan.lt(expectedYuan)
-              ) {
-                reverseBlockedReason = "该笔回流现金已有部分被实际付款或转款占用，当前剩余可用余额不足，不能直接整笔冲销";
-              } else {
-                reversible = true;
-              }
-            }
-          }
-
-          return {
-            id: row.id,
-            code: row.code,
-            project: row.project,
-            sourceKind: row.sourceKind as ProjectCashReturnSourceKind,
-            sourceKindLabel: PROJECT_CASH_RETURN_SOURCE_KIND_LABELS[row.sourceKind as ProjectCashReturnSourceKind] ?? row.sourceKind,
-            contractId: row.contractId,
-            affiliateContractFactId: row.affiliateContractFactId,
-            contractCodeSnapshot: row.contractCodeSnapshot,
-            contractNameSnapshot: row.contractNameSnapshot,
-            linkedCompanyEntityId: row.linkedCompanyEntityId,
-            linkedCompanyNameSnapshot: row.linkedCompanyNameSnapshot,
-            counterpartyName: row.counterpartyName,
-            grossReturnedAmountCents: row.grossReturnedAmountCents.toString(),
-            grossReturnedAmountYuan: centsToYuanText(row.grossReturnedAmountCents),
-            handlingFeeAmountCents: row.handlingFeeAmountCents.toString(),
-            handlingFeeAmountYuan: centsToYuanText(row.handlingFeeAmountCents),
-            netCashReceivedCents: row.netCashReceivedCents.toString(),
-            netCashReceivedYuan: centsToYuanText(row.netCashReceivedCents),
-            receivedOn: row.receivedOn,
-            reduceOriginalCost: row.reduceOriginalCost,
-            evidenceReference: row.evidenceReference,
-            evidenceFile: row.evidenceFile,
-            note: row.note,
-            createdByName: row.createdBy.name,
-            createdAt: row.createdAt.toISOString(),
-            status: row.reversedAt ? "reversed" as const : "active" as const,
-            statusLabel: row.reversedAt ? "已冲销" : "已生效",
-            reversedAt: row.reversedAt?.toISOString() ?? null,
-            reversedByName: row.reversedBy?.name ?? null,
-            reversalReason: row.reversalReason,
-            canReverse: isOwnerCustodian,
-            reversible,
-            reverseBlockedReason
-          };
-        })
+        items: rows.map(row => this.formatRowView(row, actorId, roles, context))
       };
+    });
+  }
+
+  async detail(actorId: string, cashReturnId: string) {
+    const id = cashReturnId.trim();
+    if (!id) throw new BadRequestException("请提供有效的项目现金回流记录编号");
+    return runReadOnlyTransaction(this.prisma, async tx => {
+      const roles = await this.activeRoles(tx, actorId);
+      if (!roles.some(role => FUND_RECEIPT_READ_ROLES.includes(role))) {
+        throw new ForbiddenException("当前岗位无权查看项目现金回流记录");
+      }
+      const row = await tx.projectCashReturnRegistration.findUnique({
+        where: { id },
+        include: CASH_RETURN_DETAIL_INCLUDE
+      });
+      if (!row) throw new NotFoundException("项目现金回流记录不存在");
+      const context = await this.loadPublicCashContext(tx, actorId, roles);
+      return this.formatRowView(row, actorId, roles, context);
     });
   }
 
@@ -392,13 +510,21 @@ export class FundAccountCashReturnService {
     if (!file) throw new BadRequestException("请选择要上传的现金回流凭证文件");
     if (!this.files) throw new BadRequestException("文件服务暂不可用，请稍后重试");
     await runReadOnlyTransaction(this.prisma, async tx => {
-      await this.requireComprehensiveDirector(tx, actorId);
+      const roles = await this.requireWriteRole(tx, actorId);
       const account = await tx.registeredFundAccount.findUnique({
         where: { scopeKey: "public_cash" },
-        select: { id: true }
+        include: { publicCashCustody: { select: { currentCustodianId: true } } }
       });
       if (!account) throw rejectedCashReturnWithoutWrite("公共现金账户尚未核对登记，不能上传回流凭证");
-      await assertPublicCashCustodian(tx, account.id, actorId);
+      const isCustodian = isActivePublicCashCustodian(
+        roles,
+        account.publicCashCustody?.currentCustodianId,
+        actorId
+      );
+      const isFinanceOperator = roles.includes("finance_staff") || roles.includes("finance_director");
+      if (!isCustodian && !isFinanceOperator) {
+        throw new ForbiddenException("仅当前公共现金保管人（综合部主管）、出纳或财务主管可以上传现金回流凭证");
+      }
     });
 
     return this.files.uploadPrivateFile({
@@ -421,9 +547,10 @@ export class FundAccountCashReturnService {
     })).digest("hex");
 
     const run = (onlyReplay: boolean) => this.prisma.$transaction(async tx => {
-      await this.requireComprehensiveDirector(tx, actorId);
+      const roles = await this.requireWriteRole(tx, actorId);
       const account = await tx.registeredFundAccount.findUnique({
-        where: { scopeKey: "public_cash" }
+        where: { scopeKey: "public_cash" },
+        include: { publicCashCustody: { select: { currentCustodianId: true } } }
       });
 
       const replay = await tx.projectCashReturnRegistration.findUnique({
@@ -434,37 +561,49 @@ export class FundAccountCashReturnService {
         if (replay.createdByUserId !== actorId || replay.accountId !== account?.id || replay.payloadFingerprint !== fingerprint) {
           throw new ConflictException("同一提交凭据不能用于不同的项目现金回流登记");
         }
-        return this.mutationView(replay, replay.registration.balanceYuan!);
+        return this.mutationView(replay, replay.registration?.balanceYuan ?? null);
       }
       if (onlyReplay) throw new ConflictException("现金回流登记状态已变化，请保留原提交凭据核对");
       if (!account) {
-        throw rejectedCashReturnWithoutWrite("公共现金账户余额待核对，请先登记或确认余额后再办理现金回流");
+        throw rejectedCashReturnWithoutWrite("公共现金账户尚未登记期初，请先完成期初核对后再办理现金回流");
       }
 
-      await tx.registeredFundAccount.update({
-        where: { id: account.id },
-        data: { writeRevision: { increment: 1 } }
+      const isCustodian = isActivePublicCashCustodian(
+        roles,
+        account.publicCashCustody?.currentCustodianId,
+        actorId
+      );
+      const governance = resolveReceiptCreateGovernance({
+        accountKind: "public_cash",
+        openingTreatment: normalized.openingTreatment,
+        roles,
+        isCustodian,
+        receiptLabel: "项目现金回流"
       });
-      await assertPublicCashCustodian(tx, account.id, actorId);
 
       const current = await tx.fundAccountBalanceRegistration.findFirst({
         where: { accountId: account.id, status: "confirmed" },
         orderBy: { version: "desc" },
         include: { sources: true }
       });
-      const latest = await tx.fundAccountBalanceRegistration.findFirst({
-        where: { accountId: account.id },
-        orderBy: { version: "desc" },
-        select: { version: true, status: true }
+      if (!current) {
+        throw rejectedCashReturnWithoutWrite("公共现金账户尚未完成期初核对登记，暂不可办理现金回流");
+      }
+
+      validateReceiptOpeningDatePolicy({
+        receivedOn: normalized.receivedOn,
+        openingTreatment: normalized.openingTreatment,
+        anchorAsOfDate: current.asOfDate,
+        currentBalanceKnown: current.balanceYuan !== null,
+        receiptLabel: "项目现金回流",
+        onBalanceUnknownError: rejectedCashReturnWithoutWrite
       });
-      if (latest?.status === "pending_review") {
-        throw rejectedCashReturnWithoutWrite("请先完成公共现金账户的余额更正复核");
-      }
-      if (!current || current.balanceYuan === null) {
-        throw rejectedCashReturnWithoutWrite("公共现金账户余额待核对，请先登记或确认余额后再办理现金回流");
-      }
-      if (current.id !== normalized.expectedRegistrationId) {
-        throw rejectedCashReturnWithoutWrite("公共现金登记版本已变化，请刷新后重新核对");
+
+      if (governance.requiresPassword) {
+        if (!input.confirmationPassword?.trim()) {
+          throw new BadRequestException("直接生效历史项目现金回流补录必须输入本人当前密码二次确认");
+        }
+        await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
       }
 
       const project = await tx.project.findFirst({
@@ -476,99 +615,144 @@ export class FundAccountCashReturnService {
       const resolvedLink = await this.resolveSourceLink(tx, project.id, normalized);
 
       if (normalized.evidenceFileId) {
-        if (this.files) {
-          const lockedFile = await this.files.assertFileHasNoBusinessBinding(tx, normalized.evidenceFileId);
-          if (lockedFile.uploadedByUserId !== actorId) {
-            throw new ForbiddenException("现金回流凭证附件必须由当前登记人本人上传");
-          }
-        } else {
-          const fileRow = await tx.fileObject.findUnique({
-            where: { id: normalized.evidenceFileId },
-            select: { id: true, uploadedByUserId: true, storageStatus: true }
-          });
-          if (!fileRow || fileRow.storageStatus !== "active") {
-            throw new BadRequestException("所选凭证附件不存在或不可用");
-          }
-          if (fileRow.uploadedByUserId !== actorId) {
-            throw new ForbiddenException("现金回流凭证附件必须由当前登记人本人上传");
-          }
-        }
-        const alreadyBound = await tx.projectCashReturnRegistration.findUnique({
-          where: { evidenceFileId: normalized.evidenceFileId },
-          select: { id: true }
+        await assertFundVoucherFileBindable({
+          tx,
+          files: this.files,
+          fileId: normalized.evidenceFileId,
+          actorUserId: actorId,
+          receiptLabel: "项目现金回流"
         });
-        if (alreadyBound) {
-          throw new ConflictException("该凭证附件已绑定其他项目现金回流记录");
-        }
-      }
-
-      const netCashYuanText = centsToYuanText(normalized.netCashReceivedCents);
-      let nextBalanceYuan: string;
-      try {
-        nextBalanceYuan = sumBusinessAmounts([current.balanceYuan.toFixed(4), netCashYuanText])!;
-      } catch {
-        throw rejectedCashReturnWithoutWrite("到账后登记余额超过可保存范围，请先核对账户");
       }
 
       const code = await this.nextCode(tx, normalized.receivedOn);
-      const sourceName = buildSourceBatchLabel(normalized.sourceKind, resolvedLink.counterpartyName);
-      const registration = await tx.fundAccountBalanceRegistration.create({
-        data: {
-          accountId: account.id,
-          previousRegistrationId: current.id,
-          version: latest!.version + 1,
-          kind: "cash_return_receipt",
-          status: "confirmed",
-          balanceYuan: nextBalanceYuan,
-          coveredExecutionIds: current.coveredExecutionIds,
-          asOfDate: current.asOfDate,
-          evidenceReference: normalized.evidenceReference,
-          reconciliationNote: `项目现金回流登记（${code}，${PROJECT_CASH_RETURN_SOURCE_KIND_LABELS[normalized.sourceKind]}）`,
-          reason: `项目现金回流到账（${code}）`,
-          idempotencyKey: `cash-return:${normalized.idempotencyKey}`,
-          payloadFingerprint: fingerprint,
-          createdByUserId: actorId,
-          confirmedByUserId: actorId,
-          confirmedAt: new Date()
-        }
-      });
+      const now = new Date();
+      let anchorAsOfDate = current.asOfDate;
+      let registrationId: string | null = null;
+      let sourceBatchId: string | null = null;
+      let registeredBalanceYuan: Prisma.Decimal | null = null;
 
-      const nextLineNo = Math.max(0, ...current.sources.map(source => source.lineNo)) + 1;
-      const newSourceBatch = await tx.fundAccountSourceBatch.create({
-        data: {
-          registrationId: registration.id,
-          lineNo: nextLineNo,
-          amountYuan: netCashYuanText,
-          sourceStatus: "known",
-          sourceName,
-          projectStatus: "project",
-          projectId: project.id,
-          previousSourceBatchId: null
+      if (normalized.openingTreatment === "post_opening_add") {
+        if (!normalized.expectedRegistrationId) {
+          throw new BadRequestException("核对后实收现金回流必须核对最新余额登记版本");
         }
-      });
-      if (current.sources.length) {
-        await tx.fundAccountSourceBatch.createMany({
-          data: current.sources.map(source => ({
-            registrationId: registration.id,
-            lineNo: source.lineNo,
-            previousSourceBatchId: source.id,
-            amountYuan: source.amountYuan,
-            sourceStatus: source.sourceStatus,
-            sourceName: source.sourceName,
-            projectStatus: source.projectStatus,
-            projectId: source.projectId
-          }))
+        await tx.registeredFundAccount.update({
+          where: { id: account.id },
+          data: { writeRevision: { increment: 1 } }
         });
+        await assertPublicCashCustodian(tx, account.id, actorId);
+
+        const lockedCurrent = await tx.fundAccountBalanceRegistration.findFirst({
+          where: { accountId: account.id, status: "confirmed" },
+          orderBy: { version: "desc" },
+          include: { sources: true }
+        });
+        const latest = await tx.fundAccountBalanceRegistration.findFirst({
+          where: { accountId: account.id },
+          orderBy: { version: "desc" },
+          select: { version: true, status: true }
+        });
+        if (latest?.status === "pending_review") {
+          throw rejectedCashReturnWithoutWrite("请先完成公共现金账户的余额更正复核");
+        }
+        if (!lockedCurrent || lockedCurrent.balanceYuan === null) {
+          throw rejectedCashReturnWithoutWrite("公共现金账户余额待核对，请先登记或确认余额后再办理现金回流");
+        }
+        if (lockedCurrent.id !== normalized.expectedRegistrationId) {
+          throw rejectedCashReturnWithoutWrite("公共现金登记版本已变化，请刷新后重新核对");
+        }
+
+        validateReceiptOpeningDatePolicy({
+          receivedOn: normalized.receivedOn,
+          openingTreatment: "post_opening_add",
+          anchorAsOfDate: lockedCurrent.asOfDate,
+          currentBalanceKnown: true,
+          receiptLabel: "项目现金回流",
+          onBalanceUnknownError: rejectedCashReturnWithoutWrite
+        });
+
+        const netCashYuanText = centsToYuanText(normalized.netCashReceivedCents);
+        let nextBalanceYuan: string;
+        try {
+          nextBalanceYuan = sumBusinessAmounts([lockedCurrent.balanceYuan.toFixed(4), netCashYuanText])!;
+        } catch {
+          throw rejectedCashReturnWithoutWrite("到账后登记余额超过可保存范围，请先核对账户");
+        }
+
+        const sourceName = buildSourceBatchLabel(normalized.sourceKind, resolvedLink.counterpartyName);
+        const registration = await tx.fundAccountBalanceRegistration.create({
+          data: {
+            accountId: account.id,
+            previousRegistrationId: lockedCurrent.id,
+            version: latest!.version + 1,
+            kind: "cash_return_receipt",
+            status: "confirmed",
+            balanceYuan: nextBalanceYuan,
+            coveredExecutionIds: lockedCurrent.coveredExecutionIds,
+            asOfDate: lockedCurrent.asOfDate,
+            evidenceReference: normalized.evidenceReference,
+            reconciliationNote: `项目现金回流登记（${code}，${PROJECT_CASH_RETURN_SOURCE_KIND_LABELS[normalized.sourceKind]}）`,
+            reason: `项目现金回流到账（${code}）`,
+            idempotencyKey: `cash-return:${normalized.idempotencyKey}`,
+            payloadFingerprint: fingerprint,
+            createdByUserId: actorId,
+            confirmedByUserId: actorId,
+            confirmedAt: now
+          }
+        });
+
+        const nextLineNo = Math.max(0, ...lockedCurrent.sources.map(source => source.lineNo)) + 1;
+        const newSourceBatch = await tx.fundAccountSourceBatch.create({
+          data: {
+            registrationId: registration.id,
+            lineNo: nextLineNo,
+            amountYuan: netCashYuanText,
+            sourceStatus: "known",
+            sourceName,
+            projectStatus: "project",
+            projectId: project.id,
+            previousSourceBatchId: null
+          }
+        });
+        if (lockedCurrent.sources.length) {
+          await tx.fundAccountSourceBatch.createMany({
+            data: lockedCurrent.sources.map(source => ({
+              registrationId: registration.id,
+              lineNo: source.lineNo,
+              previousSourceBatchId: source.id,
+              amountYuan: source.amountYuan,
+              sourceStatus: source.sourceStatus,
+              sourceName: source.sourceName,
+              projectStatus: source.projectStatus,
+              projectId: source.projectId
+            }))
+          });
+        }
+        anchorAsOfDate = lockedCurrent.asOfDate;
+        registrationId = registration.id;
+        sourceBatchId = newSourceBatch.id;
+        registeredBalanceYuan = registration.balanceYuan;
       }
+
+      const status: FundReceiptStatus = governance.directConfirm ? "confirmed" : "pending_review";
+      const reviewNote =
+        normalized.openingTreatment === "included_in_opening" && governance.directConfirm
+          ? governance.actorTrack === "custodian"
+            ? "公共现金在任保管人经密码二次确认直接生效历史项目现金回流"
+            : "财务主管经密码二次确认直接生效历史项目现金回流"
+          : null;
 
       const record = await tx.projectCashReturnRegistration.create({
         data: {
           id: randomUUID(),
           code,
+          status,
+          openingTreatment: normalized.openingTreatment,
+          anchorAsOfDate,
+          revision: 1,
           projectId: project.id,
           accountId: account.id,
-          registrationId: registration.id,
-          sourceBatchId: newSourceBatch.id,
+          registrationId,
+          sourceBatchId,
           sourceKind: normalized.sourceKind,
           contractId: resolvedLink.contractId,
           affiliateContractFactId: resolvedLink.affiliateContractFactId,
@@ -585,20 +769,33 @@ export class FundAccountCashReturnService {
           evidenceReference: normalized.evidenceReference,
           evidenceFileId: normalized.evidenceFileId,
           note: normalized.note,
-          custodianUserId: actorId,
+          custodianUserId: isCustodian ? actorId : null,
           createdByUserId: actorId,
+          confirmedAt: governance.directConfirm ? now : null,
+          confirmedByUserId: governance.directConfirm ? actorId : null,
+          reviewNote,
           idempotencyKey: normalized.idempotencyKey,
           payloadFingerprint: fingerprint
         }
       });
 
+      const auditAction =
+        normalized.openingTreatment === "post_opening_add"
+          ? "fund_account.project_cash_return.register"
+          : governance.directConfirm
+            ? "fund_account.project_cash_return.create_direct_confirm"
+            : "fund_account.project_cash_return.submit";
+
       await this.audit.record(tx, {
         actorUserId: actorId,
-        action: "fund_account.project_cash_return.register",
+        action: auditAction,
         businessType: "project_cash_return",
         businessId: record.id,
         metadata: {
           code: record.code,
+          status: record.status,
+          openingTreatment: record.openingTreatment,
+          anchorAsOfDate: record.anchorAsOfDate,
           projectId: record.projectId,
           accountId: account.id,
           sourceKind: record.sourceKind,
@@ -610,35 +807,310 @@ export class FundAccountCashReturnService {
           netCashReceivedCents: record.netCashReceivedCents.toString(),
           receivedOn: record.receivedOn,
           reduceOriginalCost: record.reduceOriginalCost,
-          evidenceFileId: record.evidenceFileId
+          evidenceFileId: record.evidenceFileId,
+          directConfirm: governance.directConfirm
         }
       });
 
-      await tx.$executeRaw`
-        SET CONSTRAINTS public."FundAccountBalanceRegistration_cash_return_receipt",
-          public."ProjectCashReturnRegistration_receipt_check" IMMEDIATE
-      `;
+      if (registrationId) {
+        await tx.$executeRaw`
+          SET CONSTRAINTS public."FundAccountBalanceRegistration_cash_return_receipt",
+            public."ProjectCashReturnRegistration_receipt_check" IMMEDIATE
+        `;
+      }
 
-      return this.mutationView(record, registration.balanceYuan!);
+      return this.mutationView(record, registeredBalanceYuan);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     try {
       return await run(false);
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) {
+      if (
+        (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) ||
+        isSerializationConflictError(error)
+      ) {
         return run(true);
       }
       throw error;
     }
   }
 
+  async confirm(actorId: string, cashReturnId: string, input: ConfirmProjectCashReturnDto) {
+    const id = cashReturnId.trim();
+    const reviewNote = input.reviewNote?.trim() ?? "";
+    if (!id || !reviewNote) {
+      throw new BadRequestException("请填写财务主管复核意见");
+    }
+    return this.prisma.$transaction(async tx => {
+      const roles = await this.activeRoles(tx, actorId);
+      if (!roles.includes("finance_director")) {
+        throw new ForbiddenException("只有财务主管可以复核确认待审的历史项目现金回流单据");
+      }
+      const existing = await tx.projectCashReturnRegistration.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException("项目现金回流记录不存在");
+      if (existing.status !== "pending_review") {
+        throw new ConflictException("只有待财务主管复核状态的现金回流记录可以复核确认");
+      }
+      if (existing.revision !== input.expectedRevision) {
+        throw new ConflictException("单据版本已变化，请刷新后再复核");
+      }
+
+      const now = new Date();
+      await tx.projectCashReturnRegistration.update({
+        where: { id: existing.id },
+        data: {
+          status: "confirmed",
+          confirmedAt: now,
+          confirmedByUserId: actorId,
+          reviewNote
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId: actorId,
+        action: "fund_account.project_cash_return.confirm",
+        businessType: "project_cash_return",
+        businessId: existing.id,
+        metadata: { code: existing.code, revision: existing.revision, reviewNote }
+      });
+
+      const updated = await tx.projectCashReturnRegistration.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: CASH_RETURN_DETAIL_INCLUDE
+      });
+      const context = await this.loadPublicCashContext(tx, actorId, roles);
+      return this.formatRowView(updated, actorId, roles, context);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async returnRecord(actorId: string, cashReturnId: string, input: ReturnProjectCashReturnDto) {
+    const id = cashReturnId.trim();
+    const returnReason = input.returnReason?.trim() ?? "";
+    if (!id || !returnReason) {
+      throw new BadRequestException("请填写退回原因");
+    }
+    return this.prisma.$transaction(async tx => {
+      const roles = await this.activeRoles(tx, actorId);
+      if (!roles.includes("finance_director")) {
+        throw new ForbiddenException("只有财务主管可以退回待复核的历史项目现金回流单据");
+      }
+      const existing = await tx.projectCashReturnRegistration.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException("项目现金回流记录不存在");
+      if (existing.status !== "pending_review") {
+        throw new ConflictException("只有待财务主管复核状态的现金回流记录可以退回");
+      }
+      if (existing.revision !== input.expectedRevision) {
+        throw new ConflictException("单据版本已变化，请刷新后再处理");
+      }
+
+      await tx.projectCashReturnRegistration.update({
+        where: { id: existing.id },
+        data: {
+          status: "returned",
+          returnedAt: new Date(),
+          returnedByUserId: actorId,
+          returnReason
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId: actorId,
+        action: "fund_account.project_cash_return.return",
+        businessType: "project_cash_return",
+        businessId: existing.id,
+        metadata: { code: existing.code, revision: existing.revision, returnReason }
+      });
+
+      const updated = await tx.projectCashReturnRegistration.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: CASH_RETURN_DETAIL_INCLUDE
+      });
+      const context = await this.loadPublicCashContext(tx, actorId, roles);
+      return this.formatRowView(updated, actorId, roles, context);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async resubmit(actorId: string, cashReturnId: string, input: ResubmitProjectCashReturnDto) {
+    const id = cashReturnId.trim();
+    if (!id) throw new BadRequestException("请提供有效的项目现金回流记录编号");
+    const normalized = this.normalizeResubmitInput(input);
+
+    return this.prisma.$transaction(async tx => {
+      const roles = await this.requireWriteRole(tx, actorId);
+      const existing = await tx.projectCashReturnRegistration.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException("项目现金回流记录不存在");
+      if (existing.status !== "returned") {
+        throw new ConflictException("只有已退回状态的现金回流记录允许修改重提");
+      }
+      if (existing.createdByUserId !== actorId) {
+        throw new ForbiddenException("仅原制单人可以修改重提被退回的现金回流记录");
+      }
+      if (existing.revision !== input.expectedRevision) {
+        throw new ConflictException("单据版本已变化，请刷新后重试");
+      }
+
+      const publicCashContext = await this.loadPublicCashContext(tx, actorId, roles);
+      resolveReceiptCreateGovernance({
+        accountKind: "public_cash",
+        openingTreatment: "included_in_opening",
+        roles,
+        isCustodian: publicCashContext.isCustodian,
+        receiptLabel: "项目现金回流"
+      });
+
+      const current = await tx.fundAccountBalanceRegistration.findFirst({
+        where: { accountId: existing.accountId, status: "confirmed" },
+        orderBy: { version: "desc" }
+      });
+      if (!current) {
+        throw rejectedCashReturnWithoutWrite("公共现金账户尚未完成期初登记");
+      }
+
+      validateReceiptOpeningDatePolicy({
+        receivedOn: normalized.receivedOn,
+        openingTreatment: normalized.openingTreatment,
+        anchorAsOfDate: current.asOfDate,
+        currentBalanceKnown: current.balanceYuan !== null,
+        isResubmit: true,
+        receiptLabel: "项目现金回流"
+      });
+
+      const project = await tx.project.findFirst({
+        where: { id: normalized.projectId, isActive: true },
+        select: { id: true, code: true, name: true }
+      });
+      if (!project) throw new BadRequestException("所选所属项目不可用，请重新选择");
+
+      const resolvedLink = await this.resolveSourceLink(tx, project.id, normalized);
+
+      if (normalized.evidenceFileId) {
+        await assertFundVoucherFileBindable({
+          tx,
+          files: this.files,
+          fileId: normalized.evidenceFileId,
+          actorUserId: actorId,
+          receiptLabel: "项目现金回流",
+          keepExistingFileId: existing.evidenceFileId,
+          excludeSelf: { table: "ProjectCashReturnRegistration", id: existing.id }
+        });
+      }
+
+      const nextRevision = existing.revision + 1;
+      const fingerprint = createHash("sha256").update(JSON.stringify({
+        resubmitOf: existing.id,
+        revision: nextRevision,
+        ...normalized,
+        grossReturnedAmountCents: normalized.grossReturnedAmountCents.toString(),
+        netCashReceivedCents: normalized.netCashReceivedCents.toString(),
+        handlingFeeAmountCents: normalized.handlingFeeAmountCents.toString()
+      })).digest("hex");
+
+      await tx.projectCashReturnRegistration.update({
+        where: { id: existing.id },
+        data: {
+          status: "pending_review",
+          openingTreatment: "included_in_opening",
+          anchorAsOfDate: current.asOfDate,
+          revision: nextRevision,
+          projectId: project.id,
+          sourceKind: normalized.sourceKind,
+          contractId: resolvedLink.contractId,
+          affiliateContractFactId: resolvedLink.affiliateContractFactId,
+          linkedCompanyEntityId: resolvedLink.linkedCompanyEntityId,
+          linkedCompanyNameSnapshot: resolvedLink.linkedCompanyNameSnapshot,
+          contractCodeSnapshot: resolvedLink.contractCodeSnapshot,
+          contractNameSnapshot: resolvedLink.contractNameSnapshot,
+          counterpartyName: resolvedLink.counterpartyName,
+          grossReturnedAmountCents: normalized.grossReturnedAmountCents,
+          handlingFeeAmountCents: normalized.handlingFeeAmountCents,
+          netCashReceivedCents: normalized.netCashReceivedCents,
+          receivedOn: normalized.receivedOn,
+          reduceOriginalCost: normalized.reduceOriginalCost,
+          evidenceReference: normalized.evidenceReference,
+          evidenceFileId: normalized.evidenceFileId,
+          note: normalized.note,
+          returnedAt: null,
+          returnedByUserId: null,
+          returnReason: null,
+          payloadFingerprint: fingerprint
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId: actorId,
+        action: "fund_account.project_cash_return.resubmit",
+        businessType: "project_cash_return",
+        businessId: existing.id,
+        metadata: { code: existing.code, revision: nextRevision }
+      });
+
+      const updated = await tx.projectCashReturnRegistration.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: CASH_RETURN_DETAIL_INCLUDE
+      });
+      const context = await this.loadPublicCashContext(tx, actorId, roles);
+      return this.formatRowView(updated, actorId, roles, context);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
+  async cancel(actorId: string, cashReturnId: string, input: CancelProjectCashReturnDto) {
+    const id = cashReturnId.trim();
+    const cancelReason = input.cancelReason?.trim() ?? "";
+    if (!id || !cancelReason) {
+      throw new BadRequestException("请填写作废放弃原因");
+    }
+    return this.prisma.$transaction(async tx => {
+      const roles = await this.requireWriteRole(tx, actorId);
+      const existing = await tx.projectCashReturnRegistration.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException("项目现金回流记录不存在");
+      if (existing.status !== "returned") {
+        throw new ConflictException("只有已退回状态的现金回流记录可以作废放弃");
+      }
+      if (existing.createdByUserId !== actorId) {
+        throw new ForbiddenException("仅原制单人可以作废放弃被退回的现金回流记录");
+      }
+      if (existing.revision !== input.expectedRevision) {
+        throw new ConflictException("单据版本已变化，请刷新后再处理");
+      }
+
+      await tx.projectCashReturnRegistration.update({
+        where: { id: existing.id },
+        data: {
+          status: "cancelled",
+          cancelledAt: new Date(),
+          cancelledByUserId: actorId,
+          cancelReason
+        }
+      });
+
+      await this.audit.record(tx, {
+        actorUserId: actorId,
+        action: "fund_account.project_cash_return.cancel",
+        businessType: "project_cash_return",
+        businessId: existing.id,
+        metadata: { code: existing.code, revision: existing.revision, cancelReason }
+      });
+
+      const updated = await tx.projectCashReturnRegistration.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: CASH_RETURN_DETAIL_INCLUDE
+      });
+      const context = await this.loadPublicCashContext(tx, actorId, roles);
+      return this.formatRowView(updated, actorId, roles, context);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }
+
   async reverse(actorId: string, cashReturnId: string, input: ReverseProjectCashReturnDto) {
     const id = cashReturnId.trim();
     const reason = input.reason?.trim() ?? "";
-    const expectedRegistrationId = input.expectedRegistrationId?.trim() ?? "";
+    const expectedRegistrationId = input.expectedRegistrationId?.trim() || null;
     const idempotencyKey = input.idempotencyKey?.trim() ?? "";
-    if (!id || !reason || !expectedRegistrationId || !idempotencyKey) {
+    const confirmationPassword = input.confirmationPassword?.trim() ?? "";
+    if (!id || !reason || !idempotencyKey) {
       throw new BadRequestException("请填写冲销原因并保留原提交凭据");
+    }
+    if (!confirmationPassword) {
+      throw new BadRequestException("冲销作废必须输入本人当前密码二次确认");
     }
 
     const fingerprint = createHash("sha256").update(JSON.stringify({
@@ -649,7 +1121,10 @@ export class FundAccountCashReturnService {
     })).digest("hex");
 
     const run = (onlyReplay: boolean) => this.prisma.$transaction(async tx => {
-      await this.requireComprehensiveDirector(tx, actorId);
+      const roles = await this.activeRoles(tx, actorId);
+      if (!roles.includes("comprehensive_director") && !roles.includes("finance_director")) {
+        throw new ForbiddenException("公共现金项目现金回流仅允许当前在任保管人（综合部主管）或财务主管冲销作废");
+      }
 
       const replay = await tx.projectCashReturnRegistration.findUnique({
         where: { reversalIdempotencyKey: idempotencyKey },
@@ -663,141 +1138,162 @@ export class FundAccountCashReturnService {
           id: replay.id,
           code: replay.code,
           status: "reversed" as const,
+          openingTreatment: replay.openingTreatment as FundReceiptOpeningTreatment,
           reversedAt: replay.reversedAt!.toISOString(),
-          reversalRegistrationId: replay.reversalRegistrationId!,
-          registeredBalanceYuan: replay.reversalRegistration!.balanceYuan!.toFixed(4)
+          reversalRegistrationId: replay.reversalRegistrationId,
+          registeredBalanceYuan: replay.reversalRegistration?.balanceYuan?.toFixed(4) ?? null
         };
       }
       if (onlyReplay) throw new ConflictException("冲销状态已变化，请刷新核对");
 
       const existing = await tx.projectCashReturnRegistration.findUnique({
-        where: { id }
+        where: { id },
+        include: { registration: { select: { id: true, version: true } } }
       });
       if (!existing) throw new NotFoundException("项目现金回流记录不存在");
-      if (existing.reversedAt !== null) {
+      if (existing.status === "reversed" || existing.reversedAt !== null) {
         throw new ConflictException("该笔项目现金回流记录已冲销，请勿重复操作");
       }
-      if (existing.createdByUserId !== actorId) {
-        throw new ForbiddenException("仅原登记人本人可直接冲销该笔项目现金回流记录");
+      if (existing.status !== "confirmed") {
+        throw new ConflictException("只有已生效的项目现金回流记录可以执行冲销作废");
       }
 
       const account = await tx.registeredFundAccount.findUnique({
-        where: { id: existing.accountId }
+        where: { id: existing.accountId },
+        include: { publicCashCustody: { select: { currentCustodianId: true } } }
       });
       if (!account || account.kind !== "public_cash") {
         throw new ConflictException("公共现金账户异常，请刷新后核对");
       }
 
-      await tx.registeredFundAccount.update({
-        where: { id: account.id },
-        data: { writeRevision: { increment: 1 } }
-      });
-      await assertPublicCashCustodian(tx, account.id, actorId);
-
-      const current = await tx.fundAccountBalanceRegistration.findFirst({
-        where: { accountId: account.id, status: "confirmed" },
-        orderBy: { version: "desc" },
-        include: { sources: true }
-      });
-      const latest = await tx.fundAccountBalanceRegistration.findFirst({
-        where: { accountId: account.id },
-        orderBy: { version: "desc" },
-        select: { version: true, status: true }
-      });
-      if (latest?.status === "pending_review") {
-        throw rejectedCashReturnWithoutWrite("请先完成公共现金账户的余额更正复核");
-      }
-      if (!current || current.balanceYuan === null) {
-        throw rejectedCashReturnWithoutWrite("公共现金账户余额待核对，暂不可冲销");
-      }
-      if (current.id !== expectedRegistrationId) {
-        throw rejectedCashReturnWithoutWrite("公共现金登记版本已变化，请刷新后重新确认冲销");
-      }
-
-      const available = await availableRegisteredBalance(tx, current);
-      const allBatches = await tx.fundAccountSourceBatch.findMany({
-        where: { registration: { accountId: account.id } },
-        select: { id: true, previousSourceBatchId: true }
-      });
-      const reached = new Set<string>([existing.sourceBatchId]);
-      let grew = true;
-      while (grew) {
-        grew = false;
-        for (const batch of allBatches) {
-          if (batch.previousSourceBatchId && reached.has(batch.previousSourceBatchId) && !reached.has(batch.id)) {
-            reached.add(batch.id);
-            grew = true;
-          }
-        }
-      }
-      const descendants = current.sources.filter(source => reached.has(source.id));
-      const debitYuan = centsToYuanDecimal(existing.netCashReceivedCents);
-      if (descendants.length !== 1) {
-        throw rejectedCashReturnWithoutWrite("该笔回流现金来源批次已变化，无法直接整笔冲销，请先核对资金流水");
-      }
-      const targetBatch = descendants[0];
-      const availableTarget = available.sources.find(source => source.id === targetBatch.id);
-      if (
-        !availableTarget ||
-        targetBatch.amountYuan.lt(debitYuan) ||
-        availableTarget.amountYuan.lt(debitYuan) ||
-        available.balanceYuan === null ||
-        available.balanceYuan.lt(debitYuan)
-      ) {
-        throw rejectedCashReturnWithoutWrite(
-          "该笔回流现金已有部分被实际付款或转款占用，当前剩余可用余额不足，不能直接整笔冲销，请先核对资金流水"
-        );
-      }
-
-      const nextBalanceYuan = new RegisteredBalanceDecimal(current.balanceYuan.toFixed(4)).minus(debitYuan);
-      if (nextBalanceYuan.lt(0)) {
-        throw rejectedCashReturnWithoutWrite("冲销后公共现金余额不能为负，请先核对资金流水");
-      }
-
-      const reversalRegistration = await tx.fundAccountBalanceRegistration.create({
-        data: {
-          accountId: account.id,
-          previousRegistrationId: current.id,
-          version: latest!.version + 1,
-          kind: "cash_return_reversal",
-          status: "confirmed",
-          balanceYuan: nextBalanceYuan,
-          coveredExecutionIds: current.coveredExecutionIds,
-          asOfDate: current.asOfDate,
-          evidenceReference: `冲销 ${existing.code}：${reason}`,
-          reconciliationNote: `冲销项目现金回流登记（${existing.code}）`,
-          reason: `项目现金回流冲销（${existing.code}）：${reason}`,
-          idempotencyKey: `cash-return-rev:${idempotencyKey}`,
-          payloadFingerprint: fingerprint,
-          createdByUserId: actorId,
-          confirmedByUserId: actorId,
-          confirmedAt: new Date()
-        }
+      const isCustodian = isActivePublicCashCustodian(
+        roles,
+        account.publicCashCustody?.currentCustodianId,
+        actorId
+      );
+      assertReceiptReversalAuthority({
+        accountKind: "public_cash",
+        roles,
+        isCustodian,
+        receiptLabel: "项目现金回流"
       });
 
-      await tx.fundAccountSourceBatch.createMany({
-        data: current.sources.map(source => ({
-          registrationId: reversalRegistration.id,
-          lineNo: source.lineNo,
-          previousSourceBatchId: source.id,
-          sourceStatus: source.sourceStatus,
-          sourceName: source.sourceName,
-          projectStatus: source.projectStatus,
-          projectId: source.projectId,
-          amountYuan: source.id === targetBatch.id
-            ? new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).minus(debitYuan)
-            : source.amountYuan
-        }))
-      });
+      await this.auth.confirmPassword(actorId, confirmationPassword, tx);
 
       const reversedAt = new Date();
+      let reversalRegistrationId: string | null = null;
+      let registeredBalanceYuan: string | null = null;
+
+      if (existing.openingTreatment === "post_opening_add") {
+        if (!expectedRegistrationId) {
+          throw new BadRequestException("冲销核对后实收现金回流必须核对最新余额登记版本");
+        }
+        await tx.registeredFundAccount.update({
+          where: { id: account.id },
+          data: { writeRevision: { increment: 1 } }
+        });
+
+        const current = await tx.fundAccountBalanceRegistration.findFirst({
+          where: { accountId: account.id, status: "confirmed" },
+          orderBy: { version: "desc" },
+          include: { sources: true }
+        });
+        const latest = await tx.fundAccountBalanceRegistration.findFirst({
+          where: { accountId: account.id },
+          orderBy: { version: "desc" },
+          select: { version: true, status: true }
+        });
+        if (latest?.status === "pending_review") {
+          throw rejectedCashReturnWithoutWrite("请先完成公共现金账户的余额更正复核");
+        }
+        if (!current || current.balanceYuan === null) {
+          throw rejectedCashReturnWithoutWrite("公共现金账户余额待核对，暂不可冲销");
+        }
+        if (current.id !== expectedRegistrationId) {
+          throw rejectedCashReturnWithoutWrite("公共现金登记版本已变化，请刷新后重新确认冲销");
+        }
+
+        const originVersion = existing.registration?.version ?? null;
+        if (originVersion !== null && await hasSubsequentConfirmedCorrection(tx, account.id, originVersion)) {
+          throw rejectedCashReturnWithoutWrite(POST_OPENING_CORRECTION_BLOCKED_MESSAGE);
+        }
+
+        const [available, allBatches] = await Promise.all([
+          availableRegisteredBalance(tx, current),
+          tx.fundAccountSourceBatch.findMany({
+            where: { registration: { accountId: account.id } },
+            select: { id: true, previousSourceBatchId: true }
+          })
+        ]);
+        const debitYuan = centsToYuanDecimal(existing.netCashReceivedCents);
+        const evaluation = evaluatePostOpeningReceiptReversal({
+          currentConfirmed: current,
+          available,
+          pendingReview: false,
+          lineageBatches: allBatches,
+          originRegistrationVersion: originVersion,
+          maxConfirmedCorrectionVersion: null,
+          sourceBatchId: existing.sourceBatchId,
+          expectedDebitYuan: debitYuan,
+          receiptLabel: "项目现金回流"
+        });
+        if (!evaluation.reversible) {
+          throw rejectedCashReturnWithoutWrite(evaluation.blockedReason);
+        }
+
+        const nextBalanceYuan = new RegisteredBalanceDecimal(current.balanceYuan.toFixed(4)).minus(debitYuan);
+        if (nextBalanceYuan.lt(0)) {
+          throw rejectedCashReturnWithoutWrite("冲销后公共现金余额不能为负，请先核对资金流水");
+        }
+
+        const reversalRegistration = await tx.fundAccountBalanceRegistration.create({
+          data: {
+            accountId: account.id,
+            previousRegistrationId: current.id,
+            version: latest!.version + 1,
+            kind: "cash_return_reversal",
+            status: "confirmed",
+            balanceYuan: nextBalanceYuan,
+            coveredExecutionIds: current.coveredExecutionIds,
+            asOfDate: current.asOfDate,
+            evidenceReference: `冲销 ${existing.code}：${reason}`,
+            reconciliationNote: `冲销项目现金回流登记（${existing.code}）`,
+            reason: `项目现金回流冲销（${existing.code}）：${reason}`,
+            idempotencyKey: `cash-return-rev:${idempotencyKey}`,
+            payloadFingerprint: fingerprint,
+            createdByUserId: actorId,
+            confirmedByUserId: actorId,
+            confirmedAt: reversedAt
+          }
+        });
+
+        await tx.fundAccountSourceBatch.createMany({
+          data: current.sources.map(source => ({
+            registrationId: reversalRegistration.id,
+            lineNo: source.lineNo,
+            previousSourceBatchId: source.id,
+            sourceStatus: source.sourceStatus,
+            sourceName: source.sourceName,
+            projectStatus: source.projectStatus,
+            projectId: source.projectId,
+            amountYuan: source.id === evaluation.targetBatchId
+              ? new RegisteredBalanceDecimal(source.amountYuan.toFixed(4)).minus(debitYuan)
+              : source.amountYuan
+          }))
+        });
+
+        reversalRegistrationId = reversalRegistration.id;
+        registeredBalanceYuan = reversalRegistration.balanceYuan!.toFixed(4);
+      }
+
       const updated = await tx.projectCashReturnRegistration.update({
         where: { id: existing.id },
         data: {
+          status: "reversed",
           reversedAt,
           reversedByUserId: actorId,
           reversalReason: reason,
-          reversalRegistrationId: reversalRegistration.id,
+          reversalRegistrationId,
           reversalIdempotencyKey: idempotencyKey
         }
       });
@@ -809,48 +1305,225 @@ export class FundAccountCashReturnService {
         businessId: updated.id,
         metadata: {
           code: updated.code,
+          openingTreatment: updated.openingTreatment,
           projectId: updated.projectId,
           accountId: account.id,
           netCashReceivedCents: updated.netCashReceivedCents.toString(),
           grossReturnedAmountCents: updated.grossReturnedAmountCents.toString(),
           handlingFeeAmountCents: updated.handlingFeeAmountCents.toString(),
           reversalReason: reason,
-          reversalRegistrationId: reversalRegistration.id
+          reversalRegistrationId
         }
       });
 
-      await tx.$executeRaw`
-        SET CONSTRAINTS public."FundAccountBalanceRegistration_cash_return_reversal",
-          public."ProjectCashReturnRegistration_reversal_check" IMMEDIATE
-      `;
+      if (reversalRegistrationId) {
+        await tx.$executeRaw`
+          SET CONSTRAINTS public."FundAccountBalanceRegistration_cash_return_reversal",
+            public."ProjectCashReturnRegistration_reversal_check" IMMEDIATE
+        `;
+      }
 
       return {
         id: updated.id,
         code: updated.code,
         status: "reversed" as const,
+        openingTreatment: updated.openingTreatment as FundReceiptOpeningTreatment,
         reversedAt: reversedAt.toISOString(),
-        reversalRegistrationId: reversalRegistration.id,
-        registeredBalanceYuan: reversalRegistration.balanceYuan!.toFixed(4)
+        reversalRegistrationId,
+        registeredBalanceYuan
       };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     try {
       return await run(false);
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) {
+      if (
+        (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) ||
+        isSerializationConflictError(error)
+      ) {
         return run(true);
       }
       throw error;
     }
   }
 
-  private normalizeRegisterInput(input: RegisterProjectCashReturnDto) {
-    const expectedRegistrationId = input.expectedRegistrationId?.trim();
-    const idempotencyKey = input.idempotencyKey?.trim();
+  private async loadPublicCashContext(tx: Tx, actorId: string, roles: readonly RoleKey[]) {
+    const account = await tx.registeredFundAccount.findUnique({
+      where: { scopeKey: "public_cash" },
+      include: {
+        publicCashCustody: { select: { currentCustodianId: true } },
+        registrations: {
+          where: { status: "confirmed" },
+          orderBy: { version: "desc" },
+          take: 1,
+          include: { sources: true }
+        }
+      }
+    });
+    const isCustodian = isActivePublicCashCustodian(
+      roles,
+      account?.publicCashCustody?.currentCustodianId,
+      actorId
+    );
+    const needsCustodianSetup = Boolean(
+      roles.includes("comprehensive_director") &&
+      account &&
+      !account.publicCashCustody?.currentCustodianId
+    );
+    const currentConfirmed = account?.registrations[0] ?? null;
+    const [pendingReviewCount, latestCorrection, lineageBatches] = account
+      ? await Promise.all([
+          tx.fundAccountBalanceRegistration.count({
+            where: { accountId: account.id, status: "pending_review" }
+          }),
+          tx.fundAccountBalanceRegistration.findFirst({
+            where: { accountId: account.id, status: "confirmed", kind: "correction" },
+            orderBy: { version: "desc" },
+            select: { version: true }
+          }),
+          tx.fundAccountSourceBatch.findMany({
+            where: { registration: { accountId: account.id } },
+            select: { id: true, previousSourceBatchId: true }
+          })
+        ])
+      : [0, null, []];
+    const available = currentConfirmed ? await availableRegisteredBalance(tx, currentConfirmed) : null;
+    return {
+      account,
+      isCustodian,
+      needsCustodianSetup,
+      currentConfirmed,
+      pendingReview: pendingReviewCount > 0,
+      maxConfirmedCorrectionVersion: latestCorrection?.version ?? null,
+      available,
+      lineageBatches
+    };
+  }
+
+  private formatRowView(
+    row: CashReturnRowWithRelations,
+    actorId: string,
+    roles: readonly RoleKey[],
+    context: Awaited<ReturnType<FundAccountCashReturnService["loadPublicCashContext"]>>
+  ) {
+    const status = row.status as FundReceiptStatus;
+    const openingTreatment = row.openingTreatment as FundReceiptOpeningTreatment;
+    const isFinanceDirector = roles.includes("finance_director");
+    const hasReverseRole = canActorReverseReceipt({
+      accountKind: "public_cash",
+      roles,
+      isCustodian: context.isCustodian
+    });
+
+    let reversible = false;
+    let reverseBlockedReason: string | null = null;
+    if (status === "reversed") {
+      reverseBlockedReason = "该笔记录已冲销";
+    } else if (status !== "confirmed") {
+      reverseBlockedReason = "仅已生效记录支持冲销作废";
+    } else if (!hasReverseRole) {
+      reverseBlockedReason = "公共现金项目现金回流仅允许当前在任公共现金保管人（综合部主管）或财务主管冲销作废";
+    } else if (openingTreatment === "included_in_opening") {
+      reversible = true;
+    } else {
+      const evaluation = evaluatePostOpeningReceiptReversal({
+        currentConfirmed: context.currentConfirmed,
+        available: context.available,
+        pendingReview: context.pendingReview,
+        lineageBatches: context.lineageBatches,
+        originRegistrationVersion: row.registration?.version ?? null,
+        maxConfirmedCorrectionVersion: context.maxConfirmedCorrectionVersion,
+        sourceBatchId: row.sourceBatchId,
+        expectedDebitYuan: centsToYuanDecimal(row.netCashReceivedCents),
+        receiptLabel: "项目现金回流"
+      });
+      reversible = evaluation.reversible;
+      reverseBlockedReason = evaluation.blockedReason;
+    }
+
+    const canConfirm = status === "pending_review" && isFinanceDirector;
+    const canReturn = status === "pending_review" && isFinanceDirector;
+    const canResubmit = status === "returned" && row.createdByUserId === actorId;
+    const canCancel = status === "returned" && row.createdByUserId === actorId;
+    const canReverse = status === "confirmed" && hasReverseRole;
+
+    return {
+      id: row.id,
+      code: row.code,
+      status,
+      statusLabel: FUND_RECEIPT_STATUS_LABELS[status] ?? status,
+      openingTreatment,
+      openingTreatmentLabel: FUND_RECEIPT_OPENING_TREATMENT_LABELS[openingTreatment] ?? openingTreatment,
+      anchorAsOfDate: row.anchorAsOfDate,
+      revision: row.revision,
+      registrationId: row.registrationId,
+      sourceBatchId: row.sourceBatchId,
+      project: row.project,
+      sourceKind: row.sourceKind as ProjectCashReturnSourceKind,
+      sourceKindLabel: PROJECT_CASH_RETURN_SOURCE_KIND_LABELS[row.sourceKind as ProjectCashReturnSourceKind] ?? row.sourceKind,
+      contractId: row.contractId,
+      affiliateContractFactId: row.affiliateContractFactId,
+      contractCodeSnapshot: row.contractCodeSnapshot,
+      contractNameSnapshot: row.contractNameSnapshot,
+      linkedCompanyEntityId: row.linkedCompanyEntityId,
+      linkedCompanyNameSnapshot: row.linkedCompanyNameSnapshot,
+      counterpartyName: row.counterpartyName,
+      grossReturnedAmountCents: row.grossReturnedAmountCents.toString(),
+      grossReturnedAmountYuan: centsToYuanText(row.grossReturnedAmountCents),
+      handlingFeeAmountCents: row.handlingFeeAmountCents.toString(),
+      handlingFeeAmountYuan: centsToYuanText(row.handlingFeeAmountCents),
+      netCashReceivedCents: row.netCashReceivedCents.toString(),
+      netCashReceivedYuan: centsToYuanText(row.netCashReceivedCents),
+      receivedOn: row.receivedOn,
+      reduceOriginalCost: row.reduceOriginalCost,
+      evidenceReference: row.evidenceReference,
+      evidenceFile: row.evidenceFile,
+      note: row.note,
+      createdByUserId: row.createdByUserId,
+      createdByName: row.createdBy.name,
+      createdAt: row.createdAt.toISOString(),
+      confirmedAt: row.confirmedAt?.toISOString() ?? null,
+      confirmedByName: row.confirmedBy?.name ?? null,
+      reviewNote: row.reviewNote,
+      returnedAt: row.returnedAt?.toISOString() ?? null,
+      returnedByName: row.returnedBy?.name ?? null,
+      returnReason: row.returnReason,
+      cancelledAt: row.cancelledAt?.toISOString() ?? null,
+      cancelledByName: row.cancelledBy?.name ?? null,
+      cancelReason: row.cancelReason,
+      reversedAt: row.reversedAt?.toISOString() ?? null,
+      reversedByName: row.reversedBy?.name ?? null,
+      reversalReason: row.reversalReason,
+      canConfirm,
+      canReturn,
+      canResubmit,
+      canCancel,
+      canReverse,
+      reversible,
+      reverseBlockedReason
+    };
+  }
+
+  private normalizeCommonFields(input: {
+    projectId: string;
+    sourceKind: ProjectCashReturnSourceKind;
+    contractId?: string | null;
+    affiliateContractFactId?: string | null;
+    linkedCompanyEntityId?: string | null;
+    counterpartyName?: string | null;
+    grossReturnedAmountYuan: string;
+    netCashReceivedYuan: string;
+    handlingFeeYuan: string;
+    receivedOn: string;
+    reduceOriginalCost?: boolean;
+    evidenceReference: string;
+    evidenceFileId?: string | null;
+    note?: string | null;
+  }) {
     const projectId = input.projectId?.trim();
     const evidenceReference = input.evidenceReference?.trim();
-    if (!expectedRegistrationId || !idempotencyKey || !projectId) {
-      throw new BadRequestException("请核对所属项目与资金账户状态");
+    if (!projectId) {
+      throw new BadRequestException("请选择所属项目");
     }
     if (!evidenceReference) {
       throw new BadRequestException("请填写实际到账核对文字依据");
@@ -876,18 +1549,21 @@ export class FundAccountCashReturnService {
     const note = input.note?.trim() || null;
 
     if (input.sourceKind === "inside_contract" && affiliateContractFactId) {
-      throw new BadRequestException("表内合同不能关联表外合同记录");
+      throw new BadRequestException("表内合同不能关联表外合同台账记录");
     }
-    if (input.sourceKind === "outside_contract" && (contractId || linkedCompanyEntityId)) {
-      throw new BadRequestException("表外合同不能关联表内合同或我方主体公司");
+    if (input.sourceKind === "outside_contract") {
+      if (linkedCompanyEntityId) {
+        throw new BadRequestException("表外合同不能关联我方主体公司");
+      }
+      if (contractId && affiliateContractFactId) {
+        throw new BadRequestException("表外合同请仅选择一份关联表外合同记录");
+      }
     }
     if (input.sourceKind === "other" && (contractId || affiliateContractFactId || linkedCompanyEntityId)) {
       throw new BadRequestException("其他来源无需关联合同或我方主体公司");
     }
 
     return {
-      expectedRegistrationId,
-      idempotencyKey,
       projectId,
       sourceKind: input.sourceKind,
       contractId,
@@ -905,10 +1581,35 @@ export class FundAccountCashReturnService {
     };
   }
 
+  private normalizeRegisterInput(input: RegisterProjectCashReturnDto) {
+    const expectedRegistrationId = input.expectedRegistrationId?.trim() || null;
+    const idempotencyKey = input.idempotencyKey?.trim();
+    const openingTreatment: FundReceiptOpeningTreatment = input.openingTreatment ?? "post_opening_add";
+    if (!idempotencyKey) {
+      throw new BadRequestException("请保留原提交凭据后重试");
+    }
+    if (openingTreatment === "post_opening_add" && !expectedRegistrationId) {
+      throw new BadRequestException("请核对公共现金账户最新余额版本");
+    }
+    return {
+      expectedRegistrationId,
+      openingTreatment,
+      idempotencyKey,
+      ...this.normalizeCommonFields(input)
+    };
+  }
+
+  private normalizeResubmitInput(input: ResubmitProjectCashReturnDto) {
+    return {
+      openingTreatment: (input.openingTreatment ?? "included_in_opening") as FundReceiptOpeningTreatment,
+      ...this.normalizeCommonFields(input)
+    };
+  }
+
   private async resolveSourceLink(
     tx: Tx,
     projectId: string,
-    normalized: ReturnType<FundAccountCashReturnService["normalizeRegisterInput"]>
+    normalized: ReturnType<FundAccountCashReturnService["normalizeCommonFields"]>
   ) {
     let contractId: string | null = null;
     let affiliateContractFactId: string | null = null;
@@ -928,19 +1629,47 @@ export class FundAccountCashReturnService {
             temporaryCode: true,
             name: true,
             counterparty: true,
+            contractTypeKey: true,
             companyEntityId: true,
             companyEntityName: true
           }
         });
         if (!contract) throw new BadRequestException("所选表内合同不存在、已作废或不属于本项目");
+        const effectiveVersion = await tx.contractVersion.findFirst({
+          where: { contractId: contract.id, status: "effective" },
+          orderBy: { versionNo: "desc" },
+          select: {
+            status: true,
+            signingSubjectType: true,
+            draftData: true,
+            companyEntityIdSnapshot: true
+          }
+        });
+        if (
+          !effectiveVersion ||
+          effectiveVersion.signingSubjectType !== "our_company" ||
+          isHistoricalUpwardDraft((effectiveVersion.draftData ?? null) as Prisma.JsonValue) ||
+          isBridgedChangeSupplementCarrier(contract, {
+            draftData: effectiveVersion.draftData,
+            status: effectiveVersion.status ?? "effective"
+          })
+        ) {
+          throw new BadRequestException("表内合同仅允许关联已生效的我方主体下游合同（不支持未生效草稿、对上合同、桥接补充协议载体或表外合同）");
+        }
+        const resolvedContractCompanyId =
+          contract.companyEntityId ?? effectiveVersion.companyEntityIdSnapshot ?? null;
         contractId = contract.id;
         contractCodeSnapshot = contract.code ?? contract.temporaryCode ?? null;
         contractNameSnapshot = contract.name;
         if (!counterpartyName) counterpartyName = contract.counterparty;
-        if (normalized.linkedCompanyEntityId && contract.companyEntityId && normalized.linkedCompanyEntityId !== contract.companyEntityId) {
+        if (
+          normalized.linkedCompanyEntityId &&
+          resolvedContractCompanyId &&
+          normalized.linkedCompanyEntityId !== resolvedContractCompanyId
+        ) {
           throw new BadRequestException("所选关联公司与关联合同的签约主体不一致");
         }
-        linkedCompanyEntityId = normalized.linkedCompanyEntityId ?? contract.companyEntityId ?? null;
+        linkedCompanyEntityId = normalized.linkedCompanyEntityId ?? resolvedContractCompanyId;
       } else {
         linkedCompanyEntityId = normalized.linkedCompanyEntityId;
       }
@@ -956,16 +1685,56 @@ export class FundAccountCashReturnService {
         linkedCompanyEntityId = company.id;
         linkedCompanyNameSnapshot = company.name;
       }
-    } else if (normalized.sourceKind === "outside_contract" && normalized.affiliateContractFactId) {
-      const fact = await tx.projectAffiliateContractFact.findFirst({
-        where: { id: normalized.affiliateContractFactId, projectId, status: "confirmed" },
-        select: { id: true, externalContractReference: true, counterpartyName: true }
-      });
-      if (!fact) throw new BadRequestException("所选表外合同不存在、未确认或不属于本项目");
-      affiliateContractFactId = fact.id;
-      contractCodeSnapshot = fact.externalContractReference;
-      contractNameSnapshot = fact.externalContractReference;
-      if (!counterpartyName) counterpartyName = fact.counterpartyName;
+    } else if (normalized.sourceKind === "outside_contract") {
+      if (normalized.affiliateContractFactId) {
+        const fact = await tx.projectAffiliateContractFact.findFirst({
+          where: { id: normalized.affiliateContractFactId, projectId, status: "confirmed" },
+          select: { id: true, externalContractReference: true, counterpartyName: true }
+        });
+        if (!fact) throw new BadRequestException("所选表外合同不存在、未确认或不属于本项目");
+        affiliateContractFactId = fact.id;
+        contractCodeSnapshot = fact.externalContractReference;
+        contractNameSnapshot = fact.externalContractReference;
+        if (!counterpartyName) counterpartyName = fact.counterpartyName;
+      } else if (normalized.contractId) {
+        // #665 historical outside contract stored in Contract + ContractVersion(signingSubjectType='affiliate').
+        const contract = await tx.contract.findFirst({
+          where: { id: normalized.contractId, projectId, voidedAt: null },
+          select: {
+            id: true,
+            code: true,
+            temporaryCode: true,
+            name: true,
+            counterparty: true,
+            contractTypeKey: true
+          }
+        });
+        if (!contract) throw new BadRequestException("所选表外合同不存在、已作废或不属于本项目");
+        const effectiveVersion = await tx.contractVersion.findFirst({
+          where: { contractId: contract.id, status: "effective" },
+          orderBy: { versionNo: "desc" },
+          select: {
+            status: true,
+            signingSubjectType: true,
+            draftData: true
+          }
+        });
+        if (
+          !effectiveVersion ||
+          effectiveVersion.signingSubjectType !== "affiliate" ||
+          isHistoricalUpwardDraft((effectiveVersion.draftData ?? null) as Prisma.JsonValue) ||
+          isBridgedChangeSupplementCarrier(contract, {
+            draftData: effectiveVersion.draftData,
+            status: effectiveVersion.status ?? "effective"
+          })
+        ) {
+          throw new BadRequestException("表外合同仅允许关联已生效的表外下游合同记录（不支持对上合同或桥接补充协议载体）");
+        }
+        contractId = contract.id;
+        contractCodeSnapshot = contract.code ?? contract.temporaryCode ?? null;
+        contractNameSnapshot = contract.name;
+        if (!counterpartyName) counterpartyName = contract.counterparty;
+      }
     }
 
     return {
@@ -996,25 +1765,33 @@ export class FundAccountCashReturnService {
     record: {
       id: string;
       code: string;
-      registrationId: string;
-      sourceBatchId: string;
+      status: string;
+      openingTreatment: string;
+      anchorAsOfDate: string;
+      revision: number;
+      registrationId: string | null;
+      sourceBatchId: string | null;
       grossReturnedAmountCents: bigint;
       handlingFeeAmountCents: bigint;
       netCashReceivedCents: bigint;
       idempotencyKey: string;
     },
-    balanceYuan: Prisma.Decimal
+    balanceYuan: Prisma.Decimal | null
   ) {
     return {
       id: record.id,
       code: record.code,
+      status: record.status as FundReceiptStatus,
+      openingTreatment: record.openingTreatment as FundReceiptOpeningTreatment,
+      anchorAsOfDate: record.anchorAsOfDate,
+      revision: record.revision,
       idempotencyKey: record.idempotencyKey,
       registrationId: record.registrationId,
       sourceBatchId: record.sourceBatchId,
       grossReturnedAmountYuan: centsToYuanText(record.grossReturnedAmountCents),
       handlingFeeAmountYuan: centsToYuanText(record.handlingFeeAmountCents),
       netCashReceivedYuan: centsToYuanText(record.netCashReceivedCents),
-      registeredBalanceYuan: balanceYuan.toFixed(4)
+      registeredBalanceYuan: balanceYuan ? balanceYuan.toFixed(4) : null
     };
   }
 
@@ -1024,10 +1801,10 @@ export class FundAccountCashReturnService {
     });
   }
 
-  private async requireComprehensiveDirector(tx: Tx, actorId: string) {
+  private async requireWriteRole(tx: Tx, actorId: string) {
     const roles = await this.activeRoles(tx, actorId);
-    if (!roles.includes("comprehensive_director")) {
-      throw new ForbiddenException("项目现金回流登记与冲销仅限综合部主管（公共现金保管人）办理");
+    if (!roles.some(role => FUND_RECEIPT_WRITE_ROLES.includes(role))) {
+      throw new ForbiddenException("项目现金回流登记仅限公共现金保管人（综合部主管）、出纳或财务主管办理");
     }
     return roles;
   }

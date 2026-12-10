@@ -60,7 +60,25 @@ const signedContractFileBindingState = Prisma.sql`
     pg_catalog.to_regclass('public."TemporaryContractAdvanceAttachment"') IS NOT NULL
     AND pg_catalog.to_regclass('public."TemporaryContractAdvanceExecution"') IS NOT NULL
     AND pg_catalog.to_regclass('public."TemporaryContractAdvanceRefund"') IS NOT NULL
-  ) AS "temporaryContractAdvanceFileBindings"
+  ) AS "temporaryContractAdvanceFileBindings",
+  (
+    pg_catalog.to_regclass('public."ProjectCashReturnRegistration"') IS NOT NULL
+  ) AS "projectCashReturnFileBindings",
+  (
+    pg_catalog.to_regclass('public."OfflinePaidBackfillRecord"') IS NOT NULL
+  ) AS "offlinePaidBackfillFileBindings",
+  (
+    EXISTS (
+      SELECT 1 FROM pg_catalog.pg_attribute a
+      WHERE a.attrelid = pg_catalog.to_regclass('public."RegisteredFundAdvanceReceipt"')
+        AND a.attname = 'evidenceFileId'
+        AND a.attnum > 0
+        AND NOT a.attisdropped
+    )
+  ) AS "registeredFundAdvanceFileBindings",
+  (
+    pg_catalog.to_regclass('public."NonOperatingIncomeRegistration"') IS NOT NULL
+  ) AS "nonOperatingIncomeFileBindings"
 `;
 
 /** Recognize the atomic registered-payment installation on the caller’s transaction. */
@@ -73,6 +91,10 @@ export async function readFileBindingCatalog(
     ownerSettlementVoucher?: boolean;
     signedContractFileBindings?: "absent" | "installed" | "unavailable";
     temporaryContractAdvanceFileBindings?: boolean;
+    projectCashReturnFileBindings?: boolean;
+    offlinePaidBackfillFileBindings?: boolean;
+    registeredFundAdvanceFileBindings?: boolean;
+    nonOperatingIncomeFileBindings?: boolean;
   }>>(Prisma.sql`
     /* registered_payment_voucher_catalog */
     WITH scope AS (
@@ -212,7 +234,11 @@ export async function readFileBindingCatalog(
       ...(includeSignedContractFileBindings
         ? {
             signedContractFileBindings: row.signedContractFileBindings === "installed",
-            temporaryContractAdvanceFileBindings: row.temporaryContractAdvanceFileBindings === true
+            temporaryContractAdvanceFileBindings: row.temporaryContractAdvanceFileBindings === true,
+            projectCashReturnFileBindings: row.projectCashReturnFileBindings === true,
+            offlinePaidBackfillFileBindings: row.offlinePaidBackfillFileBindings === true,
+            registeredFundAdvanceFileBindings: row.registeredFundAdvanceFileBindings === true,
+            nonOperatingIncomeFileBindings: row.nonOperatingIncomeFileBindings === true
           }
         : {})
     };

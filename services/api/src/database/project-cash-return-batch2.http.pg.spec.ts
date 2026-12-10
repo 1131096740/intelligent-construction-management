@@ -356,9 +356,12 @@ testFn(
       expect(xcAllBefore.operating.confirmedCostCents).toBe("200000000");
 
       // =========================================================================
-      // SCENARIO A: Permission checks (custodian comprehensive_director ONLY)
+      // SCENARIO A: Permission checks (employee denied; finance_staff allowed on options for historical backfill only; finance_director denied post_opening_add)
       // =========================================================================
-      await exchange("SA_FIN_OPTIONS_DENIED", "GET", `/project-cash-returns/options?projectId=${project1.id}`, 403, users.finance_staff.token);
+      await exchange("SA_EMP_OPTIONS_DENIED", "GET", `/project-cash-returns/options?projectId=${project1.id}`, 403, users.employee.token);
+      const staffOptions = await exchange("SA_FIN_OPTIONS_HISTORICAL_ONLY", "GET", `/project-cash-returns/options?projectId=${project1.id}`, 200, users.finance_staff.token);
+      expect(staffOptions.publicCash.canRegisterPostOpening).toBe(false);
+      expect(staffOptions.publicCash.canRegisterHistorical).toBe(true);
       await exchange("SA_FIN_DIR_REGISTER_DENIED", "POST", "/project-cash-returns", 403, users.finance_director.token, {
         expectedRegistrationId: (await latestPublicCashReg()).id,
         idempotencyKey: randomUUID(),
@@ -520,7 +523,8 @@ testFn(
         {
           expectedRegistrationId: regBeforeE.id,
           idempotencyKey: randomUUID(),
-          reason: "录错日期与金额，冲销重录"
+          reason: "录错日期与金额，冲销重录",
+          confirmationPassword: password
         }
       );
       expect(seReversed.status).toBe("reversed");
@@ -540,7 +544,8 @@ testFn(
         {
           expectedRegistrationId: (await latestPublicCashReg()).id,
           idempotencyKey: randomUUID(),
-          reason: "重复冲销测试"
+          reason: "重复冲销测试",
+          confirmationPassword: password
         }
       );
       await expect(ownerDb.projectCashReturnRegistration.delete({ where: { id: sdCreated.id } })).rejects.toThrow();
@@ -618,7 +623,8 @@ testFn(
         {
           expectedRegistrationId: regAfterSpend.id,
           idempotencyKey: randomUUID(),
-          reason: "尝试冲销已部分花掉的回流现金"
+          reason: "尝试冲销已部分花掉的回流现金",
+          confirmationPassword: password
         }
       );
 

@@ -3,16 +3,16 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 855,
-    "classificationOverrideCount": 205,
+    "routeCount": 868,
+    "classificationOverrideCount": 218,
     "derivedProductionPageCount": 650,
-    "classificationOverrideSha256": "8d702fc3fd3007abc74f00cb4ce9aac1cb2424b17760ad9d9b1b7203b9612215",
-    "consumerSurfaceOverrideSha256": "73045bfc75143ef912801e5fb3d62ec0b905fa72f622d45296beedfc2c6b696e",
+    "classificationOverrideSha256": "ab7a1e028683908194f75d9b9021370a00606d9562629d02fa5f409d5b4907cf",
+    "consumerSurfaceOverrideSha256": "591f30d523a519705f9ce5ee04d629fc5d75ed8d824028dce22b9fa3507b10c6",
     "usageCounts": {
       "page": 669,
       "external_takeover": 73,
       "exit_candidate": 13,
-      "internal_task": 100,
+      "internal_task": 113,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
@@ -20,7 +20,7 @@
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 98,
+      "operator_endpoint": 111,
       "none": 66
     }
   },
@@ -1254,6 +1254,84 @@
       "path": "/spot-procurements/:procurementId/receipt/pdf-refresh",
       "usage": "internal_task",
       "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
+    },
+    {
+      "method": "GET",
+      "path": "/fund-account-advance-receipts",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "GET",
+      "path": "/fund-account-advance-receipts/:id",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "GET",
+      "path": "/project-cash-returns/:id",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/cancel",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/confirm",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/resubmit",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/return",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/reversals",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/evidence-file-uploads",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/cancel",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/confirm",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/resubmit",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/return",
+      "usage": "internal_task",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
     }
   ],
   "consumerSurfaceOverrides": [
@@ -1884,6 +1962,84 @@
       "path": "/spot-procurements/:procurementId/receipt/pdf-refresh",
       "consumerSurface": "operator_endpoint",
       "reason": "legacy_spot_procurement_receipt_route_retained_after_batch1_ui_retirement"
+    },
+    {
+      "method": "GET",
+      "path": "/fund-account-advance-receipts",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "GET",
+      "path": "/fund-account-advance-receipts/:id",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "GET",
+      "path": "/project-cash-returns/:id",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/cancel",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/confirm",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/resubmit",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/return",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/reversals",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/evidence-file-uploads",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/cancel",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/confirm",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/resubmit",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/return",
+      "consumerSurface": "operator_endpoint",
+      "reason": "issue_688_historical_receipt_backend_route_awaiting_issue_690_web_consumer"
     }
   ]
 }

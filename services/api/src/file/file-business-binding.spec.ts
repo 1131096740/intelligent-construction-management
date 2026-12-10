@@ -25,13 +25,8 @@ describe("non-receipt file binding registry", () => {
         ) continue;
         // Dedicated physical retention & exclusive-collision guards protect these files without disturbing sealed central closures.
         if (model === "ContractEconomicReviewFileReference" && fieldMatch[1] === "fileId") continue;
-        if (model === "ProjectCashReturnRegistration" && fieldMatch[1] === "evidenceFileId") continue;
         if (model === "ProjectOwnerContractSupplement" && fieldMatch[1] === "fileId") continue;
         if (model === "ExternalContractApplicationFile" && fieldMatch[1] === "fileId") continue;
-        if (
-          model === "OfflinePaidBackfillRecord" &&
-          ["approvalProofFileId", "paymentVoucherFileId", "invoiceFileId", "repaymentVoucherFileId"].includes(fieldMatch[1])
-        ) continue;
         schemaBindings.push(`${model}.${fieldMatch[1]}`);
       }
     }
@@ -40,12 +35,19 @@ describe("non-receipt file binding registry", () => {
       ({ table, columns }) =>
         columns.map((column) => `${table}.${column}`)
     );
-    expect(registered).toHaveLength(106);
+    expect(registered).toHaveLength(113);
     expect(registered).toContain("GeneralProcurement.archiveFileId");
     expect(registered).toContain("ContractArchiveEvidenceFile.fileId");
     expect(registered).toContain("TemporaryContractAdvanceAttachment.fileId");
     expect(registered).toContain("TemporaryContractAdvanceExecution.voucherFileId");
     expect(registered).toContain("TemporaryContractAdvanceRefund.voucherFileId");
+    expect(registered).toContain("ProjectCashReturnRegistration.evidenceFileId");
+    expect(registered).toContain("OfflinePaidBackfillRecord.approvalProofFileId");
+    expect(registered).toContain("OfflinePaidBackfillRecord.paymentVoucherFileId");
+    expect(registered).toContain("OfflinePaidBackfillRecord.invoiceFileId");
+    expect(registered).toContain("OfflinePaidBackfillRecord.repaymentVoucherFileId");
+    expect(registered).toContain("RegisteredFundAdvanceReceipt.evidenceFileId");
+    expect(registered).toContain("NonOperatingIncomeRegistration.evidenceFileId");
     expect(registered).toContain(
       "InvoiceEvidenceRepairResolution.replacementFileId"
     );
