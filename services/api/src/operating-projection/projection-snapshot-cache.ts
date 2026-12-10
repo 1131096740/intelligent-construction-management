@@ -5,6 +5,8 @@ import { projectionPaymentDateCutoff } from "./projection-work-budget";
 import type { ProjectionFilters, ProjectionScopeInput } from "./operating-projection.reducer";
 
 const WATERMARK_SCHEMA_SENTINEL = "jg_proj_wm_v1";
+const FAST_WATERMARK_SCHEMA_SENTINEL = "jg_proj_fast_wm_v2";
+const GLOBAL_WATERMARK_PROJECT_ID = "__GLOBAL__";
 const DEFAULT_MAX_CACHE_ENTRIES = 32;
 const DEFAULT_CACHE_TTL_MS = 120_000;
 const CORRECTION_WATERMARK_PAGE_LIMIT = 500;
@@ -29,6 +31,7 @@ export interface ProjectionCacheEntry<TProjection, TContext> {
   cachedAtMs: number;
   projection: TProjection;
   context: TContext;
+  contextHydrated: boolean;
 }
 
 export interface ProjectionSnapshotCacheStats {
@@ -37,6 +40,19 @@ export interface ProjectionSnapshotCacheStats {
   misses: number;
   invalidations: number;
   evictions: number;
+  persistedHits: number;
+  singleFlightCoalesced: number;
+  fastWatermarkReads: number;
+  legacyWatermarkFallbacks: number;
+}
+
+export interface ProjectionWatermarkState {
+  digest: string;
+  source: "fast_watermark" | "legacy_mvcc";
+  globalVersion: bigint | null;
+  projectVersions: ReadonlyMap<string, bigint>;
+  projectMetadataDigest: string | null;
+  expiredBoundaryProjectIds?: readonly string[];
 }
 
 interface WatermarkRow {
@@ -58,6 +74,104 @@ interface WatermarkRow {
   expenseCostBearingWm?: string | null;
   cashReturnWm?: string | null;
   offlineBackfillWm?: string | null;
+}
+
+interface FastWatermarkProjectEntry {
+  projectId: string;
+  code: string;
+  name: string;
+  version: string | number;
+  crossedBoundary: boolean;
+}
+
+interface FastWatermarkRow {
+  watermarkSchema?: string;
+  globalVersion?: bigint | number | string | null;
+  projectRows?: FastWatermarkProjectEntry[] | string | null;
+}
+
+export function isFastProjectionWatermarkEnabled(): boolean {
+  return process.env.OPERATING_PROJECTION_FAST_WATERMARK_ENABLED !== "false";
+}
+
+export function hasFastWatermarkDelegate(client: unknown): boolean {
+  if (!client || typeof client !== "object") return false;
+  const candidate = (
+    client as {
+      projectLedgerWatermark?: { findUnique?: unknown };
+    }
+  ).projectLedgerWatermark;
+  return typeof candidate?.findUnique === "function";
+}
+
+function freezeCollectionMutator(target: object, method: string): void {
+  if (Object.isFrozen(target) || Object.prototype.hasOwnProperty.call(target, method)) {
+    return;
+  }
+  Object.defineProperty(target, method, {
+    value: () => {
+      throw new TypeError(`经营投影缓存快照为只读对象，禁止调用 ${method}`);
+    },
+    writable: false,
+    configurable: false
+  });
+}
+
+/**
+ * Recursively freezes a cached projection/context object graph in place so warm hits
+ * can be served in O(1) without synchronous multi-MB `structuredClone` event-loop stalls.
+ * `Map` and `Set` mutator methods are explicitly sealed so caller code can never
+ * silently mutate shared cache state.
+ */
+export function deepFreezeSnapshot<T>(value: T, seen = new WeakSet<object>()): T {
+  if (value === null || value === undefined || typeof value !== "object") {
+    return value;
+  }
+  const obj = value as unknown as object;
+  if (seen.has(obj) || Object.isFrozen(obj)) {
+    return value;
+  }
+  seen.add(obj);
+
+  if (obj instanceof Date) {
+    freezeCollectionMutator(obj, "setTime");
+    freezeCollectionMutator(obj, "setFullYear");
+    freezeCollectionMutator(obj, "setUTCFullYear");
+    return Object.freeze(value);
+  }
+
+  if (obj instanceof Map) {
+    for (const [k, v] of obj.entries()) {
+      deepFreezeSnapshot(k, seen);
+      deepFreezeSnapshot(v, seen);
+    }
+    freezeCollectionMutator(obj, "set");
+    freezeCollectionMutator(obj, "delete");
+    freezeCollectionMutator(obj, "clear");
+    return Object.freeze(value);
+  }
+
+  if (obj instanceof Set) {
+    for (const item of obj.values()) {
+      deepFreezeSnapshot(item, seen);
+    }
+    freezeCollectionMutator(obj, "add");
+    freezeCollectionMutator(obj, "delete");
+    freezeCollectionMutator(obj, "clear");
+    return Object.freeze(value);
+  }
+
+  if (Array.isArray(obj)) {
+    for (let index = 0; index < obj.length; index += 1) {
+      deepFreezeSnapshot(obj[index], seen);
+    }
+    return Object.freeze(value);
+  }
+
+  for (const key of Object.keys(obj)) {
+    deepFreezeSnapshot((obj as Record<string, unknown>)[key], seen);
+  }
+  return Object.freeze(value);
 }
 
 function canonicalFilters(filters: ProjectionFilters | undefined): Record<string, string | null> {
@@ -92,6 +206,133 @@ export function buildProjectionCacheSlotKey(input: ProjectionCacheSlotKeyInput):
     readAtKey: input.hasFixedReadAt ? input.readAt.toISOString() : "live"
   };
   return createHash("sha256").update(JSON.stringify(payload), "utf8").digest("hex");
+}
+
+function parseFastProjectRows(raw: FastWatermarkRow["projectRows"]): FastWatermarkProjectEntry[] | null {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === "string") {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as FastWatermarkProjectEntry[]) : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * O(1) transactional watermark probe: reads `ProjectLedgerWatermark` by PK for
+ * `'__GLOBAL__'` and the requested projects together with active `Project` metadata
+ * (`code`, `name`) in a single indexed SQL query.
+ *
+ * Returns `null` when fast watermarks are disabled, when running against minimal unit-test
+ * mocks without `ProjectLedgerWatermark`, or when a future intraday boundary (`nextBoundaryAt`)
+ * has crossed `readAt` (triggering automatic fallback to the legacy MVCC watermark).
+ */
+async function tryReadFastProjectionWatermark(
+  tx: Prisma.TransactionClient,
+  sortedProjectIds: readonly string[],
+  readAt: Date
+): Promise<
+  | { kind: "ok"; state: ProjectionWatermarkState }
+  | { kind: "crossed_boundary"; expiredBoundaryProjectIds: string[] }
+  | { kind: "unavailable" }
+> {
+  if (!isFastProjectionWatermarkEnabled()) return { kind: "unavailable" };
+
+  const readAtIso = readAt.toISOString();
+  const rows = await tx.$queryRaw<FastWatermarkRow[]>(Prisma.sql`
+    SELECT
+      ${FAST_WATERMARK_SCHEMA_SENTINEL}::text AS "watermarkSchema",
+      (SELECT w."version"
+         FROM public."ProjectLedgerWatermark" w
+         WHERE w."projectId" = ${GLOBAL_WATERMARK_PROJECT_ID}) AS "globalVersion",
+      COALESCE(
+        (SELECT jsonb_agg(
+          jsonb_build_object(
+            'projectId', p."id",
+            'code', p."code",
+            'name', p."name",
+            'version', COALESCE(w."version", 0)::text,
+            'crossedBoundary', (
+              w."nextBoundaryAt" IS NOT NULL
+              AND w."nextBoundaryAt" <= (${readAtIso}::timestamptz AT TIME ZONE 'UTC')::TIMESTAMP(3)
+            )
+          )
+          ORDER BY p."id"
+        )
+        FROM public."Project" p
+        LEFT JOIN public."ProjectLedgerWatermark" w ON w."projectId" = p."id"
+        WHERE p."id" IN (${Prisma.join(sortedProjectIds)})
+          AND p."isActive" = TRUE),
+        '[]'::jsonb
+      ) AS "projectRows"
+  `);
+
+  const row = Array.isArray(rows) ? rows[0] : undefined;
+  if (
+    !row ||
+    row.watermarkSchema !== FAST_WATERMARK_SCHEMA_SENTINEL ||
+    row.globalVersion === null ||
+    row.globalVersion === undefined
+  ) {
+    return { kind: "unavailable" };
+  }
+
+  const parsedProjects = parseFastProjectRows(row.projectRows);
+  if (!parsedProjects) return { kind: "unavailable" };
+
+  const globalVersion = BigInt(row.globalVersion);
+  const projectVersions = new Map<string, bigint>();
+  const metadataParts: string[] = [];
+  const versionParts: string[] = [];
+  const expiredBoundaryProjectIds: string[] = [];
+
+  for (const entry of parsedProjects) {
+    if (!entry || typeof entry.projectId !== "string") return { kind: "unavailable" };
+    if (entry.crossedBoundary) {
+      expiredBoundaryProjectIds.push(entry.projectId);
+      continue;
+    }
+    const version = BigInt(entry.version ?? 0);
+    projectVersions.set(entry.projectId, version);
+    metadataParts.push(`${entry.projectId}:${entry.code ?? ""}:${entry.name ?? ""}`);
+    versionParts.push(`${entry.projectId}:${version.toString()}`);
+  }
+
+  if (expiredBoundaryProjectIds.length > 0) {
+    // A future-dated fact, affiliate assignment, or operational payment boundary crossed readAt;
+    // fall back to exact MVCC watermark calculation and report expired projects for boundary advance.
+    return { kind: "crossed_boundary", expiredBoundaryProjectIds };
+  }
+
+  const projectMetadataDigest = createHash("sha256")
+    .update(JSON.stringify(metadataParts), "utf8")
+    .digest("hex");
+
+  const digest = createHash("sha256")
+    .update(
+      JSON.stringify([
+        FAST_WATERMARK_SCHEMA_SENTINEL,
+        globalVersion.toString(),
+        versionParts,
+        projectMetadataDigest
+      ]),
+      "utf8"
+    )
+    .digest("hex");
+
+  return {
+    kind: "ok",
+    state: {
+      digest,
+      source: "fast_watermark",
+      globalVersion,
+      projectVersions,
+      projectMetadataDigest
+    }
+  };
 }
 
 async function readCorrectionWatermark(
@@ -152,27 +393,17 @@ async function readCorrectionWatermark(
   return digests.join("|");
 }
 
-/**
- * Reads a transactionally exact MVCC ledger watermark inside the caller's READ ONLY RepeatableRead
- * transaction. Uses only tables, columns, and SECURITY DEFINER functions already queried by
- * OperatingProjectionService so least-privilege runtime roles (`jiangkong_runtime`) never require
- * any additional grants.
- *
- * Returns `null` when running against minimal unit-test mocks or when the watermark cannot be
- * verified, causing the caller to fall back cleanly to uncached authoritative computation.
- */
-export async function readProjectionLedgerWatermark(
+async function readLegacyProjectionLedgerWatermark(
   tx: Prisma.TransactionClient,
   input: {
-    projectIds: readonly string[];
+    sortedProjectIds: readonly string[];
     cutoffAt: Date;
     readAt: Date;
     companyEntityId?: string;
     includeDetailTables: boolean;
   }
-): Promise<string | null> {
-  if (!input.projectIds.length) return null;
-  const sortedProjectIds = [...input.projectIds].sort();
+): Promise<ProjectionWatermarkState | null> {
+  const { sortedProjectIds } = input;
   const paymentCutoffAt = projectionPaymentDateCutoff(input.cutoffAt);
 
   const rows = await tx.$queryRaw<WatermarkRow[]>(Prisma.sql`
@@ -321,7 +552,7 @@ export async function readProjectionLedgerWatermark(
     return null;
   }
 
-  return createHash("sha256")
+  const digest = createHash("sha256")
     .update(
       JSON.stringify([
         row.factWm ?? "",
@@ -346,6 +577,141 @@ export async function readProjectionLedgerWatermark(
       "utf8"
     )
     .digest("hex");
+
+  return {
+    digest,
+    source: "legacy_mvcc",
+    globalVersion: null,
+    projectVersions: new Map(),
+    projectMetadataDigest: null
+  };
+}
+
+/**
+ * Reads a transactionally exact MVCC ledger watermark inside the caller's READ ONLY
+ * RepeatableRead transaction. Prefers the O(1) `ProjectLedgerWatermark` PK lookup
+ * (1 SQL query, zero correlated subqueries) and falls back cleanly to the legacy
+ * 17-table MVCC scan when disabled, on future-dated boundaries, or in minimal mocks.
+ */
+export async function readProjectionWatermarkState(
+  tx: Prisma.TransactionClient,
+  input: {
+    projectIds: readonly string[];
+    cutoffAt: Date;
+    readAt: Date;
+    companyEntityId?: string;
+    includeDetailTables: boolean;
+  }
+): Promise<ProjectionWatermarkState | null> {
+  if (!input.projectIds.length) return null;
+  const sortedProjectIds = [...input.projectIds].sort();
+
+  let expiredBoundaryProjectIds: string[] | undefined;
+  if (hasFastWatermarkDelegate(tx)) {
+    const fastProbe = await tryReadFastProjectionWatermark(tx, sortedProjectIds, input.readAt);
+    if (fastProbe.kind === "ok") {
+      return fastProbe.state;
+    }
+    if (fastProbe.kind === "crossed_boundary") {
+      expiredBoundaryProjectIds = fastProbe.expiredBoundaryProjectIds;
+    }
+  }
+
+  const legacyState = await readLegacyProjectionLedgerWatermark(tx, {
+    sortedProjectIds,
+    cutoffAt: input.cutoffAt,
+    readAt: input.readAt,
+    companyEntityId: input.companyEntityId,
+    includeDetailTables: input.includeDetailTables
+  });
+  if (!legacyState) return null;
+  return expiredBoundaryProjectIds?.length
+    ? { ...legacyState, expiredBoundaryProjectIds }
+    : legacyState;
+}
+
+export async function readProjectionLedgerWatermark(
+  tx: Prisma.TransactionClient,
+  input: {
+    projectIds: readonly string[];
+    cutoffAt: Date;
+    readAt: Date;
+    companyEntityId?: string;
+    includeDetailTables: boolean;
+  }
+): Promise<string | null> {
+  const state = await readProjectionWatermarkState(tx, input);
+  return state?.digest ?? null;
+}
+
+export interface SingleFlightLeaderHandle<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (error: unknown) => void;
+  finish: () => void;
+}
+
+/**
+ * Bounded Single-Flight coalescer keyed by `${cacheSlotKey}:${watermark}` so concurrent
+ * cache misses on the exact same MVCC watermark perform ONE authoritative rebuild instead
+ * of a thundering herd.
+ */
+export class ProjectionSingleFlight<T> {
+  private readonly inflight = new Map<string, Promise<T>>();
+
+  get(key: string): Promise<T> | undefined {
+    return this.inflight.get(key);
+  }
+
+  size(): number {
+    return this.inflight.size;
+  }
+
+  begin(key: string): SingleFlightLeaderHandle<T> {
+    let resolveFn!: (value: T) => void;
+    let rejectFn!: (error: unknown) => void;
+    const promise = new Promise<T>((resolve, reject) => {
+      resolveFn = resolve;
+      rejectFn = reject;
+    });
+    // Prevent unhandled rejection warnings if a leader fails with zero attached followers.
+    promise.catch(() => undefined);
+    this.inflight.set(key, promise);
+    let finished = false;
+    return {
+      promise,
+      resolve: (value: T) => {
+        if (!finished) {
+          finished = true;
+          if (this.inflight.get(key) === promise) {
+            this.inflight.delete(key);
+          }
+          resolveFn(value);
+        }
+      },
+      reject: (error: unknown) => {
+        if (!finished) {
+          finished = true;
+          if (this.inflight.get(key) === promise) {
+            this.inflight.delete(key);
+          }
+          rejectFn(error);
+        }
+      },
+      finish: () => {
+        if (!finished) {
+          finished = true;
+          if (this.inflight.get(key) === promise) {
+            this.inflight.delete(key);
+          }
+        }
+      }
+    };
+  }
+
+  clear(): void {
+    this.inflight.clear();
+  }
 }
 
 export class ProjectionSnapshotCache<TProjection, TContext> {
@@ -354,6 +720,10 @@ export class ProjectionSnapshotCache<TProjection, TContext> {
   private misses = 0;
   private invalidations = 0;
   private evictions = 0;
+  private persistedHits = 0;
+  private singleFlightCoalesced = 0;
+  private fastWatermarkReads = 0;
+  private legacyWatermarkFallbacks = 0;
 
   constructor(
     private readonly maxEntries = DEFAULT_MAX_CACHE_ENTRIES,
@@ -374,7 +744,8 @@ export class ProjectionSnapshotCache<TProjection, TContext> {
 
   match(
     slotKey: string,
-    currentWatermark: string
+    currentWatermark: string,
+    options?: { requireFullContext?: boolean }
   ): { projection: TProjection; context: TContext } | null {
     const entry = this.entries.get(slotKey);
     if (!entry) {
@@ -393,13 +764,19 @@ export class ProjectionSnapshotCache<TProjection, TContext> {
       this.misses += 1;
       return null;
     }
-    // Refresh LRU order on hit.
+    if (options?.requireFullContext && !entry.contextHydrated) {
+      // Do not serve a hollow Tier-2 persisted context to callers needing hydrated
+      // readContext fields (e.g. readAdditional); keep the overview entry intact and miss.
+      this.misses += 1;
+      return null;
+    }
+    // Refresh LRU order on hit. Zero structuredClone: entry is deeply frozen read-only.
     this.entries.delete(slotKey);
     this.entries.set(slotKey, entry);
     this.hits += 1;
     return {
-      projection: structuredClone(entry.projection),
-      context: structuredClone(entry.context)
+      projection: entry.projection,
+      context: entry.context
     };
   }
 
@@ -407,11 +784,28 @@ export class ProjectionSnapshotCache<TProjection, TContext> {
     this.misses += 1;
   }
 
+  recordPersistedHit(): void {
+    this.persistedHits += 1;
+  }
+
+  recordSingleFlightCoalesced(): void {
+    this.singleFlightCoalesced += 1;
+  }
+
+  recordWatermarkSource(source: ProjectionWatermarkState["source"]): void {
+    if (source === "fast_watermark") {
+      this.fastWatermarkReads += 1;
+    } else {
+      this.legacyWatermarkFallbacks += 1;
+    }
+  }
+
   set(
     slotKey: string,
     watermark: string,
     projection: TProjection,
-    context: TContext
+    context: TContext,
+    options?: { contextHydrated?: boolean }
   ): void {
     if (this.entries.has(slotKey)) {
       this.entries.delete(slotKey);
@@ -425,8 +819,9 @@ export class ProjectionSnapshotCache<TProjection, TContext> {
     this.entries.set(slotKey, {
       watermark,
       cachedAtMs: this.now(),
-      projection: structuredClone(projection),
-      context: structuredClone(context)
+      projection: deepFreezeSnapshot(projection),
+      context: deepFreezeSnapshot(context),
+      contextHydrated: options?.contextHydrated ?? true
     });
   }
 
@@ -440,7 +835,11 @@ export class ProjectionSnapshotCache<TProjection, TContext> {
       hits: this.hits,
       misses: this.misses,
       invalidations: this.invalidations,
-      evictions: this.evictions
+      evictions: this.evictions,
+      persistedHits: this.persistedHits,
+      singleFlightCoalesced: this.singleFlightCoalesced,
+      fastWatermarkReads: this.fastWatermarkReads,
+      legacyWatermarkFallbacks: this.legacyWatermarkFallbacks
     };
   }
 }

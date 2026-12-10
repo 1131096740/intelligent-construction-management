@@ -85,7 +85,7 @@ describe("ProjectionSnapshotCache & watermark validation (#558)", () => {
     );
   });
 
-  it("deep-clones cached payloads, invalidates immediately on watermark change, and enforces TTL & LRU bounds", () => {
+  it("deep-freezes cached payloads without structuredClone, invalidates immediately on watermark change, and enforces TTL & LRU bounds", () => {
     let nowMs = 1_000;
     const cache = new ProjectionSnapshotCache<{ amount: bigint; nested: { x: number } }, { ids: Set<string> }>(
       2,
@@ -93,16 +93,26 @@ describe("ProjectionSnapshotCache & watermark validation (#558)", () => {
       () => nowMs
     );
 
-    cache.set("k1", "wm-a", { amount: 100n, nested: { x: 1 } }, { ids: new Set(["a"]) });
+    const payload = { amount: 100n, nested: { x: 1 } };
+    const context = { ids: new Set(["a"]) };
+    cache.set("k1", "wm-a", payload, context);
     expect(cache.hasCandidate("k1")).toBe(true);
 
     const hit1 = cache.match("k1", "wm-a");
     expect(hit1).not.toBeNull();
     expect(hit1!.projection.amount).toBe(100n);
-    hit1!.projection.nested.x = 999;
-    hit1!.context.ids.add("mutated");
+    // Zero-copy read-only frozen reference (no structuredClone overhead)
+    expect(hit1!.projection).toBe(payload);
+    expect(Object.isFrozen(hit1!.projection)).toBe(true);
+    expect(Object.isFrozen(hit1!.projection.nested)).toBe(true);
+    expect(() => {
+      hit1!.projection.nested.x = 999;
+    }).toThrow(TypeError);
+    expect(() => {
+      hit1!.context.ids.add("mutated");
+    }).toThrow(TypeError);
 
-    // Stored cache entry must remain untouched by caller mutations.
+    // Stored cache entry remains untouched by attempted caller mutations.
     const hit2 = cache.match("k1", "wm-a");
     expect(hit2!.projection.nested.x).toBe(1);
     expect([...hit2!.context.ids]).toEqual(["a"]);

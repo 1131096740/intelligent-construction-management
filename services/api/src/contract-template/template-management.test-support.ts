@@ -958,7 +958,7 @@ export class TemplateSyntheticStore {
         // Synthetic store skips projection snapshot cache (returns no watermark sentinel).
         return [];
       }
-      if (createHash("sha256").update(text).digest("hex") === "99ce1d186e39da21ecd9d744b2ddaf79317433046c5e5c528a45cd2350b04e4c") {
+      if (createHash("sha256").update(text).digest("hex") === "5eaf34373ba7111354b062dce6e42adaca406ab8d8a139d9115c1dd39da9b07e") {
         const [projectId, cutoffAt, paymentCutoffAt, readAt, createdAt, factLimit, impactReadAt, impactLimit, maxFacts, maxImpacts] = query.values;
         if (query.values.length !== 10 || typeof projectId !== "string" || !(cutoffAt instanceof Date) || !(paymentCutoffAt instanceof Date) || !(readAt instanceof Date) || !(createdAt instanceof Date) || !(impactReadAt instanceof Date) || createdAt.getTime() !== readAt.getTime() || impactReadAt.getTime() !== readAt.getTime() || factLimit !== 20001 || impactLimit !== 100001 || maxFacts !== 20000 || maxImpacts !== 100000) throw new Error("合成经营读取预算参数不符");
         const facts = (this.rows.operatingFact ?? []).filter(row => row.projectId === projectId && row.status === "confirmed" && (Number(row.occurredAt) <= cutoffAt.getTime() || (row.sourceType === "payment_execution" && Number(row.occurredAt) <= paymentCutoffAt.getTime())) && Number(row.confirmedAt) <= readAt.getTime() && Number(row.createdAt) <= readAt.getTime());

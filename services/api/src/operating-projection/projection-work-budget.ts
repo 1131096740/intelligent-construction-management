@@ -66,15 +66,20 @@ export async function preflightProjectionWork(
       THEN 0::bigint ELSE
         COALESCE((SELECT SUM(
           pg_column_size(fact)
-            + GREATEST(0, COALESCE(octet_length(fact."sourceSnapshot"::text), 0) - COALESCE(pg_column_size(fact."sourceSnapshot"), 0))
-            + GREATEST(0, COALESCE(octet_length(fact."subjectSnapshot"::text), 0) - COALESCE(pg_column_size(fact."subjectSnapshot"), 0))
-            + GREATEST(0, COALESCE(octet_length(fact."basisSnapshot"::text), 0) - COALESCE(pg_column_size(fact."basisSnapshot"), 0))
+            + CASE WHEN pg_column_compression(fact."sourceSnapshot") IS NULL THEN 0
+                ELSE GREATEST(0, COALESCE(octet_length(fact."sourceSnapshot"::text), 0) - COALESCE(pg_column_size(fact."sourceSnapshot"), 0)) END
+            + CASE WHEN pg_column_compression(fact."subjectSnapshot") IS NULL THEN 0
+                ELSE GREATEST(0, COALESCE(octet_length(fact."subjectSnapshot"::text), 0) - COALESCE(pg_column_size(fact."subjectSnapshot"), 0)) END
+            + CASE WHEN pg_column_compression(fact."basisSnapshot") IS NULL THEN 0
+                ELSE GREATEST(0, COALESCE(octet_length(fact."basisSnapshot"::text), 0) - COALESCE(pg_column_size(fact."basisSnapshot"), 0)) END
         )
           FROM fact_ids JOIN "OperatingFact" fact ON fact.id = fact_ids.id), 0) +
         COALESCE((SELECT SUM(
           pg_column_size(impact)
-            + GREATEST(0, COALESCE(octet_length(impact."impactSnapshot"::text), 0) - COALESCE(pg_column_size(impact."impactSnapshot"), 0))
-            + GREATEST(0, COALESCE(octet_length(impact."description"), 0) - COALESCE(pg_column_size(impact."description"), 0))
+            + CASE WHEN pg_column_compression(impact."impactSnapshot") IS NULL THEN 0
+                ELSE GREATEST(0, COALESCE(octet_length(impact."impactSnapshot"::text), 0) - COALESCE(pg_column_size(impact."impactSnapshot"), 0)) END
+            + CASE WHEN pg_column_compression(impact."description") IS NULL THEN 0
+                ELSE GREATEST(0, COALESCE(octet_length(impact."description"), 0) - COALESCE(pg_column_size(impact."description"), 0)) END
         )
           FROM impact_ids JOIN "OperatingImpactEntry" impact ON impact.id = impact_ids.id), 0)
       END::bigint AS "workBytes"

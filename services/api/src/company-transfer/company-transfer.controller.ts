@@ -1,13 +1,17 @@
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { CompanyTransferNotificationService } from "./company-transfer-notification.service";
-import * as ExcelJS from "exceljs";
-import { appendLedgerWorksheet, buildLedgerWorkbook, XLSX_MIME } from "../core-flow/ledger-excel";
-import { applyExcelWorkbookWatermark } from "../common/export-watermark";
-import { resolveWatermarkActorSafely } from "../common/pdf-watermark";
+import {
+  createRequestAbortSignal,
+  streamLedgerWorkbook,
+  XLSX_MIME,
+  type AbortableHttpRequest,
+  type AbortableHttpResponse
+} from "../core-flow/ledger-excel";
+import { resolveStreamLedgerWatermark } from "../core-flow/business-ledger-export";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
-import { BadRequestException, Body, Controller, Get, Optional, Param, Post, Query, Res, StreamableFile } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Optional, Param, Post, Query, Req, Res } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CompanyTransferService, type CreateCompanyTransfer } from "./company-transfer.service";
@@ -18,66 +22,88 @@ export class CompanyTransferController {
   constructor(private readonly service: CompanyTransferService, private readonly reader: CompanyTransferReadService, private readonly audit: AuditService, private readonly prisma: PrismaService, private readonly corrections: CompanyTransferCorrectionService,
     @Optional() private readonly notifications?: CompanyTransferNotificationService) { }
   @Get() list(@CurrentUser() u: AuthenticatedUser, @Query() q: { projectId?: string; companyId?: string; asOf?: string; projectsOnly?: string; page?: string; transferId?: string; originalSource?: string }) { return this.reader.list(u.id, q); }
-  @Get("export") async export(@CurrentUser() u: AuthenticatedUser, @Query() q: { projectId?: string; companyId?: string; asOf?: string; projectsOnly?: string }, @Res({ passthrough: true }) response: { set: (v: Record<string, string>) => void }) {
+  @Get("export") async export(
+    @CurrentUser() u: AuthenticatedUser,
+    @Query() q: { projectId?: string; companyId?: string; asOf?: string; projectsOnly?: string },
+    @Res({ passthrough: true }) response: AbortableHttpResponse & { set: (v: Record<string, string>) => void },
+    @Req() request?: AbortableHttpRequest
+  ) {
     const result = await this.reader.list(u.id, q, true), amount = (s: string) => formatMoneyCentsAsYuan(BigInt(s));
     const moneyColumn = { kind: "number" as const, numFmt: "#,##0.00" };
-    const buffer = await buildLedgerWorkbook({ sheetName: "公司互转台账", columns: [{ header: "申请编号", key: "code" }, { header: "类别", key: "kindLabel" }, { header: "转出公司", key: "sourceCompany" }, { header: "代还债务人", key: "repaymentDebtorCompany" }, { header: "转出归属", key: "sourceScope" }, { header: "转入公司", key: "destinationCompany" }, { header: "转入归属", key: "destinationScope" }, { header: "申请金额（元）", key: "amount", ...moneyColumn }, { header: "已出款（元）", key: "sent", ...moneyColumn }, { header: "已到账（元）", key: "received", ...moneyColumn }, { header: "已退回（元）", key: "returned", ...moneyColumn }, { header: "在途（元）", key: "transit", ...moneyColumn }, { header: "状态", key: "statusLabel" }, { header: "用途", key: "reason" }, { header: "基准日", key: "asOf" }], rows: result.rows.map(r => ({ ...r, amount: amount(r.amountCents), sent: amount(r.sentCents), received: amount(r.receivedCents), returned: amount(r.returnedCents), transit: amount(r.inTransitCents), asOf: result.asOf })) });
-    const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
-    appendLedgerWorksheet(workbook, {
-      sheetName: "资金往来余额",
-      totals: false,
-      columns: [
-        { header: "公司", key: "companyName" },
-        { header: "资金归属", key: "scope" },
-        { header: "互转资金净变化（元）", key: "cashChange", ...moneyColumn },
-        { header: "在途（元）", key: "inTransit", ...moneyColumn },
-        { header: "借款应收（元）", key: "receivable", ...moneyColumn },
-        { header: "借款应还（元）", key: "payable", ...moneyColumn },
-        { header: "代付应收（元）", key: "legacyReceivable", ...moneyColumn },
-        { header: "代付应还（元）", key: "legacyPayable", ...moneyColumn },
-        { header: "第三家代还应收（元）", key: "onBehalfReceivable", ...moneyColumn },
-        { header: "第三家代还应还（元）", key: "onBehalfPayable", ...moneyColumn },
-        { header: "基准日", key: "asOf" }
-      ],
-      rows: result.balances.map(b => ({
-        companyName: b.companyName,
-        scope: b.projectId ? result.projects.find(p => p.id === b.projectId)?.name ?? "项目资金" : "公司自有资金",
-        cashChange: amount(b.cashChangeCents),
-        inTransit: amount(b.inTransitCents),
-        receivable: amount(b.receivableCents),
-        payable: amount(b.payableCents),
-        legacyReceivable: amount(b.legacyReceivableCents ?? "0"),
-        legacyPayable: amount(b.legacyPayableCents ?? "0"),
-        onBehalfReceivable: amount(b.onBehalfReceivableCents ?? "0"),
-        onBehalfPayable: amount(b.onBehalfPayableCents ?? "0"),
-        asOf: result.asOf
-      }))
-    });
-    appendLedgerWorksheet(workbook, {
-      sheetName: "已有往来归还余额",
-      totals: false,
-      columns: [
-        { header: "原往来", key: "reference" },
-        { header: "归还方公司", key: "sourceCompany" },
-        { header: "收款方公司", key: "destinationCompany" },
-        { header: "基准日未清（元）", key: "remaining", ...moneyColumn },
-        { header: "当前可申请（元）", key: "available", ...moneyColumn },
-        { header: "基准日", key: "asOf" }
-      ],
-      rows: result.legacyOptions.map(r => ({
-        reference: r.reference,
-        sourceCompany: result.companies.find(c => c.id === r.sourceCompanyId)?.name ?? "原公司",
-        destinationCompany: result.companies.find(c => c.id === r.destinationCompanyId)?.name ?? "原公司",
-        remaining: amount(r.remainingCents),
-        available: amount(r.availableCents),
-        asOf: result.asOf
-      }))
-    });
-    const watermarkActor = await resolveWatermarkActorSafely(this.prisma, u.id, { name: u.name, phone: u.phone });
-    applyExcelWorkbookWatermark(workbook, watermarkActor);
-    const output = Buffer.from(await workbook.xlsx.writeBuffer());
+    const watermark = await resolveStreamLedgerWatermark(this.prisma, u.id, { name: u.name, phone: u.phone });
     await this.audit.record(this.prisma, { actorUserId: u.id, action: "company_transfer.export", businessType: "company_transfer", metadata: { projectId: q.projectId, companyId: q.companyId, asOf: result.asOf, rows: result.rows.length } });
-    response.set({ "Content-Type": XLSX_MIME, "Content-Length": String(output.length), "Content-Disposition": "attachment; filename=company-transfers.xlsx" }); return new StreamableFile(output);
+    const { signal, abort, dispose } = createRequestAbortSignal(request, response);
+    try {
+      const streamed = await streamLedgerWorkbook({
+        signal,
+        watermark,
+        sheets: [
+          {
+            sheetName: "公司互转台账",
+            totals: false,
+            columns: [{ header: "申请编号", key: "code" }, { header: "类别", key: "kindLabel" }, { header: "转出公司", key: "sourceCompany" }, { header: "代还债务人", key: "repaymentDebtorCompany" }, { header: "转出归属", key: "sourceScope" }, { header: "转入公司", key: "destinationCompany" }, { header: "转入归属", key: "destinationScope" }, { header: "申请金额（元）", key: "amount", ...moneyColumn }, { header: "已出款（元）", key: "sent", ...moneyColumn }, { header: "已到账（元）", key: "received", ...moneyColumn }, { header: "已退回（元）", key: "returned", ...moneyColumn }, { header: "在途（元）", key: "transit", ...moneyColumn }, { header: "状态", key: "statusLabel" }, { header: "用途", key: "reason" }, { header: "基准日", key: "asOf" }],
+            rows: result.rows.map(r => ({ ...r, amount: amount(r.amountCents), sent: amount(r.sentCents), received: amount(r.receivedCents), returned: amount(r.returnedCents), transit: amount(r.inTransitCents), asOf: result.asOf }))
+          },
+          {
+            sheetName: "资金往来余额",
+            totals: false,
+            columns: [
+              { header: "公司", key: "companyName" },
+              { header: "资金归属", key: "scope" },
+              { header: "互转资金净变化（元）", key: "cashChange", ...moneyColumn },
+              { header: "在途（元）", key: "inTransit", ...moneyColumn },
+              { header: "借款应收（元）", key: "receivable", ...moneyColumn },
+              { header: "借款应还（元）", key: "payable", ...moneyColumn },
+              { header: "代付应收（元）", key: "legacyReceivable", ...moneyColumn },
+              { header: "代付应还（元）", key: "legacyPayable", ...moneyColumn },
+              { header: "第三家代还应收（元）", key: "onBehalfReceivable", ...moneyColumn },
+              { header: "第三家代还应还（元）", key: "onBehalfPayable", ...moneyColumn },
+              { header: "基准日", key: "asOf" }
+            ],
+            rows: result.balances.map(b => ({
+              companyName: b.companyName,
+              scope: b.projectId ? result.projects.find(p => p.id === b.projectId)?.name ?? "项目资金" : "公司自有资金",
+              cashChange: amount(b.cashChangeCents),
+              inTransit: amount(b.inTransitCents),
+              receivable: amount(b.receivableCents),
+              payable: amount(b.payableCents),
+              legacyReceivable: amount(b.legacyReceivableCents ?? "0"),
+              legacyPayable: amount(b.legacyPayableCents ?? "0"),
+              onBehalfReceivable: amount(b.onBehalfReceivableCents ?? "0"),
+              onBehalfPayable: amount(b.onBehalfPayableCents ?? "0"),
+              asOf: result.asOf
+            }))
+          },
+          {
+            sheetName: "已有往来归还余额",
+            totals: false,
+            columns: [
+              { header: "原往来", key: "reference" },
+              { header: "归还方公司", key: "sourceCompany" },
+              { header: "收款方公司", key: "destinationCompany" },
+              { header: "基准日未清（元）", key: "remaining", ...moneyColumn },
+              { header: "当前可申请（元）", key: "available", ...moneyColumn },
+              { header: "基准日", key: "asOf" }
+            ],
+            rows: result.legacyOptions.map(r => ({
+              reference: r.reference,
+              sourceCompany: result.companies.find(c => c.id === r.sourceCompanyId)?.name ?? "原公司",
+              destinationCompany: result.companies.find(c => c.id === r.destinationCompanyId)?.name ?? "原公司",
+              remaining: amount(r.remainingCents),
+              available: amount(r.availableCents),
+              asOf: result.asOf
+            }))
+          }
+        ]
+      });
+      void streamed.done.finally(dispose).catch(() => undefined);
+      response.set({ "Content-Type": XLSX_MIME, "Content-Disposition": "attachment; filename=company-transfers.xlsx" });
+      return streamed.file;
+    } catch (error) {
+      abort();
+      dispose();
+      throw error;
+    }
   }
   @Get(":id")
   detail(@CurrentUser() actor: AuthenticatedUser, @Param("id") id: string) {

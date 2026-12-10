@@ -8754,3 +8754,26 @@ model DutyNotificationOutbox {
   @@index([status, nextAttemptAt, id], map: "DutyNotificationOutbox_status_nextAttemptAt_id_idx")
   @@index([noticeKind, status, nextAttemptAt], map: "DutyNotificationOutbox_kind_status_nextAttemptAt_idx")
 }
+
+model ProjectLedgerWatermark {
+  projectId      String    @id
+  version        BigInt    @default(1)
+  nextBoundaryAt DateTime?
+  updatedAt      DateTime  @default(now()) @updatedAt
+}
+
+model ProjectOperatingProjectionSnapshot {
+  projectId               String
+  numericProtocolVersion  Int      @db.SmallInt
+  businessDate            String
+  projectWatermarkVersion BigInt
+  globalWatermarkVersion  BigInt
+  projectMetadataDigest   String
+  contextFingerprint      String
+  projectionPayload       Json
+  computedAt              DateTime @default(now())
+  updatedAt               DateTime @default(now()) @updatedAt
+
+  @@id([projectId, numericProtocolVersion])
+  @@index([businessDate, updatedAt], map: "ProjectOperatingProjectionSnapshot_businessDate_updatedAt_idx")
+}
