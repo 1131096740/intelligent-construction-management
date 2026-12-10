@@ -577,8 +577,9 @@ describe("JgInlineFileGallery", () => {
     vi.stubGlobal("IntersectionObserver", undefined);
     app.mount(root);
     await vi.waitFor(() => {
-      expect(downloadMock).toHaveBeenCalledTimes(5);
+      expect(createUrlSpy).toHaveBeenCalledTimes(5);
     });
+    expect(downloadMock).toHaveBeenCalledTimes(5);
     expect(peak).toBeLessThanOrEqual(3);
 
     app.unmount();
