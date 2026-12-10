@@ -29,6 +29,7 @@ import {
   type PersonalTableSort
 } from "../../app/personal-table-preferences";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import BatchSelectionActionBar from "../../components/BatchSelectionActionBar.vue";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -110,16 +111,111 @@ function openCreateDialog() {
   gpUrlSync.flush();
   createVisible.value = true;
 }
+const selectedMap = ref<Map<string, ProcurementListItem>>(new Map());
+const selectedRows = computed(() => [...selectedMap.value.values()]);
+const selectedCount = computed(() => selectedRows.value.length);
+
+function procurementScope(row: ProcurementListItem): "project" | "company_daily" {
+  if (row.scope === "company_daily") return "company_daily";
+  return row.projectId ? "project" : "company_daily";
+}
+
+function rowSelectionDisabledReason(row: ProcurementListItem): string | null {
+  if (selectedMap.value.has(row.id)) return null;
+  if (!row.canAdvanceReimburse) {
+    return row.advanceReimburseBlockedReason || "当前状态或已关联付款不可合并报销";
+  }
+  if (selectedMap.value.size >= 20) {
+    return "单次最多合并 20 张采购单";
+  }
+  const anchor = selectedRows.value[0];
+  if (!anchor) return null;
+  const anchorScope = procurementScope(anchor);
+  const rowScope = procurementScope(row);
+  if (anchorScope !== rowScope) {
+    return "项目与公司日常不可混报";
+  }
+  if (anchorScope === "project" && (anchor.projectId ?? null) !== (row.projectId ?? null)) {
+    return "不同项目不可合并";
+  }
+  return null;
+}
+
+function toggleRowSelection(row: ProcurementListItem, checked: boolean) {
+  const next = new Map(selectedMap.value);
+  if (!checked) {
+    next.delete(row.id);
+    selectedMap.value = next;
+    return;
+  }
+  if (rowSelectionDisabledReason(row)) return;
+  next.set(row.id, row);
+  selectedMap.value = next;
+}
+
+function clearSelection() {
+  if (selectedMap.value.size === 0) return;
+  selectedMap.value = new Map();
+}
+
+const selectionSummaryText = computed(() => {
+  if (selectedRows.value.length === 0) return "";
+  const anchor = selectedRows.value[0]!;
+  const scopeLabel = procurementScope(anchor) === "company_daily" ? "公司日常" : anchor.projectName;
+  const estimated = sumDisplayAmounts(selectedRows.value.map((row) => estimatedAmountText(row)));
+  const amountPart = estimated.count > 0 ? ` · 预计参考 ${formatCentsBigIntYuan(estimated.totalCents)}` : "";
+  return `${scopeLabel}${amountPart}`;
+});
+
+function startMergedReimbursement() {
+  if (selectedRows.value.length === 0) return;
+  const anchor = selectedRows.value[0]!;
+  const anchorScope = procurementScope(anchor);
+  const ids = selectedRows.value.map((row) => row.id);
+  void router.push({
+    path: "/费用与报销工作台/新建",
+    query: {
+      generalProcurementIds: ids.join(","),
+      ...(anchorScope === "company_daily"
+        ? { scope: "company_daily" }
+        : anchor.projectId
+          ? { projectId: anchor.projectId }
+          : {})
+    }
+  });
+}
+
 const gpPageFootData = computed(() => {
   if (!rows.value.length) return [];
   const estimated = sumDisplayAmounts(rows.value.map((row) => estimatedAmountText(row)));
-  const actual = sumCentsValues(rows.value.map((row) => row.actualAmountCents));
-  const firstColKey = String(visibleTableColumns.value[0]?.colKey ?? "code");
+  const seenMergedClaimIds = new Set<string>();
+  const dedupedActualCents: Array<string | null | undefined> = [];
+  let hasMergedRows = false;
+  for (const row of rows.value) {
+    const merged = row.mergedReimbursement;
+    if (merged && (merged.isMergedReimbursement || merged.linkedProcurementCount > 1)) {
+      hasMergedRows = true;
+      if (seenMergedClaimIds.has(merged.claimId)) {
+        continue;
+      }
+      seenMergedClaimIds.add(merged.claimId);
+    }
+    dedupedActualCents.push(row.actualAmountCents);
+  }
+  const actual = sumCentsValues(dedupedActualCents);
+  const firstColKey = String(
+    visibleTableColumns.value.find((col) => col.colKey !== "selection")?.colKey ?? "code"
+  );
+  const actualText = actual.count > 0
+    ? `${formatCentsBigIntYuan(actual.totalCents)}${hasMergedRows ? "（不含合并整单）" : ""}`
+    : hasMergedRows
+      ? "—（含合并整单）"
+      : "—";
   return [
     {
       [firstColKey]: `本页合计（${rows.value.length} 笔）`,
       estimatedAmount: estimated.count > 0 ? formatCentsBigIntYuan(estimated.totalCents) : "—",
-      actualAmount: actual.count > 0 ? formatCentsBigIntYuan(actual.totalCents) : "—"
+      actualAmount: actualText
     }
   ];
 });
@@ -204,6 +300,7 @@ const orderedColumns = computed(() => {
 const visibleTableColumns = computed(() => {
   const visible = new Set(preferences.value.visibleColumnKeys);
   return [
+    { colKey: "selection", title: "选单", width: 56, align: "center" as const, fixed: "left" as const },
     ...orderedColumns.value.filter((column) => visible.has(String(column.colKey))),
     { colKey: "operation", title: "操作", width: 96, align: "left" as const, fixed: "right" as const }
   ];
@@ -284,6 +381,9 @@ function estimatedAmountText(row: ProcurementListItem) {
 }
 
 function actualAmountText(row: ProcurementListItem) {
+  if (row.mergedReimbursement && (row.mergedReimbursement.isMergedReimbursement || row.mergedReimbursement.linkedProcurementCount > 1)) {
+    return `合并整单 ¥${centsTextToYuanText(row.mergedReimbursement.totalAmountCents)}（${row.mergedReimbursement.linkedProcurementCount}张）`;
+  }
   return row.actualAmountCents == null
     ? "待确定"
     : `${centsTextToYuanText(row.actualAmountCents)} 元`;
@@ -337,6 +437,12 @@ function resetFilters() {
   dateTo.value = "";
   keyword.value = "";
   tableSort.value = null;
+  clearSelection();
+  void load(1);
+}
+
+function searchByKeyword() {
+  clearSelection();
   void load(1);
 }
 
@@ -442,6 +548,7 @@ async function confirmExport() {
 
 watch(preferenceKey, loadPreferences, { immediate: true });
 watch([statusFilter, scopeFilter, projectFilter, dateFrom, dateTo], () => {
+  clearSelection();
   if (!syncingExternalQuery) void load(1);
 });
 onMounted(() => void load(currentPage.value));
@@ -515,7 +622,7 @@ onMounted(() => void load(currentPage.value));
               v-model="keyword"
               placeholder="编号、项目、用途、申请人或供应商"
               clearable
-              @enter="load(1)"
+              @enter="searchByKeyword"
             />
           </label>
           <div class="procurement-filters__actions">
@@ -523,7 +630,7 @@ onMounted(() => void load(currentPage.value));
               variant="outline"
               size="small"
               :loading="loading"
-              @click="load(1)"
+              @click="searchByKeyword"
             >
               查询
             </t-button>
@@ -609,6 +716,14 @@ onMounted(() => void load(currentPage.value));
         />
       </div>
 
+      <BatchSelectionActionBar
+        :selected-count="selectedCount"
+        :summary-text="selectionSummaryText"
+        primary-label="合并发起报销"
+        @clear="clearSelection"
+        @primary="startMergedReimbursement"
+      />
+
       <JgResultState
         :loading="loading"
         :error="error"
@@ -625,7 +740,17 @@ onMounted(() => void load(currentPage.value));
             :items="mobileRows"
             :loading="loading"
             @open="open"
-          />
+          >
+            <template #selection="{ item }">
+              <t-checkbox
+                v-if="rows.find((r) => r.id === item.id)"
+                :checked="selectedMap.has(item.id)"
+                :disabled="Boolean(rowSelectionDisabledReason(rows.find((r) => r.id === item.id)!))"
+                :title="rowSelectionDisabledReason(rows.find((r) => r.id === item.id)!) || '选择合并报销'"
+                @change="(checked: boolean) => toggleRowSelection(rows.find((r) => r.id === item.id)!, checked)"
+              />
+            </template>
+          </BusinessMobileCards>
         </div>
         <div
           v-else
@@ -644,6 +769,14 @@ onMounted(() => void load(currentPage.value));
             horizontal-scroll-affixed-bottom
             @sort-change="onSortChange"
           >
+            <template #selection="{ row }">
+              <t-checkbox
+                :checked="selectedMap.has(row.id)"
+                :disabled="Boolean(rowSelectionDisabledReason(row))"
+                :title="rowSelectionDisabledReason(row) || '选择加入合并报销'"
+                @change="(checked: boolean) => toggleRowSelection(row, checked)"
+              />
+            </template>
             <template #code="{ row }">
               <JgBusinessRecordLink
                 business-type="general_procurement"
