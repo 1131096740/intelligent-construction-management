@@ -134,6 +134,151 @@ export function projectParticipationChangeFingerprint(change: Pick<
   });
 }
 
+export type ProjectCashReturnCloseEventInput = Readonly<{
+  id: string;
+  projectId: string;
+  openingTreatment: string;
+  grossReturnedAmountCents: bigint;
+  handlingFeeAmountCents: bigint;
+  netCashReceivedCents: bigint;
+  reduceOriginalCost: boolean;
+  event: "confirmed" | "reversed";
+  observedAt: Date;
+}>;
+
+export function projectCashReturnCloseImpactDescriptor(
+  input: ProjectCashReturnCloseEventInput
+): Readonly<{
+  sourceType: "project_cash_return";
+  sourceId: string;
+  sourceFingerprint: string;
+  reason: string;
+  affectedStages: readonly ProjectStage[];
+}> {
+  const policy = resolveProjectCloseImpactPolicy("confirmed_cost");
+  return {
+    sourceType: "project_cash_return",
+    sourceId: `${input.id}:${input.event}`,
+    sourceFingerprint: fingerprint({
+      event: input.event,
+      openingTreatment: input.openingTreatment,
+      grossReturnedAmountCents: input.grossReturnedAmountCents.toString(),
+      handlingFeeAmountCents: input.handlingFeeAmountCents.toString(),
+      netCashReceivedCents: input.netCashReceivedCents.toString(),
+      reduceOriginalCost: input.reduceOriginalCost,
+      observedAt: input.observedAt.toISOString()
+    }),
+    reason:
+      input.event === "reversed"
+        ? "项目现金回流发生冲销，项目成本与现金发生变化"
+        : "项目现金回流确认生效，项目成本与现金发生变化",
+    affectedStages: policy.affectedStages
+  };
+}
+
+export type NonOperatingIncomeCloseEventInput = Readonly<{
+  id: string;
+  projectId: string;
+  openingTreatment: string;
+  accountKind: string;
+  companyEntityId: string | null;
+  amountCents: bigint;
+  event: "confirmed" | "reversed";
+  observedAt: Date;
+}>;
+
+export function nonOperatingIncomeCloseImpactDescriptor(
+  input: NonOperatingIncomeCloseEventInput
+): Readonly<{
+  sourceType: "non_operating_income";
+  sourceId: string;
+  sourceFingerprint: string;
+  reason: string;
+  affectedStages: readonly ProjectStage[];
+}> {
+  const policy = resolveProjectCloseImpactPolicy("non_operating_income");
+  return {
+    sourceType: "non_operating_income",
+    sourceId: `${input.id}:${input.event}`,
+    sourceFingerprint: fingerprint({
+      event: input.event,
+      openingTreatment: input.openingTreatment,
+      accountKind: input.accountKind,
+      companyEntityId: input.companyEntityId,
+      amountCents: input.amountCents.toString(),
+      observedAt: input.observedAt.toISOString()
+    }),
+    reason:
+      input.event === "reversed"
+        ? "项目营业外收入发生冲销，项目盈亏与资金发生变化"
+        : policy.reason,
+    affectedStages: policy.affectedStages
+  };
+}
+
+export async function invalidateProjectCloseForProjectCashReturn(
+  tx: Prisma.TransactionClient,
+  input: ProjectCashReturnCloseEventInput & { actorUserId: string }
+): Promise<void> {
+  if (!(await hasCompletedProjectCloseStage(tx, input.projectId))) return;
+  const descriptor = projectCashReturnCloseImpactDescriptor(input);
+  await appendProjectCloseInvalidation(tx, {
+    projectId: input.projectId,
+    sourceType: descriptor.sourceType,
+    sourceId: descriptor.sourceId,
+    sourceFingerprint: descriptor.sourceFingerprint,
+    reason: descriptor.reason,
+    affectedStages: descriptor.affectedStages,
+    observedAt: input.observedAt,
+    actorUserId: input.actorUserId,
+    basis: { projectCashReturnId: input.id, event: input.event },
+    requiresObservedAfterProjectionCutoff: true
+  });
+}
+
+export async function invalidateProjectCloseForNonOperatingIncome(
+  tx: Prisma.TransactionClient,
+  input: NonOperatingIncomeCloseEventInput & { actorUserId: string }
+): Promise<void> {
+  if (!(await hasCompletedProjectCloseStage(tx, input.projectId))) return;
+  const descriptor = nonOperatingIncomeCloseImpactDescriptor(input);
+  await appendProjectCloseInvalidation(tx, {
+    projectId: input.projectId,
+    sourceType: descriptor.sourceType,
+    sourceId: descriptor.sourceId,
+    sourceFingerprint: descriptor.sourceFingerprint,
+    reason: descriptor.reason,
+    affectedStages: descriptor.affectedStages,
+    observedAt: input.observedAt,
+    actorUserId: input.actorUserId,
+    basis: { nonOperatingIncomeId: input.id, event: input.event },
+    requiresObservedAfterProjectionCutoff: true
+  });
+}
+
+async function hasCompletedProjectCloseStage(
+  tx: Prisma.TransactionClient,
+  projectId: string
+): Promise<boolean> {
+  const client = tx as unknown as {
+    projectCloseAggregate?: { upsert?: unknown };
+    projectCloseStageVersion?: Prisma.TransactionClient["projectCloseStageVersion"];
+    projectCloseImpact?: { findUnique?: unknown };
+  };
+  if (
+    typeof client.projectCloseAggregate?.upsert !== "function" ||
+    typeof client.projectCloseStageVersion?.findFirst !== "function" ||
+    typeof client.projectCloseImpact?.findUnique !== "function"
+  ) {
+    return false;
+  }
+  const completed = await client.projectCloseStageVersion.findFirst({
+    where: { projectId, status: "completed" },
+    select: { id: true }
+  });
+  return Boolean(completed);
+}
+
 async function appendProjectCloseInvalidation(
   tx: Prisma.TransactionClient,
   source: InvalidationSource,

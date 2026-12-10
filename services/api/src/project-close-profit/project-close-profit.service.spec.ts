@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ConflictException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { OwnerSettlementBelowCentForCloseError } from "../operating-projection/operating-projection.service";
@@ -1038,11 +1039,142 @@ describe("ProjectCloseProfitService", () => {
       "project_funds_cleared"
     ]);
     expect(
+      resolveProjectCloseImpactPolicy("non_operating_income").affectedStages
+    ).toEqual([
+      "final_profit_confirmed",
+      "profit_distribution_completed",
+      "project_funds_cleared"
+    ]);
+    expect(
       resolveProjectCloseImpactPolicy("final_profit_distribution").affectedStages
     ).toEqual(["profit_distribution_completed", "project_funds_cleared"]);
     expect(resolveProjectCloseImpactPolicy("invoice_reference").affectedStages).toEqual([]);
     expect(() => resolveProjectCloseImpactPolicy("unknown_future_impact"))
       .toThrow("发现未知经营影响类型");
+  });
+
+  it("reconcileImpacts detects post-close project cash return and non-operating income confirm/reverse events and marks stages needs_reconfirmation (#689)", async () => {
+    const closeCutoff = new Date("2026-12-08T10:00:00.000Z");
+    const reconcileAt = new Date("2026-12-09T12:00:00.000Z");
+    const cashConfirmedAt = new Date("2026-12-09T08:00:00.000Z");
+    const noiReversedAt = new Date("2026-12-09T09:30:00.000Z");
+
+    const tx = {
+      project: { findUnique: jest.fn().mockResolvedValue({ id: "project-1", isActive: true }) },
+      $queryRaw: jest.fn().mockResolvedValue([{ projectId: "project-1" }]),
+      projectCloseAggregate: {
+        upsert: jest.fn().mockResolvedValue({ projectId: "project-1", revision: 1 }),
+        update: jest.fn().mockResolvedValue({ projectId: "project-1", revision: 3 })
+      },
+      projectCloseCommandReceipt: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: "receipt-rec-1" })
+      },
+      projectCloseStageVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          "construction_completed",
+          "owner_settlement_completed",
+          "downstream_cost_confirmed",
+          "tax_and_enterprise_clearing_completed",
+          "final_profit_confirmed"
+        ].map((stageKey, idx) => ({
+          id: `stage-${idx + 1}`,
+          stageKey,
+          revision: 1,
+          status: "completed",
+          projectionReadAt: closeCutoff,
+          projectionCutoffAt: closeCutoff,
+          projectionFingerprint: "fp-old",
+          amountSnapshot: {},
+          stateSnapshot: {}
+        }))),
+        create: jest.fn().mockResolvedValue({ id: "stage-reopen-1" })
+      },
+      operatingImpactEntry: { findMany: jest.fn().mockResolvedValue([]) },
+      projectParticipatingCompany: { findMany: jest.fn().mockResolvedValue([]) },
+      projectCloseImpact: {
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockResolvedValue({ id: "close-impact-rec-1" })
+      },
+      projectCashReturnRegistration: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cr-post-close",
+            projectId: "project-1",
+            openingTreatment: "post_opening_add",
+            grossReturnedAmountCents: 1_000_000n,
+            handlingFeeAmountCents: 20_000n,
+            netCashReceivedCents: 980_000n,
+            reduceOriginalCost: true,
+            confirmedAt: cashConfirmedAt,
+            reversedAt: null
+          }
+        ])
+      },
+      nonOperatingIncomeRegistration: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "noi-post-close",
+            projectId: "project-1",
+            openingTreatment: "post_opening_add",
+            accountKind: "public_cash",
+            companyEntityId: null,
+            amountCents: 500_000n,
+            confirmedAt: new Date("2026-12-08T08:00:00.000Z"),
+            reversedAt: noiReversedAt
+          }
+        ])
+      }
+    };
+
+    const service = new ProjectCloseProfitService(
+      { $transaction: jest.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)) } as never,
+      { readProjectInTransaction: jest.fn().mockResolvedValue(completeProjection(reconcileAt)) } as never,
+      {
+        effectiveRoleKeysByProjectInTransaction: jest.fn().mockResolvedValue(
+          new Map([["project-1", ["finance_director"]]])
+        )
+      } as never,
+      { record: jest.fn().mockResolvedValue(undefined) } as never
+    );
+
+    const res = await service.reconcileImpacts("finance-user", "project-1", {
+      expectedProjectionFingerprint: "projection-fingerprint",
+      idempotencyKey: randomUUID(),
+      basis: { summary: "核对结项后回流与营业外收入变动", evidenceFileIds: [] }
+    });
+
+    expect(res).toMatchObject({
+      createdImpactCount: 2,
+      affectedStageKeys: expect.arrayContaining([
+        "downstream_cost_confirmed",
+        "final_profit_confirmed"
+      ])
+    });
+    expect(tx.projectCloseImpact.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sourceType: "project_cash_return",
+          sourceId: "cr-post-close:confirmed"
+        })
+      })
+    );
+    expect(tx.projectCloseImpact.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sourceType: "non_operating_income",
+          sourceId: "noi-post-close:reversed"
+        })
+      })
+    );
+    expect(tx.projectCloseStageVersion.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          stageKey: "final_profit_confirmed",
+          status: "needs_reconfirmation"
+        })
+      })
+    );
   });
 
   it("creates a temporary profit authorization from the locked distributable ceiling", async () => {

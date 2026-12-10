@@ -421,9 +421,16 @@ export function projectionExecutionAtSnapshot(
   return selected && chinaDateOnly(selected.paidAt) <= chinaDateOnly(cutoffAt) ? selected : null;
 }
 
+export type ProjectionTimelineSource =
+  | "fact"
+  | "refund"
+  | "correction"
+  | "cash_return"
+  | "non_operating_income";
+
 export interface ProjectionTimelineCoordinate {
   occurredAt: string;
-  source: "fact" | "refund" | "correction";
+  source: ProjectionTimelineSource;
   id: string;
 }
 
@@ -442,7 +449,11 @@ export function mergeProjectionTimeline<Fact extends ProjectionTimelineCoordinat
   const valid = (row: ProjectionTimelineCoordinate) => {
     const time = Date.parse(row.occurredAt);
     return Number.isFinite(time) && new Date(time).toISOString() === row.occurredAt &&
-      (row.source === "fact" || row.source === "refund" || row.source === "correction") && Boolean(row.id);
+      (row.source === "fact" ||
+        row.source === "refund" ||
+        row.source === "correction" ||
+        row.source === "cash_return" ||
+        row.source === "non_operating_income") && Boolean(row.id);
   };
   if (after && !valid(after)) throw new ConflictException("经营明细游标不正确，请刷新第一页");
   const compare = (a: ProjectionTimelineCoordinate, b: ProjectionTimelineCoordinate) => {

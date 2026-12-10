@@ -955,6 +955,8 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
       payableSettlementAmountCents: null,
       operatingIncomeCents: projection.operating.confirmedIncomeCents,
       operatingIncomeYuan: projection.operating.confirmedIncomeYuan,
+      nonOperatingIncomeCents: projection.operating.nonOperatingIncomeCents,
+      nonOperatingIncomeYuan: projection.operating.nonOperatingIncomeYuan,
       affiliateDownstreamPaymentCents:
         constructionEnterprisePaidSummary.downstreamCents,
       // OPS-12 成对口径：施工企业已付与项目对外支付定义不同，禁止相加。

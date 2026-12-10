@@ -26,6 +26,7 @@ import { FileService } from "../file/file.service";
 import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
 import { parseMoneyCentsInput } from "../money/decimal-money";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
+import { invalidateProjectCloseForProjectCashReturn } from "../project-close-profit/project-close-impact-invalidation";
 import {
   type CancelProjectCashReturnDto,
   type ConfirmProjectCashReturnDto,
@@ -819,6 +820,21 @@ export class FundAccountCashReturnService {
         `;
       }
 
+      if (record.status === "confirmed" && record.confirmedAt) {
+        await invalidateProjectCloseForProjectCashReturn(tx, {
+          id: record.id,
+          projectId: record.projectId,
+          openingTreatment: record.openingTreatment,
+          grossReturnedAmountCents: record.grossReturnedAmountCents,
+          handlingFeeAmountCents: record.handlingFeeAmountCents,
+          netCashReceivedCents: record.netCashReceivedCents,
+          reduceOriginalCost: record.reduceOriginalCost,
+          event: "confirmed",
+          observedAt: record.confirmedAt,
+          actorUserId: actorId
+        });
+      }
+
       return this.mutationView(record, registeredBalanceYuan);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
@@ -872,6 +888,19 @@ export class FundAccountCashReturnService {
         businessType: "project_cash_return",
         businessId: existing.id,
         metadata: { code: existing.code, revision: existing.revision, reviewNote }
+      });
+
+      await invalidateProjectCloseForProjectCashReturn(tx, {
+        id: existing.id,
+        projectId: existing.projectId,
+        openingTreatment: existing.openingTreatment,
+        grossReturnedAmountCents: existing.grossReturnedAmountCents,
+        handlingFeeAmountCents: existing.handlingFeeAmountCents,
+        netCashReceivedCents: existing.netCashReceivedCents,
+        reduceOriginalCost: existing.reduceOriginalCost,
+        event: "confirmed",
+        observedAt: now,
+        actorUserId: actorId
       });
 
       const updated = await tx.projectCashReturnRegistration.findUniqueOrThrow({
@@ -1322,6 +1351,19 @@ export class FundAccountCashReturnService {
             public."ProjectCashReturnRegistration_reversal_check" IMMEDIATE
         `;
       }
+
+      await invalidateProjectCloseForProjectCashReturn(tx, {
+        id: updated.id,
+        projectId: updated.projectId,
+        openingTreatment: updated.openingTreatment,
+        grossReturnedAmountCents: updated.grossReturnedAmountCents,
+        handlingFeeAmountCents: updated.handlingFeeAmountCents,
+        netCashReceivedCents: updated.netCashReceivedCents,
+        reduceOriginalCost: updated.reduceOriginalCost,
+        event: "reversed",
+        observedAt: reversedAt,
+        actorUserId: actorId
+      });
 
       return {
         id: updated.id,

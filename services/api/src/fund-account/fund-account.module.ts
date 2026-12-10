@@ -17,6 +17,8 @@ import { FundPrincipalReturnController } from "./fund-principal-return.controlle
 import { FundPrincipalReturnNotificationService } from "./fund-principal-return-notification.service";
 import { FundPrincipalReturnService } from "./fund-principal-return.service";
 import { FundAccountService } from "./fund-account.service";
+import { NonOperatingIncomeController } from "./non-operating-income.controller";
+import { NonOperatingIncomeService } from "./non-operating-income.service";
 import { OfflinePaidBackfillController } from "./offline-paid-backfill.controller";
 import { OfflinePaidBackfillService } from "./offline-paid-backfill.service";
 import { PublicCashHandoverController } from "./public-cash-handover.controller";
@@ -30,6 +32,7 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     FundAccountTransferController,
     FundAccountAdvanceController,
     FundAccountCashReturnController,
+    NonOperatingIncomeController,
     OfflinePaidBackfillController,
     PublicCashHandoverController
   ],
@@ -41,6 +44,7 @@ import { PublicCashHandoverService } from "./public-cash-handover.service";
     FundAccountTransferService,
     FundAccountAdvanceService,
     FundAccountCashReturnService,
+    NonOperatingIncomeService,
     OfflinePaidBackfillService,
     PublicCashHandoverService,
     FundPrincipalReturnService,
