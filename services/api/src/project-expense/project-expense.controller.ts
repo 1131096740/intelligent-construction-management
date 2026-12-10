@@ -165,6 +165,16 @@ export class ProjectExpenseController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: CreateProjectExpenseDownloadTicketDto
   ) {
+    if (body.accessMode) {
+      return this.expenses.createAttachmentDownloadTicket(
+        projectId,
+        expenseRequestId,
+        user.id,
+        body.confirmationPassword,
+        body.downloadReason,
+        body.accessMode
+      );
+    }
     return this.expenses.createAttachmentDownloadTicket(
       projectId,
       expenseRequestId,

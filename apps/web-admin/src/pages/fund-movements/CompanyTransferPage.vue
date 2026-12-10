@@ -241,11 +241,7 @@ async function save() {
   busy.value = true;
   error.value = "";
   try {
-    if (mode.value === "evidence") {
-      await downloadPrivateFileByTicketWithCapability(selected.value!.evidenceFileId!, {
-        confirmationPassword: password.value, downloadReason: "公司互转申请依据核对",
-      });
-    } else if (mode.value === "create") {
+    if (mode.value === "create") {
       const upload = file.value;
       if (!upload) throw new Error("请上传互转申请依据");
       const draft = { ...form };
@@ -297,7 +293,7 @@ async function save() {
     busy.value = false;
   }
 }
-async function evidence(r:TransferRow){if(!r.evidenceFileId)return;try{await downloadPrivateFileByTicketWithCapability(r.evidenceFileId,{confirmationPassword:password.value,downloadReason:"公司互转审批核对"});}catch(e){error.value=formatUnknownApiError(e,"请填写当前密码后查看申请依据");}}
+async function evidence(r:TransferRow){if(!r.evidenceFileId)return;try{await downloadPrivateFileByTicketWithCapability(r.evidenceFileId,{downloadReason:"公司互转申请依据核对"});}catch(e){error.value=formatUnknownApiError(e,"查看申请依据失败，请稍后重试");}}
 watch([project,company,asOf],()=>{page.value=1;void load();},{immediate:true});watch(Object.values(sourceQueryKeys).map(queryKey => () => route.query[queryKey]), () => {
   openedOriginal = false;
   project.value = typeof route.query.projectId === "string" ? route.query.projectId : "";
@@ -503,7 +499,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
       <p v-for="(a,i) in r.approvalActions" :key="i">{{ a.actorName }} · {{ a.action==='approve'?(r.approvalFlow==='proxy_repayment_parallel'?'审批通过':'终审通过'):a.action==='withdraw'?'撤回':'退回' }} · {{ new Date(a.at).toLocaleString('zh-CN') }} · {{ a.signed?'已签署':'' }} {{ a.comment }}</p>
       <div class="transfer-row-actions">
         <ApprovalDocumentDownload business-type="company_transfer" :business-id="r.id" :refresh-key="r.status" />
-        <t-button v-if="r.evidenceFileId" variant="text" @click="start('evidence',r)">查看申请依据</t-button>
+        <t-button v-if="r.evidenceFileId" variant="text" @click="evidence(r)">查看申请依据</t-button>
         <template v-if="r.approvalFlow === 'proxy_repayment_parallel'">
           <template v-for="duty in r.approvalDuties" :key="duty.nodeIndex">
             <t-button @click="startDuty('approve', r, duty)">同意（{{ dutyName(duty) }}）</t-button>
@@ -591,7 +587,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
               </span>
             </t-form-item>
           </template>
-          <template v-else-if="['approve','reject','withdraw','evidence'].includes(mode)">
+          <template v-else-if="['approve','reject','withdraw'].includes(mode)">
             <p>{{ selected?.kindLabel }} · {{ selected?.code }} · {{ selected?.sourceCompany }} → {{ selected?.destinationCompany }} · {{ money(selected?.amountCents??'0') }} 元</p>
             <t-form-item :label="approvalDuty?.requiresSelfPassword ? '本人审批原因（必填）' : '审批意见或退回、撤回原因'"><t-textarea v-model="comment" /></t-form-item>
             <p v-if="selected?.onBehalfRepayment">第三家公司代还：{{ selected?.sourceCompany }} 代 {{ selected?.repaymentDebtorCompany }} 归还 {{ selected?.destinationCompany }}</p>
@@ -611,7 +607,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
             <t-form-item label="已核验且未认领的实际银行流水"><t-select :popup-props="transferSelectPopupProps" v-model="bank" :options="banks" /></t-form-item>
           </template>
           <t-form-item label="当前登录密码"><t-input v-model="password" type="password" autocomplete="current-password" /></t-form-item>
-          <t-button :loading="busy" @click="save">{{ mode==='create'?(projectRepayment?'提交项目审批':'提交领导终审'):mode==='approve'?(approvalDuty?'同意本次审批':'签署并终审通过'):mode==='evidence'?'核验并下载依据':'确认办理' }}</t-button>
+          <t-button :loading="busy" @click="save">{{ mode==='create'?(projectRepayment?'提交项目审批':'提交领导终审'):mode==='approve'?(approvalDuty?'同意本次审批':'签署并终审通过'):'确认办理' }}</t-button>
         </t-form>
       </section>
     </JgFullscreenActionPage>

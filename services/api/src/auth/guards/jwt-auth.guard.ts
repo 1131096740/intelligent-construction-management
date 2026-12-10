@@ -10,6 +10,7 @@ import { PrismaService } from "../../database/prisma.service";
 import type { AuthenticatedRequest } from "../auth.types";
 import { IS_PUBLIC_KEY } from "../decorators/public.decorator";
 import { JwtTokenService } from "../jwt-token.service";
+import { getRequestAuthContext } from "../request-auth-context";
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -33,7 +34,16 @@ export class JwtAuthGuard implements CanActivate {
     const token = this.extractToken(request);
     const payload = this.tokens.verifyAccessToken(token);
     const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub }
+      where: { id: payload.sub },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        isActive: true,
+        sessionVersion: true,
+        mustChangePassword: true,
+        temporaryPasswordExpiresAt: true
+      }
     });
 
     if (!user?.isActive || (user.sessionVersion ?? 0) !== (payload.ver ?? 0) ||
@@ -51,6 +61,19 @@ export class JwtAuthGuard implements CanActivate {
       phone: user.phone,
       sessionVersion: user.sessionVersion
     };
+
+    const requestCtx = getRequestAuthContext(this.prisma, this.prisma);
+    if (requestCtx) {
+      requestCtx.verifiedUser = {
+        id: user.id,
+        name: user.name,
+        phone: user.phone ?? null,
+        isActive: user.isActive,
+        sessionVersion: user.sessionVersion ?? 0,
+        mustChangePassword: Boolean(user.mustChangePassword),
+        temporaryPasswordExpiresAt: user.temporaryPasswordExpiresAt ?? null
+      };
+    }
 
     return true;
   }

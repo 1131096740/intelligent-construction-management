@@ -1054,15 +1054,20 @@ export class ProjectFundDisputeService {
           ? 1
           : 0
     );
-    for (const replacement of orderedReplacements) {
-      await tx.projectFundDisputeReplacement.create({
-        data: {
-          id: randomUUID(),
-          disputeEntryId: entry.id,
-          operatingImpactEntryId: replacement.operatingImpactEntryId,
-          amountCents: BigInt(replacement.amountCents)
-        }
+    const replacementData = orderedReplacements.map((replacement) => ({
+      id: randomUUID(),
+      disputeEntryId: entry.id,
+      operatingImpactEntryId: replacement.operatingImpactEntryId,
+      amountCents: BigInt(replacement.amountCents)
+    }));
+    if (typeof tx.projectFundDisputeReplacement.createMany === "function") {
+      await tx.projectFundDisputeReplacement.createMany({
+        data: replacementData
       });
+    } else {
+      for (const data of replacementData) {
+        await tx.projectFundDisputeReplacement.create({ data });
+      }
     }
   }
 

@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 452,
-    "reachableProductionModuleCount": 438
+    "productionModuleCount": 458,
+    "reachableProductionModuleCount": 442
   },
   "wrappers": [
     {
@@ -14323,7 +14323,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 66,
+          "sourceLine": 74,
           "method": "POST",
           "path": "/me/signature/canvas-handoffs/:param/complete",
           "normalizedPath": "/me/signature/canvas-handoffs/:param/complete",
@@ -14353,7 +14353,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 165,
+          "sourceLine": 187,
           "method": "POST",
           "path": "/files/download-package",
           "normalizedPath": "/files/download-package",
@@ -14382,7 +14382,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 55,
+          "sourceLine": 63,
           "method": "POST",
           "path": "/me/signature/canvas-handoffs",
           "normalizedPath": "/me/signature/canvas-handoffs",
@@ -14412,7 +14412,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 55,
+          "sourceLine": 63,
           "method": "POST",
           "path": "/files/:param/download-ticket",
           "normalizedPath": "/files/:param/download-ticket",
@@ -14446,7 +14446,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 203,
+          "sourceLine": 225,
           "method": "POST",
           "path": "/approval-forms/:param/:param/download",
           "normalizedPath": "/approval-forms/:param/:param/download",
@@ -14480,7 +14480,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 49,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
           "normalizedPath": "/files/:param/download-ticket-capability",
@@ -14496,7 +14496,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 55,
+          "sourceLine": 63,
           "method": "POST",
           "path": "/files/:param/download-ticket",
           "normalizedPath": "/files/:param/download-ticket",
@@ -14512,7 +14512,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 129,
+          "sourceLine": 148,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -14528,6 +14528,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
+        "apps/web-admin/src/components/JgInlineFileGallery.vue",
         "apps/web-admin/src/components/files/PrivatePdfActions.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue",
         "apps/web-admin/src/pages/contracts/ExternalContractDetailPage.vue",
@@ -14553,7 +14554,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 49,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/files/download-package-capability?fileIds=:param",
           "normalizedPath": "/files/download-package-capability",
@@ -14583,7 +14584,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 49,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/me/signature/canvas-capabilities",
           "normalizedPath": "/me/signature/canvas-capabilities",
@@ -14614,7 +14615,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 49,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/me/signature/canvas-handoffs/:param",
           "normalizedPath": "/me/signature/canvas-handoffs/:param",
@@ -14645,7 +14646,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 49,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/files/:param/download-ticket-capability",
           "normalizedPath": "/files/:param/download-ticket-capability",
@@ -14689,7 +14690,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 49,
+          "sourceLine": 53,
           "method": "GET",
           "path": "/me/signature/ticket",
           "normalizedPath": "/me/signature/ticket",
@@ -14717,7 +14718,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 66,
+          "sourceLine": 74,
           "method": "POST",
           "path": "/me/signature/canvas",
           "normalizedPath": "/me/signature/canvas",
@@ -14747,7 +14748,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 66,
+          "sourceLine": 74,
           "method": "POST",
           "path": "/files",
           "normalizedPath": "/files",
@@ -19718,7 +19719,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 133,
+          "sourceLine": 134,
           "method": "POST",
           "path": "/settlement-template-workbench/versions/:param/clone",
           "normalizedPath": "/settlement-template-workbench/versions/:param/clone",
@@ -19746,7 +19747,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 133,
+          "sourceLine": 134,
           "method": "POST",
           "path": "/settlement-template-workbench/templates",
           "normalizedPath": "/settlement-template-workbench/templates",
@@ -19774,7 +19775,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 133,
+          "sourceLine": 134,
           "method": "POST",
           "path": "/settlement-template-workbench/versions/:param/discard",
           "normalizedPath": "/settlement-template-workbench/versions/:param/discard",
@@ -19802,7 +19803,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 133,
+          "sourceLine": 134,
           "method": "POST",
           "path": "/settlement-template-workbench/versions/:param/preview-pdf/download-ticket",
           "normalizedPath": "/settlement-template-workbench/versions/:param/preview-pdf/download-ticket",
@@ -19817,7 +19818,7 @@
         },
         {
           "kind": "main",
-          "sourceLine": 133,
+          "sourceLine": 134,
           "method": "POST",
           "path": "/settlement-template-workbench/versions/:param/preview-xlsx/download-ticket",
           "normalizedPath": "/settlement-template-workbench/versions/:param/preview-xlsx/download-ticket",
@@ -19832,7 +19833,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 113,
+          "sourceLine": 114,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",
@@ -19857,7 +19858,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 127,
+          "sourceLine": 128,
           "method": "GET",
           "path": "/settlement-template-workbench/versions/:param/capability",
           "normalizedPath": "/settlement-template-workbench/versions/:param/capability",
@@ -19885,7 +19886,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 127,
+          "sourceLine": 128,
           "method": "GET",
           "path": "/settlement-template-workbench/capability",
           "normalizedPath": "/settlement-template-workbench/capability",
@@ -19913,7 +19914,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 133,
+          "sourceLine": 134,
           "method": "POST",
           "path": "/settlement-template-workbench/versions/:param/preview-generation",
           "normalizedPath": "/settlement-template-workbench/versions/:param/preview-generation",
@@ -19941,7 +19942,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 127,
+          "sourceLine": 128,
           "method": "GET",
           "path": "/settlement-template-workbench/templates/:param",
           "normalizedPath": "/settlement-template-workbench/templates/:param",
@@ -19969,7 +19970,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 133,
+          "sourceLine": 134,
           "method": "POST",
           "path": "/settlement-template-workbench/versions/:param/inspection",
           "normalizedPath": "/settlement-template-workbench/versions/:param/inspection",
@@ -19997,7 +19998,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 127,
+          "sourceLine": 128,
           "method": "GET",
           "path": "/settlement-template-workbench/templates",
           "normalizedPath": "/settlement-template-workbench/templates",
@@ -20025,7 +20026,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 133,
+          "sourceLine": 134,
           "method": "POST",
           "path": "/settlement-template-workbench/versions/:param/publication",
           "normalizedPath": "/settlement-template-workbench/versions/:param/publication",
@@ -20053,7 +20054,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 133,
+          "sourceLine": 134,
           "method": "POST",
           "path": "/settlement-template-workbench/versions/:param/stop",
           "normalizedPath": "/settlement-template-workbench/versions/:param/stop",
@@ -20081,7 +20082,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 133,
+          "sourceLine": 134,
           "method": "POST",
           "path": "/settlement-template-workbench/versions/:param/submission",
           "normalizedPath": "/settlement-template-workbench/versions/:param/submission",
@@ -20109,7 +20110,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 143,
+          "sourceLine": 144,
           "method": "PATCH",
           "path": "/settlement-template-workbench/versions/:param",
           "normalizedPath": "/settlement-template-workbench/versions/:param",
@@ -20545,7 +20546,7 @@
         },
         {
           "kind": "ticket_followup",
-          "sourceLine": 116,
+          "sourceLine": 121,
           "method": "GET",
           "ticketField": "downloadUrl",
           "bodyKind": "none",

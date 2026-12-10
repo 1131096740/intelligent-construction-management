@@ -41,21 +41,42 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
     hasMore = rows.length === 100;
     if (!rows.length) break;
     afterId = rows[rows.length - 1].id;
+    const approvalIds = [...new Set(rows.flatMap(row => row.approvalInstanceId ? [row.approvalInstanceId] : []))];
+    const pageProjectIds = [...new Set(rows.flatMap(row => row.projectId ? [row.projectId] : []))];
+    const returnedProjectIds = mode === "pending"
+      ? [...new Set(rows.flatMap(row => row.status === "returned" && row.applicantUserId === userId && row.projectId ? [row.projectId] : []))]
+      : [];
+    const [rounds, projects, visibleReturnedProjectIds] = await Promise.all([
+      approvalIds.length
+        ? (typeof tx.approvalInstance.findMany === "function"
+            ? tx.approvalInstance.findMany({ where: { id: { in: approvalIds } } })
+            : Promise.all(approvalIds.map(id => tx.approvalInstance.findUnique({ where: { id } }))).then(list => list.filter((item): item is NonNullable<typeof item> => Boolean(item))))
+        : Promise.resolve([]),
+      pageProjectIds.length
+        ? (typeof tx.project.findMany === "function"
+            ? tx.project.findMany({ where: { id: { in: pageProjectIds } }, select: { id: true, name: true } })
+            : Promise.all(pageProjectIds.map(async id => {
+                const project = await tx.project.findUnique({ where: { id }, select: { name: true } });
+                return project ? { id, name: project.name } : null;
+              })).then(list => list.filter((item): item is { id: string; name: string } => Boolean(item))))
+        : Promise.resolve([]),
+      returnedProjectIds.length
+        ? visibility.visibleRequestedProjectIdsInTransaction(tx, userId, returnedProjectIds)
+        : Promise.resolve([])
+    ]);
+    const roundById = new Map(rounds.map(round => [round.id, round]));
+    const projectNameById = new Map(projects.map(project => [project.id, project.name]));
+    const visibleReturnedProjectSet = new Set(visibleReturnedProjectIds);
     for (const row of rows) {
       if (row.requestProtocolVersion !== 2) continue;
-      const round = row.approvalInstanceId ? await tx.approvalInstance.findUnique({ where: { id: row.approvalInstanceId } }) : null;
+      const round = row.approvalInstanceId ? roundById.get(row.approvalInstanceId) ?? null : null;
       if (!round || round.businessType !== "general_procurement" || round.businessId !== row.id || !isParallelApprovalRound(round.frozenNodes)) continue;
-      const project = row.projectId ? await tx.project.findUnique({ where: { id: row.projectId }, select: { name: true } }) : null;
-      const common = { [workItemNoticeAt]: row.updatedAt, title: `综合采购申请：${row.reason || "详见需求清单"}`, projectId: row.projectId ?? undefined, projectName: project?.name ?? "公司日常", businessCode: row.code,
+      const projectName = row.projectId ? projectNameById.get(row.projectId) ?? "公司日常" : "公司日常";
+      const common = { [workItemNoticeAt]: row.updatedAt, title: `综合采购申请：${row.reason || "详见需求清单"}`, projectId: row.projectId ?? undefined, projectName, businessCode: row.code,
         businessType: "general_procurement", businessId: row.id, amountText: row.estimatedAmount == null ? "预计金额待明确" : `整单独立预计 ¥${generalRequestEstimateText(row.estimatedAmount)}`,
         stayedText: "", targetPath: `/综合采购申请/${encodeURIComponent(row.id)}` };
       if (mode === "procurement") {
-        if (
-          round.status !== "approved" ||
-          !(await generalRequestActor(tx, visibility, userId, null)).globalRoleKeys.some(
-            (role) => ["comprehensive_director", "comprehensive_staff"].includes(role)
-          )
-        ) continue;
+        if (round.status !== "approved" || !globalComprehensive) continue;
         updatedAtById.set(row.id, row.updatedAt.getTime());
         result.push({ ...common, id: `general-procurement:${row.id}`, type: "procurement", currentNode: "综合部采购", nextAction: "按实际需要采购", tone: "warning" });
         continue;
@@ -66,7 +87,7 @@ export async function generalRequestWorkItems(tx: Prisma.TransactionClient, visi
         continue;
       }
       if (mode === "pending" && row.status === "returned" && round.status === "returned" && row.applicantUserId === userId &&
-          (!row.projectId || (await visibility.visibleRequestedProjectIdsInTransaction(tx, userId, [row.projectId])).includes(row.projectId))) {
+          (!row.projectId || visibleReturnedProjectSet.has(row.projectId))) {
         updatedAtById.set(row.id, row.updatedAt.getTime());
         result.push({ ...common, id: `general-request-correction:${round.id}`, type: "procurement", currentNode: "修改退回的申请", nextAction: "查看驳回意见并修改重提", tone: "danger" });
       }

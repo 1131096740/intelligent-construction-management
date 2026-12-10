@@ -4,6 +4,13 @@ import type { UploadFile } from "tdesign-vue-next";
 import { pendingAttachmentStore, type PendingAttachment } from "../lib/pending-attachment-store";
 import { formatFileSize } from "./file-upload-summary.config";
 import { formatUnknownApiError } from "../api/error-message";
+import {
+  formatCompressionFeedback,
+  smartCompressFiles
+} from "../lib/image-compression";
+import type { InlineFileGalleryItem } from "../lib/inline-file-gallery";
+import JgImageCompressToggle from "./JgImageCompressToggle.vue";
+import JgInlineFileGallery from "./JgInlineFileGallery.vue";
 
 const props = defineProps<{ modelValue: UploadFile[]; owner: string; scope: string; accept: string; limitBytes: number; disabled?: boolean; runMutation: (task: () => Promise<void>) => Promise<void> }>();
 const emit = defineEmits<{ "update:modelValue": [files: UploadFile[]]; busy: [busy: boolean] }>();
@@ -15,9 +22,41 @@ const hydrating = ref(false);
 const restoreFailed = ref(false);
 const error = ref("");
 const message = ref("");
-const preview = ref<{ url: string; name: string; type: string }>();
+const keepOriginal = ref(false);
+const compressionFeedback = ref("");
 const pending = computed(() => files.value.some((file) => !file.bytes));
 const unavailable = computed(() => props.disabled || busy.value || hydrating.value || restoreFailed.value || !props.owner || !props.scope);
+const acceptsImages = computed(() =>
+  /\bimage\/|\.(?:jpe?g|png|webp)\b/iu.test(props.accept)
+);
+const localBlobCache = new Map<string, { bytes: ArrayBuffer; blob: Blob }>();
+
+const stagedGalleryItems = computed<InlineFileGalleryItem[]>(() =>
+  files.value.map((file) => {
+    let localFile: Blob | null = null;
+    if (file.bytes) {
+      const cached = localBlobCache.get(file.id);
+      if (cached && cached.bytes === file.bytes) {
+        localFile = cached.blob;
+      } else {
+        const blob = new Blob([file.bytes], { type: file.type });
+        localBlobCache.set(file.id, { bytes: file.bytes, blob });
+        localFile = blob;
+      }
+    }
+    return {
+      id: file.id,
+      fileName: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      localFile,
+      uploadState: file.bytes ? "pending" : "uploading",
+      uploadProgressText: file.bytes ? "待上传" : "原文件已保留，待处理",
+      canDownload: Boolean(file.bytes),
+      canRemove: !props.disabled && !busy.value
+    };
+  })
+);
 let generation = 0;
 let disposed = false;
 
@@ -31,6 +70,10 @@ function publish() {
 async function refresh(owner: string, scope: string, request: number) {
   const next = await store.list(owner, scope);
   if (disposed || request !== generation) return;
+  const activeIds = new Set(next.map((item) => item.id));
+  for (const id of localBlobCache.keys()) {
+    if (!activeIds.has(id)) localBlobCache.delete(id);
+  }
   files.value = next;
   publish();
 }
@@ -38,7 +81,7 @@ async function restoreFiles() {
   const request = ++generation;
   hydrating.value = Boolean(props.owner && props.scope);
   restoreFailed.value = false;
-  files.value = []; error.value = ""; message.value = ""; closePreview(); publish();
+  files.value = []; error.value = ""; message.value = ""; compressionFeedback.value = ""; localBlobCache.clear(); publish();
   if (!props.owner || !props.scope) return;
   try { await refresh(props.owner, props.scope, request); }
   catch (cause) { if (request === generation) { error.value = formatUnknownApiError(cause, "本机附件读取失败，请保留原文件并重新读取。"); restoreFailed.value = true; } }
@@ -52,12 +95,18 @@ async function selectFiles(event: Event) {
   element.value = "";
   if (!selected.length || unavailable.value) return;
   const extensions = props.accept.split(",").map((part) => part.trim().toLowerCase());
-  const invalid = selected.find((file) => file.size > props.limitBytes || !extensions.some((extension) => file.name.toLowerCase().endsWith(extension)));
-  if (invalid) { error.value = `${invalid.name}：请使用支持的格式，单份不超过 ${formatFileSize(props.limitBytes)}。本批未添加。`; return; }
   const owner = props.owner, scope = props.scope, request = generation;
-  busy.value = true; error.value = ""; message.value = "正在保留原文件，请稍候再关闭页面。"; publish();
+  busy.value = true; error.value = ""; compressionFeedback.value = ""; message.value = "正在处理并保留原文件，请稍候再关闭页面。"; publish();
   try {
-    await props.runMutation(() => store.stage(owner, scope, selected));
+    const compressedResults = await smartCompressFiles(selected, {
+      keepOriginal: keepOriginal.value
+    });
+    if (request !== generation) return;
+    compressionFeedback.value = formatCompressionFeedback(compressedResults);
+    const prepared = compressedResults.map((item) => item.file);
+    const invalid = prepared.find((file) => file.size > props.limitBytes || !extensions.some((extension) => file.name.toLowerCase().endsWith(extension)));
+    if (invalid) { error.value = `${invalid.name}：请使用支持的格式，单份不超过 ${formatFileSize(props.limitBytes)}。本批未添加。`; return; }
+    await props.runMutation(() => store.stage(owner, scope, prepared));
     await refresh(owner, scope, request);
     if (request === generation) message.value = "原文件已保留，正在检查重复附件。";
   } catch (cause) {
@@ -92,10 +141,9 @@ async function remove(file: PendingAttachment) {
   catch (cause) { if (request === generation) error.value = formatUnknownApiError(cause, "附件尚未移除，请核对原页面后重试。"); }
   finally { busy.value = false; publish(); }
 }
-function closePreview() { if (preview.value) URL.revokeObjectURL(preview.value.url); preview.value = undefined; }
-function showPreview(file: PendingAttachment) {
-  closePreview();
-  if (file.bytes) preview.value = { url: URL.createObjectURL(new Blob([file.bytes], { type: file.type })), name: file.name, type: file.type };
+function removeById(id: string) {
+  const target = files.value.find((file) => file.id === id);
+  if (target) void remove(target);
 }
 async function removeConfirmed(ids: readonly string[]) {
   const owner = props.owner, scope = props.scope, request = generation;
@@ -107,7 +155,7 @@ async function synchronize() {
   if (pending.value) throw new Error("已找到另一页面保留的附件，请先点“继续添加”，核对完成后再保存草稿。");
 }
 defineExpose({ removeConfirmed, synchronize });
-onBeforeUnmount(() => { disposed = true; closePreview(); });
+onBeforeUnmount(() => { disposed = true; localBlobCache.clear(); });
 </script>
 
 <template>
@@ -142,6 +190,12 @@ onBeforeUnmount(() => { disposed = true; closePreview(); });
         继续添加
       </t-button>
     </div>
+    <JgImageCompressToggle
+      v-if="acceptsImages"
+      v-model="keepOriginal"
+      :disabled="unavailable"
+      :feedback="compressionFeedback"
+    />
     <t-button
       v-if="restoreFailed"
       variant="outline"
@@ -158,61 +212,18 @@ onBeforeUnmount(() => { disposed = true; closePreview(); });
       theme="error"
       :message="error"
     />
-    <ul>
-      <li
-        v-for="file in files"
-        :key="file.id"
-      >
-        <div><strong>{{ file.name }}</strong><small>{{ formatFileSize(file.size) }} · {{ file.bytes ? '待上传' : '原文件已保留，待处理' }}</small></div>
-        <t-button
-          variant="text"
-          :disabled="!file.bytes"
-          @click="showPreview(file)"
-        >
-          预览
-        </t-button>
-        <t-button
-          variant="text"
-          :disabled="disabled || busy"
-          @click="remove(file)"
-        >
-          移除
-        </t-button>
-      </li>
-    </ul>
-    <t-dialog
-      :visible="Boolean(preview)"
-      :header="preview?.name"
-      :footer="false"
-      @close="closePreview"
-    >
-      <img
-        v-if="preview?.type.startsWith('image/')"
-        :src="preview.url"
-        :alt="preview.name"
-        class="durable-file-picker__preview"
-      >
-      <iframe
-        v-else-if="preview?.type === 'application/pdf'"
-        :src="preview.url"
-        :title="preview.name"
-        class="durable-file-picker__preview"
-      />
-      <p v-else>
-        此格式不能在页面内预览，原文件仍保留，可保存草稿后下载核对。
-      </p>
-    </t-dialog>
+    <JgInlineFileGallery
+      v-if="stagedGalleryItems.length"
+      :items="stagedGalleryItems"
+      :busy="disabled || busy"
+      @remove="removeById"
+    />
   </section>
 </template>
 
 <style scoped>
-.durable-file-picker { display: grid; gap: var(--jg-space-sm); min-width: 0; }
+.durable-file-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm); min-width: 0; }
 .durable-file-picker__input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 .durable-file-picker__actions { display: flex; flex-wrap: wrap; gap: var(--jg-space-sm); }
-p, ul { margin: 0; padding: 0; }
-p, small { font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); }
-li { display: flex; align-items: center; gap: var(--jg-space-sm); padding: var(--jg-space-md) 0; border-bottom: var(--jg-border-width-base) solid var(--jg-color-border); }
-li > div { flex: 1; min-width: 0; }
-strong, small { display: block; overflow-wrap: anywhere; }
-.durable-file-picker__preview { display: block; width: 100%; height: min(60vh, 600px); object-fit: contain; border: 0; }
+p { margin: 0; padding: 0; font-size: var(--jg-font-size-meta); color: var(--jg-color-text-tertiary); }
 </style>

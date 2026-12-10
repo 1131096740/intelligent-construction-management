@@ -82,13 +82,27 @@ function compileGallery(api: {
     if (name === "../../../api/error-message") return errorMessage;
     if (name === "../../../lib/date-display") return dateDisplay;
     if (name === "../../../lib/new-tab-navigation") return { openBlobInNewTab: vi.fn(), openUrlInNewTab: vi.fn() };
-    if (name === "../../../components/files/LayoutPdfPreview.vue") {
+    if (name === "../../../lib/inline-file-gallery") {
+      return {
+        createBoundedConcurrencyQueue: () => ({
+          run: <T>(task: () => Promise<T>) => task(),
+          clearPending: vi.fn(),
+          activeCount: 0,
+          pendingCount: 0
+        })
+      };
+    }
+    if (
+      name === "../../../components/files/LayoutPdfPreview.vue" ||
+      name === "../../../components/files/ContinuousPdfPreview.vue"
+    ) {
       return {
         __esModule: true,
         default: defineComponent({
-          name: "LayoutPdfPreview",
+          name: name.includes("Continuous") ? "ContinuousPdfPreview" : "LayoutPdfPreview",
           props: {
             url: String,
+            blob: Object,
             contextLabel: String,
             allowZoom: Boolean,
             fullHeight: Boolean

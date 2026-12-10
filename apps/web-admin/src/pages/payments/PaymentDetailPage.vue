@@ -398,6 +398,17 @@
                     :size-limit="coreArchiveUploadSizeLimit"
                     :disabled="actionBusy === 'execution'"
                     placeholder="选择付款凭证文件"
+                    @change="handlePaymentVoucherChange"
+                  />
+                  <JgImageCompressToggle
+                    v-model="paymentVoucherKeepOriginal"
+                    :disabled="actionBusy === 'execution'"
+                    :feedback="paymentVoucherCompressionFeedback"
+                  />
+                  <JgInlineFileGallery
+                    v-if="paymentVoucherPreviewItems.length"
+                    :items="paymentVoucherPreviewItems"
+                    :busy="actionBusy === 'execution'"
                   />
                   <small>{{ paymentVoucherFileSummary }}</small>
                 </div>
@@ -594,7 +605,7 @@
           <header class="section-heading">
             <div>
               <h2>凭证与归档资料</h2>
-              <p>文件下载须校验权限、当前密码和下载原因，并记录审计。</p>
+              <p>按当前单据可见权限在线预览或下载，系统自动记录访问审计。</p>
             </div>
           </header>
           <EvidenceFileCards :files="paymentEvidenceFilesView">
@@ -861,6 +872,10 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import { useAuthStore } from "../../auth/auth.store";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
+import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import { smartCompressImage } from "../../lib/image-compression";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import MoneyInput from "../../components/MoneyInput.vue";
 import BusinessEntryReadonlySnapshot from "../../components/BusinessEntryReadonlySnapshot.vue";
 import PaymentDetailOverviewTab from "./components/PaymentDetailOverviewTab.vue";
@@ -1012,6 +1027,10 @@ const actionMessage = ref("");
 const registeredDetailRefreshWarning = ref("");
 const actionMessageTone = ref<"success" | "danger">("success");
 const paymentVoucherFiles = ref<UploadFile[]>([]);
+const paymentVoucherOriginalFile = ref<File | null>(null);
+const paymentVoucherKeepOriginal = ref(false);
+const paymentVoucherCompressionFeedback = ref("");
+let paymentVoucherCompressionToken = 0;
 const paymentPdfArchiveFiles = ref<UploadFile[]>([]);
 let paymentDetailRequestId = 0;
 let paymentDetailRouteGeneration = 0;
@@ -1187,8 +1206,7 @@ const affiliatePaymentExecutionNotice = computed(() => {
 const paymentEvidenceFilesView = computed(() =>
   (paymentDetail.value?.evidenceFiles ?? []).map((file) => ({
     ...file,
-    businessRef: paymentDetail.value?.id ?? "当前付款",
-    auditHint: "下载需当前密码、下载原因和短时效链接，并记录审计"
+    businessRef: paymentDetail.value?.id ?? "当前付款"
   }))
 );
 const paymentApprovalTimelineView = computed(() => paymentDetail.value?.approvalTimeline ?? []);
@@ -1198,6 +1216,75 @@ const paymentEvidenceFileOptions = computed(() =>
     .map((file) => ({ label: `${file.fileName}（${file.purpose}）`, value: file.fileId }))
 );
 const selectedPaymentVoucherFile = computed(() => selectedUploadFile(paymentVoucherFiles.value));
+const paymentVoucherPreviewItems = computed<InlineFileGalleryItem[]>(() => {
+  const file = selectedPaymentVoucherFile.value;
+  if (!file) return [];
+  return [{
+    id: `local-payment-voucher-${file.name}-${file.size}`,
+    fileName: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size,
+    localFile: file,
+    uploadState: "pending",
+    uploadProgressText: paymentVoucherCompressionFeedback.value || "待随实付登记上传",
+    canDownload: false
+  }];
+});
+
+async function applyPaymentVoucherCompression() {
+  const token = ++paymentVoucherCompressionToken;
+  const original = paymentVoucherOriginalFile.value;
+  const currentEntry = paymentVoucherFiles.value[0];
+  paymentVoucherCompressionFeedback.value = "";
+  if (!original || !currentEntry) return;
+  if (paymentVoucherKeepOriginal.value) {
+    paymentVoucherFiles.value = [
+      {
+        ...currentEntry,
+        name: original.name,
+        size: original.size,
+        type: original.type,
+        raw: original
+      }
+    ];
+    return;
+  }
+  const result = await smartCompressImage(original, {
+    keepOriginal: false
+  });
+  if (token !== paymentVoucherCompressionToken || paymentVoucherOriginalFile.value !== original) {
+    return;
+  }
+  paymentVoucherCompressionFeedback.value = result.summaryText;
+  const latestEntry = paymentVoucherFiles.value[0];
+  if (!latestEntry) return;
+  paymentVoucherFiles.value = [
+    {
+      ...latestEntry,
+      name: result.file.name,
+      size: result.file.size,
+      type: result.file.type,
+      raw: result.file
+    }
+  ];
+}
+
+async function handlePaymentVoucherChange(files: UploadFile[]) {
+  paymentVoucherCompressionToken += 1;
+  paymentVoucherCompressionFeedback.value = "";
+  const first = files[0];
+  const raw = first?.raw;
+  if (!(raw instanceof File)) {
+    paymentVoucherOriginalFile.value = null;
+    return;
+  }
+  paymentVoucherOriginalFile.value = raw;
+  await applyPaymentVoucherCompression();
+}
+
+watch(paymentVoucherKeepOriginal, () => {
+  void applyPaymentVoucherCompression();
+});
 const selectedPaymentPdfArchiveFile = computed(() => selectedUploadFile(paymentPdfArchiveFiles.value));
 const coreArchiveUploadSizeLimit = {
   size: CORE_ARCHIVE_UPLOAD_POLICY.limitBytes,
@@ -1590,6 +1677,9 @@ function clearPaymentDetailTransientState() {
   actionMessage.value = "";
   registeredDetailRefreshWarning.value = "";
   paymentVoucherFiles.value = [];
+  paymentVoucherOriginalFile.value = null;
+  paymentVoucherCompressionToken += 1;
+  paymentVoucherCompressionFeedback.value = "";
   paymentPdfArchiveFiles.value = [];
   sensitiveAction.visible = false;
   sensitiveAction.kind = null;
@@ -2193,6 +2283,9 @@ function confirmPaymentExecution(values: {
         return { status: "stale" as const };
       }
       paymentVoucherFiles.value = [];
+      paymentVoucherOriginalFile.value = null;
+      paymentVoucherCompressionToken += 1;
+      paymentVoucherCompressionFeedback.value = "";
       sensitiveAction.visible = false;
       sensitiveAction.kind = null;
       sensitiveAction.error = "";
@@ -2327,7 +2420,7 @@ function requestPaymentAssignment(kind: "transfer" | "delegate") {
   });
 }
 
-function requestPaymentFileDownload(fileId = paymentActionForm.downloadFileId) {
+async function requestPaymentFileDownload(fileId = paymentActionForm.downloadFileId) {
   if (!isPaymentActionEnabled("download_file")) return;
   try {
     paymentActionForm.downloadFileId = requiredText(fileId, "付款文件");
@@ -2335,11 +2428,7 @@ function requestPaymentFileDownload(fileId = paymentActionForm.downloadFileId) {
     setActionError(error, "请选择付款文件后重试。");
     return;
   }
-  openSensitiveAction("fileDownload", {
-    title: "确认下载敏感付款文件？",
-    description: "系统将校验当前单据可见权限，签发短时效下载票据，并记录文件、单据和访问审计。",
-    confirmText: "确认下载"
-  });
+  await performPaymentFileDownload();
 }
 
 async function executeSensitiveAction(values: { reason: string; password: string }) {
@@ -2369,7 +2458,7 @@ async function executeSensitiveAction(values: { reason: string; password: string
         succeeded = await performPaymentAssignment(sensitiveAction.kind);
         break;
       case "fileDownload":
-        succeeded = await performPaymentFileDownload(values);
+        succeeded = await performPaymentFileDownload();
         break;
       default:
         throw new Error("未识别的付款操作，请关闭对话框后重试");
@@ -2528,7 +2617,7 @@ async function withdrawPaymentApprovalWithCapability(paymentId: string, expected
 
 async function downloadPaymentPrivateFileWithCapability(
   fileId: string,
-  body: { confirmationPassword: string; downloadReason: string }
+  body: { confirmationPassword?: string; downloadReason?: string } = {}
 ) {
   const capability = await getPrivateFileDownloadTicketCapability(fileId);
   const operationAllowed = capability.availableActions.includes(
@@ -2588,12 +2677,11 @@ function performPaymentWithdrawal() {
     withdrawPaymentApprovalWithCapability(currentPaymentId(), confirmation.expectedApprovalInstanceId));
 }
 
-function performPaymentFileDownload(values: { reason: string; password: string }) {
+function performPaymentFileDownload() {
   const fileId = requiredText(paymentActionForm.downloadFileId, "付款文件");
   return runPaymentAction("download", async () => {
     const ticket = await downloadPaymentPrivateFileWithCapability(fileId, {
-      confirmationPassword: values.password,
-      downloadReason: values.reason
+      downloadReason: "付款凭证资料下载"
     });
     openUrlInNewTab(apiDownloadUrl(ticket.downloadUrl));
   });

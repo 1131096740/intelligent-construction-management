@@ -277,20 +277,35 @@ export class FundAccountCashReturnService {
         take: 200
       });
 
+      const childrenByParent = new Map<string, string[]>();
+      for (const batch of lineageBatches) {
+        if (!batch.previousSourceBatchId) continue;
+        const list = childrenByParent.get(batch.previousSourceBatchId);
+        if (list) list.push(batch.id);
+        else childrenByParent.set(batch.previousSourceBatchId, [batch.id]);
+      }
+      const descendantCache = new Map<string, string[]>();
       const descendantOf = (ancestorId: string): string[] => {
         if (!currentConfirmed) return [];
+        const cached = descendantCache.get(ancestorId);
+        if (cached) return cached;
         const reached = new Set<string>([ancestorId]);
-        let grew = true;
-        while (grew) {
-          grew = false;
-          for (const batch of lineageBatches) {
-            if (batch.previousSourceBatchId && reached.has(batch.previousSourceBatchId) && !reached.has(batch.id)) {
-              reached.add(batch.id);
-              grew = true;
+        const queue: string[] = [ancestorId];
+        for (let head = 0; head < queue.length; head += 1) {
+          const children = childrenByParent.get(queue[head]!);
+          if (!children) continue;
+          for (const childId of children) {
+            if (!reached.has(childId)) {
+              reached.add(childId);
+              queue.push(childId);
             }
           }
         }
-        return currentConfirmed.sources.filter(source => reached.has(source.id)).map(source => source.id);
+        const matched = currentConfirmed.sources
+          .filter(source => reached.has(source.id))
+          .map(source => source.id);
+        descendantCache.set(ancestorId, matched);
+        return matched;
       };
 
       return {

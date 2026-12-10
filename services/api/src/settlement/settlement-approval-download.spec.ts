@@ -64,3 +64,28 @@ it("uses the existing official download after approval", async () => {
   expect(approvalForms.renderForDownload).toHaveBeenCalledWith("settlement", "s-1", "actor", "current-password", "归档");
   expect(documentInput).not.toHaveBeenCalled();
 });
+
+it("allows passwordless and reasonless pending settlement approval PDF download with auto audit reason while enforcing RBAC", async () => {
+  const { service, prisma, round, auth, fileAccess, audit } = fixture();
+  prisma.settlement.findUnique.mockResolvedValue({ status: "in_approval" });
+
+  const download = await service.downloadLatestApprovalPdf("s-1", "actor");
+  expect(download.fileName).toBe("审批未完成-JS-01-结算审批单.pdf");
+  expect(auth.confirmPassword).not.toHaveBeenCalled();
+  expect(fileAccess.assertCanViewApprovalFlow).toHaveBeenCalledWith("settlement", "s-1", "actor");
+  expect(audit.record).toHaveBeenCalledWith(prisma, {
+    actorUserId: "actor",
+    action: "approval.form.download",
+    businessType: "settlement",
+    businessId: "s-1",
+    metadata: {
+      approvalInstanceId: round.id,
+      businessCode: "JS-01",
+      downloadReason: "结算审批单下载",
+      incomplete: true
+    }
+  });
+
+  fileAccess.assertCanViewApprovalFlow.mockRejectedValueOnce(new ForbiddenException("无权查看"));
+  await expect(service.downloadLatestApprovalPdf("s-1", "outsider")).rejects.toBeInstanceOf(ForbiddenException);
+});

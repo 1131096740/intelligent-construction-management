@@ -935,7 +935,7 @@ function openConfirmation(kind: ActionKind) {
     invalidateWithdrawalDialog(false);
   }
   const configurations: Record<
-    ActionKind,
+    Exclude<ActionKind, "download">,
     Omit<
       typeof confirmation,
       "visible" | "kind" | "procurementId" | "error"
@@ -994,15 +994,6 @@ function openConfirmation(kind: ActionKind) {
       requireReason: true,
       requirePassword: false,
       reasonLabel: "撤销原因"
-    },
-    download: {
-      title: "下载采购审批单",
-      description: "审批单属于敏感业务文件，下载将记录账号、原因和审计轨迹。",
-      confirmText: "确认下载",
-      confirmTheme: "primary",
-      requireReason: true,
-      requirePassword: true,
-      reasonLabel: "下载原因"
     }
   };
   Object.assign(confirmation, configurations[kind], {
@@ -1457,10 +1448,7 @@ async function confirmAction(values: { reason: string; password: string }) {
         current.procurement.id,
         current.applicationPdf.businessType,
         current.applicationPdf.businessId,
-        {
-          confirmationPassword: values.password,
-          downloadReason: values.reason
-        }
+        { downloadReason: "零星采购审批单下载" }
       );
       showSuccess("采购审批单已开始下载。");
     }

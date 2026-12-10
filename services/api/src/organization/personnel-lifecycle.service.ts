@@ -57,9 +57,25 @@ export class PersonnelLifecycleService {
   }
 
   async preview(actorId: string, input: PersonnelChangeDto): Promise<Preview> {
+    const command = normalize(input);
+    const needsSimulatedWrites =
+      (input.action === "rehire" && (command.additions.length > 0 || command.removals.length > 0 || command.rosterChanges.length > 0)) ||
+      command.additions.length > 1 ||
+      (command.additions.length === 1 && (command.removals.length > 0 || command.rosterChanges.length > 0));
+
+    if (!needsSimulatedWrites) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          return this.change(tx, actorId, input, undefined, true);
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 20_000 });
+      } catch (error) {
+        throw this.conflict(error);
+      }
+    }
+
     try {
       await this.prisma.$transaction(async (tx) => {
-        const preview = await this.change(tx, actorId, input);
+        const preview = await this.change(tx, actorId, input, undefined, true);
         throw new PreviewRollback(preview);
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20_000 });
     } catch (error) {
@@ -137,9 +153,17 @@ export class PersonnelLifecycleService {
     return { person, globalRoles, projectRoles, roster, periods };
   }
 
-  private async change(tx: Prisma.TransactionClient, actorId: string, input: PersonnelChangeDto, expectedHash?: string): Promise<Preview> {
+  private async change(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    input: PersonnelChangeDto,
+    expectedHash?: string,
+    previewOnly = false
+  ): Promise<Preview> {
     const command = normalize(input);
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`personnel-user:${input.userId}`}))`;
+    if (!previewOnly) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`personnel-user:${input.userId}`}))`;
+    }
     await this.authorize(tx, actorId, input.userId);
     const before = await this.state(tx, input.userId);
     const [positions, approvals, delegations, allAssignments, allMembers, users, projects] = await Promise.all([
@@ -208,7 +232,14 @@ export class PersonnelLifecycleService {
     const result = () => ({ snapshotHash, canApply: blockers.length === 0, blockingReasons: [...new Set(blockers)], userId: input.userId, action: input.action, personName: before.person.name });
     if (blockers.length) return result();
 
-    if (input.action === "rehire") await tx.user.update({ where: { id: input.userId }, data: { isActive: true } });
+    const needsSimulatedWrites =
+      !previewOnly ||
+      (input.action === "rehire" && (command.additions.length > 0 || command.removals.length > 0 || command.rosterChanges.length > 0)) ||
+      command.additions.length > 1 ||
+      (command.additions.length === 1 && (command.removals.length > 0 || command.rosterChanges.length > 0));
+    if (input.action === "rehire" && needsSimulatedWrites) {
+      await tx.user.update({ where: { id: input.userId }, data: { isActive: true } });
+    }
     const removals: PreviewRoleRemovalDto[] = [...command.removals];
     const rosterChanges = [...command.rosterChanges];
     if (input.action === "offboard") {
@@ -224,8 +255,8 @@ export class PersonnelLifecycleService {
       if (target.userId !== input.userId || target.roleKey === "super_admin") throw new ForbiddenException("人事办理仅处理本人的业务岗位，技术权限请走原技术管理入口");
       await this.roles.assertCanManageRoleInTransaction(tx, actorId, input.userId, target.roleKey, target.operation === "add" ? "新增" : "撤销");
     }
-    // Additions are simulated first, then the complete removal batch is evaluated.
-    // The preview's transaction is always rolled back, including all simulated rows.
+    // Additions are simulated first when subsequent evaluations depend on them;
+    // read-only previews skip all writes so PostgreSQL never accumulates dead tuples.
     for (const addition of command.additions) {
       if (addition.roleKey === "engineering_department_director") await assertEngineeringDirectorAvailable(tx, input.userId);
       const evaluated = await this.impacts.evaluateRoleAddition(tx, addition, now);
@@ -235,11 +266,13 @@ export class PersonnelLifecycleService {
         blockers.push(...(details.length ? details : [`新增${roleName}会影响审批办理，请先在原业务完成交接`]));
         break;
       }
-      const target = evaluated.targetCreate;
-      if (target.source === "user_position") await tx.userPosition.create({ data: { userId: input.userId, positionId: target.positionId, projectId: null } });
-      else {
-        await tx.projectMember.create({ data: { userId: input.userId, projectId: target.projectId, positionKey: target.roleKey } });
-        await tx.projectRosterMember.upsert({ where: { projectId_userId: { projectId: target.projectId, userId: input.userId } }, create: { projectId: target.projectId, userId: input.userId }, update: {} });
+      if (needsSimulatedWrites) {
+        const target = evaluated.targetCreate;
+        if (target.source === "user_position") await tx.userPosition.create({ data: { userId: input.userId, positionId: target.positionId, projectId: null } });
+        else {
+          await tx.projectMember.create({ data: { userId: input.userId, projectId: target.projectId, positionKey: target.roleKey } });
+          await tx.projectRosterMember.upsert({ where: { projectId_userId: { projectId: target.projectId, userId: input.userId } }, create: { projectId: target.projectId, userId: input.userId }, update: {} });
+        }
       }
     }
     if (removals.length) {
@@ -250,8 +283,9 @@ export class PersonnelLifecycleService {
         blockers.push(...(details.length ? details : ["撤岗会影响当前或未来审批办理，请先在原业务完成交接"]));
       }
     }
+    const projectById = new Map(projects.map((project) => [project.id, project]));
     for (const change of rosterChanges) {
-      const project = await tx.project.findUnique({ where: { id: change.projectId } });
+      const project = projectById.get(change.projectId) ?? await tx.project.findUnique({ where: { id: change.projectId } });
       if (!project || (!project.isActive && input.action !== "offboard")) { blockers.push("项目不存在或已停用"); continue; }
       if (change.operation === "leave") {
         const departure = await this.impacts.evaluateProjectRosterDeparture(tx, change.projectId, input.userId, now);
@@ -261,7 +295,7 @@ export class PersonnelLifecycleService {
         }
       }
     }
-    if (blockers.length) return result();
+    if (blockers.length || previewOnly) return result();
     for (const removal of removals) {
       if (removal.scope === "global") {
         const position = positions.find((row) => row.key === removal.roleKey)!;

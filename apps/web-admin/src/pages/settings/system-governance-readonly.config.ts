@@ -277,12 +277,12 @@ export const readonlyConfigGroups: ReadonlyConfigGroup[] = [
   {
     id: "file_download",
     title: "文件下载配置",
-    summary: "敏感文件通过后端生成短时效下载票据，下载原因进入签名和审计。",
+    summary: "敏感文件按登录态和单据实时权限签发短时效预览/下载链接，并自动写入结构化审计原因。",
     items: [
       {
         name: "下载授权",
-        value: "当前密码 + 下载原因",
-        description: "空原因不发票据，下载动作可追溯到人、业务和原因。"
+        value: "登录态 + 实时单据权限（免密预览/下载）",
+        description: "查看或下载私有资料无需重复输密码，后端仍严格校验权限并自动记录人、单据和结构化审计原因。"
       },
       {
         name: "下载地址",

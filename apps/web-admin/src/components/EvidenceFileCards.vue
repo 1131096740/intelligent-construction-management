@@ -22,6 +22,7 @@
             状态：
             <t-tag
               size="small"
+              variant="light"
               :theme="toEvidenceFileCardView(file).statusTheme"
             >
               {{ file.statusLabel }}
@@ -35,6 +36,7 @@
             下载：
             <t-tag
               size="small"
+              variant="light"
               :theme="toEvidenceFileCardView(file).downloadTheme"
             >
               {{ toEvidenceFileCardView(file).downloadText }}
@@ -48,6 +50,12 @@
             {{ toEvidenceFileCardView(file).disabledReason }}
           </span>
         </div>
+        <JgInlineFileGallery
+          v-if="file.fileId && file.canDownload"
+          :items="[toGalleryItem(file)]"
+          :preview-reason="`${file.purpose || '业务资料'}在线预览`"
+          :download-reason="`${file.purpose || '业务资料'}下载`"
+        />
         <slot
           name="actions"
           :file="file"
@@ -58,11 +66,15 @@
 </template>
 
 <script setup lang="ts">
+import JgInlineFileGallery from "./JgInlineFileGallery.vue";
 import { toEvidenceFileCardView } from "./evidence-file-cards.config";
+import type { InlineFileGalleryItem } from "../lib/inline-file-gallery";
 
 interface EvidenceFileCardItem {
   recordId: string;
   fileId?: string;
+  convertedPdfFileId?: string;
+  mimeType?: string;
   fileName: string;
   businessRef?: string;
   purpose: string;
@@ -81,6 +93,19 @@ defineProps<{
   files: EvidenceFileCardItem[];
 }>();
 
+function toGalleryItem(file: EvidenceFileCardItem): InlineFileGalleryItem {
+  return {
+    id: file.recordId,
+    fileId: file.fileId,
+    convertedPdfFileId: file.convertedPdfFileId,
+    fileName: file.fileName,
+    mimeType: file.mimeType,
+    sizeBytes: file.sizeBytes,
+    canDownload: file.canDownload,
+    disabledReason: file.disabledReason
+  };
+}
+
 function formatFileSize(sizeBytes: number) {
   if (sizeBytes < 1024) return `${sizeBytes} B`;
   if (sizeBytes < 1024 * 1024) return `${(sizeBytes / 1024).toFixed(1)} KB`;
@@ -97,22 +122,25 @@ function formatTime(value: string) {
 <style scoped>
 .evidence-list {
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm-plus);
   padding: var(--jg-space-lg);
 }
 
 .evidence-empty {
-  color: var(--jg-text-muted);
-  font-size: var(--jg-font-body);
+  color: var(--jg-color-text-muted);
+  font-size: var(--jg-font-size-body);
 }
 
 .evidence-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-sm);
   padding: var(--jg-space-md);
-  border: 1px solid var(--jg-border);
-  border-radius: var(--jg-radius-sm);
-  background: var(--jg-bg-panel);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-surface);
+  min-width: 0;
 }
 
 .evidence-main {
@@ -121,29 +149,29 @@ function formatTime(value: string) {
 }
 
 .evidence-main strong {
-  color: var(--jg-text-strong);
-  font-size: var(--jg-font-body);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
 }
 
 .evidence-main span,
 .evidence-meta {
-  color: var(--jg-text-subtle);
-  font-size: var(--jg-font-meta);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .evidence-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: var(--jg-space-sm) var(--jg-space-md-plus);
 }
 
 .evidence-tag-item {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--jg-space-xs);
 }
 
 .evidence-blocked-reason {
-  color: var(--td-warning-color, #e37318);
+  color: var(--jg-color-warning);
 }
 </style>
