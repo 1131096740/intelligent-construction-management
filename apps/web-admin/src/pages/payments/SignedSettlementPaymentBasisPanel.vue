@@ -3,15 +3,12 @@ import { ref, watch } from "vue";
 import { fetchSignedSettlementPaymentBasis, readSignedSettlementAttachment, type ConfirmedPaymentSettlement } from "../../api/signed-contract-settlement.api";
 import { downloadPrivateFileByTicket, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 
 const props = defineProps<{ projectId: string; contractId: string }>();
 const basis = ref<Awaited<ReturnType<typeof fetchSignedSettlementPaymentBasis>>>();
 const busy = ref(false);
 const error = ref("");
 const expanded = ref(false);
-const attachment = ref<{ fileId: string; settlementId?: string }>();
-const downloadOpen = ref(false);
 let generation = 0;
 
 watch(() => [props.projectId, props.contractId], () => {
@@ -20,8 +17,6 @@ watch(() => [props.projectId, props.contractId], () => {
   busy.value = false;
   expanded.value = false;
   error.value = "";
-  attachment.value = undefined;
-  downloadOpen.value = false;
 });
 
 async function load() {
@@ -39,32 +34,29 @@ async function load() {
   }
 }
 
-function openDownload(fileId: string, settlement?: ConfirmedPaymentSettlement | null) {
-  if (settlement?.source === "signed_registration") {
-    if (!basis.value?.canReadSignedAttachments) return;
-    attachment.value = { fileId, settlementId: settlement.id };
-  } else {
-    attachment.value = { fileId };
-  }
-  error.value = "";
-  downloadOpen.value = true;
-}
-
-async function download(values: { reason: string; password: string }) {
-  const target = attachment.value;
-  if (busy.value || !target || !basis.value?.canReadSignedAttachments) return;
+async function openDownload(fileId: string, settlement?: ConfirmedPaymentSettlement | null) {
+  if (busy.value) return;
+  const target =
+    settlement?.source === "signed_registration"
+      ? { fileId, settlementId: settlement.id }
+      : { fileId };
+  if (target.settlementId && !basis.value?.canReadSignedAttachments) return;
   const request = generation;
   busy.value = true;
   error.value = "";
   try {
-    const input = { confirmationPassword: values.password, downloadReason: values.reason };
+    const input = { downloadReason: "查阅合同结算付款依据" };
     if (target.settlementId) {
-      const { blob, fileName } = await readSignedSettlementAttachment(props.projectId, target.settlementId, target.fileId, { ...input, accessMode: "download" });
+      const { blob, fileName } = await readSignedSettlementAttachment(
+        props.projectId,
+        target.settlementId,
+        target.fileId,
+        { ...input, accessMode: "download" }
+      );
       if (request === generation) saveBlob(blob, fileName);
     } else {
       await downloadPrivateFileByTicket(target.fileId, input);
     }
-    if (request === generation) downloadOpen.value = false;
   } catch (cause) {
     if (request === generation) error.value = formatUnknownApiError(cause, "结算依据下载失败");
   } finally {
@@ -88,7 +80,7 @@ async function download(values: { reason: string; password: string }) {
       </t-button>
     </template>
     <t-alert
-      v-if="error && !downloadOpen"
+      v-if="error"
       theme="error"
       :message="error"
     />
@@ -188,16 +180,6 @@ async function download(values: { reason: string; password: string }) {
         </ul>
       </t-space>
     </template>
-    <SensitiveActionDialog
-      v-model="downloadOpen"
-      title="下载结算付款依据"
-      description="请提供当前登录密码和下载原因，系统会记录下载。"
-      require-password
-      require-reason
-      :loading="busy"
-      :error="error"
-      @confirm="download"
-    />
   </t-card>
 </template>
 

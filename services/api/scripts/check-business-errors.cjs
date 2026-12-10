@@ -122,7 +122,6 @@ const ALLOWED_INTERNAL_ERRORS = [
   { file: "src/project/project.service.ts", kind: "Error", message: "Auth service is required to review project financing quota", expectedOccurrences: 1, reason: "融资额度认证依赖缺失时的内部保护" },
   { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "Auth service is required to confirm project expense attachment download", expectedOccurrences: 1, reason: "支出附件下载认证依赖缺失时的内部保护" },
   { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "File service is required to create project expense attachment download ticket", expectedOccurrences: 1, reason: "支出附件下载文件依赖缺失时的内部保护" },
-  { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "Auth service is required to confirm project expense approval PDF download", expectedOccurrences: 1, reason: "支出审批单下载认证依赖缺失时的内部保护" },
   { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "File service is required to create project expense approval PDF download ticket", expectedOccurrences: 1, reason: "支出审批单下载文件依赖缺失时的内部保护" },
   { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "Auth service is required to confirm project expense execution", expectedOccurrences: 1, reason: "支出实付认证依赖缺失时的内部保护" },
   { file: "src/project-expense/project-expense.service.ts", kind: "Error", message: "Auth service is required to confirm project expense purchase execution", expectedOccurrences: 1, reason: "采购执行认证依赖缺失时的内部保护" },

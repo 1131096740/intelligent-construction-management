@@ -9319,7 +9319,73 @@ describe("FileService", () => {
           downloadReason: "尝试预览已移除附件",
           accessMode: "preview"
         })
-      ).rejects.toThrow("支持在线预览");
+      ).rejects.toThrow("当前账号无权下载该费用附件");
     }
   );
+
+  it("supports passwordless and reasonless inline image preview across business files while recording structured audit and blocking SVG/DOCX preview", async () => {
+    const fileRecord = {
+      id: "voucher-img-1",
+      bucket: "private-local",
+      objectKey: "uploads/voucher-img-1.jpg",
+      originalName: "银行回单.jpg",
+      mimeType: "image/jpeg",
+      sizeBytes: 2048,
+      uploadedByUserId: "cashier-1",
+      storageStatus: "active",
+      contentSha256: null
+    };
+    const tx = {
+      fileObject: { findUnique: jest.fn().mockResolvedValue(fileRecord) },
+      contractArchiveEvidenceFile: { findFirst: jest.fn().mockResolvedValue(null) }
+    };
+    const prisma = {
+      $transaction: jest.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx))
+    };
+    const service = new FileService(
+      prisma as unknown as PrismaService,
+      audit as unknown as AuditService,
+      storage as unknown as PrivateFileStorage
+    );
+    jest.spyOn(
+      service as unknown as { assertCanDownloadFileObject: () => Promise<undefined> },
+      "assertCanDownloadFileObject"
+    ).mockResolvedValue(undefined);
+
+    const previewTicket = await service.createDownloadTicket("voucher-img-1", {
+      actorUserId: "finance-1",
+      accessMode: "preview"
+    });
+    expect(previewTicket.downloadUrl).toContain("accessMode=preview");
+    expect(previewTicket.downloadUrl).toContain(
+      `downloadReason=${encodeURIComponent("单据可见权限内在线预览")}`
+    );
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorUserId: "finance-1",
+        action: "file.preview.ticket",
+        businessType: "file_object",
+        businessId: "voucher-img-1",
+        metadata: expect.objectContaining({
+          downloadReason: "单据可见权限内在线预览",
+          accessMode: "preview"
+        })
+      })
+    );
+
+    // Unsafe SVG and non-visual DOCX must remain blocked from inline preview
+    for (const mimeType of [
+      "image/svg+xml",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    ]) {
+      tx.fileObject.findUnique.mockResolvedValueOnce({ ...fileRecord, mimeType });
+      await expect(
+        service.createDownloadTicket("voucher-img-1", {
+          actorUserId: "finance-1",
+          accessMode: "preview"
+        })
+      ).rejects.toThrow("仅 PDF 和常见图片格式（JPG/PNG/WebP/GIF）支持在线预览");
+    }
+  });
 });

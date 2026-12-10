@@ -699,7 +699,7 @@ export function recordProjectExpenseFinance(
 export function downloadProjectExpenseAttachment(
   projectId: string,
   expenseRequestId: string,
-  body: CreatePrivateFileDownloadTicketPayload
+  body: CreatePrivateFileDownloadTicketPayload = {}
 ) {
   return postJson<PrivateFileDownloadTicketReadModel>(
     `/projects/${projectId}/expense-requests/${expenseRequestId}/attachment-download-ticket`,
@@ -710,7 +710,7 @@ export function downloadProjectExpenseAttachment(
 export async function downloadProjectExpenseApprovalPdf(
   projectId: string,
   expenseRequestId: string,
-  body: CreatePrivateFileDownloadTicketPayload
+  body: CreatePrivateFileDownloadTicketPayload = {}
 ): Promise<void> {
   const response = await apiFetch(`/projects/${encodeURIComponent(projectId)}/expense-requests/${encodeURIComponent(expenseRequestId)}/approval-pdf-download-ticket`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)

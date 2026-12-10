@@ -1,0 +1,393 @@
+export const IMAGE_COMPRESSION_THRESHOLD_BYTES = Math.round(1.5 * 1024 * 1024); // 1.5 MiB = 1,572,864 B
+export const IMAGE_COMPRESSION_MAX_LONG_EDGE = 2000;
+export const IMAGE_COMPRESSION_QUALITY = 0.82;
+
+const COMPRESSIBLE_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp"
+]);
+
+const NEVER_COMPRESS_EXTENSIONS = new Set([
+  ".pdf",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+  ".zip",
+  ".rar",
+  ".7z",
+  ".gif",
+  ".svg",
+  ".dwg",
+  ".dxf",
+  ".txt",
+  ".csv",
+  ".ppt",
+  ".pptx"
+]);
+
+export type SmartImageSkipReason =
+  | "disabled"
+  | "keep_original"
+  | "non_image"
+  | "below_threshold"
+  | "not_smaller"
+  | "decode_or_encode_failed";
+
+export interface DecodedRasterImage {
+  width: number;
+  height: number;
+  draw: (ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number) => void;
+  close?: () => void;
+}
+
+export interface CanvasLike {
+  width: number;
+  height: number;
+  getContext: (contextId: "2d") => CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  toBlob?: (callback: BlobCallback, type?: string, quality?: number) => void;
+  convertToBlob?: (options?: { type?: string; quality?: number }) => Promise<Blob>;
+}
+
+export interface SmartImageCompressOptions {
+  /** 勾选「保留原图」后跳过压缩，原字节直传 */
+  keepOriginal?: boolean;
+  /** 全局/前端降级开关，开启后立即退回原图直传 */
+  disabled?: boolean;
+  /** 触发压缩的体积门槛（默认 1.5 MiB，小于等于该值直接跳过） */
+  thresholdBytes?: number;
+  /** 最长边上限（默认 2000px，等比缩放不裁切） */
+  maxLongEdge?: number;
+  /** 有损输出质量（默认 0.82） */
+  quality?: number;
+  /** 测试注入用图像解码器 */
+  decodeImage?: (file: File) => Promise<DecodedRasterImage>;
+  /** 测试注入用画布工厂 */
+  createCanvas?: (width: number, height: number) => CanvasLike;
+  /** 测试注入用画布编码器 */
+  encodeCanvas?: (canvas: CanvasLike, mimeType: string, quality: number) => Promise<Blob | null>;
+  /** 测试注入用透明通道检测 */
+  hasAlpha?: (canvas: CanvasLike, ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) => boolean;
+}
+
+export interface SmartImageCompressResult {
+  file: File;
+  originalFile: File;
+  compressed: boolean;
+  skipReason?: SmartImageSkipReason;
+  originalBytes: number;
+  finalBytes: number;
+  savedBytes: number;
+  outputMimeType: string;
+  summaryText: string;
+}
+
+export function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb >= 100 ? Math.round(kb) : kb.toFixed(1)} KB`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(1)} MB`;
+}
+
+function fileExtensionLower(fileName: string): string {
+  const index = fileName.lastIndexOf(".");
+  return index >= 0 ? fileName.slice(index).toLowerCase() : "";
+}
+
+function inferCompressibleMime(file: File): "image/jpeg" | "image/png" | "image/webp" | null {
+  const ext = fileExtensionLower(file.name);
+  if (NEVER_COMPRESS_EXTENSIONS.has(ext)) return null;
+
+  const normalizedMime = (file.type || "").toLowerCase().trim();
+  if (normalizedMime) {
+    if (!COMPRESSIBLE_IMAGE_MIMES.has(normalizedMime)) return null;
+    if (normalizedMime === "image/jpg" || normalizedMime === "image/jpeg") return "image/jpeg";
+    if (normalizedMime === "image/png") return "image/png";
+    if (normalizedMime === "image/webp") return "image/webp";
+    return null;
+  }
+
+  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
+  if (ext === ".png") return "image/png";
+  if (ext === ".webp") return "image/webp";
+  return null;
+}
+
+export function isCompressibleImageFile(file: File): boolean {
+  return inferCompressibleMime(file) !== null;
+}
+
+export function computeScaledDimensions(
+  width: number,
+  height: number,
+  maxLongEdge: number
+): { width: number; height: number } {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return { width: 1, height: 1 };
+  }
+  const longEdge = Math.max(width, height);
+  if (longEdge <= maxLongEdge) {
+    return { width: Math.round(width), height: Math.round(height) };
+  }
+  const scale = maxLongEdge / longEdge;
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale))
+  };
+}
+
+function replaceExtensionForMime(originalName: string, mimeType: string): string {
+  const targetExt =
+    mimeType === "image/jpeg"
+      ? ".jpg"
+      : mimeType === "image/png"
+        ? ".png"
+        : mimeType === "image/webp"
+          ? ".webp"
+          : "";
+  if (!targetExt) return originalName;
+  const currentExt = fileExtensionLower(originalName);
+  if (
+    (targetExt === ".jpg" && (currentExt === ".jpg" || currentExt === ".jpeg")) ||
+    currentExt === targetExt
+  ) {
+    return originalName;
+  }
+  if (!currentExt) return `${originalName}${targetExt}`;
+  return `${originalName.slice(0, -currentExt.length)}${targetExt}`;
+}
+
+async function defaultDecodeImage(file: File): Promise<DecodedRasterImage> {
+  if (typeof globalThis.createImageBitmap === "function") {
+    try {
+      const bitmap = await globalThis.createImageBitmap(file, {
+        imageOrientation: "from-image"
+      });
+      return {
+        width: bitmap.width,
+        height: bitmap.height,
+        draw: (ctx, width, height) => {
+          ctx.drawImage(bitmap, 0, 0, width, height);
+        },
+        close: () => {
+          if (typeof bitmap.close === "function") bitmap.close();
+        }
+      };
+    } catch {
+      // Fallback to HTMLImageElement if createImageBitmap options are unsupported.
+    }
+  }
+
+  if (typeof Image === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+    throw new Error("Current environment does not support image decoding");
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error("Image decode failed"));
+      element.src = objectUrl;
+    });
+    return {
+      width: img.naturalWidth || img.width,
+      height: img.naturalHeight || img.height,
+      draw: (ctx, width, height) => {
+        ctx.drawImage(img, 0, 0, width, height);
+      }
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function defaultCreateCanvas(width: number, height: number): CanvasLike {
+  if (typeof document !== "undefined" && typeof document.createElement === "function") {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+  }
+  if (typeof OffscreenCanvas !== "undefined") {
+    return new OffscreenCanvas(width, height);
+  }
+  throw new Error("Canvas is unavailable");
+}
+
+function defaultHasAlpha(
+  canvas: CanvasLike,
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+): boolean {
+  try {
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    // Sample every 4th pixel for fast alpha detection on large screenshots.
+    for (let index = 3; index < data.length; index += 16) {
+      if (data[index] < 250) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+async function defaultEncodeCanvas(
+  canvas: CanvasLike,
+  mimeType: string,
+  quality: number
+): Promise<Blob | null> {
+  if (typeof canvas.toBlob === "function") {
+    return new Promise<Blob | null>((resolve) => {
+      canvas.toBlob!((blob) => resolve(blob), mimeType, quality);
+    });
+  }
+  if (typeof canvas.convertToBlob === "function") {
+    return canvas.convertToBlob({ type: mimeType, quality });
+  }
+  return null;
+}
+
+function buildPassthroughResult(
+  file: File,
+  skipReason: SmartImageSkipReason
+): SmartImageCompressResult {
+  return {
+    file,
+    originalFile: file,
+    compressed: false,
+    skipReason,
+    originalBytes: file.size,
+    finalBytes: file.size,
+    savedBytes: 0,
+    outputMimeType: file.type,
+    summaryText: ""
+  };
+}
+
+/**
+ * 智能防呆客户端图片压缩：
+ * - PDF / Word / Excel / ZIP / GIF / SVG 等非目标格式 100% 跳过，保证原字节与哈希不变；
+ * - 体积 <= 1.5 MiB 的图片跳过，不做无意义重编码；
+ * - 勾选「保留原图」或启用降级开关时跳过；
+ * - 大图（> 1.5 MiB）等比缩放至最长边 2000px，质量 0.82，通过 Canvas 重绘自然剥离 EXIF/GPS 隐私信息；
+ * - 仅在压缩后严格小于原体积时替换，任何异常均无缝回退原图，绝不阻断业务上传。
+ */
+export async function smartCompressImage(
+  file: File,
+  options: SmartImageCompressOptions = {}
+): Promise<SmartImageCompressResult> {
+  if (options.disabled) {
+    return buildPassthroughResult(file, "disabled");
+  }
+  const sourceMime = inferCompressibleMime(file);
+  if (!sourceMime) {
+    return buildPassthroughResult(file, "non_image");
+  }
+  if (options.keepOriginal) {
+    return buildPassthroughResult(file, "keep_original");
+  }
+  const thresholdBytes = options.thresholdBytes ?? IMAGE_COMPRESSION_THRESHOLD_BYTES;
+  if (file.size <= thresholdBytes) {
+    return buildPassthroughResult(file, "below_threshold");
+  }
+
+  const maxLongEdge = options.maxLongEdge ?? IMAGE_COMPRESSION_MAX_LONG_EDGE;
+  const quality = options.quality ?? IMAGE_COMPRESSION_QUALITY;
+  const decodeImage = options.decodeImage ?? defaultDecodeImage;
+  const createCanvas = options.createCanvas ?? defaultCreateCanvas;
+  const encodeCanvas = options.encodeCanvas ?? defaultEncodeCanvas;
+  const hasAlpha = options.hasAlpha ?? defaultHasAlpha;
+
+  let decoded: DecodedRasterImage | null = null;
+  try {
+    decoded = await decodeImage(file);
+    const target = computeScaledDimensions(decoded.width, decoded.height, maxLongEdge);
+    const canvas = createCanvas(target.width, target.height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      return buildPassthroughResult(file, "decode_or_encode_failed");
+    }
+
+    // Choose safe output MIME matching backend magic-byte/extension validators:
+    // - JPEG stays JPEG: composite directly onto a single white-filled canvas (no second canvas allocation)
+    // - Opaque PNG converts to JPEG (high savings, extension updated to .jpg) reusing the same canvas
+    // - Transparent PNG stays PNG (preserves alpha & .png extension)
+    // - WebP stays WebP
+    let outputMime: "image/jpeg" | "image/png" | "image/webp" = sourceMime;
+    if (sourceMime === "image/jpeg") {
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, target.width, target.height);
+      decoded.draw(ctx, target.width, target.height);
+    } else {
+      ctx.clearRect(0, 0, target.width, target.height);
+      decoded.draw(ctx, target.width, target.height);
+      if (sourceMime === "image/png" && !hasAlpha(canvas, ctx)) {
+        outputMime = "image/jpeg";
+        // Re-fill the same canvas white and redraw once so edges never turn black without doubling peak memory.
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, target.width, target.height);
+        decoded.draw(ctx, target.width, target.height);
+      }
+    }
+
+    const blob = await encodeCanvas(canvas, outputMime, quality);
+    if (!blob || blob.size === 0 || blob.size >= file.size) {
+      return buildPassthroughResult(file, "not_smaller");
+    }
+    return finalizeCompressedFile(file, blob, outputMime);
+  } catch {
+    return buildPassthroughResult(file, "decode_or_encode_failed");
+  } finally {
+    decoded?.close?.();
+  }
+}
+
+function finalizeCompressedFile(
+  originalFile: File,
+  blob: Blob,
+  outputMime: string
+): SmartImageCompressResult {
+  const actualMime = blob.type || outputMime;
+  const nextName = replaceExtensionForMime(originalFile.name, actualMime);
+  const compressedFile = new File([blob], nextName, {
+    type: actualMime,
+    lastModified: originalFile.lastModified
+  });
+  const savedBytes = Math.max(0, originalFile.size - compressedFile.size);
+  return {
+    file: compressedFile,
+    originalFile,
+    compressed: true,
+    originalBytes: originalFile.size,
+    finalBytes: compressedFile.size,
+    savedBytes,
+    outputMimeType: actualMime,
+    summaryText: `已智能压缩 ${formatByteSize(originalFile.size)} → ${formatByteSize(compressedFile.size)}`
+  };
+}
+
+export async function smartCompressFiles(
+  files: readonly File[],
+  options: SmartImageCompressOptions = {}
+): Promise<SmartImageCompressResult[]> {
+  const results: SmartImageCompressResult[] = [];
+  for (const file of files) {
+    results.push(await smartCompressImage(file, options));
+  }
+  return results;
+}
+
+export function formatCompressionFeedback(results: readonly SmartImageCompressResult[]): string {
+  const compressed = results.filter((item) => item.compressed);
+  if (compressed.length === 0) return "";
+  if (compressed.length === 1) {
+    return compressed[0].summaryText;
+  }
+  const originalTotal = compressed.reduce((sum, item) => sum + item.originalBytes, 0);
+  const finalTotal = compressed.reduce((sum, item) => sum + item.finalBytes, 0);
+  return `已智能压缩 ${compressed.length} 张图片（${formatByteSize(originalTotal)} → ${formatByteSize(finalTotal)}）`;
+}

@@ -575,25 +575,14 @@ describe("contract takeover page configuration", () => {
       takeoverEvidenceDownloadDisabledReason({
         fileId: "file-1",
         password: "   ",
-        downloadReason: "复核历史付款凭证",
-        availableFileIds: ["file-1"],
-        hasFiles: true
-      })
-    ).toBe("请填写当前登录密码后再下载资料");
-    expect(
-      takeoverEvidenceDownloadDisabledReason({
-        fileId: "file-1",
-        password: "current-password",
         downloadReason: "   ",
         availableFileIds: ["file-1"],
         hasFiles: true
       })
-    ).toBe("请填写下载原因后再下载资料");
+    ).toBe("");
     expect(
       takeoverEvidenceDownloadDisabledReason({
         fileId: "file-1",
-        password: "current-password",
-        downloadReason: "复核历史付款凭证",
         availableFileIds: ["file-1"],
         hasFiles: true
       })
@@ -836,7 +825,7 @@ describe("contract takeover page configuration", () => {
     expect(checklist?.items).toEqual([
       "发起一笔新结算，并确认结算金额由系统账本重算。",
       "从有效结算和合同付款条款发起付款申请，核对历史已付、已批待付和其他占用是否扣减。",
-      "完成实付登记和凭证上传，确认资料下载仍要求当前密码、下载原因和审计留痕。",
+      "完成实付登记和凭证上传，确认资料可按权限免密在线预览/下载并自动留存审计记录。",
       "财务入账后查看付款、凭证、PDF 归档和审计记录是否能串回这份接管合同。"
     ]);
   });

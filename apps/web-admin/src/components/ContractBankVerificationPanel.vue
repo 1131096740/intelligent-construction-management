@@ -24,7 +24,7 @@ async function save(){if(busy.value)return;const g=generation,p=props.projectId;
  else await prepareBankVerificationWithCapability({projectId:p,companyEntityId:form.companyEntityId,accountNumber:form.accountNumber,bankReference:form.bankReference,direction:form.direction,amountCents:yuanTextToCentsText(form.amountYuan),occurredAt:`${form.occurredAt}T00:00:00+08:00`,evidenceFileId:fileId.value!,reason:form.reason,idempotencyKey:key,confirmationPassword:password.value});
  if(g!==generation)return;show.value=false;password.value="";form.accountNumber="";busy.value=false;await load();emit("changed");
  }catch(c){if(g===generation)error.value=formatUnknownApiError(c,"银行核验提交失败");}finally{if(g===generation)busy.value=false;}}
-async function evidence(row:BankVerificationData["rows"][number]){try{await downloadPrivateFileByTicketWithCapability(row.evidenceFileId,{confirmationPassword:password.value,downloadReason:"独立核验银行账户和交易依据"});}catch(c){error.value=formatUnknownApiError(c,"原交易依据下载失败，请填写当前密码");}}
+async function evidence(row:BankVerificationData["rows"][number]){try{await downloadPrivateFileByTicketWithCapability(row.evidenceFileId,{downloadReason:"独立核验银行账户和交易依据"});}catch(c){error.value=formatUnknownApiError(c,"原交易依据下载失败，请稍后重试");}}
 watch(()=>props.projectId,()=>{page.value=1;show.value=false;password.value="";form.accountNumber="";busy.value=false;void load();},{immediate:true});onBeforeUnmount(()=>{generation++;password.value="";form.accountNumber="";});
 
 async function prepareBankVerificationWithCapability(arg0: Parameters<typeof prepareBankVerification>[0]) {
