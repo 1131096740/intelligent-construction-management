@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { onBeforeUnmount, ref, watch } from "vue";
 import { useAuthStore } from "../auth/auth.store";
 import DutySmsStatusPanel from "./DutySmsStatusPanel.vue";
 import ApprovalDocumentDownload from "./approval/ApprovalDocumentDownload.vue";
@@ -154,6 +154,43 @@ async function remind(flow: ApprovalProgress) {
   } finally { sending.value = false; }
 }
 
+const nowMs = ref(Date.now());
+let cooldownTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopCooldownTimer() {
+  if (cooldownTimer !== null) {
+    clearInterval(cooldownTimer);
+    cooldownTimer = null;
+  }
+}
+
+function cooldownSeconds(nextRemindAt: string | null | undefined) {
+  if (!nextRemindAt) return 0;
+  const target = Date.parse(nextRemindAt);
+  if (Number.isNaN(target)) return 0;
+  return Math.max(0, Math.ceil((target - nowMs.value) / 1000));
+}
+
+function syncCooldownTimer() {
+  nowMs.value = Date.now();
+  const hasActiveCooldown = flows.value.some(flow => !flow.viewerOnly && cooldownSeconds(flow.nextRemindAt) > 0);
+  if (!hasActiveCooldown) {
+    stopCooldownTimer();
+    return;
+  }
+  if (cooldownTimer === null) {
+    cooldownTimer = setInterval(() => {
+      nowMs.value = Date.now();
+      if (!flows.value.some(flow => !flow.viewerOnly && cooldownSeconds(flow.nextRemindAt) > 0)) {
+        stopCooldownTimer();
+      }
+    }, 1000);
+  }
+}
+
+watch(flows, () => { syncCooldownTimer(); });
+onBeforeUnmount(() => { stopCooldownTimer(); });
+
 watch(() => [props.instanceId, props.businessType, props.businessId, props.refreshKey, props.viewer], () => { void load(); }, { immediate: true });
 </script>
 
@@ -204,13 +241,14 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           <t-popconfirm
             v-if="!flow.viewerOnly"
             placement="bottom-right"
-            :confirm-btn="{ content: '发送短信', disabled: !selectedRecipients(flow).length || sending }"
+            :confirm-btn="{ content: '立即发送短信', disabled: !selectedRecipients(flow).length || sending }"
             @confirm="remind(flow)"
           >
             <template #content>
               <div class="approval-progress__remind-content">
-                <p v-if="selectedRecipients(flow).length">向{{ selectedRecipients(flow).map(user => reminderSummaryRecipient(flow, user)).join('、') }}发送审批催办短信？</p>
+                <p v-if="selectedRecipients(flow).length">将立即向{{ selectedRecipients(flow).map(user => reminderSummaryRecipient(flow, user)).join('、') }}发送催办短信？</p>
                 <p v-else>请勾选需要催办的待处理人（默认不全选，避免打扰他人）</p>
+                <p class="approval-progress__remind-hint">确认后将立即向所选未办理人员发送催办短信，同节点 1 分钟内不可重复催办。</p>
                 <t-checkbox-group
                   v-if="flow.canRemind && eligibleRecipients(flow).length > 1"
                   :value="selectedRecipients(flow).map(user => user.id)"
@@ -232,7 +270,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
           </t-popconfirm>
         </div>
         <p v-if="!flow.viewerOnly && flow.reminderUnavailableReason" class="approval-progress__remind-status">
-          {{ flow.reminderUnavailableReason }}<span v-if="flow.nextRemindAt">（下次可催办：{{ time(flow.nextRemindAt) }}）</span>
+          {{ flow.reminderUnavailableReason }}<span v-if="flow.nextRemindAt">（下次可催办：{{ time(flow.nextRemindAt) }}<template v-if="cooldownSeconds(flow.nextRemindAt) > 0">，约 {{ cooldownSeconds(flow.nextRemindAt) }} 秒后</template>）</span>
         </p>
       </header>
       <p v-if="flow.viewerOnly">
@@ -433,6 +471,11 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
 }
 .approval-progress__remind-content { max-inline-size: min(20rem, 70vw); }
 .approval-progress__remind-content p { margin: 0 0 var(--jg-space-sm); }
+.approval-progress__remind-content .approval-progress__remind-hint {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  line-height: 1.45;
+}
 .approval-progress__remind-content :deep(.t-checkbox-group) { display: grid; gap: var(--jg-space-xs); }
 .approval-progress .approval-progress__remind-status {
   flex-basis: 100%;

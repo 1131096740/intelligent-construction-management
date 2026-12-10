@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { formatUnknownApiError } from "../api/error-message";
 import { fetchDutySms, retryDutySms, type DutySmsDomain, type DutySmsStatus } from "../api/duty-sms.api";
+import { canRetryDutySms, formatDutySmsStatusText, isDutySmsDigestScheduled } from "../lib/duty-sms-status";
 
 const props = defineProps<{
   domain: DutySmsDomain;
@@ -16,27 +17,21 @@ const revealed = ref(false);
 const busy = ref(false);
 const message = ref("");
 let generation = 0;
-const labels = {
-  queued: "等待发送",
-  failed: "发送失败",
-  unknown: "发送结果待确认",
-  accepted: "供应商已受理，送达待确认",
-  cancelled: "已取消"
-};
-
-function isAbnormal(status: DutySmsStatus["status"]) {
+function isAbnormal(item: DutySmsStatus) {
+  if (isDutySmsDigestScheduled(item)) return false;
+  const { status } = item;
   return status === "failed" || status === "unknown";
 }
 
 const visible = computed(() => {
   if (!notice.value) return false;
   if (!props.onlyOnError) return true;
-  return revealed.value || isAbnormal(notice.value.status);
+  return revealed.value || isAbnormal(notice.value);
 });
 
 watch(notice, (next, previous) => {
   if (!next) revealed.value = false;
-  else if (isAbnormal(next.status) || (previous && isAbnormal(previous.status))) revealed.value = true;
+  else if (isAbnormal(next) || (previous && isAbnormal(previous))) revealed.value = true;
 });
 
 async function refresh() {
@@ -46,7 +41,7 @@ async function refresh() {
 }
 
 async function retry() {
-  if (!notice.value?.canRetry || notice.value.status !== "failed" || busy.value) return;
+  if (!notice.value?.canRetry || !canRetryDutySms(notice.value) || busy.value) return;
   const request = generation;
   busy.value = true;
   message.value = "";
@@ -74,9 +69,9 @@ watch(() => [props.domain, props.businessId, props.expectedApprovalInstanceId, p
     :aria-label="label ?? '待办短信'"
   >
     <strong>{{ label ?? "待办短信" }}</strong>
-    <span aria-live="polite">{{ labels[notice.status] }}</span>
+    <span aria-live="polite">{{ formatDutySmsStatusText(notice) }}</span>
     <t-button
-      v-if="notice.canRetry && notice.status === 'failed'"
+      v-if="notice.canRetry && canRetryDutySms(notice)"
       variant="outline"
       size="small"
       :loading="busy"

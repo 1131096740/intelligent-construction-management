@@ -24,6 +24,7 @@ import {
 } from "../../lib/counterparty-bank-autofill";
 import type { ProjectOptionReadModel } from "../../api/core-flow-read.types";
 import { formatUnknownApiError } from "../../api/error-message";
+import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { vInputMode } from "../../lib/input-mode";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
@@ -397,7 +398,7 @@ async function handleSave(andSubmit: boolean) {
 
     if (andSubmit) {
       await submitExternalContractApplication(appId);
-      MessagePlugin.success("已提交我方审批，审批人将在审批中心收到待办");
+      MessagePlugin.success(`已提交我方审批，审批人将在审批中心收到待办；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
     } else {
       MessagePlugin.success("合同申请草稿已保存");
     }

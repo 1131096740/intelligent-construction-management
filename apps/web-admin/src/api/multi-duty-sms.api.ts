@@ -1,6 +1,8 @@
 import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
-import type { DutySmsStatus } from "./duty-sms.api";
+import type { DutySmsDeliveryMode, DutySmsStatus } from "./duty-sms.api";
+
+export type { DutySmsDeliveryMode };
 
 export type MultiDutySmsDomain = "contracts" | "company-transfers" | "general-procurements" | "spot-procurements";
 

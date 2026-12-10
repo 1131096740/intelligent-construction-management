@@ -5,6 +5,7 @@ import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jia
 import { MessagePlugin } from "tdesign-vue-next";
 import { useAuthStore } from "../../auth/auth.store";
 import { formatUnknownApiError } from "../../api/error-message";
+import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import {
   applyCounterpartyBankAutoFill,
   extractCounterpartyBankInfo,
@@ -760,7 +761,7 @@ async function save(submitImmediately = false) {
     if (submitImmediately) {
       try {
         await submitExpenseClaimWithCapability(claim.id);
-        void MessagePlugin.success("已创建并提交审批，如需补传发票照片可在详情页继续上传");
+        void MessagePlugin.success(`已创建并提交审批，如需补传发票照片可在详情页继续上传；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
       } catch (submitError) {
         void MessagePlugin.warning(
           `草稿已保存，但自动提交未完成：${formatUnknownApiError(submitError, "请在详情页点击提交审批")}`

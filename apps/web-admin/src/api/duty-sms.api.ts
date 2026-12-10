@@ -18,10 +18,14 @@ export type DutySmsDomain =
   | "upward-contract-amount-revisions"
   | "upward-receipt-matches";
 
+export type DutySmsDeliveryMode = "digest" | "immediate";
+
 export interface DutySmsStatus {
   attemptId: string;
-  status: "queued" | "failed" | "unknown" | "accepted" | "cancelled";
+  status: "queued" | "scheduled" | "failed" | "unknown" | "accepted" | "cancelled";
   canRetry: boolean;
+  deliveryMode?: DutySmsDeliveryMode;
+  nextDigestAt?: string | null;
 }
 
 function path(domain: Exclude<DutySmsDomain, "expense-claim-approvals">, id: string, dutyKey?: string) {

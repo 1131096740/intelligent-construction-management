@@ -77,7 +77,7 @@
     <t-dialog
       v-model:visible="confirming"
       header="发起合同审批"
-      body="请核对已保存的合同正文和乙方盖章扫描件，确认后将通知审批人。"
+      body="请核对已保存的合同正文和乙方盖章扫描件，确认后系统将在工作日 09:30 / 14:30 汇总短信提醒审批人；如紧急可在详情页点击【短信催办】。"
       :confirm-btn="{ content: '确认发起审批', theme: 'primary', disabled: !ready || disabled }"
       @confirm="confirmSubmit"
     />

@@ -7,6 +7,7 @@ import { compileScript, compileStyle, parse } from "vue/compiler-sfc";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
 import * as errorMessage from "../api/error-message";
+import * as dutySmsStatus from "../lib/duty-sms-status";
 import type { DutySmsStatus } from "../api/duty-sms.api";
 
 const srcRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -45,6 +46,7 @@ function compileDutySmsPanel(api: {
     if (name === "vue") return Vue;
     if (name === "../api/duty-sms.api") return api;
     if (name === "../api/error-message") return errorMessage;
+    if (name === "../lib/duty-sms-status") return dutySmsStatus;
     throw new Error(`Unexpected dependency: ${name}`);
   }, exports);
   return exports.default;
@@ -156,8 +158,56 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(findNodes(acceptedRoot, (item) => item.tag === "section")).toHaveLength(0);
     acceptedApp.unmount();
 
-    // 2. 发送失败（failed）渲染，点击重新发送变为 accepted 后继续保留结果反馈
-    fetchDutySms.mockResolvedValueOnce({ attemptId: "a2", status: "failed", canRetry: true });
+    // 1b. 等待工作日定时汇总（deliveryMode: "digest" / status: "scheduled"）在 onlyOnError 模式下静默不弹出异常条
+    fetchDutySms.mockResolvedValueOnce({
+      attemptId: "d1",
+      status: "queued",
+      deliveryMode: "digest",
+      nextDigestAt: "2026-12-07T01:30:00.000Z",
+      canRetry: false
+    });
+    const digestSilentRoot = makeNode("root");
+    const digestSilentApp = testRenderer.createApp(Panel, {
+      domain: "expense-claim-approvals",
+      businessId: "claim-1",
+      expectedApprovalInstanceId: "inst-1",
+      dutyKey: "4",
+      label: "董事长/总经理待办短信",
+      onlyOnError: true
+    });
+    digestSilentApp.component("TButton", ButtonStub);
+    digestSilentApp.mount(digestSilentRoot);
+    await flush();
+    expect(findNodes(digestSilentRoot, (item) => item.tag === "section")).toHaveLength(0);
+    digestSilentApp.unmount();
+
+    // 1c. 非 onlyOnError 模式下展示清晰定时汇总文案，不显示「等待发送」且不暴露重试按钮
+    fetchDutySms.mockResolvedValueOnce({
+      attemptId: "d2",
+      status: "queued",
+      deliveryMode: "digest",
+      nextDigestAt: "2026-12-07T01:30:00.000Z",
+      canRetry: false
+    });
+    const digestVisibleRoot = makeNode("root");
+    const digestVisibleApp = testRenderer.createApp(Panel, {
+      domain: "payments",
+      businessId: "pay-1",
+      label: "付款审批待办短信"
+    });
+    digestVisibleApp.component("TButton", ButtonStub);
+    digestVisibleApp.mount(digestVisibleRoot);
+    await flush();
+    expect(findNodes(digestVisibleRoot, (item) => item.tag === "section")).toHaveLength(1);
+    const digestText = collectText(digestVisibleRoot);
+    expect(digestText).toContain("已加入工作日 09:30 / 14:30 定时汇总提醒，急件可点短信催办");
+    expect(digestText).toContain("12月7日 09:30");
+    expect(digestText).not.toContain("等待发送");
+    expect(findNodes(digestVisibleRoot, (item) => item.tag === "button" && collectText(item).includes("重新发送"))).toHaveLength(0);
+    digestVisibleApp.unmount();
+
+    // 2. 实时退回/待办发送失败（failed）渲染，点击重新发送变为 accepted 后继续保留结果反馈
+    fetchDutySms.mockResolvedValueOnce({ attemptId: "a2", status: "failed", deliveryMode: "immediate", canRetry: true });
     retryDutySms.mockResolvedValueOnce({ attemptId: "a3", status: "accepted", canRetry: false });
     const failedRoot = makeNode("root");
     const failedApp = testRenderer.createApp(Panel, {
@@ -300,11 +350,15 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
       return { root, app };
     };
 
-    // 1. 单人待办：默认自动选中，直接可发送
+    // 1. 单人待办：默认自动选中，直接可发送，且明确提示立即发送催办短信与 1 分钟冷却
     const single = await mountPanel("inst-single");
     const singlePop = findNodes(single.root, (item) => item.tag === "TPopconfirm")[0];
-    expect((singlePop.props.confirmBtn as { disabled: boolean }).disabled).toBe(false);
-    expect(collectText(singlePop)).toContain("向财务主管张发送审批催办短信？");
+    expect((singlePop.props.confirmBtn as { content: string; disabled: boolean })).toEqual({
+      content: "立即发送短信",
+      disabled: false
+    });
+    expect(collectText(singlePop)).toContain("将立即向财务主管张发送催办短信？");
+    expect(collectText(singlePop)).toContain("确认后将立即向所选未办理人员发送催办短信，同节点 1 分钟内不可重复催办。");
     single.app.unmount();
 
     // 2. 多人待办：默认不全选、确认按钮禁用、展示职责标签，勾选 1 人后仅发送给该人
@@ -325,7 +379,7 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
 
     const updatedPop = findNodes(multi.root, (item) => item.tag === "TPopconfirm")[0];
     expect((updatedPop.props.confirmBtn as { disabled: boolean }).disabled).toBe(false);
-    expect(collectText(updatedPop)).toContain("向王董事长（董事长/总经理审批）发送审批催办短信？");
+    expect(collectText(updatedPop)).toContain("将立即向王董事长（董事长/总经理审批）发送催办短信？");
 
     (updatedPop.props.onConfirm as () => void)();
     await flush();
@@ -335,5 +389,21 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(remindApprovalBySms.mock.calls[0][2]).toBe("b".repeat(64));
     expect(remindApprovalBySms.mock.calls[0][3]).toEqual(["u-chair"]);
     multi.app.unmount();
+
+    // 3. 冷却中：显示原因、下次可催办时间及剩余秒数提示
+    const cooldownTarget = new Date(Date.now() + 45_000).toISOString();
+    fetchApprovalProgress.mockResolvedValueOnce({
+      ...singleFlow,
+      id: "inst-cooldown",
+      canRemind: false,
+      reminderUnavailableReason: "刚刚已催办，请稍后再试",
+      nextRemindAt: cooldownTarget
+    });
+    const cooldown = await mountPanel("inst-cooldown");
+    const cooldownText = collectText(cooldown.root);
+    expect(cooldownText).toContain("刚刚已催办，请稍后再试");
+    expect(cooldownText).toContain("下次可催办：");
+    expect(cooldownText).toMatch(/约 \d+ 秒后/);
+    cooldown.app.unmount();
   });
 });
