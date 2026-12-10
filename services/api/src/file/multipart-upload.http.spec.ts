@@ -4,7 +4,6 @@ import { Test } from "@nestjs/testing";
 import { PDFDocument } from "pdf-lib";
 import { createApiValidationPipe } from "../validation/api-validation";
 import { OperatingTakeoverController } from "../operating-takeover/operating-takeover.controller";
-import { PayableRegistryController } from "../payable-registry/payable-registry.controller";
 import { PaymentController } from "../payment/payment.controller";
 import { ProjectController } from "../project/project.controller";
 import { ProjectExpenseController } from "../project-expense/project-expense.controller";
@@ -14,7 +13,6 @@ import { SpotProcurementReceiptController } from "../spot-procurement/spot-procu
 
 const cases: Array<{ controller: Type<unknown>; route: string; fields?: Record<string, string> }> = [
   { controller: OperatingTakeoverController, route: "/projects/:projectId/operating-takeovers/files" },
-  { controller: PayableRegistryController, route: "/payable-settlements/inter-entity-relationships/:relationshipEntryId/evidence" },
   { controller: PaymentController, route: "/payments/:paymentId/execution-voucher-file-uploads" },
   { controller: PaymentController, route: "/payments/:paymentId/pdf-archive-file-uploads" },
   { controller: ProjectController, route: "/projects/:projectId/affiliate-company-contracts/file-uploads" },
@@ -47,9 +45,8 @@ describe.each(cases)("multipart $route", ({ controller, route, fields }) => {
       visibleProjectIds: async () => ["test-id"],
       getDetail: async () => { await allowed(); return { availableActionKeys: ["record_execution", "archive_pdf", "record_recovery", "upload_archive"] }; },
       getApprovalDetail: async () => { await allowed(); return { availableActions: [{ key: "record_execution", enabled: true }] }; },
-      assertEvidenceUploadAllowed: allowed, assertInterEntityRelationshipEvidenceUpload: allowed,
-      assertPaymentActionAvailable: allowed, assertActionAvailable: allowed,
-      createInterEntityRelationshipEvidenceClaim: async (_actor: string, _entry: string, id: string) => ({ id })
+      assertEvidenceUploadAllowed: allowed,
+      assertPaymentActionAvailable: allowed, assertActionAvailable: allowed
     };
     const module = await Test.createTestingModule({ controllers: [controller], providers: dependencies.map(provide => ({ provide, useValue: collaborator })) }).compile();
     app = module.createNestApplication({ logger: false });

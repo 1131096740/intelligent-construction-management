@@ -365,7 +365,10 @@ export class HistoricalFinancialTakeoverService {
       }
     });
     if (!batch) throw new NotFoundException("历史应付与资金接管批次不存在");
-    return serializeHistoricalFinancialTakeoverBatch(batch, canPerform("wage_sensitive_read", roles));
+    return serializeHistoricalFinancialTakeoverBatch(
+      batch,
+      roles.some((role) => role === "finance_accountant" || role === "finance_director")
+    );
   }
 
   async list(projectId: string, actorUserId: string) {
@@ -967,7 +970,7 @@ export function assertHistoricalFinancialTakeoverWriteAllowed(
 }
 
 export function assertHistoricalFinancialTakeoverProjectionReadAllowed(roles: readonly SharedRoleKey[]) {
-  if (!canPerform("payable_settlement.read", roles)) {
+  if (!roles.some((role) => role === "finance_accountant" || role === "finance_director")) {
     throw new ForbiddenException("历史应付与资金正式投影只允许财务岗位读取");
   }
 }
