@@ -146,6 +146,13 @@
           :loading="ledgerLoading"
           horizontal-scroll-affixed-bottom
         >
+          <template #settlementNo="{ row }">
+            <JgBusinessRecordLink
+              :to="lifecycleRowRoute(row)"
+              :label="row.settlementNo"
+              mono
+            />
+          </template>
           <template #currentNode="{ row }">
             <t-tag
               size="small"
@@ -159,14 +166,12 @@
             {{ activeView === 'all' ? (row.abandonReason || row.returnReason || '—') : row.returnReason }}
           </template>
           <template #operation="{ row }">
-            <t-link
-              theme="primary"
-              @click="openLifecycleRow(row)"
-            >
-              {{ row.lifecycleKind !== 'formal_record'
+            <JgBusinessRecordLink
+              :to="lifecycleRowRoute(row)"
+              :label="row.lifecycleKind !== 'formal_record'
                 ? '查看历史'
-                : activeView === 'pending_action' ? '查看并处理' : '查看详情' }}
-            </t-link>
+                : activeView === 'pending_action' ? '查看并处理' : '查看详情'"
+            />
           </template>
         </t-table>
       </div>
@@ -204,11 +209,13 @@
           <template #amount="{ row }">
             <strong>{{ row.amount }}</strong>
             <span v-if="visibleSettlementColumnKeys.includes('currentNode')" class="settlement-compact__meta">{{ row.currentNode }}</span>
-            <t-button size="small" variant="text" theme="primary" @click="openLifecycleRow(row)">
-              {{ row.lifecycleKind !== 'formal_record'
+            <JgBusinessRecordLink
+              :to="lifecycleRowRoute(row)"
+              size="small"
+              :label="row.lifecycleKind !== 'formal_record'
                 ? '查看历史'
-                : activeView === 'pending_action' ? '查看并处理' : '查看详情' }}
-            </t-button>
+                : activeView === 'pending_action' ? '查看并处理' : '查看详情'"
+            />
           </template>
         </t-table>
       </div>
@@ -320,6 +327,7 @@ import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import {
   canExportContractSettlementLedger,
   canManageSettlementRecords
@@ -459,15 +467,14 @@ const compactDetailColumns = computed(() => visibleSettlementLedgerColumns.value
   !["settlementNo", "project", "contractNo", "amount", "currentNode", "operation"].includes(column.colKey ?? "")
 ));
 
-function openLifecycleRow(row: SettlementLedgerRow & SettlementLifecycleLedgerRow) {
+function lifecycleRowRoute(row: SettlementLedgerRow & SettlementLifecycleLedgerRow) {
   if (row.lifecycleKind !== "formal_record") {
-    void router.push({
+    return {
       path: "/结算工作台/新建",
       query: { draftId: row.id, project: row.projectId }
-    });
-    return;
+    };
   }
-  void router.push(`/settlements/${row.settlementId ?? row.id}`);
+  return `/结算管理/${encodeURIComponent(row.settlementId ?? row.id)}`;
 }
 
 

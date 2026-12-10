@@ -2,6 +2,7 @@
 import { chinaDateOnly, chinaDateTimeInput } from "@jiangkong/shared-domain";
 import { computed, reactive, ref, watch } from "vue";
 import type { FundAccount, FundAccountLedgerEntry } from "../../../api/fund-account.api";
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import { usePersonnelMobile } from "../../organization/use-personnel-mobile";
 import {
   buildLedgerCsv,
@@ -471,7 +472,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               {{ isExpanded(row.id) ? '收起' : '明细/凭据' }}
             </t-button>
             <t-button
-              v-if="row.detailPath"
+              v-if="row.detailPath && row.detailPath.startsWith('/资金账户?tab=')"
               variant="text"
               theme="primary"
               size="small"
@@ -479,6 +480,11 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             >
               {{ row.detailActionLabel || '查看原单' }}
             </t-button>
+            <JgBusinessRecordLink
+              v-else-if="row.detailPath"
+              :to="row.detailPath"
+              :label="row.detailActionLabel || '查看原单'"
+            />
             <t-button
               v-if="row.canConfirm && row.registrationId"
               theme="primary"
@@ -560,7 +566,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
                 临时委托复核
               </t-button>
               <t-button
-                v-if="row.detailPath"
+                v-if="row.detailPath && row.detailPath.startsWith('/资金账户?tab=')"
                 theme="primary"
                 variant="outline"
                 size="small"
@@ -568,6 +574,13 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
               >
                 {{ row.detailActionLabel || '查看原单' }}
               </t-button>
+              <JgBusinessRecordLink
+                v-else-if="row.detailPath"
+                :to="row.detailPath"
+                appearance="button-outline"
+                size="small"
+                :label="row.detailActionLabel || '查看原单'"
+              />
             </div>
           </div>
         </template>
@@ -624,7 +637,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             {{ isExpanded(row.id) ? '收起明细' : '明细/凭据' }}
           </t-button>
           <t-button
-            v-if="row.detailPath"
+            v-if="row.detailPath && row.detailPath.startsWith('/资金账户?tab=')"
             variant="text"
             theme="primary"
             size="small"
@@ -632,6 +645,11 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
           >
             {{ row.detailActionLabel || '查看原单' }}
           </t-button>
+          <JgBusinessRecordLink
+            v-else-if="row.detailPath"
+            :to="row.detailPath"
+            :label="row.detailActionLabel || '查看原单'"
+          />
           <t-button
             v-if="row.canConfirm && row.registrationId"
             theme="primary"

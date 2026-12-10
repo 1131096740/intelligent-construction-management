@@ -29,13 +29,12 @@
           </dl>
         </div>
         <div class="cockpit-header__actions">
-          <t-button
+          <JgBusinessRecordLink
             v-if="canRegisterProjectAdvance && selectedProjectId"
-            variant="outline"
-            @click="router.push({ path: '/资金账户', query: { advanceForProject: selectedProjectId } })"
-          >
-            登记项目垫资
-          </t-button>
+            :to="{ path: '/资金账户', query: { advanceForProject: selectedProjectId } }"
+            appearance="button-outline"
+            label="登记项目垫资"
+          />
           <t-button
             v-if="canManageProjectEntities && selectedProjectId"
             variant="outline"
@@ -463,7 +462,15 @@
                     v-for="row in overview.contractDrilldown"
                     :key="row.contractKey"
                   >
-                    <td>{{ row.contractCode || "—" }} · {{ row.contractName }}</td>
+                    <td>
+                      <JgBusinessRecordLink
+                        v-if="row.contractKindLabel === '下游合同' && row.contractKey"
+                        business-type="contract"
+                        :record-id="row.contractKey"
+                        :label="`${row.contractCode || '—'} · ${row.contractName}`"
+                      />
+                      <template v-else>{{ row.contractCode || "—" }} · {{ row.contractName }}</template>
+                    </td>
                     <td>{{ row.contractKindLabel }}</td>
                     <td>{{ formatCents(row.settledCents) }}</td>
                     <td>{{ formatCents(row.paidCents) }}</td>
@@ -471,13 +478,18 @@
                     <td>{{ formatCents(row.approvalPendingRequestCents) }}</td>
                     <td>{{ formatCents(row.approvedPendingPaymentCents) }}</td>
                     <td>
-                      <button
-                        type="button"
-                        class="table-action"
-                        @click="router.push({ path: '/结算工作台', query: { project: selectedProjectId } })"
-                      >
-                        在结算台账查看
-                      </button>
+                      <t-space size="small">
+                        <JgBusinessRecordLink
+                          v-if="row.contractKindLabel === '下游合同' && row.contractKey"
+                          business-type="contract"
+                          :record-id="row.contractKey"
+                          label="查看合同详情"
+                        />
+                        <JgBusinessRecordLink
+                          :to="{ path: '/结算工作台', query: { project: selectedProjectId } }"
+                          label="在结算台账查看"
+                        />
+                      </t-space>
                     </td>
                   </tr>
                 </tbody>
@@ -1050,7 +1062,13 @@
                     v-for="row in projectExpenseRows"
                     :key="row.id"
                   >
-                    <td>{{ row.code }}</td>
+                    <td>
+                      <JgBusinessRecordLink
+                        :to="projectExpenseApprovalDetailPath(selectedProjectId, row.id)"
+                        :label="row.code"
+                        mono
+                      />
+                    </td>
                     <td>{{ expenseTypeLabel(row.expenseType) }} · {{ expenseSubtypeLabel(row.expenseSubtype) }}</td>
                     <td>{{ row.paymentSubject }}</td>
                     <td>{{ formatCents(row.requestedAmountCents) }}</td>
@@ -1448,7 +1466,9 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import AffiliateBusinessLedgerPanel from "./components/AffiliateBusinessLedgerPanel.vue";
 import ConstructionEnterprisePaymentDialog from "./components/ConstructionEnterprisePaymentDialog.vue";
@@ -2709,7 +2729,7 @@ async function handleCloseProfitUpdated() {
 }
 
 function go(path: string) {
-  void router.push(path);
+  openRouteInNewTab(router, path);
 }
 
 function syncSelectedProjectName() {
@@ -3795,7 +3815,7 @@ async function runExpenseAction(actionKey: string, action: (row: ProjectExpenseR
 }
 
 function openExpenseApprovalDetail(row: ProjectExpenseRow) {
-  void router.push(projectExpenseApprovalDetailPath(selectedProjectId.value, row.id));
+  openRouteInNewTab(router, projectExpenseApprovalDetailPath(selectedProjectId.value, row.id));
 }
 
 async function submitExpensePurchaseExecution() {

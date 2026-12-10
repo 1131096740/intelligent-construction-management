@@ -5,6 +5,7 @@ import { useRouter } from "vue-router";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -172,11 +173,6 @@ function openCreateInExpenseClaims() {
   void router.push("/费用与报销工作台");
 }
 
-function openExpenseRecord() {
-  if (!detail.value) return;
-  void router.push(`/费用与报销/${encodeURIComponent(detail.value.id)}`);
-}
-
 onMounted(() => void load());
 </script>
 
@@ -279,6 +275,11 @@ onMounted(() => void load());
                 >
                   查看详情
                 </t-link>
+                <JgBusinessRecordLink
+                  business-type="expense_claim"
+                  :record-id="row.id"
+                  label="查看原单"
+                />
               </t-space>
             </template>
           </t-table>
@@ -384,12 +385,12 @@ onMounted(() => void load());
         </template>
         <p class="other-project-payment__hint">审批、分次实付、退款和费用金额更正在原费用单办理。</p>
         <div class="jg-responsive-actions">
-          <t-button
-            theme="primary"
-            @click="openExpenseRecord"
-          >
-            打开原费用单办理
-          </t-button>
+          <JgBusinessRecordLink
+            business-type="expense_claim"
+            :record-id="detail.id"
+            appearance="button-primary"
+            label="打开原费用单办理"
+          />
           <t-button
             variant="outline"
             @click="detailVisible = false"
