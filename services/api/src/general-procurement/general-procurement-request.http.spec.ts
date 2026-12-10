@@ -591,15 +591,37 @@ describe("任务20综合采购申请公开HTTP（合成持久层，无PG）", ()
       })
     ]);
 
-    // Comprehensive director and original applicant (owner of draftClaimId) both see canCancel=true; owner can cancel their own draft, while outsider/manager cannot
+    // Employee reimbursement drafts cannot be cancelled via V1 cancelPayment (even by comprehensive_director)
+    const directorReimbOnly = await harness.request(root, undefined, harness.directorId);
+    expect(directorReimbOnly.body).toMatchObject({ canRequestPayment: true, canAdvanceReimburse: true, canClose: true, canCancelPayment: false });
+    expect((await harness.request(`${root}/payments/${draftClaimId}/cancellation`, { reason: "无权撤销" }, harness.managerId)).status).toBe(403);
+    expect((await harness.request(`${root}/payments/${draftClaimId}/cancellation`, { reason: "不应撤销员工垫付报销草稿" }, harness.directorId)).status).toBe(409);
+
+    // Incidental-expense payment drafts remain cancellable by comprehensive_director or the draft owner, while outsider/manager cannot
+    const draftPaymentId = randomUUID();
+    (harness.tables.expenseClaim ??= []).push({
+      id: draftPaymentId,
+      code: "LXFY-20261210-003B",
+      generalProcurementId: gpId,
+      claimType: "incidental_expense",
+      status: "draft",
+      payeeNameSnapshot: "待确认供应商",
+      applicantNameSnapshot: "合成员工",
+      handledByUserId: harness.userId,
+      applicantUserId: harness.userId,
+      requestedAmountCents: 1500n,
+      fundedAmountCents: 0n,
+      createdAt: t2,
+      updatedAt: t2
+    });
     const directorDetail = await harness.request(root, undefined, harness.directorId);
     expect(directorDetail.body).toMatchObject({ canRequestPayment: true, canAdvanceReimburse: true, canClose: true, canCancelPayment: true });
     const ownerDetail = await harness.request(root, undefined, harness.userId);
     expect(ownerDetail.body).toMatchObject({ canRequestPayment: true, canAdvanceReimburse: true, canClose: true, canCancelPayment: true });
-    expect((await harness.request(`${root}/payments/${draftClaimId}/cancellation`, { reason: "无权撤销" }, harness.managerId)).status).toBe(403);
-    expect((await harness.request(`${root}/payments/${draftClaimId}/cancellation`, { reason: "本人撤销误录草稿" }, harness.userId))).toMatchObject({
+    expect((await harness.request(`${root}/payments/${draftPaymentId}/cancellation`, { reason: "无权撤销" }, harness.managerId)).status).toBe(403);
+    expect((await harness.request(`${root}/payments/${draftPaymentId}/cancellation`, { reason: "本人撤销误录付款草稿" }, harness.userId))).toMatchObject({
       status: 201,
-      body: { id: draftClaimId, status: "rejected" }
+      body: { id: draftPaymentId, status: "rejected" }
     });
 
     // While an approval_pending claim exists, canClose is false and close() is blocked with 409

@@ -1217,6 +1217,7 @@ describe("ExpenseClaimService", () => {
       ]
     });
     submitHarness.tx.$queryRaw
+      .mockResolvedValueOnce([{ id: "gp-1" }])
       .mockResolvedValueOnce([procurementClaim])
       .mockResolvedValueOnce([]);
     submitHarness.tx.approvalInstance.create.mockResolvedValue({ id: "approval-gp" });
@@ -2343,6 +2344,7 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
         ]
       });
       harness.tx.$queryRaw
+        .mockResolvedValueOnce([{ id: "gp-v1-1" }])
         .mockResolvedValueOnce([claim])
         .mockResolvedValueOnce([]);
       harness.visibility.effectiveRoleScopesInTransaction.mockResolvedValue({
@@ -2742,5 +2744,99 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
         ]
       })
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it("locks parent procurement before ExpenseClaim in submit() and blocks editReturnedDraft once linked spotProcurement is closed", async () => {
+    const updatedAt = new Date("2026-12-10T05:00:00.000Z");
+    const spotClaim = {
+      id: "claim-sp-draft",
+      status: "draft",
+      claimType: "reimbursement",
+      projectId: "project-1",
+      companyEntityId: null,
+      generalProcurementId: null,
+      spotProcurementId: "sp-closed-1",
+      actualPurchaseBatchId: null,
+      approvalInstanceId: null,
+      approvedAt: null,
+      voidedAt: null,
+      handledByUserId: "user-a",
+      applicantUserId: "user-a",
+      fundedAmountCents: 0n,
+      submittedAt: updatedAt,
+      updatedAt,
+      requestedAmountCents: 4800n,
+      requestedAmountYuan: null
+    };
+    const editLocks: string[] = [];
+    const editHarness = createHarness();
+    const editTx = editHarness.tx as unknown as Record<string, unknown>;
+    editTx.spotProcurement = {
+      findUnique: jest.fn().mockResolvedValue({ id: "sp-closed-1", status: "closed" })
+    };
+    editHarness.tx.expenseClaim.findUnique.mockResolvedValue(spotClaim);
+    editHarness.tx.$queryRaw.mockImplementation(async (query: { sql?: string; strings?: string[] }) => {
+      const sql = query.sql ?? query.strings?.join(" ") ?? "";
+      if (sql.includes('"SpotProcurement"')) {
+        editLocks.push("SpotProcurement");
+        return [{ id: "sp-closed-1" }];
+      }
+      if (sql.includes('"ExpenseClaim"')) {
+        editLocks.push("ExpenseClaim");
+        return [spotClaim];
+      }
+      return [{ isActive: true }];
+    });
+
+    await expect(
+      editHarness.service.editReturnedDraft(spotClaim.id, "user-a", {
+        expectedUpdatedAt: updatedAt.toISOString(),
+        reason: "办结后不应允许编辑草稿"
+      })
+    ).rejects.toThrow(new ConflictException("关联的零星材料采购申请已办结或状态已变化，不能修改报销草稿"));
+    expect(editLocks).toEqual(["SpotProcurement", "ExpenseClaim"]);
+
+    // Verify submit() locks GeneralProcurement BEFORE ExpenseClaim to match close()/editReturnedDraft() lock order
+    const submitLocks: string[] = [];
+    const submitHarness = createHarness();
+    submitHarness.tx.expenseClaim.findUnique.mockResolvedValueOnce({
+      generalProcurementId: "gp-lock-1",
+      spotProcurementId: null,
+      actualPurchaseBatchId: null,
+      costBearingCompanySpecified: false,
+      costBearingCompanyEntityId: null
+    });
+    submitHarness.tx.generalProcurement.findUnique.mockResolvedValue({
+      id: "gp-lock-1",
+      requestProtocolVersion: 1,
+      status: "closed",
+      applicantUserId: "user-a",
+      projectId: "project-1"
+    });
+    submitHarness.tx.$queryRaw.mockImplementation(async (query: { sql?: string; strings?: string[] }) => {
+      const sql = query.sql ?? query.strings?.join(" ") ?? "";
+      if (sql.includes('"GeneralProcurement"')) {
+        submitLocks.push("GeneralProcurement");
+        return [{ id: "gp-lock-1" }];
+      }
+      if (sql.includes('"ExpenseClaim"')) {
+        submitLocks.push("ExpenseClaim");
+        return [{
+          id: "claim-gp-lock",
+          claimType: "incidental_expense",
+          status: "draft",
+          projectId: "project-1",
+          actualPurchaseBatchId: null,
+          applicantUserId: "user-a",
+          companyEntityId: null,
+          requestedAmountCents: 4500n,
+          handledByUserId: "user-a",
+          factWitnessUserId: null
+        }];
+      }
+      return [];
+    });
+    await expect(submitHarness.service.submit("claim-gp-lock", "user-a")).rejects.toThrow(ConflictException);
+    expect(submitLocks).toEqual(["GeneralProcurement", "ExpenseClaim"]);
   });
 });

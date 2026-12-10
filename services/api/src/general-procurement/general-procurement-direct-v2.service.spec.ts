@@ -186,6 +186,7 @@ describe("GeneralProcurement direct V2 payment, advance reimbursement, closure, 
         $queryRaw: jest
           .fn()
           .mockResolvedValue([])
+          .mockResolvedValueOnce([{ id: claim.generalProcurementId ?? claim.spotProcurementId }])
           .mockResolvedValueOnce([claim]),
         expenseClaim: {
           findUnique: jest
@@ -714,5 +715,123 @@ describe("GeneralProcurement direct V2 payment, advance reimbursement, closure, 
         )
       ).toBe(false);
     }
+  });
+
+  it("forbids cancelling employee reimbursement drafts on V1 general procurement and hides canCancel for reimbursement rows", async () => {
+    const baseRow = {
+      id: "gp-v1-cancel",
+      code: "ZHCG-20261124-001",
+      requestProtocolVersion: 1,
+      scope: "project",
+      projectId: "project-1",
+      companyEntityId: "company-1",
+      companyNameSnapshot: "测试公司",
+      applicantUserId: "emp-1",
+      applicantNameSnapshot: "张员工",
+      category: "construction_tools",
+      reason: "旧单测试",
+      requestedAmountCents: 10n,
+      estimatedAmount: null,
+      lines: [],
+      status: "archived",
+      revision: 6,
+      approvalInstanceId: null,
+      submissions: [],
+      archiveFileId: null,
+      archiveNote: "已归档",
+      archivedAt: new Date("2026-10-01T00:00:00.000Z"),
+      archivedByUserId: "dir-1",
+      closedAt: null,
+      closedByUserId: null,
+      createdAt: new Date("2026-09-30T00:00:00.000Z"),
+      updatedAt: new Date("2026-10-01T00:00:00.000Z")
+    };
+    const reimbursementClaim = {
+      id: "claim-reimb-1",
+      code: "BX-2026-0001",
+      claimType: "reimbursement",
+      status: "draft",
+      generalProcurementId: "gp-v1-cancel",
+      handledByUserId: "emp-1",
+      applicantUserId: "emp-1",
+      applicantNameSnapshot: "张员工",
+      requestedAmountCents: 3250n,
+      fundedAmountCents: 0n,
+      createdAt: new Date("2026-10-02T00:00:00.000Z")
+    };
+    const directPaymentClaim = {
+      id: "claim-pay-1",
+      code: "BX-2026-0002",
+      claimType: "incidental_expense",
+      status: "draft",
+      generalProcurementId: "gp-v1-cancel",
+      handledByUserId: "emp-1",
+      applicantUserId: "emp-1",
+      applicantNameSnapshot: "张员工",
+      requestedAmountCents: 8050n,
+      fundedAmountCents: 0n,
+      createdAt: new Date("2026-10-02T01:00:00.000Z")
+    };
+
+    const detailPrisma: Record<string, unknown> = {
+      generalProcurement: { findUnique: jest.fn().mockResolvedValue(baseRow) },
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "测试项目" }) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([reimbursementClaim, directPaymentClaim]) },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "dir-1", name: "综合主管", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "emp-1", name: "张员工" }, { id: "dir-1", name: "综合主管" }])
+      },
+      storedFile: { findUnique: jest.fn().mockResolvedValue(null) }
+    };
+    detailPrisma.$transaction = jest.fn((fn: (client: typeof detailPrisma) => unknown) => fn(detailPrisma));
+    const visibility = {
+      effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({
+        globalRoleKeys: ["comprehensive_director"],
+        projectRoleKeys: []
+      })
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const service = new GeneralProcurementService(
+      detailPrisma as never,
+      visibility as never,
+      {} as never,
+      audit as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+    const detail = await service.detail("gp-v1-cancel", "dir-1");
+    expect(detail.payments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "claim-reimb-1", claimType: "reimbursement", canCancel: false }),
+        expect.objectContaining({ id: "claim-pay-1", claimType: "incidental_expense", canCancel: true })
+      ])
+    );
+    expect(detail.canCancelPayment).toBe(true);
+
+    // When only reimbursement draft exists, canCancelPayment is false
+    (detailPrisma.expenseClaim as { findMany: jest.Mock }).findMany.mockResolvedValueOnce([reimbursementClaim]);
+    const detailReimbOnly = await service.detail("gp-v1-cancel", "dir-1");
+    expect(detailReimbOnly.canCancelPayment).toBe(false);
+
+    // Direct call to cancelPayment on a reimbursement draft is rejected with ConflictException
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "locked" }]),
+      generalProcurement: { findUnique: jest.fn().mockResolvedValue(baseRow) },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "dir-1", name: "综合主管", isActive: true }) },
+      expenseClaim: {
+        findUnique: jest.fn().mockResolvedValue(reimbursementClaim),
+        update: jest.fn()
+      }
+    };
+    (detailPrisma.$transaction as jest.Mock).mockImplementation((fn: (client: typeof tx) => unknown) => fn(tx));
+    await expect(
+      service.cancelPayment("gp-v1-cancel", "claim-reimb-1", "dir-1", "误点撤销")
+    ).rejects.toThrow(new ConflictException("员工垫付报销草稿请由垫付人本人在报销单详情页删除"));
+    expect(tx.expenseClaim.update).not.toHaveBeenCalled();
   });
 });

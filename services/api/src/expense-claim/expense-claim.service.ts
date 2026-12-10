@@ -1946,10 +1946,13 @@ export class ExpenseClaimService {
     const reason = requiredText(input.reason, "事由不能为空");
     return this.prisma.$transaction(async (tx) => {
       const source = await tx.expenseClaim.findUnique({
-        where: { id: claimId }, select: { generalProcurementId: true, actualPurchaseBatchId: true }
+        where: { id: claimId }, select: { generalProcurementId: true, spotProcurementId: true, actualPurchaseBatchId: true }
       });
       if (source?.generalProcurementId && !source.actualPurchaseBatchId) {
         await tx.$queryRaw(Prisma.sql`SELECT id FROM "GeneralProcurement" WHERE id = ${source.generalProcurementId} FOR UPDATE`);
+      }
+      if (source?.spotProcurementId) {
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM "SpotProcurement" WHERE id = ${source.spotProcurementId} FOR UPDATE`);
       }
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "ExpenseClaim" WHERE id = ${claimId} FOR UPDATE`);
       const claim = await tx.expenseClaim.findUnique({ where: { id: claimId } });
@@ -2035,6 +2038,15 @@ export class ExpenseClaimService {
           } else if (!procurement || procurement.requestProtocolVersion !== 1 || procurement.status !== "archived") {
             throw new ConflictException("原综合采购申请已办结或状态已变化，不能修改关联付款或报销草稿");
           }
+        }
+      }
+      if (claim.spotProcurementId) {
+        const spot = await tx.spotProcurement.findUnique({
+          where: { id: claim.spotProcurementId },
+          select: { id: true, status: true }
+        });
+        if (!spot || spot.status !== "approved_in_progress") {
+          throw new ConflictException("关联的零星材料采购申请已办结或状态已变化，不能修改报销草稿");
         }
       }
       const effectiveCostBearingUpdate =
@@ -2132,6 +2144,22 @@ export class ExpenseClaimService {
   async submit(claimId: string, actorUserId: string) {
     let approvalNoticesQueued = false;
     const result = await this.prisma.$transaction(async (tx) => {
+      const source = await tx.expenseClaim.findUnique({
+        where: { id: claimId },
+        select: {
+          generalProcurementId: true,
+          spotProcurementId: true,
+          actualPurchaseBatchId: true,
+          costBearingCompanySpecified: true,
+          costBearingCompanyEntityId: true
+        }
+      });
+      if (source?.generalProcurementId && !source.actualPurchaseBatchId) {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${source.generalProcurementId} FOR UPDATE`);
+      }
+      if (source?.spotProcurementId) {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SpotProcurement" WHERE "id" = ${source.spotProcurementId} FOR UPDATE`);
+      }
       const rows = await tx.$queryRaw<Array<{
         id: string; claimType: string; status: string; projectId: string | null; actualPurchaseBatchId: string | null; applicantUserId: string | null; companyEntityId: string | null; requestedAmountCents: bigint; handledByUserId: string; factWitnessUserId: string | null;
       }>>(Prisma.sql`SELECT "id", "claimType", "status", "projectId", "actualPurchaseBatchId", "applicantUserId", "companyEntityId", "requestedAmountCents", "handledByUserId", "factWitnessUserId" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
@@ -2139,7 +2167,6 @@ export class ExpenseClaimService {
       if (!claim) throw new NotFoundException("费用申请不存在");
       if (claim.handledByUserId !== actorUserId) throw new ForbiddenException("只有经办人可以提交费用申请");
       if (claim.status !== "draft") throw new BadRequestException("当前费用申请不可提交");
-      const source = await tx.expenseClaim.findUnique({ where: { id: claim.id }, select: { generalProcurementId: true, spotProcurementId: true, costBearingCompanySpecified: true, costBearingCompanyEntityId: true } });
       if (source?.costBearingCompanySpecified) {
         await expenseCostBearingCompanySelection(tx, { companyId: source.costBearingCompanyEntityId, projectId: claim.projectId,
           linkedPurchase: Boolean(claim.actualPurchaseBatchId || source.generalProcurementId || source.spotProcurementId) });

@@ -371,6 +371,20 @@ async function savePayment(submitImmediately = false) {
   }
 }
 
+const hasPendingAttachments = computed(() =>
+  pendingAttachments.value.some((item) => !item.uploaded)
+);
+const draftRecoveryMessage = computed(() =>
+  createdDraft.value
+    ? hasPendingAttachments.value
+      ? `已生成付款草稿 ${createdDraft.value.code}，基础信息已锁定，可补传失败附件或直接前往草稿单处理。`
+      : `已生成付款草稿 ${createdDraft.value.code}，基础信息与附件已保存，可重试提交审批或前往草稿单继续处理。`
+    : ""
+);
+const draftRecoveryActionLabel = computed(() =>
+  hasPendingAttachments.value ? "前往草稿单补传附件" : "前往草稿单继续处理"
+);
+
 defineExpose({
   form,
   dialogError,
@@ -378,6 +392,9 @@ defineExpose({
   uploadProgress,
   pendingAttachments,
   createdDraft,
+  hasPendingAttachments,
+  draftRecoveryMessage,
+  draftRecoveryActionLabel,
   isBankTransfer,
   handleAttachmentSelect,
   removeAttachment,
@@ -411,7 +428,7 @@ defineExpose({
         v-if="createdDraft"
         class="gp-payment-dialog__draft-recovery"
       >
-        <span>已生成付款草稿 {{ createdDraft.code }}，基础信息已锁定，可补传失败附件或直接前往草稿单处理。</span>
+        <span>{{ draftRecoveryMessage }}</span>
         <t-button
           size="small"
           theme="primary"
@@ -419,7 +436,7 @@ defineExpose({
           :disabled="busy"
           @click="openCreatedDraft"
         >
-          前往草稿单补传附件
+          {{ draftRecoveryActionLabel }}
         </t-button>
       </div>
 

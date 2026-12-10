@@ -341,6 +341,30 @@ acceptance(
         users.employee.token
       );
       expect(advGp).toMatchObject({ status: 201, body: { status: "draft", requestedAmountCents: "3250" } });
+      const pay2Id = pay2.body.id as string;
+      const pay3Id = pay3.body.id as string;
+      const advGpId = advGp.body.id as string;
+
+      // A4b. P1-1: V1 GP detail hides canCancel on reimbursement draft & cancelPayment rejects it (409)
+      const gpDetailBeforeClose = await request(gpPath, "GET", undefined, users.comprehensive_director.token);
+      expect(gpDetailBeforeClose.status).toBe(200);
+      expect(gpDetailBeforeClose.body.payments).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: advGpId, claimType: "reimbursement", canCancel: false }),
+          expect.objectContaining({ id: pay2Id, claimType: "incidental_expense", canCancel: true })
+        ])
+      );
+      expect(
+        (
+          await request(
+            `${gpPath}/payments/${advGpId}/cancellation`,
+            "POST",
+            { reason: "综合主管不应可撤销员工垫付报销草稿" },
+            users.comprehensive_director.token
+          )
+        ).status
+      ).toBe(409);
+      expect((await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: advGpId } })).status).toBe("draft");
 
       // A5. Submit pay1 -> approval_pending -> close blocked (409)
       const pay1Path = `/expense-claims/${pay1.body.id as string}`;
@@ -442,6 +466,46 @@ acceptance(
       await expect(
         ownerDb.$executeRaw`DELETE FROM public."GeneralProcurement" WHERE "id" = ${gp.id}`
       ).rejects.toThrow(/submitted procurement history cannot be deleted|23514/);
+
+      // A11. P1-2: Retained drafts on closed V1 GP cannot be edited or submitted (HTTP 409 & PG 23514),
+      // while cancelling (draft -> rejected) and voiding (draft -> voided) remain allowed.
+      const pay2RowBeforeEdit = await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: pay2Id } });
+      expect(
+        (
+          await request(
+            `/expense-claims/${pay2Id}/draft`,
+            "PATCH",
+            {
+              expectedUpdatedAt: pay2RowBeforeEdit.updatedAt.toISOString(),
+              reason: "办结后不可编辑留存草稿",
+              requestedAmountCents: "5000"
+            },
+            users.employee.token
+          )
+        ).status
+      ).toBe(409);
+      expect(
+        (await request(`/expense-claims/${pay2Id}/submission`, "POST", {}, users.employee.token)).status
+      ).toBe(409);
+      await expect(
+        ownerDb.$executeRaw`UPDATE public."ExpenseClaim" SET "requestedAmountCents" = 9999 WHERE "id" = ${pay2Id}`
+      ).rejects.toThrow(/procurement payment source mismatch|23514/);
+      await expect(
+        ownerDb.$executeRaw`UPDATE public."ExpenseClaim" SET "status" = 'approval_pending' WHERE "id" = ${pay2Id}`
+      ).rejects.toThrow(/procurement payment source mismatch|23514/);
+      expect(
+        (
+          await request(
+            `${gpPath}/payments/${pay2Id}/cancellation`,
+            "POST",
+            { reason: "采购已办结，撤销未提交付款草稿" },
+            users.comprehensive_director.token
+          )
+        ).status
+      ).toBe(201);
+      expect((await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: pay2Id } })).status).toBe("rejected");
+      await ownerDb.$executeRaw`UPDATE public."ExpenseClaim" SET "status" = 'voided' WHERE "id" = ${pay3Id}`;
+      expect((await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: pay3Id } })).status).toBe("voided");
 
       // =========================================================================
       // SCENARIO B: Legacy V1 Spot Procurement (approved_in_progress + old draft)
@@ -732,6 +796,35 @@ acceptance(
         users.material_staff.token
       );
       expect(closedSpot).toMatchObject({ status: 201, body: { status: "closed" } });
+
+      // B7. P1-2 & P2-1: Retained reimbursement draft on closed V1 spot procurement cannot be edited or submitted (HTTP 409 & PG 23514),
+      // while voiding (draft -> voided) remains allowed.
+      const advSpotId = advSpot.body.id as string;
+      const advSpotRow = await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: advSpotId } });
+      expect(
+        (
+          await request(
+            `/expense-claims/${advSpotId}/draft`,
+            "PATCH",
+            {
+              expectedUpdatedAt: advSpotRow.updatedAt.toISOString(),
+              reason: "零采办结后不可修改报销草稿"
+            },
+            users.employee.token
+          )
+        ).status
+      ).toBe(409);
+      expect(
+        (await request(`/expense-claims/${advSpotId}/submission`, "POST", {}, users.employee.token)).status
+      ).toBe(409);
+      await expect(
+        ownerDb.$executeRaw`UPDATE public."ExpenseClaim" SET "requestedAmountCents" = 5000 WHERE "id" = ${advSpotId}`
+      ).rejects.toThrow(/spot procurement reimbursement source mismatch|23514/);
+      await expect(
+        ownerDb.$executeRaw`UPDATE public."ExpenseClaim" SET "status" = 'approval_pending' WHERE "id" = ${advSpotId}`
+      ).rejects.toThrow(/spot procurement reimbursement source mismatch|23514/);
+      await ownerDb.$executeRaw`UPDATE public."ExpenseClaim" SET "status" = 'voided' WHERE "id" = ${advSpotId}`;
+      expect((await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: advSpotId } })).status).toBe("voided");
     } finally {
       await app.close();
       await ownerDb.$disconnect();

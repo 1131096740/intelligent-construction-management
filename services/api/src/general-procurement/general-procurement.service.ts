@@ -583,6 +583,7 @@ export class GeneralProcurementService {
 
   async cancelPayment(id: string, claimId: string, actorUserId: string, reason: string) {
     return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${id} FOR UPDATE`);
       const source = await tx.generalProcurement.findUnique({ where: { id } });
       if (!source) throw new NotFoundException("采购申请不存在");
       assertLegacyProcurement(source);
@@ -597,6 +598,9 @@ export class GeneralProcurementService {
         claim.handledByUserId === actorUserId || claim.applicantUserId === actorUserId;
       if (!isComprehensiveDirector && !isClaimOwner) {
         throw new ForbiddenException("只有综合部主管或该付款草稿经办人可以撤销付款草稿");
+      }
+      if (claim.claimType !== "incidental_expense") {
+        throw new ConflictException("员工垫付报销草稿请由垫付人本人在报销单详情页删除");
       }
       if (claim.status !== "draft") throw new ConflictException("付款已提交或已撤销，不能撤销草稿");
       await tx.expenseClaim.update({ where: { id: claimId }, data: { status: "rejected" } });
@@ -749,6 +753,7 @@ export class GeneralProcurementService {
           payment.handledByUserId === actorUserId ||
           payment.applicantUserId === actorUserId,
         canCancel:
+          payment.claimType === "incidental_expense" &&
           payment.status === "draft" &&
           (isComprehensiveDirector ||
             payment.handledByUserId === actorUserId ||

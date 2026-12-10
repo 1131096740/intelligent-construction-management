@@ -12,10 +12,16 @@
 --    archive columns immutable); continue rejecting arbitrary edits, closed-row edits, and deletes.
 -- 4. guard_general_procurement_payment(): align V1 (actualPurchaseBatchId IS NULL) with V2:
 --    - INSERT requires source.status = 'archived'; UPDATE allows source.status IN ('archived', 'closed');
+--    - block editing or submitting a retained draft once the parent procurement is 'closed' across
+--      batch, V2, and V1 branches (allowing only draft -> rejected/voided, deletions, and post-close
+--      updates on already-submitted/approved claims);
 --    - allow claimType IN ('incidental_expense', 'reimbursement');
 --    - preserve projectId match, incidental_expense category & requestKey/fingerprint checks;
 --    - remove V1 companyEntityId equality lock and V1 requestedAmountCents cap.
--- 5. SpotProcurementPayment_one_current_per_procurement_non_batch: exclude direct_v2 drafts/payments
+-- 5. guard_spot_procurement_expense_claim(): likewise block editing or submitting a retained draft
+--    once the parent SpotProcurement is 'closed' (allowing only draft -> rejected/voided and updates
+--    on already-submitted/approved claims).
+-- 6. SpotProcurementPayment_one_current_per_procurement_non_batch: exclude direct_v2 drafts/payments
 --    (COALESCE("draftOrigin", '') <> 'direct_v2') so legacy single-draft protection remains intact while
 --    V1 with an unsubmitted legacy draft and multi-payment direct_v2 flows succeed without 23505 conflicts.
 
@@ -149,6 +155,7 @@ BEGIN
       OR source."requestProtocolVersion" IS DISTINCT FROM 2
       OR (TG_OP = 'INSERT' AND source."status" IS DISTINCT FROM 'approved_pending_procurement')
       OR (TG_OP = 'UPDATE' AND source."status" NOT IN ('approved_pending_procurement', 'closed'))
+      OR (TG_OP = 'UPDATE' AND source."status" = 'closed' AND OLD."status" = 'draft' AND NEW."status" NOT IN ('rejected', 'voided'))
       OR NEW."claimType" IS DISTINCT FROM 'incidental_expense'
       OR NEW."projectId" IS DISTINCT FROM source."projectId"
       OR NEW."projectId" IS DISTINCT FROM batch."projectId"
@@ -187,6 +194,7 @@ BEGIN
   IF source."requestProtocolVersion" = 2 THEN
     IF (TG_OP = 'INSERT' AND source."status" IS DISTINCT FROM 'approved_pending_procurement')
       OR (TG_OP = 'UPDATE' AND source."status" NOT IN ('approved_pending_procurement', 'closed'))
+      OR (TG_OP = 'UPDATE' AND source."status" = 'closed' AND OLD."status" = 'draft' AND NEW."status" NOT IN ('rejected', 'voided'))
       OR NEW."claimType" NOT IN ('incidental_expense', 'reimbursement')
       OR NEW."projectId" IS DISTINCT FROM source."projectId"
       OR (NEW."claimType" = 'incidental_expense' AND NEW."incidentalExpenseCategory" IS DISTINCT FROM ('procurement_' || source."category"))
@@ -200,6 +208,7 @@ BEGIN
   IF source."requestProtocolVersion" = 1 THEN
     IF (TG_OP = 'INSERT' AND source."status" IS DISTINCT FROM 'archived')
       OR (TG_OP = 'UPDATE' AND source."status" NOT IN ('archived', 'closed'))
+      OR (TG_OP = 'UPDATE' AND source."status" = 'closed' AND OLD."status" = 'draft' AND NEW."status" NOT IN ('rejected', 'voided'))
       OR NEW."claimType" NOT IN ('incidental_expense', 'reimbursement')
       OR source."projectId" IS NULL
       OR NEW."projectId" IS DISTINCT FROM source."projectId"
@@ -219,6 +228,35 @@ DROP TRIGGER IF EXISTS "ExpenseClaim_general_procurement_guard" ON public."Expen
 CREATE TRIGGER "ExpenseClaim_general_procurement_guard"
   BEFORE INSERT OR UPDATE ON public."ExpenseClaim"
   FOR EACH ROW EXECUTE FUNCTION public."guard_general_procurement_payment"();
+
+CREATE OR REPLACE FUNCTION public."guard_spot_procurement_expense_claim"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  source public."SpotProcurement"%ROWTYPE;
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW."spotProcurementId" IS DISTINCT FROM OLD."spotProcurementId" THEN
+    RAISE EXCEPTION 'spot procurement reimbursement source is immutable' USING ERRCODE = '23514';
+  END IF;
+  IF NEW."spotProcurementId" IS NULL THEN RETURN NEW; END IF;
+  SELECT * INTO source FROM public."SpotProcurement" WHERE "id" = NEW."spotProcurementId" FOR KEY SHARE;
+  IF NOT FOUND
+    OR NEW."claimType" IS DISTINCT FROM 'reimbursement'
+    OR NEW."generalProcurementId" IS NOT NULL
+    OR NEW."actualPurchaseBatchId" IS NOT NULL
+    OR NEW."projectId" IS DISTINCT FROM source."projectId"
+    OR (TG_OP = 'INSERT' AND source."status" IS DISTINCT FROM 'approved_in_progress')
+    OR (TG_OP = 'UPDATE' AND source."status" NOT IN ('approved_in_progress', 'closed'))
+    OR (TG_OP = 'UPDATE' AND source."status" = 'closed' AND OLD."status" = 'draft' AND NEW."status" NOT IN ('rejected', 'voided'))
+  THEN
+    RAISE EXCEPTION 'spot procurement reimbursement source mismatch' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS "ExpenseClaim_spot_procurement_guard" ON public."ExpenseClaim";
+CREATE TRIGGER "ExpenseClaim_spot_procurement_guard"
+  BEFORE INSERT OR UPDATE ON public."ExpenseClaim"
+  FOR EACH ROW EXECUTE FUNCTION public."guard_spot_procurement_expense_claim"();
 
 DROP INDEX IF EXISTS public."SpotProcurementPayment_one_current_per_procurement_non_batch";
 CREATE UNIQUE INDEX "SpotProcurementPayment_one_current_per_procurement_non_batch"

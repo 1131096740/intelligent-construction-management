@@ -118,6 +118,9 @@ type DialogExposed = {
   uploadProgress: { value: string };
   pendingAttachments: { value: Array<{ id: string; file: File; uploaded: boolean }> };
   createdDraft: { value: { id: string; code: string } | null };
+  hasPendingAttachments: { value: boolean };
+  draftRecoveryMessage: { value: string };
+  draftRecoveryActionLabel: { value: string };
   isBankTransfer: { value: boolean };
   handleAttachmentSelect: (files: UploadFile[]) => void;
   removeAttachment: (id: string) => void;
@@ -474,6 +477,9 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     expect(apiMocks.createExpenseClaim).toHaveBeenCalledTimes(1);
     expect(apiMocks.submitExpenseClaim).not.toHaveBeenCalled();
     expect(exposed.createdDraft.value).toEqual({ id: "claim-fail-1", code: "BX-2026-0209" });
+    expect(exposed.hasPendingAttachments.value).toBe(true);
+    expect(exposed.draftRecoveryActionLabel.value).toBe("前往草稿单补传附件");
+    expect(exposed.draftRecoveryMessage.value).toContain("补传失败附件");
     expect(exposed.pendingAttachments.value[0]!.uploaded).toBe(true);
     expect(exposed.pendingAttachments.value[1]!.uploaded).toBe(false);
     expect(exposed.dialogError.value).toContain("BX-2026-0209");
@@ -482,9 +488,20 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     expect(emitted).toContainEqual({ event: "draft-created", args: ["claim-fail-1"] });
     expect(emitted.some((item) => item.event === "completed")).toBe(false);
 
-    // 点击重试只上传剩余未绑定的文件2，不重复 createExpenseClaim，全部成功后提交
+    // 附件全部上传成功后，若仅最终提交审批失败，恢复条文案与按钮动态切换为「前往草稿单继续处理」
     apiMocks.uploadExpenseClaimDraftAttachmentFile.mockResolvedValueOnce({ id: "file-ok-2" });
     apiMocks.attachExpenseClaimAttachment.mockResolvedValueOnce({ id: "att-ok-2" });
+    apiMocks.submitExpenseClaim.mockRejectedValueOnce(new Error("审批节点暂未就绪"));
+
+    await exposed.savePayment(true);
+    expect(apiMocks.createExpenseClaim).toHaveBeenCalledTimes(1);
+    expect(apiMocks.uploadExpenseClaimDraftAttachmentFile).toHaveBeenCalledTimes(3);
+    expect(exposed.hasPendingAttachments.value).toBe(false);
+    expect(exposed.draftRecoveryActionLabel.value).toBe("前往草稿单继续处理");
+    expect(exposed.draftRecoveryMessage.value).toContain("基础信息与附件已保存");
+    expect(exposed.dialogError.value).toContain("提交审批失败");
+
+    // 再次重试仅提交审批，不重复建草稿也不重复传附件
     apiMocks.submitExpenseClaim.mockResolvedValueOnce({
       id: "claim-fail-1",
       status: "approval_pending",
@@ -494,7 +511,8 @@ describe("GeneralProcurementPaymentDialog 行为与交互验证", () => {
     await exposed.savePayment(true);
     expect(apiMocks.createExpenseClaim).toHaveBeenCalledTimes(1);
     expect(apiMocks.uploadExpenseClaimDraftAttachmentFile).toHaveBeenCalledTimes(3);
-    expect(apiMocks.submitExpenseClaim).toHaveBeenCalledWith("claim-fail-1");
+    expect(apiMocks.submitExpenseClaim).toHaveBeenCalledTimes(2);
+    expect(apiMocks.submitExpenseClaim).toHaveBeenLastCalledWith("claim-fail-1");
     expect(emitted).toContainEqual({ event: "completed", args: ["claim-fail-1"] });
 
     // 验证前往草稿单跳转按钮事件
