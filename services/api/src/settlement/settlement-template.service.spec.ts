@@ -600,6 +600,12 @@ describe("SettlementTemplateService", () => {
       actorUserId: "director-1",
       downloadReason: "核对脱敏预览"
     });
+
+    await service.createPreviewDownloadTicket("version-1", "pdf", "director-1");
+    expect(createDownloadTicket).toHaveBeenLastCalledWith("pdf-1", {
+      actorUserId: "director-1",
+      downloadReason: "结算模板PDF预览下载"
+    });
   });
 
   it("recommends one template automatically and never exposes internal compatibility codes", async () => {

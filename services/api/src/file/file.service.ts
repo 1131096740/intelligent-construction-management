@@ -284,17 +284,6 @@ const CONTRACT_ARCHIVE_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
   "comprehensive_director",
   "project_manager"
 ];
-const CONTRACT_ARCHIVE_PREVIEW_IMAGE_MIMES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp"
-]);
-const EXPENSE_ATTACHMENT_PREVIEW_IMAGE_MIMES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif"
-]);
 const PAYMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["finance_staff", "finance_accountant", "finance_director"];
 const UPSTREAM_SETTLEMENT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = ["budget_staff", "budget_director"];
 const AFFILIATE_CONTRACT_FILE_DOWNLOAD_ROLES: readonly RoleKey[] = [
@@ -1219,7 +1208,14 @@ export class PrivateFileStorage implements OnModuleInit {
   }
 }
 
+const INLINE_PREVIEW_SAFE_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif"
+]);
 const DEFAULT_DOWNLOAD_REASON = "单据可见权限内下载";
+const DEFAULT_PREVIEW_REASON = "单据可见权限内在线预览";
 
 function normalizePackageFileIds(fileIds: readonly string[]): string[] {
   return [...new Set(fileIds.map((fileId) => fileId.trim()).filter(Boolean))];
@@ -1233,10 +1229,14 @@ function orderPackageFiles<T extends { id: string }>(ids: readonly string[], fil
   return ids.map((id) => byId.get(id)!);
 }
 
-function normalizeDownloadReason(value: string | undefined): string {
+function normalizeDownloadReason(
+  value: string | undefined,
+  accessMode: FileTicketAccessMode = "download",
+  fallbackReason?: string
+): string {
   const reason = value?.trim();
   if (!reason) {
-    return DEFAULT_DOWNLOAD_REASON;
+    return fallbackReason ?? (accessMode === "preview" ? DEFAULT_PREVIEW_REASON : DEFAULT_DOWNLOAD_REASON);
   }
   if (reason.length > 200) {
     throw new BadRequestException("下载原因不能超过 200 个字，请精简后重新提交");
@@ -1761,8 +1761,12 @@ export class FileService {
 
   async createSignedSettlementDownloadTicket(scope: SignedSettlementDownloadScope, input: CreateFileDownloadTicketInput) {
     if (input.delegatorUserId) throw new BadRequestException("已签结算附件须由本人查阅");
-    const downloadReason = normalizeDownloadReason(input.downloadReason);
     const accessMode = input.accessMode ?? "download";
+    const downloadReason = normalizeDownloadReason(
+      input.downloadReason,
+      accessMode,
+      accessMode === "preview" ? "已签结算附件在线预览" : "已签结算附件下载"
+    );
     return this.prisma.$transaction(async tx => {
       const file = await this.signedSettlementDownloadFile(tx, scope, input.actorUserId);
       const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
@@ -1785,8 +1789,12 @@ export class FileService {
     if (Number.isNaN(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) < Date.now()) {
       throw new BadRequestException("下载链接已过期，请重新申请下载");
     }
-    const downloadReason = normalizeDownloadReason(input.downloadReason);
     const accessMode = input.accessMode ?? "download";
+    const downloadReason = normalizeDownloadReason(
+      input.downloadReason,
+      accessMode,
+      accessMode === "preview" ? "已签结算附件在线预览" : "已签结算附件下载"
+    );
     if (!this.verifyDownloadToken(scope.fileId, input.actorUserId, input.expiresAt, downloadReason, accessMode, undefined, input.token, scope)) {
       throw new BadRequestException("下载链接校验失败，请重新申请下载");
     }
@@ -1810,8 +1818,8 @@ export class FileService {
     if (!input.actorUserId.trim()) {
       throw new Error("下载人信息缺失，请重新登录后再下载资料");
     }
-    const downloadReason = normalizeDownloadReason(input.downloadReason);
     const accessMode = input.accessMode ?? "download";
+    const downloadReason = normalizeDownloadReason(input.downloadReason, accessMode);
     const delegatorUserId = normalizeOptionalDelegatorUserId(input.delegatorUserId);
 
     return this.withWageDeniedAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
@@ -1823,10 +1831,6 @@ export class FileService {
         throw new Error("资料文件不存在或已被移除");
       }
 
-      if (accessMode === "preview" && !(await this.canPreviewPrivateFile(tx, file))) {
-        throw new BadRequestException("仅 PDF 文件、费用附件图片或已归档合同图片扫描件支持在线预览，请下载原文件查看");
-      }
-
       const access = await this.assertCanDownloadFileObject(
         tx,
         file,
@@ -1834,6 +1838,10 @@ export class FileService {
         delegatorUserId,
         "ticket"
       );
+
+      if (accessMode === "preview" && !this.canPreviewPrivateFile(file)) {
+        throw new BadRequestException("仅 PDF 和常见图片格式（JPG/PNG/WebP/GIF）支持在线预览，请下载原文件查看");
+      }
 
       await this.archiveDownloadGeneration(
         tx, file, input.actorUserId, "ticket", access?.businessType === "contract_economic_review"
@@ -2103,8 +2111,8 @@ export class FileService {
     if (!input.actorUserId.trim()) {
       throw new BadRequestException("下载人信息缺失，请重新登录后再下载资料");
     }
-    const downloadReason = normalizeDownloadReason(input.downloadReason);
     const accessMode = input.accessMode ?? "download";
+    const downloadReason = normalizeDownloadReason(input.downloadReason, accessMode);
     const delegatorUserId = normalizeOptionalDelegatorUserId(input.delegatorUserId);
 
     const authorized = await this.withWageDeniedAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
@@ -2132,8 +2140,8 @@ export class FileService {
       if (actor.mustChangePassword) {
         throw new ForbiddenException("请先修改初始密码后再下载资料");
       }
-      if (accessMode === "preview" && !(await this.canPreviewPrivateFile(tx, found))) {
-        throw new BadRequestException("仅 PDF 文件、费用附件图片或已归档合同图片扫描件支持在线预览，请下载原文件查看");
+      if (accessMode === "preview" && !this.canPreviewPrivateFile(found)) {
+        throw new BadRequestException("仅 PDF 和常见图片格式（JPG/PNG/WebP/GIF）支持在线预览，请下载原文件查看");
       }
       const generation = await this.archiveDownloadGeneration(
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
@@ -2260,8 +2268,8 @@ export class FileService {
         new BadRequestException("下载链接已过期，请重新申请下载")
       );
     }
-    const downloadReason = normalizeDownloadReason(input.downloadReason);
     const accessMode = input.accessMode ?? "download";
+    const downloadReason = normalizeDownloadReason(input.downloadReason, accessMode);
     const delegatorUserId = normalizeOptionalDelegatorUserId(input.delegatorUserId);
     const validTicket = this.verifyDownloadToken(
       fileId,
@@ -2309,8 +2317,8 @@ export class FileService {
       if (actor.mustChangePassword) {
         throw new ForbiddenException("请先修改初始密码后再下载资料");
       }
-      if (accessMode === "preview" && !(await this.canPreviewPrivateFile(tx, found))) {
-        throw new BadRequestException("仅 PDF 文件、费用附件图片或已归档合同图片扫描件支持在线预览，请下载原文件查看");
+      if (accessMode === "preview" && !this.canPreviewPrivateFile(found)) {
+        throw new BadRequestException("仅 PDF 和常见图片格式（JPG/PNG/WebP/GIF）支持在线预览，请下载原文件查看");
       }
       const generation = await this.archiveDownloadGeneration(
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
@@ -2383,8 +2391,8 @@ export class FileService {
         new BadRequestException("下载链接已过期，请重新申请下载")
       );
     }
-    const downloadReason = normalizeDownloadReason(input.downloadReason);
     const accessMode = input.accessMode ?? "download";
+    const downloadReason = normalizeDownloadReason(input.downloadReason, accessMode);
     const delegatorUserId = normalizeOptionalDelegatorUserId(input.delegatorUserId);
     const validTicket = this.verifyDownloadToken(
       fileId,
@@ -2436,8 +2444,8 @@ export class FileService {
       if (actor.mustChangePassword) {
         throw new ForbiddenException("请先修改初始密码后再下载资料");
       }
-      if (accessMode === "preview" && !(await this.canPreviewPrivateFile(tx, found))) {
-        throw new BadRequestException("仅 PDF 文件、费用附件图片或已归档合同图片扫描件支持在线预览，请下载原文件查看");
+      if (accessMode === "preview" && !this.canPreviewPrivateFile(found)) {
+        throw new BadRequestException("仅 PDF 和常见图片格式（JPG/PNG/WebP/GIF）支持在线预览，请下载原文件查看");
       }
       const generation = await this.archiveDownloadGeneration(
         tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
@@ -3415,74 +3423,16 @@ export class FileService {
     return buffer;
   }
 
-  private async isConfirmedContractArchiveFile(
-    tx: Prisma.TransactionClient,
-    fileId: string
-  ): Promise<boolean> {
-    const directArchive =
-      typeof tx.contractArchiveFile?.findFirst === "function"
-        ? await tx.contractArchiveFile.findFirst({ where: { fileId } })
-        : null;
-    if (directArchive?.status === "confirmed") {
-      return true;
-    }
-    const evidence =
-      typeof tx.contractArchiveEvidenceFile?.findFirst === "function"
-        ? await tx.contractArchiveEvidenceFile.findFirst({ where: { fileId } })
-        : null;
-    if (!evidence || typeof tx.contractArchiveFile?.findUnique !== "function") {
-      return false;
-    }
-    const parent = await tx.contractArchiveFile.findUnique({
-      where: { id: evidence.archiveFileId }
-    });
-    return Boolean(
-      parent &&
-      parent.archiveProtocolVersion === 2 &&
-      parent.status === "confirmed" &&
-      parent.contractVersionId === evidence.contractVersionId
-    );
-  }
-
-  private async isActiveExpenseClaimAttachmentFile(
-    tx: Prisma.TransactionClient,
-    fileId: string
-  ): Promise<boolean> {
-    if (typeof tx.$queryRaw !== "function") return false;
-    const [attachment] = await tx.$queryRaw<Array<{
-      expenseClaimId: string;
-      attachedByUserId: string;
-      removedAt: Date | null;
-    }>>(Prisma.sql`
-      /* private_file_expense_attachment_binding */
-      SELECT "expenseClaimId", "attachedByUserId", "removedAt"
-      FROM public."ExpenseClaimAttachment"
-      WHERE "fileId" = ${fileId}
-      LIMIT 1
-    `);
-    return Boolean(attachment && !attachment.removedAt);
-  }
-
-  private async canPreviewPrivateFile(
-    tx: Prisma.TransactionClient,
+  private canPreviewPrivateFile(
     file: FileObject
-  ): Promise<boolean> {
+  ): boolean {
     if (
       file.mimeType === "application/pdf" ||
       (isSignedSettlementObjectKey(file.objectKey) && isSignedSettlementFileMime(file.mimeType))
     ) {
       return true;
     }
-    if (
-      EXPENSE_ATTACHMENT_PREVIEW_IMAGE_MIMES.has(file.mimeType) &&
-      (await this.isActiveExpenseClaimAttachmentFile(tx, file.id))
-    ) {
-      return true;
-    }
-    if (!CONTRACT_ARCHIVE_PREVIEW_IMAGE_MIMES.has(file.mimeType)) {
-      return false;
-    }
-    return this.isConfirmedContractArchiveFile(tx, file.id);
+    return INLINE_PREVIEW_SAFE_IMAGE_MIMES.has(file.mimeType);
   }
 
   private async assertSignedSettlementFileAccess(tx: Prisma.TransactionClient, file: FileObject, actorUserId: string) {

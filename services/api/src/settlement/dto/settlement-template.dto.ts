@@ -3,12 +3,16 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsOptional,
   IsString,
   Matches,
   Min,
   ValidateIf
 } from "class-validator";
-import { IsRequiredText } from "../../validation/static-field-validation";
+import {
+  IsMaxUnicodeTextLength,
+  IsRequiredText
+} from "../../validation/static-field-validation";
 import {
   IsJsonPlainRecord,
   JsonSafeTemplateBodyDto
@@ -119,10 +123,8 @@ export class PublishSettlementTemplateVersionDto extends JsonSafeTemplateBodyDto
 }
 
 export class SettlementTemplatePreviewDownloadDto extends JsonSafeTemplateBodyDto {
-  @IsRequiredText({
-    requiredMessage: "请填写预览下载原因",
-    typeMessage: "预览下载原因必须是文字",
-    blankMessage: "请填写预览下载原因"
-  })
-  downloadReason!: string;
+  @IsOptional()
+  @IsString({ message: "预览下载原因必须是文字" })
+  @IsMaxUnicodeTextLength({ max: 200, message: "预览下载原因不能超过 200 个字" })
+  downloadReason?: string;
 }
