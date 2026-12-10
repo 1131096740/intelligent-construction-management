@@ -213,7 +213,9 @@ function schemaFileBindings(): string[] {
           binding === "OfflinePaidBackfillRecord.approvalProofFileId" ||
           binding === "OfflinePaidBackfillRecord.paymentVoucherFileId" ||
           binding === "OfflinePaidBackfillRecord.invoiceFileId" ||
-          binding === "OfflinePaidBackfillRecord.repaymentVoucherFileId") continue;
+          binding === "OfflinePaidBackfillRecord.repaymentVoucherFileId" ||
+          binding === "RegisteredFundAdvanceReceipt.evidenceFileId" ||
+          binding === "NonOperatingIncomeRegistration.evidenceFileId") continue;
       bindings.push(binding);
     }
   }
@@ -226,6 +228,8 @@ const signedSettlementBindingMigration = readFileSync(join(process.cwd(),
   "prisma/migrations/20261119007500_signed_change_and_settlement_attachment_file_binding/migration.sql"), "utf8");
 const projectCashReturnBindingMigration = readFileSync(join(process.cwd(),
   "prisma/migrations/20261208210000_project_cash_return_registration/migration.sql"), "utf8");
+const historicalReceiptsMigration383 = readFileSync(join(process.cwd(),
+  "prisma/migrations/20261210120000_historical_receipts_and_non_operating_income/migration.sql"), "utf8");
 
 const contractLedgerBindings=["20261019210000_contract_proxy_execution","20261019230000_upward_contract_amount_revision","20261020000000_contract_bank_verification_entry","20261020120000_company_transfer"].map(name=>readFileSync(join(process.cwd(),"prisma/migrations",name,"migration.sql"),"utf8")).join("\n");
 function migrationBindings(): Array<{
@@ -319,6 +323,13 @@ describe("unified file business binding migration", () => {
     expect(projectCashReturnBindingMigration).toContain('CREATE TRIGGER jg_efb_project_cash_return_evidence');
     expect(projectCashReturnBindingMigration).toContain('REFERENCES public."FileObject"("id") ON DELETE RESTRICT');
     expect(projectCashReturnBindingMigration).not.toContain('ON public."FileObject"');
+    expect(historicalReceiptsMigration383).toContain('CREATE TRIGGER jg_efb_registered_fund_advance_evidence');
+    expect(historicalReceiptsMigration383).toContain('CREATE TRIGGER jg_efb_non_operating_income_evidence');
+    expect(historicalReceiptsMigration383).toContain('pg_advisory_xact_lock(190731, 13)');
+    expect(historicalReceiptsMigration383).toContain('REFERENCES public."FileObject"("id") ON DELETE RESTRICT');
+    expect(historicalReceiptsMigration383).not.toContain('ON public."FileObject"');
+    expect(historicalReceiptsMigration383).not.toContain('CREATE OR REPLACE FUNCTION public.jg_file_business_binding_columns');
+    expect(historicalReceiptsMigration383).not.toContain('CREATE FUNCTION public.jg_file_business_binding_columns');
   });
 
   it("protects TemporaryContractAdvance file columns with a dedicated advisory-locked physical guard", () => {

@@ -462,7 +462,11 @@ const POST_INVOICE_EVIDENCE_FILE_BINDING_TABLES = new Set([
   "RegisteredPaymentVoucher",
   "TemporaryContractAdvanceAttachment",
   "TemporaryContractAdvanceExecution",
-  "TemporaryContractAdvanceRefund"
+  "TemporaryContractAdvanceRefund",
+  "ProjectCashReturnRegistration",
+  "OfflinePaidBackfillRecord",
+  "RegisteredFundAdvanceReceipt",
+  "NonOperatingIncomeRegistration"
 ]);
 
 const POST_INVOICE_EVIDENCE_FILE_BINDINGS = new Set([

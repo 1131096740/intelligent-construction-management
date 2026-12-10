@@ -16,9 +16,22 @@ model User {
   registeredOperationalPaymentActs   RegisteredOperationalPayment[]
   registeredFundAdvanceReceipts      RegisteredFundAdvanceReceipt[]          @relation("FundAdvanceReceiptActor")
   registeredCashAdvanceReceipts      RegisteredFundAdvanceReceipt[]          @relation("FundAdvanceReceiptCustodian")
+  advanceReceiptsConfirmed           RegisteredFundAdvanceReceipt[]          @relation("FundAdvanceReceiptConfirmer")
+  advanceReceiptsReturned            RegisteredFundAdvanceReceipt[]          @relation("FundAdvanceReceiptReturner")
+  advanceReceiptsCancelled           RegisteredFundAdvanceReceipt[]          @relation("FundAdvanceReceiptCanceller")
+  advanceReceiptsReversed            RegisteredFundAdvanceReceipt[]          @relation("FundAdvanceReceiptReverser")
   projectCashReturnsCreated          ProjectCashReturnRegistration[]         @relation("ProjectCashReturnCreator")
   projectCashReturnsCustodian        ProjectCashReturnRegistration[]         @relation("ProjectCashReturnCustodian")
+  projectCashReturnsConfirmed        ProjectCashReturnRegistration[]         @relation("ProjectCashReturnConfirmer")
+  projectCashReturnsReturned         ProjectCashReturnRegistration[]         @relation("ProjectCashReturnReturner")
+  projectCashReturnsCancelled        ProjectCashReturnRegistration[]         @relation("ProjectCashReturnCanceller")
   projectCashReturnsReversed         ProjectCashReturnRegistration[]         @relation("ProjectCashReturnReverser")
+  nonOperatingIncomesCreated         NonOperatingIncomeRegistration[]        @relation("NonOperatingIncomeCreator")
+  nonOperatingIncomesCustodian       NonOperatingIncomeRegistration[]        @relation("NonOperatingIncomeCustodian")
+  nonOperatingIncomesConfirmed       NonOperatingIncomeRegistration[]        @relation("NonOperatingIncomeConfirmer")
+  nonOperatingIncomesReturned        NonOperatingIncomeRegistration[]        @relation("NonOperatingIncomeReturner")
+  nonOperatingIncomesCancelled       NonOperatingIncomeRegistration[]        @relation("NonOperatingIncomeCanceller")
+  nonOperatingIncomesReversed        NonOperatingIncomeRegistration[]        @relation("NonOperatingIncomeReverser")
   registeredProjectPaymentAdvances   RegisteredPaymentProjectAdvance[]
   currentCashCustodies               PublicCashCustody[]                     @relation("CurrentPublicCashCustodian")
   initialCashCustodies               PublicCashCustody[]                     @relation("InitialPublicCashCustodian")
@@ -194,6 +207,7 @@ model RegisteredFundAccount {
   registrations                    FundAccountBalanceRegistration[]
   advanceReceipts                  RegisteredFundAdvanceReceipt[]
   projectCashReturns               ProjectCashReturnRegistration[]
+  nonOperatingIncomes              NonOperatingIncomeRegistration[]
   outgoingTransfers                RegisteredFundTransfer[]          @relation("RegisteredFundTransferSource")
   incomingTransfers                RegisteredFundTransfer[]          @relation("RegisteredFundTransferDestination")
   publicCashCustody                PublicCashCustody?
@@ -279,9 +293,12 @@ model FundAccountBalanceRegistration {
   account                RegisteredFundAccount         @relation(fields: [accountId], references: [id], onDelete: Restrict)
   payments               RegisteredPaymentFunding[]
   sources                FundAccountSourceBatch[]
-  advanceReceipt         RegisteredFundAdvanceReceipt?
-  cashReturnReceipt      ProjectCashReturnRegistration? @relation("ProjectCashReturnReceiptRegistration")
-  cashReturnReversal     ProjectCashReturnRegistration? @relation("ProjectCashReturnReversalRegistration")
+  advanceReceipt              RegisteredFundAdvanceReceipt?   @relation("FundAdvanceReceiptRegistration")
+  advanceReversal             RegisteredFundAdvanceReceipt?   @relation("FundAdvanceReversalRegistration")
+  cashReturnReceipt           ProjectCashReturnRegistration?  @relation("ProjectCashReturnReceiptRegistration")
+  cashReturnReversal          ProjectCashReturnRegistration?  @relation("ProjectCashReturnReversalRegistration")
+  nonOperatingIncomeReceipt   NonOperatingIncomeRegistration? @relation("NonOperatingIncomeReceiptRegistration")
+  nonOperatingIncomeReversal  NonOperatingIncomeRegistration? @relation("NonOperatingIncomeReversalRegistration")
   transfer               RegisteredFundTransfer?       @relation(fields: [transferId], references: [id], onDelete: Restrict)
 
   @@unique([transferId, accountId])
@@ -307,35 +324,71 @@ model FundAccountSourceBatch {
   allocations                   RegisteredFundPaymentAllocation[]
   advanceReceipt                RegisteredFundAdvanceReceipt?
   projectCashReturn             ProjectCashReturnRegistration?
+  nonOperatingIncome            NonOperatingIncomeRegistration?
   registration                  FundAccountBalanceRegistration           @relation(fields: [registrationId], references: [id], onDelete: Restrict)
 
   @@unique([registrationId, lineNo])
 }
 
 model RegisteredFundAdvanceReceipt {
-  id                      String                             @id @default(uuid())
-  accountId               String
-  registrationId          String                             @unique
-  sourceBatchId           String                             @unique
-  contributorKind         String
-  contributorId           String?
-  contributorNameSnapshot String?
-  projectId               String?
-  amountYuan              Decimal                            @db.Decimal(24, 4)
-  receivedOn              String
-  custodianUserId         String?
-  evidenceReference       String
-  createdByUserId         String
-  idempotencyKey          String                             @unique
-  payloadFingerprint      String
-  createdAt               DateTime                           @default(now())
-  account                 RegisteredFundAccount              @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  registration            FundAccountBalanceRegistration     @relation(fields: [registrationId], references: [id], onDelete: Restrict)
-  sourceBatch             FundAccountSourceBatch             @relation(fields: [sourceBatchId], references: [id], onDelete: Restrict)
-  companyOwned            RegisteredFundCompanyOwnedReceipt?
-  project                 Project?                           @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  createdBy               User                               @relation("FundAdvanceReceiptActor", fields: [createdByUserId], references: [id], onDelete: Restrict)
-  custodian               User?                              @relation("FundAdvanceReceiptCustodian", fields: [custodianUserId], references: [id], onDelete: Restrict)
+  id                        String                             @id @default(uuid())
+  code                      String                             @unique
+  status                    String                             @default("confirmed")
+  openingTreatment          String                             @default("post_opening_add")
+  anchorAsOfDate            String
+  revision                  Int                                @default(1)
+  accountId                 String
+  registrationId            String?                            @unique
+  sourceBatchId             String?                            @unique
+  contributorKind           String
+  contributorId             String?
+  contributorNameSnapshot   String?
+  projectId                 String?
+  amountYuan                Decimal                            @db.Decimal(24, 4)
+  historicalRepaymentStatus String                             @default("unrepaid")
+  historicalRepaidYuan      Decimal                            @default(0) @db.Decimal(24, 4)
+  receivedOn                String
+  custodianUserId           String?
+  evidenceReference         String
+  evidenceFileId            String?                            @unique
+  note                      String?
+  createdByUserId           String
+  confirmedAt               DateTime?
+  confirmedByUserId         String?
+  reviewNote                String?
+  returnedAt                DateTime?
+  returnedByUserId          String?
+  returnReason              String?
+  cancelledAt               DateTime?
+  cancelledByUserId         String?
+  cancelReason              String?
+  reversedAt                DateTime?
+  reversedByUserId          String?
+  reversalReason            String?
+  reversalRegistrationId    String?                            @unique
+  reversalIdempotencyKey    String?                            @unique
+  idempotencyKey            String                             @unique
+  payloadFingerprint        String
+  createdAt                 DateTime                           @default(now())
+  updatedAt                 DateTime                           @default(now()) @updatedAt
+
+  account              RegisteredFundAccount              @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  registration         FundAccountBalanceRegistration?    @relation("FundAdvanceReceiptRegistration", fields: [registrationId], references: [id], onDelete: Restrict)
+  reversalRegistration FundAccountBalanceRegistration?    @relation("FundAdvanceReversalRegistration", fields: [reversalRegistrationId], references: [id], onDelete: Restrict)
+  sourceBatch          FundAccountSourceBatch?            @relation(fields: [sourceBatchId], references: [id], onDelete: Restrict)
+  companyOwned         RegisteredFundCompanyOwnedReceipt?
+  project              Project?                           @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  evidenceFile         FileObject?                        @relation("FundAdvanceReceiptEvidence", fields: [evidenceFileId], references: [id], onDelete: Restrict)
+  createdBy            User                               @relation("FundAdvanceReceiptActor", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  custodian            User?                              @relation("FundAdvanceReceiptCustodian", fields: [custodianUserId], references: [id], onDelete: Restrict)
+  confirmedBy          User?                              @relation("FundAdvanceReceiptConfirmer", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  returnedBy           User?                              @relation("FundAdvanceReceiptReturner", fields: [returnedByUserId], references: [id], onDelete: Restrict)
+  cancelledBy          User?                              @relation("FundAdvanceReceiptCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict)
+  reversedBy           User?                              @relation("FundAdvanceReceiptReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, status, createdAt])
+  @@index([status, updatedAt])
+  @@index([projectId, receivedOn])
 }
 
 model RegisteredFundCompanyOwnedReceipt {
@@ -351,10 +404,14 @@ model RegisteredFundCompanyOwnedReceipt {
 model ProjectCashReturnRegistration {
   id                        String                          @id @default(uuid())
   code                      String                          @unique
+  status                    String                          @default("confirmed")
+  openingTreatment          String                          @default("post_opening_add")
+  anchorAsOfDate            String
+  revision                  Int                             @default(1)
   projectId                 String
   accountId                 String
-  registrationId            String                          @unique
-  sourceBatchId             String                          @unique
+  registrationId            String?                         @unique
+  sourceBatchId             String?                         @unique
   sourceKind                String
   contractId                String?
   affiliateContractFactId   String?
@@ -371,11 +428,21 @@ model ProjectCashReturnRegistration {
   evidenceReference         String
   evidenceFileId            String?                         @unique
   note                      String?
-  custodianUserId           String
+  custodianUserId           String?
   createdByUserId           String
+  confirmedAt               DateTime?
+  confirmedByUserId         String?
+  reviewNote                String?
+  returnedAt                DateTime?
+  returnedByUserId          String?
+  returnReason              String?
+  cancelledAt               DateTime?
+  cancelledByUserId         String?
+  cancelReason              String?
   idempotencyKey            String                          @unique
   payloadFingerprint        String
   createdAt                 DateTime                        @default(now())
+  updatedAt                 DateTime                        @default(now()) @updatedAt
   reversedAt                DateTime?
   reversedByUserId          String?
   reversalReason            String?
@@ -384,19 +451,87 @@ model ProjectCashReturnRegistration {
 
   project              Project                         @relation(fields: [projectId], references: [id], onDelete: Restrict)
   account              RegisteredFundAccount           @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  registration         FundAccountBalanceRegistration  @relation("ProjectCashReturnReceiptRegistration", fields: [registrationId], references: [id], onDelete: Restrict)
-  sourceBatch          FundAccountSourceBatch          @relation(fields: [sourceBatchId], references: [id], onDelete: Restrict)
+  registration         FundAccountBalanceRegistration? @relation("ProjectCashReturnReceiptRegistration", fields: [registrationId], references: [id], onDelete: Restrict)
+  sourceBatch          FundAccountSourceBatch?         @relation(fields: [sourceBatchId], references: [id], onDelete: Restrict)
   contract             Contract?                       @relation(fields: [contractId], references: [id], onDelete: Restrict)
   affiliateContract    ProjectAffiliateContractFact?   @relation(fields: [affiliateContractFactId], references: [id], onDelete: Restrict)
   linkedCompany        CompanyEntity?                  @relation(fields: [linkedCompanyEntityId], references: [id], onDelete: Restrict)
   evidenceFile         FileObject?                     @relation(fields: [evidenceFileId], references: [id], onDelete: Restrict)
-  custodian            User                            @relation("ProjectCashReturnCustodian", fields: [custodianUserId], references: [id], onDelete: Restrict)
+  custodian            User?                           @relation("ProjectCashReturnCustodian", fields: [custodianUserId], references: [id], onDelete: Restrict)
   createdBy            User                            @relation("ProjectCashReturnCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  confirmedBy          User?                           @relation("ProjectCashReturnConfirmer", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  returnedBy           User?                           @relation("ProjectCashReturnReturner", fields: [returnedByUserId], references: [id], onDelete: Restrict)
+  cancelledBy          User?                           @relation("ProjectCashReturnCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict)
   reversedBy           User?                           @relation("ProjectCashReturnReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
   reversalRegistration FundAccountBalanceRegistration? @relation("ProjectCashReturnReversalRegistration", fields: [reversalRegistrationId], references: [id], onDelete: Restrict)
 
   @@index([projectId, receivedOn])
   @@index([accountId, createdAt])
+  @@index([accountId, status, createdAt])
+  @@index([status, updatedAt])
+}
+
+model NonOperatingIncomeRegistration {
+  id                     String                          @id @default(uuid())
+  code                   String                          @unique
+  status                 String
+  revision               Int                             @default(1)
+  openingTreatment       String
+  anchorAsOfDate         String
+  accountId              String
+  scopeKey               String
+  accountKind            String
+  accountNameSnapshot    String
+  companyEntityId        String?
+  projectId              String?
+  projectNameSnapshot    String?
+  incomeCategory         String
+  payerName              String
+  amountCents            BigInt
+  receivedOn             String
+  evidenceReference      String
+  evidenceFileId         String?                         @unique
+  note                   String?
+  custodianUserId        String?
+  registrationId         String?                         @unique
+  sourceBatchId          String?                         @unique
+  createdByUserId        String
+  confirmedAt            DateTime?
+  confirmedByUserId      String?
+  reviewNote             String?
+  returnedAt             DateTime?
+  returnedByUserId       String?
+  returnReason           String?
+  cancelledAt            DateTime?
+  cancelledByUserId      String?
+  cancelReason           String?
+  reversedAt             DateTime?
+  reversedByUserId       String?
+  reversalReason         String?
+  reversalRegistrationId String?                         @unique
+  reversalIdempotencyKey String?                         @unique
+  idempotencyKey         String                          @unique
+  payloadFingerprint     String
+  createdAt              DateTime                        @default(now())
+  updatedAt              DateTime                        @default(now()) @updatedAt
+
+  account              RegisteredFundAccount           @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  companyEntity        CompanyEntity?                  @relation(fields: [companyEntityId], references: [id], onDelete: Restrict)
+  project              Project?                        @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  evidenceFile         FileObject?                     @relation("NonOperatingIncomeEvidence", fields: [evidenceFileId], references: [id], onDelete: Restrict)
+  registration         FundAccountBalanceRegistration? @relation("NonOperatingIncomeReceiptRegistration", fields: [registrationId], references: [id], onDelete: Restrict)
+  reversalRegistration FundAccountBalanceRegistration? @relation("NonOperatingIncomeReversalRegistration", fields: [reversalRegistrationId], references: [id], onDelete: Restrict)
+  sourceBatch          FundAccountSourceBatch?         @relation(fields: [sourceBatchId], references: [id], onDelete: Restrict)
+  custodian            User?                           @relation("NonOperatingIncomeCustodian", fields: [custodianUserId], references: [id], onDelete: Restrict)
+  createdBy            User                            @relation("NonOperatingIncomeCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  confirmedBy          User?                           @relation("NonOperatingIncomeConfirmer", fields: [confirmedByUserId], references: [id], onDelete: Restrict)
+  returnedBy           User?                           @relation("NonOperatingIncomeReturner", fields: [returnedByUserId], references: [id], onDelete: Restrict)
+  cancelledBy          User?                           @relation("NonOperatingIncomeCanceller", fields: [cancelledByUserId], references: [id], onDelete: Restrict)
+  reversedBy           User?                           @relation("NonOperatingIncomeReverser", fields: [reversedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, status, createdAt])
+  @@index([projectId, status, receivedOn])
+  @@index([status, updatedAt])
 }
 
 model RegisteredFundTransfer {
@@ -457,6 +592,7 @@ model CompanyEntity {
   registeredOperationalPayerFacts     RegisteredOperationalPayment[]      @relation("OperationalPaymentActualPayer")
   registeredCompanyPrincipalReceipts  RegisteredFundCompanyOwnedReceipt[]
   projectCashReturns                  ProjectCashReturnRegistration[]
+  nonOperatingIncomes                 NonOperatingIncomeRegistration[]
   registeredProjectPaymentAdvances    RegisteredPaymentProjectAdvance[]
   registeredFundAccount               RegisteredFundAccount?
   id                                  String                              @id @default(uuid())
@@ -579,6 +715,7 @@ model Project {
   registeredOperationalPayments          RegisteredOperationalPayment[]
   registeredFundAdvanceReceipts          RegisteredFundAdvanceReceipt[]
   projectCashReturns                     ProjectCashReturnRegistration[]
+  nonOperatingIncomes                    NonOperatingIncomeRegistration[]
   registeredProjectPaymentAdvances       RegisteredPaymentProjectAdvance[]
   id                                     String                            @id @default(uuid())
   code                                   String                            @unique
@@ -6625,6 +6762,8 @@ model FileObject {
   economicReviewFileReferences           ContractEconomicReviewFileReference[]
   registeredPaymentVouchers              RegisteredPaymentVoucher[]
   projectCashReturnEvidence              ProjectCashReturnRegistration?
+  fundAdvanceReceiptEvidence             RegisteredFundAdvanceReceipt?         @relation("FundAdvanceReceiptEvidence")
+  nonOperatingIncomeEvidence             NonOperatingIncomeRegistration?       @relation("NonOperatingIncomeEvidence")
   id                                     String                                @id @default(uuid())
   bucket                                 String
   objectKey                              String
