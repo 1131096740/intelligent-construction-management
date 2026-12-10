@@ -160,23 +160,83 @@ export class ProjectFundingAvailabilityService {
     tx: Prisma.TransactionClient,
     projectId: string
   ): Promise<ProjectFundingLedgerCoverage> {
+    const receiptWhere = {
+      projectId,
+      voidedAt: null,
+      sourceType: { in: ["general_contractor_payment", "other"] }
+    };
+    const remittanceWhere = {
+      projectId,
+      factType: "affiliate_remittance_to_company",
+      status: "confirmed"
+    };
+    const receiptDelegate = tx.projectReceipt as unknown as {
+      aggregate?: (args: {
+        where: typeof receiptWhere;
+        _sum: { amountCents: true };
+        _min: { amountCents: true };
+      }) => Promise<{ _sum: { amountCents: bigint | null }; _min: { amountCents: bigint | null } }>;
+      findMany: typeof tx.projectReceipt.findMany;
+    };
+    const remittanceDelegate = tx.projectUpstreamFundFact as unknown as {
+      groupBy?: (args: {
+        by: ["effectDirection"];
+        where: typeof remittanceWhere;
+        _sum: { amountCents: true };
+        _min: { amountCents: true };
+      }) => Promise<
+        Array<{
+          effectDirection: string;
+          _sum: { amountCents: bigint | null };
+          _min: { amountCents: bigint | null };
+        }>
+      >;
+      findMany: typeof tx.projectUpstreamFundFact.findMany;
+    };
+
     const [receipts, affiliateRemittances, quotas, allocations] = await Promise.all([
-      tx.projectReceipt.findMany({
-        where: {
-          projectId,
-          voidedAt: null,
-          sourceType: { in: ["general_contractor_payment", "other"] }
-        },
-        select: { amountCents: true }
-      }),
-      tx.projectUpstreamFundFact.findMany({
-        where: {
-          projectId,
-          factType: "affiliate_remittance_to_company",
-          status: "confirmed"
-        },
-        select: { amountCents: true, effectDirection: true }
-      }),
+      typeof receiptDelegate?.aggregate === "function"
+        ? receiptDelegate
+            .aggregate({
+              where: receiptWhere,
+              _sum: { amountCents: true },
+              _min: { amountCents: true }
+            })
+            .then((agg) => {
+              if (agg._min.amountCents !== null && agg._min.amountCents < 0n) {
+                throw new ConflictException("项目自有资金到账金额无效");
+              }
+              return agg._sum.amountCents !== null
+                ? [{ amountCents: agg._sum.amountCents }]
+                : [];
+            })
+        : receiptDelegate.findMany({
+            where: receiptWhere,
+            select: { amountCents: true }
+          }),
+      typeof remittanceDelegate?.groupBy === "function"
+        ? remittanceDelegate
+            .groupBy({
+              by: ["effectDirection"],
+              where: remittanceWhere,
+              _sum: { amountCents: true },
+              _min: { amountCents: true }
+            })
+            .then((groups) =>
+              groups.map((group) => {
+                if (group._min.amountCents !== null && group._min.amountCents < 0n) {
+                  throw new ConflictException("施工企业向我方拨款金额无效");
+                }
+                return {
+                  effectDirection: group.effectDirection,
+                  amountCents: group._sum.amountCents ?? 0n
+                };
+              })
+            )
+        : remittanceDelegate.findMany({
+            where: remittanceWhere,
+            select: { amountCents: true, effectDirection: true }
+          }),
       tx.projectFinancingQuota.findMany({
         where: { projectId },
         select: {

@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 export function allocatedProxyAmount(row:{sourceRef:string;amountCents:bigint;frozenSource:unknown},sourceRef:string){
  const source=row.frozenSource as {allocations?:Array<{sourceRef:string;amountCents:string}>};
  return source?.allocations?source.allocations.filter(a=>a.sourceRef===sourceRef).reduce((s,a)=>s+BigInt(a.amountCents),0n):row.sourceRef===sourceRef?row.amountCents:0n;
@@ -15,6 +15,21 @@ export async function contractProxyPaidForContract(tx:Prisma.TransactionClient,c
 }
 
 export async function proxyRepaymentCompanyCash(tx:Prisma.TransactionClient,projectId:string){
+ const canUseSqlPushdown =
+   typeof tx.$queryRaw === "function" &&
+   typeof (tx.contractProxyExecution as unknown as { aggregate?: unknown })?.aggregate === "function";
+ if (canUseSqlPushdown) {
+   const [row] = await tx.$queryRaw<Array<{ amount: bigint }>>(Prisma.sql`
+     SELECT COALESCE(SUM("amountCents"), 0)::bigint AS amount
+     FROM "ContractProxyExecution"
+     WHERE "projectId" = ${projectId}
+       AND "status" = 'confirmed'
+       AND "entryKind" = 'repayment'
+       AND "frozenSource" -> 'debtor' ->> 'kind' = 'construction_enterprise'
+       AND "frozenSource" -> 'actualPayer' ->> 'kind' = 'participating_company'
+   `);
+   return row?.amount ?? 0n;
+ }
  const rows=await tx.contractProxyExecution.findMany({where:{projectId,status:"confirmed",entryKind:"repayment"},select:{amountCents:true,frozenSource:true}});
  return rows.reduce((sum,row)=>{const source=row.frozenSource as unknown as import("./contract-proxy-source").ProxySource;return sum+(source.debtor.kind==="construction_enterprise"&&source.actualPayer.kind==="participating_company"?row.amountCents:0n);},0n);
 }

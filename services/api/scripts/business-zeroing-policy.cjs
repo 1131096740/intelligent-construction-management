@@ -180,7 +180,9 @@ const protectedTables = Object.freeze({
   PayableSettlementAllocation: "应付结算分配",
   PayableSettlementCommandReceipt: "应付结算命令回执",
   DutyNotificationOutbox: "待办短信通知统一出件箱",
-  NonOperatingIncomeRegistration: "营业外收入登记事实"
+  NonOperatingIncomeRegistration: "营业外收入登记事实",
+  ProjectLedgerWatermark: "项目经营投影事务水位线",
+  ProjectOperatingProjectionSnapshot: "项目经营投影持久化汇总快照"
 });
 
 const reviewedFoundationTables = Object.freeze({

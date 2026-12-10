@@ -182,3 +182,11 @@ export const zipExportConcurrencyGate = new ConcurrencyGate({
   queueTimeoutMs: parsePositiveIntEnv(process.env.ZIP_EXPORT_QUEUE_TIMEOUT_MS, 30_000, { min: 100, max: 120_000 }),
   busyMessage: "当前打包下载请求较多，请稍后重试"
 });
+
+export const excelExportConcurrencyGate = new ConcurrencyGate({
+  name: "excel-export",
+  maxConcurrency: parsePositiveIntEnv(process.env.EXCEL_EXPORT_MAX_CONCURRENCY, 2, { min: 1, max: 8 }),
+  maxQueueSize: parsePositiveIntEnv(process.env.EXCEL_EXPORT_MAX_QUEUE, 6, { min: 0, max: 32 }),
+  queueTimeoutMs: parsePositiveIntEnv(process.env.EXCEL_EXPORT_QUEUE_TIMEOUT_MS, 30_000, { min: 100, max: 120_000 }),
+  busyMessage: "当前表格导出请求较多，请稍后重试"
+});

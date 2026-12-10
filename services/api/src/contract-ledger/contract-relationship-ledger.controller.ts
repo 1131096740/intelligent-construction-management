@@ -1,10 +1,16 @@
 import { ContractClassificationPreflightService } from "./contract-classification-preflight.service";
-import { buildLedgerWorkbook, XLSX_MIME } from "../core-flow/ledger-excel";
-import { watermarkExportedExcelBuffer } from "../common/export-watermark";
+import {
+  createRequestAbortSignal,
+  streamLedgerWorkbook,
+  XLSX_MIME,
+  type AbortableHttpRequest,
+  type AbortableHttpResponse
+} from "../core-flow/ledger-excel";
+import { resolveStreamLedgerWatermark } from "../core-flow/business-ledger-export";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
-import { Controller, Get, Query, Res, StreamableFile } from "@nestjs/common";
+import { Controller, Get, Query, Req, Res } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
 import { LEDGER_READ_POSITION_KEYS } from "../auth/ledger-read-positions";
@@ -20,8 +26,14 @@ export class ContractRelationshipLedgerController {
     return this.ledger.list(user.id, query);
   }
   @Get("export")
-  async export(@CurrentUser() user: AuthenticatedUser, @Query() query: RelationshipLedgerQuery,
-    @Res({ passthrough: true }) response: { set: (headers: Record<string, string>) => void }) {
+  async export(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: RelationshipLedgerQuery,
+    @Res({ passthrough: true }) response: AbortableHttpResponse & {
+      set: (headers: Record<string, string>) => void;
+    },
+    @Req() request?: AbortableHttpRequest
+  ) {
     const result = await this.ledger.list(user.id, query);
     const isContracts = (query.section ?? "contracts") === "contracts";
     const sourceModeLabel = (mode: string | undefined) => {
@@ -31,46 +43,10 @@ export class ContractRelationshipLedgerController {
       return "—";
     };
     const fileLabel = isContracts ? "全口径合同总台账" : "签约关系分类台账";
-    const rawBuffer = await buildLedgerWorkbook({
-      sheetName: fileLabel,
-      columns: [
-        { header: "合同分类", key: "relationshipLabel" },
-        { header: "入账来源", key: "sourceModeLabel" },
-        { header: "业务编号/期间", key: "reference" },
-        { header: "合同/业务名称", key: "name" },
-        { header: "所属项目", key: "projectName" },
-        { header: "甲方（签约/原债务主体）", key: "signingParty" },
-        { header: "乙方（相对方）", key: "counterparty" },
-        { header: "金额口径", key: "amountLabel" },
-        { header: "有效金额（元）", key: "amount" },
-        { header: "原文书金额（元）", key: "documentAmount" },
-        { header: "状态", key: "statusLabel" },
-        { header: "事实日期", key: "occurredDate" },
-        { header: "实际付款方", key: "payer" },
-        { header: "经营影响", key: "accountingEffect" },
-        { header: "统计基准日", key: "asOf" },
-        { header: "读取时间", key: "readAt" },
-        { header: "分口径说明", key: "notice" }
-      ],
-      rows: result.rows.map((row) => ({
-        ...row,
-        sourceModeLabel: sourceModeLabel(row.sourceMode),
-        amount:
-          row.amountYuan ??
-          (row.amountCents === null
-            ? "无固定总价"
-            : formatMoneyCentsAsYuan(BigInt(row.amountCents))),
-        documentAmount: row.documentAmountCents
-          ? formatMoneyCentsAsYuan(BigInt(row.documentAmountCents))
-          : "",
-        occurredDate: row.occurredAt ? row.occurredAt.slice(0, 10) : "",
-        asOf: result.asOf,
-        payer: row.actualPayer ?? "不适用",
-        readAt: result.readAt,
-        notice: result.notice
-      }))
+    const watermark = await resolveStreamLedgerWatermark(this.prisma, user.id, {
+      name: user.name,
+      phone: user.phone
     });
-    const buffer = await watermarkExportedExcelBuffer(this.prisma, user.id, rawBuffer);
     await this.audit.record(this.prisma, {
       actorUserId: user.id,
       action: "contract.relationship_ledger.export",
@@ -89,12 +65,65 @@ export class ContractRelationshipLedgerController {
         readAt: result.readAt
       }
     });
-    response.set({
-      "Content-Type": XLSX_MIME,
-      "Content-Length": String(buffer.length),
-      "Content-Disposition": `attachment; filename="contract-relationship-ledger.xlsx"; filename*=UTF-8''${encodeURIComponent(`${fileLabel}.xlsx`)}`
-    });
-    return new StreamableFile(buffer);
+    const { signal, abort, dispose } = createRequestAbortSignal(request, response);
+    try {
+      const streamed = await streamLedgerWorkbook({
+        signal,
+        watermark,
+        sheets: [
+          {
+            sheetName: fileLabel,
+            totals: false,
+            columns: [
+              { header: "合同分类", key: "relationshipLabel" },
+              { header: "入账来源", key: "sourceModeLabel" },
+              { header: "业务编号/期间", key: "reference" },
+              { header: "合同/业务名称", key: "name" },
+              { header: "所属项目", key: "projectName" },
+              { header: "甲方（签约/原债务主体）", key: "signingParty" },
+              { header: "乙方（相对方）", key: "counterparty" },
+              { header: "金额口径", key: "amountLabel" },
+              { header: "有效金额（元）", key: "amount" },
+              { header: "原文书金额（元）", key: "documentAmount" },
+              { header: "状态", key: "statusLabel" },
+              { header: "事实日期", key: "occurredDate" },
+              { header: "实际付款方", key: "payer" },
+              { header: "经营影响", key: "accountingEffect" },
+              { header: "统计基准日", key: "asOf" },
+              { header: "读取时间", key: "readAt" },
+              { header: "分口径说明", key: "notice" }
+            ],
+            rows: result.rows.map((row) => ({
+              ...row,
+              sourceModeLabel: sourceModeLabel(row.sourceMode),
+              amount:
+                row.amountYuan ??
+                (row.amountCents === null
+                  ? "无固定总价"
+                  : formatMoneyCentsAsYuan(BigInt(row.amountCents))),
+              documentAmount: row.documentAmountCents
+                ? formatMoneyCentsAsYuan(BigInt(row.documentAmountCents))
+                : "",
+              occurredDate: row.occurredAt ? row.occurredAt.slice(0, 10) : "",
+              asOf: result.asOf,
+              payer: row.actualPayer ?? "不适用",
+              readAt: result.readAt,
+              notice: result.notice
+            }))
+          }
+        ]
+      });
+      void streamed.done.finally(dispose).catch(() => undefined);
+      response.set({
+        "Content-Type": XLSX_MIME,
+        "Content-Disposition": `attachment; filename="contract-relationship-ledger.xlsx"; filename*=UTF-8''${encodeURIComponent(`${fileLabel}.xlsx`)}`
+      });
+      return streamed.file;
+    } catch (error) {
+      abort();
+      dispose();
+      throw error;
+    }
   }
 
 }

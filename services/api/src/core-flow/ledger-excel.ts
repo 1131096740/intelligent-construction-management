@@ -1,4 +1,12 @@
+import { StreamableFile } from "@nestjs/common";
 import * as ExcelJS from "exceljs";
+import { PassThrough } from "node:stream";
+import {
+  ConcurrencyGate,
+  excelExportConcurrencyGate
+} from "../common/concurrency-gate";
+
+export { excelExportConcurrencyGate };
 
 export const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -195,6 +203,382 @@ export function appendLedgerWorksheet<Row extends Record<string, unknown>>(
   });
 
   return sheet;
+}
+
+export interface LedgerStreamWorksheetInput<Row extends object = Record<string, unknown>> {
+  sheetName: string;
+  columns: readonly LedgerExcelColumn<Row>[];
+  rows: Iterable<Row> | AsyncIterable<Row>;
+  totals?: LedgerExcelTotalsOptions | false;
+  print?: LedgerExcelPrintOptions;
+}
+
+export interface AnyLedgerStreamWorksheetInput {
+  sheetName: string;
+  columns: readonly LedgerExcelColumn<never>[];
+  rows: Iterable<object> | AsyncIterable<object>;
+  totals?: LedgerExcelTotalsOptions | false;
+  print?: LedgerExcelPrintOptions;
+}
+
+export interface LedgerStreamWatermarkOptions {
+  text: string;
+  creator?: string;
+  subject?: string;
+}
+
+export interface StreamLedgerWorkbookOptions {
+  sheets: readonly AnyLedgerStreamWorksheetInput[];
+  signal?: AbortSignal;
+  gate?: ConcurrencyGate;
+  useStyles?: boolean;
+  useSharedStrings?: boolean;
+  watermark?: LedgerStreamWatermarkOptions;
+  onComplete?: (stats: { totalRows: number }) => Promise<void> | void;
+}
+
+export interface StreamedLedgerWorkbook {
+  stream: PassThrough;
+  file: StreamableFile;
+  done: Promise<{ totalRows: number }>;
+}
+
+const THIN_CELL_BORDER: Partial<ExcelJS.Borders> = {
+  top: { style: "thin", color: { argb: "FFDCDCDC" } },
+  left: { style: "thin", color: { argb: "FFDCDCDC" } },
+  bottom: { style: "thin", color: { argb: "FFDCDCDC" } },
+  right: { style: "thin", color: { argb: "FFDCDCDC" } }
+};
+
+function addLedgerDecimals(
+  left: LedgerDecimal | null,
+  right: LedgerDecimal
+): LedgerDecimal {
+  if (left === null) return right;
+  const scale = Math.max(left.scale, right.scale);
+  return {
+    units:
+      left.units * 10n ** BigInt(scale - left.scale) +
+      right.units * 10n ** BigInt(scale - right.scale),
+    scale
+  };
+}
+
+function waitForStreamDrain(
+  stream: PassThrough,
+  isAborted: () => boolean,
+  signal?: AbortSignal
+): Promise<void> {
+  if (!stream.writableNeedDrain || stream.destroyed || isAborted()) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    const cleanup = () => {
+      stream.off("drain", onWake);
+      stream.off("close", onWake);
+      stream.off("error", onWake);
+      signal?.removeEventListener("abort", onWake);
+    };
+    const onWake = () => {
+      cleanup();
+      resolve();
+    };
+    stream.once("drain", onWake);
+    stream.once("close", onWake);
+    stream.once("error", onWake);
+    signal?.addEventListener("abort", onWake, { once: true });
+  });
+}
+
+export interface AbortableHttpRequest {
+  complete?: boolean;
+  on?: (event: string, listener: () => void) => unknown;
+  once?: (event: string, listener: () => void) => unknown;
+  off?: (event: string, listener: () => void) => unknown;
+  removeListener?: (event: string, listener: () => void) => unknown;
+}
+
+export interface AbortableHttpResponse {
+  writableEnded?: boolean;
+  once?: (event: string, listener: () => void) => unknown;
+  off?: (event: string, listener: () => void) => unknown;
+  removeListener?: (event: string, listener: () => void) => unknown;
+}
+
+/**
+ * 绑定 HTTP 响应断开 / 请求中断事件到 AbortController，防止客户端中途断开后流式
+ * Excel 导出继续空转或泄漏并发槽位。
+ *
+ * 注意：Node 16+/20 在健康 GET 请求的空请求体读取完毕后会立即触发 `request.close`
+ * （此时 `request.complete === true` 且 `response.writableEnded === false`），绝不能
+ * 将正常的请求体结束误判为客户端断连。
+ */
+export function createRequestAbortSignal(
+  request?: AbortableHttpRequest,
+  response?: AbortableHttpResponse
+): { signal: AbortSignal; abort: () => void; dispose: () => void } {
+  const controller = new AbortController();
+  const abort = () => {
+    if (!controller.signal.aborted) {
+      controller.abort();
+    }
+  };
+  const onResponseClose = () => {
+    if (!response?.writableEnded) {
+      abort();
+    }
+  };
+  const onRequestAborted = () => {
+    abort();
+  };
+  const onRequestClose = () => {
+    if (request?.complete === false && !response?.writableEnded) {
+      abort();
+    }
+  };
+
+  response?.once?.("close", onResponseClose);
+  if (request?.once) {
+    request.once("aborted", onRequestAborted);
+  } else {
+    request?.on?.("aborted", onRequestAborted);
+  }
+  request?.on?.("close", onRequestClose);
+
+  return {
+    signal: controller.signal,
+    abort,
+    dispose: () => {
+      if (response?.off) {
+        response.off("close", onResponseClose);
+      } else {
+        response?.removeListener?.("close", onResponseClose);
+      }
+      if (request?.off) {
+        request.off("aborted", onRequestAborted);
+        request.off("close", onRequestClose);
+      } else {
+        request?.removeListener?.("aborted", onRequestAborted);
+        request?.removeListener?.("close", onRequestClose);
+      }
+    }
+  };
+}
+
+/**
+ * 真正的流式 Excel 工作簿导出（`ExcelJS.stream.xlsx.WorkbookWriter` + 全局并发上限 `max=2`）：
+ * - `useSharedStrings: false` 逐行直写内联文本并即时 `row.commit()`，保持堆内存有界（O(1) 级）；
+ * - 严格复用 `applyLedgerCell` 与 `escapeSpreadsheetText`，完整保留 OWASP 公式注入转义
+ *   （`=`, `+`, `-`, `@`, `\t`, `\r`）以及真实数值货币格式（如负金额 `-50` 保持真实数字单元格）；
+ * - 使用 O(列数) `BigInt` 累计器在流式遍历中精确汇总合计行，零浮点误差；
+ * - 客户端断开或发生异常时自动中止游标迭代、销毁流并释放并发闸门槽位。
+ */
+export async function streamLedgerWorkbook(
+  options: StreamLedgerWorkbookOptions
+): Promise<StreamedLedgerWorkbook> {
+  const gate = options.gate ?? excelExportConcurrencyGate;
+  const releaseGate = await gate.acquire({ signal: options.signal });
+
+  const stream = new PassThrough({ highWaterMark: 64 * 1024 });
+  let aborted = Boolean(options.signal?.aborted);
+  let released = false;
+  const releaseOnce = () => {
+    if (released) return;
+    released = true;
+    releaseGate();
+  };
+
+  const onAbort = () => {
+    aborted = true;
+    if (!stream.destroyed) {
+      stream.destroy();
+    }
+  };
+  const onStreamClose = () => {
+    if (!stream.writableFinished) {
+      aborted = true;
+    }
+  };
+  options.signal?.addEventListener("abort", onAbort, { once: true });
+  stream.once("close", onStreamClose);
+
+  const done = (async (): Promise<{ totalRows: number }> => {
+    let totalRows = 0;
+    try {
+      const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({
+        stream,
+        useStyles: options.useStyles ?? true,
+        useSharedStrings: options.useSharedStrings ?? false
+      });
+      const activeWatermark =
+        options.watermark && process.env.EXCEL_DYNAMIC_WATERMARK_ENABLED !== "false"
+          ? options.watermark
+          : undefined;
+      const safeWatermarkText = activeWatermark
+        ? escapeSpreadsheetText(
+            activeWatermark.text.replace(/\p{Cc}+/gu, " ").replace(/\s+/gu, " ").trim()
+          )
+        : undefined;
+      const safeFooterText = safeWatermarkText?.replace(/&/gu, "&&");
+      const safeCreator = activeWatermark?.creator
+        ? escapeSpreadsheetText(
+            activeWatermark.creator.replace(/\p{Cc}+/gu, " ").replace(/\s+/gu, " ").trim()
+          )
+        : "建工智管";
+      workbook.creator = safeCreator || "建工智管";
+      workbook.lastModifiedBy = workbook.creator;
+      workbook.company = "建工智管";
+      if (activeWatermark && safeWatermarkText) {
+        workbook.subject = escapeSpreadsheetText(
+          (activeWatermark.subject ?? "建工智管受控导出")
+            .replace(/\p{Cc}+/gu, " ")
+            .replace(/\s+/gu, " ")
+            .trim()
+        );
+        workbook.description = safeWatermarkText;
+      }
+      workbook.created = new Date();
+
+      for (const sheetInput of options.sheets) {
+        if (aborted || stream.destroyed) break;
+        const sheet = workbook.addWorksheet(sheetInput.sheetName, {
+          views: [{ state: "frozen", ySplit: 1 }]
+        });
+        sheet.columns = sheetInput.columns.map((column) => ({
+          header: column.header,
+          key: String(column.key),
+          width: column.width ?? 18
+        }));
+        sheet.autoFilter = {
+          from: { row: 1, column: 1 },
+          to: { row: 1, column: sheetInput.columns.length }
+        };
+        applyPrintLayout(sheet, sheetInput.print);
+        if (safeFooterText) {
+          sheet.headerFooter = {
+            ...(sheet.headerFooter ?? {}),
+            oddHeader: `&C&8&K86909C${safeFooterText}`,
+            evenHeader: `&C&8&K86909C${safeFooterText}`,
+            oddFooter: `&L&8&K86909C${safeFooterText}&R&8第 &P 页 / 共 &N 页`,
+            evenFooter: `&L&8&K86909C${safeFooterText}&R&8第 &P 页 / 共 &N 页`
+          };
+        }
+
+        const header = sheet.getRow(1);
+        header.height = 24;
+        header.font = { bold: true, color: { argb: "FF1F2329" } };
+        header.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: "FFF2F3F5" }
+        };
+        header.alignment = { vertical: "middle", horizontal: "center" };
+        sheetInput.columns.forEach((_, index) => {
+          header.getCell(index + 1).border = THIN_CELL_BORDER;
+        });
+        header.commit();
+
+        const sumColumns =
+          sheetInput.totals === false
+            ? []
+            : sheetInput.columns.filter((column) => column.total === "sum");
+        const runningSums = new Map<number, LedgerDecimal | null>();
+        for (const col of sumColumns) {
+          runningSums.set(columnIndex(sheetInput.columns, col), null);
+        }
+
+        for await (const rawRow of sheetInput.rows) {
+          if (aborted || stream.destroyed) break;
+          const row = rawRow as Record<string, unknown>;
+          const worksheetRow = sheet.addRow(
+            sheetInput.columns.map((column) => row[String(column.key)] ?? null)
+          );
+          worksheetRow.height = 22;
+          worksheetRow.alignment = { vertical: "middle", wrapText: true };
+          sheetInput.columns.forEach((column, index) => {
+            const cell = worksheetRow.getCell(index + 1);
+            const rawValue = row[String(column.key)];
+            applyLedgerCell(cell, column, rawValue);
+            cell.border = THIN_CELL_BORDER;
+            if (column.total === "sum" && sheetInput.totals !== false) {
+              const parsed = readLedgerDecimal(rawValue);
+              if (parsed !== null) {
+                const colIdx = index + 1;
+                runningSums.set(
+                  colIdx,
+                  addLedgerDecimals(runningSums.get(colIdx) ?? null, parsed)
+                );
+              }
+            }
+          });
+          worksheetRow.commit();
+          totalRows += 1;
+
+          if (stream.writableNeedDrain) {
+            await waitForStreamDrain(stream, () => aborted, options.signal);
+          }
+        }
+
+        if (aborted || stream.destroyed) break;
+
+        if (sheetInput.totals !== false && sumColumns.length > 0) {
+          const totalsOptions = sheetInput.totals ?? {};
+          const totalsRow = sheet.addRow(sheetInput.columns.map(() => null));
+          totalsRow.height = 24;
+          totalsRow.font = { bold: true };
+          totalsRow.fill = {
+            type: "pattern",
+            pattern: "solid",
+            fgColor: { argb: "FFFFF7E6" }
+          };
+          const label = totalsOptions.note
+            ? `${totalsOptions.label ?? "合计"}（${totalsOptions.note}）`
+            : (totalsOptions.label ?? "合计");
+          totalsRow.getCell(1).value = escapeSpreadsheetText(label);
+          totalsRow.getCell(1).font = { bold: true };
+          for (const column of sumColumns) {
+            const colIdx = columnIndex(sheetInput.columns, column);
+            const sum = runningSums.get(colIdx) ?? null;
+            if (sum === null) continue;
+            const cell = totalsRow.getCell(colIdx);
+            writeLedgerDecimal(cell, sum, column.numFmt ?? LEDGER_MONEY_FORMAT);
+            cell.alignment = { vertical: "middle", horizontal: "right" };
+            cell.font = { bold: true };
+          }
+          sheetInput.columns.forEach((_, index) => {
+            totalsRow.getCell(index + 1).border = THIN_CELL_BORDER;
+          });
+          totalsRow.commit();
+        }
+
+        sheet.commit();
+      }
+
+      if (!aborted && !stream.destroyed) {
+        await workbook.commit();
+        await options.onComplete?.({ totalRows });
+      }
+      return { totalRows };
+    } catch (error) {
+      if (!aborted && !stream.destroyed) {
+        stream.destroy(error instanceof Error ? error : new Error(String(error)));
+      }
+      throw error;
+    } finally {
+      options.signal?.removeEventListener("abort", onAbort);
+      stream.off("close", onStreamClose);
+      releaseOnce();
+    }
+  })();
+
+  // Attach fallback rejection sink so callers consuming only `stream`/`file` never trigger unhandledRejection.
+  done.catch(() => undefined);
+
+  return {
+    stream,
+    file: new StreamableFile(stream),
+    done
+  };
 }
 
 /**

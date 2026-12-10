@@ -37,10 +37,21 @@ import { AuthService } from "../auth/auth.service";
 import { preflightProjectionWork, projectionPaymentDateCutoff } from "./projection-work-budget";
 import {
   buildProjectionCacheSlotKey,
+  hasFastWatermarkDelegate,
+  ProjectionSingleFlight,
   ProjectionSnapshotCache,
-  readProjectionLedgerWatermark,
-  type ProjectionSnapshotCacheStats
+  readProjectionWatermarkState,
+  type ProjectionSnapshotCacheStats,
+  type ProjectionWatermarkState,
+  type SingleFlightLeaderHandle
 } from "./projection-snapshot-cache";
+import {
+  advanceExpiredProjectBoundaries,
+  hasPersistedSnapshotDelegate,
+  persistProjectSnapshot,
+  readPersistedProjectSnapshot,
+  type PersistProjectSnapshotInput
+} from "./projection-persisted-snapshot";
 import { fingerprint } from "../operating-takeover/operating-takeover.utils";
 import { buildExpenseClaimRefundSnapshot, buildProjectionRefundSnapshot, companyRefundCashFact, mergeProjectionTimeline, projectionCorrectionDetail, projectionRefundDetail, summarizeProjectionRefunds, type OwnedProjectionRefund, type ProjectionCorrectionFact } from "./payment-refund-projection";
 import {
@@ -211,6 +222,10 @@ export class OperatingProjectionService {
     OperatingProjectionReadModel | OperatingProjectionV2ReadModel,
     ProjectionReadContext
   >();
+  private readonly singleFlight = new ProjectionSingleFlight<{
+    projection: OperatingProjectionReadModel | OperatingProjectionV2ReadModel;
+    context: ProjectionReadContext;
+  }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -961,30 +976,63 @@ export class OperatingProjectionService {
             hasFixedReadAt: Boolean(input.fixedReadAt)
           })
         : null;
-      let precomputedWatermark: string | null = null;
-      if (cacheSlotKey && this.snapshotCache.hasCandidate(cacheSlotKey)) {
-        precomputedWatermark = await readProjectionLedgerWatermark(tx, {
+      const hasActiveFilters = Boolean(
+        input.scope.filters &&
+        Object.values(input.scope.filters).some(
+          (value) => value !== undefined && value !== null && value !== ""
+        )
+      );
+      const persistedEligible = Boolean(
+        cacheEligible &&
+        input.scope.kind === "project" &&
+        projectIds.length === 1 &&
+        !hasActiveFilters &&
+        !input.requireDetailPermission &&
+        !input.collectSourceReferenceTotals &&
+        !input.allowExactCentsForClose &&
+        !input.fixedCutoffAt &&
+        !input.asOf?.trim() &&
+        !input.fixedReadAt &&
+        !readAdditional &&
+        hasPersistedSnapshotDelegate(tx)
+      );
+      let precomputedWatermarkState: ProjectionWatermarkState | null = null;
+      const shouldProbeWatermarkUpfront = Boolean(
+        cacheSlotKey && (
+          this.snapshotCache.hasCandidate(cacheSlotKey) ||
+          hasFastWatermarkDelegate(tx) ||
+          persistedEligible
+        )
+      );
+      if (cacheSlotKey && shouldProbeWatermarkUpfront) {
+        precomputedWatermarkState = await readProjectionWatermarkState(tx, {
           projectIds,
           cutoffAt,
           readAt,
           companyEntityId: input.scope.filters?.companyEntityId,
           includeDetailTables: Boolean(input.requireDetailPermission)
         });
-        if (precomputedWatermark) {
-          const hit = this.snapshotCache.match(cacheSlotKey, precomputedWatermark);
+        if (precomputedWatermarkState) {
+          this.snapshotCache.recordWatermarkSource(precomputedWatermarkState.source);
+          const hit = this.snapshotCache.match(cacheSlotKey, precomputedWatermarkState.digest, {
+            requireFullContext: Boolean(readAdditional)
+          });
           if (hit) {
-            const cachedProjection = hit.projection as ProtocolReadModel<P>;
-            cachedProjection.asOf = {
-              ...cachedProjection.asOf,
-              readAt: readAt.toISOString(),
-              cutoffAt: cutoffAt.toISOString()
-            };
-            cachedProjection.companyTransferBalances = await readCompanyTransferBalances(
+            const companyTransferBalances = await readCompanyTransferBalances(
               tx,
               projectIds,
               cutoffAt,
               input.scope.filters?.companyEntityId
             );
+            const cachedProjection = {
+              ...(hit.projection as ProtocolReadModel<P>),
+              asOf: {
+                ...hit.projection.asOf,
+                readAt: readAt.toISOString(),
+                cutoffAt: cutoffAt.toISOString()
+              },
+              companyTransferBalances
+            } as ProtocolReadModel<P>;
             const cachedContext: ProjectionReadContext = {
               ...hit.context,
               readAt,
@@ -993,12 +1041,110 @@ export class OperatingProjectionService {
             const additional = readAdditional
               ? await readAdditional(tx, projectIds, cachedContext, cachedProjection)
               : undefined as T;
-            return { projection: cachedProjection, additional };
+            return {
+              kind: "resolved" as const,
+              projection: cachedProjection,
+              additional,
+              expiredBoundaryProjectIds:
+                !input.fixedReadAt && !input.fixedCutoffAt && !input.asOf?.trim()
+                  ? precomputedWatermarkState.expiredBoundaryProjectIds
+                  : undefined
+            };
           }
+          if (
+            persistedEligible &&
+            precomputedWatermarkState.source === "fast_watermark" &&
+            precomputedWatermarkState.globalVersion !== null &&
+            precomputedWatermarkState.projectMetadataDigest !== null
+          ) {
+            const projectId = projectIds[0]!;
+            const projectWatermarkVersion =
+              precomputedWatermarkState.projectVersions.get(projectId) ?? 0n;
+            const persistedHit = await readPersistedProjectSnapshot<ProtocolReadModel<P>>(tx, {
+              projectId,
+              numericProtocolVersion: (input.numericProtocolVersion ?? 1) as 1 | 2,
+              businessDate: chinaDateOnly(cutoffAt),
+              projectWatermarkVersion,
+              globalWatermarkVersion: precomputedWatermarkState.globalVersion,
+              projectMetadataDigest: precomputedWatermarkState.projectMetadataDigest
+            });
+            if (persistedHit) {
+              this.snapshotCache.recordPersistedHit();
+              const companyTransferBalances = await readCompanyTransferBalances(
+                tx,
+                projectIds,
+                cutoffAt,
+                input.scope.filters?.companyEntityId
+              );
+              const hydratedProjection = {
+                ...persistedHit.projection,
+                asOf: {
+                  ...persistedHit.projection.asOf,
+                  readAt: readAt.toISOString(),
+                  cutoffAt: cutoffAt.toISOString()
+                },
+                companyTransferBalances
+              } as ProtocolReadModel<P>;
+              const hydratedContext: ProjectionReadContext = {
+                readAt,
+                cutoffAt,
+                numericProtocolVersion: input.numericProtocolVersion ?? 1,
+                scope: { ...input.scope, projectIds },
+                projectById: new Map(),
+                expenseCashByImpactId: new Map(),
+                suppressedSettlementFactIds: new Set(),
+                uncertainSettlementFactIds: new Set(),
+                affiliateAssignments: [],
+                riskDetailsAllowed: false,
+                moneyComplete: hydratedProjection.integrity.moneyComplete,
+                sourceReferenceTotals: hydratedProjection.sourceReferenceTotals,
+                projectionContextFingerprint: persistedHit.contextFingerprint,
+                refundRows: new Map(),
+                correctionRows: new Map()
+              };
+              this.snapshotCache.set(
+                cacheSlotKey,
+                precomputedWatermarkState.digest,
+                hydratedProjection,
+                hydratedContext,
+                { contextHydrated: false }
+              );
+              return {
+                kind: "resolved" as const,
+                projection: hydratedProjection,
+                additional: undefined as T
+              };
+            }
+          }
+        } else {
+          this.snapshotCache.recordMiss();
         }
       } else if (cacheSlotKey) {
         this.snapshotCache.recordMiss();
       }
+      const flightKey =
+        cacheSlotKey && precomputedWatermarkState
+          ? `${cacheSlotKey}:${precomputedWatermarkState.digest}`
+          : null;
+      let singleFlightLeader: SingleFlightLeaderHandle<{
+        projection: OperatingProjectionReadModel | OperatingProjectionV2ReadModel;
+        context: ProjectionReadContext;
+      }> | null = null;
+      if (flightKey) {
+        const existingInflight = this.singleFlight.get(flightKey);
+        if (existingInflight) {
+          this.snapshotCache.recordSingleFlightCoalesced();
+          return {
+            kind: "joined" as const,
+            joinPromise: existingInflight,
+            projectIds,
+            cutoffAt,
+            readAt
+          };
+        }
+        singleFlightLeader = this.singleFlight.begin(flightKey);
+      }
+      try {
       const projects = await collectInBatches(
         projectIds,
         PROJECT_QUERY_BATCH_SIZE,
@@ -1896,32 +2042,148 @@ export class OperatingProjectionService {
         refundRows,
         correctionRows
       };
+      let pendingPersist: PersistProjectSnapshotInput | undefined;
+      let expiredBoundaryProjectIds: readonly string[] | undefined =
+        !input.fixedReadAt && !input.fixedCutoffAt && !input.asOf?.trim()
+          ? precomputedWatermarkState?.expiredBoundaryProjectIds
+          : undefined;
       if (cacheSlotKey) {
-        const watermark =
-          precomputedWatermark ??
-          (await readProjectionLedgerWatermark(tx, {
+        const watermarkState =
+          precomputedWatermarkState ??
+          (await readProjectionWatermarkState(tx, {
             projectIds,
             cutoffAt,
             readAt,
             companyEntityId: input.scope.filters?.companyEntityId,
             includeDetailTables: Boolean(input.requireDetailPermission)
           }));
-        if (watermark) {
-          this.snapshotCache.set(cacheSlotKey, watermark, projection, readContext);
+        if (watermarkState) {
+          if (!precomputedWatermarkState) {
+            this.snapshotCache.recordWatermarkSource(watermarkState.source);
+            if (!input.fixedReadAt && !input.fixedCutoffAt && !input.asOf?.trim()) {
+              expiredBoundaryProjectIds = watermarkState.expiredBoundaryProjectIds;
+            }
+          }
+          this.snapshotCache.set(cacheSlotKey, watermarkState.digest, projection, readContext, {
+            contextHydrated: true
+          });
+          if (
+            persistedEligible &&
+            watermarkState.source === "fast_watermark" &&
+            watermarkState.globalVersion !== null &&
+            watermarkState.projectMetadataDigest !== null
+          ) {
+            const projectId = projectIds[0]!;
+            pendingPersist = {
+              projectId,
+              numericProtocolVersion: (input.numericProtocolVersion ?? 1) as 1 | 2,
+              businessDate: chinaDateOnly(cutoffAt),
+              projectWatermarkVersion: watermarkState.projectVersions.get(projectId) ?? 0n,
+              globalWatermarkVersion: watermarkState.globalVersion,
+              projectMetadataDigest: watermarkState.projectMetadataDigest,
+              contextFingerprint: detailContextFingerprint,
+              projection,
+              computedAt: readAt
+            };
+          }
         }
       }
+      singleFlightLeader?.resolve({ projection, context: readContext });
       const additional = readAdditional
         ? await readAdditional(tx, projectIds, readContext, projection)
         : undefined as T;
-      return { projection, additional };
+      return {
+        kind: "resolved" as const,
+        projection,
+        additional,
+        pendingPersist,
+        expiredBoundaryProjectIds
       };
-      return input.transactionClient
+      } catch (rebuildError) {
+        singleFlightLeader?.reject(rebuildError);
+        throw rebuildError;
+      } finally {
+        singleFlightLeader?.finish();
+      }
+      };
+      const outcome = input.transactionClient
         ? await readWithinTransaction(input.transactionClient)
         : await this.prisma.$transaction(readWithinTransaction, {
             isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
             maxWait: TRANSACTION_MAX_WAIT_MS,
             timeout: TRANSACTION_TIMEOUT_MS
           });
+      if (outcome.kind === "joined") {
+        const joined = await outcome.joinPromise;
+        // Always refresh live cross-project companyTransferBalances for joined followers
+        // (and share the single READ ONLY snapshot tx with readAdditional when present).
+        const { companyTransferBalances, additional } = await this.prisma.$transaction(
+          async (tx) => {
+            await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
+            const liveTransferBalances = await readCompanyTransferBalances(
+              tx,
+              outcome.projectIds,
+              outcome.cutoffAt,
+              input.scope.filters?.companyEntityId
+            );
+            const joinedProjectionForAdditional = {
+              ...(joined.projection as ProtocolReadModel<P>),
+              asOf: {
+                ...joined.projection.asOf,
+                readAt: outcome.readAt.toISOString(),
+                cutoffAt: outcome.cutoffAt.toISOString()
+              },
+              companyTransferBalances: liveTransferBalances
+            } as ProtocolReadModel<P>;
+            if (!readAdditional) {
+              return {
+                companyTransferBalances: liveTransferBalances,
+                additional: undefined as T
+              };
+            }
+            const joinedContext: ProjectionReadContext = {
+              ...joined.context,
+              readAt: outcome.readAt,
+              cutoffAt: outcome.cutoffAt
+            };
+            const extra = await readAdditional(
+              tx,
+              outcome.projectIds,
+              joinedContext,
+              joinedProjectionForAdditional
+            );
+            return {
+              companyTransferBalances: liveTransferBalances,
+              additional: extra
+            };
+          },
+          {
+            isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+            maxWait: TRANSACTION_MAX_WAIT_MS,
+            timeout: TRANSACTION_TIMEOUT_MS
+          }
+        );
+        const joinedProjection = {
+          ...(joined.projection as ProtocolReadModel<P>),
+          asOf: {
+            ...joined.projection.asOf,
+            readAt: outcome.readAt.toISOString(),
+            cutoffAt: outcome.cutoffAt.toISOString()
+          },
+          companyTransferBalances
+        } as ProtocolReadModel<P>;
+        return { projection: joinedProjection, additional };
+      }
+      if (outcome.expiredBoundaryProjectIds?.length) {
+        await advanceExpiredProjectBoundaries(this.prisma, outcome.expiredBoundaryProjectIds);
+      }
+      if (outcome.pendingPersist) {
+        await persistProjectSnapshot(this.prisma, outcome.pendingPersist);
+      }
+      return {
+        projection: outcome.projection,
+        additional: outcome.additional
+      };
     } catch (error) {
       if (
         error instanceof ProjectionResourceBudgetExceededError ||
@@ -1957,20 +2219,115 @@ export class OperatingProjectionService {
     ) {
       return projectIds.map(zeroClearingRisk);
     }
+    const assignmentIdsByProject = filters?.constructionEnterpriseId
+      ? new Map(
+          projectIds.map((projectId) => [
+            projectId,
+            affiliateAssignments
+              .filter(
+                (assignment) =>
+                  assignment.projectId === projectId &&
+                  [
+                    assignment.id,
+                    assignment.businessPartyId,
+                    assignment.businessPartyVersionId
+                  ].includes(filters.constructionEnterpriseId!)
+              )
+              .map((assignment) => assignment.id)
+          ])
+        )
+      : null;
+
+    if (projectIds.length > 1) {
+      const eligibleProjectIds = assignmentIdsByProject
+        ? projectIds.filter((projectId) => (assignmentIdsByProject.get(projectId)?.length ?? 0) > 0)
+        : projectIds;
+      const casesByProject = new Map<string, string[]>();
+      let batchPrefetchUsable = true;
+
+      for (const projectBatch of batches(eligibleProjectIds, PROJECT_QUERY_BATCH_SIZE)) {
+        const allowedAssignments = assignmentIdsByProject
+          ? Array.from(
+              new Set(projectBatch.flatMap((projectId) => assignmentIdsByProject.get(projectId) ?? []))
+            )
+          : null;
+        let afterCaseId: string | undefined;
+        for (;;) {
+          const rows = await tx.clearingCase.findMany({
+            where: {
+              projectId: { in: projectBatch },
+              ...(allowedAssignments
+                ? { constructionEnterpriseAssignmentId: { in: allowedAssignments } }
+                : {}),
+              ...(afterCaseId ? { id: { gt: afterCaseId } } : {})
+            },
+            select: {
+              id: true,
+              projectId: true,
+              ...(assignmentIdsByProject ? { constructionEnterpriseAssignmentId: true } : {})
+            },
+            orderBy: { id: "asc" },
+            take: DATABASE_IN_BATCH_SIZE
+          });
+          if (!rows.length) break;
+          for (const row of rows as Array<{
+            id: string;
+            projectId?: string;
+            constructionEnterpriseAssignmentId?: string;
+          }>) {
+            if (typeof row.projectId !== "string") {
+              batchPrefetchUsable = false;
+              break;
+            }
+            if (assignmentIdsByProject) {
+              const allowedForProject = assignmentIdsByProject.get(row.projectId);
+              if (
+                !allowedForProject ||
+                typeof row.constructionEnterpriseAssignmentId !== "string" ||
+                !allowedForProject.includes(row.constructionEnterpriseAssignmentId)
+              ) {
+                continue;
+              }
+            }
+            const bucket = casesByProject.get(row.projectId) ?? [];
+            bucket.push(row.id);
+            casesByProject.set(row.projectId, bucket);
+          }
+          if (!batchPrefetchUsable) break;
+          afterCaseId = rows.at(-1)!.id;
+          if (rows.length < DATABASE_IN_BATCH_SIZE) break;
+        }
+        if (!batchPrefetchUsable) break;
+      }
+
+      if (batchPrefetchUsable) {
+        const batchedResults: ProjectionRiskInput[] = [];
+        for (const projectId of projectIds) {
+          const projectCaseIds = casesByProject.get(projectId);
+          if (!projectCaseIds?.length) {
+            batchedResults.push(zeroClearingRisk(projectId));
+            continue;
+          }
+          let summary = zeroClearingRisk(projectId);
+          for (const caseBatch of batches(projectCaseIds, CLEARING_CASE_BATCH_SIZE)) {
+            const risk = await this.clearingReconciliation
+              .readClearingReconciliationRiskInTransaction(tx, {
+                projectId,
+                asOf: cutoffAt,
+                readAt,
+                clearingCaseIds: caseBatch
+              });
+            summary = mergeRiskSummary(summary, summarizeRisk(projectId, risk));
+          }
+          batchedResults.push(summary);
+        }
+        return batchedResults;
+      }
+    }
+
     const results: ProjectionRiskInput[] = [];
     for (const projectId of projectIds) {
-      const assignmentIds = filters?.constructionEnterpriseId
-        ? affiliateAssignments
-            .filter((assignment) =>
-              assignment.projectId === projectId &&
-              [
-                assignment.id,
-                assignment.businessPartyId,
-                assignment.businessPartyVersionId
-              ].includes(filters.constructionEnterpriseId!)
-            )
-            .map((assignment) => assignment.id)
-        : undefined;
+      const assignmentIds = assignmentIdsByProject?.get(projectId);
       if (filters?.constructionEnterpriseId && !assignmentIds?.length) {
         results.push(zeroClearingRisk(projectId));
         continue;

@@ -30,11 +30,16 @@ describe("projection request work budget", () => {
     const sql = (queryRaw.mock.calls[0]?.[0] as { strings: readonly string[] }).strings.join(" ");
     expect(sql).not.toContain("to_jsonb(");
     expect(sql).toContain("pg_column_size(fact)");
+    expect(sql).toContain('pg_column_compression(fact."sourceSnapshot")');
     expect(sql).toContain('octet_length(fact."sourceSnapshot"::text)');
+    expect(sql).toContain('pg_column_compression(fact."subjectSnapshot")');
     expect(sql).toContain('octet_length(fact."subjectSnapshot"::text)');
+    expect(sql).toContain('pg_column_compression(fact."basisSnapshot")');
     expect(sql).toContain('octet_length(fact."basisSnapshot"::text)');
     expect(sql).toContain("pg_column_size(impact)");
+    expect(sql).toContain('pg_column_compression(impact."impactSnapshot")');
     expect(sql).toContain('octet_length(impact."impactSnapshot"::text)');
+    expect(sql).toContain('pg_column_compression(impact."description")');
     expect(sql).toContain('octet_length(impact."description")');
   });
 });
