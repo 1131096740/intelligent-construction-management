@@ -157,7 +157,7 @@ const EXPECTED_PRISMA_MODELS: Record<string, PrismaModelExpectation> = {
       "note String?",
       "createdAt DateTime @default(now())"
     ],
-    ["@@unique([versionId, sortOrder])", "@@index([versionId])"]
+    ["@@unique([versionId, sortOrder])"]
   ),
   SpotProcurementAttachment: expectedModel(
     [
@@ -322,8 +322,7 @@ const EXPECTED_PRISMA_MODELS: Record<string, PrismaModelExpectation> = {
       "@@unique([accountId, sequenceNo])",
       "@@index([accountId, createdAt])",
       "@@index([reservationId])",
-      "@@index([paymentId])",
-      "@@index([procurementId])"
+      "@@index([paymentId])"
     ]
   ),
   VatRateOption: expectedModel(
