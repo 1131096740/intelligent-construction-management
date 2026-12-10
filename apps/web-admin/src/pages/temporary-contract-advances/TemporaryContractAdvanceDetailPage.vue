@@ -29,6 +29,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import MoneyInput from "../../components/MoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 
 const route = useRoute();
 const router = useRouter();
@@ -41,6 +42,17 @@ const feedbackError = ref("");
 const detail = ref<TemporaryContractAdvanceDetailReadModel | null>(null);
 
 const item = computed(() => detail.value?.item ?? null);
+usePageTitle(
+  () =>
+    item.value
+      ? buildRecordPageTitle({
+          code: item.value.code,
+          name: item.value.payeeNameSnapshot,
+          fallback: "待补合同暂付款详情"
+        })
+      : "待补合同暂付款详情",
+  { fallback: "待补合同暂付款详情" }
+);
 const approval = computed(() => detail.value?.approval ?? null);
 const capabilities = computed(() => detail.value?.capabilities ?? null);
 const hasOpenClosureBalance = computed(() => {

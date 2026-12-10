@@ -23,6 +23,7 @@ import {
 } from "../../api/private-file.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { normalizeExternalContractDetail } from "./external-contract-detail.normalize";
 
 const route = useRoute();
@@ -30,6 +31,17 @@ const router = useRouter();
 
 const applicationId = computed(() => String(route.params.applicationId ?? ""));
 const detail = ref<ExternalContractApplicationDetail | null>(null);
+usePageTitle(
+  () =>
+    detail.value
+      ? buildRecordPageTitle({
+          code: detail.value.paperContractNumber || detail.value.applicationCode,
+          name: detail.value.contractName,
+          fallback: "表外/对上合同审批详情"
+        })
+      : "表外/对上合同审批详情",
+  { fallback: "表外/对上合同审批详情" }
+);
 const loading = ref(false);
 const busy = ref(false);
 const errorText = ref("");

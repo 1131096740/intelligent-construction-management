@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { formatMoneyInputRmbHint } from "../lib/rmb-uppercase";
 import { moneyInputError } from "./money-input.config";
 
 const props = withDefaults(defineProps<{
@@ -9,11 +10,13 @@ const props = withDefaults(defineProps<{
   required?: boolean;
   disabled?: boolean;
   error?: string;
+  showRmbHint?: boolean;
 }>(), {
   placeholder: "0.00",
   required: false,
   disabled: false,
-  error: ""
+  error: "",
+  showRmbHint: true
 });
 
 const emit = defineEmits<{
@@ -27,6 +30,9 @@ const value = computed({
 });
 const visibleError = computed(() =>
   props.error || (touched.value ? moneyInputError(props.modelValue, props.required) : "")
+);
+const rmbHint = computed(() =>
+  props.showRmbHint && !visibleError.value ? formatMoneyInputRmbHint(props.modelValue) : ""
 );
 </script>
 
@@ -59,6 +65,12 @@ const visibleError = computed(() =>
     >
       {{ visibleError }}
     </small>
+    <small
+      v-else-if="rmbHint"
+      class="money-input__rmb-hint"
+    >
+      {{ rmbHint }}
+    </small>
   </label>
 </template>
 
@@ -82,5 +94,13 @@ const visibleError = computed(() =>
 
 .money-input__error {
   font-size: var(--jg-font-size-meta);
+}
+
+.money-input__rmb-hint {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--jg-line-height-body);
+  word-break: break-word;
 }
 </style>

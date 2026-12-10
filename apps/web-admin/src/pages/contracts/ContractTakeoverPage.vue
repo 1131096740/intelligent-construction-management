@@ -435,6 +435,7 @@
                     :min="0"
                     :decimal-places="2"
                     theme="normal"
+                    :input-props="{ inputmode: 'decimal' }"
                     :disabled="isGenericContract || (!editable && !canFinanceReview) || busy"
                     @change="(val: unknown) => historicalSettledYuan = isGenericContract ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
                   />
@@ -445,6 +446,7 @@
                     :min="0"
                     :decimal-places="2"
                     theme="normal"
+                    :input-props="{ inputmode: 'decimal' }"
                     :disabled="(!editable && !canFinanceReview) || busy"
                     @change="(val: unknown) => historicalPaidYuan = typeof val === 'number' && Number.isFinite(val) ? val : 0"
                   />
@@ -528,6 +530,7 @@
                 :min="0"
                 :decimal-places="2"
                 theme="normal"
+                :input-props="{ inputmode: 'decimal' }"
                 :disabled="isGenericContract || busy"
                 @change="(val: unknown) => historicalSettledYuan = isGenericContract ? 0 : (typeof val === 'number' && Number.isFinite(val) ? val : 0)"
               />
@@ -538,6 +541,7 @@
                 :min="0"
                 :decimal-places="2"
                 theme="normal"
+                :input-props="{ inputmode: 'decimal' }"
                 :disabled="busy"
                 @change="(val: unknown) => historicalPaidYuan = typeof val === 'number' && Number.isFinite(val) ? val : 0"
               />

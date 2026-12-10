@@ -46,6 +46,7 @@ import {
   type SpotProcurementDetailReadModel
 } from "../../api/spot-procurement.api";
 import { downloadApprovalForm } from "../../api/core-flow-read.api";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
 import BusinessDraftAction, {
@@ -400,15 +401,26 @@ const materialColumns = computed(() => [
 const spotProcurementHeaderTitle = computed(() => {
   const current = detail.value;
   if (!current) return "";
-  const reason = current.currentVersion.reason?.trim();
+  const reason = current.currentVersion?.reason?.trim();
   if (reason) return reason;
-  const materials = current.lines
+  const materials = (current.lines ?? [])
     .map((line) => line.materialName?.trim())
     .filter((name): name is string => Boolean(name))
     .slice(0, 2)
     .join("、");
-  return materials || current.procurement.project.name;
+  return materials || current.procurement?.project?.name || "";
 });
+usePageTitle(
+  () =>
+    detail.value
+      ? buildRecordPageTitle({
+          code: detail.value.procurement?.code,
+          name: spotProcurementHeaderTitle.value,
+          fallback: "零星采购详情"
+        })
+      : "零星采购详情",
+  { fallback: "零星采购详情" }
+);
 
 function statusTone(status: string): BusinessSummaryTone {
   if (status === "closed") return "success";

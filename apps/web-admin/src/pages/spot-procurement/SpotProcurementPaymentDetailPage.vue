@@ -91,6 +91,7 @@ import {
   readSpotPaymentLocalDraft,
   writeSpotPaymentLocalDraft
 } from "./spot-payment-local-draft";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 
 type ConfirmationKind = "review_approve" | "review_return" | "withdraw" | "void" | "download" | "abandon_payment_draft";
 interface ExecutionAttempt {
@@ -247,6 +248,17 @@ let executionFocusTimeout: number | null = null;
 
 const paymentId = computed(() => typeof route.params.paymentId === "string" ? route.params.paymentId : "");
 const payment = computed(() => detail.value?.payment ?? null);
+usePageTitle(
+  () =>
+    payment.value
+      ? buildRecordPageTitle({
+          code: payment.value.code,
+          name: payment.value.payee?.name ?? payment.value.payeeName,
+          fallback: "零星材料付款详情"
+        })
+      : "零星材料付款详情",
+  { fallback: "零星材料付款详情" }
+);
 const isRealPayment = computed(() => payment.value?.form === "real_payment");
 const canRegisterInWorkbench = computed(() => isRealPayment.value && actionEnabled("record_execution"));
 const reviewRequiresSelfReviewConfirmation = computed(() =>

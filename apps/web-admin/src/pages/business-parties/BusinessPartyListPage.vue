@@ -65,7 +65,11 @@
           empty="暂无合作单位"
         >
           <template #unifiedSocialCreditCode="{ row }">
-            <span class="jg-mono-code">{{ row.unifiedSocialCreditCode || "待补充" }}</span>
+            <JgCopyText
+              :text="row.unifiedSocialCreditCode"
+              label="统一社会信用代码"
+              empty-text="待补充"
+            />
           </template>
           <template #categories="{ row }">
             <div class="party-category-tags">
@@ -170,6 +174,7 @@ import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import { utcDateTimeToDateOnly } from "../../lib/date-only";
 import { businessPartyDetailPath } from "./business-party-create.state";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgCopyText from "../../components/JgCopyText.vue";
 import {
   getBusinessPartyCreateCapability,
   listBusinessParties

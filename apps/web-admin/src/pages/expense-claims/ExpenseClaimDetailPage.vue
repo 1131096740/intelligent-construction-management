@@ -17,6 +17,7 @@ import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
@@ -430,6 +431,17 @@ const title = computed(() =>
       : detail.value
         ? ({ reimbursement: "费用报销", loan: "暂支备用金", incidental_expense: "零星费用" } as const)[detail.value.claimType]
         : "费用申请"
+);
+usePageTitle(
+  () =>
+    detail.value
+      ? buildRecordPageTitle({
+          code: detail.value.code,
+          name: detail.value.reason || title.value,
+          fallback: "费用与报销详情"
+        })
+      : "费用与报销详情",
+  { fallback: "费用与报销详情" }
 );
 function formatPaymentMethodLabel(value: string | null | undefined) {
   if (!value) return "未填写";

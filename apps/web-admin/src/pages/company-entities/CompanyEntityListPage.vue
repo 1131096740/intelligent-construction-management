@@ -64,7 +64,15 @@
             </t-tag>
           </div>
           <dl>
-            <div><dt>信用代码</dt><dd class="jg-mono-code">{{ row.unifiedSocialCreditCode }}</dd></div>
+            <div>
+              <dt>信用代码</dt>
+              <dd>
+                <JgCopyText
+                  :text="row.unifiedSocialCreditCode"
+                  label="统一社会信用代码"
+                />
+              </dd>
+            </div>
             <div><dt>注册地址</dt><dd>{{ row.registeredAddress || '未填写' }}</dd></div>
             <div><dt>资料状态</dt><dd>{{ companyEntityDataStatusLabel(row.dataStatus) }}</dd></div>
             <div><dt>更新时间</dt><dd>{{ formatDateTime(row.updatedAt) }}</dd></div>
@@ -94,7 +102,10 @@
           :horizontal-scroll-affixed-bottom="true"
         >
           <template #unifiedSocialCreditCode="{ row }">
-            <span class="jg-mono-code">{{ row.unifiedSocialCreditCode }}</span>
+            <JgCopyText
+              :text="row.unifiedSocialCreditCode"
+              label="统一社会信用代码"
+            />
           </template>
           <template #registeredAddress="{ row }">
             {{ row.registeredAddress || "未填写" }}
@@ -158,6 +169,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
+import JgCopyText from "../../components/JgCopyText.vue";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import CompanyEntityFormDrawer from "./components/CompanyEntityFormDrawer.vue";
 import CompanyEntityHistoryDrawer from "./components/CompanyEntityHistoryDrawer.vue";
