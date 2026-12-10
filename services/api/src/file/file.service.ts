@@ -686,7 +686,7 @@ export class PrivateFileStorage implements OnModuleInit {
     if (sessionToken) {
       queryEntries.push(["x-cos-security-token", sessionToken]);
     }
-    queryEntries.sort(([a], [b]) => a.localeCompare(b));
+    queryEntries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
     const urlParamList = queryEntries.map(([key]) => key).join(";");
     const httpParameters = queryEntries
@@ -708,14 +708,15 @@ export class PrivateFileStorage implements OnModuleInit {
     const signKey = createHmac("sha1", secretKey).update(keyTime).digest("hex");
     const signature = createHmac("sha1", signKey).update(stringToSign).digest("hex");
 
+    // Tencent COS V5 requires literal `;` delimiters in q-sign-time, q-key-time, and q-url-param-list.
     const signedParams = [
       httpParameters,
       "q-sign-algorithm=sha1",
       `q-ak=${encodeCosUriPart(secretId)}`,
-      `q-sign-time=${encodeCosUriPart(keyTime)}`,
-      `q-key-time=${encodeCosUriPart(keyTime)}`,
+      `q-sign-time=${keyTime}`,
+      `q-key-time=${keyTime}`,
       "q-header-list=host",
-      `q-url-param-list=${encodeCosUriPart(urlParamList)}`,
+      `q-url-param-list=${urlParamList}`,
       `q-signature=${signature}`
     ]
       .filter(Boolean)
@@ -1332,6 +1333,9 @@ export class FileService {
       const fileStat = await stat(tempFilePath).catch(() => null);
       if (!fileStat || !fileStat.isFile() || fileStat.size <= 0 || input.sizeBytes <= 0) {
         throw new BadRequestException("上传文件为空，请重新选择资料文件");
+      }
+      if (fileStat.size !== input.sizeBytes) {
+        throw new BadRequestException("上传文件不完整，请重新上传资料文件");
       }
     } else if (!input.buffer?.length || input.sizeBytes <= 0) {
       throw new BadRequestException("上传文件为空，请重新选择资料文件");
@@ -2356,9 +2360,14 @@ export class FileService {
     }
 
     const stream = await this.openVerifiedFileReadStream(file, { signal: options.signal });
-    await this.recordPrivateFileDownloadAudit(
-      input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason, wageEvidence, "stream"
-    );
+    try {
+      await this.recordPrivateFileDownloadAudit(
+        input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason, wageEvidence, "stream"
+      );
+    } catch (error) {
+      stream.destroy();
+      throw error;
+    }
     return { mode: "stream", file: effectiveFile, stream, accessMode };
   }
 

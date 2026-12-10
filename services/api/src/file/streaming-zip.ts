@@ -327,9 +327,7 @@ export class StreamingZipWriter {
     const method = shouldCompress ? ZIP_METHOD_DEFLATE : ZIP_METHOD_STORE;
     const flags = ZIP_FLAG_UTF8 | ZIP_FLAG_DATA_DESCRIPTOR;
     const localHeaderOffset = this.offset;
-
     const header = buildLocalFileHeader(nameBytes, method, flags, dosTime, dosDate, 0, 0, 0);
-    await this.writeChunk(header, options.signal);
 
     let crc = 0;
     let uncompressedSize = 0;
@@ -342,6 +340,8 @@ export class StreamingZipWriter {
     options.signal?.addEventListener("abort", abortListener, { once: true });
 
     try {
+      await this.writeChunk(header, options.signal);
+
       if (method === ZIP_METHOD_STORE) {
         for await (const rawChunk of source) {
           this.assertWritable(options.signal);
@@ -358,6 +358,7 @@ export class StreamingZipWriter {
         }
       } else {
         const deflater = zlib.createDeflateRaw({ level: 1 });
+        let feedError: unknown = null;
         const feedPromise = (async () => {
           try {
             for await (const rawChunk of source) {
@@ -372,35 +373,55 @@ export class StreamingZipWriter {
               }
               if (!deflater.write(chunk)) {
                 await new Promise<void>((resolve, reject) => {
-                  const onDrain = () => {
+                  const cleanup = () => {
+                    deflater.off("drain", onDrain);
                     deflater.off("error", onErr);
+                    deflater.off("close", onClose);
+                  };
+                  const onDrain = () => {
+                    cleanup();
                     resolve();
                   };
                   const onErr = (err: Error) => {
-                    deflater.off("drain", onDrain);
+                    cleanup();
                     reject(err);
+                  };
+                  const onClose = () => {
+                    cleanup();
+                    reject(new Error("ZIP 压缩流已提前关闭"));
                   };
                   deflater.once("drain", onDrain);
                   deflater.once("error", onErr);
+                  deflater.once("close", onClose);
                 });
               }
             }
             deflater.end();
           } catch (error) {
+            feedError = error;
             deflater.destroy(error instanceof Error ? error : new Error(String(error)));
-            throw error;
           }
         })();
 
-        for await (const compressedChunk of deflater) {
-          this.assertWritable(options.signal);
-          const chunk = Buffer.isBuffer(compressedChunk)
-            ? compressedChunk
-            : Buffer.from(compressedChunk as Uint8Array);
-          compressedSize += chunk.length;
-          await this.writeChunk(chunk, options.signal);
+        try {
+          for await (const compressedChunk of deflater) {
+            this.assertWritable(options.signal);
+            const chunk = Buffer.isBuffer(compressedChunk)
+              ? compressedChunk
+              : Buffer.from(compressedChunk as Uint8Array);
+            compressedSize += chunk.length;
+            await this.writeChunk(chunk, options.signal);
+          }
+        } catch (consumeError) {
+          deflater.destroy();
+          source.destroy();
+          await feedPromise;
+          throw consumeError;
         }
         await feedPromise;
+        if (feedError !== null) {
+          throw feedError;
+        }
       }
 
       if (options.expectedSizeBytes !== undefined && uncompressedSize !== options.expectedSizeBytes) {

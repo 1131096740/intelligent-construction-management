@@ -3,10 +3,11 @@ import {
   Logger,
   ServiceUnavailableException,
   type OnApplicationShutdown,
-  type OnModuleDestroy
+  type OnModuleDestroy,
+  type OnModuleInit
 } from "@nestjs/common";
 import { constants } from "node:fs";
-import { access, readdir, rm, writeFile } from "node:fs/promises";
+import { access, lstat, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, type Browser, type BrowserContext } from "playwright-core";
@@ -25,6 +26,7 @@ const STALE_CHROMIUM_TMP_PATTERN = /^(?:org\.chromium\.|playwright_chromiumdev_p
 export const DEFAULT_CHROMIUM_IDLE_REAP_MS = 180_000;
 export const DEFAULT_CHROMIUM_MAX_RENDERS_PER_BROWSER = 200;
 export const DEFAULT_CHROMIUM_MAX_QUEUE = 12;
+export const DEFAULT_STALE_CHROMIUM_TMP_MIN_AGE_MS = 10 * 60 * 1_000;
 
 export async function findSharedChromiumExecutable(): Promise<string | null> {
   const candidates = [
@@ -79,22 +81,50 @@ export interface SharedChromiumStats {
   closing: boolean;
 }
 
-async function cleanupStaleChromiumTmpDirs(logger: Logger): Promise<void> {
-  const dir = tmpdir();
+/**
+ * Removes orphaned Chromium temp/profile directories strictly older than `minAgeMs`
+ * (default 10 minutes) so live sibling Chromium processes during Blue-Green deployments
+ * (`@3000` + `@3001`) or concurrent test workers are never disturbed.
+ */
+export async function cleanupStaleChromiumTmpDirs(
+  logger: Logger,
+  options: { tmpRoot?: string; minAgeMs?: number; nowMs?: number } = {}
+): Promise<string[]> {
+  const dir = options.tmpRoot ?? tmpdir();
+  const minAgeMs = Math.max(
+    0,
+    options.minAgeMs ??
+      parsePositiveIntEnv(
+        process.env.PDF_CHROMIUM_STALE_TMP_AGE_MS,
+        DEFAULT_STALE_CHROMIUM_TMP_MIN_AGE_MS,
+        { min: 60_000, max: 24 * 60 * 60 * 1_000 }
+      )
+  );
+  const nowMs = options.nowMs ?? Date.now();
   let entries: string[];
   try {
     entries = await readdir(dir);
   } catch {
-    return;
+    return [];
   }
-  const stale = entries.filter((name) => STALE_CHROMIUM_TMP_PATTERN.test(name));
+  const candidates = entries.filter((name) => STALE_CHROMIUM_TMP_PATTERN.test(name));
+  const removed: string[] = [];
   await Promise.all(
-    stale.map((name) =>
-      rm(join(dir, name), { recursive: true, force: true }).catch(() => {
+    candidates.map(async (name) => {
+      const target = join(dir, name);
+      try {
+        const info = await lstat(target);
+        if (nowMs - info.mtimeMs < minAgeMs) {
+          return;
+        }
+        await rm(target, { recursive: true, force: true });
+        removed.push(name);
+      } catch {
         logger.debug?.(`跳过无法清理的 Chromium 临时目录: ${name}`);
-      })
-    )
+      }
+    })
   );
+  return removed;
 }
 
 /**
@@ -312,6 +342,12 @@ export class SharedChromiumPool {
         ...(env ? { env } : {})
       });
 
+      // Guard against shutdown arriving while Chromium was still launching.
+      if (this.closing) {
+        await launched.close().catch(() => undefined);
+        throw new ServiceUnavailableException("PDF 渲染服务正在关闭，请稍后重试");
+      }
+
       this.browser = launched;
       this.launchCount += 1;
       this.rendersSinceLaunch = 0;
@@ -369,11 +405,18 @@ export class SharedChromiumPool {
     await browser?.close().catch(() => this.logger.warn("关闭共享 Chromium 实例失败"));
   }
 
-  /** Resets closing flag so a pool closed in tests can be reused cleanly. */
+  /** Re-enables the pool after a previous shutdown (e.g., new Nest app lifecycle in tests). */
+  reopen(): void {
+    this.closing = false;
+  }
+
+  /**
+   * Closes the active Chromium instance and temp fontconfig overlay.
+   * When `permanent` is false (default / normal `app.close()` without OS signal),
+   * `closing` is reset to `false` so subsequent lifecycles can lazily re-launch cleanly.
+   */
   async close(options: { permanent?: boolean } = {}): Promise<void> {
-    if (options.permanent) {
-      this.closing = true;
-    }
+    this.closing = Boolean(options.permanent);
     this.clearIdleTimer();
     await this.closeBrowserOnly();
     if (this.fontconfigTempPath) {
@@ -390,16 +433,20 @@ export class SharedChromiumPool {
 export const sharedChromiumPool = new SharedChromiumPool();
 
 @Injectable()
-export class SharedChromiumService implements OnModuleDestroy, OnApplicationShutdown {
+export class SharedChromiumService implements OnModuleInit, OnModuleDestroy, OnApplicationShutdown {
   get pool(): SharedChromiumPool {
     return sharedChromiumPool;
   }
 
-  async onModuleDestroy(): Promise<void> {
-    await sharedChromiumPool.close();
+  onModuleInit(): void {
+    sharedChromiumPool.reopen();
   }
 
-  async onApplicationShutdown(): Promise<void> {
-    await sharedChromiumPool.close({ permanent: true });
+  async onModuleDestroy(): Promise<void> {
+    await sharedChromiumPool.close({ permanent: false });
+  }
+
+  async onApplicationShutdown(signal?: string): Promise<void> {
+    await sharedChromiumPool.close({ permanent: Boolean(signal) });
   }
 }

@@ -73,6 +73,13 @@ function shouldRedirectToPresignedCos(
   delivery: string | undefined,
   request?: DownloadHttpRequest
 ): boolean {
+  const headers = request?.headers ?? {};
+  // Never redirect Authorization-bearing fetch/XHR requests (avoids cross-origin CORS failure
+  // and prevents auth-header forwarding even when delivery=redirect is requested).
+  const hasAuthHeader = Boolean(headers.authorization ?? headers.Authorization);
+  if (hasAuthHeader) {
+    return false;
+  }
   if (delivery === "redirect") {
     return true;
   }
@@ -80,12 +87,6 @@ function shouldRedirectToPresignedCos(
     return false;
   }
   if (process.env.FILE_DOWNLOAD_COS_PRESIGNED_REDIRECT !== "true") {
-    return false;
-  }
-  const headers = request?.headers ?? {};
-  // Never redirect Authorization-bearing fetch/XHR requests (avoids cross-origin CORS issues).
-  const hasAuthHeader = Boolean(headers.authorization ?? headers.Authorization);
-  if (hasAuthHeader) {
     return false;
   }
   const fetchMode = String(headers["sec-fetch-mode"] ?? "").toLowerCase();

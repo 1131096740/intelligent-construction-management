@@ -74,7 +74,7 @@ export class ApiShutdownStateService
   async onApplicationShutdown(signal?: string): Promise<void> {
     this.markDraining(signal);
     await Promise.allSettled([
-      sharedChromiumPool.close({ permanent: true }),
+      sharedChromiumPool.close({ permanent: Boolean(signal) }),
       shutdownPasswordCryptoWorkers()
     ]);
   }

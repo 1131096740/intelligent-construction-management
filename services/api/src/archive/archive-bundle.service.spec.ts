@@ -369,4 +369,32 @@ describe("ArchiveBundleService", () => {
     expect(projectZip.file("01-合同档案/HT-01-施工合同/03-双方盖章归档件/第2号补充协议.pdf")).not.toBeNull();
     expect(projectZip.file("01-合同档案/HT-01-施工合同/03-双方盖章归档件/待复核补充协议.pdf")).toBeNull();
   });
+
+  it("records archive.bundle.download audit BEFORE streaming bytes and destroys streams cleanly on early client abort", async () => {
+    const { service, contract, prisma, audit } = fixture();
+    const abortController = new AbortController();
+
+    const streamed = await service.streamContract(contract.id, "actor", {
+      signal: abortController.signal
+    });
+
+    // Audit MUST already be persisted before the client reads even 1 byte!
+    expect(audit.record).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(prisma, {
+      actorUserId: "actor",
+      action: "archive.bundle.download",
+      businessType: "contract",
+      businessId: contract.id,
+      metadata: { fileCount: 7, totalBytes: 21 }
+    });
+
+    // Client disconnects immediately before finishing the archive
+    const streamError = new Promise<unknown>((resolve) => {
+      streamed.stream.once("error", resolve);
+      streamed.stream.once("close", () => resolve(null));
+    });
+    abortController.abort();
+    streamed.stream.destroy();
+    await streamError;
+  });
 });

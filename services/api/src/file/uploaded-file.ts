@@ -104,6 +104,8 @@ export function createHybridDiskStorage(thresholdBytes: number): MulterStorageEn
       const finishError = (err: unknown) => {
         if (settled) return;
         settled = true;
+        memoryChunks = [];
+        pendingChunks = [];
         fileStream?.destroy();
         const pathToRemove = tempPath;
         if (pathToRemove) {
@@ -111,6 +113,34 @@ export function createHybridDiskStorage(thresholdBytes: number): MulterStorageEn
         }
         callback(err);
       };
+
+      const waitForWriteDrain = (ws: ReturnType<typeof createWriteStream>) =>
+        new Promise<void>((resolve, reject) => {
+          const cleanup = () => {
+            ws.off("drain", onDrain);
+            ws.off("error", onErr);
+            ws.off("close", onClose);
+          };
+          const onDrain = () => {
+            cleanup();
+            resolve();
+          };
+          const onErr = (err: Error) => {
+            cleanup();
+            reject(err);
+          };
+          const onClose = () => {
+            cleanup();
+            if (settled) {
+              resolve();
+            } else {
+              reject(new Error("上传临时文件流已提前关闭"));
+            }
+          };
+          ws.once("drain", onDrain);
+          ws.once("error", onErr);
+          ws.once("close", onClose);
+        });
 
       const finishSuccess = () => {
         if (settled) return;
@@ -131,27 +161,54 @@ export function createHybridDiskStorage(thresholdBytes: number): MulterStorageEn
       const startSpillToDisk = async () => {
         spilling = true;
         file.stream.pause();
+        let createdPath: string | null = null;
+        let ws: ReturnType<typeof createWriteStream> | null = null;
         try {
           const dir = uploadTempRoot();
           await mkdir(dir, { recursive: true, mode: 0o700 });
+          if (settled) {
+            return;
+          }
           const nextPath = join(dir, `upload-${randomUUID()}.tmp`);
+          createdPath = nextPath;
           tempPath = nextPath;
-          const ws = createWriteStream(nextPath, { flags: "wx", mode: 0o600 });
+          ws = createWriteStream(nextPath, { flags: "wx", mode: 0o600 });
           fileStream = ws;
 
           ws.on("error", (err) => finishError(err));
 
-          const chunksToFlush = [...memoryChunks, ...pendingChunks];
+          let chunksToFlush = [...memoryChunks, ...pendingChunks];
           memoryChunks = [];
           pendingChunks = [];
 
-          for (const chunk of chunksToFlush) {
-            if (!ws.write(chunk)) {
-              await new Promise<void>((resolve, reject) => {
-                ws.once("drain", resolve);
-                ws.once("error", reject);
-              });
+          while (chunksToFlush.length > 0) {
+            for (const chunk of chunksToFlush) {
+              if (settled) {
+                ws.destroy();
+                void rm(nextPath, { force: true }).catch(() => undefined);
+                return;
+              }
+              if (!ws.write(chunk)) {
+                await waitForWriteDrain(ws);
+                if (settled) {
+                  ws.destroy();
+                  void rm(nextPath, { force: true }).catch(() => undefined);
+                  return;
+                }
+              }
             }
+            if (pendingChunks.length > 0) {
+              chunksToFlush = pendingChunks;
+              pendingChunks = [];
+            } else {
+              chunksToFlush = [];
+            }
+          }
+
+          if (settled) {
+            ws.destroy();
+            void rm(nextPath, { force: true }).catch(() => undefined);
+            return;
           }
 
           spilling = false;
@@ -162,6 +219,10 @@ export function createHybridDiskStorage(thresholdBytes: number): MulterStorageEn
             file.stream.resume();
           }
         } catch (error) {
+          ws?.destroy();
+          if (createdPath) {
+            void rm(createdPath, { force: true }).catch(() => undefined);
+          }
           finishError(error);
         }
       };

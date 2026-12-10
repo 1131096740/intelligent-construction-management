@@ -1,13 +1,17 @@
 import { EventEmitter } from "node:events";
-import { ServiceUnavailableException } from "@nestjs/common";
+import { access, mkdir, mkdtemp, rm, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Logger, ServiceUnavailableException } from "@nestjs/common";
 import { PDFDocument } from "pdf-lib";
 import type { Browser, BrowserContext } from "playwright-core";
 import sharpModule = require("sharp");
 import { ContractHtmlPdfService } from "../contract-html-document/contract-html-pdf.service";
 import {
+  cleanupStaleChromiumTmpDirs,
   SharedChromiumPool,
-  type SharedChromiumLauncher,
-  type SharedChromiumService
+  SharedChromiumService,
+  type SharedChromiumLauncher
 } from "./shared-chromium.service";
 
 const sharp = sharpModule as unknown as typeof import("sharp").default;
@@ -224,5 +228,107 @@ describe("SharedChromiumPool and pdf-lib image appendix fast path", () => {
     expect(parsed.getPage(2).getHeight()).toBeCloseTo(841.89, 0);
 
     await pool.close();
+  });
+
+  it("allows lazy re-launch after non-permanent close/app.close(), seals on permanent signal shutdown, and closes mid-launch browser on shutdown", async () => {
+    const first = createFakeBrowser();
+    const second = createFakeBrowser();
+    let resolveMidLaunch!: (browser: Browser) => void;
+    const midLaunchBrowser = createFakeBrowser();
+    const launch = jest
+      .fn()
+      .mockResolvedValueOnce(first.browser)
+      .mockResolvedValueOnce(second.browser)
+      .mockImplementationOnce(
+        () =>
+          new Promise<Browser>((resolve) => {
+            resolveMidLaunch = resolve;
+          })
+      );
+
+    const pool = new SharedChromiumPool({
+      launcher: { findExecutable: jest.fn().mockResolvedValue("/usr/bin/chromium"), launch },
+      idleReapMs: 60_000,
+      cleanupStaleTempOnLifecycle: false
+    });
+
+    await pool.withContext(async () => "first-ok");
+    // Non-permanent close (as triggered by normal app.close() without OS signal)
+    await pool.close({ permanent: false });
+    expect(pool.stats().closing).toBe(false);
+
+    // Must NOT be bricked: lazily launches again cleanly
+    await expect(pool.withContext(async () => "second-ok")).resolves.toBe("second-ok");
+    expect(launch).toHaveBeenCalledTimes(2);
+    await pool.close({ permanent: false });
+
+    // Start a 3rd launch and trigger permanent shutdown mid-launch
+    const pendingRender = pool.withContext(async () => "never");
+    await new Promise((r) => setTimeout(r, 15));
+    await pool.close({ permanent: true });
+    resolveMidLaunch(midLaunchBrowser.browser);
+
+    await expect(pendingRender).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(midLaunchBrowser.close).toHaveBeenCalledTimes(1);
+
+    // Explicit reopen() restores pool usability
+    pool.reopen();
+    expect(pool.stats().closing).toBe(false);
+  });
+
+  it("preserves fresh Blue-Green sibling Chromium temp dirs and only removes stale dirs older than minAgeMs", async () => {
+    const root = await mkdtemp(join(tmpdir(), "jg-chromium-tmp-test-"));
+    try {
+      const freshDir = join(root, "org.chromium.Chromium.fresh123");
+      const staleDir = join(root, "org.chromium.Chromium.stale456");
+      const stalePlaywright = join(root, "playwright_chromiumdev_profile-old789");
+      const unrelated = join(root, "unrelated-dir");
+      await Promise.all([
+        mkdir(freshDir),
+        mkdir(staleDir),
+        mkdir(stalePlaywright),
+        mkdir(unrelated)
+      ]);
+      const nowMs = Date.now();
+      const oldDate = new Date(nowMs - 20 * 60 * 1_000);
+      await utimes(staleDir, oldDate, oldDate);
+      await utimes(stalePlaywright, oldDate, oldDate);
+
+      const removed = await cleanupStaleChromiumTmpDirs(new Logger("Test"), {
+        tmpRoot: root,
+        minAgeMs: 10 * 60 * 1_000,
+        nowMs
+      });
+
+      expect(removed.sort()).toEqual([
+        "org.chromium.Chromium.stale456",
+        "playwright_chromiumdev_profile-old789"
+      ]);
+      await expect(access(freshDir)).resolves.toBeUndefined();
+      await expect(access(unrelated)).resolves.toBeUndefined();
+      await expect(access(staleDir)).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(access(stalePlaywright)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("SharedChromiumService passes permanent=false on signal-less app.close() and permanent=true on SIGTERM", async () => {
+    const svc = new SharedChromiumService();
+    const closeSpy = jest.spyOn(svc.pool, "close").mockResolvedValue(undefined);
+    const reopenSpy = jest.spyOn(svc.pool, "reopen").mockImplementation(() => undefined);
+    try {
+      svc.onModuleInit();
+      expect(reopenSpy).toHaveBeenCalledTimes(1);
+
+      await svc.onApplicationShutdown(undefined);
+      expect(closeSpy).toHaveBeenLastCalledWith({ permanent: false });
+
+      await svc.onApplicationShutdown("SIGTERM");
+      expect(closeSpy).toHaveBeenLastCalledWith({ permanent: true });
+    } finally {
+      closeSpy.mockRestore();
+      reopenSpy.mockRestore();
+    }
   });
 });

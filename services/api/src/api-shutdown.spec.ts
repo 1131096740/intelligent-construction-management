@@ -46,13 +46,16 @@ describe("ApiShutdownStateService and configureApiShutdown", () => {
     expect(queryRaw).toHaveBeenCalledTimes(1);
   });
 
-  it("shuts down shared Chromium pool cleanly on onApplicationShutdown", async () => {
+  it("shuts down shared Chromium pool cleanly on onApplicationShutdown (permanent only with OS signal)", async () => {
     const closeSpy = jest.spyOn(sharedChromiumPool, "close").mockResolvedValue(undefined);
     const shutdownState = new ApiShutdownStateService();
     try {
+      await shutdownState.onApplicationShutdown(undefined);
+      expect(closeSpy).toHaveBeenLastCalledWith({ permanent: false });
+
       await shutdownState.onApplicationShutdown("SIGTERM");
       expect(shutdownState.isDraining()).toBe(true);
-      expect(closeSpy).toHaveBeenCalledWith({ permanent: true });
+      expect(closeSpy).toHaveBeenLastCalledWith({ permanent: true });
     } finally {
       closeSpy.mockRestore();
     }

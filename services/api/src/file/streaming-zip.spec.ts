@@ -122,4 +122,37 @@ describe("StreamingZipWriter", () => {
     ).rejects.toThrow("ZIP 打包下载已中止");
     expect(destroyed || slowSource.destroyed).toBe(true);
   });
+
+  it("destroys source and deflater cleanly without unhandledRejection when DEFLATE stream aborts mid-transfer", async () => {
+    const writer = new StreamingZipWriter();
+    const controller = new AbortController();
+    let chunksPushed = 0;
+    const deflateSource = new Readable({
+      read() {
+        chunksPushed += 1;
+        if (chunksPushed > 20) {
+          this.push(null);
+          return;
+        }
+        this.push(Buffer.from("可压缩文本内容".repeat(400), "utf8"));
+      }
+    });
+
+    // Abort right after the first compressed chunk leaves the output stream
+    let consumed = 0;
+    writer.output.on("data", () => {
+      consumed += 1;
+      if (consumed === 2) {
+        controller.abort();
+      }
+    });
+
+    await expect(
+      writer.addStreamEntry("notes.txt", deflateSource, {
+        compress: true,
+        signal: controller.signal
+      })
+    ).rejects.toThrow();
+    expect(deflateSource.destroyed).toBe(true);
+  });
 });

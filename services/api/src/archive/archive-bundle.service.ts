@@ -676,6 +676,27 @@ export class ArchiveBundleService {
       if (firstReadableIndex < 0 || !firstPayload) {
         throw new BadRequestException("当前暂无可打包下载的归档资料");
       }
+
+      // Record download audit BEFORE streaming any archive bytes so an early client
+      // disconnect cannot retrieve sensitive files without leaving an audit trail.
+      const authorizedCount = candidates.length - firstReadableIndex;
+      const estimatedTotalBytes = candidates
+        .slice(firstReadableIndex)
+        .reduce(
+          (sum, item, idx) =>
+            sum +
+            (idx === 0 && firstPayload!.kind === "buffer"
+              ? firstPayload!.buffer.length
+              : item.file.sizeBytes),
+          0
+        );
+      await this.audit.record(this.prisma, {
+        actorUserId: actor.id,
+        action: "archive.bundle.download",
+        businessType,
+        businessId: business.id,
+        metadata: { fileCount: authorizedCount, totalBytes: estimatedTotalBytes }
+      });
     } catch (error) {
       if (firstPayload?.kind === "stream") firstPayload.stream.destroy();
       externalSignal?.removeEventListener("abort", onExternalAbort);
@@ -697,6 +718,9 @@ export class ArchiveBundleService {
     let totalBytes = 0;
 
     void (async () => {
+      let firstPayloadConsumed = false;
+      let nextPromise: Promise<{ kind: "buffer"; buffer: Buffer } | { kind: "stream"; stream: Readable } | null> | null =
+        null;
       try {
         for (const { path } of folders) {
           await writer.addDirectory(path, { signal: abortController.signal });
@@ -732,12 +756,13 @@ export class ArchiveBundleService {
           totalBytes += result.bytesWritten;
         };
 
+        firstPayloadConsumed = true;
         await writeCandidate(candidates[firstReadableIndex], firstPayload);
 
         // Prefetch up to 1 next candidate concurrently (bounded concurrency = 2 total active streams)
         // while writing strictly in deterministic order.
         let nextIndex = firstReadableIndex + 1;
-        let nextPromise: Promise<{ kind: "buffer"; buffer: Buffer } | { kind: "stream"; stream: Readable } | null> | null =
+        nextPromise =
           nextIndex < candidates.length
             ? this.openBundleEntryPayload(
                 candidates[nextIndex].file,
@@ -788,15 +813,21 @@ export class ArchiveBundleService {
           compress: false,
           signal: abortController.signal
         });
-        await this.audit.record(this.prisma, {
-          actorUserId: actor.id,
-          action: "archive.bundle.download",
-          businessType,
-          businessId: business.id,
-          metadata: { fileCount: included.length, totalBytes }
-        });
         await writer.finalize(abortController.signal);
       } catch (error) {
+        abortController.abort();
+        if (!firstPayloadConsumed && firstPayload.kind === "stream") {
+          firstPayload.stream.destroy();
+        }
+        if (nextPromise) {
+          void nextPromise
+            .then((prefetched) => {
+              if (prefetched?.kind === "stream") {
+                prefetched.stream.destroy();
+              }
+            })
+            .catch(() => undefined);
+        }
         writer.abort(error instanceof Error ? error : new Error(String(error)));
       } finally {
         externalSignal?.removeEventListener("abort", onExternalAbort);
