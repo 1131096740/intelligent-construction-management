@@ -1,6 +1,10 @@
 import { Logger } from "@nestjs/common";
 import type { ExpenseClaim, Prisma } from "@prisma/client";
 import type { ApprovalSmsService } from "../approval/approval-sms.service";
+import {
+  getDutyNotificationOutboxDispatcher,
+  resetDutyNotificationOutboxDispatcherForTest
+} from "../approval/duty-notification-outbox-dispatcher";
 import { DUTY_NOTIFICATION_POLL_INTERVAL_MS } from "../approval/duty-notification-polling.base";
 import type { PrismaService } from "../database/prisma.service";
 import { loadEffectiveProjectApprovalAssignments } from "../approval/project-approval-assignments";
@@ -149,12 +153,6 @@ describe("ExpenseClaimFundingNotificationService 轮询生命周期与异常兜�
     }
   };
 
-  const flushMicrotasks = async () => {
-    for (let i = 0; i < 10; i++) {
-      await Promise.resolve();
-    }
-  };
-
   afterEach(() => {
     jest.useRealTimers();
     jest.restoreAllMocks();
@@ -199,60 +197,64 @@ describe("ExpenseClaimFundingNotificationService 轮询生命周期与异常兜�
     expect(findMany).not.toHaveBeenCalled();
   });
 
-  it("runs immediately in production, polls every 60s with unref(), and clears interval on destroy", async () => {
+  it("registers into unified DutyNotificationOutboxDispatcher in production without per-service setInterval, gates off on BACKGROUND_WORKERS_ENABLED=false, and cleans up on destroy", async () => {
     jest.useFakeTimers();
     process.env.NODE_ENV = "production";
     delete process.env.SKIP_DATABASE_CONNECT;
 
-    const unref = jest.fn();
-    const realSetInterval = global.setInterval;
-    const setIntervalSpy = jest.spyOn(global, "setInterval").mockImplementation(((
-      callback: (...args: unknown[]) => void,
-      ms?: number
-    ) => {
-      const handle = realSetInterval(callback, ms);
-      return Object.assign(handle, { unref });
-    }) as unknown as typeof setInterval);
-
+    const setIntervalSpy = jest.spyOn(global, "setInterval");
     const findMany = jest.fn().mockResolvedValue([]);
     const queryRaw = jest.fn().mockResolvedValue([]);
+    const executeRaw = jest.fn().mockResolvedValue(0);
     const prisma = {
       expenseClaim: { findMany },
-      $queryRaw: queryRaw
+      $queryRaw: queryRaw,
+      $executeRaw: executeRaw
     } as unknown as PrismaService;
     const sms = { available: jest.fn().mockReturnValue(true) } as unknown as ApprovalSmsService;
+
+    const originalWorkersEnabled = process.env.BACKGROUND_WORKERS_ENABLED;
     const service = new ExpenseClaimFundingNotificationService(prisma, sms);
-    const reconcileSpy = jest.spyOn(service, "reconcilePendingApprovalDuties");
 
     try {
+      // BACKGROUND_WORKERS_ENABLED=false starts 0 timers and registers 0 handlers
+      process.env.BACKGROUND_WORKERS_ENABLED = "false";
       service.onModuleInit();
-      expect(reconcileSpy).toHaveBeenCalledTimes(1);
+      expect(getDutyNotificationOutboxDispatcher(prisma).handlerCount()).toBe(0);
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+
+      // Enabled in production: registers onto unified dispatcher with zero setInterval and zero idle AuditLog scans
+      delete process.env.BACKGROUND_WORKERS_ENABLED;
+      service.onModuleInit();
+      const dispatcher = getDutyNotificationOutboxDispatcher(prisma);
+      expect(dispatcher.handlerCount()).toBe(1);
+      expect(dispatcher.isRunning()).toBe(true);
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+      expect(DUTY_NOTIFICATION_POLL_INTERVAL_MS).toBeGreaterThanOrEqual(60_000);
+
+      // Idle outbox tick scans ONLY DutyNotificationOutbox (zero AuditLog scans!)
+      await dispatcher.runOnce({ now: new Date("2026-12-10T01:00:00.000Z") });
+      expect(queryRaw).toHaveBeenCalledTimes(1);
+      expect(String(queryRaw.mock.calls[0][0].strings.join(" "))).toContain("DutyNotificationOutbox");
+      expect(findMany).not.toHaveBeenCalled();
+
+      // Low-frequency reconcile tick checks active expense claims only, without unconditional AuditLog scan
+      await dispatcher.runOnce({ now: new Date("2026-12-10T01:06:00.000Z"), forceReconcile: true });
       expect(findMany).toHaveBeenCalledTimes(1);
-      expect(setIntervalSpy).toHaveBeenCalledWith(
-        expect.any(Function),
-        DUTY_NOTIFICATION_POLL_INTERVAL_MS
-      );
-      expect(unref).toHaveBeenCalledTimes(1);
-
-      await flushMicrotasks();
-      expect(queryRaw).toHaveBeenCalledTimes(2);
-
-      jest.advanceTimersByTime(DUTY_NOTIFICATION_POLL_INTERVAL_MS);
-      await flushMicrotasks();
-      expect(reconcileSpy).toHaveBeenCalledTimes(2);
-      expect(findMany).toHaveBeenCalledTimes(2);
-      expect(queryRaw).toHaveBeenCalledTimes(4);
+      expect(
+        queryRaw.mock.calls.every((call) => !String(call[0].strings.join(" ")).includes('"AuditLog"'))
+      ).toBe(true);
 
       service.onModuleDestroy();
       service.onModuleDestroy();
-      jest.advanceTimersByTime(DUTY_NOTIFICATION_POLL_INTERVAL_MS * 2);
-      await flushMicrotasks();
-      expect(reconcileSpy).toHaveBeenCalledTimes(2);
-      expect(findMany).toHaveBeenCalledTimes(2);
-      expect(queryRaw).toHaveBeenCalledTimes(4);
+      expect(dispatcher.handlerCount()).toBe(0);
+      expect(dispatcher.isRunning()).toBe(false);
     } finally {
       service.onModuleDestroy();
+      if (originalWorkersEnabled === undefined) delete process.env.BACKGROUND_WORKERS_ENABLED;
+      else process.env.BACKGROUND_WORKERS_ENABLED = originalWorkersEnabled;
       setIntervalSpy.mockRestore();
+      await resetDutyNotificationOutboxDispatcherForTest(prisma);
     }
   });
 

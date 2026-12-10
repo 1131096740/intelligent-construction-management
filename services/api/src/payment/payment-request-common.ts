@@ -19,6 +19,7 @@ import {
   ProjectFundingAvailabilityService
 } from "../project-funding/project-funding-availability.service";
 import { ContractTakeoverBalanceService } from "../contract-takeover/contract-takeover-balance.service";
+import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { type OperatingSourceAppendPort } from "../operating-ledger/operating-source-replay.service";
 import {
   dbMoneyToBigInt,
@@ -119,10 +120,14 @@ export function optionalTrimmedText(value: string | undefined): string | null {
 
 export function paymentSubjectForSigningSubject(
   requestedSubject: string | undefined,
-  signingSubjectType: string | undefined
+  signingSubjectType: string | undefined,
+  draftData?: unknown
 ): "our_company" | "affiliate" {
   const expectedSubject = signingSubjectType === "affiliate" ? "affiliate" : "our_company";
-  if (signingSubjectType === "upward") {
+  if (
+    signingSubjectType === "upward" ||
+    isHistoricalUpwardDraft((draftData ?? null) as Prisma.JsonValue)
+  ) {
     throw new BadRequestException("对上合同不产生对外付款申请，严禁发起对外付款");
   }
   if (signingSubjectType !== undefined && !["affiliate", "our_company"].includes(signingSubjectType)) {

@@ -20,8 +20,24 @@ export class ApprovalTransitionNotificationService extends DutyNotificationPolli
     super(prisma, sms);
   }
 
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [kind];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
+  }
+
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+    return dispatchAuditDutyNotices(
+      this.prisma,
+      this.sms,
+      kind,
+      (tx, id) => this.lockRound(tx, id),
+      (tx, intent) => this.currentMessage(tx, intent),
+      undefined,
+      intentIds
+    );
   }
 
   async queue(tx: Prisma.TransactionClient, roundId: string, actorUserId: string, correction = false) {

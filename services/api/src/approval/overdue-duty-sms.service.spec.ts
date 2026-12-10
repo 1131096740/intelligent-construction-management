@@ -6,7 +6,9 @@ import type { IndependentApprovalProgressService } from "./independent-approval-
 import {
   highestReachedOverdueTier,
   isAtOrAfterSendWindow,
+  msUntilNextOverdueSendWindow,
   OVERDUE_DAILY_DIGEST_KIND,
+  OVERDUE_SWEEP_BASE_INTERVAL_MS,
   OVERDUE_TIER_CONSUMED_KIND,
   OverdueDutySmsService,
   parseOverdueSendWindow,
@@ -209,5 +211,51 @@ describe("OverdueDutySmsService（超期自动催办短信）", () => {
     const res = await harness.service.runDueSweep(new Date("2026-12-05T01:30:00.000Z"));
     expect(res.skipped).toBe(true);
     expect(harness.sentPhones).toHaveLength(0);
+  });
+
+  it("BACKGROUND_WORKERS_ENABLED=false 不启动任何定时扫描；生产模式使用 15m 窗口调度而非 60s setInterval", async () => {
+    jest.useFakeTimers();
+    const setIntervalSpy = jest.spyOn(global, "setInterval");
+    try {
+      process.env.NODE_ENV = "production";
+      delete process.env.SKIP_DATABASE_CONNECT;
+      process.env.BACKGROUND_WORKERS_ENABLED = "false";
+
+      const disabledHarness = createHarness({});
+      const disabledSweep = jest.spyOn(disabledHarness.service, "runDueSweep");
+      disabledHarness.service.onModuleInit();
+      await jest.advanceTimersByTimeAsync(OVERDUE_SWEEP_BASE_INTERVAL_MS * 2);
+      expect(disabledSweep).not.toHaveBeenCalled();
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+
+      // 北京时间 09:00 距离 09:30 还剩 30 分钟
+      expect(
+        msUntilNextOverdueSendWindow(new Date("2026-12-07T01:00:00.000Z"), { hour: 9, minute: 30 })
+      ).toBe(30 * 60_000);
+
+      delete process.env.BACKGROUND_WORKERS_ENABLED;
+      const enabledHarness = createHarness({});
+      const enabledSweep = jest.spyOn(enabledHarness.service, "runDueSweep").mockResolvedValue({
+        skipped: false,
+        date: "2026-12-07",
+        sentCount: 0,
+        recipientOutcomes: []
+      });
+      enabledHarness.service.onModuleInit();
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+
+      // 经过启动抖动后仅执行 1 次；再过 60 秒不会像旧版每分钟扫库！
+      await jest.advanceTimersByTimeAsync(20_000);
+      expect(enabledSweep).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(enabledSweep).toHaveBeenCalledTimes(1);
+
+      enabledHarness.service.onModuleDestroy();
+      await jest.advanceTimersByTimeAsync(OVERDUE_SWEEP_BASE_INTERVAL_MS * 3);
+      expect(enabledSweep).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+      setIntervalSpy.mockRestore();
+    }
   });
 });

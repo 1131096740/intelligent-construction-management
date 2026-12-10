@@ -33,8 +33,24 @@ export class ContractWorkCompletionNotificationService extends DutyNotificationP
     super(prisma, sms);
   }
 
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [KIND];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
+  }
+
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+    return dispatchAuditDutyNotices(
+      this.prisma,
+      this.sms,
+      KIND,
+      (tx, businessId, intent) => this.lockCompletion(tx, businessId, intent),
+      (tx, intent) => this.currentMessage(tx, intent),
+      undefined,
+      intentIds
+    );
   }
 
   /** 业务事务内入队：每个未办结职责通知一次，任一轮次重复入队保持同一标识。 */

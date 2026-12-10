@@ -8595,3 +8595,23 @@ model TemporaryContractAdvanceExpenseConversion {
 
   @@index([temporaryAdvanceId, status])
 }
+
+model DutyNotificationOutbox {
+  id             String    @id @default(uuid())
+  dedupeKey      String    @unique
+  noticeKind     String
+  sourceTable    String
+  sourceIntentId String
+  businessId     String?
+  status         String    @default("pending")
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime  @default(now())
+  lockedAt       DateTime?
+  dispatchedAt   DateTime?
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, nextAttemptAt, id], map: "DutyNotificationOutbox_status_nextAttemptAt_id_idx")
+  @@index([noticeKind, status, nextAttemptAt], map: "DutyNotificationOutbox_kind_status_nextAttemptAt_idx")
+}

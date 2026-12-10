@@ -46,6 +46,8 @@ export interface IndependentReviewSource {
   kind: string;
   title: string;
   listIds(db: Db, cursor?: string, take?: number): Promise<string[]>;
+  /** Narrow SQL filter returning ONLY potentially active/pending review IDs for overdue sweeps. */
+  listActiveIds?(db: Db, cursor?: string, take?: number): Promise<string[]>;
   load(db: Db, id: string): Promise<IndependentReviewSubject | null>;
 }
 const model = (db: Db, name: string) => (db as unknown as Record<string, Model>)[name];
@@ -108,16 +110,23 @@ function source(kind: string, title: string, modelName: string, where: Row, load
   kind: string;
   title: string;
   table: string;
-}) => Promise<IndependentReviewSubject | null>): IndependentReviewSource {
+}) => Promise<IndependentReviewSubject | null>, activeWhere?: Row | null): IndependentReviewSource {
   const identity = { kind, title, table: modelName[0].toUpperCase() + modelName.slice(1) };
+  const queryIds = async (db: Db, filter: Row, cursor?: string, take = 100) => {
+    const rows = await model(db, modelName).findMany({
+      where: filter, select: { id: true }, orderBy: { id: "asc" }, take,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {})
+    });
+    return rows.map(row => str(row, "id"));
+  };
   return {
     kind, title,
-    async listIds(db, cursor, take = 100) {
-      const rows = await model(db, modelName).findMany({
-        where, select: { id: true }, orderBy: { id: "asc" }, take,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {})
-      });
-      return rows.map(row => str(row, "id"));
+    listIds(db, cursor, take = 100) {
+      return queryIds(db, where, cursor, take);
+    },
+    listActiveIds(db, cursor, take = 100) {
+      if (activeWhere === null) return Promise.resolve([]);
+      return queryIds(db, activeWhere ?? where, cursor, take);
     },
     async load(db, id) { const row = await get(db, modelName, id); return row ? loadRow(db, row, identity) : null; }
   };
@@ -156,7 +165,7 @@ const seal = source("contract_seal", "用章审批", "contractVersion", { status
   if (task)
     result.lockTargets.push({ table: "ContractSealTask", id: str(task, "id") });
   return result;
-});
+}, { status: "approved_pending_seal" });
 const contractArchive = source("contract_archive", "合同归档确认", "contractVersion", { status: { in: contractArchiveStates } }, async (db, row, identity) => {
   if (!contractArchiveStates.includes(str(row, "status")))
     return null;
@@ -175,7 +184,7 @@ const contractArchive = source("contract_archive", "合同归档确认", "contra
   return one(row, identity, {
     projectId: str(c.contract, "projectId"), applicant: c.applicant, code: str(c.contract, "code") || str(c.contract, "name") || "历史合同", roles: ["contract_director"], scope: governed ? "global" : "global_or_project", exclude: excluded, pending: str(row, "status") === "pending_archive_confirm" && ready, approved: !["pending_archive_confirm", "seal_approved_pending_archive"].includes(str(row, "status")), participants: records.flatMap(r => people(str(r, "uploadedByUserId"), str(r, "confirmedByUserId"))), history
   });
-});
+}, { status: "pending_archive_confirm" });
 const settlementArchive = source("settlement_archive", "结算归档确认", "settlement", { status: { in: ["pending_archive_confirm", "effective", "partially_paid", "paid"] } }, async (db, row, identity) => {
   if (!["pending_archive_confirm", "effective", "partially_paid", "paid"].includes(str(row, "status")))
     return null;
@@ -187,7 +196,7 @@ const settlementArchive = source("settlement_archive", "结算归档确认", "se
   return one(row, identity, {
     projectId: str(row, "projectId"), applicant: str(row, "preparedByUserId") || str(approvals.at(-1) ?? {}, "applicantUserId"), code: str(row, "code") || "结算单", roles: ["contract_director"], pending: str(row, "status") === "pending_archive_confirm" && ready, approved: str(row, "status") !== "pending_archive_confirm", participants: all.flatMap(r => people(str(r, "uploadedByUserId"), str(r, "confirmedByUserId"))), history: all.flatMap(r => event(r, "confirmedByUserId", "confirmedAt", "归档确认"))
   });
-});
+}, { status: "pending_archive_confirm" });
 const receipt = source("receipt_review", "收货复核", "spotProcurementReceipt", { firstSubmittedAt: { not: null } }, async (db, row, identity) => {
   if (!date(row, "firstSubmittedAt") && !date(row, "submittedAt"))
     return null;
@@ -205,7 +214,7 @@ const receipt = source("receipt_review", "收货复核", "spotProcurementReceipt
   });
   result.lockTargets.unshift({ table: "SpotProcurement", id: str(row, "procurementId") });
   return result;
-});
+}, { firstSubmittedAt: { not: null }, status: "submitted" });
 const tax = source("tax_fact_review", "合同税务事实复核", "contractTaxFactRevision", { submittedAt: { not: null } }, async (db, row, identity) => {
   if (!date(row, "submittedAt"))
     return null;
@@ -235,7 +244,7 @@ const tax = source("tax_fact_review", "合同税务事实复核", "contractTaxFa
   ];
   result.lockTargets.unshift({ table: "ContractVersion", id: str(row, "contractVersionId") });
   return result;
-});
+}, { submittedAt: { not: null }, status: { in: ["pending_finance_review", "pending_contract_confirmation"] } });
 const correction = source("takeover_correction", "历史接管更正复核", "contractTakeoverCorrection", { submittedAt: { not: null } }, async (db, row, identity) => {
   if (str(row, "status") === "draft" || (!date(row, "submittedAt") && str(row, "status") !== "submitted"))
     return null;
@@ -251,7 +260,7 @@ const correction = source("takeover_correction", "历史接管更正复核", "co
   return one(row, identity, {
     projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"), code: contract ? (str(contract, "code") || str(contract, "name")) : "历史合同更正", roles: [role], pending: str(row, "status") === "submitted" && str(takeover, "takeoverStatus") === "confirmed", approved: ["applied", "confirmed"].includes(str(row, "status")), participants: people(str(row, "reviewedByUserId"), str(row, "appliedByUserId"), str(row, "responsibleUserId")), history: event(row, "reviewedByUserId", "reviewedAt", str(row, "status") === "rejected" ? "更正驳回" : "更正复核通过", "reviewComment")
   });
-});
+}, { submittedAt: { not: null }, status: "submitted" });
 const takeover = source("takeover_review", "历史合同接管复核", "contractTakeover", { OR: [{ submittedAt: { not: null } }, { takeoverStatus: "pending_review" }] }, async (db, row, identity) => {
   if (!date(row, "submittedAt") && str(row, "takeoverStatus") !== "pending_review")
     return null;
@@ -259,7 +268,7 @@ const takeover = source("takeover_review", "历史合同接管复核", "contract
   return one(row, identity, {
     projectId: str(row, "projectId"), applicant: str(row, "submittedByUserId") || str(row, "createdByUserId"), code: contract ? (str(contract, "code") || str(contract, "name")) : "历史接管", roles: ["contract_director"], pending: str(row, "takeoverStatus") === "pending_review", approved: str(row, "takeoverStatus") === "confirmed", cancelled: str(row, "takeoverStatus") === "abandoned", participants: people(str(row, "responsibleUserId"), str(row, "confirmedByUserId")), history: mergeHistory(event(row, "confirmedByUserId", "confirmedAt", "接管确认", "reviewComment"), await auditHistory(db, "contract_takeover", str(row, "id"), { "contract_takeover.confirm": "接管确认", "contract_takeover.return_for_supplement": "退回补充" }))
   });
-});
+}, { takeoverStatus: "pending_review" });
 const takeoverBatch = source("takeover_batch_review", "历史接管批次验收", "contractTakeoverBatch", { status: { in: ["drafts_generated", "under_review", "accepted", "limited_accepted", "disputed"] } }, async (db, row, identity) => {
   if (!["drafts_generated", "under_review", "accepted", "limited_accepted", "disputed"].includes(str(row, "status")))
     return null;
@@ -267,7 +276,7 @@ const takeoverBatch = source("takeover_batch_review", "历史接管批次验收"
   return one(row, identity, {
     projectId: str(row, "projectId"), applicant: str(row, "createdByUserId"), code: str(row, "batchNo") || identity.title, roles: ["contract_director"], pending: ["drafts_generated", "under_review"].includes(str(row, "status")), approved: ["accepted", "limited_accepted"].includes(str(row, "status")), participants: people(str(row, "responsibleUserId"), ...logs.map(log => str(log, "actorUserId"))), history: logs.flatMap(log => event(log, "actorUserId", "createdAt", "批次复核"))
   });
-});
+}, { status: { in: ["drafts_generated", "under_review"] } });
 const abnormal = source("abnormal_termination", "零采异常终止确认", "spotProcurementAbnormalTermination", {}, async (db, row, identity) => {
   const procurement = await get(db, "spotProcurement", str(row, "procurementId"));
   if (!procurement)
@@ -279,7 +288,7 @@ const abnormal = source("abnormal_termination", "零采异常终止确认", "spo
   });
   result.lockTargets.unshift({ table: "SpotProcurement", id: str(procurement, "id") });
   return result;
-});
+}, { status: "requested" });
 const repayment = source("loan_repayment", "员工还款确认", "employeeLoanRepayment", {}, async (db, row, identity) => {
   const account = await get(db, "employeeProjectLoanAccount", str(row, "loanAccountId"));
   if (!account)
@@ -292,7 +301,7 @@ const repayment = source("loan_repayment", "员工还款确认", "employeeLoanRe
       ...event(row, "recordedByUserId", "createdAt", "登记还款"), ...event(row, "confirmedByUserId", "confirmedAt", "确认还款", "confirmationNote"), ...event(row, "reversedByUserId", "reversedAt", "冲销还款", "reversalReason")
     ]
   });
-});
+}, null);
 function invoice(kind: "no_invoice" | "invoice_exception", modelName: string, title: string) {
   return source(kind, title, modelName, {}, async (db, row, identity) => {
     const procurement = await get(db, "spotProcurement", str(row, "procurementId"));
@@ -315,7 +324,7 @@ function invoice(kind: "no_invoice" | "invoice_exception", modelName: string, ti
     });
     result.lockTargets.unshift({ table: "SpotProcurement", id: str(procurement, "id") }, { table: "SpotProcurementReceipt", id: str(receiptRow, "id") });
     return result;
-  });
+  }, { status: "pending_review" });
 }
 function fact(kind: string, modelName: string, title: string, roles: RoleKey[], codeField: string) {
   return source(kind, title, modelName, { status: { in: ["pending_confirm", "confirmed", "effective", "voided"] } }, async (_db, row, identity) => {
@@ -326,7 +335,7 @@ function fact(kind: string, modelName: string, title: string, roles: RoleKey[], 
     return one(row, identity, {
       projectId: str(row, "projectId"), applicant: str(row, "recordedByUserId"), code: str(row, codeField) || title, roles: ["upstream_fund", "affiliate_payment"].includes(kind) && str(row, "basisType") === "oral" ? ["finance_director"] : roles, pending: str(row, "status") === "pending_confirm" && !date(row, "voidedAt"), approved: ["confirmed", "effective"].includes(str(row, "status")) && !date(row, "voidedAt"), cancelled: Boolean(date(row, "voidedAt")) || str(row, "status") === "voided", participants: people(str(row, "confirmedByUserId")), history: event(row, "confirmedByUserId", "confirmedAt", "确认")
     });
-  });
+  }, kind === "upstream_fund" ? { status: "pending_confirm", factType: { not: "unreconciled_receipt_difference" } } : { status: "pending_confirm" });
 }
 function template(kind: string, modelName: string, title: string, parentModel: string, parentKey: string, roles: RoleKey[]) {
   return source(kind, title, modelName, { status: { in: ["submitted", "published", "stopped", "revoked"] } }, async (db, row, identity) => {
@@ -338,7 +347,7 @@ function template(kind: string, modelName: string, title: string, parentModel: s
     return one(row, identity, {
       projectId: null, applicant: str(row, "submittedByUserId"), code: str(parent, "name") || str(parent, "title") || title, roles, scope: "global", pending: str(row, "status") === "submitted", approved: Boolean(date(row, "publishedAt")), cancelled: ["stopped", "revoked"].includes(str(row, "status")), participants: people(str(row, "publishedByUserId")), history: event(row, "publishedByUserId", "publishedAt", "审核发布")
     });
-  });
+  }, { status: "submitted" });
 }
 // Department confirmations are independently actionable; saving facts creates the durable pending stage.
 function takeoverSide(side: "contract" | "finance") {
@@ -366,7 +375,7 @@ function takeoverSide(side: "contract" | "finance") {
     // This projection represents one independent confirmation, not a sequential dependency.
     result.currentNodeIndex = 0;
     return result;
-  });
+  }, { activatedAt: null });
 }
 async function projectAllowsPending(db: Db, projectId: string | null) {
   if (!projectId) return true;
@@ -384,7 +393,7 @@ function ledgerConfirmation(kind: string, title: string, modelName: string, role
     result.requiresActiveProject = true;
     if(projectId)result.lockTargets.unshift({table:"Project",id:projectId});
     return result;
-  });
+  }, { status: "pending_confirm" });
 }
 const economicReview=source("contract_economic_review","履约范围复核","contractEconomicReview",{status:{in:["pending_review","pending_finance","confirmed","returned","superseded"]}},async(db,row,identity)=>{
   if(!["pending_review","pending_finance","confirmed","returned","superseded"].includes(str(row,"status")))return null;
@@ -398,7 +407,7 @@ const economicReview=source("contract_economic_review","履约范围复核","con
   result.currentNodeIndex=state==="confirmed"?result.nodes.length:stage;
   result.requiresActiveProject = true;
   result.lockTargets.unshift({table:"Project",id:str(row,"projectId")});return result;
-});
+}, { status: { in: ["pending_review", "pending_finance"] } });
 const employeeRegistration=source("employee_registration","员工入职审核","employeeRegistration",{status:{in:["pending","chairman_review","approved","returned"]}},async(db,row,identity)=>{
   if(!["pending","chairman_review","approved","returned"].includes(str(row,"status")))return null;
   const history=await auditHistory(db,"employee_registration",str(row,"id"),{"employee.registration.approve":"入职批准","employee.registration.return":"退回修改","employee.registration.refer":"转交董事长"});
@@ -411,7 +420,7 @@ const employeeRegistration=source("employee_registration","员工入职审核","
   result.nodes=[{name:"入职初审",roleKeys:["comprehensive_director"],scope:"global",status:referred||state==="approved"?"已通过":state==="pending"?"处理中":"已驳回"},
     {name:"董事长复核（转交后）",roleKeys:["chairman"],scope:"global",status:state==="chairman_review"?"处理中":referred&&state==="approved"?"已通过":referred&&state==="returned"?"已驳回":state==="pending"?"未开始":"未执行"}];
   result.currentNodeIndex=state==="approved"?2:referred?1:0;return result;
-});
+}, { status: { in: ["pending", "chairman_review"] } });
 export const SOURCES: readonly IndependentReviewSource[] = [
   employeeRegistration, economicReview,
   ledgerConfirmation("contract_bank_verification","银行流水核验","contractBankVerificationRequest","finance_director","global","contract.bank_verification"),
