@@ -74,7 +74,7 @@ function readCell(cell: ExcelJS.Cell): string {
 
 export async function parseHistoryExpenseExcel(file: BoundedXlsxUpload) {
   assertExcelUpload(file);
-  assertSafeXlsxArchive(file.buffer, HISTORY_EXPENSE_MAX_ROWS + 1, columns.length);
+  await assertSafeXlsxArchive(file.buffer, HISTORY_EXPENSE_MAX_ROWS + 1, columns.length);
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(file.buffer as unknown as ExcelJS.Buffer);

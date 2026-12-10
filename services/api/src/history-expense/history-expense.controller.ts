@@ -10,13 +10,12 @@ import {
   UploadedFile,
   UseInterceptors
 } from "@nestjs/common";
-import { FileInterceptor } from "@nestjs/platform-express";
 import type { AuthenticatedUser } from "../auth/auth.types";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import { RequirePositions } from "../auth/decorators/require-positions.decorator";
 import { RequireProjectRole } from "../auth/decorators/require-project-role.decorator";
 import { BUSINESS_ENTRY_XLSX_MIME } from "../file/bounded-xlsx";
-import type { MemoryUploadedFile } from "../file/uploaded-file";
+import { FileInterceptor, type MemoryUploadedFile } from "../file/uploaded-file";
 import { HistoryExpenseService } from "./history-expense.service";
 import {
   ActivateHistoryExpenseDto,

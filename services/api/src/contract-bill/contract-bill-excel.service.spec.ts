@@ -542,4 +542,19 @@ describe("ContractBillExcelService", () => {
     expect("previewImport" in ContractBillExcelService.prototype).toBe(false);
     expect("applyImport" in ContractBillExcelService.prototype).toBe(false);
   });
+
+  it("blocks ZIP-bomb XLSX payloads before invoking ExcelJS (#657)", async () => {
+    const { buildXlsxZipBomb } = await import("../file/bounded-xlsx.test-support");
+    const fixture = billFixture();
+    (fixture.fileService.getFileBuffer as jest.Mock).mockResolvedValue({
+      file: { id: "file-bomb", originalName: "bomb.xlsx" },
+      buffer: buildXlsxZipBomb()
+    });
+
+    await expect(
+      fixture.service.previewDraftImport("version-1", "main_bill", "owner-1", {
+        fileId: "file-bomb"
+      })
+    ).rejects.toThrow("压缩包结构异常或解压后内容过大");
+  });
 });

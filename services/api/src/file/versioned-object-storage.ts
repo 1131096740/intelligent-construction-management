@@ -204,8 +204,11 @@ function cosSignedAuthorization(
   ].join("&");
 }
 
+export const COS_VERSIONED_REQUEST_TIMEOUT_MS = 30_000;
+
 export interface CosVersionedObjectStorageOptions {
   fetchImpl?: typeof fetch;
+  requestTimeoutMs?: number;
 }
 
 /**
@@ -219,9 +222,12 @@ export interface CosVersionedObjectStorageOptions {
 export class CosVersionedObjectStorage implements VersionedObjectStorage {
   private readonly logger = new Logger(CosVersionedObjectStorage.name);
   private readonly fetchImpl: typeof fetch;
+  private readonly requestTimeoutMs: number;
 
   constructor(options: CosVersionedObjectStorageOptions = {}) {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+    const configured = options.requestTimeoutMs ?? Number(process.env.COS_REQUEST_TIMEOUT_MS ?? COS_VERSIONED_REQUEST_TIMEOUT_MS);
+    this.requestTimeoutMs = Number.isFinite(configured) && configured > 0 ? configured : COS_VERSIONED_REQUEST_TIMEOUT_MS;
   }
 
   async listObjectVersions(objectKey: string): Promise<VersionedObjectInfo[]> {
@@ -262,7 +268,11 @@ export class CosVersionedObjectStorage implements VersionedObjectStorage {
 
     let response: Response;
     try {
-      response = await this.fetchImpl(requestUrl, { method: "DELETE", headers });
+      response = await this.fetchImpl(requestUrl, {
+        method: "DELETE",
+        headers,
+        signal: AbortSignal.timeout(this.requestTimeoutMs)
+      });
     } catch {
       this.logFailure("delete_version", "传输失败", undefined, objectKey);
       throw new ObjectStorageOperationError({ operation: "delete_version", retryable: true });
@@ -319,7 +329,11 @@ export class CosVersionedObjectStorage implements VersionedObjectStorage {
 
     let response: Response;
     try {
-      response = await this.fetchImpl(requestUrl, { method: "GET", headers });
+      response = await this.fetchImpl(requestUrl, {
+        method: "GET",
+        headers,
+        signal: AbortSignal.timeout(this.requestTimeoutMs)
+      });
     } catch {
       this.logFailure("list_versions", "传输失败", undefined, objectKey);
       throw new ObjectStorageOperationError({ operation: "list_versions", retryable: true });
