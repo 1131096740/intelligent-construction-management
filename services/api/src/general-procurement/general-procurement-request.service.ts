@@ -229,12 +229,10 @@ export class GeneralProcurementRequestService {
   async close(id: string, actorUserId: string, input: { revision: number; reason?: string }) {
     const reason = input.reason?.trim() || null;
     return this.prisma.$transaction(async tx => {
-      const row = await this.lock(tx, id, input.revision);
-      if (row.status === "closed") {
-        return { id: row.id, status: "closed", revision: row.revision, closedAt: row.closedAt };
-      }
-      if (row.status !== "approved_pending_procurement") {
-        throw new ConflictException("只有审批通过并待采购办理的综合采购申请可以标记办结");
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${id} FOR UPDATE`);
+      const row = await tx.generalProcurement.findUnique({ where: { id } });
+      if (!row || ![1, 2].includes(row.requestProtocolVersion)) {
+        throw new NotFoundException("采购申请不存在或当前账号无权查看");
       }
       const actor = await generalRequestActor(tx, this.visibility, actorUserId, row.projectId);
       const isAllowed =
@@ -243,6 +241,20 @@ export class GeneralProcurementRequestService {
         actor.projectRoleKeys.some(role => ["comprehensive_director", "comprehensive_staff", "project_manager"].includes(role));
       if (!isAllowed) {
         throw new ForbiddenException("只有综合部（综合主管/综合员）、原申请发起人或项目经理可以标记综合采购办结");
+      }
+      if (row.status === "closed") {
+        return { id: row.id, status: "closed", revision: row.revision, closedAt: row.closedAt };
+      }
+      if (row.revision !== input.revision) {
+        throw new ConflictException("申请已被更新，请刷新页面后重试");
+      }
+      const expectedStatus = row.requestProtocolVersion === 2 ? "approved_pending_procurement" : "archived";
+      if (row.status !== expectedStatus) {
+        throw new ConflictException(
+          row.requestProtocolVersion === 2
+            ? "只有审批通过并待采购办理的综合采购申请可以标记办结"
+            : "只有已归档的综合采购申请可以标记办结"
+        );
       }
       const pendingApprovalClaims = typeof tx.expenseClaim?.count === "function"
         ? await tx.expenseClaim.count({ where: { generalProcurementId: row.id, status: "approval_pending" } })

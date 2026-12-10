@@ -1760,32 +1760,35 @@ describe("ExpenseClaimService", () => {
     expect(fields).not.toHaveProperty("paymentSubjectCompanyEntityId");
   });
 
-  it("checks a linked returned draft revision against the original procurement's remaining approved amount", async () => {
+  it("allows a linked V1 general procurement draft revision to exceed original requestedAmountCents and blocks edits once closed", async () => {
     const updatedAt = new Date("2026-11-12T10:00:00Z");
     const claim = { id: "claim-r", status: "draft", claimType: "incidental_expense", projectId: "project-1",
-      companyEntityId: "company-1", generalProcurementId: "procurement-1", incidentalExpenseCategory: "procurement_construction_tools",
+      companyEntityId: null, generalProcurementId: "procurement-1", incidentalExpenseCategory: "procurement_construction_tools",
       generalProcurementRequestKey: "original-request-key", generalProcurementFingerprint: "original-fingerprint",
-      approvalInstanceId: null, handledByUserId: "user-a", fundedAmountCents: 0n, submittedAt: updatedAt, updatedAt, requestedAmountCents: 70n };
+      approvalInstanceId: null, handledByUserId: "user-a", fundedAmountCents: 0n, submittedAt: updatedAt, updatedAt, requestedAmountCents: 10n };
     const { service, tx } = createHarness();
     tx.expenseClaim.findUnique.mockResolvedValue(claim);
     tx.$queryRaw.mockImplementation(async (query: { sql: string }) => query.sql.includes('"User"') ? [{ isActive: true }] : [claim]);
     tx.generalProcurement.findUnique.mockResolvedValue({ status: "archived", category: "construction_tools", requestProtocolVersion: 1,
-      requestedAmountCents: 100n, projectId: claim.projectId, companyEntityId: claim.companyEntityId });
-    tx.expenseClaim.aggregate.mockResolvedValue({ _sum: { requestedAmountCents: 25n } });
-    const input = { reason: "更正请款金额", expectedUpdatedAt: updatedAt.toISOString() };
-    await expect(service.editReturnedDraft(claim.id, "user-a", { ...input, requestedAmountCents: "76" })).rejects.toBeInstanceOf(ConflictException);
-    expect(tx.expenseClaim.update).not.toHaveBeenCalled();
-    tx.expenseClaim.update.mockResolvedValue({ id: claim.id, status: "draft", updatedAt, requestedAmountCents: 65n });
-    await expect(service.editReturnedDraft(claim.id, "user-a", { ...input, requestedAmountCents: "65" }))
-      .resolves.toEqual({ id: claim.id, status: "draft", updatedAt, requestedAmountCents: "65" });
-    expect(tx.expenseClaim.aggregate).toHaveBeenCalledWith({
-      where: { generalProcurementId: claim.generalProcurementId, id: { not: claim.id }, status: { not: "rejected" } },
-      _sum: { requestedAmountCents: true }
-    });
+      requestedAmountCents: 10n, projectId: claim.projectId, companyEntityId: "company-1" });
+    const input = { reason: "按电热取暖器实际金额更正请款", expectedUpdatedAt: updatedAt.toISOString() };
+    tx.expenseClaim.update.mockResolvedValue({ id: claim.id, status: "draft", updatedAt, requestedAmountCents: 8050n });
+    await expect(service.editReturnedDraft(claim.id, "user-a", { ...input, requestedAmountCents: "8050" }))
+      .resolves.toEqual({ id: claim.id, status: "draft", updatedAt, requestedAmountCents: "8050" });
+    expect(tx.expenseClaim.aggregate).not.toHaveBeenCalled();
     expect(tx.expenseClaim.update).toHaveBeenCalledWith({
-      where: { id: claim.id }, data: { reason: input.reason, requestedAmountCents: 65n, updatedAt: expect.any(Date) },
+      where: { id: claim.id },
+      data: expect.objectContaining({ reason: input.reason, requestedAmountCents: 8050n, updatedAt: expect.any(Date) }),
       select: { id: true, status: true, updatedAt: true, requestedAmountCents: true, requestedAmountYuan: true }
     });
+
+    // Once the V1 procurement is closed, editing the draft is blocked even if amount stays unchanged
+    tx.generalProcurement.findUnique.mockResolvedValue({ status: "closed", category: "construction_tools", requestProtocolVersion: 1,
+      requestedAmountCents: 10n, projectId: claim.projectId, companyEntityId: "company-1" });
+    await expect(service.editReturnedDraft(claim.id, "user-a", { ...input, requestedAmountCents: "8050" }))
+      .rejects.toBeInstanceOf(ConflictException);
+    await expect(service.editReturnedDraft(claim.id, "user-a", input))
+      .rejects.toBeInstanceOf(ConflictException);
   });
 
   it("posts frozen reservations as immutable offsets at final reimbursement approval without creating company payment", async () => {
@@ -2305,5 +2308,439 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属", (
         })
       })
     );
+  });
+
+  it("enforces V1 general procurement submit role matrix and blocks closed or unarchived procurements", async () => {
+    const runV1Submit = async (opts: {
+      claimType: "incidental_expense" | "reimbursement";
+      actorId: string;
+      claimApplicantId: string;
+      gpStatus: string;
+      gpApplicantId: string;
+      globalRoleKeys: string[];
+      projectRoleKeys: string[];
+    }) => {
+      const claim = {
+        id: "claim-v1-submit",
+        claimType: opts.claimType,
+        status: "draft",
+        projectId: "project-1",
+        actualPurchaseBatchId: null,
+        applicantUserId: opts.claimApplicantId,
+        companyEntityId: null,
+        requestedAmountCents: 8050n,
+        handledByUserId: opts.actorId,
+        factWitnessUserId: null
+      };
+      const harness = createHarness({
+        claim,
+        approvalAssignments: [
+          { userId: "comp-1", positionId: "position-comp", role: "comprehensive_director" },
+          { userId: "pm-1", positionId: "position-pm", role: "project_manager" },
+          { userId: "finance-1", positionId: "position-finance", role: "finance_director" },
+          { userId: "deputy-1", positionId: "position-deputy", role: "deputy_general_manager" },
+          { userId: "leader-1", positionId: "position-leader", role: "general_manager" }
+        ]
+      });
+      harness.tx.$queryRaw
+        .mockResolvedValueOnce([claim])
+        .mockResolvedValueOnce([]);
+      harness.visibility.effectiveRoleScopesInTransaction.mockResolvedValue({
+        globalRoleKeys: opts.globalRoleKeys,
+        projectRoleKeys: opts.projectRoleKeys
+      });
+      harness.tx.generalProcurement.findUnique.mockResolvedValue({
+        id: "gp-v1-1",
+        requestProtocolVersion: 1,
+        status: opts.gpStatus,
+        applicantUserId: opts.gpApplicantId,
+        projectId: "project-1"
+      });
+      harness.tx.expenseClaim.findUnique
+        .mockResolvedValueOnce({
+          generalProcurementId: "gp-v1-1",
+          spotProcurementId: null,
+          costBearingCompanySpecified: false,
+          costBearingCompanyEntityId: null
+        })
+        .mockResolvedValueOnce({
+          ...claim,
+          generalProcurementId: "gp-v1-1",
+          status: "approval_pending",
+          approvalInstanceId: "approval-v1",
+          loanOffsetAmountCents: 0n,
+          companyPayableAmountCents: 8050n
+        });
+      harness.tx.approvalInstance.create.mockResolvedValue({ id: "approval-v1" });
+      harness.tx.expenseClaim.update.mockResolvedValue({ id: claim.id, status: "approval_pending" });
+      return harness.service.submit(claim.id, opts.actorId);
+    };
+
+    // Allowed direct-payment submitters on archived V1 GP: comprehensive_director, comprehensive_staff (global/project), original GP applicant
+    await expect(
+      runV1Submit({
+        claimType: "incidental_expense",
+        actorId: "dir-1",
+        claimApplicantId: "dir-1",
+        gpStatus: "archived",
+        gpApplicantId: "orig-1",
+        globalRoleKeys: ["comprehensive_director"],
+        projectRoleKeys: []
+      })
+    ).resolves.toMatchObject({ status: "approval_pending" });
+
+    await expect(
+      runV1Submit({
+        claimType: "incidental_expense",
+        actorId: "staff-1",
+        claimApplicantId: "staff-1",
+        gpStatus: "archived",
+        gpApplicantId: "orig-1",
+        globalRoleKeys: ["comprehensive_staff"],
+        projectRoleKeys: []
+      })
+    ).resolves.toMatchObject({ status: "approval_pending" });
+
+    await expect(
+      runV1Submit({
+        claimType: "incidental_expense",
+        actorId: "proj-staff-1",
+        claimApplicantId: "proj-staff-1",
+        gpStatus: "archived",
+        gpApplicantId: "orig-1",
+        globalRoleKeys: [],
+        projectRoleKeys: ["comprehensive_staff"]
+      })
+    ).resolves.toMatchObject({ status: "approval_pending" });
+
+    await expect(
+      runV1Submit({
+        claimType: "incidental_expense",
+        actorId: "orig-1",
+        claimApplicantId: "orig-1",
+        gpStatus: "archived",
+        gpApplicantId: "orig-1",
+        globalRoleKeys: ["employee"],
+        projectRoleKeys: []
+      })
+    ).resolves.toMatchObject({ status: "approval_pending" });
+
+    // Unrelated user blocked from submitting V1 GP direct payment
+    await expect(
+      runV1Submit({
+        claimType: "incidental_expense",
+        actorId: "stranger-1",
+        claimApplicantId: "stranger-1",
+        gpStatus: "archived",
+        gpApplicantId: "orig-1",
+        globalRoleKeys: ["employee"],
+        projectRoleKeys: []
+      })
+    ).rejects.toThrow(ForbiddenException);
+
+    // Advance reimbursement on archived V1 GP: self allowed, proxy blocked
+    await expect(
+      runV1Submit({
+        claimType: "reimbursement",
+        actorId: "emp-advance",
+        claimApplicantId: "emp-advance",
+        gpStatus: "archived",
+        gpApplicantId: "orig-1",
+        globalRoleKeys: ["employee"],
+        projectRoleKeys: []
+      })
+    ).resolves.toMatchObject({ status: "approval_pending" });
+
+    await expect(
+      runV1Submit({
+        claimType: "reimbursement",
+        actorId: "staff-1",
+        claimApplicantId: "emp-advance",
+        gpStatus: "archived",
+        gpApplicantId: "orig-1",
+        globalRoleKeys: ["comprehensive_staff"],
+        projectRoleKeys: []
+      })
+    ).rejects.toThrow(ForbiddenException);
+
+    // Closed or approved_pending_archive V1 GP blocked from submission
+    await expect(
+      runV1Submit({
+        claimType: "incidental_expense",
+        actorId: "dir-1",
+        claimApplicantId: "dir-1",
+        gpStatus: "closed",
+        gpApplicantId: "orig-1",
+        globalRoleKeys: ["comprehensive_director"],
+        projectRoleKeys: []
+      })
+    ).rejects.toThrow(ConflictException);
+
+    await expect(
+      runV1Submit({
+        claimType: "reimbursement",
+        actorId: "emp-advance",
+        claimApplicantId: "emp-advance",
+        gpStatus: "approved_pending_archive",
+        gpApplicantId: "orig-1",
+        globalRoleKeys: ["employee"],
+        projectRoleKeys: []
+      })
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it("lists both V1 archived general procurements and V1 approved_in_progress spot procurements for advance reimbursement", async () => {
+    const { service, prisma } = createHarness();
+    const gpFindMany = jest.fn().mockResolvedValue([
+      {
+        id: "gp-v1",
+        code: "ZHCG-20261124-001",
+        requestProtocolVersion: 1,
+        scope: "project",
+        projectId: "project-1",
+        category: "office_supplies",
+        reason: "购买电热取暖器",
+        estimatedAmount: null,
+        requestedAmountCents: 10n,
+        applicantNameSnapshot: "张综合",
+        updatedAt: new Date("2026-12-10T01:00:00.000Z")
+      },
+      {
+        id: "gp-v2",
+        code: "ZHCG-20261210-002",
+        requestProtocolVersion: 2,
+        scope: "company_daily",
+        projectId: null,
+        category: "equipment",
+        reason: "采购显示器",
+        estimatedAmount: new Prisma.Decimal("1200.0000"),
+        requestedAmountCents: null,
+        applicantNameSnapshot: "李综合",
+        updatedAt: new Date("2026-12-10T02:00:00.000Z")
+      }
+    ]);
+    const spFindMany = jest.fn().mockResolvedValue([
+      {
+        id: "sp-v1",
+        code: "LXCG-20261120-001",
+        projectId: "project-1",
+        currentVersionId: "sp-v1-ver",
+        applicantUserId: "emp-1",
+        updatedAt: new Date("2026-12-10T03:00:00.000Z")
+      }
+    ]);
+    const spVersionFindMany = jest.fn().mockResolvedValue([
+      {
+        id: "sp-v1-ver",
+        procurementId: "sp-v1",
+        reason: "现场零星五金",
+        estimatedTotalAmount: null,
+        totalAmountCents: 35000n,
+        applicationNameSnapshot: "王现场"
+      }
+    ]);
+    Object.assign(prisma, {
+      generalProcurement: { findMany: gpFindMany },
+      spotProcurement: { findMany: spFindMany },
+      spotProcurementVersion: { findMany: spVersionFindMany }
+    });
+    prisma.project.findMany.mockResolvedValue([{ id: "project-1", name: "示范项目" }]);
+    prisma.user.findMany.mockResolvedValue([{ id: "emp-1", name: "王现场" }]);
+
+    const result = await service.selectableAdvanceProcurements("user-a", {});
+
+    expect(gpFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: expect.arrayContaining([
+            {
+              OR: [
+                { requestProtocolVersion: 2, status: "approved_pending_procurement" },
+                { requestProtocolVersion: 1, status: "archived" }
+              ]
+            }
+          ])
+        })
+      })
+    );
+    expect(spVersionFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ["sp-v1-ver"] }, requestProtocolVersion: { in: [1, 2] } }
+      })
+    );
+    expect(result.items).toEqual([
+      expect.objectContaining({
+        kind: "spot_material",
+        id: "sp-v1",
+        code: "LXCG-20261120-001",
+        estimatedAmount: "350.00"
+      }),
+      expect.objectContaining({
+        kind: "general",
+        id: "gp-v2",
+        code: "ZHCG-20261210-002",
+        estimatedAmount: "1200"
+      }),
+      expect.objectContaining({
+        kind: "general",
+        id: "gp-v1",
+        code: "ZHCG-20261124-001",
+        estimatedAmount: "0.10"
+      })
+    ]);
+  });
+
+  it("allows employee advance reimbursement linked to V1 archived general procurement and V1 approved_in_progress spot procurement without amount cap", async () => {
+    const buildAdvanceHarness = () => {
+      const harness = createHarness({ roles: ["employee"] });
+      harness.tx.user.findUnique.mockResolvedValue({ id: "user-a", name: "垫付员工", phone: "13800000001", isActive: true });
+      harness.tx.project.findFirst.mockResolvedValue({ id: "project-1" });
+      harness.tx.expenseClaim.create.mockResolvedValue({ id: "claim-adv-1", status: "draft" });
+      (harness.tx as Record<string, unknown>).spotProcurement = { findUnique: jest.fn() };
+      (harness.tx as Record<string, unknown>).spotProcurementVersion = { findUnique: jest.fn() };
+      return harness;
+    };
+
+    // 1) V1 archived general procurement (0.10 yuan original) -> 80.50 yuan advance reimbursement succeeds
+    const gpHarness = buildAdvanceHarness();
+    gpHarness.tx.generalProcurement.findUnique.mockResolvedValue({
+      id: "gp-v1",
+      requestProtocolVersion: 1,
+      status: "archived",
+      scope: "project",
+      projectId: "project-1"
+    });
+    const gpClaim = await gpHarness.service.create("user-a", {
+      claimType: "reimbursement",
+      generalProcurementId: "gp-v1",
+      projectId: "project-1",
+      paymentSubjectKind: "pending",
+      applicantUserId: "user-a",
+      reason: "垫付购买电热取暖器",
+      requestedAmountCents: "8050",
+      lines: [
+        {
+          expenseCategory: "办公用品",
+          occurredOn: "2026-12-10",
+          purpose: "电热取暖器",
+          receiptCount: 1,
+          amountCents: "8050",
+          evidenceType: "invoice"
+        }
+      ]
+    });
+    expect(gpClaim).toMatchObject({ id: "claim-adv-1", status: "draft", requestedAmountCents: "8050" });
+
+    // Closed V1 GP blocked
+    gpHarness.tx.generalProcurement.findUnique.mockResolvedValue({
+      id: "gp-v1",
+      requestProtocolVersion: 1,
+      status: "closed",
+      scope: "project",
+      projectId: "project-1"
+    });
+    await expect(
+      gpHarness.service.create("user-a", {
+        claimType: "reimbursement",
+        generalProcurementId: "gp-v1",
+        projectId: "project-1",
+        paymentSubjectKind: "pending",
+        applicantUserId: "user-a",
+        reason: "办结后垫付应被拒",
+        requestedAmountCents: "8050",
+        lines: [
+          {
+            expenseCategory: "办公用品",
+            occurredOn: "2026-12-10",
+            purpose: "电热取暖器",
+            receiptCount: 1,
+            amountCents: "8050",
+            evidenceType: "invoice"
+          }
+        ]
+      })
+    ).rejects.toThrow(ConflictException);
+
+    // 2) V1 approved_in_progress spot procurement -> advance reimbursement succeeds; project mismatch & non-self rejected
+    const spHarness = buildAdvanceHarness();
+    const spMock = spHarness.tx as unknown as {
+      spotProcurement: { findUnique: jest.Mock };
+      spotProcurementVersion: { findUnique: jest.Mock };
+    };
+    spMock.spotProcurement.findUnique.mockResolvedValue({
+      id: "sp-v1",
+      status: "approved_in_progress",
+      projectId: "project-1",
+      currentVersionId: "sp-v1-ver"
+    });
+    spMock.spotProcurementVersion.findUnique.mockResolvedValue({ requestProtocolVersion: 1 });
+
+    const spClaim = await spHarness.service.create("user-a", {
+      claimType: "reimbursement",
+      spotProcurementId: "sp-v1",
+      projectId: "project-1",
+      paymentSubjectKind: "pending",
+      applicantUserId: "user-a",
+      reason: "垫付零星五金材料",
+      requestedAmountCents: "15200",
+      lines: [
+        {
+          expenseCategory: "零星材料",
+          occurredOn: "2026-12-10",
+          purpose: "螺丝与扎带",
+          receiptCount: 1,
+          amountCents: "15200",
+          evidenceType: "invoice"
+        }
+      ]
+    });
+    expect(spClaim).toMatchObject({ id: "claim-adv-1", status: "draft", requestedAmountCents: "15200" });
+
+    // Non-self applicant rejected
+    await expect(
+      spHarness.service.create("user-a", {
+        claimType: "reimbursement",
+        spotProcurementId: "sp-v1",
+        projectId: "project-1",
+        paymentSubjectKind: "pending",
+        applicantUserId: "user-b",
+        reason: "代他人垫付应被拒",
+        requestedAmountCents: "15200",
+        lines: [
+          {
+            expenseCategory: "零星材料",
+            occurredOn: "2026-12-10",
+            purpose: "螺丝与扎带",
+            receiptCount: 1,
+            amountCents: "15200",
+            evidenceType: "invoice"
+          }
+        ]
+      })
+    ).rejects.toThrow(ForbiddenException);
+
+    // Project mismatch rejected
+    spHarness.tx.project.findFirst.mockResolvedValue({ id: "project-2" });
+    await expect(
+      spHarness.service.create("user-a", {
+        claimType: "reimbursement",
+        spotProcurementId: "sp-v1",
+        projectId: "project-2",
+        paymentSubjectKind: "pending",
+        applicantUserId: "user-a",
+        reason: "跨项目垫付应被拒",
+        requestedAmountCents: "15200",
+        lines: [
+          {
+            expenseCategory: "零星材料",
+            occurredOn: "2026-12-10",
+            purpose: "螺丝与扎带",
+            receiptCount: 1,
+            amountCents: "15200",
+            evidenceType: "invoice"
+          }
+        ]
+      })
+    ).rejects.toThrow(BadRequestException);
   });
 });

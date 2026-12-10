@@ -4,7 +4,6 @@ import { EXPENSE_CURRENT_ROLE_SCOPE, supportsExpenseParallelApproval, loadExpens
 import { ExpenseClaimFundingNotificationService } from "./expense-claim-funding-notification.service";
 import { ActualPurchaseBatchService } from "../actual-purchase/actual-purchase-batch.service";
 import { prepareProcurementPayment } from "../general-procurement/general-procurement-payment";
-import { generalProcurementActor } from "../general-procurement/general-procurement-access";
 import { generalRequestActor } from "../general-procurement/general-procurement-request-access";
 import { GENERAL_PROCUREMENT_CATEGORIES, GENERAL_PROCUREMENT_PAYMENT_CATEGORIES } from "@jiangkong/shared-domain";
 import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
@@ -1802,8 +1801,23 @@ export class ExpenseClaimService {
       const actor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
       if (!actor?.isActive) throw new ForbiddenException("当前账号不存在或已停用");
       if (claim.generalProcurementId) {
-        const roles = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
-        if (!roles.includes(COMPREHENSIVE_ROLE)) throw new ForbiddenException("只有当前综合部主管可以办理代办草稿");
+        if (claim.claimType === "reimbursement") {
+          if (claim.applicantUserId !== actorUserId) {
+            throw new ForbiddenException("关联综合采购的员工垫付报销草稿只能由垫付人本人删除");
+          }
+        } else {
+          const gp = await tx.generalProcurement.findUnique({
+            where: { id: claim.generalProcurementId },
+            select: { applicantUserId: true }
+          });
+          const roles = await this.loadRoleKeys(tx, actorUserId, claim.projectId ?? undefined);
+          const canDeleteGpPayment =
+            gp?.applicantUserId === actorUserId ||
+            roles.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role));
+          if (!canDeleteGpPayment) {
+            throw new ForbiddenException("只有综合部（综合主管/综合员）或原综合采购发起人可以删除该付款草稿");
+          }
+        }
       }
       const [result] = await tx.$queryRaw<Array<{ deleted: boolean }>>(Prisma.sql`
         SELECT public.jg_delete_unsubmitted_expense_claim(${claimId}, ${actorUserId}, (${new Date(expectedUpdatedAt)}::timestamptz AT TIME ZONE 'UTC')) AS deleted
@@ -2004,31 +2018,22 @@ export class ExpenseClaimService {
           requestedAmountCents = positiveCents(input.requestedAmountCents, "申请金额必须大于零");
         }
       }
-      if (requestedAmountCents !== claim.requestedAmountCents && claim.generalProcurementId) {
+      if (claim.generalProcurementId) {
         if (claim.actualPurchaseBatchId) {
-          if (!this.actualBatches) throw new ConflictException("实际采购批次容量校验未启用，请联系管理员核对");
-          await this.actualBatches.assertClaimCommitInTransaction(tx, {
-            batchId: claim.actualPurchaseBatchId, amountCents: requestedAmountCents, excludeClaimId: claimId
-          });
+          if (requestedAmountCents !== claim.requestedAmountCents) {
+            if (!this.actualBatches) throw new ConflictException("实际采购批次容量校验未启用，请联系管理员核对");
+            await this.actualBatches.assertClaimCommitInTransaction(tx, {
+              batchId: claim.actualPurchaseBatchId, amountCents: requestedAmountCents, excludeClaimId: claimId
+            });
+          }
         } else {
           const procurement = await tx.generalProcurement.findUnique({ where: { id: claim.generalProcurementId } });
           if (procurement?.requestProtocolVersion === 2) {
             if (procurement.status !== "approved_pending_procurement") {
-              throw new ConflictException("原综合采购申请已办结或状态已变化，不能修改请款金额");
+              throw new ConflictException("原综合采购申请已办结或状态已变化，不能修改关联付款或报销草稿");
             }
-          } else {
-            if (!procurement || procurement.status !== "archived" || procurement.requestProtocolVersion !== 1 ||
-                procurement.requestedAmountCents == null || procurement.projectId !== claim.projectId ||
-                procurement.companyEntityId !== claim.companyEntityId || `procurement_${procurement.category}` !== claim.incidentalExpenseCategory) {
-              throw new ConflictException("原综合采购申请已变化，不能修改请款金额");
-            }
-            const otherClaims = await tx.expenseClaim.aggregate({
-              where: { generalProcurementId: claim.generalProcurementId, id: { not: claimId }, status: { not: "rejected" } },
-              _sum: { requestedAmountCents: true }
-            });
-            if ((otherClaims._sum.requestedAmountCents ?? 0n) + requestedAmountCents > procurement.requestedAmountCents) {
-              throw new ConflictException("累计请款金额超过采购批准金额，请刷新后核对剩余额度");
-            }
+          } else if (!procurement || procurement.requestProtocolVersion !== 1 || procurement.status !== "archived") {
+            throw new ConflictException("原综合采购申请已办结或状态已变化，不能修改关联付款或报销草稿");
           }
         }
       }
@@ -2157,32 +2162,28 @@ export class ExpenseClaimService {
           select: { id: true, requestProtocolVersion: true, status: true, applicantUserId: true, projectId: true }
         });
         if (!gp) throw new ConflictException("关联的综合采购申请不存在");
-        if (gp.requestProtocolVersion === 2) {
-          if (gp.status !== "approved_pending_procurement") {
-            throw new ConflictException("原综合采购申请已办结或状态已变化，不能提交审批");
-          }
-          if (claim.claimType === "reimbursement") {
-            if (claim.applicantUserId !== actorUserId) {
-              throw new ForbiddenException("关联综合采购的员工垫付报销只能由垫付人本人提交");
-            }
-          } else {
-            const actor = await generalRequestActor(
-              tx,
-              this.visibility ?? new ProjectVisibilityService(this.prisma),
-              actorUserId,
-              claim.projectId
-            );
-            const canSubmitGpPayment =
-              gp.applicantUserId === actorUserId ||
-              actor.globalRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role)) ||
-              actor.projectRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role));
-            if (!canSubmitGpPayment) {
-              throw new ForbiddenException("综合采购付款须由综合部（综合主管/综合员）或原综合采购发起人提交");
-            }
+        const expectedStatus = gp.requestProtocolVersion === 2 ? "approved_pending_procurement" : "archived";
+        if (![1, 2].includes(gp.requestProtocolVersion) || gp.status !== expectedStatus) {
+          throw new ConflictException("原综合采购申请已办结或状态已变化，不能提交审批");
+        }
+        if (claim.claimType === "reimbursement") {
+          if (claim.applicantUserId !== actorUserId) {
+            throw new ForbiddenException("关联综合采购的员工垫付报销只能由垫付人本人提交");
           }
         } else {
-          const actor = await generalProcurementActor(tx, this.visibility ?? new ProjectVisibilityService(this.prisma), actorUserId, claim.projectId!);
-          if (!actor.globalRoleKeys.includes("comprehensive_director")) throw new ForbiddenException("综合采购付款仍须由当前综合部主管提交");
+          const actor = await generalRequestActor(
+            tx,
+            this.visibility ?? new ProjectVisibilityService(this.prisma),
+            actorUserId,
+            gp.projectId ?? claim.projectId
+          );
+          const canSubmitGpPayment =
+            gp.applicantUserId === actorUserId ||
+            actor.globalRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role)) ||
+            actor.projectRoleKeys.some((role) => ["comprehensive_director", "comprehensive_staff"].includes(role));
+          if (!canSubmitGpPayment) {
+            throw new ForbiddenException("综合采购付款须由综合部（综合主管/综合员）或原综合采购发起人提交");
+          }
         }
       }
       if (source?.spotProcurementId) {
@@ -3704,7 +3705,7 @@ export class ExpenseClaimService {
   }
 
   /**
-   * 员工垫付报销直连可选的原采购单（已审批通过并办理中的 V2 零星材料采购与综合采购），
+   * 员工垫付报销直连可选的原采购单（已审批办理中/已归档的新旧两版零星材料采购与综合采购），
    * 不再要求先手工建“实际采购批次”。
    */
   async selectableAdvanceProcurements(
@@ -3729,29 +3730,37 @@ export class ExpenseClaimService {
     const [generalRows, spotRows] = await Promise.all([
       this.prisma.generalProcurement.findMany({
         where: {
-          requestProtocolVersion: 2,
-          status: "approved_pending_procurement",
-          ...(projectId
-            ? { scope: "project", projectId }
-            : {
-                OR: [
-                  { scope: "company_daily", projectId: null },
-                  ...(visibleProjectIds.length
-                    ? [{ scope: "project", projectId: { in: visibleProjectIds } }]
-                    : [])
-                ]
-              })
+          AND: [
+            {
+              OR: [
+                { requestProtocolVersion: 2, status: "approved_pending_procurement" },
+                { requestProtocolVersion: 1, status: "archived" }
+              ]
+            },
+            projectId
+              ? { scope: "project", projectId }
+              : {
+                  OR: [
+                    { scope: "company_daily", projectId: null },
+                    ...(visibleProjectIds.length
+                      ? [{ scope: "project", projectId: { in: visibleProjectIds } }]
+                      : [])
+                  ]
+                }
+          ]
         },
         orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
         take: 100,
         select: {
           id: true,
           code: true,
+          requestProtocolVersion: true,
           scope: true,
           projectId: true,
           category: true,
           reason: true,
           estimatedAmount: true,
+          requestedAmountCents: true,
           applicantNameSnapshot: true,
           updatedAt: true
         }
@@ -3788,12 +3797,13 @@ export class ExpenseClaimService {
     const [spotVersions, projects, spotUsers] = await Promise.all([
       spotVersionIds.length
         ? this.prisma.spotProcurementVersion.findMany({
-            where: { id: { in: spotVersionIds }, requestProtocolVersion: 2 },
+            where: { id: { in: spotVersionIds }, requestProtocolVersion: { in: [1, 2] } },
             select: {
               id: true,
               procurementId: true,
               reason: true,
               estimatedTotalAmount: true,
+              totalAmountCents: true,
               applicationNameSnapshot: true
             }
           })
@@ -3828,7 +3838,11 @@ export class ExpenseClaimService {
         categoryLabel:
           GENERAL_PROCUREMENT_CATEGORIES.find((item) => item.key === row.category)?.label ?? "其他物资或服务",
         reason: row.reason || "详见采购清单",
-        estimatedAmount: row.estimatedAmount?.toString() ?? null,
+        estimatedAmount:
+          row.estimatedAmount?.toString() ??
+          (row.requestedAmountCents != null
+            ? formatMoneyCentsAsPlainYuan(row.requestedAmountCents)
+            : null),
         applicantName: row.applicantNameSnapshot,
         updatedAt: row.updatedAt.toISOString()
       })),
@@ -3846,7 +3860,11 @@ export class ExpenseClaimService {
             category: "spot_material",
             categoryLabel: "零星材料",
             reason: version.reason || "零星材料采购",
-            estimatedAmount: version.estimatedTotalAmount?.toString() ?? null,
+            estimatedAmount:
+              version.estimatedTotalAmount?.toString() ??
+              (version.totalAmountCents != null
+                ? formatMoneyCentsAsPlainYuan(version.totalAmountCents)
+                : null),
             applicantName:
               version.applicationNameSnapshot ?? spotUserNameById.get(row.applicantUserId) ?? "采购申请人",
             updatedAt: row.updatedAt.toISOString()
@@ -3972,10 +3990,12 @@ export class ExpenseClaimService {
         where: { id: input.generalProcurementId },
         select: { id: true, requestProtocolVersion: true, status: true, scope: true, projectId: true }
       });
-      if (!gp || gp.requestProtocolVersion !== 2 || gp.status !== "approved_pending_procurement") {
-        throw new ConflictException("只有审批通过并待采购办理的综合采购申请可以关联员工垫付报销");
+      const isValidV2 = gp?.requestProtocolVersion === 2 && gp.status === "approved_pending_procurement";
+      const isValidV1 = gp?.requestProtocolVersion === 1 && gp.status === "archived";
+      if (!gp || (!isValidV2 && !isValidV1)) {
+        throw new ConflictException("只有审批通过并待采购办理（或已归档）的综合采购申请可以关联员工垫付报销");
       }
-      if (gp.scope === "project") {
+      if (gp.requestProtocolVersion === 1 || gp.scope === "project") {
         if (!gp.projectId || requestedProjectId !== gp.projectId) {
           throw new BadRequestException("关联综合采购报销的项目必须与原综合采购申请一致");
         }
@@ -3999,8 +4019,8 @@ export class ExpenseClaimService {
         where: { id: sp.currentVersionId },
         select: { requestProtocolVersion: true }
       });
-      if (version?.requestProtocolVersion !== 2) {
-        throw new ConflictException("只有新版零星材料采购申请支持直接关联员工垫付报销");
+      if (!version || ![1, 2].includes(version.requestProtocolVersion)) {
+        throw new ConflictException("关联的零星材料采购版本无效，请刷新后重试");
       }
       if (!requestedProjectId || requestedProjectId !== sp.projectId) {
         throw new BadRequestException("关联零星材料采购报销的项目必须与原零星采购申请一致");
