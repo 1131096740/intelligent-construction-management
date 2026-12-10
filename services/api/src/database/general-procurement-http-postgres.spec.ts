@@ -419,27 +419,66 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
     expect((await request(downloadPath, "POST", download, generalManager.token)).status).toBe(201);
   });
 
-  it("归档后仅综合部能请款，重试不重复，分批与并发不能超出批准金额", async () => {
-    const { id, path } = await approvedApplication();
+  it("归档后支持超原申请金额多笔请款与员工垫付报销、权限对齐 V2、幂等防重并可手动办结", async () => {
+    const { id, path } = await approvedApplication("10");
+    const stranger = await actor("employee", projectId);
     const payment = { claimType: "incidental_expense", incidentalExpenseCategory: "procurement_construction_tools", generalProcurementId: id,
-      generalProcurementRequestKey: randomUUID(), companyEntityId, projectId, reason: "综合采购第一笔付款", requestedAmountCents: "10000", paymentMethod: "bank_transfer", payeeName: "合成工具供应商" };
+      generalProcurementRequestKey: randomUUID(), paymentSubjectKind: "pending", companyEntityId: null, projectId, reason: "综合采购第一笔付款", requestedAmountCents: "8050", paymentMethod: "银行转账", payeeName: "合成工具供应商" };
     expect((await request("/expense-claims", "POST", payment, director.token)).status).toBe(409);
     const uploaded = await uploadArchive(path);
     expect((await request(`${path}/archive`, "POST", { revision: 5, fileId: uploaded.body.id, note: "合成归档" }, director.token)).status).toBe(201);
-    expect((await request("/expense-claims", "POST", payment, employee.token)).status).toBe(403);
+    expect((await request("/expense-claims", "POST", payment, stranger.token)).status).toBe(403);
     const first = await request("/expense-claims", "POST", payment, director.token);
-    expect(first).toMatchObject({ status: 201, body: { status: "draft", requestedAmountCents: "10000" } });
+    expect(first).toMatchObject({ status: 201, body: { status: "draft", requestedAmountCents: "8050" } });
     const repeat = await request("/expense-claims", "POST", payment, director.token);
     expect(repeat.body.id).toBe(first.body.id);
     expect((await request("/expense-claims", "POST", { ...payment, requestedAmountCents: "9000" }, director.token)).status).toBe(409);
-    const parallel = await Promise.all([1, 2].map(() => request("/expense-claims", "POST", { ...payment, generalProcurementRequestKey: randomUUID(), requestedAmountCents: "9000" }, director.token)));
-    expect(parallel.map((item) => item.status).sort()).toEqual([201, 409]);
-    expect((await request("/expense-claims", "POST", { ...payment, generalProcurementRequestKey: randomUUID(), requestedAmountCents: "2000" }, director.token)).status).toBe(409);
+    const secondByApplicant = await request("/expense-claims", "POST", { ...payment, generalProcurementRequestKey: randomUUID(), requestedAmountCents: "4500", reason: "原发起人第二笔超额付款" }, employee.token);
+    expect(secondByApplicant).toMatchObject({ status: 201, body: { status: "draft", requestedAmountCents: "4500" } });
+    const selectable = await request(`/expense-claims/selectable-procurements?projectId=${encodeURIComponent(projectId)}`, "GET", undefined, employee.token);
+    expect(selectable.status).toBe(200);
+    expect(selectable.body.items).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "general", id, projectId })]));
+    const advanceClaim = await request("/expense-claims", "POST", {
+      claimType: "reimbursement",
+      generalProcurementId: id,
+      paymentSubjectKind: "pending",
+      companyEntityId: null,
+      projectId,
+      applicantUserId: employee.id,
+      reason: "员工垫付关联 V1 综合采购",
+      requestedAmountYuan: "32.50",
+      paymentMethod: "bank_transfer",
+      payeeName: "测试经办员",
+      lines: [{ expenseCategory: "工器具采购", occurredOn: "2026-10-15", purpose: "现场急采手工具", receiptCount: 1, amountYuan: "32.50", evidenceType: "invoice" }]
+    }, employee.token);
+    expect(advanceClaim).toMatchObject({ status: 201, body: { status: "draft", requestedAmountCents: "3250" } });
     const detail = await request(path, "GET", undefined, director.token);
-    expect(detail.body.paymentSummary).toEqual({ reservedAmountCents: "19000", availableAmountCents: "1000" });
-    expect(detail.body.payments).toHaveLength(2);
+    expect(detail.body).toMatchObject({
+      requestProtocolVersion: 1,
+      canRequestPayment: true,
+      canAdvanceReimburse: true,
+      canClose: true,
+      paymentSummary: {
+        paymentCount: 3,
+        totalRequestedAmountCents: "15800",
+        totalPaidAmountCents: "0",
+        reservedAmountCents: "15800",
+        availableAmountCents: null
+      }
+    });
+    expect(detail.body.payments).toHaveLength(3);
     const claim = await request(`/expense-claims/${first.body.id}`, "GET", undefined, director.token);
     expect(claim.body.generalProcurement).toMatchObject({ id, code: detail.body.code });
+    const closed = await request(`${path}/close`, "POST", { revision: detail.body.revision, reason: "全部采购完成" }, director.token);
+    expect(closed).toMatchObject({ status: 201, body: { status: "closed", revision: detail.body.revision + 1 } });
+    expect((await request(`${path}/close`, "POST", { revision: closed.body.revision, reason: "重复办结" }, director.token)))
+      .toMatchObject({ status: 201, body: { status: "closed", revision: closed.body.revision } });
+    expect((await request("/expense-claims", "POST", { ...payment, generalProcurementRequestKey: randomUUID(), requestedAmountCents: "1000" }, director.token)).status).toBe(409);
+    const closedDetail = await request(path, "GET", undefined, finance.token);
+    expect(closedDetail).toMatchObject({
+      status: 200,
+      body: { status: "closed", canRequestPayment: false, canAdvanceReimburse: false, canClose: false, closedByName: "测试综合主管" }
+    });
   });
 
   it("采购工作台与审批中心显示当前员工应办事项，付款走并联职责", async () => {
@@ -488,7 +527,7 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
     });
   }, 240_000);
 
-  it("付款草稿可由综合部撤销并释放额度，其他岗位不能撤销", async () => {
+  it("付款草稿可由综合部撤销并从申请合计扣除，其他岗位不能撤销", async () => {
     const { id, path } = await approvedApplication("6000");
     const uploaded = await uploadArchive(path);
     expect((await request(`${path}/archive`, "POST", { revision: 5, fileId: uploaded.body.id, note: "合成归档" }, director.token)).status).toBe(201);
@@ -498,7 +537,13 @@ describePg("综合采购公开 HTTP / PostgreSQL 16", () => {
     const cancelPath = `${path}/payments/${claim.body.id}/cancellation`;
     expect((await request(cancelPath, "POST", { reason: "收款方录错" }, chairman.token)).status).toBe(403);
     expect((await request(cancelPath, "POST", { reason: "收款方录错" }, director.token)).status).toBe(201);
-    expect((await request(path, "GET", undefined, director.token)).body.paymentSummary.availableAmountCents).toBe("6000");
+    expect((await request(path, "GET", undefined, director.token)).body.paymentSummary).toEqual({
+      paymentCount: 0,
+      totalRequestedAmountCents: "0",
+      totalPaidAmountCents: "0",
+      reservedAmountCents: "0",
+      availableAmountCents: null
+    });
     expect((await request(`/expense-claims/${claim.body.id}/submission`, "POST", {}, director.token)).status).toBe(400);
   });
 

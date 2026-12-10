@@ -8,6 +8,7 @@ import { hasDirectSigningInput } from "./contract-direct-pending-source";
 import { readContractV2LifecycleContext } from "./contract-v2-lifecycle-context";
 import { readQualifiedGeneratedUpwardReference } from "./contract-generated-upward-operating";
 import { isBridgedChangeSupplementCarrier } from "./contract-supplement-convergence";
+import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { ContractEffectiveTaxService } from "./contract-effective-tax.service";
 import { paymentExecutionVoucherFileId } from "../payment/payment-execution-voucher";
 import {
@@ -1450,8 +1451,11 @@ export class ContractReadService {
       const effectiveVersion = effectiveVersionByContractId.get(contract.id);
       const takeover = takeoverByContractId.get(contract.id);
       const source = contract.source === "historical_takeover" ? "historical_takeover" : "system";
-      const isAffiliateContract = effectiveVersion?.signingSubjectType === "affiliate";
-      const isUpwardContract = effectiveVersion?.signingSubjectType === "upward";
+      const isUpwardContract =
+        effectiveVersion?.signingSubjectType === "upward" ||
+        isHistoricalUpwardDraft(effectiveVersion?.draftData ?? null);
+      const isAffiliateContract =
+        !isUpwardContract && effectiveVersion?.signingSubjectType === "affiliate";
       const paymentUnavailableReason = this.contractPaymentUnavailableReason(
         source,
         latestVersion?.status ?? "draft",
@@ -1474,6 +1478,7 @@ export class ContractReadService {
       const canApplyContractAdvance = Boolean(
         effectiveVersion &&
           effectiveVersion.signingSubjectType === "our_company" &&
+          !isUpwardContract &&
           !paymentUnavailableReason &&
           !canApplyContractDirectPayment &&
           contract.contractTypeKey !== "generic_contract" &&
@@ -1482,7 +1487,7 @@ export class ContractReadService {
           (uncappedAdvanceCap === null || uncappedAdvanceCap > 0n)
       );
       const paymentSubjectBlockReason =
-        effectiveVersion?.signingSubjectType === "upward"
+        isUpwardContract
           ? "对上合同不从付款工作台发起我方付款"
           : effectiveVersion?.signingSubjectType === "draft_unconfirmed"
             ? "签约主体尚未确认，不能发起付款申请"
@@ -1503,8 +1508,11 @@ export class ContractReadService {
         versionLabel: effectiveVersion ? `合同 v${effectiveVersion.versionNo}` : "-",
         contractStatus: effectiveVersion?.status ?? latestVersion?.status ?? "draft",
         contractStatusLabel: this.statusView(effectiveVersion?.status ?? latestVersion?.status ?? "draft").label,
-        ...(effectiveVersion?.signingSubjectType === "affiliate" || effectiveVersion?.signingSubjectType === "our_company"
-          ? { paymentSubjectType: effectiveVersion.signingSubjectType } : {}),
+        ...(!isUpwardContract &&
+        (effectiveVersion?.signingSubjectType === "affiliate" ||
+          effectiveVersion?.signingSubjectType === "our_company")
+          ? { paymentSubjectType: effectiveVersion.signingSubjectType }
+          : {}),
         contractSourceKind: "system_contract" as const,
         ...(isAffiliateContract
           ? {
@@ -2142,6 +2150,7 @@ export class ContractReadService {
     const draftIncludesSelfUncapped =
       version.status === "draft" &&
       version.signingSubjectType !== "upward" &&
+      !isHistoricalUpwardDraft(version.draftData) &&
       (version.amountLimitType === "unlimited" || version.amountLimitType === "uncapped");
     const ownerContractRiskReadModel = ownerContractRisk
       ? {
@@ -3495,6 +3504,7 @@ export class ContractReadService {
     if (contract.voidedAt) return false;
     if (version.status !== "effective") return false;
     if (hasDirectSigningInput(version.draftData)) return false;
+    if (isHistoricalUpwardDraft((version.draftData ?? null) as Prisma.JsonValue)) return false;
     if (
       version.signingSubjectType !== undefined &&
       version.signingSubjectType !== null &&
@@ -4364,6 +4374,14 @@ export class ContractReadService {
     );
   }
 
+  private readHistoricalUpwardAffiliateName(draftData: unknown): string | null {
+    const authority = recordValue(recordValue(draftData).historicalUpwardAuthority);
+    const affiliate = recordValue(authority.affiliate);
+    return typeof affiliate.name === "string" && affiliate.name.trim()
+      ? affiliate.name.trim()
+      : null;
+  }
+
   private contractLedgerRow(
     contract: {
       id: string; code: string | null; temporaryCode: string | null; name: string;
@@ -4374,6 +4392,7 @@ export class ContractReadService {
       amountLimitType?: string | null; pricingNature?: string | null;
       numericProtocolVersion?: number; amountYuan?: { toFixed(scale: number): string } | null;
       companyEntityNameSnapshot?: string | null; affiliateNameSnapshot?: string | null;
+      draftData?: unknown;
     } & ContractSigningIdentity,
     termsVersion?: { versionNo: number } | null,
     project?: { name: string } | null,
@@ -4384,8 +4403,11 @@ export class ContractReadService {
     const status = this.statusView(version.status);
     const nextAction = this.nextActionLabel(version.status);
     const pendingOwner = this.currentOwnerLabel(version.status);
-    const signingParty = version.signingSubjectType === "affiliate" || version.signingSubjectType === "upward"
-      ? version.affiliateNameSnapshot
+    const isUpward =
+      version.signingSubjectType === "upward" ||
+      isHistoricalUpwardDraft((version.draftData ?? null) as Prisma.JsonValue);
+    const signingParty = version.signingSubjectType === "affiliate" || isUpward
+      ? (version.affiliateNameSnapshot ?? this.readHistoricalUpwardAffiliateName(version.draftData))
       : version.companyEntityNameSnapshot;
     return {
       id: contract.code ?? contract.id,

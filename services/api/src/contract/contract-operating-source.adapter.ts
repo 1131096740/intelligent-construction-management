@@ -67,13 +67,19 @@ export class ContractOperatingSourceAdapter implements OperatingSourceAdapter {
     if (
       contract.source === "historical_takeover" &&
       isHistoricalUpwardDraft(version.draftData) &&
-      (version.changeType === "historical_takeover" || version.signingSubjectType === "upward")
+      (
+        version.changeType === "historical_takeover" ||
+        version.signingSubjectType === "upward" ||
+        isSimpleTakeoverDraft(version.draftData)
+      )
     ) {
       const takeover = await tx.contractTakeover.findFirst({
         where: { contractVersionId: version.id, takeoverStatus: "confirmed", activatedAt: { not: null } },
         select: { id: true, takeoverLevel: true, signedAt: true, activatedAt: true, activatedByUserId: true }
       });
-      const isSimpleUpward = takeover?.takeoverLevel !== "NONE" && version.signingSubjectType === "upward";
+      const isSimpleUpward =
+        takeover?.takeoverLevel !== "NONE" &&
+        (version.signingSubjectType === "upward" || isSimpleTakeoverDraft(version.draftData));
       if (takeover && (takeover.takeoverLevel === "NONE" || isSimpleUpward) && takeover.activatedAt && takeover.activatedByUserId) {
         const authority = requireHistoricalUpwardAuthority(version.draftData);
         const affiliateOccurredAt = isSimpleUpward ? version.effectiveAt : takeover.signedAt;
@@ -258,6 +264,19 @@ export class ContractOperatingSourceAdapter implements OperatingSourceAdapter {
       }]
     } };
   }
+}
+
+function isSimpleTakeoverDraft(draftData: Prisma.JsonValue): boolean {
+  if (!draftData || typeof draftData !== "object" || Array.isArray(draftData)) {
+    return false;
+  }
+  const simple = (draftData as Record<string, unknown>).simpleTakeover;
+  return Boolean(
+    simple &&
+    typeof simple === "object" &&
+    !Array.isArray(simple) &&
+    (simple as Record<string, unknown>).entry === "simple_takeover"
+  );
 }
 
 /** Reuse the existing per-contract identity; do not invent a global party version. */

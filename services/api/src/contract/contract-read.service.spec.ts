@@ -4443,5 +4443,113 @@ describe("ContractReadService", () => {
       const upwardDetail = await makeService(["comprehensive_staff"], "effective", "upward").getDetail("HT-2026-009", ["project-1"], "u-staff");
       expect(upwardDetail.canCreatePayment).toBe(false);
     });
+
+    it("blocks payments/advances and resolves signingParty from historicalUpwardAuthority for Option A simple-upward takeovers (#682)", async () => {
+      const now = new Date("2026-12-10T10:00:00.000Z");
+      const upwardDraftData = {
+        historicalTakeover: true,
+        relationship: "upward",
+        simpleTakeover: { entry: "simple_takeover" },
+        historicalUpwardAuthority: {
+          companyEntityId: "company-1",
+          companyEntityVersionId: "company-v1",
+          companyName: "我方参与公司",
+          affiliate: {
+            assignmentId: "aff-1",
+            businessPartyVersionId: "bp-v1",
+            name: "施工企业甲"
+          }
+        }
+      };
+      const contract = {
+        id: "c-simple-upward",
+        projectId: "p-a",
+        code: "DS-2026-001",
+        temporaryCode: null,
+        name: "对上简易历史接管合同",
+        counterparty: "我方参与公司",
+        ownerUserId: "u-owner",
+        voidedAt: null,
+        source: "historical_takeover",
+        contractTypeKey: "professional_subcontract",
+        updatedAt: now
+      };
+      const version = {
+        id: "v-simple-upward",
+        contractId: "c-simple-upward",
+        versionNo: 1,
+        status: "effective",
+        amountCents: 50000000n,
+        signingSubjectType: "our_company",
+        companyEntityIdSnapshot: "company-1",
+        companyEntityVersionId: "company-v1",
+        companyEntityNameSnapshot: "我方参与公司",
+        affiliateNameSnapshot: null,
+        settlementMode: "settlement_required",
+        draftData: upwardDraftData,
+        draftRevision: 1,
+        changeType: "original",
+        updatedAt: now
+      };
+      const takeover = {
+        id: "tk-upward-1",
+        contractVersionId: "v-simple-upward",
+        contractId: "c-simple-upward",
+        projectId: "p-a",
+        takeoverLevel: "A",
+        takeoverStatus: "confirmed",
+        historicalBalanceConfirmedAt: now,
+        balanceSourceSummary: "财务已核对"
+      };
+
+      const ledgerPrisma = {
+        contract: { findMany: jest.fn().mockResolvedValue([contract]) },
+        contractVersion: { findMany: jest.fn().mockResolvedValue([version]) },
+        paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([]) },
+        project: { findMany: jest.fn().mockResolvedValue([{ id: "p-a", name: "项目A" }]) },
+        approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+        contractFormalFile: { findMany: jest.fn().mockResolvedValue([]) },
+        contractVersionAuthorizationLink: { findMany: jest.fn().mockResolvedValue([]) },
+        contractTakeover: { findMany: jest.fn().mockResolvedValue([takeover]) }
+      };
+      const service = new ContractReadService(ledgerPrisma as never, {
+        effectiveRoleKeysByProject: async () => new Map([["p-a", ["comprehensive_staff"]]])
+      } as never);
+
+      const ledger = await service.lifecycleLedger("formal_ledger", 1, 20, ["p-a"], "u-staff");
+      expect(ledger.rows[0]).toMatchObject({
+        contractId: "c-simple-upward",
+        contractRelationshipLabel: "对上（施工企业—我方）",
+        signingParty: "施工企业甲",
+        canCreatePayment: false
+      });
+
+      const optionsPrisma = {
+        contract: { findMany: jest.fn().mockResolvedValue([contract]) },
+        contractVersion: { findMany: jest.fn().mockResolvedValue([version]) },
+        contractTakeover: { findMany: jest.fn().mockResolvedValue([takeover]) },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const options = await new ContractReadService(optionsPrisma as never).listCreateOptions("p-a");
+      expect(options[0]).toMatchObject({
+        contractId: "c-simple-upward",
+        canCreatePayment: false,
+        paymentUnavailableReason: "对上合同不从付款工作台发起我方付款"
+      });
+      expect(options[0].sourceLabel).toContain("对上（施工企业—我方 · 历史接管");
+      expect(options[0].canApplyContractAdvance).toBeUndefined();
+      expect(options[0].paymentSubjectType).toBeUndefined();
+
+      const detailPrisma = contractDetailDatabaseFixture();
+      detailPrisma.contract.findFirst.mockResolvedValue(contract);
+      detailPrisma.contractVersion.findMany.mockResolvedValue([version]);
+      const detailService = new ContractReadService(detailPrisma as never, {
+        effectiveRoleKeys: jest.fn().mockResolvedValue(["comprehensive_staff"]),
+        effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: ["comprehensive_staff"], projectRoleKeys: [] }),
+        effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({ globalRoleKeys: ["comprehensive_staff"], projectRoleKeys: [] })
+      } as never);
+      const detail = await detailService.getDetail("DS-2026-001", ["p-a"], "u-staff");
+      expect(detail.canCreatePayment).toBe(false);
+    });
   });
 });

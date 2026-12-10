@@ -16,6 +16,7 @@ import { OperatingLedgerService } from "../operating-ledger/operating-ledger.ser
 import { OperatingSourceAdapterRegistry } from "../operating-ledger/operating-source-adapter";
 import { OperatingSourceReplayService } from "../operating-ledger/operating-source-replay.service";
 import { OperatingProjectionService } from "../operating-projection/operating-projection.service";
+import { PaymentRequestService } from "../payment/payment-request.service";
 import { ProjectOperatingProfileService } from "../project/project-operating-profile.service";
 import { ProjectService } from "../project/project.service";
 import { runHistoricalTakeoverOperatingBackfill } from "../scripts/backfill-historical-takeover-operating-ledger";
@@ -67,12 +68,16 @@ describePg(
     let registry: OperatingSourceAdapterRegistry;
     let replayService: OperatingSourceReplayService;
     let projectionService: OperatingProjectionService;
+    let paymentRequestService: PaymentRequestService;
     let auditService: AuditService;
+    const smsCalls: Array<{ phone: string; businessLabel?: string; nodeName?: string }> = [];
 
     const suffix = randomUUID().slice(0, 8);
     let contractStaffId: string;
     let contractDirectorId: string;
     let financeDirectorId: string;
+    let financeStaffId: string;
+    let financeStaffPhone: string;
     let comprehensiveDirectorId: string;
     let employeeApplicantId: string;
     let constructionEnterpriseId: string;
@@ -100,12 +105,14 @@ describePg(
 
     async function grantProjectRoles(projectId: string) {
       const financeDirectorPosId = await ensurePosition("finance_director", "财务主管");
+      const financeStaffPosId = await ensurePosition("finance_staff", "出纳");
       const contractStaffPosId = await ensurePosition("contract_staff", "合同经办");
       const contractDirectorPosId = await ensurePosition("contract_director", "合同主管");
 
       await prisma.userPosition.createMany({
         data: [
           { userId: financeDirectorId, positionId: financeDirectorPosId, projectId },
+          { userId: financeStaffId, positionId: financeStaffPosId, projectId },
           { userId: contractStaffId, positionId: contractStaffPosId, projectId },
           { userId: contractDirectorId, positionId: contractDirectorPosId, projectId }
         ],
@@ -114,6 +121,7 @@ describePg(
       await prisma.projectMember.createMany({
         data: [
           { projectId, userId: financeDirectorId, positionKey: "finance_director" },
+          { projectId, userId: financeStaffId, positionKey: "finance_staff" },
           { projectId, userId: contractStaffId, positionKey: "contract_staff" },
           { projectId, userId: contractDirectorId, positionKey: "contract_director" }
         ],
@@ -122,6 +130,7 @@ describePg(
       await prisma.projectRosterMember.createMany({
         data: [
           { projectId, userId: financeDirectorId },
+          { projectId, userId: financeStaffId },
           { projectId, userId: contractStaffId },
           { projectId, userId: contractDirectorId },
           { projectId, userId: employeeApplicantId }
@@ -171,6 +180,7 @@ describePg(
       signDate?: string;
       historicalSettledYuan: number;
       historicalPaidYuan: number;
+      financeConfirmActorId?: string;
     }) {
       const isUpward = input.contractRelationship === "upward";
       const isAffiliate = input.contractRelationship === "affiliate";
@@ -215,10 +225,14 @@ describePg(
       });
 
       await simpleTakeoverService.submitReview(created.takeover.id, contractStaffId);
-      await simpleTakeoverService.financeConfirm(created.takeover.id, financeDirectorId, {
-        historicalSettledYuan: input.historicalSettledYuan,
-        historicalPaidYuan: input.historicalPaidYuan
-      });
+      await simpleTakeoverService.financeConfirm(
+        created.takeover.id,
+        input.financeConfirmActorId ?? financeDirectorId,
+        {
+          historicalSettledYuan: input.historicalSettledYuan,
+          historicalPaidYuan: input.historicalPaidYuan
+        }
+      );
       return simpleTakeoverService.approveReview(created.takeover.id, contractDirectorId);
     }
 
@@ -230,8 +244,11 @@ describePg(
       }
 
       const mockSms = {
-        available: jest.fn(() => false),
-        send: jest.fn(async () => ({ sent: false }))
+        available: jest.fn(() => true),
+        send: jest.fn(async (phone: string, businessLabel?: string, nodeName?: string) => {
+          smsCalls.push({ phone, businessLabel, nodeName });
+          return { status: "sent" as const };
+        })
       };
 
       moduleRef = await Test.createTestingModule({
@@ -249,6 +266,7 @@ describePg(
       registry = moduleRef.get(OperatingSourceAdapterRegistry);
       replayService = moduleRef.get(OperatingSourceReplayService);
       projectionService = moduleRef.get(OperatingProjectionService);
+      paymentRequestService = moduleRef.get(PaymentRequestService);
       auditService = moduleRef.get(AuditService);
 
       // Seed OperatingLedgerWriteSecret when connected as DB owner (restricted runtime roles
@@ -266,7 +284,7 @@ describePg(
         }
       }
 
-      // Hard assertion: real PostgreSQL triggers MUST be installed and active!
+      // Hard assertion: real PostgreSQL triggers & sealed upward guards MUST be installed and active!
       const triggers = await prisma.$queryRaw<Array<{ tgname: string; tgenabled: string }>>`
         SELECT tgname, tgenabled::text AS tgenabled
         FROM pg_trigger
@@ -281,11 +299,31 @@ describePg(
       ]);
       expect(triggers.every((row) => row.tgenabled !== "D")).toBe(true);
 
+      const upwardSealTrigger = await prisma.$queryRaw<Array<{ tgname: string; tgenabled: string }>>`
+        SELECT tgname, tgenabled::text AS tgenabled
+        FROM pg_trigger
+        WHERE tgrelid = 'public."ContractVersion"'::regclass
+          AND NOT tgisinternal
+          AND tgname = 'jg_generated_upward_seal_version'
+      `;
+      expect(upwardSealTrigger).toHaveLength(1);
+      expect(upwardSealTrigger[0]!.tgenabled).not.toBe("D");
+
+      const upwardCheckConstraint = await prisma.$queryRaw<Array<{ conname: string }>>`
+        SELECT conname
+        FROM pg_constraint
+        WHERE conrelid = 'public."ContractVersion"'::regclass
+          AND conname = 'ContractVersion_upward_draft_source_check'
+      `;
+      expect(upwardCheckConstraint).toHaveLength(1);
+
       // Seed actors & global positions
+      financeStaffPhone = `1880006${suffix.slice(0, 4)}`;
       const [
         contractStaff,
         contractDirector,
         financeDirector,
+        financeStaff,
         comprehensiveDirector,
         employeeApplicant
       ] = await Promise.all([
@@ -299,6 +337,9 @@ describePg(
           data: { name: `665财务主管-${suffix}`, phone: `1880003${suffix.slice(0, 4)}`, isActive: true }
         }),
         prisma.user.create({
+          data: { name: `665出纳-${suffix}`, phone: financeStaffPhone, isActive: true }
+        }),
+        prisma.user.create({
           data: { name: `665综合主管-${suffix}`, phone: `1880005${suffix.slice(0, 4)}`, isActive: true }
         }),
         prisma.user.create({
@@ -308,6 +349,7 @@ describePg(
       contractStaffId = contractStaff.id;
       contractDirectorId = contractDirector.id;
       financeDirectorId = financeDirector.id;
+      financeStaffId = financeStaff.id;
       comprehensiveDirectorId = comprehensiveDirector.id;
       employeeApplicantId = employeeApplicant.id;
 
@@ -315,11 +357,13 @@ describePg(
         contractStaffPosId,
         contractDirectorPosId,
         financeDirectorPosId,
+        financeStaffPosId,
         comprehensiveDirectorPosId
       ] = await Promise.all([
         ensurePosition("contract_staff", "合同经办"),
         ensurePosition("contract_director", "合同主管"),
         ensurePosition("finance_director", "财务主管"),
+        ensurePosition("finance_staff", "出纳"),
         ensurePosition("comprehensive_director", "综合主管")
       ]);
       await prisma.userPosition.createMany({
@@ -327,6 +371,7 @@ describePg(
           { userId: contractStaffId, positionId: contractStaffPosId },
           { userId: contractDirectorId, positionId: contractDirectorPosId },
           { userId: financeDirectorId, positionId: financeDirectorPosId },
+          { userId: financeStaffId, positionId: financeStaffPosId },
           { userId: comprehensiveDirectorId, positionId: comprehensiveDirectorPosId }
         ]
       });
@@ -1519,6 +1564,187 @@ describePg(
         await prisma.operatingFact.count({ where: { projectId: project.id } })
       ).toBe(8);
       expect(secondApplyReport.projects[0]!.after).toEqual(applyReport.projects[0]!.after);
+    });
+
+    it("6. Issue #682 方案 A（零迁移）+ 出纳期初填报：全量真实 PG16 触发器下经 ContractSimpleTakeoverService 完成对上历史合同归档、出纳短信与确认、内部应收投影、看板钻取与对外付款阻断", async () => {
+      const project = await createAutoActivatedProject("SIMPLE-UPWARD-682", "2026-10-16");
+
+      // Seed 1 downstream contract to prove upward contract is strictly excluded from downstream commitment/cost/unpaid
+      const downstream = await createAndApproveSimpleTakeover({
+        projectId: project.id,
+        contractCode: `HT-682-DS-${suffix}`,
+        contractName: "682对照下游分包合同",
+        contractTypeKey: "labor_subcontract",
+        contractRelationship: "in_ledger",
+        amountYuan: 100_000,
+        signDate: "2025-04-01",
+        historicalSettledYuan: 40_000,
+        historicalPaidYuan: 10_000
+      });
+
+      // Full ContractSimpleTakeoverService upward workflow:
+      // create -> uploadSignedScan -> submitReview (assert cashier SMS!) -> financeConfirm by finance_staff -> approveReview
+      smsCalls.length = 0;
+      const created = await simpleTakeoverService.create(contractStaffId, {
+        projectId: project.id,
+        form: {
+          contractName: `682对上历史管材购销-${suffix}`,
+          contractTypeKey: "material_purchase",
+          contractRelationship: "upward",
+          partyA: { companyId: constructionEnterpriseId, name: constructionEnterpriseName },
+          partyB: { companyId: companyEntityId, name: companyEntityName },
+          amountNature: "fixed",
+          amountYuan: 2_915_000,
+          taxRatePercent: "13",
+          invoiceType: "vat_special",
+          pricingMode: "fixed_total_price",
+          signDate: "2025-05-10",
+          paymentTermsText: "按期初确认结算及对上收款对账"
+        }
+      });
+
+      const pdfBuffer = await makeSamplePdfBuffer(`UPWARD-682-${suffix}`);
+      await simpleTakeoverService.uploadSignedScan(created.takeover.id, contractStaffId, {
+        originalname: `upward-682-${suffix}.pdf`,
+        mimetype: "application/pdf",
+        size: pdfBuffer.length,
+        buffer: pdfBuffer
+      });
+
+      await simpleTakeoverService.submitReview(created.takeover.id, contractStaffId);
+      expect(
+        smsCalls.some((call) => call.phone === financeStaffPhone && call.nodeName === "财务")
+      ).toBe(true);
+
+      // Cashier (`finance_staff`) confirms historical settled & received amounts
+      const financeConfirmed = await simpleTakeoverService.financeConfirm(
+        created.takeover.id,
+        financeStaffId,
+        {
+          historicalSettledYuan: 1_500_000,
+          historicalPaidYuan: 900_000
+        }
+      );
+      expect(financeConfirmed.takeover.takeoverStatus).toBe("pending_review");
+
+      // Contract director approves & archives directly on full migrated PG16 (all upward triggers/CHECK active!)
+      const approved = await simpleTakeoverService.approveReview(
+        created.takeover.id,
+        contractDirectorId
+      );
+      expect(approved.takeover.takeoverStatus).toBe("confirmed");
+      expect(approved.contract.code).toMatch(/^DS-\d{4}-\d{3,}$/);
+      expect(approved.version.status).toBe("effective");
+
+      // Option A persistence invariants
+      const persistedVersion = await prisma.contractVersion.findUniqueOrThrow({
+        where: { id: approved.version.id }
+      });
+      expect(persistedVersion.signingSubjectType).toBe("our_company");
+      expect(persistedVersion.affiliateAssignmentId).toBeNull();
+      expect(persistedVersion.affiliateBusinessPartyVersionId).toBeNull();
+      expect(persistedVersion.affiliateNameSnapshot).toBeNull();
+      expect(persistedVersion.affiliateCreditCodeSnapshot).toBeNull();
+      expect(persistedVersion.companyEntityIdSnapshot).toBe(companyEntityId);
+      expect(persistedVersion.companyEntityVersionId).toBe(companyEntityVersionId);
+      expect(persistedVersion.draftData).toMatchObject({
+        historicalTakeover: true,
+        relationship: "upward",
+        historicalUpwardAuthority: {
+          companyEntityId,
+          companyName: companyEntityName
+        }
+      });
+
+      // Redlines: our participating company is NEVER ingested as downstream BusinessParty, zero balance accounts
+      expect(
+        await prisma.businessParty.findUnique({ where: { normalizedName: companyEntityName } })
+      ).toBeNull();
+      expect(
+        await prisma.contractTakeoverBalanceAccount.count({
+          where: { takeoverId: created.takeover.id }
+        })
+      ).toBe(0);
+
+      // Verify OperatingProjection (internal receivable = 1,500,000 - 900,000 = 600,000; downstream cost/unpaid untouched; 0 funds decrease)
+      const fundsDecreaseCount = await prisma.operatingImpactEntry.count({
+        where: {
+          projectId: project.id,
+          impactKind: {
+            in: [
+              "project_funds_decrease",
+              "public_cash_funds_decrease",
+              "company_funds_decrease"
+            ]
+          }
+        }
+      });
+      expect(fundsDecreaseCount).toBe(0);
+
+      const view = await projectionService.getProjectView(financeDirectorId, {
+        projectId: project.id,
+        numericProtocolVersion: 2
+      });
+      expect(
+        view.operating.internalReceivableYuan ?? view.operating.internalReceivableCents
+      ).toBeDefined();
+      if (view.operating.internalReceivableYuan !== undefined) {
+        expect(view.operating.internalReceivableYuan).toBe("600000.0000");
+      } else {
+        expect(view.operating.internalReceivableCents).toBe("60000000");
+      }
+      expect(view.operating.confirmedCostYuan).toBe("40000.0000");
+      expect(view.operating.payableCents).toBe("3000000");
+      expect(view.distribution.cashCeilingCents).toBe("0");
+
+      // Verify getOperatingFundsOverview + contractDrilldown
+      const overview = await projectService.getOperatingFundsOverview(
+        project.id,
+        financeDirectorId
+      );
+      expect(overview.cash.availableFundsCents).toBe("0");
+      expect(overview.business.effectiveContractAmountYuan).toBe("100000.0000");
+      expect(overview.business.knownEffectiveContractAmountYuan).toBe("100000.0000");
+      expect(overview.business.upwardContractAmountYuan).toBe("2915000.0000");
+      expect(overview.business.upwardKnownContractAmountYuan).toBe("2915000.0000");
+      expect(overview.business.upwardUnknownContractCount).toBe(0);
+      expect(overview.business.effectiveSettlementAmountCents).toBe("4000000");
+      expect(overview.contractDrilldown).toHaveLength(2);
+      expect(overview.contractDrilldown[0]).toMatchObject({
+        contractKey: downstream.takeover.contractId,
+        contractRelationship: "inside",
+        isInternalUpward: false
+      });
+      expect(overview.contractDrilldown[1]).toMatchObject({
+        contractKey: approved.contract.id,
+        contractRelationship: "upward",
+        isInternalUpward: true,
+        settledCents: "150000000",
+        paidCents: "90000000",
+        unpaidCents: "60000000"
+      });
+
+      // Verify outbound PaymentRequest against upward opening settlement is STRICTLY blocked!
+      const persistedTakeover = await prisma.contractTakeover.findUniqueOrThrow({
+        where: { id: created.takeover.id }
+      });
+      expect(persistedTakeover.historicalInitialSettlementId).toBeTruthy();
+      await expect(
+        paymentRequestService.create(
+          {
+            sourceType: "settlement",
+            settlementId: persistedTakeover.historicalInitialSettlementId!,
+            code: `FK-682-UPWARD-BLK-${suffix}`,
+            requestedAmountCents: "100000"
+          } as never,
+          contractStaffId
+        )
+      ).rejects.toThrow("对上合同不产生对外付款申请");
+
+      // Verify OperatingSourceReplayService.compareProject = 0 diffs!
+      const consistency = await replayService.compareProject(project.id, financeDirectorId);
+      expect(consistency.consistent).toBe(true);
+      expect(consistency.summary.differenceCount).toBe(0);
     });
   }
 );

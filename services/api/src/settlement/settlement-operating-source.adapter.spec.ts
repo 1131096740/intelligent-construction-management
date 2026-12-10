@@ -340,6 +340,95 @@ describe("SettlementOperatingSourceAdapter", () => {
       })
     );
   });
+
+  it("emits internal upward receivable for Option A simple upward initial settlement with signingSubjectType=our_company (#682)", async () => {
+    const adapter = new SettlementOperatingSourceAdapter();
+    const confirmedAt = new Date("2026-12-10T08:00:00.000Z");
+    const tx = settlementTx("material_purchase", {
+      signingSubjectType: "our_company",
+      affiliateAssignmentId: null,
+      affiliateBusinessPartyVersionId: null,
+      draftData: {
+        historicalTakeover: true,
+        relationship: "upward",
+        simpleTakeover: { entry: "simple_takeover" },
+        historicalUpwardAuthority: {
+          affiliate: {
+            assignmentId: "affiliate-assignment-1",
+            businessPartyVersionId: "affiliate-version-1",
+            name: "施工企业甲",
+            creditCode: "91310000000000000X"
+          },
+          companyEntityId: "company-1",
+          companyEntityVersionId: "company-version-1",
+          companyName: "我方参与公司A"
+        }
+      }
+    });
+    tx.settlement.findFirst.mockResolvedValueOnce({
+      id: "settlement-upward-opt-a",
+      projectId: "project-1",
+      contractId: "contract-1",
+      contractVersionId: "contract-version-1",
+      code: "HT-OPEN-takeover-upward-opt-a",
+      periodLabel: "历史期初",
+      status: "effective",
+      amountCents: 2_915_000n,
+      payableAmountCents: 2_915_000n,
+      periodEnd: null,
+      calculationVersion: 1,
+      governanceVersion: 1,
+      sourceType: "historical_takeover",
+      sourceTakeoverId: "takeover-upward-opt-a",
+      updatedAt: confirmedAt
+    });
+    tx.contractPartySnapshot.findFirst.mockResolvedValueOnce({
+      businessPartyVersionId: null,
+      snapshot: { name: "我方参与公司A" }
+    });
+    tx.contractTakeover.findUnique.mockResolvedValueOnce({
+      activatedAt: confirmedAt,
+      activatedByUserId: "director-1",
+      confirmedByUserId: "director-1",
+      takeoverLevel: "A",
+      signedAt: new Date("2025-03-01T00:00:00.000Z")
+    });
+    Object.assign(tx, {
+      contractTakeoverContractFacts: { findUnique: jest.fn().mockResolvedValue(null) },
+      contractTakeoverSettlementEvidence: {
+        findFirst: jest.fn().mockResolvedValue({ id: "takeover-evidence-opt-a" })
+      }
+    });
+
+    const snapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "settlement-upward-opt-a"
+    });
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.sourceSnapshot).toEqual(
+      expect.objectContaining({
+        contractRelationship: "upward",
+        companyEntityId: "company-1",
+        occurredAt: confirmedAt.toISOString()
+      })
+    );
+
+    const fact = adapter.toOperatingFactInput(snapshot!);
+    expect(fact.input.operatingLevel).toBe("participating_company");
+    expect(fact.input.subjects).toEqual({
+      debtor: { kind: "construction_enterprise", id: "affiliate-version-1" },
+      creditor: { kind: "participating_company", id: "company-1" }
+    });
+    expect(fact.input.impacts).toEqual([
+      expect.objectContaining({
+        impactKind: "receivable_increase",
+        amountCents: 2_915_000n,
+        subjectRole: "creditor",
+        impactSnapshot: { relationship: "upward", projectConsolidation: "exclude_internal" }
+      })
+    ]);
+  });
 });
 
 function settlementTx(
