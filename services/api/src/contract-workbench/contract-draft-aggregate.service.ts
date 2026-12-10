@@ -534,10 +534,16 @@ export class ContractDraftAggregateService {
         delete draftDataForSave[CONTRACT_BODY_RENDER_PROFILE_KEY];
         let reviewedLaborTaxBindingVersion: typeof REVIEWED_LABOR_TAX_BINDING_VERSION | undefined;
         let typographyVersion: typeof REVIEWED_MATERIAL_TYPOGRAPHY_V4_VERSION | typeof REVIEWED_MECHANICAL_TYPOGRAPHY_VERSION | typeof REVIEWED_ORIGINAL_MECHANICAL_TYPOGRAPHY_VERSION | typeof REVIEWED_LABOR_TYPOGRAPHY_VERSION | typeof REVIEWED_GENERIC_TYPOGRAPHY_VERSION | undefined;
+        let selectedLayoutCache: {
+          id: string;
+          layout: NonNullable<Awaited<ReturnType<typeof tx.contractLayoutTemplateVersion.findUnique>>>;
+          source: Awaited<ReturnType<FileService["getFileBuffer"]>>;
+        } | null = null;
         if (effectiveLayoutTemplateVersionId && (input.draft.numericProtocolVersion === 2 || version.numericProtocolVersion === 2)) {
           const selected = await tx.contractLayoutTemplateVersion.findUnique({ where: { id: effectiveLayoutTemplateVersionId } });
           if (!selected) throw new BadRequestException("原已选合同模板不存在，请保留当前正文并重新选择模板");
           const selectedSource = await this.files.getFileBuffer(selected.docxFileId, tx);
+          selectedLayoutCache = { id: effectiveLayoutTemplateVersionId, layout: selected, source: selectedSource };
           const selectedSourceSha256 = createHash("sha256").update(selectedSource.buffer).digest("hex");
           if (selectedSourceSha256 === REVIEWED_LABOR_SOURCE_SHA256) {
             assertReviewedTypographySource(selectedSource.buffer, REVIEWED_LABOR_TYPOGRAPHY_VERSION);
@@ -600,10 +606,15 @@ export class ContractDraftAggregateService {
           // A business-type-only save may keep its manual body until the operator
           // confirms a replacement; generation still enforces selection policy.
           const layout = effectiveLayoutTemplateVersionId === version.layoutTemplateVersionId
-            ? await tx.contractLayoutTemplateVersion.findUnique({ where: { id: effectiveLayoutTemplateVersionId } })
+            ? (selectedLayoutCache?.id === effectiveLayoutTemplateVersionId
+                ? selectedLayoutCache.layout
+                : await tx.contractLayoutTemplateVersion.findUnique({ where: { id: effectiveLayoutTemplateVersionId } }))
             : await assertSelectableLayoutVersion(tx, this.files, effectiveLayoutTemplateVersionId, currentDraftBusinessType);
           if (!layout) throw new BadRequestException("原已选合同模板不存在，请保留当前正文并重新选择模板");
-          const source = await this.files.getFileBuffer(layout.docxFileId, tx);
+          const source =
+            selectedLayoutCache && selectedLayoutCache.layout.docxFileId === layout.docxFileId
+              ? selectedLayoutCache.source
+              : await this.files.getFileBuffer(layout.docxFileId, tx);
           const mapped = mappedLayoutSourceForVersion(source.buffer, layout);
           const upgradeLaborTaxOrder = currentBodyRenderProfile?.reviewedLaborTaxBindingVersion === undefined && reviewedLaborTaxBindingVersion === REVIEWED_LABOR_TAX_BINDING_VERSION;
           const normalizeSavedBody = (value: unknown) => upgradeLaborTaxOrder

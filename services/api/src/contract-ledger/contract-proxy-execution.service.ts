@@ -11,6 +11,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
+import { findUnclaimedBankObservationsForProject } from "../database/unclaimed-bank-observations";
 import { AuthService } from "../auth/auth.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { AuditService } from "../audit/audit.service";
@@ -34,21 +35,32 @@ export class ContractProxyExecutionService {
   const contracts=await tx.contract.findMany({where:{projectId},select:{id:true}});
   const versions=await tx.contractVersion.findMany({where:{contractId:{in:contracts.map(c=>c.id)},effectiveAt:{not:null}},select:{companyEntityIdSnapshot:true}});
   const companies=[...new Set([...(await proxyPayers(tx,projectId,new Date())).filter(p=>p.kind==="participating_company").map(p=>p.id),...versions.flatMap(v=>v.companyEntityIdSnapshot?[v.companyEntityIdSnapshot]:[])])];
-  const claims=[...await tx.bankTransactionClaim.findMany({select:{observationId:true}}),...await tx.contractProxyBankClaim.findMany({select:{observationId:true}}),...await tx.contractBankEventClaim.findMany({select:{observationId:true}}),...await tx.companyTransferBankClaim.findMany({select:{observationId:true}})];
-  return (await tx.verifiedBankTransactionObservation.findMany({where:{...await contractBankProjectWhere(tx,projectId),holderCompanyEntityId:{in:companies},id:{notIn:claims.map(c=>c.observationId)}},orderBy:{occurredAt:"desc"},take:1000})).map(o=>({value:o.reference,label:`${o.holderNameSnapshot} · ${o.direction==="inflow"?"到账":"出款"} · ${o.amountCents/100n}.${(o.amountCents%100n).toString().padStart(2,"0")} 元 · ${o.occurredAt.toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})}`}));
+  const observations = await findUnclaimedBankObservationsForProject(tx, {
+   projectId,
+   holderCompanyEntityIds: companies,
+   take: 1000,
+   fallbackProjectWhere: () => contractBankProjectWhere(tx, projectId)
+  });
+  return observations.map(o=>({value:o.reference,label:`${o.holderNameSnapshot} · ${o.direction==="inflow"?"到账":"出款"} · ${o.amountCents/100n}.${(o.amountCents%100n).toString().padStart(2,"0")} 元 · ${o.occurredAt.toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})}`}));
  });}
  async list(actor:string,projectId:string){return this.prisma.$transaction(async tx=>{
   const roles=await this.authorize(tx,actor,projectId);
-  const [normal,external,entries,payers,requests,observations]=await Promise.all([
+  const payers = await proxyPayers(tx, projectId, new Date());
+  const holderCompanyEntityIds = payers.filter(p=>p.kind==="participating_company").map(p=>p.id);
+  const [normal,external,entries,requests,observations]=await Promise.all([
    tx.settlement.findMany({where:{projectId,status:{in:["effective","partially_paid","paid"]}},select:{id:true,code:true},take:1001}),
    tx.projectAffiliateSettlementFact.findMany({where:{projectId,status:"confirmed",entryKind:"original",affiliateCompanyContractId:null},select:{ledgerId:true,periodLabel:true},take:1001}),
-   tx.contractProxyExecution.findMany({where:{projectId},orderBy:{createdAt:"desc"},take:1001}),proxyPayers(tx,projectId,new Date()),
+   tx.contractProxyExecution.findMany({where:{projectId},orderBy:{createdAt:"desc"},take:1001}),
    tx.paymentRequest.findMany({where:{projectId,status:{in:["approved_pending_payment","partially_paid"]},settlementId:{not:null}},select:{id:true,code:true,settlementId:true,approvedAmountCents:true,requestedAmountCents:true,paidAmountCents:true}}),
-   tx.verifiedBankTransactionObservation.findMany({where:{...await contractBankProjectWhere(tx,projectId),holderCompanyEntityId:{in:(await proxyPayers(tx,projectId,new Date())).filter(p=>p.kind==="participating_company").map(p=>p.id)}},orderBy:{occurredAt:"desc"},take:1000})
+   findUnclaimedBankObservationsForProject(tx, {
+    projectId,
+    holderCompanyEntityIds,
+    take: 1000,
+    fallbackProjectWhere: () => contractBankProjectWhere(tx, projectId)
+   })
   ]);
   if([normal,external,entries].some(r=>r.length>1000))throw new BadRequestException("项目代付范围过大，请按原业务台账核对后缩小范围");
-  const claims=await tx.bankTransactionClaim.findMany({where:{observationId:{in:observations.map(o=>o.id)}}});const otherClaims=[...await tx.contractBankEventClaim.findMany({select:{observationId:true}}),...await tx.companyTransferBankClaim.findMany({select:{observationId:true}})];const proxyClaims=await tx.contractProxyBankClaim.findMany({where:{observationId:{in:observations.map(o=>o.id)}}});
-  return {canPrepare:true,canReview:roles.includes("finance_director"),observations:observations.filter(o=>![...claims,...proxyClaims,...otherClaims].some(c=>c.observationId===o.id)).map(o=>({value:o.id,label:`${o.holderNameSnapshot} · ${o.direction==="inflow"?"入账":"出账"} · ${o.amountCents/100n}.${(o.amountCents%100n).toString().padStart(2,"0")} 元 · ${o.occurredAt.toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})}`})),requests:requests.map(r=>({id:r.id,label:r.code,sourceRef:`settlement:${r.settlementId}`,remainingCents:((r.approvedAmountCents??r.requestedAmountCents)-r.paidAmountCents).toString()})),sources:[...normal.map(s=>({value:`settlement:${s.id}`,label:`表内/原结算 · ${s.code}`})),...external.map(s=>({value:`affiliate_settlement:${s.ledgerId}`,label:`表外结算 · ${s.periodLabel}`}))],payers:payers.map(p=>({value:payerKey(p),label:p.name})),entries:entries.map(r=>({...r,amountCents:r.amountCents.toString(),canConfirm:r.status==="pending_confirm"&&r.recordedByUserId!==actor&&roles.includes("finance_director")}))};
+  return {canPrepare:true,canReview:roles.includes("finance_director"),observations:observations.map(o=>({value:o.id,label:`${o.holderNameSnapshot} · ${o.direction==="inflow"?"入账":"出账"} · ${o.amountCents/100n}.${(o.amountCents%100n).toString().padStart(2,"0")} 元 · ${o.occurredAt.toLocaleString("zh-CN",{timeZone:"Asia/Shanghai"})}`})),requests:requests.map(r=>({id:r.id,label:r.code,sourceRef:`settlement:${r.settlementId}`,remainingCents:((r.approvedAmountCents??r.requestedAmountCents)-r.paidAmountCents).toString()})),sources:[...normal.map(s=>({value:`settlement:${s.id}`,label:`表内/原结算 · ${s.code}`})),...external.map(s=>({value:`affiliate_settlement:${s.ledgerId}`,label:`表外结算 · ${s.periodLabel}`}))],payers:payers.map(p=>({value:payerKey(p),label:p.name})),entries:entries.map(r=>({...r,amountCents:r.amountCents.toString(),canConfirm:r.status==="pending_confirm"&&r.recordedByUserId!==actor&&roles.includes("finance_director")}))};
  });}
  async prepare(actor:string,input:PrepareProxyExecution){
   if(!input||typeof input.projectId!=="string"||typeof input.sourceRef!=="string"||typeof input.evidenceFileId!=="string"||typeof input.actualPayerKey!=="string"||typeof input.reason!=="string"||!input.reason.trim()||input.reason.length>2000||typeof input.bankReference!=="string"||!input.bankReference.trim()||input.bankReference.length>160||typeof input.idempotencyKey!=="string"||!input.idempotencyKey.trim()||!["payment","refund","repayment"].includes(input.entryKind))throw new BadRequestException("请完整填写代付、退款或归还依据与银行流水");

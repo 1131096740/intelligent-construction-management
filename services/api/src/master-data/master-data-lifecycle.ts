@@ -4,8 +4,20 @@ import { Prisma } from "@prisma/client";
 type Client = Pick<Prisma.TransactionClient, "$queryRaw">;
 
 // Every first business reference acquires this parent lock before reading active
-// state. Deactivation holds the same lock through reference check, write and audit.
-export async function lockMasterDataRow(tx: Client, kind: "Project" | "CompanyEntity" | "BusinessParty", id: string) {
+// state. Pure active-existence reference checks may pass mode="share" (FOR SHARE)
+// so concurrent references run in parallel while still blocking deactivation;
+// deactivation, status changes, and project-level serialization mutexes default
+// to mode="update" (FOR UPDATE).
+export async function lockMasterDataRow(
+  tx: Client,
+  kind: "Project" | "CompanyEntity" | "BusinessParty",
+  id: string,
+  mode: "share" | "update" = "update"
+) {
+  if (mode === "share") {
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM ${identifier(kind)} WHERE "id" = ${id} FOR SHARE`);
+    return;
+  }
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM ${identifier(kind)} WHERE "id" = ${id} FOR UPDATE`);
 }
 

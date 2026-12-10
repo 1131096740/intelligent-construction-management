@@ -15,7 +15,10 @@ import {
   loadConvertedTemporaryAdvancesForContractDetail,
   type ConvertedTemporaryAdvanceContractRecord
 } from "../temporary-contract-advance/temporary-contract-advance-capacity";
-import { sensitiveBusinessReadAllowed, hasSensitiveLedgerReadRole } from "../auth/sensitive-business-read";
+import {
+  sensitiveBusinessReadAllowedBatch,
+  hasSensitiveLedgerReadRole
+} from "../auth/sensitive-business-read";
 import { Prisma } from "@prisma/client";
 import { assertContractDraftNumericProtocol } from "../contract-workbench/contract-draft-numeric-protocol";
 import { businessAmountFromLegacyCents, downstreamContractRelationship, sumBusinessAmounts, CONTRACT_RELATIONSHIP_LABELS, type ContractSigningIdentity } from "@jiangkong/shared-domain";
@@ -407,7 +410,72 @@ export class ContractReadService {
               contractId: { in: contractIds },
               status: { not: "deleting" }
             },
-            orderBy: [{ contractId: "asc" }, { versionNo: "desc" }]
+            orderBy: [{ contractId: "asc" }, { versionNo: "desc" }],
+            select: {
+              id: true,
+              contractId: true,
+              versionNo: true,
+              changeType: true,
+              status: true,
+              amountCents: true,
+              originalSignedNumber: true,
+              numericProtocolVersion: true,
+              amountYuan: true,
+              estimatedAmountCents: true,
+              baseVersionId: true,
+              supersedesVersionId: true,
+              copiedFromContractVersionId: true,
+              changeReason: true,
+              changeDirection: true,
+              changeAmountCents: true,
+              originalBaseAmountCents: true,
+              cumulativeIncreaseCents: true,
+              cumulativeDecreaseCents: true,
+              amountLimitType: true,
+              settlementMode: true,
+              settlementModeSource: true,
+              settlementModeConfirmedByUserId: true,
+              settlementModeConfirmedAt: true,
+              paymentAgreementText: true,
+              effectiveAt: true,
+              businessTemplateVersionId: true,
+              layoutTemplateVersionId: true,
+              draftRevision: true,
+              documentContentRevision: true,
+              documentContentFingerprint: true,
+              firstSubmittedAt: true,
+              latestDraftPreviewDocumentId: true,
+              pricingNature: true,
+              amountSource: true,
+              amountAdjustmentReason: true,
+              invoiceType: true,
+              taxMode: true,
+              defaultTaxRatePercent: true,
+              taxFactStatus: true,
+              taxFactSource: true,
+              taxFactExplanation: true,
+              taxFactEvidenceFileId: true,
+              taxFactRevision: true,
+              taxFactsFrozenAt: true,
+              contractGovernanceVersion: true,
+              companyEntityIdSnapshot: true,
+              companyEntityVersionId: true,
+              companyEntityNameSnapshot: true,
+              companyEntityCreditCodeSnapshot: true,
+              companyEntityRegisteredAddressSnapshot: true,
+              signingSubjectType: true,
+              affiliateAssignmentId: true,
+              affiliateBusinessPartyVersionId: true,
+              affiliateNameSnapshot: true,
+              affiliateCreditCodeSnapshot: true,
+              draftData: true,
+              abandonedAt: true,
+              abandonedByUserId: true,
+              abandonReason: true,
+              endedAt: true,
+              createdAt: true,
+              updatedAt: true
+            }
           })
         : Promise.resolve([]),
       contractIds.length
@@ -416,9 +484,11 @@ export class ContractReadService {
             orderBy: [{ contractId: "asc" }, { versionNo: "desc" }]
           })
         : Promise.resolve([]),
-      this.prisma.project.findMany({
-        where: { id: { in: projectIds } }
-      }),
+      projectIds.length
+        ? this.prisma.project.findMany({
+            where: { id: { in: projectIds } }
+          })
+        : Promise.resolve([]),
       internalOptions?.actorUserId
         ? this.contractReadRolesByProject(internalOptions.actorUserId, projectIds)
         : Promise.resolve(new Map<string, RoleKey[]>())
@@ -431,11 +501,17 @@ export class ContractReadService {
       this.loadInitiatorNames(contracts.map((contract) => contract.ownerUserId)),
       this.effectiveChangeAmountsByVersion(contracts, versions)
     ]);
+    const versionsByContractId = new Map<string, Array<(typeof versions)[number]>>();
+    for (const candidate of versions) {
+      const list = versionsByContractId.get(candidate.contractId);
+      if (list) list.push(candidate);
+      else versionsByContractId.set(candidate.contractId, [candidate]);
+    }
     const versionByContractId = new Map<string, (typeof versions)[number]>();
     for (const contract of contracts) {
       if (contract.voidedAt) continue;
-      const version = versions.find((candidate) =>
-        candidate.contractId === contract.id &&
+      const candidates = versionsByContractId.get(contract.id) ?? [];
+      const version = candidates.find((candidate) =>
         !inconsistentDirectEndings.has(candidate.id) &&
         !["deleting", "ended_retained"].includes(
           lifecycleByVersion.get(candidate.id)?.contractLifecycleStage ?? ""
@@ -1807,12 +1883,35 @@ export class ContractReadService {
         }
       }) ?? Promise.resolve([])
     ]);
-    const settlements = actorUserId ? (await Promise.all(allSettlements.map(async row =>
-      await sensitiveBusinessReadAllowed(this.prisma, "settlement", row.id, actorUserId, roleKeys, row.preparedByUserId) ? row : null
-    ))).filter((row): row is NonNullable<typeof row> => row !== null) : allSettlements;
-    const paymentRequests = actorUserId ? (await Promise.all(allPaymentRequests.map(async row =>
-      await sensitiveBusinessReadAllowed(this.prisma, "payment_request", row.id, actorUserId, roleKeys) ? row : null
-    ))).filter((row): row is NonNullable<typeof row> => row !== null) : allPaymentRequests;
+    const [allowedSettlementIds, allowedPaymentIds] = actorUserId
+      ? await Promise.all([
+          sensitiveBusinessReadAllowedBatch(
+            this.prisma,
+            "settlement",
+            actorUserId,
+            allSettlements.map((row) => ({
+              businessId: row.id,
+              roleKeys,
+              preparedByUserId: row.preparedByUserId
+            }))
+          ),
+          sensitiveBusinessReadAllowedBatch(
+            this.prisma,
+            "payment_request",
+            actorUserId,
+            allPaymentRequests.map((row) => ({
+              businessId: row.id,
+              roleKeys
+            }))
+          )
+        ])
+      : [null, null];
+    const settlements = allowedSettlementIds
+      ? allSettlements.filter((row) => allowedSettlementIds.has(row.id))
+      : allSettlements;
+    const paymentRequests = allowedPaymentIds
+      ? allPaymentRequests.filter((row) => allowedPaymentIds.has(row.id))
+      : allPaymentRequests;
     const paymentIds = paymentRequests.map((payment) => payment.id);
     const settlementIds = settlements.map((settlement) => settlement.id);
     const [paymentExecutions, settlementArchiveFiles, projectProxyPayments] = await Promise.all([

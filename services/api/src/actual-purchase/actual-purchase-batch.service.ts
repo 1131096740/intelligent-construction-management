@@ -11,6 +11,7 @@ import { normalizeBusinessAmount, normalizeBusinessQuantity, type RoleKey } from
 import { AuthService } from "../auth/auth.service";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
+import { loadPositionsByIdsCached } from "../auth/position-catalog-cache";
 import { parseMoneyCentsInput, moneyCentsToApi } from "../money/decimal-money";
 import { requiredPastChinaDate, chinaDateOnly } from "@jiangkong/shared-domain";
 import {
@@ -101,17 +102,73 @@ export class ActualPurchaseBatchService {
     return text || null;
   }
 
+  private async actorRolesByProject(
+    tx: Prisma.TransactionClient,
+    actorUserId: string,
+    rawProjectIds: readonly (string | null)[]
+  ): Promise<{ globalRoles: RoleKey[]; rolesByProject: Map<string, RoleKey[]> }> {
+    const hasNullProject = rawProjectIds.some((id) => !id);
+    const projectIds = [...new Set(rawProjectIds.filter((id): id is string => typeof id === "string" && id.length > 0))];
+    if (projectIds.length === 0 || (projectIds.length === 1 && !hasNullProject)) {
+      const singleProjectId = projectIds[0] ?? null;
+      const roles = await this.actorRoles(tx, actorUserId, singleProjectId);
+      const rolesByProject = new Map<string, RoleKey[]>();
+      if (singleProjectId) rolesByProject.set(singleProjectId, roles);
+      return { globalRoles: singleProjectId ? [] : roles, rolesByProject };
+    }
+    const user = await tx.user.findUnique({ where: { id: actorUserId }, select: { id: true, isActive: true } });
+    if (!user?.isActive) throw new ForbiddenException("当前账号不存在或已停用");
+    const [globalAssignments, projectAssignments, members] = await Promise.all([
+      tx.userPosition.findMany({ where: { userId: actorUserId, projectId: null }, select: { positionId: true } }),
+      tx.userPosition.findMany({ where: { userId: actorUserId, projectId: { in: projectIds } }, select: { positionId: true, projectId: true } }),
+      tx.projectMember.findMany({ where: { userId: actorUserId, projectId: { in: projectIds } }, select: { positionKey: true, projectId: true } })
+    ]);
+    const positionIds = [...new Set([...globalAssignments, ...projectAssignments].map((row) => row.positionId))];
+    const positions = positionIds.length
+      ? await loadPositionsByIdsCached(tx, positionIds)
+      : [];
+    const positionKeyById = new Map(positions.map((row) => [row.id, row.key as RoleKey]));
+    const globalRoles = [...new Set(
+      globalAssignments
+        .map((row) => positionKeyById.get(row.positionId))
+        .filter((key): key is RoleKey => Boolean(key))
+    )];
+    const rolesByProject = new Map<string, RoleKey[]>();
+    for (const projectId of projectIds) {
+      const roles = new Set<RoleKey>(globalRoles);
+      for (const assignment of projectAssignments) {
+        if (assignment.projectId === projectId) {
+          const key = positionKeyById.get(assignment.positionId);
+          if (key) roles.add(key);
+        }
+      }
+      for (const member of members) {
+        if (member.projectId === projectId) roles.add(member.positionKey as RoleKey);
+      }
+      rolesByProject.set(projectId, [...roles]);
+    }
+    return { globalRoles, rolesByProject };
+  }
+
   private async actorRoles(tx: Prisma.TransactionClient, actorUserId: string, projectId: string | null): Promise<RoleKey[]> {
     const user = await tx.user.findUnique({ where: { id: actorUserId }, select: { id: true, isActive: true } });
     if (!user?.isActive) throw new ForbiddenException("当前账号不存在或已停用");
     const globalAssignments = await tx.userPosition.findMany({ where: { userId: actorUserId, projectId: null }, select: { positionId: true } });
-    const globalPositions = await tx.position.findMany({ where: { id: { in: globalAssignments.map((row) => row.positionId) } }, select: { key: true } });
+    const globalPositionIds = globalAssignments.map((row) => row.positionId);
+    const globalPositions = globalPositionIds.length
+      ? await loadPositionsByIdsCached(tx, globalPositionIds)
+      : [];
     const roles = new Set<string>(globalPositions.map((row) => row.key));
     if (projectId) {
-      const projectAssignments = await tx.userPosition.findMany({ where: { userId: actorUserId, projectId }, select: { positionId: true } });
-      const projectPositions = await tx.position.findMany({ where: { id: { in: projectAssignments.map((row) => row.positionId) } }, select: { key: true } });
+      const [projectAssignments, members] = await Promise.all([
+        tx.userPosition.findMany({ where: { userId: actorUserId, projectId }, select: { positionId: true } }),
+        tx.projectMember.findMany({ where: { userId: actorUserId, projectId }, select: { positionKey: true } })
+      ]);
+      const projectPositionIds = projectAssignments.map((row) => row.positionId);
+      const projectPositions = projectPositionIds.length
+        ? await loadPositionsByIdsCached(tx, projectPositionIds)
+        : [];
       for (const row of projectPositions) roles.add(row.key);
-      const members = await tx.projectMember.findMany({ where: { userId: actorUserId, projectId }, select: { positionKey: true } });
       for (const member of members) roles.add(member.positionKey);
     }
     return [...roles] as RoleKey[];
@@ -249,12 +306,21 @@ export class ActualPurchaseBatchService {
 
   async list(actorUserId: string, query: { procurementId?: string; kind?: string }) {
     const rows = await this.prisma.actualPurchaseBatch.findMany({ where: { ...(query.procurementId ? { procurementId: query.procurementId } : {}), ...(query.kind ? { kind: query.kind } : {}) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100 });
-    const visible: BatchRow[] = [];
-    for (const row of rows) {
-      const roles = await this.actorRoles(this.prisma as unknown as Prisma.TransactionClient, actorUserId, row.projectId);
-      if (row.createdByUserId === actorUserId || roles.some((role) => ["comprehensive_director", "comprehensive_staff", "finance_staff", "finance_accountant", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"].includes(role))) visible.push(row);
-    }
-    return { items: await Promise.all(visible.map((row) => this.detailView(this.prisma as unknown as Prisma.TransactionClient, row))) };
+    if (!rows.length) return { items: [] };
+    const readTx = this.prisma as unknown as Prisma.TransactionClient;
+    const { globalRoles, rolesByProject } = await this.actorRolesByProject(
+      readTx,
+      actorUserId,
+      rows.map((row) => row.projectId)
+    );
+    const readerRoles = new Set(["comprehensive_director", "comprehensive_staff", "finance_staff", "finance_accountant", "finance_director", "material_director", "chairman", "general_manager", "deputy_general_manager", "project_manager"]);
+    const visible = rows.filter((row) => {
+      if (row.createdByUserId === actorUserId) return true;
+      const roles = row.projectId ? (rolesByProject.get(row.projectId) ?? globalRoles) : globalRoles;
+      return roles.some((role) => readerRoles.has(role));
+    });
+    if (!visible.length) return { items: [] };
+    return { items: await this.detailViewsBatch(readTx, visible) };
   }
 
   async detail(actorUserId: string, batchId: string) {
@@ -291,157 +357,257 @@ export class ActualPurchaseBatchService {
   }
 
   private async detailView(tx: Prisma.TransactionClient, row: BatchRow) {
-    const [lines, spotPayments, claims, corrections] = await Promise.all([
-      tx.actualPurchaseBatchLine.findMany({ where: { batchId: row.id }, orderBy: { sortOrder: "asc" } }),
-      tx.spotProcurementPayment.findMany({ where: { actualPurchaseBatchId: row.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
-      tx.expenseClaim.findMany({ where: { actualPurchaseBatchId: row.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
-      tx.actualPurchaseBatchCorrection.findMany({ where: { batchId: row.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] })
+    const [view] = await this.detailViewsBatch(tx, [row]);
+    return view!;
+  }
+
+  private async detailViewsBatch(tx: Prisma.TransactionClient, rows: readonly BatchRow[]) {
+    const batchIds = rows.map((row) => row.id);
+    const batchIdFilter = batchIds.length === 1 ? batchIds[0]! : { in: batchIds };
+    const [allLines, allSpotPayments, allClaims, allCorrections] = await Promise.all([
+      tx.actualPurchaseBatchLine.findMany({ where: { batchId: batchIdFilter }, orderBy: { sortOrder: "asc" } }),
+      tx.spotProcurementPayment.findMany({ where: { actualPurchaseBatchId: batchIdFilter }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+      tx.expenseClaim.findMany({ where: { actualPurchaseBatchId: batchIdFilter }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+      tx.actualPurchaseBatchCorrection.findMany({ where: { batchId: batchIdFilter }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] })
     ]);
-    const spotPaymentIds = spotPayments.map((payment) => payment.id);
-    const claimIds = claims.map((claim) => claim.id);
-    const [spotExecutions, claimExecutions] = await Promise.all([
-      spotPaymentIds.length
-        ? tx.spotProcurementPaymentExecution.findMany({ where: { paymentId: { in: spotPaymentIds } }, select: { id: true, paymentId: true, amountCents: true, paidAt: true, voidedAt: true } })
+    const allSpotPaymentIds = allSpotPayments.map((payment) => payment.id);
+    const allClaimIds = allClaims.map((claim) => claim.id);
+    const [allSpotExecutions, allClaimExecutions] = await Promise.all([
+      allSpotPaymentIds.length
+        ? tx.spotProcurementPaymentExecution.findMany({ where: { paymentId: { in: allSpotPaymentIds } }, select: { id: true, paymentId: true, amountCents: true, paidAt: true, voidedAt: true } })
         : Promise.resolve([] as Array<{ id: string; paymentId: string; amountCents: bigint; paidAt: Date; voidedAt: Date | null }>),
-      claimIds.length
-        ? tx.expenseClaimPaymentExecution.findMany({ where: { expenseClaimId: { in: claimIds } }, select: { id: true, expenseClaimId: true, amountCents: true, paidAt: true } })
+      allClaimIds.length
+        ? tx.expenseClaimPaymentExecution.findMany({ where: { expenseClaimId: { in: allClaimIds } }, select: { id: true, expenseClaimId: true, amountCents: true, paidAt: true } })
         : Promise.resolve([] as Array<{ id: string; expenseClaimId: string; amountCents: bigint; paidAt: Date }>)
     ]);
-    const spotExecutionPayment = new Map(spotExecutions.map((execution) => [execution.id, execution.paymentId]));
-    const claimExecutionClaim = new Map(claimExecutions.map((execution) => [execution.id, execution.expenseClaimId]));
-    const spotExecutionsByPayment = new Map<string, Array<{ id: string; amountCents: bigint; paidAt: Date; voidedAt: Date | null }>>();
-    for (const execution of spotExecutions) {
-      const list = spotExecutionsByPayment.get(execution.paymentId) ?? [];
-      list.push({ id: execution.id, amountCents: execution.amountCents, paidAt: execution.paidAt, voidedAt: execution.voidedAt });
-      spotExecutionsByPayment.set(execution.paymentId, list);
-    }
-    const claimExecutionsByClaim = new Map<string, Array<{ id: string; amountCents: bigint; paidAt: Date }>>();
-    for (const execution of claimExecutions) {
-      const list = claimExecutionsByClaim.get(execution.expenseClaimId) ?? [];
-      list.push({ id: execution.id, amountCents: execution.amountCents, paidAt: execution.paidAt });
-      claimExecutionsByClaim.set(execution.expenseClaimId, list);
-    }
-    const [spotRefunds, claimRefunds] = await Promise.all([
-      spotExecutions.length
+    const [allSpotRefunds, allClaimRefunds] = await Promise.all([
+      allSpotExecutions.length
         ? tx.paymentExecutionRefund.findMany({
-            where: { executionType: "spot_procurement_payment_execution", spotProcurementPaymentExecutionId: { in: spotExecutions.map((execution) => execution.id) } },
+            where: { executionType: "spot_procurement_payment_execution", spotProcurementPaymentExecutionId: { in: allSpotExecutions.map((execution) => execution.id) } },
             select: { id: true, amountCents: true, receivedAt: true, reason: true, recordedByUserId: true, accountId: true, spotProcurementPaymentExecutionId: true },
             orderBy: [{ receivedAt: "asc" }, { createdAt: "asc" }]
           })
         : Promise.resolve([] as Array<{ id: string; amountCents: bigint; receivedAt: Date; reason: string; recordedByUserId: string; accountId: string | null; spotProcurementPaymentExecutionId: string | null }>),
-      claimExecutions.length
+      allClaimExecutions.length
         ? tx.paymentExecutionRefund.findMany({
-            where: { executionType: "expense_claim_payment_execution", expenseClaimPaymentExecutionId: { in: claimExecutions.map((execution) => execution.id) } },
+            where: { executionType: "expense_claim_payment_execution", expenseClaimPaymentExecutionId: { in: allClaimExecutions.map((execution) => execution.id) } },
             select: { id: true, amountCents: true, receivedAt: true, reason: true, recordedByUserId: true, accountId: true, expenseClaimPaymentExecutionId: true },
             orderBy: [{ receivedAt: "asc" }, { createdAt: "asc" }]
           })
         : Promise.resolve([] as Array<{ id: string; amountCents: bigint; receivedAt: Date; reason: string; recordedByUserId: string; accountId: string | null; expenseClaimPaymentExecutionId: string | null }>)
     ]);
-    const capacity = await this.calculateCapacityInTransaction(tx, row);
-    return {
-      ...this.batchView(row),
-      lines: lines.map((line) => ({
-        id: line.id,
-        sortOrder: line.sortOrder,
-        materialName: line.materialName,
-        specification: line.specification,
-        unit: line.unit,
-        quantity: line.quantity?.toString() ?? null,
-        unitPrice: line.unitPrice?.toString() ?? null,
-        amountCents: line.amountCents?.toString() ?? null,
-        note: line.note
-      })),
-      payments: [
+
+    const linesByBatch = new Map<string, typeof allLines>();
+    for (const line of allLines) {
+      const list = linesByBatch.get(line.batchId);
+      if (list) list.push(line);
+      else linesByBatch.set(line.batchId, [line]);
+    }
+    const spotPaymentsByBatch = new Map<string, typeof allSpotPayments>();
+    const spotPaymentBatch = new Map<string, string>();
+    for (const payment of allSpotPayments) {
+      if (!payment.actualPurchaseBatchId) continue;
+      spotPaymentBatch.set(payment.id, payment.actualPurchaseBatchId);
+      const list = spotPaymentsByBatch.get(payment.actualPurchaseBatchId);
+      if (list) list.push(payment);
+      else spotPaymentsByBatch.set(payment.actualPurchaseBatchId, [payment]);
+    }
+    const claimsByBatch = new Map<string, typeof allClaims>();
+    const claimBatch = new Map<string, string>();
+    for (const claim of allClaims) {
+      if (!claim.actualPurchaseBatchId) continue;
+      claimBatch.set(claim.id, claim.actualPurchaseBatchId);
+      const list = claimsByBatch.get(claim.actualPurchaseBatchId);
+      if (list) list.push(claim);
+      else claimsByBatch.set(claim.actualPurchaseBatchId, [claim]);
+    }
+    const correctionsByBatch = new Map<string, typeof allCorrections>();
+    for (const correction of allCorrections) {
+      const list = correctionsByBatch.get(correction.batchId);
+      if (list) list.push(correction);
+      else correctionsByBatch.set(correction.batchId, [correction]);
+    }
+
+    const spotExecutionPayment = new Map(allSpotExecutions.map((execution) => [execution.id, execution.paymentId]));
+    const claimExecutionClaim = new Map(allClaimExecutions.map((execution) => [execution.id, execution.expenseClaimId]));
+    const spotExecutionsByPayment = new Map<string, Array<{ id: string; amountCents: bigint; paidAt: Date; voidedAt: Date | null }>>();
+    for (const execution of allSpotExecutions) {
+      const list = spotExecutionsByPayment.get(execution.paymentId);
+      const item = { id: execution.id, amountCents: execution.amountCents, paidAt: execution.paidAt, voidedAt: execution.voidedAt };
+      if (list) list.push(item);
+      else spotExecutionsByPayment.set(execution.paymentId, [item]);
+    }
+    const claimExecutionsByClaim = new Map<string, Array<{ id: string; amountCents: bigint; paidAt: Date }>>();
+    for (const execution of allClaimExecutions) {
+      const list = claimExecutionsByClaim.get(execution.expenseClaimId);
+      const item = { id: execution.id, amountCents: execution.amountCents, paidAt: execution.paidAt };
+      if (list) list.push(item);
+      else claimExecutionsByClaim.set(execution.expenseClaimId, [item]);
+    }
+
+    const spotRefundsByBatch = new Map<string, typeof allSpotRefunds>();
+    const spotRefundSumByExecution = new Map<string, bigint>();
+    const refundsByPayment = new Map<string, bigint>();
+    for (const refund of allSpotRefunds) {
+      const execId = refund.spotProcurementPaymentExecutionId;
+      if (!execId) continue;
+      spotRefundSumByExecution.set(execId, (spotRefundSumByExecution.get(execId) ?? 0n) + refund.amountCents);
+      const paymentId = spotExecutionPayment.get(execId);
+      if (!paymentId) continue;
+      refundsByPayment.set(paymentId, (refundsByPayment.get(paymentId) ?? 0n) + refund.amountCents);
+      const batchId = spotPaymentBatch.get(paymentId);
+      if (!batchId) continue;
+      const list = spotRefundsByBatch.get(batchId);
+      if (list) list.push(refund);
+      else spotRefundsByBatch.set(batchId, [refund]);
+    }
+
+    const claimRefundsByBatch = new Map<string, typeof allClaimRefunds>();
+    const claimRefundSumByExecution = new Map<string, bigint>();
+    for (const refund of allClaimRefunds) {
+      const execId = refund.expenseClaimPaymentExecutionId;
+      if (!execId) continue;
+      claimRefundSumByExecution.set(execId, (claimRefundSumByExecution.get(execId) ?? 0n) + refund.amountCents);
+      const claimId = claimExecutionClaim.get(execId);
+      if (!claimId) continue;
+      refundsByPayment.set(claimId, (refundsByPayment.get(claimId) ?? 0n) + refund.amountCents);
+      const batchId = claimBatch.get(claimId);
+      if (!batchId) continue;
+      const list = claimRefundsByBatch.get(batchId);
+      if (list) list.push(refund);
+      else claimRefundsByBatch.set(batchId, [refund]);
+    }
+
+    return rows.map((row) => {
+      const lines = linesByBatch.get(row.id) ?? [];
+      const spotPayments = spotPaymentsByBatch.get(row.id) ?? [];
+      const claims = claimsByBatch.get(row.id) ?? [];
+      const corrections = correctionsByBatch.get(row.id) ?? [];
+      const spotRefunds = spotRefundsByBatch.get(row.id) ?? [];
+      const claimRefunds = claimRefundsByBatch.get(row.id) ?? [];
+      const capacityPayments: ActualPurchaseBatchCapacityPayment[] = [
         ...spotPayments.map((payment) => ({
-          id: payment.id,
-          paymentKind: "spot_procurement_payment" as const,
-          code: payment.code,
-          merchantName: payment.merchantNameSnapshot,
-          requestedAmountCents: payment.approvalAmountCents.toString(),
-          paidAmountCents: payment.paidAmountCents.toString(),
-          refundedAmountCents: capacity.refundsByPayment.get(payment.id)?.toString() ?? "0",
-          status: payment.status,
-          executions: (spotExecutionsByPayment.get(payment.id) ?? [])
-            .filter((execution) => execution.voidedAt === null)
-            .map((execution) => ({
+          requestedAmountCents: payment.approvalAmountCents,
+          paidAmountCents: payment.paidAmountCents,
+          refundedAmountCents: refundsByPayment.get(payment.id) ?? 0n,
+          countsAgainstBatch: (BATCH_SPOT_ACTIVE_STATUSES as readonly string[]).includes(payment.status)
+        })),
+        ...claims.map((claim) => ({
+          requestedAmountCents: claim.requestedAmountCents,
+          paidAmountCents: claim.fundedAmountCents,
+          refundedAmountCents: refundsByPayment.get(claim.id) ?? 0n,
+          countsAgainstBatch: (BATCH_CLAIM_ACTIVE_STATUSES as readonly string[]).includes(claim.status)
+        }))
+      ];
+      const computedCapacity = calculateActualPurchaseBatchCapacity(
+        row.effectiveTotalAmountCents,
+        capacityPayments
+      );
+      return {
+        ...this.batchView(row),
+        lines: lines.map((line) => ({
+          id: line.id,
+          sortOrder: line.sortOrder,
+          materialName: line.materialName,
+          specification: line.specification,
+          unit: line.unit,
+          quantity: line.quantity?.toString() ?? null,
+          unitPrice: line.unitPrice?.toString() ?? null,
+          amountCents: line.amountCents?.toString() ?? null,
+          note: line.note
+        })),
+        payments: [
+          ...spotPayments.map((payment) => ({
+            id: payment.id,
+            paymentKind: "spot_procurement_payment" as const,
+            code: payment.code,
+            merchantName: payment.merchantNameSnapshot,
+            requestedAmountCents: payment.approvalAmountCents.toString(),
+            paidAmountCents: payment.paidAmountCents.toString(),
+            refundedAmountCents: refundsByPayment.get(payment.id)?.toString() ?? "0",
+            status: payment.status,
+            executions: (spotExecutionsByPayment.get(payment.id) ?? [])
+              .filter((execution) => execution.voidedAt === null)
+              .map((execution) => ({
+                id: execution.id,
+                amountCents: execution.amountCents.toString(),
+                paidAt: execution.paidAt,
+                refundableAmountCents: (execution.amountCents - (spotRefundSumByExecution.get(execution.id) ?? 0n)).toString()
+              }))
+          })),
+          ...claims.map((claim) => ({
+            id: claim.id,
+            paymentKind: "expense_claim" as const,
+            code: claim.code,
+            merchantName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot,
+            requestedAmountCents: claim.requestedAmountCents.toString(),
+            paidAmountCents: claim.fundedAmountCents.toString(),
+            refundedAmountCents: refundsByPayment.get(claim.id)?.toString() ?? "0",
+            status: claim.status,
+            executions: (claimExecutionsByClaim.get(claim.id) ?? []).map((execution) => ({
               id: execution.id,
               amountCents: execution.amountCents.toString(),
               paidAt: execution.paidAt,
-              refundableAmountCents: (execution.amountCents - (spotRefunds.filter((refund) => refund.spotProcurementPaymentExecutionId === execution.id).reduce((sum, refund) => sum + refund.amountCents, 0n))).toString()
+              refundableAmountCents: (execution.amountCents - (claimRefundSumByExecution.get(execution.id) ?? 0n)).toString()
             }))
-        })),
-        ...claims.map((claim) => ({
-          id: claim.id,
-          paymentKind: "expense_claim" as const,
-          code: claim.code,
-          merchantName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot,
-          requestedAmountCents: claim.requestedAmountCents.toString(),
-          paidAmountCents: claim.fundedAmountCents.toString(),
-          refundedAmountCents: capacity.refundsByPayment.get(claim.id)?.toString() ?? "0",
-          status: claim.status,
-          executions: (claimExecutionsByClaim.get(claim.id) ?? []).map((execution) => ({
-            id: execution.id,
-            amountCents: execution.amountCents.toString(),
-            paidAt: execution.paidAt,
-            refundableAmountCents: (execution.amountCents - (claimRefunds.filter((refund) => refund.expenseClaimPaymentExecutionId === execution.id).reduce((sum, refund) => sum + refund.amountCents, 0n))).toString()
           }))
+        ].sort((left, right) => left.code.localeCompare(right.code)),
+        capacity: {
+          paidAmountCents: computedCapacity.paidAmountCents.toString(),
+          refundedAmountCents: computedCapacity.refundedAmountCents.toString(),
+          netPaidAmountCents: computedCapacity.netPaidAmountCents.toString(),
+          outstandingCommittedAmountCents: computedCapacity.outstandingCommittedAmountCents.toString(),
+          availableAmountCents: computedCapacity.availableAmountCents.toString(),
+          payableNowAmountCents: computedCapacity.payableNowAmountCents.toString(),
+          overpaidAmountCents: computedCapacity.overpaidAmountCents.toString(),
+          suspended: computedCapacity.suspended,
+          suspendReason: computedCapacity.suspendReason
+        },
+        costContribution: {
+          originalTotalAmountCents: row.totalAmountCents.toString(),
+          effectiveTotalAmountCents: row.effectiveTotalAmountCents.toString(),
+          confirmedCostAmountCents: row.costVersion > 0 ? row.effectiveTotalAmountCents.toString() : "0",
+          costVersion: row.costVersion,
+          note: row.costVersion > 0 ? "整批成本只按首个付款/报销确认一次；多付退款只改净付款与容量，不减已确认采购成本" : "首批付款或垫付报销通过时确认整批成本"
+        },
+        refunds: [
+          ...spotRefunds.map((refund) => ({
+            id: refund.id,
+            executionType: "spot_procurement_payment_execution" as const,
+            executionId: refund.spotProcurementPaymentExecutionId,
+            paymentId: refund.spotProcurementPaymentExecutionId ? spotExecutionPayment.get(refund.spotProcurementPaymentExecutionId) ?? null : null,
+            amountCents: refund.amountCents.toString(),
+            receivedAt: refund.receivedAt,
+            reason: refund.reason,
+            accountId: refund.accountId,
+            recordedByUserId: refund.recordedByUserId
+          })),
+          ...claimRefunds.map((refund) => ({
+            id: refund.id,
+            executionType: "expense_claim_payment_execution" as const,
+            executionId: refund.expenseClaimPaymentExecutionId,
+            paymentId: refund.expenseClaimPaymentExecutionId ? claimExecutionClaim.get(refund.expenseClaimPaymentExecutionId) ?? null : null,
+            amountCents: refund.amountCents.toString(),
+            receivedAt: refund.receivedAt,
+            reason: refund.reason,
+            accountId: refund.accountId,
+            recordedByUserId: refund.recordedByUserId
+          }))
+        ].sort((left, right) => left.receivedAt.getTime() - right.receivedAt.getTime()),
+        corrections: corrections.map((correction) => ({
+          id: correction.id,
+          status: correction.status,
+          originalTotalAmountCents: correction.originalTotalAmountCents.toString(),
+          correctedTotalAmountCents: correction.correctedTotalAmountCents.toString(),
+          correctionDeltaCents: correction.correctionDeltaCents.toString(),
+          reason: correction.reason,
+          requestedByUserId: correction.requestedByUserId,
+          confirmedByUserId: correction.confirmedByUserId,
+          confirmedAt: correction.confirmedAt,
+          createdAt: correction.createdAt
         }))
-      ].sort((left, right) => left.code.localeCompare(right.code)),
-      capacity: {
-        paidAmountCents: capacity.capacity.paidAmountCents.toString(),
-        refundedAmountCents: capacity.capacity.refundedAmountCents.toString(),
-        netPaidAmountCents: capacity.capacity.netPaidAmountCents.toString(),
-        outstandingCommittedAmountCents: capacity.capacity.outstandingCommittedAmountCents.toString(),
-        availableAmountCents: capacity.capacity.availableAmountCents.toString(),
-        payableNowAmountCents: capacity.capacity.payableNowAmountCents.toString(),
-        overpaidAmountCents: capacity.capacity.overpaidAmountCents.toString(),
-        suspended: capacity.capacity.suspended,
-        suspendReason: capacity.capacity.suspendReason
-      },
-      costContribution: {
-        originalTotalAmountCents: row.totalAmountCents.toString(),
-        effectiveTotalAmountCents: row.effectiveTotalAmountCents.toString(),
-        confirmedCostAmountCents: row.costVersion > 0 ? row.effectiveTotalAmountCents.toString() : "0",
-        costVersion: row.costVersion,
-        note: row.costVersion > 0 ? "整批成本只按首个付款/报销确认一次；多付退款只改净付款与容量，不减已确认采购成本" : "首批付款或垫付报销通过时确认整批成本"
-      },
-      refunds: [
-        ...spotRefunds.map((refund) => ({
-          id: refund.id,
-          executionType: "spot_procurement_payment_execution" as const,
-          executionId: refund.spotProcurementPaymentExecutionId,
-          paymentId: refund.spotProcurementPaymentExecutionId ? spotExecutionPayment.get(refund.spotProcurementPaymentExecutionId) ?? null : null,
-          amountCents: refund.amountCents.toString(),
-          receivedAt: refund.receivedAt,
-          reason: refund.reason,
-          accountId: refund.accountId,
-          recordedByUserId: refund.recordedByUserId
-        })),
-        ...claimRefunds.map((refund) => ({
-          id: refund.id,
-          executionType: "expense_claim_payment_execution" as const,
-          executionId: refund.expenseClaimPaymentExecutionId,
-          paymentId: refund.expenseClaimPaymentExecutionId ? claimExecutionClaim.get(refund.expenseClaimPaymentExecutionId) ?? null : null,
-          amountCents: refund.amountCents.toString(),
-          receivedAt: refund.receivedAt,
-          reason: refund.reason,
-          accountId: refund.accountId,
-          recordedByUserId: refund.recordedByUserId
-        }))
-      ].sort((left, right) => left.receivedAt.getTime() - right.receivedAt.getTime()),
-      corrections: corrections.map((correction) => ({
-        id: correction.id,
-        status: correction.status,
-        originalTotalAmountCents: correction.originalTotalAmountCents.toString(),
-        correctedTotalAmountCents: correction.correctedTotalAmountCents.toString(),
-        correctionDeltaCents: correction.correctionDeltaCents.toString(),
-        reason: correction.reason,
-        requestedByUserId: correction.requestedByUserId,
-        confirmedByUserId: correction.confirmedByUserId,
-        confirmedAt: correction.confirmedAt,
-        createdAt: correction.createdAt
-      }))
-    };
+      };
+    });
   }
 
   private async calculateCapacityInTransaction(tx: Prisma.TransactionClient, row: BatchRow) {

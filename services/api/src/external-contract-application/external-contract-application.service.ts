@@ -119,7 +119,7 @@ export class ExternalContractApplicationService {
 
     const rows = await this.prisma.externalContractApplication.findMany({
       where,
-      include: { files: { orderBy: [{ fileRole: "asc" }, { displayOrder: "asc" }] } },
+      include: { files: { select: { fileRole: true } } },
       orderBy: [{ createdAt: "desc" }]
     });
 
@@ -509,7 +509,7 @@ export class ExternalContractApplicationService {
     const draftFileIds = uniqueTrimmedList(input.draftFileIds ?? []);
 
     const created = await this.prisma.$transaction(async (tx) => {
-      await lockMasterDataRow(tx, "Project", input.projectId);
+      await lockMasterDataRow(tx, "Project", input.projectId, "share");
       const project = await tx.project.findFirst({
         where: { id: input.projectId, isActive: true },
         select: { id: true }

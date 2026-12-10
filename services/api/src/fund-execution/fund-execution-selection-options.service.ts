@@ -12,6 +12,7 @@ import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service";
+import { findUnclaimedBankObservationsByDirection } from "../database/unclaimed-bank-observations";
 import { readAffiliateSnapshot } from "../operating-ledger/formal-operating-source.helpers";
 import {
   assertCompleteFundExecutionSelectionSet,
@@ -312,7 +313,7 @@ export class FundExecutionSelectionOptionsService {
     const selections = matchedPlans[0]!;
     const projectIds = [...new Set(selections.map((selection) => selection.optionSnapshot.line.projectId))].sort();
     for (const id of projectIds) {
-      await lockMasterDataRow(tx, "Project", id);
+      await lockMasterDataRow(tx, "Project", id, "share");
       if (!await tx.project.findUnique({ where: { id, isActive: true }, select: { id: true } })) {
         throw new ConflictException("项目已停用，请刷新资金分类选项");
       }
@@ -657,19 +658,12 @@ export class FundExecutionSelectionOptionsService {
     db: PrismaService | FundExecutionTransaction,
     direction?: "inflow" | "outflow" | "each_direction"
   ): Promise<readonly ObservationCandidate[]> {
-    const claims = [...await db.companyTransferBankClaim.findMany({select:{observationId:true}}),...await db.contractBankEventClaim.findMany({select:{observationId:true}}),...await db.bankTransactionClaim.findMany({select:{observationId:true}}),...await db.contractProxyBankClaim.findMany({select:{observationId:true}})];
-    const load = (candidateDirection?: "inflow" | "outflow") =>
-      db.verifiedBankTransactionObservation.findMany({
-        where: {
-          id: { notIn: claims.map(({ observationId }) => observationId) },
-          ...(candidateDirection ? { direction: candidateDirection } : {})
-        },
-        orderBy: [{ occurredAt: "desc" }, { id: "asc" }],
-        take: 100
-      });
     const observations = direction === "each_direction"
-      ? (await Promise.all([load("inflow"), load("outflow")])).flat()
-      : await load(direction);
+      ? (await Promise.all([
+          findUnclaimedBankObservationsByDirection(db, "inflow", 100),
+          findUnclaimedBankObservationsByDirection(db, "outflow", 100)
+        ])).flat()
+      : await findUnclaimedBankObservationsByDirection(db, direction, 100);
     return observations.filter(
       (observation) =>
         (observation.direction === "inflow" ||

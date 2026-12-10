@@ -20,18 +20,28 @@ export function accountClientAddress(request: AccountHttpRequest) {
     ? forwarded : peer;
 }
 
+const AUTH_RATE_LIMIT_PRUNE_INTERVAL_MS = 5 * 60 * 1000;
+
 @Injectable()
 export class AuthRateLimitService {
+  private lastPrunedAt = 0;
+
   constructor(private readonly prisma: PrismaService) {}
 
   async take(limits: Array<{ scope: string; value: string; seconds: number; max: number }>, request?: object) {
     const now = Date.now();
+    const shouldPrune = now - this.lastPrunedAt >= AUTH_RATE_LIMIT_PRUNE_INTERVAL_MS;
     const phase = observeTask12AuthTransaction(request);
     let allowed: boolean;
+    let pruned = false;
     try { allowed = await this.prisma.$transaction(async (tx) => {
-      phase.step("CALLBACK_ENTERED");phase.step("DELETE_PENDING");
-      await tx.authRateLimit.deleteMany({ where: { expiresAt: { lt: new Date(now - 86400_000) } } });
-      phase.step("DELETE_RETURNED");
+      phase.step("CALLBACK_ENTERED");
+      if (shouldPrune) {
+        phase.step("DELETE_PENDING");
+        await tx.authRateLimit.deleteMany({ where: { expiresAt: { lt: new Date(now - 86400_000) } } });
+        phase.step("DELETE_RETURNED");
+        pruned = true;
+      }
       let ordinal=0;
       for (const limit of limits) {
         const window = Math.floor(now / (limit.seconds * 1000));
@@ -46,6 +56,7 @@ export class AuthRateLimitService {
       }
       phase.step("CALLBACK_RETURNED");return true;
     });phase.step("TX_RESOLVED");
+    if (pruned) this.lastPrunedAt = now;
     } catch(error) { phase.capture(error);throw error; }
     if (!allowed) throw new HttpException("操作过于频繁，请稍后再试或联系管理员", 429);
   }

@@ -42,10 +42,32 @@ export class ContractClassificationPreflightService {
    if(facts.length>10000)throw new BadRequestException("历史范围超过预检上限，请分批核对，不能按部分结果认定完整");
    const differences=[];
    let hasV2=facts.some(f=>f.numericProtocolVersion===2);
+   const factCountBySourceType = new Map<string, number>();
+   for (const fact of facts) {
+    factCountBySourceType.set(fact.sourceType, (factCountBySourceType.get(fact.sourceType) ?? 0) + 1);
+   }
+   const batchedSnapshotsBySourceType = new Map<string, Map<string, Awaited<ReturnType<ReturnType<OperatingSourceAdapterRegistry["require"]>["readProjectSnapshots"]>>[number]>>();
+   for (const [sourceType, count] of factCountBySourceType.entries()) {
+    if (count < 2) continue;
+    const adapter = this.registry.require(sourceType);
+    if (typeof adapter.readProjectSnapshots !== "function") continue;
+    try {
+     const snapshots = await adapter.readProjectSnapshots(tx, projectId);
+     batchedSnapshotsBySourceType.set(
+      sourceType,
+      new Map(snapshots.map((snapshot) => [snapshot.sourceBusinessId, snapshot]))
+     );
+    } catch {
+     // Fallback to per-fact readSourceSnapshot for this sourceType so individual row diagnostics stay intact.
+    }
+   }
    for(const fact of facts){
     const adapter=this.registry.require(fact.sourceType);
     try {
-     const source=await adapter.readSourceSnapshot(tx,{projectId,sourceType:fact.sourceType,sourceBusinessId:fact.sourceBusinessId});
+     const batched = batchedSnapshotsBySourceType.get(fact.sourceType);
+     const source = batched?.has(fact.sourceBusinessId)
+      ? batched.get(fact.sourceBusinessId)!
+      : await adapter.readSourceSnapshot(tx,{projectId,sourceType:fact.sourceType,sourceBusinessId:fact.sourceBusinessId});
      if(!source){differences.push({reference:fact.sourceBusinessCode,status:"原业务依据缺失",relationship:CONTRACT_RELATIONSHIP_LABELS[operatingContractRelationship(fact.sourceType,fact.sourceSnapshot)],...preflightAmountFields(fact,"before"),afterAmountCents:null,reason:"需要专业核对原单据与已冻结事实，不自动删除或覆盖"});continue;}
      const next=adapter.toOperatingFactInput(source).input;
      if(next.numericProtocolVersion===2)hasV2=true;
@@ -54,27 +76,56 @@ export class ContractClassificationPreflightService {
      differences.push({reference:fact.sourceBusinessCode,status:"资料不足，暂不能推导",relationship:CONTRACT_RELATIONSHIP_LABELS[operatingContractRelationship(fact.sourceType,fact.sourceSnapshot)],...preflightAmountFields(fact,"before"),afterAmountCents:null,reason:"原金额保留；核对签约身份、原版本、归档与接管依据后再处理"});
     }
    }
+   const [
+    contracts,
+    affiliateContracts,
+    affiliateSettlements,
+    settlements,
+    paymentRequests,
+    proxyPayments,
+    upstreamFunds,
+    affiliatePayments,
+    contractProxyExecutions,
+    upwardReceiptMatches,
+    originalCash,
+    unclassified,
+    unsettledReviews
+   ] = await Promise.all([
+    tx.contract.findMany({where:{projectId},select:{id:true}}),
+    tx.projectAffiliateContractFact.findMany({where:{projectId,status:"confirmed"},select:{id:true}}),
+    tx.projectAffiliateSettlementFact.findMany({where:{projectId,status:"confirmed"},select:{id:true}}),
+    tx.settlement.findMany({where:{projectId,status:{in:["effective","partially_paid","paid"]}},select:{id:true}}),
+    tx.paymentRequest.findMany({where:{projectId},select:{id:true}}),
+    tx.projectProxyPayment.findMany({where:{projectId,voidedAt:null},select:{id:true}}),
+    tx.projectUpstreamFundFact.findMany({where:{projectId,status:"confirmed"},select:{id:true}}),
+    tx.projectAffiliatePaymentFact.findMany({where:{projectId,status:"confirmed"},select:{id:true}}),
+    tx.contractProxyExecution.findMany({where:{projectId,status:"confirmed"},select:{id:true}}),
+    tx.upwardReceiptMatch.findMany({where:{projectId,status:"confirmed"},select:{id:true}}),
+    tx.operatingFact.findMany({where:{projectId,status:"confirmed",sourceType:"fund_execution",actualPayerSubjectKind:"construction_enterprise",impacts:{some:{impactKind:"company_project_funds_increase",subjectKind:"participating_company"}}},select:{id:true}}),
+    tx.projectAffiliateContractFact.count({where:{projectId,counterpartyVersionId:null}}),
+    tx.contractEconomicReview.count({where:{projectId,status:{in:["pending_review","pending_finance"]}}})
+   ]);
+   const contractIds = contracts.map(r=>r.id);
+   const requestIds = paymentRequests.map(r=>r.id);
+   const [contractVersions, paymentExecutions] = await Promise.all([
+    tx.contractVersion.findMany({where:{contractId:{in:contractIds},effectiveAt:{not:null}},select:{id:true}}),
+    tx.paymentExecution.findMany({where:{paymentRequestId:{in:requestIds}},select:{id:true}})
+   ]);
    const formalSources=[
-    ...(await tx.contractVersion.findMany({where:{contractId:{in:(await tx.contract.findMany({where:{projectId},select:{id:true}})).map(r=>r.id)},effectiveAt:{not:null}},select:{id:true}})).map(r=>({type:"contract_version",id:r.id})),
-    ...(await tx.projectAffiliateContractFact.findMany({where:{projectId,status:"confirmed"},select:{id:true}})).map(r=>({type:"project_affiliate_contract_fact",id:r.id})),
-    ...(await tx.projectAffiliateSettlementFact.findMany({where:{projectId,status:"confirmed"},select:{id:true}})).map(r=>({type:"project_affiliate_settlement_fact",id:r.id})),
-    ...(await tx.settlement.findMany({where:{projectId,status:{in:["effective","partially_paid","paid"]}},select:{id:true}})).map(r=>({type:"settlement",id:r.id}))
+    ...contractVersions.map(r=>({type:"contract_version",id:r.id})),
+    ...affiliateContracts.map(r=>({type:"project_affiliate_contract_fact",id:r.id})),
+    ...affiliateSettlements.map(r=>({type:"project_affiliate_settlement_fact",id:r.id})),
+    ...settlements.map(r=>({type:"settlement",id:r.id})),
+    ...paymentExecutions.map(r=>({type:"payment_execution",id:r.id})),
+    ...proxyPayments.map(r=>({type:"project_proxy_payment",id:r.id})),
+    ...upstreamFunds.map(r=>({type:"project_upstream_fund_fact",id:r.id})),
+    ...affiliatePayments.map(r=>({type:"project_affiliate_payment_fact",id:r.id})),
+    ...contractProxyExecutions.map(r=>({type:"contract_proxy_execution",id:r.id})),
+    ...upwardReceiptMatches.map(r=>({type:"upward_receipt_match",id:r.id})),
+    ...originalCash.map(r=>({type:"fund_execution_counterparty",id:r.id}))
    ];
-   const requestIds=(await tx.paymentRequest.findMany({where:{projectId},select:{id:true}})).map(r=>r.id);
-   formalSources.push(...(await tx.paymentExecution.findMany({where:{paymentRequestId:{in:requestIds}},select:{id:true}})).map(r=>({type:"payment_execution",id:r.id})));
-   formalSources.push(...(await tx.projectProxyPayment.findMany({where:{projectId,voidedAt:null},select:{id:true}})).map(r=>({type:"project_proxy_payment",id:r.id})));
-   for(const [type,rows] of [
-    ["project_upstream_fund_fact",await tx.projectUpstreamFundFact.findMany({where:{projectId,status:"confirmed"},select:{id:true}})],
-    ["project_affiliate_payment_fact",await tx.projectAffiliatePaymentFact.findMany({where:{projectId,status:"confirmed"},select:{id:true}})],
-    ["contract_proxy_execution",await tx.contractProxyExecution.findMany({where:{projectId,status:"confirmed"},select:{id:true}})],
-    ["upward_receipt_match",await tx.upwardReceiptMatch.findMany({where:{projectId,status:"confirmed"},select:{id:true}})]
-   ] as const)formalSources.push(...rows.map(r=>({type,id:r.id})));
-   const originalCash=await tx.operatingFact.findMany({where:{projectId,status:"confirmed",sourceType:"fund_execution",actualPayerSubjectKind:"construction_enterprise",impacts:{some:{impactKind:"company_project_funds_increase",subjectKind:"participating_company"}}},select:{id:true}});
-   formalSources.push(...originalCash.map(r=>({type:"fund_execution_counterparty",id:r.id})));
    const present=new Set(facts.map(f=>`${f.sourceType}:${f.sourceBusinessId}`));
    const unprojectedFormalSources=formalSources.filter(f=>!present.has(`${f.type}:${f.id}`)).length;
-   const unclassified=await tx.projectAffiliateContractFact.count({where:{projectId,counterpartyVersionId:null}});
-   const unsettledReviews=await tx.contractEconomicReview.count({where:{projectId,status:{in:["pending_review","pending_finance"]}}});
    return {...(hasV2?{numericProtocolVersion:2 as const}:{}),projectId,readAt:new Date().toISOString(),readOnly:true,unprojectedFormalSources,checkedFacts:facts.length,unclassifiedExternalDocuments:unclassified,pendingEconomicReviews:unsettledReviews,differences,notice:"只读预检，不改历史数据、不生成经营事实。相同来源重新投影也不等于完成历史更正；正式转换与部署须单独确认。"};
   },{isolationLevel:Prisma.TransactionIsolationLevel.RepeatableRead,timeout:60000});
  }

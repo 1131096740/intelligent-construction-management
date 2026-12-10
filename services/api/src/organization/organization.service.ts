@@ -15,6 +15,7 @@ import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
+import { loadAllPositionsCached } from "../auth/position-catalog-cache";
 import type { CreateDepartmentDto } from "./dto/create-department.dto";
 import type { CreateOrganizationUserDto } from "./dto/create-organization-user.dto";
 import type { UpdateDepartmentDto } from "./dto/update-department.dto";
@@ -1237,7 +1238,7 @@ export class OrganizationService {
             mustChangePassword: true
           }
         }),
-        this.prisma.position.findMany({ select: { id: true, key: true, name: true } }),
+        loadAllPositionsCached(this.prisma),
         this.prisma.userPosition.findMany({
           select: { userId: true, positionId: true, projectId: true }
         })
@@ -1288,6 +1289,7 @@ export class OrganizationService {
 
     const globalRolesByUser = new Map<string, Set<RoleKey>>();
     const projectRolesByUserAndProject = new Map<string, Set<RoleKey>>();
+    const projectIdsWithRolesByUser = new Map<string, Set<string>>();
     const addProjectRole = (userId: string, projectId: string, key: RoleKey) => {
       if (key === "super_admin" || !projectById.has(projectId)) {
         return;
@@ -1296,6 +1298,9 @@ export class OrganizationService {
       const keys = projectRolesByUserAndProject.get(mapKey) ?? new Set<RoleKey>();
       keys.add(key);
       projectRolesByUserAndProject.set(mapKey, keys);
+      const userProjects = projectIdsWithRolesByUser.get(userId) ?? new Set<string>();
+      userProjects.add(projectId);
+      projectIdsWithRolesByUser.set(userId, userProjects);
     };
 
     for (const userPosition of userPositions) {
@@ -1330,7 +1335,9 @@ export class OrganizationService {
             (left, right) =>
               compareText(left.name, right.name) || compareText(left.key, right.key)
           );
-        const projectPositions = projects
+        const projectPositions = [...(projectIdsWithRolesByUser.get(user.id) ?? [])]
+          .map((projectId) => projectById.get(projectId))
+          .filter((project): project is NonNullable<typeof project> => Boolean(project))
           .map((project) => {
             const keys = [
               ...(projectRolesByUserAndProject.get(`${user.id}\u0000${project.id}`) ?? [])

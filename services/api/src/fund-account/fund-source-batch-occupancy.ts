@@ -62,18 +62,22 @@ export function findDescendantSourceBatchIds(
   currentSourceIds: readonly string[],
   lineageBatches: readonly LineageBatchEdge[]
 ): string[] {
+  const childrenByParent = new Map<string, string[]>();
+  for (const batch of lineageBatches) {
+    if (!batch.previousSourceBatchId) continue;
+    const list = childrenByParent.get(batch.previousSourceBatchId);
+    if (list) list.push(batch.id);
+    else childrenByParent.set(batch.previousSourceBatchId, [batch.id]);
+  }
   const reached = new Set<string>([sourceBatchId]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const batch of lineageBatches) {
-      if (
-        batch.previousSourceBatchId &&
-        reached.has(batch.previousSourceBatchId) &&
-        !reached.has(batch.id)
-      ) {
-        reached.add(batch.id);
-        grew = true;
+  const queue: string[] = [sourceBatchId];
+  for (let head = 0; head < queue.length; head += 1) {
+    const children = childrenByParent.get(queue[head]!);
+    if (!children) continue;
+    for (const childId of children) {
+      if (!reached.has(childId)) {
+        reached.add(childId);
+        queue.push(childId);
       }
     }
   }

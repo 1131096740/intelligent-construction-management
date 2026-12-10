@@ -295,18 +295,33 @@ export class FundPrincipalReturnService {
         }),
         ...proxies.map(row=>({sourceKind:"proxy_payment",sourceId:row.id,principalYuan:new RegisteredBalanceDecimal(row.amountCents.toString()).div(100).toFixed(4),projectId:row.projectId,contributorName:this.companySnapshotName(row.creditorSnapshot) ?? "原被代付公司"})),
       ];
-      const projects = await tx.project.findMany({where:{id:{in:origins.flatMap(row=>row.projectId ? [row.projectId] : [])}},select:{id:true,name:true}});
-      const rounds = await tx.approvalInstance.findMany({where:{id:{in:applications.map(row=>row.approvalInstanceId)},status:"approval_pending"}});
-      const batches = await tx.fundAccountSourceBatch.findMany({where:{id:{in:applications.flatMap(app=>app.payments.flatMap(pay=>pay.allocations.map(line=>line.sourceBatchId)))}}});
+      const originProjectIds = [...new Set(origins.flatMap(row=>row.projectId ? [row.projectId] : []))];
+      const applicationRoundIds = [...new Set(applications.map(row=>row.approvalInstanceId))];
+      const allocationBatchIds = [...new Set(applications.flatMap(app=>app.payments.flatMap(pay=>pay.allocations.map(line=>line.sourceBatchId))))];
+      const [projects, rounds, batches] = await Promise.all([
+        originProjectIds.length ? tx.project.findMany({where:{id:{in:originProjectIds}},select:{id:true,name:true}}) : Promise.resolve([]),
+        applicationRoundIds.length ? tx.approvalInstance.findMany({where:{id:{in:applicationRoundIds},status:"approval_pending"}}) : Promise.resolve([]),
+        allocationBatchIds.length ? tx.fundAccountSourceBatch.findMany({where:{id:{in:allocationBatchIds}}}) : Promise.resolve([])
+      ]);
+      const projectNameById = new Map(projects.map(project => [project.id, project.name]));
+      const roundById = new Map(rounds.map(round => [round.id, round]));
+      const batchNameById = new Map(batches.map(batch => [batch.id, batch.sourceName]));
+      const applicationsByOrigin = new Map<string, typeof applications>();
+      for (const app of applications) {
+        const key = `${app.sourceKind}\u0000${app.sourceId}`;
+        const list = applicationsByOrigin.get(key);
+        if (list) list.push(app);
+        else applicationsByOrigin.set(key, [app]);
+      }
       return {
         payableScopeKeys,
         items:[...delegated,...await Promise.all(origins.map(async origin=>{
-          const rows = applications.filter(row=>row.sourceKind === origin.sourceKind && row.sourceId === origin.sourceId);
+          const rows = applicationsByOrigin.get(`${origin.sourceKind}\u0000${origin.sourceId}`) ?? [];
           const balance = this.amounts(origin.principalYuan,rows);
-          return {...origin,...balance,projectName:projects.find(project=>project.id === origin.projectId)?.name ?? null,
+          return {...origin,...balance,projectName:(origin.projectId ? projectNameById.get(origin.projectId) : undefined) ?? null,
             canApply:origin.sourceKind !== "proxy_payment" && globalRoles.includes("comprehensive_director") && new RegisteredBalanceDecimal(balance.availableYuan).gt(0),
             applications:await Promise.all(rows.map(async row=>{
-              const round = rounds.find(round=>round.id === row.approvalInstanceId);
+              const round = roundById.get(row.approvalInstanceId);
               const approved = ["approved","partially_paid"].includes(row.status);
               const approvalDuties: Array<{nodeIndex:number;roleKeys:RoleKey[];requiresSelfPassword:boolean}> = [];
               if (round && isParallelApprovalRound(round.frozenNodes)) {
@@ -325,7 +340,7 @@ export class FundPrincipalReturnService {
                 canReduce:approved && globalRoles.includes("finance_director"),canPay:approved && payableScopeKeys.length>0,
                 payments:row.payments.map(pay=>({id:pay.id,amountYuan:pay.amountYuan.toFixed(4),paidOn:pay.paidOn,scopeKey:pay.scopeKey,evidenceReference:pay.evidenceReference,
                   sourceAllocations:pay.allocations.map(line=>({sourceBatchId:line.sourceBatchId,
-                    sourceLabel:batches.find(batch=>batch.id === line.sourceBatchId)?.sourceName ?? "原资金来源待核对",amountYuan:line.amountYuan.toFixed(4)})),
+                    sourceLabel:batchNameById.get(line.sourceBatchId) ?? "原资金来源待核对",amountYuan:line.amountYuan.toFixed(4)})),
                 })),
               };
             })),
@@ -350,9 +365,15 @@ export class FundPrincipalReturnService {
     const applications = await tx.registeredPrincipalReturnApplication.findMany({where:{
       approvalInstanceId:{in:rounds.map(round=>round.id)},status:"pending",
     }});
+    const roundById = new Map(rounds.map(candidate => [candidate.id, candidate]));
+    const delegatedProjectIds = [...new Set(applications.flatMap(row => row.projectId ? [row.projectId] : []))];
+    const delegatedProjects = delegatedProjectIds.length
+      ? await tx.project.findMany({ where: { id: { in: delegatedProjectIds } }, select: { id: true, name: true } })
+      : [];
+    const delegatedProjectNameById = new Map(delegatedProjects.map(project => [project.id, project.name]));
     return (await Promise.all(applications.map(async row=>{
       if (row.createdByUserId === actor || (row.projectId && directProjectIds.includes(row.projectId))) return null;
-      const round = rounds.find(candidate=>candidate.id === row.approvalInstanceId);
+      const round = roundById.get(row.approvalInstanceId);
       if (!round || round.businessId !== row.id || !isParallelApprovalRound(round.frozenNodes)) return null;
       const nodes = round.frozenNodes;
       const approvalDuties: Array<{nodeIndex:number;roleKeys:RoleKey[];requiresSelfPassword:boolean}> = [];
@@ -364,10 +385,9 @@ export class FundPrincipalReturnService {
         }
       }
       if (!approvalDuties.length) return null;
-      const project = row.projectId ? await tx.project.findUnique({where:{id:row.projectId},select:{name:true}}) : null;
       return {
         delegatedOnly:true,sourceKind:row.sourceKind,sourceId:row.id,contributorName:row.contributorName,projectId:null,
-        projectName:project?.name ?? null,principalYuan:null,paidYuan:null,reservedYuan:null,availableYuan:null,canApply:false,
+        projectName:(row.projectId ? delegatedProjectNameById.get(row.projectId) : undefined) ?? null,principalYuan:null,paidYuan:null,reservedYuan:null,availableYuan:null,canApply:false,
         applications:[{id:row.id,status:row.status,revision:row.revision,approvalInstanceId:round.id,
           requestedYuan:row.requestedYuan.toFixed(4),approvedYuan:null,paidYuan:row.paidYuan.toFixed(4),approvalDuties,
           canApprove:true,canWithdraw:false,canReduce:false,canPay:false,payments:[]}],

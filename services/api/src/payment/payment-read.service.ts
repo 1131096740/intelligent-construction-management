@@ -11,7 +11,12 @@ import {
 } from "./affiliate-contract-payment-capacity";
 import { SETTLEMENT_PAYMENT_CONTRACT_TYPES } from "./payment-request-common";
 import { isConfirmedTextAgreementContract, PAYMENT_TEXT_AGREEMENT_BASIS, readDirectPaymentContractLimit, readTextPaymentAgreement } from "./payment-text-agreement";
-import { sensitiveBusinessReadAllowed, hasSensitiveLedgerReadRole } from "../auth/sensitive-business-read";
+import {
+  sensitiveBusinessReadAllowed,
+  sensitiveBusinessReadAllowedBatch,
+  hasSensitiveLedgerReadRole
+} from "../auth/sensitive-business-read";
+import { loadPositionsByIdsCached } from "../auth/position-catalog-cache";
 import { isActiveSuperAdmin } from "../auth/super-admin-check";
 import type { Prisma } from "@prisma/client";
 import { ApprovalFormService } from "../approval/approval-form.service";
@@ -481,9 +486,26 @@ export class PaymentReadService {
       ...(options?.all ? {} : { take }),
       orderBy: { updatedAt: "desc" }
     });
-    const payments = options?.actorUserId ? (await Promise.all(allPayments.map(async row =>
-      await sensitiveBusinessReadAllowed(this.prisma, "payment_request", row.id, options.actorUserId!, await this.actorRoleKeys(options.actorUserId, row.projectId)) ? row : null
-    ))).filter((row): row is NonNullable<typeof row> => row !== null) : allPayments;
+    const roleKeysByProject = options?.actorUserId
+      ? await this.actorRoleKeysByProject(
+          options.actorUserId,
+          allPayments.map((row) => row.projectId)
+        )
+      : new Map<string, RoleKey[]>();
+    const allowedPaymentIds = options?.actorUserId
+      ? await sensitiveBusinessReadAllowedBatch(
+          this.prisma,
+          "payment_request",
+          options.actorUserId,
+          allPayments.map((row) => ({
+            businessId: row.id,
+            roleKeys: roleKeysByProject.get(row.projectId) ?? []
+          }))
+        )
+      : null;
+    const payments = allowedPaymentIds
+      ? allPayments.filter((row) => allowedPaymentIds.has(row.id))
+      : allPayments;
     const historicalClient = this.prisma as unknown as {
       contractTakeover?: {
         findMany(args: unknown): Promise<Array<{
@@ -541,9 +563,24 @@ export class PaymentReadService {
           orderBy: { activatedAt: "desc" }
         })
       : [];
-    const historicalTakeovers = options?.actorUserId ? (await Promise.all(allHistoricalTakeovers.map(async row =>
-      hasSensitiveLedgerReadRole("payment_request", await this.actorRoleKeys(options.actorUserId, row.projectId)) ? row : null
-    ))).filter((row): row is NonNullable<typeof row> => row !== null) : allHistoricalTakeovers;
+    let historicalTakeovers = allHistoricalTakeovers;
+    if (options?.actorUserId && allHistoricalTakeovers.length) {
+      const missingTakeoverProjectIds = allHistoricalTakeovers
+        .map((row) => row.projectId)
+        .filter((projectId) => !roleKeysByProject.has(projectId));
+      if (missingTakeoverProjectIds.length) {
+        const extraRoles = await this.actorRoleKeysByProject(
+          options.actorUserId,
+          missingTakeoverProjectIds
+        );
+        for (const [projectId, roles] of extraRoles.entries()) {
+          roleKeysByProject.set(projectId, roles);
+        }
+      }
+      historicalTakeovers = allHistoricalTakeovers.filter((row) =>
+        hasSensitiveLedgerReadRole("payment_request", roleKeysByProject.get(row.projectId) ?? [])
+      );
+    }
     const takeoverIds = historicalTakeovers.map(
       (takeover) => takeover.id
     );
@@ -3080,6 +3117,26 @@ export class PaymentReadService {
     };
   }
 
+  private async actorRoleKeysByProject(
+    actorUserId: string | undefined,
+    rawProjectIds: readonly string[]
+  ): Promise<Map<string, RoleKey[]>> {
+    const projectIds = Array.from(new Set(rawProjectIds.filter(Boolean)));
+    if (!actorUserId || !this.projectVisibility || !projectIds.length) {
+      return new Map();
+    }
+    if (typeof this.projectVisibility.effectiveRoleKeysByProject === "function") {
+      return this.projectVisibility.effectiveRoleKeysByProject(actorUserId, projectIds);
+    }
+    const entries = await Promise.all(
+      projectIds.map(async (projectId) => [
+        projectId,
+        await this.projectVisibility!.effectiveRoleKeys(actorUserId, projectId)
+      ] as const)
+    );
+    return new Map(entries);
+  }
+
   private async actorRoleKeys(actorUserId: string | undefined, projectId: string): Promise<RoleKey[]> {
     if (!actorUserId || !this.projectVisibility) {
       return [];
@@ -3118,10 +3175,7 @@ export class PaymentReadService {
       ...new Set(projectPositions.map((position) => position.positionId))
     ];
     if (positionIds.length === 0) return false;
-    const positions = await this.prisma.position.findMany({
-      where: { id: { in: positionIds } },
-      select: { key: true }
-    });
+    const positions = await loadPositionsByIdsCached(this.prisma, positionIds);
     return positions.some((position) => position.key === "finance_staff");
   }
 
