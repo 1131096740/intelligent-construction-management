@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
+import {
+  LEDGER_STICKY_HEADER_AFFIX,
+  formatCentsBigIntYuan,
+  sumCentsValues,
+  sumDisplayAmounts
+} from "../../lib/ledger-totals";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
 import {
   downloadProcurementLedger,
   fetchProcurementList,
@@ -28,8 +35,10 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import ProcurementDraftDrawer from "./components/ProcurementDraftDrawer.vue";
 
+const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const isCompact = useCompactViewport(720);
@@ -39,6 +48,13 @@ const rows = ref<ProcurementListItem[]>([]);
 const canCreate = ref(false);
 
 const createVisible = ref(false);
+const generalProcurementLeaveGuard = useUnsavedChangesGuard({
+  isDirty: computed(() => createVisible.value),
+  message: "当前综合采购新建窗口仍在编辑中，离开后未保存的内容将丢失，确定要离开吗？"
+});
+watch(createVisible, (open) => {
+  if (open) generalProcurementLeaveGuard.resetSubmitted();
+});
 const options = ref<ProcurementOptions | null>(null);
 const total = ref(0);
 const currentPage = ref(1);
@@ -51,6 +67,62 @@ const projectFilter = ref("");
 const dateFrom = ref("");
 const dateTo = ref("");
 const keyword = ref("");
+let syncingExternalQuery = false;
+const gpUrlSync = useUrlQuerySync({
+  route,
+  router,
+  fields: {
+    status: {
+      type: "enum",
+      state: statusFilter,
+      allowed: [
+        "all",
+        "drafts",
+        "approval_pending",
+        "approved_pending_procurement",
+        "closed",
+        "approved_pending_archive",
+        "archived",
+        "abandoned"
+      ],
+      defaultValue: "all",
+      debounceMs: 0
+    },
+    scope: {
+      type: "enum",
+      state: scopeFilter,
+      allowed: ["all", "project", "company_daily"],
+      defaultValue: "all",
+      debounceMs: 0
+    },
+    q: { type: "string", state: keyword },
+    page: { type: "page", state: currentPage }
+  },
+  onExternalSync: () => {
+    syncingExternalQuery = true;
+    void load(currentPage.value);
+    queueMicrotask(() => {
+      syncingExternalQuery = false;
+    });
+  }
+});
+function openCreateDialog() {
+  gpUrlSync.flush();
+  createVisible.value = true;
+}
+const gpPageFootData = computed(() => {
+  if (!rows.value.length) return [];
+  const estimated = sumDisplayAmounts(rows.value.map((row) => estimatedAmountText(row)));
+  const actual = sumCentsValues(rows.value.map((row) => row.actualAmountCents));
+  const firstColKey = String(visibleTableColumns.value[0]?.colKey ?? "code");
+  return [
+    {
+      [firstColKey]: `本页合计（${rows.value.length} 笔）`,
+      estimatedAmount: estimated.count > 0 ? formatCentsBigIntYuan(estimated.totalCents) : "—",
+      actualAmount: actual.count > 0 ? formatCentsBigIntYuan(actual.totalCents) : "—"
+    }
+  ];
+});
 const tableSort = ref<PersonalTableSort | null>(null);
 const showColumnSettings = ref(false);
 const advancedFiltersOpen = ref(false);
@@ -369,8 +441,10 @@ async function confirmExport() {
 }
 
 watch(preferenceKey, loadPreferences, { immediate: true });
-watch([statusFilter, scopeFilter, projectFilter, dateFrom, dateTo], () => void load(1));
-onMounted(() => void load());
+watch([statusFilter, scopeFilter, projectFilter, dateFrom, dateTo], () => {
+  if (!syncingExternalQuery) void load(1);
+});
+onMounted(() => void load(currentPage.value));
 </script>
 
 <template>
@@ -390,7 +464,7 @@ onMounted(() => void load());
         v-if="canCreate"
         theme="primary"
         size="small"
-        @click="createVisible = true"
+        @click="openCreateDialog"
       >
         新建综合采购申请
       </t-button>
@@ -563,6 +637,8 @@ onMounted(() => void load());
             table-layout="fixed"
             :columns="visibleTableColumns"
             :data="rows"
+            :foot-data="gpPageFootData"
+            :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
             :loading="loading"
             :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
             horizontal-scroll-affixed-bottom

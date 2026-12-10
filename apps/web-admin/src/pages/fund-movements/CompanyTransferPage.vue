@@ -17,6 +17,7 @@ import {uploadPrivateFile,downloadPrivateFileByTicket} from "../../api/core-flow
 import {formatUnknownApiError} from "../../api/error-message";
 import {formatBeijingDate} from "../../lib/date-display";
 import {centsTextToYuanText,yuanTextToCentsText} from "../../lib/money";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { roleLabels } from "../settings/approval-flow-readonly.config";
 const auth = useAuthStore();
 const mobileMedia = typeof window !== "undefined" && typeof window.matchMedia === "function"
@@ -46,6 +47,20 @@ function closeTransferDetail() {
 }
 const mode=ref(""),selected=ref<TransferRow|null>(null),password=ref(""),comment=ref(""),bank=ref(""),outgoing=ref(""),banks=ref<Array<{value:string;label:string}>>([]),file=ref<File|null>(null),fileId=ref("");let openedOriginal=false,generation=0,key=crypto.randomUUID();
 const form=reactive({kind:"storage",sourceCompanyId:"",destinationCompanyId:"",repaymentDebtorCompanyId:"",sourceProjectId:"",destinationProjectId:"",sourceAccount:"",destinationAccount:"",amountYuan:"",original:"",reason:""});
+const transferLeaveGuard = useUnsavedChangesGuard({
+  isDirty: computed(
+    () =>
+      mode.value === "create" &&
+      Boolean(
+        form.sourceCompanyId ||
+        form.destinationCompanyId ||
+        form.amountYuan.trim() ||
+        form.reason.trim() ||
+        file.value
+      )
+  ),
+  message: "当前公司互转申请表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
+});
 const projectOptions=computed(()=>[...(data.value?.canUseOwnFunds?[{value:"",label:"公司自有资金"}]:[]),...(data.value?.projects??[]).map(p=>({value:p.id,label:p.name}))]);
 const companyOptions=computed(()=>(data.value?.companies??[]).map(c=>({value:c.id,label:c.name})));
 const payerCompanyOptions=computed(()=>(data.value?.payerCompanies??data.value?.companies??[]).map(c=>({value:c.id,label:c.name})));
@@ -219,7 +234,7 @@ async function loadTransferDetail() {
   }
 }
 function originalChanged(){const legacy=data.value?.legacyOptions.find(r=>`${r.legacyType}:${r.id}`===form.original);if(legacy)Object.assign(form,{sourceCompanyId:legacy.sourceCompanyId,destinationCompanyId:legacy.destinationCompanyId,repaymentDebtorCompanyId:legacy.sourceCompanyId,sourceProjectId:legacy.sourceProjectId,destinationProjectId:legacy.destinationProjectId});const [kind,id]=form.original.split(":");const loan=data.value?.originalLoans.find(r=>r.id===id),proxy=data.value?.originalProxies.find(r=>r.id===id);if(kind==="loan"&&loan)Object.assign(form,{sourceCompanyId:loan.destinationCompanyId,destinationCompanyId:loan.sourceCompanyId,repaymentDebtorCompanyId:loan.destinationCompanyId,sourceProjectId:loan.destinationProjectId??"",destinationProjectId:loan.sourceProjectId??""});if(kind==="proxy"&&proxy)Object.assign(form,{sourceCompanyId:proxy.source.debtor.id,destinationCompanyId:proxy.source.actualPayer.id,repaymentDebtorCompanyId:proxy.source.debtor.id,sourceProjectId:proxy.projectId,destinationProjectId:proxy.projectId});}
-async function start(action:string,row:TransferRow|null=null,fromOriginal=false){fixedOriginal.value=fromOriginal;approvalDuty.value=null;selected.value=row;password.value="";comment.value="";bank.value="";outgoing.value="";file.value=null;fileId.value="";form.sourceAccount="";form.destinationAccount="";key=crypto.randomUUID();mode.value=action;if(row&&["outgoing","incoming","returned","settled_return"].includes(action)){try{banks.value=await fetchCompanyTransferBanks(row.id,action);}catch(e){error.value=formatUnknownApiError(e,"银行流水读取失败");}}}
+async function start(action:string,row:TransferRow|null=null,fromOriginal=false){if(action==="create")transferLeaveGuard.resetSubmitted();fixedOriginal.value=fromOriginal;approvalDuty.value=null;selected.value=row;password.value="";comment.value="";bank.value="";outgoing.value="";file.value=null;fileId.value="";form.sourceAccount="";form.destinationAccount="";key=crypto.randomUUID();mode.value=action;if(row&&["outgoing","incoming","returned","settled_return"].includes(action)){try{banks.value=await fetchCompanyTransferBanks(row.id,action);}catch(e){error.value=formatUnknownApiError(e,"银行流水读取失败");}}}
 function choose(e:Event){file.value=(e.target as HTMLInputElement).files?.[0]??null;fileId.value="";}
 async function save() {
   if (busy.value) return;
@@ -249,6 +264,7 @@ async function save() {
         idempotencyKey,
         confirmationPassword,
       }, originalSource);
+      transferLeaveGuard.markSubmitted();
     } else if (["approve", "reject", "withdraw"].includes(mode.value)) {
       if (approvalDuty.value?.requiresSelfPassword && (!comment.value.trim() || !password.value)) {
         throw new Error("请填写自审原因并输入本人密码");

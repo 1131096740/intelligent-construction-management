@@ -510,6 +510,7 @@ import BusinessMobileCards, { type BusinessMobileCard } from "../../components/B
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import {
   activateOperatingTakeover,
   addOperatingTakeoverAttachmentGroup,
@@ -611,6 +612,17 @@ const confirmationProfession = ref<OperatingTakeoverProfession>("finance");
 const activationDialogVisible = ref(false);
 const actionSubmitting = ref(false);
 const deleteBatchError = ref("");
+const operatingTakeoverLeaveGuard = useUnsavedChangesGuard({
+  isDirty: computed(
+    () =>
+      draftDialogVisible.value ||
+      rowEditDialogVisible.value ||
+      draftRows.value.length > 0 ||
+      pendingRows.value.length > 0 ||
+      Boolean(pendingSourceFile.value)
+  ),
+  message: "当前历史经营接管有尚未生成批次的录入内容，离开后将丢失，确定要离开吗？"
+});
 
 const sceneOptions = computed(() => scenes.value.map((scene) => ({ label: scene.name, value: scene.key })));
 const selectedScene = computed(() => scenes.value.find((scene) => scene.key === selectedSceneKey.value));
@@ -785,7 +797,9 @@ async function createBatch() {
       });
     if (generation !== uploadGeneration) return;
     detail.value = created; pendingSourceFile.value = null;
+    operatingTakeoverLeaveGuard.markSubmitted();
     batches.value = await fetchOperatingTakeoverBatches(projectId);
+    operatingTakeoverLeaveGuard.resetSubmitted();
   } catch (error) {
     if (generation === uploadGeneration) sourceError.value = localUploadError(error, "生成批次失败，请稍后重试");
   } finally { submitting.value = false; }

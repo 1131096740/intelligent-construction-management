@@ -206,6 +206,7 @@
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { computed, onMounted, reactive, ref } from "vue";
 import {
   listApprovalDelegations,
@@ -244,7 +245,16 @@ const saving = ref(false);
 const createError = ref("");
 const messageTheme = ref<"success" | "error">("error");
 const recipientGeneration = ref(0);
-function openCreate() {recipientGeneration.value++;Object.assign(draft, {resourceId: "", toUserId: "", startsAt: "", endsAt: ""}); recipients.value=[]; createError.value=""; createVisible.value=true;}
+function openCreate() {delegationLeaveGuard.resetSubmitted();recipientGeneration.value++;Object.assign(draft, {resourceId: "", toUserId: "", startsAt: "", endsAt: ""}); recipients.value=[]; createError.value=""; createVisible.value=true;}
+
+const delegationLeaveGuard = useUnsavedChangesGuard({
+  isDirty: computed(
+    () =>
+      createVisible.value &&
+      Boolean(draft.resourceId || draft.toUserId || draft.startsAt || draft.endsAt)
+  ),
+  message: "当前审批委托申请尚未保存，离开后已填写的信息将丢失，确定要离开吗？"
+});
 async function loadRecipients() {
   const own = ++recipientGeneration.value; const dutyId = draft.resourceId; draft.toUserId=""; recipients.value=[];
   try {const rows = await fetchApprovalDelegationUserOptions(dutyId); if (own === recipientGeneration.value && dutyId === draft.resourceId) recipients.value=rows.map(row=>({value:row.id,label:row.name}));}
@@ -306,7 +316,9 @@ async function saveDelegation() {
     const input = delegationInput.value;
     saving.value=true;
     await createDelegationWithCapability(input);
+    delegationLeaveGuard.markSubmitted();
     createVisible.value=false;messageTheme.value="success";message.value="委托已保存，本人与受托人均可办理当前职责。";await loadDelegations();
+    delegationLeaveGuard.resetSubmitted();
   } catch(error){createError.value=formatUnknownApiError(error, "委托保存失败，请重试");}finally{saving.value=false;}
 }
 async function revoke(id:string) {

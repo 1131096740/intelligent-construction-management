@@ -136,14 +136,28 @@
           {{ homeChrome ? "建工智管" : activeTitle }}
         </span>
         <div class="header-tools">
-          <router-link
-            v-if="!compactNavigation && canGlobalSearch"
-            class="header-search-link"
-            to="/全局搜索"
+          <t-button
+            v-if="!compactNavigation"
+            variant="text"
+            class="header-search-link jg-cmd-trigger"
+            aria-label="打开快捷跳转面板"
+            @click="commandPaletteOpen = true"
           >
-            <JgNavIcon name="search" :size="14" />
-            <span>全局搜索</span>
-          </router-link>
+            <span class="header-search-link__inner">
+              <JgNavIcon name="search" :size="14" />
+              <span>快捷跳转 / 搜索</span>
+              <kbd class="jg-cmd-trigger__kbd">{{ commandShortcutHint }}</kbd>
+            </span>
+          </t-button>
+          <t-button
+            v-else
+            variant="text"
+            class="header-compact-search jg-cmd-trigger"
+            aria-label="快捷搜索"
+            @click="commandPaletteOpen = true"
+          >
+            <JgNavIcon name="search" :size="18" />
+          </t-button>
           <WorkItemNotifications
             v-if="auth.user?.id && workbenchChrome"
             id="workbench-header-notices"
@@ -253,7 +267,13 @@
           @click="go('/审批中心')"
         >
           <span class="mobile-bottom__item">
-            <JgNavIcon name="approval" :size="18" />
+            <t-badge
+              :count="approvalTodoCount"
+              :max-count="99"
+              size="small"
+            >
+              <JgNavIcon name="approval" :size="18" />
+            </t-badge>
             <span>待办审批</span>
           </span>
         </t-button>
@@ -284,6 +304,13 @@
         </t-button>
       </nav>
     </t-layout>
+    <JgCommandPalette
+      v-model:visible="commandPaletteOpen"
+      :user-id="auth.user?.id"
+      :role-keys="auth.user?.roleKeys"
+      :global-role-keys="auth.user?.globalRoleKeys"
+      @launch-external="handleExternalNavigation"
+    />
     <div
       v-if="screenWatermarkContent"
       class="jg-screen-watermark-layer"
@@ -318,9 +345,15 @@ import { useAuthStore } from "../auth/auth.store";
 import { useWorkItemsStore } from "../stores/work-items.store";
 import { attemptStaleChunkReload, isStaleChunkError } from "./chunk-reload-guard";
 import BusinessNavigation from "../components/BusinessNavigation.vue";
+import JgCommandPalette from "../components/JgCommandPalette.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
 import SiteFilingFooter from "../components/SiteFilingFooter.vue";
 import { canOpenJxcSystem, openJxcSystem } from "../integrations/jxc-sso";
+import {
+  classifyRecentRecordPath,
+  clearRecentCommandRecords,
+  recordRecentCommandRecord
+} from "../lib/command-palette";
 import { roleLabels } from "../pages/settings/approval-flow-readonly.config";
 import { visibleAdminNavigationGroups, type AdminNavigationItem } from "../routes/route-records";
 import { clearLegacyRecentBusinessRoutes } from "./legacy-layout-storage";
@@ -340,18 +373,35 @@ const compactNavigation = ref(compactNavigationQuery.matches);
 const homeChrome = computed(() => route.path === "/首页");
 const workbenchChrome = computed(() => true);
 const navigationOpen = ref(false);
-const sidebarCollapsed = ref(false);
+const commandPaletteOpen = ref(false);
+function readSidebarCollapsed(userId: string | null | undefined): boolean {
+  if (!userId || typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(`jg:sidebar-collapsed:${userId}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+const sidebarCollapsed = ref(readSidebarCollapsed(auth.user?.id));
+const commandShortcutHint = computed(() =>
+  typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent)
+    ? "⌘K"
+    : "Ctrl K"
+);
 const navigationToggle = ref<{ $el: HTMLElement } | null>(null);
 const compactNavigationContent = ref<HTMLElement | null>(null);
 let navigationFocusFrame: number | undefined;
+let recentRecordTimer: ReturnType<typeof setTimeout> | undefined;
 let navigationFocusAttempts = 0;
 const MAX_NAVIGATION_FOCUS_FRAMES = 20;
 let navigationReturnTarget: HTMLElement | null = null;
 const routeRenderError = ref<string | null>(null);
 const routeRecoveryKey = ref(0);
 const navigationBadgeCounts = ref<Record<string, number>>({});
+const approvalTodoCount = computed(() => navigationBadgeCounts.value["/审批中心"] ?? 0);
 const workbenchNavigationCounts = computed(() => workbenchChrome.value
-  ? Object.fromEntries(Object.entries(navigationBadgeCounts.value).filter(([path]) => !["/首页", "/审批中心"].includes(path)))
+  ? Object.fromEntries(Object.entries(navigationBadgeCounts.value).filter(([path]) => path !== "/首页"))
   : navigationBadgeCounts.value);
 let workItemBadgeRequestId = 0;
 let notificationRefreshTimer: number | undefined;
@@ -382,7 +432,6 @@ const activeTitle = computed(() => {
 const activeGroupLabel = computed(() =>
   adminNavigationGroups.value.find((group) => group.items.some((item) => item.path === activePath.value))?.label ?? ""
 );
-const canGlobalSearch = computed(() => items.value.some((item) => item.path === "/全局搜索"));
 const canViewProjects = computed(() => items.value.some((item) => item.path === "/项目经营"));
 const currentUserText = computed(() => {
   if (!auth.user) return "未登录";
@@ -403,15 +452,26 @@ onMounted(() => {
   document.addEventListener("visibilitychange", refreshVisibleWorkItems);
   notificationRefreshTimer = window.setInterval(refreshVisibleWorkItems, 30_000);
   try { clearLegacyRecentBusinessRoutes(window.localStorage); } catch { /* Storage may be unavailable. */ }
+  sidebarCollapsed.value = readSidebarCollapsed(auth.user?.id);
 });
 onBeforeUnmount(() => {
   compactNavigationQuery.removeEventListener("change", updateNavigationLayout);
   document.removeEventListener("visibilitychange", refreshVisibleWorkItems);
   window.clearInterval(notificationRefreshTimer);
+  if (recentRecordTimer) clearTimeout(recentRecordTimer);
   workItemBadgeRequestId += 1;
   window.cancelAnimationFrame(navigationFocusFrame ?? 0);
 });
-watch(() => auth.user?.id, () => {
+watch(() => auth.user?.id, (userId, previousUserId) => {
+  if (previousUserId && previousUserId !== userId) {
+    clearRecentCommandRecords(previousUserId);
+  }
+  if (!userId) {
+    clearRecentCommandRecords();
+    commandPaletteOpen.value = false;
+  } else {
+    sidebarCollapsed.value = readSidebarCollapsed(userId);
+  }
   workItemBadgeRequestId += 1;
   workItemsStore.reset();
   navigationBadgeCounts.value = {};
@@ -421,9 +481,32 @@ watch(() => auth.user?.id, () => {
   noticeIndex = null;
   seenNotices.clear();
 }, { flush: "sync" });
+watch(sidebarCollapsed, (collapsed) => {
+  const userId = auth.user?.id;
+  if (!userId) return;
+  try {
+    window.localStorage.setItem(`jg:sidebar-collapsed:${userId}`, collapsed ? "1" : "0");
+  } catch { /* Storage may be unavailable. */ }
+});
 watch(() => [auth.user?.id, route.path], () => {
   closeNavigation();
   refreshVisibleWorkItems();
+  if (recentRecordTimer) clearTimeout(recentRecordTimer);
+  const userId = auth.user?.id;
+  const currentPath = route.path;
+  const subtitle = classifyRecentRecordPath(currentPath);
+  if (userId && subtitle) {
+    const capture = () => {
+      if (auth.user?.id !== userId || route.path !== currentPath) return;
+      recordRecentCommandRecord(userId, {
+        path: currentPath,
+        title: document.title || activeTitle.value,
+        subtitle
+      });
+    };
+    capture();
+    recentRecordTimer = setTimeout(capture, 700);
+  }
 }, { immediate: true });
 watch(() => route.fullPath, () => {
   routeRenderError.value = null;
@@ -543,6 +626,8 @@ async function handleHeaderUserAction(option: DropdownOption) {
 }
 async function logoutAndRedirect() {
   closeNavigation();
+  commandPaletteOpen.value = false;
+  clearRecentCommandRecords();
   await auth.logout();
   await router.replace("/login");
 }
@@ -694,10 +779,9 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
 .header-search-link {
   display: inline-flex;
   align-items: center;
-  gap: var(--jg-space-sm);
-  min-width: 196px;
+  min-width: 212px;
   height: 32px;
-  padding: 0 var(--jg-space-md);
+  padding: 0 var(--jg-space-sm-plus);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
   background: var(--jg-color-bg-muted);
@@ -705,10 +789,33 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   font-size: var(--jg-font-size-meta);
   text-decoration: none;
 }
+.header-search-link__inner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-sm);
+  width: 100%;
+}
+.jg-cmd-trigger__kbd {
+  margin-inline-start: auto;
+  padding: 1px var(--jg-space-xs);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-surface);
+  color: var(--jg-color-text-tertiary);
+  font-family: var(--jg-font-family-mono);
+  font-size: var(--jg-font-size-mini);
+  line-height: 1.3;
+}
 .header-search-link:hover {
   border-color: var(--jg-color-border-strong);
   color: var(--jg-color-text-primary);
   background: var(--jg-color-bg-surface);
+}
+.header-compact-search {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--jg-color-text-secondary);
 }
 .header-divider {
   width: var(--jg-border-width-base);
@@ -799,10 +906,13 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   .admin-shell--home .content { padding-inline: var(--jg-layout-content-padding); }
   .header-user__text { max-width: 200px; }
   .mobile-bottom {
+    box-sizing: border-box;
     position: sticky;
     bottom: 0;
     z-index: 5;
     display: flex;
+    align-items: center;
+    min-height: var(--jg-layout-mobile-bottom-nav-height);
     gap: var(--jg-space-sm);
     padding: var(--jg-space-xs) var(--jg-space-sm);
     background: var(--jg-color-bg-surface);
@@ -834,7 +944,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
     clip-path: inset(50%);
   }
   .content { flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding: var(--jg-space-section) var(--jg-layout-content-padding-compact); }
-  .mobile-bottom { flex: 0 0 auto; display: flex; gap: var(--jg-space-xs); padding: var(--jg-space-xs) var(--jg-space-sm) max(var(--jg-space-xs), env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); }
+  .mobile-bottom { box-sizing: border-box; flex: 0 0 auto; display: flex; align-items: center; min-height: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom)); gap: var(--jg-space-xs); padding: var(--jg-space-xs) var(--jg-space-sm) calc(var(--jg-space-xs) + env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); }
   .mobile-bottom .t-button { flex: 1; padding: var(--jg-space-sm) var(--jg-space-xs); min-height: var(--jg-layout-table-row-height); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
   .mobile-bottom .is-active { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); background: var(--jg-color-bg-brand-soft); }
   html[data-keyboard="open"] .mobile-bottom { display: none; }

@@ -35,6 +35,7 @@ import {
   clearRouteQueryKeys,
   readSingleRouteQuery
 } from "../../lib/new-tab-navigation";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -321,6 +322,11 @@ function closeBatchDetail() {
   clearRouteQueryKeys(router, route, ["recordId"]);
 }
 
+const historyExpenseLeaveGuard = useUnsavedChangesGuard({
+  isDirty: computed(() => Boolean(pasteText.value.trim() || excelFiles.value.length > 0)),
+  message: "当前历史费用登记有尚未提交的表格或粘贴数据，离开后将丢失，确定要离开吗？"
+});
+
 async function loadProject() {
   const scope = selectedScope.value;
   if (!scope) return;
@@ -516,10 +522,12 @@ async function createBatch() {
   try {
     const created = await createHistoryExpenseBatch(selectedScope.value, rows);
     MessagePlugin.success(created.idempotent ? "相同内容已导入过，已打开原批次" : "批次已创建，请财务逐行核实");
+    historyExpenseLeaveGuard.markSubmitted();
     await loadProject();
     await openBatch(created.id);
     setExcelFiles([]);
     pasteText.value = "";
+    historyExpenseLeaveGuard.resetSubmitted();
   } catch (error) {
     message.value = formatUnknownApiError(error, "创建历史费用批次失败");
   } finally {

@@ -1,0 +1,480 @@
+import { hasNavigationEntryAccess, type RoleKey } from "@jiangkong/shared-domain";
+import {
+  businessPartyCreateRoleKeys,
+  contractMaintenanceRoleKeys,
+  hasAnyRole,
+  visibleAdminNavigationGroups,
+  type AdminNavigationItem
+} from "../routes/route-records";
+import type { JgNavIconName } from "../components/JgNavIcon.vue";
+
+export type CommandPaletteItemKind = "navigation" | "quick_create" | "recent" | "global_search";
+
+export interface CommandPaletteItem {
+  id: string;
+  kind: CommandPaletteItemKind;
+  title: string;
+  subtitle: string;
+  path: string;
+  query?: Record<string, string>;
+  icon: JgNavIconName;
+  keywords: string;
+  openInNewTab: boolean;
+  externalAction?: AdminNavigationItem["externalAction"];
+  navigationItem?: AdminNavigationItem;
+}
+
+export interface RecentSessionRecord {
+  path: string;
+  title: string;
+  subtitle: string;
+  visitedAt: number;
+}
+
+const RECENT_STORAGE_PREFIX = "jg:command-palette:recent:";
+const MAX_RECENT_RECORDS = 8;
+
+const PATH_KEYWORDS: Record<string, string> = {
+  "/首页": "sy home gongzuotai 工作台 首页 待办",
+  "/全局搜索": "qjss search sousuo 搜索 查找",
+  "/审批中心": "spzx approval shenpi 待办 审批",
+  "/审批单留存": "spdlc archive 留存 PDF 审批单",
+  "/项目经营": "xmjy project 项目 经营 看板",
+  "/历史经营接管": "lsjyjg takeover 历史 接管",
+  "/历史费用核实入账": "lsfy 历史 费用 入账",
+  "/清分工作台": "qfgzt clearing 清分 分配",
+  "/必要费用准备": "byfyzb 必要费用 准备",
+  "/一般争议资金": "ybzyzj 争议 资金",
+  "/全局发票与清分分配": "fp invoice 发票 清分",
+  "/合同工作台": "htgzt contract 合同 起草 签约",
+  "/合同工作台/已签补录": "yqbl 补录 已签合同",
+  "/历史合同接管": "lshtjg 历史 合同 接管",
+  "/结算工作台": "jsgzt settlement 结算",
+  "/合同模板库": "htmbk template 模板",
+  "/零星采购工作台": "lxcg spot 零星 材料 采购",
+  "/综合采购申请": "zhcg general 综合 采购",
+  "/费用与报销工作台": "fybx expense 费用 报销 借款",
+  "/资金账户": "zjzh fund account 资金 账户 余额",
+  "/资金流水": "zjls flow 流水 明细",
+  "/付款工作台": "fkgzt payment 付款 申请 出纳",
+  "/待补合同暂付款": "zfk advance 暂付款 待补合同",
+  "/统一资金办理工作台": "tyzj 资金办理",
+  "/资金执行案件": "zjzx 执行 案件",
+  "/公司互转台账": "gshz transfer 互转",
+  "/资金移动工作台": "zjyd 资金移动",
+  "/更正中心": "gzzx correction 更正",
+  "/合同台账": "httz ledger 合同 台账",
+  "/结算台账": "jstz ledger 结算 台账",
+  "/付款管理": "fkgl fktz payment 付款 台账",
+  "/资料库": "zlk archives 资料 归档",
+  "/审计日志": "sjrz audit 审计 日志",
+  "/我方公司主体": "wfgs company 公司 主体",
+  "/business-parties": "hzdw counterparty 合作单位 往来单位 供应商",
+  "/员工管理": "yggl employee 员工",
+  "/系统配置": "xtpz settings 配置 安全"
+};
+
+export function iconForCommandPath(path: string): JgNavIconName {
+  if (path === "/首页") return "home";
+  if (path === "/全局搜索") return "search";
+  if (path === "/审批中心") return "approval";
+  if (path === "/审批单留存" || path === "/资料库") return "archive";
+  if (path.startsWith("/项目") || path === "/历史经营接管") return "project";
+  if (path.startsWith("/合同") || path === "/历史合同接管") return "contract";
+  if (path.startsWith("/结算")) return "settlement";
+  if (path.startsWith("/零星采购") || path.startsWith("/综合采购")) return "procurement";
+  if (path.startsWith("/费用与报销") || path.startsWith("/历史费用") || path.startsWith("/线下已付")) return "expense";
+  if (path.startsWith("/付款") || path.startsWith("/待补合同暂付款")) return "payment";
+  if (path.startsWith("/资金账户") || path.startsWith("/统一资金") || path.startsWith("/必要费用") || path.startsWith("/一般争议")) return "fund";
+  if (path.startsWith("/资金流水") || path.startsWith("/清分")) return "flow";
+  if (path.startsWith("/公司互转") || path.startsWith("/资金移动") || path.startsWith("/资金执行")) return "transfer";
+  if (path.startsWith("/更正")) return "correction";
+  if (path.startsWith("/审计")) return "audit";
+  if (path.startsWith("/我方公司") || path.startsWith("/business-parties") || path.startsWith("/合作单位")) return "company";
+  if (path.startsWith("/员工") || path.startsWith("/组织")) return "users";
+  if (path.startsWith("/系统配置")) return "settings";
+  return "ledger";
+}
+
+interface QuickCreateSpec {
+  id: string;
+  title: string;
+  subtitle: string;
+  path: string;
+  icon: JgNavIconName;
+  keywords: string;
+  isAuthorized: (roleKeys: readonly RoleKey[] | undefined, globalRoleKeys: readonly RoleKey[]) => boolean;
+}
+
+const QUICK_CREATE_SPECS: readonly QuickCreateSpec[] = [
+  {
+    id: "quick:new-contract",
+    title: "新建合同草稿",
+    subtitle: "新建单据 · 合同工作台（新标签页）",
+    path: "/合同工作台/新建",
+    icon: "contract",
+    keywords: "新建 合同 起草 签约 xjht create contract",
+    isAuthorized: (roles) => hasAnyRole(roles, contractMaintenanceRoleKeys)
+  },
+  {
+    id: "quick:new-external-contract",
+    title: "新建表外/对上合同",
+    subtitle: "新建单据 · 表外与对上合同（新标签页）",
+    path: "/合同工作台/表外对上新建",
+    icon: "contract",
+    keywords: "新建 表外 对上 合同 bwht dsht external contract",
+    isAuthorized: (roles) => hasAnyRole(roles, contractMaintenanceRoleKeys)
+  },
+  {
+    id: "quick:signed-contract-record",
+    title: "已签合同补录",
+    subtitle: "新建单据 · 线下已签补录（新标签页）",
+    path: "/合同工作台/已签补录",
+    icon: "contract",
+    keywords: "补录 已签 合同 yqbl signed contract",
+    isAuthorized: (roles, globalRoles) => hasNavigationEntryAccess("signed_contract_record", roles, globalRoles)
+  },
+  {
+    id: "quick:signed-settlement",
+    title: "登记已签结算",
+    subtitle: "新建单据 · 已签结算登记（新标签页）",
+    path: "/结算工作台/已签登记",
+    icon: "settlement",
+    keywords: "新建 登记 结算 djjs settlement",
+    isAuthorized: (roles) => hasAnyRole(roles, ["contract_staff", "contract_director"])
+  },
+  {
+    id: "quick:payment-workbench",
+    title: "发起付款申请",
+    subtitle: "新建单据 · 付款工作台（新标签页）",
+    path: "/付款工作台",
+    icon: "payment",
+    keywords: "新建 发起 付款 申请 fqfk payment",
+    isAuthorized: (roles, globalRoles) => hasNavigationEntryAccess("payment_workbench", roles, globalRoles)
+  },
+  {
+    id: "quick:new-expense-claim",
+    title: "新建费用与报销申请",
+    subtitle: "新建单据 · 费用与报销（新标签页）",
+    path: "/费用与报销工作台/新建",
+    icon: "expense",
+    keywords: "新建 费用 报销 借款 xjbx expense",
+    isAuthorized: (roles, globalRoles) => hasNavigationEntryAccess("expense_claim_workbench", roles, globalRoles)
+  },
+  {
+    id: "quick:new-business-party",
+    title: "新建合作单位",
+    subtitle: "新建单据 · 往来单位档案（新标签页）",
+    path: "/business-parties/new",
+    icon: "company",
+    keywords: "新建 合作单位 往来单位 供应商 xjdw party",
+    isAuthorized: (_roles, globalRoles) => hasAnyRole(globalRoles, businessPartyCreateRoleKeys)
+  },
+  {
+    id: "quick:offline-paid-backfill",
+    title: "补录线下已付单据",
+    subtitle: "新建单据 · 线下已付补录（新标签页）",
+    path: "/线下已付补录/新建",
+    icon: "expense",
+    keywords: "补录 线下 已付 backfill",
+    isAuthorized: (roles) => hasAnyRole(roles, ["comprehensive_director", "finance_staff", "finance_director"])
+  }
+];
+
+const RECENT_RECORD_PATTERNS: ReadonlyArray<{ pattern: RegExp; subtitle: string }> = [
+  { pattern: /^\/合同管理\/[^/]+$/u, subtitle: "合同详情" },
+  { pattern: /^\/合同工作台\/(?!新建$|表外对上新建$|已签补录$)[^/]+$/u, subtitle: "合同草稿" },
+  { pattern: /^\/合同工作台\/表外对上\/[^/]+$/u, subtitle: "表外/对上合同" },
+  { pattern: /^\/结算管理\/[^/]+$/u, subtitle: "结算详情" },
+  { pattern: /^\/付款管理\/[^/]+$/u, subtitle: "付款详情" },
+  { pattern: /^\/待补合同暂付款\/[^/]+$/u, subtitle: "暂付款详情" },
+  { pattern: /^\/零星采购\/[^/]+$/u, subtitle: "零星采购详情" },
+  { pattern: /^\/零星材料付款\/[^/]+$/u, subtitle: "零星材料付款" },
+  { pattern: /^\/综合采购申请\/[^/]+$/u, subtitle: "综合采购详情" },
+  { pattern: /^\/费用与报销\/[^/]+$/u, subtitle: "费用与报销详情" },
+  { pattern: /^\/线下已付补录\/(?!新建$)[^/]+$/u, subtitle: "线下已付补录" },
+  { pattern: /^\/(?:合作单位档案|business-parties)\/(?!new$)[^/]+$/u, subtitle: "合作单位档案" }
+];
+
+export function classifyRecentRecordPath(path: string): string | null {
+  const normalized = path.split("?")[0]?.split("#")[0] ?? "";
+  for (const rule of RECENT_RECORD_PATTERNS) {
+    if (rule.pattern.test(normalized)) {
+      return rule.subtitle;
+    }
+  }
+  return null;
+}
+
+function getStorage(storage?: Storage | null): Storage | null {
+  if (storage !== undefined) return storage;
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function readRecentCommandRecords(
+  userId: string | null | undefined,
+  storage?: Storage | null
+): RecentSessionRecord[] {
+  if (!userId) return [];
+  const store = getStorage(storage);
+  if (!store) return [];
+  try {
+    const raw = store.getItem(`${RECENT_STORAGE_PREFIX}${userId}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is RecentSessionRecord =>
+          Boolean(item) &&
+          typeof item.path === "string" &&
+          item.path.startsWith("/") &&
+          typeof item.title === "string" &&
+          item.title.trim().length > 0 &&
+          typeof item.subtitle === "string" &&
+          typeof item.visitedAt === "number"
+      )
+      .slice(0, MAX_RECENT_RECORDS);
+  } catch {
+    return [];
+  }
+}
+
+export function recordRecentCommandRecord(
+  userId: string | null | undefined,
+  record: { path: string; title: string; subtitle?: string },
+  storage?: Storage | null
+): RecentSessionRecord[] {
+  if (!userId) return [];
+  const subtitle = record.subtitle ?? classifyRecentRecordPath(record.path);
+  if (!subtitle) return readRecentCommandRecords(userId, storage);
+
+  const cleanTitle = record.title.replace(/\s*-\s*建工智管$/u, "").trim();
+  if (!cleanTitle) return readRecentCommandRecords(userId, storage);
+
+  const existing = readRecentCommandRecords(userId, storage);
+  const next: RecentSessionRecord[] = [
+    {
+      path: record.path,
+      title: cleanTitle,
+      subtitle,
+      visitedAt: Date.now()
+    },
+    ...existing.filter((item) => item.path !== record.path)
+  ].slice(0, MAX_RECENT_RECORDS);
+
+  const store = getStorage(storage);
+  if (store) {
+    try {
+      store.setItem(`${RECENT_STORAGE_PREFIX}${userId}`, JSON.stringify(next));
+    } catch {
+      // Ignore quota / privacy mode storage failures.
+    }
+  }
+  return next;
+}
+
+export function clearRecentCommandRecords(
+  userId?: string | null,
+  storage?: Storage | null
+): void {
+  const store = getStorage(storage);
+  if (!store) return;
+  try {
+    if (userId) {
+      store.removeItem(`${RECENT_STORAGE_PREFIX}${userId}`);
+      return;
+    }
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (key && key.startsWith(RECENT_STORAGE_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      store.removeItem(key);
+    }
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+export function buildAuthorizedCommandItems(options: {
+  roleKeys: readonly RoleKey[] | undefined;
+  globalRoleKeys?: readonly RoleKey[];
+  recentRecords?: readonly RecentSessionRecord[];
+  query?: string;
+}): CommandPaletteItem[] {
+  const globalRoles = options.globalRoleKeys ?? [];
+  const groups = visibleAdminNavigationGroups(options.roleKeys, globalRoles);
+  const seenNavPaths = new Set<string>();
+  const navItems: CommandPaletteItem[] = [];
+
+  for (const group of groups) {
+    for (const item of group.items) {
+      const dedupeKey = item.externalAction ? `ext:${item.path}` : item.path;
+      if (seenNavPaths.has(dedupeKey)) continue;
+      seenNavPaths.add(dedupeKey);
+      navItems.push({
+        id: `nav:${dedupeKey}`,
+        kind: "navigation",
+        title: item.label,
+        subtitle: item.externalAction ? `${group.label} · 新窗口打开` : group.label,
+        path: item.path,
+        icon: iconForCommandPath(item.path),
+        keywords: `${item.label} ${group.label} ${item.path} ${PATH_KEYWORDS[item.path] ?? ""}`,
+        openInNewTab: false,
+        externalAction: item.externalAction,
+        navigationItem: item
+      });
+    }
+  }
+
+  const quickCreateItems: CommandPaletteItem[] = QUICK_CREATE_SPECS
+    .filter((spec) => spec.isAuthorized(options.roleKeys, globalRoles))
+    .map((spec) => ({
+      id: spec.id,
+      kind: "quick_create" as const,
+      title: spec.title,
+      subtitle: spec.subtitle,
+      path: spec.path,
+      icon: spec.icon,
+      keywords: `${spec.title} ${spec.subtitle} ${spec.keywords}`,
+      openInNewTab: true
+    }));
+
+  const recentItems: CommandPaletteItem[] = (options.recentRecords ?? []).map((record) => ({
+    id: `recent:${record.path}`,
+    kind: "recent" as const,
+    title: record.title,
+    subtitle: `最近访问 · ${record.subtitle}（新标签页）`,
+    path: record.path,
+    icon: iconForCommandPath(record.path),
+    keywords: `${record.title} ${record.subtitle} ${record.path}`,
+    openInNewTab: true
+  }));
+
+  const canGlobalSearch = navItems.some((item) => item.path === "/全局搜索");
+  const trimmedQuery = (options.query ?? "").trim();
+
+  if (!trimmedQuery) {
+    return [...recentItems, ...quickCreateItems, ...navItems];
+  }
+
+  const ranked = [...recentItems, ...quickCreateItems, ...navItems]
+    .map((item) => ({ item, score: scoreCommandMatch(item, trimmedQuery) }))
+    .filter((entry) => entry.score > 0)
+    .sort((left, right) => right.score - left.score)
+    .map((entry) => entry.item);
+
+  if (canGlobalSearch) {
+    ranked.push({
+      id: `global-search:${trimmedQuery}`,
+      kind: "global_search",
+      title: `在全局搜索中查找「${trimmedQuery}」`,
+      subtitle: "按回车在新标签页打开全局搜索结果",
+      path: "/全局搜索",
+      query: { q: trimmedQuery },
+      icon: "search",
+      keywords: trimmedQuery,
+      openInNewTab: true
+    });
+  }
+
+  return ranked;
+}
+
+function isSubsequence(needle: string, haystack: string): boolean {
+  let cursor = 0;
+  for (let i = 0; i < haystack.length && cursor < needle.length; i += 1) {
+    if (haystack[i] === needle[cursor]) {
+      cursor += 1;
+    }
+  }
+  return cursor === needle.length;
+}
+
+export function scoreCommandMatch(item: CommandPaletteItem, rawQuery: string): number {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return 1;
+  const title = item.title.toLowerCase();
+  const corpus = `${title} ${item.subtitle.toLowerCase()} ${item.keywords.toLowerCase()}`;
+  const tokens = query.split(/\s+/u).filter(Boolean);
+
+  if (title === query) return 120;
+  if (title.startsWith(query)) return 100;
+  if (title.includes(query)) return 85;
+  if (corpus.includes(query)) return 70;
+
+  if (tokens.length > 1 && tokens.every((token) => corpus.includes(token))) {
+    return 60;
+  }
+
+  const compactQuery = query.replace(/\s+/gu, "");
+  if (compactQuery.length >= 2 && isSubsequence(compactQuery, title)) {
+    return 45;
+  }
+  if (compactQuery.length >= 2 && isSubsequence(compactQuery, corpus)) {
+    return 25;
+  }
+
+  return 0;
+}
+
+export interface CommandPaletteSection {
+  kind: CommandPaletteItemKind;
+  label: string;
+  entries: Array<{ item: CommandPaletteItem; flatIndex: number }>;
+}
+
+const SECTION_LABELS: Record<CommandPaletteItemKind, string> = {
+  recent: "最近访问单据",
+  quick_create: "快捷新建单据",
+  navigation: "业务导航",
+  global_search: "全局搜索"
+};
+
+const SECTION_ORDER: readonly CommandPaletteItemKind[] = [
+  "recent",
+  "quick_create",
+  "navigation",
+  "global_search"
+];
+
+/**
+ * 将候选命令按固定视觉分区顺序分组，并赋予连续视觉索引 0..N-1，
+ * 保证键盘上下移动顺序与界面展示顺序完全一致。
+ */
+export function groupCommandPaletteItems(
+  items: readonly CommandPaletteItem[]
+): { sections: CommandPaletteSection[]; visualItems: CommandPaletteItem[] } {
+  const sections: CommandPaletteSection[] = [];
+  const visualItems: CommandPaletteItem[] = [];
+
+  for (const kind of SECTION_ORDER) {
+    const entries: Array<{ item: CommandPaletteItem; flatIndex: number }> = [];
+    for (const item of items) {
+      if (item.kind === kind) {
+        entries.push({ item, flatIndex: visualItems.length });
+        visualItems.push(item);
+      }
+    }
+    if (entries.length) {
+      sections.push({ kind, label: SECTION_LABELS[kind], entries });
+    }
+  }
+
+  return { sections, visualItems };
+}
+
+export function isCommandPaletteShortcut(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing">): boolean {
+  if (event.isComposing || event.altKey || event.shiftKey) return false;
+  if (!(event.metaKey || event.ctrlKey)) return false;
+  return event.key.toLowerCase() === "k";
+}

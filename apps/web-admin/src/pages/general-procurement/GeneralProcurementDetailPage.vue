@@ -14,6 +14,7 @@ import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
@@ -959,6 +960,14 @@ onMounted(load);
         />
       </div>
     </t-dialog>
+    <JgMobileStickyActionBar
+      :visible="Boolean(detail?.canReview && !reviewVisible)"
+      summary-label="综合采购审批办理"
+      primary-label="办理审批"
+      :show-secondary="false"
+      :primary-disabled="busy"
+      @primary="openReview"
+    />
   </section>
 </template>
 <style scoped>

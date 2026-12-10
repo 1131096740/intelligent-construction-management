@@ -119,6 +119,7 @@ import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgCopyText from "../../components/JgCopyText.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { getBusinessParty, getBusinessPartyMaintenanceCapability, createBusinessPartyVersion, updateBusinessPartyStatus } from "../../api/contract-workbench.api";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
@@ -153,6 +154,16 @@ const canMaintain = computed(() => actions.value.includes("update_business_party
 const definition = shallowRef<BusinessEntrySceneDefinition | null>(null);
 const draft = ref<BusinessEntryDraftPayload>({ sceneKey: "business_party", values: {} });
 const editVisible = ref(false);
+const initialEditSignature = ref("");
+const partyEditorLeaveGuard = useUnsavedChangesGuard({
+  isDirty: computed(
+    () =>
+      editVisible.value &&
+      Boolean(initialEditSignature.value) &&
+      JSON.stringify(draft.value.values) !== initialEditSignature.value
+  ),
+  message: "合作单位资料修改尚未保存，离开后修改内容将丢失，确定要离开吗？"
+});
 const statusVisible = ref(false);
 const saving = ref(false);
 const expectedVersionNo = ref(0);
@@ -230,6 +241,8 @@ function openEdit() {
   draft.value = { sceneKey: "business_party", values: {
     name: latest.snapshot.name ?? "", unifiedSocialCreditCode: latest.snapshot.unifiedSocialCreditCode ?? ""
   } };
+  initialEditSignature.value = JSON.stringify(draft.value.values);
+  partyEditorLeaveGuard.resetSubmitted();
   message.value = "";
   editVisible.value = true;
 }
@@ -246,6 +259,7 @@ async function saveFacts() {
       name: String(values.name ?? "").trim(), unifiedSocialCreditCode: String(values.unifiedSocialCreditCode ?? "").trim(),
       expectedVersionNo: expectedVersionNo.value
     });
+    partyEditorLeaveGuard.markSubmitted();
     editVisible.value = false;
     await loadParty();
   } catch (error) { message.value = formatUnknownApiError(error, "保存合作单位失败"); }

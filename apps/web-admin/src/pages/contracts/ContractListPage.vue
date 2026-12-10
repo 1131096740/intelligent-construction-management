@@ -325,6 +325,8 @@
           table-layout="fixed"
           :columns="visibleContractLedgerColumns"
           :data="displayedRows"
+          :foot-data="contractPageFootData"
+          :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
         >
           <template #contractNo="{ row }">
@@ -529,6 +531,12 @@ import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import {
+  LEDGER_STICKY_HEADER_AFFIX,
+  formatCentsBigIntYuan,
+  sumDisplayAmounts
+} from "../../lib/ledger-totals";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
 import ContractEndedRetentionPanel from "./components/ContractEndedRetentionPanel.vue";
 import FullContractLedgerPanel from "./components/FullContractLedgerPanel.vue";
 import ContractWorkbenchClassificationHub, {
@@ -663,6 +671,77 @@ const lifecycleMeta = ref({
   pageSize: 20,
   total: 0,
   totalPages: 0
+});
+const contractPageFootData = computed(() => {
+  if (!displayedRows.value.length) return [];
+  const { totalCents, count } = sumDisplayAmounts(displayedRows.value.map((row) => row.amount));
+  const firstColKey = String(visibleContractLedgerColumns.value[0]?.colKey ?? "name");
+  return [
+    {
+      [firstColKey]: `本页合计（${displayedRows.value.length} 笔）`,
+      amount: count > 0 ? formatCentsBigIntYuan(totalCents) : "—"
+    }
+  ];
+});
+const syncedKeyword = computed({
+  get: () => (props.formalLedgerOnly ? formalFilters.keyword : contractFilters.keyword),
+  set: (value: string) => {
+    if (props.formalLedgerOnly) {
+      formalFilters.keyword = value;
+      formalApplied.value = { ...formalFilters };
+    } else {
+      contractFilters.keyword = value;
+    }
+  }
+});
+const syncedStatus = computed({
+  get: () => (props.formalLedgerOnly ? formalFilters.status : contractFilters.contractStatus),
+  set: (value: string) => {
+    if (props.formalLedgerOnly) {
+      formalFilters.status = value;
+      formalApplied.value = { ...formalFilters };
+    } else {
+      contractFilters.contractStatus = value;
+    }
+  }
+});
+const syncedPage = computed({
+  get: () => lifecycleMeta.value.page,
+  set: (value: number) => {
+    lifecycleMeta.value.page = value;
+  }
+});
+let syncingExternalContractQuery = false;
+const contractUrlSync = useUrlQuerySync({
+  route,
+  router,
+  fields: {
+    ...(props.formalLedgerOnly
+      ? {}
+      : {
+          view: {
+            type: "enum",
+            state: activeTab,
+            allowed: ["formal_ledger", "my_drafts", "returned_for_revision", "ended"],
+            defaultValue: "formal_ledger",
+            parse: routeLifecycleView,
+            keepDefault: true,
+            debounceMs: 0
+          }
+        }),
+    q: { type: "string", state: syncedKeyword },
+    status: { type: "string", state: syncedStatus, debounceMs: 0 },
+    page: { type: "page", state: syncedPage }
+  },
+  onExternalSync: () => {
+    syncingExternalContractQuery = true;
+    if (!showFullFormalLedger.value) {
+      void loadContractLifecycleLedger();
+    }
+    queueMicrotask(() => {
+      syncingExternalContractQuery = false;
+    });
+  }
 });
 
 const summaryValues = computed(() => {
@@ -1027,23 +1106,21 @@ async function loadFormalProjects() {
 }
 
 watch(() => route.query.project, applyRouteProjectFilter, { immediate: true });
-watch([() => props.formalLedgerOnly, () => route.query.view], ([formal, value], [previousFormal]) => {
-  const next = routeLifecycleView(value);
-  if (activeTab.value !== next) {
-    activeTab.value = next;
-  } else if (formal !== previousFormal) {
+watch(() => props.formalLedgerOnly, (formal, previousFormal) => {
+  if (formal) {
+    activeTab.value = "formal_ledger";
+  }
+  if (formal !== previousFormal) {
     lifecycleMeta.value.page = 1;
     void loadContractLedger();
   }
   if (formal && !previousFormal) void loadFormalProjects();
 });
 watch(contractPreferenceStorageKey, loadContractColumnPreferences, { immediate: true });
-watch(activeTab, (tab) => {
+watch(activeTab, () => {
+  if (syncingExternalContractQuery) return;
   lifecycleMeta.value.page = 1;
   void loadContractLifecycleLedger();
-  if (!props.formalLedgerOnly && route.query.view !== tab) {
-    void router.replace({ query: { ...route.query, view: tab } });
-  }
 });
 watch(canManageContracts, (allowed) => {
   if (allowed || activeTab.value !== "my_drafts") return;
@@ -1058,7 +1135,7 @@ let relationshipLedgerObserver: IntersectionObserver | null = null;
 
 onMounted(() => {
   if (!props.formalLedgerOnly && route.query.view !== activeTab.value) {
-    void router.replace({ query: { ...route.query, view: activeTab.value } });
+    contractUrlSync.flush();
   }
   if (!showFullFormalLedger.value) {
     void loadContractLedger();

@@ -158,6 +158,15 @@
             :disabled="disabled"
             inputmode="numeric"
           /></label>
+          <span
+            v-if="partyBAutoFillHint"
+            class="bank-autofill-hint"
+            role="status"
+          >{{ partyBAutoFillHint }}</span>
+          <span
+            v-if="partyBAccountMismatch"
+            class="party-warning"
+          >银行户名与乙方单位名称不一致，请核对是否为指定收款账户</span>
         </div>
       </div>
     </t-card>
@@ -430,6 +439,11 @@ import {
   resolvePricingModeValue
 } from "../../../lib/contract-pricing-mode";
 import { formatRmbUppercase } from "../../../lib/rmb-uppercase";
+import {
+  applyCounterpartyBankAutoFill,
+  fetchCounterpartyBankInfo,
+  isPayeeAccountNameMismatch
+} from "../../../lib/counterparty-bank-autofill";
 import NotionBillTable from "./NotionBillTable.vue";
 import SimpleContractAttachments from "./SimpleContractAttachments.vue";
 import { contractTypeOptions } from "./use-simple-contract-workbench";
@@ -639,8 +653,14 @@ const companies = computed(() => {
     ? [{ label: name, value: companyId }, ...matches.value] : matches.value;
 });
 const searching = ref(false);
+const partyBAutoFillHint = ref("");
 let searchSequence = 0;
+let bankFetchSequence = 0;
 let searchTimer: ReturnType<typeof setTimeout>;
+const partyBAccountMismatch = computed(() =>
+  !usePartyBSelect.value &&
+  isPayeeAccountNameMismatch(form.value.partyB.name, form.value.partyB.bankAccountName)
+);
 
 function searchCompanies(keyword: string) {
   clearTimeout(searchTimer);
@@ -664,13 +684,35 @@ function searchCompanies(keyword: string) {
   }, 250);
 }
 
-onBeforeUnmount(() => { searchSequence++; clearTimeout(searchTimer); });
+onBeforeUnmount(() => { searchSequence++; bankFetchSequence++; clearTimeout(searchTimer); });
 
-function chooseCompany(value: unknown) {
+async function chooseCompany(value: unknown) {
   const company = companies.value.find(item => item.value === value);
   if (!company || props.disabled) return;
   editParty("partyB", company.label);
   form.value.partyB.companyId = company.value;
+  partyBAutoFillHint.value = "";
+  const sequence = ++bankFetchSequence;
+  const info = await fetchCounterpartyBankInfo(company.value);
+  if (sequence !== bankFetchSequence || form.value.partyB.companyId !== company.value) return;
+  const result = applyCounterpartyBankAutoFill(
+    {
+      accountName: form.value.partyB.bankAccountName,
+      bankName: form.value.partyB.bankName,
+      bankAccount: form.value.partyB.bankAccountNo,
+      contactName: form.value.partyB.contactName,
+      contactPhone: form.value.partyB.contactPhone
+    },
+    info
+  );
+  if (result.filledAny) {
+    if (result.patch.bankName) form.value.partyB.bankName = result.patch.bankName;
+    if (result.patch.accountName) form.value.partyB.bankAccountName = result.patch.accountName;
+    if (result.patch.bankAccount) form.value.partyB.bankAccountNo = result.patch.bankAccount;
+    if (result.patch.contactName) form.value.partyB.contactName = result.patch.contactName;
+    if (result.patch.contactPhone) form.value.partyB.contactPhone = result.patch.contactPhone;
+    partyBAutoFillHint.value = result.hint;
+  }
 }
 
 function choosePartyA(value: unknown) {
@@ -729,6 +771,7 @@ const capitalAmount = computed(() => {
 .full { grid-column: 1 / -1; min-width: 0; }
 .party { display: grid; gap: var(--jg-space-md); min-width: 0; align-content: start; padding: var(--jg-space-md);
   background: var(--jg-color-bg-muted); border: 1px solid var(--jg-color-border-subtle); border-radius: var(--jg-radius-panel); }
+.bank-autofill-hint { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); line-height: 1.45; }
 .party h3 { margin: 0; padding-bottom: var(--jg-space-xs); border-bottom: 1px solid var(--jg-color-border);
   color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semibold); }
 label { display: grid; gap: var(--jg-space-xs); min-width: 0; color: var(--jg-color-text-secondary);

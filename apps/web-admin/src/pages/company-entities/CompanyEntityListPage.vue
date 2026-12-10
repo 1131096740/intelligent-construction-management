@@ -166,6 +166,7 @@ import {
   type CompanyEntityModel
 } from "../../api/company-entity.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
@@ -182,6 +183,10 @@ const mobile = usePersonnelMobile();
 const maintenanceActions = ref<string[]>([]);
 const canMaintain = computed(() => maintenanceActions.value.includes("update_company_entity"));
 const formVisible = ref(false);
+const companyEntityLeaveGuard = useUnsavedChangesGuard({
+  isDirty: computed(() => formVisible.value),
+  message: "我方公司主体资料表单正在编辑中，离开后未保存的内容将丢失，确定要离开吗？"
+});
 const editingEntity = ref<CompanyEntityModel | null>(null);
 const statusEntity = ref<CompanyEntityModel | null>(null);
 const savingStatus = ref(false);
@@ -245,15 +250,19 @@ function formatDateTime(value: string) {
 
 function openCreate() {
   editingEntity.value = null;
+  companyEntityLeaveGuard.resetSubmitted();
   formVisible.value = true;
 }
 function openEdit(entity: CompanyEntityModel) {
   editingEntity.value = entity;
+  companyEntityLeaveGuard.resetSubmitted();
   formVisible.value = true;
 }
 async function afterSave(warning: string | null) {
+  companyEntityLeaveGuard.markSubmitted();
   maintenanceMessage.value = warning || "我方公司资料已保存";
   await load();
+  companyEntityLeaveGuard.resetSubmitted();
 }
 async function loadCapability() {
   try { maintenanceActions.value = (await fetchCompanyEntityManagementCapability()).availableActions; }

@@ -7,6 +7,11 @@ import {
   toValue
 } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
+import { DialogPlugin } from "tdesign-vue-next";
+
+export const DEFAULT_UNSAVED_CHANGES_TITLE = "确认离开当前页面";
+export const DEFAULT_UNSAVED_CHANGES_MESSAGE =
+  "当前表单有未保存的内容，离开后已填写的内容将丢失，确定要离开吗？";
 
 interface BeforeUnloadTarget {
   addEventListener(type: "beforeunload", listener: (event: BeforeUnloadEvent) => void): void;
@@ -15,8 +20,10 @@ interface BeforeUnloadTarget {
 
 export interface UnsavedChangesGuardOptions {
   isDirty: MaybeRefOrGetter<boolean>;
-  confirmLeave: () => boolean | Promise<boolean>;
+  confirmLeave?: () => boolean | Promise<boolean>;
   discardChanges?: () => void | Promise<void>;
+  title?: string;
+  message?: string;
 }
 
 export interface UnsavedChangesGuard {
@@ -25,11 +32,47 @@ export interface UnsavedChangesGuard {
   beforeUnload: (event: BeforeUnloadEvent) => void;
   mount: (target: BeforeUnloadTarget) => void;
   dispose: () => void;
+  markSubmitted: () => void;
+  resetSubmitted: () => void;
+  allowNextNavigation: () => void;
 }
 
 interface PendingDecision {
   promise: Promise<boolean>;
   resolve: (decision: boolean) => void;
+}
+
+export function confirmLeaveWithDialog(options: {
+  title?: string;
+  message?: string;
+} = {}): Promise<boolean> {
+  if (typeof window === "undefined" || typeof DialogPlugin?.confirm !== "function") {
+    return Promise.resolve(false);
+  }
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    let instance: ReturnType<typeof DialogPlugin.confirm> | null = null;
+    const finish = (decision: boolean) => {
+      if (settled) return;
+      settled = true;
+      try {
+        instance?.destroy?.();
+      } catch {
+        // Ignore dialog cleanup errors when unmounting.
+      }
+      resolve(decision);
+    };
+    instance = DialogPlugin.confirm({
+      header: options.title ?? DEFAULT_UNSAVED_CHANGES_TITLE,
+      body: options.message ?? DEFAULT_UNSAVED_CHANGES_MESSAGE,
+      confirmBtn: { content: "放弃修改并离开", theme: "danger" },
+      cancelBtn: { content: "继续编辑", variant: "outline" },
+      closeOnOverlayClick: false,
+      onConfirm: () => finish(true),
+      onCancel: () => finish(false),
+      onClose: () => finish(false)
+    });
+  });
 }
 
 export function createUnsavedChangesGuard(
@@ -38,6 +81,16 @@ export function createUnsavedChangesGuard(
   let target: BeforeUnloadTarget | null = null;
   let pending: PendingDecision | null = null;
   let disposed = false;
+  let submitted = false;
+  let bypassNext = false;
+
+  const confirmLeave =
+    options.confirmLeave ??
+    (() =>
+      confirmLeaveWithDialog({
+        title: options.title,
+        message: options.message
+      }));
 
   function settle(current: PendingDecision, decision: boolean) {
     if (pending !== current) return;
@@ -46,6 +99,11 @@ export function createUnsavedChangesGuard(
   }
 
   function requestLeave(): Promise<boolean> {
+    if (submitted) return Promise.resolve(true);
+    if (bypassNext) {
+      bypassNext = false;
+      return Promise.resolve(true);
+    }
     if (!toValue(options.isDirty)) return Promise.resolve(true);
     if (disposed) return Promise.resolve(false);
     if (pending) return pending.promise;
@@ -57,7 +115,7 @@ export function createUnsavedChangesGuard(
 
     let confirmation: boolean | Promise<boolean>;
     try {
-      confirmation = options.confirmLeave();
+      confirmation = confirmLeave();
     } catch {
       settle(current, false);
       return promise;
@@ -76,7 +134,7 @@ export function createUnsavedChangesGuard(
   }
 
   const beforeUnload = (event: BeforeUnloadEvent) => {
-    if (!toValue(options.isDirty) || disposed) return;
+    if (submitted || bypassNext || !toValue(options.isDirty) || disposed) return;
     event.preventDefault();
     event.returnValue = "";
   };
@@ -96,6 +154,18 @@ export function createUnsavedChangesGuard(
     if (pending) settle(pending, false);
   }
 
+  function markSubmitted() {
+    submitted = true;
+  }
+
+  function resetSubmitted() {
+    submitted = false;
+  }
+
+  function allowNextNavigation() {
+    bypassNext = true;
+  }
+
   if (getCurrentScope()) onScopeDispose(dispose);
 
   return {
@@ -103,7 +173,10 @@ export function createUnsavedChangesGuard(
     requestClose: requestLeave,
     beforeUnload,
     mount,
-    dispose
+    dispose,
+    markSubmitted,
+    resetSubmitted,
+    allowNextNavigation
   };
 }
 
@@ -112,10 +185,17 @@ export function useUnsavedChangesGuard(options: UnsavedChangesGuardOptions) {
 
   onBeforeRouteLeave((): Promise<boolean> => guard.requestLeave());
   onBeforeRouteUpdate((): Promise<boolean> => guard.requestLeave());
-  onMounted(() => guard.mount(window));
+  onMounted(() => {
+    if (typeof window !== "undefined") {
+      guard.mount(window);
+    }
+  });
   onBeforeUnmount(guard.dispose);
 
   return {
-    requestClose: guard.requestClose
+    requestClose: guard.requestClose,
+    markSubmitted: guard.markSubmitted,
+    resetSubmitted: guard.resetSubmitted,
+    allowNextNavigation: guard.allowNextNavigation
   };
 }

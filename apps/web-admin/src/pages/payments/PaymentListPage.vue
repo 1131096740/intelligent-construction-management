@@ -212,6 +212,8 @@
           table-layout="fixed"
           :columns="visiblePaymentLedgerColumns"
           :data="filteredPaymentLedgerRows"
+          :foot-data="paymentPageFootData"
+          :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
           :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
           horizontal-scroll-affixed-bottom
@@ -406,8 +408,15 @@ import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.v
 import { formatUnknownApiError } from "../../api/error-message";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { hasNavigationEntryAccess, type DraftLedgerView } from "@jiangkong/shared-domain";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import {
+  LEDGER_STICKY_HEADER_AFFIX,
+  formatCentsBigIntYuan,
+  sumCentsValues,
+  sumDisplayAmounts
+} from "../../lib/ledger-totals";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
 import {
   downloadPaymentLedgerExport,
   fetchPaymentLifecycleLedger,
@@ -543,6 +552,55 @@ const summaryValues = computed(() => {
   }));
 });
 const filteredPaymentLedgerRows = computed(() => paymentLedgerRows.value);
+const paymentPageFootData = computed(() => {
+  if (!filteredPaymentLedgerRows.value.length) return [];
+  const requested = sumDisplayAmounts(
+    filteredPaymentLedgerRows.value.map((row) => row.requestedAmount)
+  );
+  const paid = sumCentsValues(
+    filteredPaymentLedgerRows.value.map((row) => row.paidAmountCents)
+  );
+  const firstColKey = String(visiblePaymentLedgerColumns.value[0]?.colKey ?? "paymentNo");
+  return [
+    {
+      [firstColKey]: `本页合计（${filteredPaymentLedgerRows.value.length} 笔）`,
+      requestedAmount: requested.count > 0 ? formatCentsBigIntYuan(requested.totalCents) : "—",
+      paidAmountCents: paid.count > 0 ? formatCentsBigIntYuan(paid.totalCents) : "—"
+    }
+  ];
+});
+const syncedPaymentPage = computed({
+  get: () => lifecycleMeta.value.page,
+  set: (value: number) => {
+    lifecycleMeta.value.page = value;
+  }
+});
+let syncingExternalPaymentQuery = false;
+const paymentUrlSync = useUrlQuerySync({
+  route,
+  router,
+  fields: {
+    view: {
+      type: "enum",
+      state: activeView,
+      allowed: ["formal_ledger", "my_drafts", "returned_for_revision", "ended"],
+      defaultValue: "formal_ledger",
+      parse: routeLifecycleView,
+      keepDefault: true,
+      debounceMs: 0
+    },
+    q: { type: "string", state: toRef(paymentFilters, "keyword") },
+    status: { type: "string", state: toRef(paymentFilters, "status"), debounceMs: 0 },
+    page: { type: "page", state: syncedPaymentPage }
+  },
+  onExternalSync: () => {
+    syncingExternalPaymentQuery = true;
+    void loadPaymentLedger();
+    queueMicrotask(() => {
+      syncingExternalPaymentQuery = false;
+    });
+  }
+});
 const filterOptions = computed(() => paymentLedgerFilterOptions(paymentLedgerRows.value));
 const paymentPreferenceStorageKey = computed(() =>
   auth.user?.id ? `jiangkong:web-admin:payment-ledger:${auth.user.id}` : ""
@@ -820,22 +878,15 @@ function statusTagTheme(tone: PaymentTone) {
 
 watch(() => route.query.project, applyRouteProjectFilter, { immediate: true });
 watch(paymentPreferenceStorageKey, loadPaymentColumnPreferences, { immediate: true });
-watch(
-  () => route.query.view,
-  (value) => {
-    const next = routeLifecycleView(value);
-    if (next !== activeView.value) activeView.value = next;
-  }
-);
-watch(activeView, (view) => {
+watch(activeView, () => {
+  if (syncingExternalPaymentQuery) return;
   lifecycleMeta.value.page = 1;
-  if (route.query.view !== view) void router.replace({ query: { ...route.query, view } });
   void loadPaymentLedger();
 });
 
 onMounted(async () => {
   if (route.query.view !== activeView.value) {
-    void router.replace({ query: { ...route.query, view: activeView.value } });
+    paymentUrlSync.flush();
   }
   try {
     const projects = await fetchProjects();

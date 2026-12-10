@@ -791,6 +791,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { MessagePlugin } from "tdesign-vue-next";
 import {
   canPerform,
@@ -1012,6 +1013,39 @@ const pendingScans = ref<Array<{ id: string; file: File }>>([]);
 const historicalSettledYuan = ref(0);
 const historicalPaidYuan = ref(0);
 const savedAt = ref("");
+const savedTakeoverSignature = ref("");
+const currentTakeoverSignature = computed(() =>
+  JSON.stringify({
+    projectId: projectId.value,
+    form: form.value,
+    notionBill: notionBill.value,
+    historicalSettledYuan: historicalSettledYuan.value,
+    historicalPaidYuan: historicalPaidYuan.value,
+    pendingScanCount: pendingScans.value.length
+  })
+);
+const takeoverLeaveGuard = useUnsavedChangesGuard({
+  isDirty: computed(
+    () =>
+      mode.value === "editor" &&
+      !detailLoading.value &&
+      Boolean(savedTakeoverSignature.value) &&
+      currentTakeoverSignature.value !== savedTakeoverSignature.value
+  ),
+  message: "当前历史合同接管表单有未保存的修改，离开后将丢失未保存的内容，确定要离开吗？"
+});
+watch(
+  [mode, detailLoading, savedAt, takeoverId],
+  ([nextMode, isDetailLoading]) => {
+    if (nextMode === "editor" && !isDetailLoading) {
+      savedTakeoverSignature.value = currentTakeoverSignature.value;
+      takeoverLeaveGuard.resetSubmitted();
+    } else if (nextMode === "list") {
+      savedTakeoverSignature.value = "";
+    }
+  },
+  { flush: "post" }
+);
 
 const submitConfirmVisible = ref(false);
 const financeConfirmVisible = ref(false);
@@ -1556,6 +1590,7 @@ async function handleSubmitReview() {
   try {
     const updated = await submitTakeoverReviewWithCapability(takeoverId.value);
     applySnapshot(updated);
+    takeoverLeaveGuard.markSubmitted();
     MessagePlugin.success("已推送财务专员/财务主管核对期初金额");
   } catch (failure) {
     error.value = formatUnknownApiError(failure, "推送财务核对失败");

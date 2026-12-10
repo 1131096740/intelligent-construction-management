@@ -4,6 +4,8 @@ import {
   normalizeBusinessStatusSummaryItems,
   type BusinessStatusSummaryItem
 } from "./business-status-summary.config";
+import { getBusinessGlossaryEntry } from "../lib/business-glossary";
+import JgBusinessHelp from "./JgBusinessHelp.vue";
 
 const props = withDefaults(defineProps<{
   items: BusinessStatusSummaryItem[];
@@ -25,7 +27,13 @@ const normalizedItems = computed(() => normalizeBusinessStatusSummaryItems(props
       :key="`${item.label}:${index}`"
       class="business-status-summary__item"
     >
-      <span class="business-status-summary__label">{{ item.label }}</span>
+      <span class="business-status-summary__label">
+        <span>{{ item.label }}</span>
+        <JgBusinessHelp
+          v-if="item.helpTerm || getBusinessGlossaryEntry(item.label)"
+          :term="item.helpTerm || item.label"
+        />
+      </span>
       <span
         v-if="appearance === 'metrics'"
         :class="['business-status-summary__value', `business-status-summary__value--${item.tone ?? 'default'}`]"
@@ -65,6 +73,9 @@ const normalizedItems = computed(() => normalizeBusinessStatusSummaryItems(props
 }
 
 .business-status-summary__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
 }

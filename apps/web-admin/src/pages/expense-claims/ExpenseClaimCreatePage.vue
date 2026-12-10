@@ -5,6 +5,11 @@ import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jia
 import { MessagePlugin } from "tdesign-vue-next";
 import { useAuthStore } from "../../auth/auth.store";
 import { formatUnknownApiError } from "../../api/error-message";
+import {
+  applyCounterpartyBankAutoFill,
+  extractCounterpartyBankInfo,
+  fetchCounterpartyBankInfo
+} from "../../lib/counterparty-bank-autofill";
 import { createDebouncedRecoverySaver, localBusinessForm } from "../../lib/local-business-form";
 import {
   createExpenseClaim,
@@ -439,8 +444,12 @@ watch(() => form.linkedProcurementKey, (key) => {
   }
   error.value = "";
 });
-watch(() => form.actualPurchaseBatchId, (batchId) => {
+const batchBankAutoFillHint = ref("");
+let batchBankLookupSeq = 0;
+
+watch(() => form.actualPurchaseBatchId, async (batchId) => {
   const batch = selectableBatches.value.find((item) => item.batchId === batchId);
+  batchBankAutoFillHint.value = "";
   if (!batch) return;
   form.claimType = "reimbursement";
   form.linkedProcurementKey = "";
@@ -449,6 +458,58 @@ watch(() => form.actualPurchaseBatchId, (batchId) => {
   const category = batch.categoryLabel;
   if (category) form.lines = form.lines.map((line) => ({ ...line, expenseCategory: category }));
   error.value = "";
+
+  const directInfo = extractCounterpartyBankInfo(batch);
+  const directResult = applyCounterpartyBankAutoFill(
+    {
+      accountName: form.payeeAccountName,
+      bankName: form.payeeBankName,
+      bankAccount: form.payeeBankAccount
+    },
+    directInfo,
+    ["accountName", "bankName", "bankAccount"]
+  );
+  if (directResult.filledAny) {
+    if (directResult.patch.accountName) form.payeeAccountName = directResult.patch.accountName;
+    if (directResult.patch.bankName) form.payeeBankName = directResult.patch.bankName;
+    if (directResult.patch.bankAccount) form.payeeBankAccount = directResult.patch.bankAccount;
+    batchBankAutoFillHint.value = directResult.hint;
+    return;
+  }
+
+  const supplierName = batch.supplierName?.trim();
+  if (!supplierName) return;
+  const seq = ++batchBankLookupSeq;
+  try {
+    const { listBusinessParties } = await import("../../api/contract-workbench.api");
+    const listed = (await listBusinessParties(supplierName)) as Array<{
+      id?: string;
+      name?: string;
+      status?: string;
+    }>;
+    if (seq !== batchBankLookupSeq || form.actualPurchaseBatchId !== batchId) return;
+    const exact = listed.find((item) => item.status === "active" && item.name === supplierName);
+    if (!exact?.id) return;
+    const info = await fetchCounterpartyBankInfo(exact.id);
+    if (seq !== batchBankLookupSeq || form.actualPurchaseBatchId !== batchId) return;
+    const result = applyCounterpartyBankAutoFill(
+      {
+        accountName: form.payeeAccountName,
+        bankName: form.payeeBankName,
+        bankAccount: form.payeeBankAccount
+      },
+      info,
+      ["accountName", "bankName", "bankAccount"]
+    );
+    if (result.filledAny) {
+      if (result.patch.accountName) form.payeeAccountName = result.patch.accountName;
+      if (result.patch.bankName) form.payeeBankName = result.patch.bankName;
+      if (result.patch.bankAccount) form.payeeBankAccount = result.patch.bankAccount;
+      batchBankAutoFillHint.value = result.hint;
+    }
+  } catch {
+    // Auto-fill is best-effort; never interrupt manual input.
+  }
 });
 
 async function loadSelectableProcurements() {
@@ -1140,6 +1201,13 @@ onBeforeUnmount(() => {
                 :is-incidental="form.claimType === 'incidental_expense'"
                 :payee-name-error="payeeNameError"
               />
+              <p
+                v-if="batchBankAutoFillHint"
+                class="expense-claim-create__bank-hint"
+                role="status"
+              >
+                {{ batchBankAutoFillHint }}
+              </p>
             </t-form>
           </section>
         </template>
@@ -1272,6 +1340,12 @@ onBeforeUnmount(() => {
 .recovery-message {
   margin: 0;
   color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.expense-claim-create__bank-hint {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
 

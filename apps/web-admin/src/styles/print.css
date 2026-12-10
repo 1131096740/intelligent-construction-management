@@ -1,0 +1,130 @@
+/* Executive A4 print stylesheet — token-only, zero chrome, zero watermark, clean pagination */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
+@media print {
+  html,
+  body,
+  #app {
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: var(--jg-color-bg-surface) !important;
+    color: var(--jg-color-text-primary) !important;
+  }
+
+  /* Hide application chrome, navigation, floating controls, overlays, and watermark */
+  .skip-link,
+  .aside,
+  .t-layout__sider,
+  .business-navigation,
+  .header,
+  .t-layout__header,
+  .header-tools,
+  .header-search-link,
+  .jg-cmd-trigger,
+  .jg-command-palette,
+  .mobile-bottom,
+  .jg-mobile-sticky-bar,
+  .jg-screen-watermark-layer,
+  .t-watermark,
+  .site-filing-footer,
+  .jg-no-print,
+  .jg-ledger-card__toolbar,
+  .t-pagination,
+  .t-drawer,
+  .t-popup,
+  .t-back-top {
+    display: none !important;
+  }
+
+  /* Expand main content cleanly to full printable width */
+  .admin-shell,
+  .main-shell,
+  .content,
+  .content__main,
+  .jg-responsive-page,
+  .jg-responsive-ledger,
+  .jg-responsive-flow,
+  .jg-responsive-flow__content,
+  .jg-responsive-detail,
+  .jg-responsive-review,
+  .jg-responsive-workspace {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: var(--jg-color-bg-surface) !important;
+  }
+
+  .jg-responsive-review__split {
+    display: block !important;
+  }
+
+  /* Prevent compact summary/approval cards from splitting awkwardly across pages (keep ledger containers multi-page) */
+  .t-card,
+  .jg-surface-panel,
+  .jg-ledger-summary-bar,
+  .content-panel,
+  .approval-progress-panel,
+  .business-status-summary,
+  .payment-review-facts {
+    position: static !important;
+    background: var(--jg-color-bg-surface) !important;
+    border: var(--jg-border-width-base) solid var(--jg-color-border-strong) !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* Clean table rendering across printed pages */
+  .jg-table-region,
+  .jg-table-region .t-table__content,
+  .jg-workspace-scroll,
+  .t-table__content {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  .jg-table-region .t-table__content > table {
+    min-width: 0 !important;
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  .t-table thead {
+    display: table-header-group;
+  }
+
+  .t-table tfoot {
+    display: table-footer-group;
+  }
+
+  .t-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .t-table th,
+  .t-table td {
+    background: var(--jg-color-bg-surface) !important;
+    color: var(--jg-color-text-primary) !important;
+    border-color: var(--jg-color-border-strong) !important;
+  }
+
+  /* Hide interactive buttons inside tables/headers while preserving text labels and links */
+  .t-table .t-button,
+  .jg-ledger-card__footer .t-space {
+    display: none !important;
+  }
+}
