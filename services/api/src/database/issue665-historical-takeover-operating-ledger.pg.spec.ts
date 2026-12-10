@@ -21,7 +21,7 @@ import { ProjectService } from "../project/project.service";
 import { runHistoricalTakeoverOperatingBackfill } from "../scripts/backfill-historical-takeover-operating-ledger";
 import { PrismaService } from "./prisma.service";
 
-const LIVE_PG16_ENABLED = process.env.RUN_ISSUE665_OPERATING_LEDGER_PG16 === "1";
+const LIVE_PG16_ENABLED = process.env.ISSUE665_OPERATING_LEDGER_PG16_RUN === "1";
 
 export function assertIsolatedIssue665DatabaseUrl(value: string | undefined): string {
   if (!value || process.env.NODE_ENV === "production") {
