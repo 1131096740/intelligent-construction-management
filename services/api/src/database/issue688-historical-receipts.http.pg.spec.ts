@@ -1405,6 +1405,9 @@ testFn(
       const applyOk = raceApply.status === 201;
       expect(revOk && applyOk).toBe(false);
       expect(revOk || applyOk).toBe(true);
+      // Losing concurrent side MUST fail cleanly with 409 Conflict (never 500!)
+      const loserStatus = revOk ? raceApply.status : raceRev.status;
+      expect(loserStatus).toBe(409);
 
       const raceRow = await ownerDb.registeredFundAdvanceReceipt.findUniqueOrThrow({
         where: { id: advRace.body.id }
@@ -1739,25 +1742,26 @@ testFn(
         }
       });
 
-      // Upward contract (MUST be excluded from both inside & outside)
-      const upwardContract = await ownerDb.contract.create({
+      // Draft our_company contract (MUST be excluded from both inside & outside)
+      const draftInsideContract = await ownerDb.contract.create({
         data: {
           projectId: project1.id,
-          code: `HT-UP-${suffix}`,
-          name: "上游总包合同",
-          counterparty: "建设单位甲方",
+          code: `HT-DRAFT-${suffix}`,
+          name: "未生效草稿合同",
+          counterparty: "草稿供应商",
+          companyEntityId: companyA.id,
+          companyEntityName: companyA.name,
           ownerUserId: actors.chairman.id
         }
       });
       await ownerDb.contractVersion.create({
         data: {
-          contractId: upwardContract.id,
+          contractId: draftInsideContract.id,
           versionNo: 1,
           changeType: "original",
-          status: "effective",
+          status: "draft",
           amountCents: 500_000_000n,
-          signingSubjectType: "upward",
-          effectiveAt: start,
+          signingSubjectType: "our_company",
           draftData: {},
           templateSnapshot: {},
           clauseSnapshot: {}
@@ -1782,6 +1786,10 @@ testFn(
           status: "effective",
           amountCents: 80_000_000n,
           signingSubjectType: "affiliate",
+          affiliateAssignmentId: affiliateAssignment.id,
+          affiliateBusinessPartyVersionId: affiliateVersion.id,
+          affiliateNameSnapshot: affiliateParty.name,
+          affiliateCreditCodeSnapshot: affiliateParty.unifiedSocialCreditCode,
           effectiveAt: start,
           draftData: {},
           templateSnapshot: {},
@@ -1804,23 +1812,32 @@ testFn(
           contractId: affiliateContract.id,
           contractVersionId: affiliateContractVersion.id,
           paymentTermsVersionId: affiliateTerms.id,
-          takeoverLevel: "full",
-          takeoverStatus: "activated",
-          lifecycleStatus: "active",
+          takeoverLevel: "A",
+          takeoverStatus: "confirmed",
+          lifecycleStatus: "in_progress",
           signedAt: start,
           historicalSettledCents: 0n,
           historicalAdvancePaidCents: 2_000_000n,
+          confirmedByUserId: actors.chairman.id,
+          confirmedAt: start,
+          historicalBalanceConfirmedByUserId: actors.financeDirector.id,
+          historicalBalanceConfirmedAt: start,
+          activationIdempotencyKey: randomUUID(),
           activatedAt: start,
           activatedByUserId: actors.chairman.id,
           createdByUserId: actors.chairman.id
         }
       });
 
+      const chairmanSig = await ownerDb.handwrittenSignatureVersion.findFirstOrThrow({
+        where: { userId: actors.chairman.id },
+        orderBy: { createdAt: "desc" }
+      });
       const factContract = await ownerDb.projectAffiliateContractFact.create({
         data: {
           ledgerId: randomUUID(),
           projectId: project1.id,
-          contractType: "subcontract",
+          contractType: "labor_subcontract",
           externalContractReference: `OUT-688-${suffix}`,
           counterpartyName: "旧表外事实分包商",
           signedAt: start,
@@ -1829,14 +1846,18 @@ testFn(
           affiliateAssignmentId: affiliateAssignment.id,
           affiliateBusinessPartyVersionId: affiliateVersion.id,
           affiliateNameSnapshot: affiliateParty.name,
-          basisType: "signed_contract",
+          basisType: "oral",
           idempotencyKey: randomUUID(),
           requestFingerprint: "5".repeat(64),
-          recordedByUserId: actors.chairman.id,
-          recordedByRoleKey: "chairman",
+          recordedByUserId: actors.keeper.id,
+          recordedByRoleKey: "comprehensive_director",
           status: "confirmed",
           confirmedByUserId: actors.chairman.id,
-          confirmedAt: start
+          confirmedAt: start,
+          confirmationActionId: randomUUID(),
+          confirmationSignatureVersionId: chairmanSig.id,
+          confirmationSignatureFileId: chairmanSig.fileId,
+          confirmationSignatureSha256: "a".repeat(64)
         }
       });
 
@@ -1849,15 +1870,15 @@ testFn(
       );
       const insideIds = optionsRes.body.insideContracts.map((c: any) => c.id);
       expect(insideIds).toContain(insideSnapshotContract.id);
-      expect(insideIds).not.toContain(upwardContract.id);
+      expect(insideIds).not.toContain(draftInsideContract.id);
       expect(insideIds).not.toContain(affiliateContract.id);
       const snapOpt = optionsRes.body.insideContracts.find((c: any) => c.id === insideSnapshotContract.id);
       expect(snapOpt.companyEntityId).toBe(companyA.id);
       expect(snapOpt.companyEntityName).toBe(companyA.name);
 
       const outsideOpts: any[] = optionsRes.body.outsideContracts;
-      expect(outsideOpts.some((c) => c.sourceKind === "affiliate_contract_fact" && c.affiliateContractFactId === factContract.id)).toBe(true);
-      const affOpt = outsideOpts.find((c) => c.sourceKind === "affiliate_contract" && c.contractId === affiliateContract.id);
+      expect(outsideOpts.some((c) => c.linkType === "affiliate_fact" && c.affiliateContractFactId === factContract.id)).toBe(true);
+      const affOpt = outsideOpts.find((c) => c.linkType === "affiliate_contract" && c.contractId === affiliateContract.id);
       expect(affOpt).toBeDefined();
       expect(affOpt.hasConfirmedSettlement).toBe(false);
       expect(affOpt.unsettledHistoricalAdvanceWarning).toBe(true);
@@ -2039,7 +2060,7 @@ testFn(
             payloadFingerprint: "3".repeat(64)
           }
         })
-      ).rejects.toThrow(/该文件已绑定其他资金凭证或独占业务事实/u);
+      ).rejects.toMatchObject({ code: "P2002" });
 
       await expect(
         ownerDb.offlinePaidBackfillRecord.create({
@@ -2071,7 +2092,7 @@ testFn(
             payloadFingerprint: "2".repeat(64)
           }
         })
-      ).rejects.toThrow(/该文件已绑定其他资金凭证或独占业务事实/u);
+      ).rejects.toMatchObject({ code: "P2002" });
 
       // FileService private download ticket auth for advance voucher (fileB) & non-operating income voucher (fileC)
       for (const [label, fileId] of [

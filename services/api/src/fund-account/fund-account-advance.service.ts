@@ -19,7 +19,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
-import { runReadOnlyTransaction } from "../database/serializable-transaction";
+import { isSerializationConflictError, runReadOnlyTransaction } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
 import { normalizeUploadedOriginalName, type MemoryUploadedFile } from "../file/uploaded-file";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
@@ -917,7 +917,10 @@ export class FundAccountAdvanceService {
     try {
       return await run(false);
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) {
+      if (
+        (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) ||
+        isSerializationConflictError(error)
+      ) {
         return run(true);
       }
       throw error;
@@ -1245,7 +1248,10 @@ export class FundAccountAdvanceService {
     try {
       return await run(false);
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) {
+      if (
+        (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) ||
+        isSerializationConflictError(error)
+      ) {
         return run(true);
       }
       throw error;
