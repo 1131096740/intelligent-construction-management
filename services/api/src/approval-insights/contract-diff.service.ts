@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/commo
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
+import { canReadContractFullRecord, canReadContractVersionDraft } from "./approval-insights-access";
 import type {
   ContractDiffField,
   ContractDiffMilestone,
@@ -157,57 +158,92 @@ export class ContractDiffService {
   ): Promise<ContractDiffResult> {
     const contract = await this.prisma.contract.findUnique({
       where: { id: contractId },
-      select: { id: true, projectId: true, code: true, name: true, counterparty: true }
+      select: {
+        id: true,
+        projectId: true,
+        ownerUserId: true,
+        contractTypeKey: true,
+        code: true,
+        name: true,
+        counterparty: true
+      }
     });
     if (!contract) {
       throw new NotFoundException("未找到该合同");
     }
 
     const visibleProjectIds = await this.visibility.visibleProjectIds(actorUserId);
-    if (!visibleProjectIds.includes(contract.projectId)) {
+    const visibleProjectSet = new Set(visibleProjectIds);
+    if (!visibleProjectSet.has(contract.projectId)) {
       throw new ForbiddenException("当前账号无权查看该合同的版本对照");
     }
 
-    const [versions, signedChanges] = await Promise.all([
-      this.prisma.contractVersion.findMany({
-        where: { contractId: contract.id, status: { not: "deleting" } },
-        orderBy: { versionNo: "asc" },
-        select: {
-          id: true,
-          versionNo: true,
-          changeType: true,
-          status: true,
-          amountCents: true,
-          amountLimitType: true,
-          baseVersionId: true,
-          supersedesVersionId: true,
-          changeReason: true,
-          pricingNature: true,
-          taxMode: true,
-          defaultTaxRatePercent: true,
-          invoiceType: true,
-          paymentAgreementText: true,
-          draftData: true,
-          createdAt: true
-        }
-      }),
-      this.prisma.contractSignedChange.findMany({
-        where: { contractId: contract.id },
-        orderBy: { sequenceNo: "asc" },
-        select: {
-          id: true,
-          sequenceNo: true,
-          status: true,
-          summary: true,
-          paymentAgreementText: true,
-          amountDeltaYuan: true,
-          precedingAmountYuan: true,
-          effectiveAmountYuan: true,
-          baseVersionId: true,
-          createdAt: true
-        }
-      })
-    ]);
+    const allVersions = await this.prisma.contractVersion.findMany({
+      where: { contractId: contract.id, status: { not: "deleting" } },
+      orderBy: { versionNo: "asc" },
+      select: {
+        id: true,
+        versionNo: true,
+        changeType: true,
+        status: true,
+        firstSubmittedAt: true,
+        amountCents: true,
+        amountLimitType: true,
+        baseVersionId: true,
+        supersedesVersionId: true,
+        changeReason: true,
+        pricingNature: true,
+        taxMode: true,
+        defaultTaxRatePercent: true,
+        invoiceType: true,
+        paymentAgreementText: true,
+        draftData: true,
+        createdAt: true
+      }
+    });
+
+    const contractAccess = await canReadContractFullRecord(
+      this.prisma,
+      this.visibility,
+      contract,
+      allVersions,
+      actorUserId,
+      visibleProjectSet
+    );
+    if (!contractAccess.allowed) {
+      throw new ForbiddenException("当前账号无权查看该合同的版本对照");
+    }
+
+    const versions = allVersions.filter((v) =>
+      canReadContractVersionDraft(v, contract.ownerUserId, actorUserId, contractAccess.scopes)
+    );
+    if (
+      (options.targetVersionId &&
+        allVersions.some((v) => v.id === options.targetVersionId) &&
+        !versions.some((v) => v.id === options.targetVersionId)) ||
+      (options.baseVersionId &&
+        allVersions.some((v) => v.id === options.baseVersionId) &&
+        !versions.some((v) => v.id === options.baseVersionId))
+    ) {
+      throw new ForbiddenException("当前账号无权查看该未提交合同草稿版本");
+    }
+
+    const signedChanges = await this.prisma.contractSignedChange.findMany({
+      where: { contractId: contract.id },
+      orderBy: { sequenceNo: "asc" },
+      select: {
+        id: true,
+        sequenceNo: true,
+        status: true,
+        summary: true,
+        paymentAgreementText: true,
+        amountDeltaYuan: true,
+        precedingAmountYuan: true,
+        effectiveAmountYuan: true,
+        baseVersionId: true,
+        createdAt: true
+      }
+    });
 
     const versionById = new Map(versions.map((v) => [v.id, v]));
 

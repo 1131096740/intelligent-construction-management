@@ -6,6 +6,7 @@ import {
   formatUnknownApiError
 } from "../api/error-message";
 import { clearAllApiReadCaches } from "../api/read-cache";
+import { clearApprovalQueueEntries } from "../lib/approval-queue";
 import { clearContractDraftLocalRecoveriesForUser } from "../pages/contracts/workbench/contract-draft-local-recovery";
 
 export const AUTH_STORAGE_KEY = "jiangkong-web-admin-auth";
@@ -218,6 +219,7 @@ export const useAuthStore = defineStore("auth", {
         this.refreshToken = null;
         this.user = null;
         clearAllApiReadCaches();
+        clearApprovalQueueEntries();
         return;
       }
       const session = parsePersistedSession(newValue);
@@ -229,6 +231,7 @@ export const useAuthStore = defineStore("auth", {
       this.user = session.user;
       if (previousUserId && previousUserId !== session.user.id) {
         clearAllApiReadCaches();
+        clearApprovalQueueEntries();
       }
     },
     installCrossTabSync(
@@ -263,6 +266,7 @@ export const useAuthStore = defineStore("auth", {
       this.refreshToken = null;
       this.user = null;
       clearAllApiReadCaches();
+      clearApprovalQueueEntries();
       this.persist();
     },
     async login(phone: string, password: string) {
@@ -271,11 +275,15 @@ export const useAuthStore = defineStore("auth", {
         password
       });
 
+      const previousUserId = this.user?.id ?? null;
       this.accessToken = result.tokens.accessToken;
       this.refreshToken = result.tokens.refreshToken;
       const user = normalizeUser(result.user);
       this.user = user;
       clearAllApiReadCaches();
+      if (!previousUserId || previousUserId !== user.id) {
+        clearApprovalQueueEntries();
+      }
       this.persist();
 
       return user;

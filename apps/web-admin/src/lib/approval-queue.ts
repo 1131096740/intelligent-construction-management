@@ -12,6 +12,11 @@ export interface ApprovalQueueEntry {
   amountText?: string;
 }
 
+interface StoredApprovalQueuePayload {
+  userId: string;
+  entries: ApprovalQueueEntry[];
+}
+
 export function isContinuousApprovalQuery(query: Record<string, unknown> | undefined): boolean {
   if (!query) return false;
   const raw = query[APPROVAL_QUEUE_QUERY_KEY];
@@ -34,21 +39,51 @@ export function saveContinuousApprovalPreference(enabled: boolean): void {
   }
 }
 
-export function saveApprovalQueueEntries(entries: readonly ApprovalQueueEntry[]): void {
+export function clearApprovalQueueEntries(): void {
   try {
-    window.sessionStorage.setItem(CONTINUOUS_QUEUE_SNAPSHOT_KEY, JSON.stringify(entries.slice(0, 100)));
+    window.sessionStorage.removeItem(CONTINUOUS_QUEUE_SNAPSHOT_KEY);
   } catch {
     // ignore storage errors
   }
 }
 
-export function readApprovalQueueEntries(): ApprovalQueueEntry[] {
+export function saveApprovalQueueEntries(
+  entries: readonly ApprovalQueueEntry[],
+  userId?: string | null
+): void {
+  const normalizedUserId = typeof userId === "string" ? userId.trim() : "";
+  if (!normalizedUserId) {
+    clearApprovalQueueEntries();
+    return;
+  }
+  try {
+    const payload: StoredApprovalQueuePayload = {
+      userId: normalizedUserId,
+      entries: entries.slice(0, 100)
+    };
+    window.sessionStorage.setItem(CONTINUOUS_QUEUE_SNAPSHOT_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function readApprovalQueueEntries(userId?: string | null): ApprovalQueueEntry[] {
+  const normalizedUserId = typeof userId === "string" ? userId.trim() : "";
+  if (!normalizedUserId) return [];
   try {
     const raw = window.sessionStorage.getItem(CONTINUOUS_QUEUE_SNAPSHOT_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
+    const parsed = JSON.parse(raw) as Partial<StoredApprovalQueuePayload>;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed) ||
+      parsed.userId !== normalizedUserId ||
+      !Array.isArray(parsed.entries)
+    ) {
+      return [];
+    }
+    return parsed.entries.filter(
       (item): item is ApprovalQueueEntry =>
         Boolean(item) &&
         typeof item === "object" &&
@@ -86,7 +121,8 @@ export function appendApprovalQueueQuery(targetPath: string): RouteLocationRaw {
  */
 export function resolveLiveNextApprovalQueue(
   pendingItems: readonly WorkItemReadModel[],
-  currentRoutePath: string
+  currentRoutePath: string,
+  userId?: string | null
 ): {
   remainingCount: number;
   nextItem: ApprovalQueueEntry | null;
@@ -105,7 +141,11 @@ export function resolveLiveNextApprovalQueue(
   const remaining = liveActionable.filter(
     (entry) => normalizeQueuePath(entry.targetPath) !== currentNorm
   );
-  saveApprovalQueueEntries(remaining);
+  if (userId && userId.trim()) {
+    saveApprovalQueueEntries(remaining, userId);
+  } else {
+    clearApprovalQueueEntries();
+  }
 
   return {
     remainingCount: remaining.length,

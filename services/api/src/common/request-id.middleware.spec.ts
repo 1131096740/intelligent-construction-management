@@ -208,19 +208,51 @@ describe("RequestIdMiddleware and end-to-end X-Request-Id tracing", () => {
     }
   });
 
-  it("extracts real client IP behind loopback proxy while blocking header spoofing from public peers", () => {
+  it("extracts real client IP right-to-left behind loopback proxy while blocking XFF spoofing and CRLF/malformed headers", () => {
     expect(
       extractClientIp({
         socket: { remoteAddress: "127.0.0.1" },
         headers: { "x-real-ip": "118.122.45.9", "x-forwarded-for": "10.0.0.8, 127.0.0.1" }
       })
     ).toBe("118.122.45.9");
+    // Right-to-left XFF parsing prevents client-side spoofing when X-Real-IP is absent
+    expect(
+      extractClientIp({
+        socket: { remoteAddress: "127.0.0.1" },
+        headers: { "x-forwarded-for": "1.2.3.4, 203.0.113.10" }
+      })
+    ).toBe("203.0.113.10");
+    // Trailing loopback proxy hops are skipped while still picking the rightmost real hop
     expect(
       extractClientIp({
         socket: { remoteAddress: "::ffff:127.0.0.1" },
-        headers: { "x-forwarded-for": "203.0.113.10, 127.0.0.1" }
+        headers: { "x-forwarded-for": "1.2.3.4, 203.0.113.10, 127.0.0.1" }
       })
     ).toBe("203.0.113.10");
+    // All-loopback chain falls back to rightmost valid loopback hop
+    expect(
+      extractClientIp({
+        socket: { remoteAddress: "127.0.0.1" },
+        headers: { "x-forwarded-for": "127.0.0.1, ::1" }
+      })
+    ).toBe("::1");
+    // Malformed hop halts right-to-left traversal so left-side spoofed IPs are never trusted
+    expect(
+      extractClientIp({
+        socket: { remoteAddress: "127.0.0.1" },
+        headers: { "x-forwarded-for": "1.2.3.4, malformed-hop, 127.0.0.1" }
+      })
+    ).toBe("127.0.0.1");
+    // CRLF / control characters in X-Real-IP and X-Forwarded-For are rejected cleanly
+    expect(
+      extractClientIp({
+        socket: { remoteAddress: "127.0.0.1" },
+        headers: {
+          "x-real-ip": "1.2.3.4\r\nX-Injected: evil",
+          "x-forwarded-for": "203.0.113.10\r\n"
+        }
+      })
+    ).toBe("127.0.0.1");
     // Direct non-loopback peer cannot spoof X-Real-IP / X-Forwarded-For
     expect(
       extractClientIp({

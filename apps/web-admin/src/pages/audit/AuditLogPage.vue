@@ -189,8 +189,6 @@
             <template #businessTarget="{ row }">
               <JgBusinessRecordLink
                 :to="resolveAuditBusinessRoute(row)"
-                :business-type="row.businessTypeKey"
-                :record-id="row.businessId"
                 :label="row.businessTarget || '—'"
               />
             </template>
@@ -407,8 +405,6 @@
             <template #businessTarget="{ row }">
               <JgBusinessRecordLink
                 :to="resolveAuditBusinessRoute(row)"
-                :business-type="row.businessTypeKey"
-                :record-id="row.businessId"
                 :label="row.businessTarget || '—'"
               />
             </template>

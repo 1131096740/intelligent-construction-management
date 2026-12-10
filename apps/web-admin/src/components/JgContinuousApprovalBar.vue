@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { getActivePinia } from "pinia";
 import { useRoute, useRouter } from "vue-router";
 import { fetchWorkItems } from "../api/core-flow-read.api";
@@ -7,6 +7,7 @@ import { useAuthStore } from "../auth/auth.store";
 import { useWorkItemsStore } from "../stores/work-items.store";
 import {
   appendApprovalQueueQuery,
+  clearApprovalQueueEntries,
   isContinuousApprovalQuery,
   readApprovalQueueEntries,
   resolveLiveNextApprovalQueue,
@@ -26,19 +27,42 @@ const props = withDefaults(
 const route = useRoute();
 const router = useRouter();
 
+const currentUserId = computed(() => (getActivePinia() ? (useAuthStore().user?.id ?? "") : ""));
 const queueActive = computed(() => isContinuousApprovalQuery(route.query as Record<string, unknown>));
-const cachedQueue = ref<ApprovalQueueEntry[]>(readApprovalQueueEntries());
+const cachedQueue = ref<ApprovalQueueEntry[]>(readApprovalQueueEntries(currentUserId.value));
 const loadingNext = ref(false);
 const completionReady = ref(false);
 const remainingCount = ref(0);
 const nextItem = ref<ApprovalQueueEntry | null>(null);
 
+let requestGeneration = 0;
+let unmounted = false;
+
+function resetTransientState(reloadCache: boolean) {
+  requestGeneration += 1;
+  loadingNext.value = false;
+  completionReady.value = false;
+  remainingCount.value = 0;
+  nextItem.value = null;
+  cachedQueue.value = reloadCache ? readApprovalQueueEntries(currentUserId.value) : [];
+}
+
 watch(
   () => route.fullPath,
   () => {
-    cachedQueue.value = readApprovalQueueEntries();
-    completionReady.value = false;
-    nextItem.value = null;
+    resetTransientState(true);
+  }
+);
+
+watch(
+  currentUserId,
+  (nextUserId, prevUserId) => {
+    if (nextUserId !== prevUserId) {
+      if (prevUserId || !nextUserId) {
+        clearApprovalQueueEntries();
+      }
+      resetTransientState(Boolean(nextUserId));
+    }
   }
 );
 
@@ -50,25 +74,53 @@ watch(
   }
 );
 
+onBeforeUnmount(() => {
+  unmounted = true;
+  requestGeneration += 1;
+});
+
 async function refreshNextPendingItem() {
+  const myGeneration = ++requestGeneration;
+  const capturedFullPath = route.fullPath;
+  const capturedPath = route.path;
+  const capturedUserId = currentUserId.value;
+
   loadingNext.value = true;
   try {
     const activePinia = getActivePinia();
     const fresh = activePinia
-      ? await useWorkItemsStore().load(useAuthStore().user?.id ?? "", fetchWorkItems, { force: true })
+      ? await useWorkItemsStore().load(capturedUserId, fetchWorkItems, { force: true })
       : await fetchWorkItems();
+    if (
+      unmounted ||
+      myGeneration !== requestGeneration ||
+      route.fullPath !== capturedFullPath ||
+      currentUserId.value !== capturedUserId
+    ) {
+      return;
+    }
     const pending = fresh?.approvalCenter?.pendingApproval ?? [];
-    const resolved = resolveLiveNextApprovalQueue(pending, route.path);
+    const resolved = resolveLiveNextApprovalQueue(pending, capturedPath, capturedUserId);
     remainingCount.value = resolved.remainingCount;
     nextItem.value = resolved.nextItem;
     cachedQueue.value = resolved.queue;
     completionReady.value = true;
   } catch {
+    if (
+      unmounted ||
+      myGeneration !== requestGeneration ||
+      route.fullPath !== capturedFullPath ||
+      currentUserId.value !== capturedUserId
+    ) {
+      return;
+    }
     completionReady.value = true;
     remainingCount.value = 0;
     nextItem.value = null;
   } finally {
-    loadingNext.value = false;
+    if (!unmounted && myGeneration === requestGeneration) {
+      loadingNext.value = false;
+    }
   }
 }
 
@@ -83,6 +135,14 @@ function goToNextPending() {
 function returnToApprovalCenter() {
   void router.push("/审批中心");
 }
+
+defineExpose({
+  completionReady,
+  remainingCount,
+  nextItem,
+  cachedQueue,
+  loadingNext
+});
 </script>
 
 <template>
@@ -151,13 +211,15 @@ function returnToApprovalCenter() {
       message="您当前没有更多待审批事项，可以返回审批中心查看记录。"
     >
       <template #operation>
-        <t-button
-          theme="primary"
-          size="small"
-          @click="returnToApprovalCenter"
-        >
-          返回审批中心
-        </t-button>
+        <div class="jg-continuous-bar__cta">
+          <t-button
+            theme="primary"
+            size="small"
+            @click="returnToApprovalCenter"
+          >
+            返回审批中心
+          </t-button>
+        </div>
       </template>
     </t-alert>
   </section>
@@ -199,5 +261,19 @@ function returnToApprovalCenter() {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--jg-space-sm);
+}
+
+@media (max-width: 720px) {
+  .jg-continuous-bar__actions :deep(.t-button),
+  .jg-continuous-bar__cta :deep(.t-button) {
+    min-height: 44px;
+  }
+}
+
+@container jg-page (max-width: 620px) {
+  .jg-continuous-bar__actions :deep(.t-button),
+  .jg-continuous-bar__cta :deep(.t-button) {
+    min-height: 44px;
+  }
 }
 </style>

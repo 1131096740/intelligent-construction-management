@@ -45,9 +45,14 @@ export function resolveRequestId(raw: unknown): string {
   return sanitizeIncomingRequestId(raw) ?? generateRequestId();
 }
 
+function hasControlCharacters(value: string): boolean {
+  return /\p{Cc}/u.test(value);
+}
+
 function normalizeIpLiteral(raw: unknown): string | undefined {
-  const candidate = Array.isArray(raw) ? raw[0] : raw;
+  const candidate = Array.isArray(raw) ? raw[raw.length - 1] : raw;
   if (typeof candidate !== "string") return undefined;
+  if (hasControlCharacters(candidate)) return undefined;
   const trimmed = candidate.trim();
   if (!trimmed) return undefined;
   const stripped = trimmed.startsWith("::ffff:") && isIP(trimmed.slice(7)) === 4
@@ -56,15 +61,26 @@ function normalizeIpLiteral(raw: unknown): string | undefined {
   return isIP(stripped) ? stripped : undefined;
 }
 
+function isLoopbackIp(ip: string): boolean {
+  return LOOPBACK_PEERS.has(ip);
+}
+
 function extractForwardedForIp(raw: unknown): string | undefined {
   const candidate = Array.isArray(raw) ? raw.join(",") : raw;
-  if (typeof candidate !== "string") return undefined;
-  // Walk left-to-right to pick the client IP appended by our trusted loopback Nginx proxy.
-  for (const part of candidate.split(",")) {
+  if (typeof candidate !== "string" || hasControlCharacters(candidate)) return undefined;
+  // Walk right-to-left because Nginx appends $remote_addr on the right (`$proxy_add_x_forwarded_for`).
+  // Skip trailing loopback proxy hops so client-injected left-side entries cannot spoof the IP.
+  const parts = candidate.split(",");
+  let rightmostValidIp: string | undefined;
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const part = parts[i] ?? "";
+    if (!part.trim()) return rightmostValidIp;
     const normalized = normalizeIpLiteral(part);
-    if (normalized) return normalized;
+    if (!normalized) return rightmostValidIp;
+    if (!rightmostValidIp) rightmostValidIp = normalized;
+    if (!isLoopbackIp(normalized)) return normalized;
   }
-  return undefined;
+  return rightmostValidIp;
 }
 
 /**

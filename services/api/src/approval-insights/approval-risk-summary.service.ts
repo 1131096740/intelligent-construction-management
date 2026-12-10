@@ -1,7 +1,18 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
+import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
+import {
+  canReadContractFullRecord,
+  canReadContractVersionDraft,
+  canReadExpenseClaimRecord,
+  canReadGeneralProcurementRecord,
+  canReadPaymentRequestRecord,
+  canReadSettlementRecord,
+  canReadSpotProcurementRecord,
+  filterReadableSpotPaymentIds
+} from "./approval-insights-access";
 import type {
   ApprovalRiskSummaryResult,
   MetricTone,
@@ -22,17 +33,6 @@ const SUPPORTED_BUSINESS_TYPES = new Set([
   "spot_procurement_payment",
   "general_procurement",
   "expense_claim"
-]);
-
-const EXECUTIVE_OR_FINANCE_ROLES = new Set([
-  "chairman",
-  "general_manager",
-  "deputy_general_manager",
-  "finance_director",
-  "finance_accountant",
-  "finance_staff",
-  "contract_director",
-  "super_admin"
 ]);
 
 function recordObj(value: unknown): Record<string, unknown> {
@@ -82,7 +82,9 @@ export class ApprovalRiskSummaryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly visibility: ProjectVisibilityService,
-    private readonly duplicateRadar: DuplicateRadarService
+    private readonly duplicateRadar: DuplicateRadarService,
+    @Optional()
+    private readonly spotAccess?: SpotProcurementAccessService
   ) {}
 
   async getRiskSummary(
@@ -104,9 +106,9 @@ export class ApprovalRiskSummaryService {
         return this.buildPaymentRiskSummary(actorUserId, businessId.trim(), visibleProjectSet);
       case "contract":
       case "contract_version":
-        return this.buildContractRiskSummary(businessType, businessId.trim(), visibleProjectSet);
+        return this.buildContractRiskSummary(actorUserId, businessType, businessId.trim(), visibleProjectSet);
       case "settlement":
-        return this.buildSettlementRiskSummary(businessId.trim(), visibleProjectSet);
+        return this.buildSettlementRiskSummary(actorUserId, businessId.trim(), visibleProjectSet);
       case "spot_procurement":
       case "spot_procurement_payment":
         return this.buildSpotProcurementRiskSummary(actorUserId, businessType, businessId.trim(), visibleProjectSet);
@@ -117,14 +119,6 @@ export class ApprovalRiskSummaryService {
       default:
         throw new BadRequestException("暂不支持该业务类型的风控摘要");
     }
-  }
-
-  private async hasGlobalOrProjectFinanceAuthority(actorUserId: string, projectId: string | null): Promise<boolean> {
-    const { globalRoleKeys, projectRoleKeys } = await this.visibility.effectiveRoleScopes(
-      actorUserId,
-      projectId ?? ""
-    );
-    return [...globalRoleKeys, ...projectRoleKeys].some((role) => EXECUTIVE_OR_FINANCE_ROLES.has(role));
   }
 
   private async buildPaymentRiskSummary(
@@ -151,7 +145,14 @@ export class ApprovalRiskSummaryService {
       }
     });
     if (!payment) throw new NotFoundException("未找到该付款申请");
-    if (!visibleProjectSet.has(payment.projectId)) {
+    const canRead = await canReadPaymentRequestRecord(
+      this.prisma,
+      this.visibility,
+      payment,
+      actorUserId,
+      visibleProjectSet
+    );
+    if (!canRead) {
       throw new ForbiddenException("当前账号无权查看该付款申请的风控摘要");
     }
 
@@ -363,6 +364,7 @@ export class ApprovalRiskSummaryService {
   }
 
   private async buildContractRiskSummary(
+    actorUserId: string,
     businessType: string,
     id: string,
     visibleProjectSet: Set<string>
@@ -382,29 +384,67 @@ export class ApprovalRiskSummaryService {
 
     const contract = await this.prisma.contract.findUnique({
       where: { id: contractId },
-      select: { id: true, projectId: true, code: true, temporaryCode: true, name: true, counterparty: true }
+      select: {
+        id: true,
+        projectId: true,
+        ownerUserId: true,
+        contractTypeKey: true,
+        code: true,
+        temporaryCode: true,
+        name: true,
+        counterparty: true
+      }
     });
     if (!contract) throw new NotFoundException("未找到该合同");
     if (!visibleProjectSet.has(contract.projectId)) {
       throw new ForbiddenException("当前账号无权查看该合同的风控摘要");
     }
 
-    const [project, versions, settlements, payments] = await Promise.all([
+    const versions = await this.prisma.contractVersion.findMany({
+      where: { contractId: contract.id, status: { not: "deleting" } },
+      orderBy: { versionNo: "desc" },
+      select: {
+        id: true,
+        versionNo: true,
+        status: true,
+        firstSubmittedAt: true,
+        amountCents: true,
+        amountLimitType: true,
+        changeType: true,
+        taxFactStatus: true,
+        draftData: true
+      }
+    });
+
+    const contractAccess = await canReadContractFullRecord(
+      this.prisma,
+      this.visibility,
+      contract,
+      versions,
+      actorUserId,
+      visibleProjectSet
+    );
+    if (!contractAccess.allowed) {
+      throw new ForbiddenException("当前账号无权查看该合同的风控摘要");
+    }
+
+    const readableVersions = versions.filter((v) =>
+      canReadContractVersionDraft(v, contract.ownerUserId, actorUserId, contractAccess.scopes)
+    );
+    if (targetVersionId && !readableVersions.some((v) => v.id === targetVersionId)) {
+      throw new ForbiddenException("当前账号无权查看该未提交合同草稿版本");
+    }
+
+    const currentVersion = (targetVersionId ? readableVersions.find((v) => v.id === targetVersionId) : readableVersions[0]) ?? readableVersions[0];
+    if (!currentVersion) {
+      if (versions.length > 0) {
+        throw new ForbiddenException("当前账号无权查看该未提交合同草稿版本");
+      }
+      throw new NotFoundException("未找到该合同的有效版本");
+    }
+
+    const [project, settlements, payments] = await Promise.all([
       this.prisma.project.findUnique({ where: { id: contract.projectId }, select: { name: true } }),
-      this.prisma.contractVersion.findMany({
-        where: { contractId: contract.id, status: { not: "deleting" } },
-        orderBy: { versionNo: "desc" },
-        select: {
-          id: true,
-          versionNo: true,
-          status: true,
-          amountCents: true,
-          amountLimitType: true,
-          changeType: true,
-          taxFactStatus: true,
-          draftData: true
-        }
-      }),
       this.prisma.settlement.findMany({
         where: { contractId: contract.id, status: "effective" },
         select: { amountCents: true }
@@ -414,9 +454,6 @@ export class ApprovalRiskSummaryService {
         select: { paidAmountCents: true }
       })
     ]);
-
-    const currentVersion = (targetVersionId ? versions.find((v) => v.id === targetVersionId) : versions[0]) ?? versions[0];
-    if (!currentVersion) throw new NotFoundException("未找到该合同的有效版本");
 
     const [archiveFiles, partySnapshots] = await Promise.all([
       this.prisma.contractArchiveFile.findMany({
@@ -432,7 +469,7 @@ export class ApprovalRiskSummaryService {
     const isUnlimited = currentVersion.amountLimitType === "unlimited";
     const cumulativeSettledCents = settlements.reduce((sum, s) => sum + s.amountCents, 0n);
     const cumulativePaidCents = payments.reduce((sum, p) => sum + p.paidAmountCents, 0n);
-    const prevVersion = versions.find((v) => v.versionNo < currentVersion.versionNo);
+    const prevVersion = readableVersions.find((v) => v.versionNo < currentVersion.versionNo);
     const versionDeltaCents = prevVersion ? currentVersion.amountCents - prevVersion.amountCents : null;
 
     const partySnap = partySnapshots.find((s) => ["party_b", "counterparty", "supplier", "subcontractor", "payee"].includes(s.roleKey));
@@ -532,6 +569,7 @@ export class ApprovalRiskSummaryService {
   }
 
   private async buildSettlementRiskSummary(
+    actorUserId: string,
     settlementId: string,
     visibleProjectSet: Set<string>
   ): Promise<ApprovalRiskSummaryResult> {
@@ -542,6 +580,7 @@ export class ApprovalRiskSummaryService {
         projectId: true,
         contractId: true,
         contractVersionId: true,
+        preparedByUserId: true,
         code: true,
         periodLabel: true,
         status: true,
@@ -551,7 +590,14 @@ export class ApprovalRiskSummaryService {
       }
     });
     if (!settlement) throw new NotFoundException("未找到该结算单");
-    if (!visibleProjectSet.has(settlement.projectId)) {
+    const canRead = await canReadSettlementRecord(
+      this.prisma,
+      this.visibility,
+      settlement,
+      actorUserId,
+      visibleProjectSet
+    );
+    if (!canRead) {
       throw new ForbiddenException("当前账号无权查看该结算单的风控摘要");
     }
 
@@ -658,12 +704,25 @@ export class ApprovalRiskSummaryService {
     visibleProjectSet: Set<string>
   ): Promise<ApprovalRiskSummaryResult> {
     let procurementId = id;
+    let spotPaymentAuthorized = false;
     if (businessType === "spot_procurement_payment") {
       const sp = await this.prisma.spotProcurementPayment.findUnique({
         where: { id },
-        select: { procurementId: true }
+        select: { id: true, procurementId: true, projectId: true, status: true, handlerUserId: true }
       });
       if (!sp) throw new NotFoundException("未找到该零采付款单");
+      const allowedSpotPaymentIds = await filterReadableSpotPaymentIds(
+        this.prisma,
+        this.visibility,
+        [sp],
+        actorUserId,
+        visibleProjectSet,
+        this.spotAccess
+      );
+      if (!allowedSpotPaymentIds.has(sp.id)) {
+        throw new ForbiddenException("当前账号无权查看该零采付款单的风控摘要");
+      }
+      spotPaymentAuthorized = true;
       procurementId = sp.procurementId;
     }
 
@@ -674,14 +733,26 @@ export class ApprovalRiskSummaryService {
         projectId: true,
         code: true,
         status: true,
+        applicantUserId: true,
+        handlerUserId: true,
         supplierNameSnapshot: true,
         approvedAmountCents: true,
         currentVersionId: true
       }
     });
     if (!procurement) throw new NotFoundException("未找到该零星采购单");
-    if (!visibleProjectSet.has(procurement.projectId)) {
-      throw new ForbiddenException("当前账号无权查看该零星采购单的风控摘要");
+    if (!spotPaymentAuthorized) {
+      const canReadProcurement = await canReadSpotProcurementRecord(
+        this.prisma,
+        this.visibility,
+        procurement,
+        actorUserId,
+        visibleProjectSet,
+        this.spotAccess
+      );
+      if (!canReadProcurement) {
+        throw new ForbiddenException("当前账号无权查看该零星采购单的风控摘要");
+      }
     }
 
     const [project, version, payments, duplicateRadar] = await Promise.all([
@@ -825,17 +896,20 @@ export class ApprovalRiskSummaryService {
         reason: true,
         requestedAmountCents: true,
         estimatedAmount: true,
+        requestProtocolVersion: true,
         status: true,
         archiveFileId: true
       }
     });
     if (!procurement) throw new NotFoundException("未找到该综合采购申请");
-    const hasAuthority = await this.hasGlobalOrProjectFinanceAuthority(actorUserId, procurement.projectId);
-    if (procurement.projectId) {
-      if (!visibleProjectSet.has(procurement.projectId)) {
-        throw new ForbiddenException("当前账号无权查看该综合采购申请的风控摘要");
-      }
-    } else if (procurement.applicantUserId !== actorUserId && !hasAuthority) {
+    const canRead = await canReadGeneralProcurementRecord(
+      this.prisma,
+      this.visibility,
+      procurement,
+      actorUserId,
+      visibleProjectSet
+    );
+    if (!canRead) {
       throw new ForbiddenException("当前账号无权查看该综合采购申请的风控摘要");
     }
 
@@ -931,6 +1005,7 @@ export class ApprovalRiskSummaryService {
         claimType: true,
         status: true,
         projectId: true,
+        generalProcurementId: true,
         applicantUserId: true,
         handledByUserId: true,
         applicantNameSnapshot: true,
@@ -948,12 +1023,14 @@ export class ApprovalRiskSummaryService {
     });
     if (!claim) throw new NotFoundException("未找到该费用与报销单");
 
-    const hasAuthority = await this.hasGlobalOrProjectFinanceAuthority(actorUserId, claim.projectId);
-    if (claim.projectId) {
-      if (!visibleProjectSet.has(claim.projectId)) {
-        throw new ForbiddenException("当前账号无权查看该费用报销单的风控摘要");
-      }
-    } else if (claim.applicantUserId !== actorUserId && claim.handledByUserId !== actorUserId && !hasAuthority) {
+    const canRead = await canReadExpenseClaimRecord(
+      this.prisma,
+      this.visibility,
+      claim,
+      actorUserId,
+      visibleProjectSet
+    );
+    if (!canRead) {
       throw new ForbiddenException("当前账号无权查看该费用报销单的风控摘要");
     }
 

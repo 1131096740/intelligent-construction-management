@@ -196,6 +196,13 @@ describe("audit log page configuration", () => {
       })
     ).toHaveLength(1);
   });
+
+  it("relies strictly on resolveAuditBusinessRoute in AuditLogPage without unconditional businessTypeKey/businessId dead-link fallbacks", () => {
+    const pageSource = readFileSync(new URL("./AuditLogPage.vue", import.meta.url), "utf8");
+    expect(pageSource).toContain(':to="resolveAuditBusinessRoute(row)"');
+    expect(pageSource).not.toContain(':business-type="row.businessTypeKey"');
+    expect(pageSource).not.toContain(':record-id="row.businessId"');
+  });
 });
 
 function downloadRow(overrides: Partial<FileDownloadAuditRow>): FileDownloadAuditRow {

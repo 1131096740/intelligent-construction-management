@@ -1,7 +1,19 @@
-import { Injectable } from "@nestjs/common";
+import { ForbiddenException, Injectable, Optional } from "@nestjs/common";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
+import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
+import {
+  canReadExpenseClaimRecord,
+  canReadGeneralProcurementRecord,
+  canReadInvoiceRecord,
+  canReadPaymentRequestRecord,
+  canReadSpotProcurementRecord,
+  filterReadablePaymentRequestIds,
+  filterReadableSpotPaymentIds,
+  loadActorRoleScopes,
+  type ActorRoleScopes
+} from "./approval-insights-access";
 import type {
   DuplicateFileHashMatch,
   DuplicateRadarResult,
@@ -48,6 +60,19 @@ export interface DuplicateRadarQueryInput {
   referenceDate?: Date;
 }
 
+type HydrateContextOutcome =
+  | { status: "not_found" }
+  | { status: "forbidden" }
+  | {
+      status: "ok";
+      data: {
+        projectId: string | null;
+        counterpartyName: string | null;
+        amountCents: bigint | null;
+        fileIds: string[];
+      };
+    };
+
 export function normalizeCounterpartyName(value?: string | null): string {
   if (!value) return "";
   return value
@@ -78,39 +103,59 @@ function daysBetween(a: Date, b: Date): number {
 export class DuplicateRadarService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly visibility: ProjectVisibilityService
+    private readonly visibility: ProjectVisibilityService,
+    @Optional()
+    private readonly spotAccess?: SpotProcurementAccessService
   ) {}
 
   async check(actorUserId: string, input: DuplicateRadarQueryInput): Promise<DuplicateRadarResult> {
     const visibleProjectIds = await this.visibility.visibleProjectIds(actorUserId);
     const visibleProjectSet = new Set(visibleProjectIds);
+    const scopeCache = new Map<string, ActorRoleScopes>();
 
     const normalizedType = (input.businessType ?? "").trim().toLowerCase();
     const currentId = input.businessId?.trim() || undefined;
     const referenceDate = input.referenceDate ?? new Date();
 
-    // Auto-collect context (projectId, counterpartyName, amountCents, fileIds) if businessType+businessId provided
     let projectId = input.projectId?.trim() || null;
     let counterpartyName = input.counterpartyName?.trim() || null;
     let amountCents = parseOptionalBigInt(input.amountCents);
-    const fileIdSet = new Set(
+    const clientFileIdSet = new Set(
       (input.fileIds ?? []).map((id) => id.trim()).filter(Boolean)
     );
+    const hydratedFileIdSet = new Set<string>();
 
     if (normalizedType && currentId) {
-      const hydrated = await this.hydrateRecordContext(normalizedType, currentId, visibleProjectSet, actorUserId);
-      if (hydrated) {
-        projectId = projectId ?? hydrated.projectId;
-        counterpartyName = counterpartyName ?? hydrated.counterpartyName;
-        amountCents = amountCents ?? hydrated.amountCents;
-        for (const fid of hydrated.fileIds) {
-          fileIdSet.add(fid);
+      const hydrated = await this.hydrateRecordContext(
+        normalizedType,
+        currentId,
+        visibleProjectSet,
+        actorUserId,
+        scopeCache
+      );
+      if (hydrated.status === "forbidden") {
+        throw new ForbiddenException("当前账号无权查看该单据的防重校验信息");
+      }
+      if (hydrated.status === "ok") {
+        projectId = projectId ?? hydrated.data.projectId;
+        counterpartyName = counterpartyName ?? hydrated.data.counterpartyName;
+        amountCents = amountCents ?? hydrated.data.amountCents;
+        for (const fid of hydrated.data.fileIds) {
+          hydratedFileIdSet.add(fid);
         }
       }
     }
 
     const [fileHashMatches, nearDuplicateMatches] = await Promise.all([
-      this.findDuplicateFileHashes([...fileIdSet], normalizedType, currentId, visibleProjectSet),
+      this.findDuplicateFileHashes({
+        hydratedFileIds: [...hydratedFileIdSet],
+        clientFileIds: [...clientFileIdSet].filter((id) => !hydratedFileIdSet.has(id)),
+        currentType: normalizedType,
+        currentId,
+        actorUserId,
+        visibleProjectSet,
+        scopeCache
+      }),
       this.findNearDuplicates30d({
         projectId,
         counterpartyName,
@@ -118,7 +163,9 @@ export class DuplicateRadarService {
         currentType: normalizedType,
         currentId,
         referenceDate,
-        visibleProjectSet
+        actorUserId,
+        visibleProjectSet,
+        scopeCache
       })
     ]);
 
@@ -133,13 +180,9 @@ export class DuplicateRadarService {
     businessType: string,
     businessId: string,
     visibleProjectSet: Set<string>,
-    actorUserId: string
-  ): Promise<{
-    projectId: string | null;
-    counterpartyName: string | null;
-    amountCents: bigint | null;
-    fileIds: string[];
-  } | null> {
+    actorUserId: string,
+    scopeCache: Map<string, ActorRoleScopes>
+  ): Promise<HydrateContextOutcome> {
     if (businessType === "payment_request" || businessType === "payment") {
       const payment = await this.prisma.paymentRequest.findUnique({
         where: { id: businessId },
@@ -147,11 +190,22 @@ export class DuplicateRadarService {
           id: true,
           projectId: true,
           contractId: true,
+          status: true,
           requestedAmountCents: true,
           approvedAmountCents: true
         }
       });
-      if (!payment || !visibleProjectSet.has(payment.projectId)) return null;
+      if (!payment) return { status: "not_found" };
+      const canRead = await canReadPaymentRequestRecord(
+        this.prisma,
+        this.visibility,
+        payment,
+        actorUserId,
+        visibleProjectSet,
+        scopeCache
+      );
+      if (!canRead) return { status: "forbidden" };
+
       const [contract, executions, invoices] = await Promise.all([
         payment.contractId
           ? this.prisma.contract.findUnique({ where: { id: payment.contractId }, select: { counterparty: true } })
@@ -174,10 +228,13 @@ export class DuplicateRadarService {
         if (inv.fileId) fileIds.push(inv.fileId);
       }
       return {
-        projectId: payment.projectId,
-        counterpartyName: contract?.counterparty ?? null,
-        amountCents: payment.approvedAmountCents ?? payment.requestedAmountCents,
-        fileIds
+        status: "ok",
+        data: {
+          projectId: payment.projectId,
+          counterpartyName: contract?.counterparty ?? null,
+          amountCents: payment.approvedAmountCents ?? payment.requestedAmountCents,
+          fileIds
+        }
       };
     }
 
@@ -187,6 +244,8 @@ export class DuplicateRadarService {
         select: {
           id: true,
           projectId: true,
+          status: true,
+          generalProcurementId: true,
           applicantUserId: true,
           handledByUserId: true,
           payeeNameSnapshot: true,
@@ -194,11 +253,17 @@ export class DuplicateRadarService {
           requestedAmountCents: true
         }
       });
-      if (!claim) return null;
-      if (claim.projectId && !visibleProjectSet.has(claim.projectId)) return null;
-      if (!claim.projectId && claim.applicantUserId !== actorUserId && claim.handledByUserId !== actorUserId && visibleProjectSet.size === 0) {
-        return null;
-      }
+      if (!claim) return { status: "not_found" };
+      const canRead = await canReadExpenseClaimRecord(
+        this.prisma,
+        this.visibility,
+        claim,
+        actorUserId,
+        visibleProjectSet,
+        scopeCache
+      );
+      if (!canRead) return { status: "forbidden" };
+
       const [attachments, executions] = await Promise.all([
         this.prisma.expenseClaimAttachment.findMany({
           where: { expenseClaimId: claim.id, removedAt: null },
@@ -210,22 +275,45 @@ export class DuplicateRadarService {
         })
       ]);
       return {
-        projectId: claim.projectId,
-        counterpartyName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot ?? null,
-        amountCents: claim.requestedAmountCents,
-        fileIds: [
-          ...attachments.map((a) => a.fileId),
-          ...executions.map((e) => e.voucherFileId)
-        ]
+        status: "ok",
+        data: {
+          projectId: claim.projectId,
+          counterpartyName: claim.payeeNameSnapshot ?? claim.applicantNameSnapshot ?? null,
+          amountCents: claim.requestedAmountCents,
+          fileIds: [
+            ...attachments.map((a) => a.fileId),
+            ...executions.map((e) => e.voucherFileId)
+          ]
+        }
       };
     }
 
     if (businessType === "spot_procurement") {
       const procurement = await this.prisma.spotProcurement.findUnique({
         where: { id: businessId },
-        select: { id: true, projectId: true, supplierNameSnapshot: true, approvedAmountCents: true }
+        select: {
+          id: true,
+          projectId: true,
+          status: true,
+          applicantUserId: true,
+          handlerUserId: true,
+          currentVersionId: true,
+          supplierNameSnapshot: true,
+          approvedAmountCents: true
+        }
       });
-      if (!procurement || !visibleProjectSet.has(procurement.projectId)) return null;
+      if (!procurement) return { status: "not_found" };
+      const canRead = await canReadSpotProcurementRecord(
+        this.prisma,
+        this.visibility,
+        procurement,
+        actorUserId,
+        visibleProjectSet,
+        this.spotAccess,
+        scopeCache
+      );
+      if (!canRead) return { status: "forbidden" };
+
       const payments = await this.prisma.spotProcurementPayment.findMany({
         where: { procurementId: procurement.id },
         select: { id: true, merchantNameSnapshot: true, payeeNameSnapshot: true, companyPaymentAmountCents: true, settlementAmountCents: true }
@@ -239,10 +327,13 @@ export class DuplicateRadarService {
         : [];
       const firstPayment = payments[0];
       return {
-        projectId: procurement.projectId,
-        counterpartyName: firstPayment?.payeeNameSnapshot ?? firstPayment?.merchantNameSnapshot ?? procurement.supplierNameSnapshot ?? null,
-        amountCents: firstPayment?.settlementAmountCents ?? firstPayment?.companyPaymentAmountCents ?? procurement.approvedAmountCents ?? null,
-        fileIds: invoices.map((inv) => inv.fileId)
+        status: "ok",
+        data: {
+          projectId: procurement.projectId,
+          counterpartyName: firstPayment?.payeeNameSnapshot ?? firstPayment?.merchantNameSnapshot ?? procurement.supplierNameSnapshot ?? null,
+          amountCents: firstPayment?.settlementAmountCents ?? firstPayment?.companyPaymentAmountCents ?? procurement.approvedAmountCents ?? null,
+          fileIds: invoices.map((inv) => inv.fileId)
+        }
       };
     }
 
@@ -252,13 +343,26 @@ export class DuplicateRadarService {
         select: {
           id: true,
           projectId: true,
+          status: true,
+          handlerUserId: true,
           merchantNameSnapshot: true,
           payeeNameSnapshot: true,
           settlementAmountCents: true,
           companyPaymentAmountCents: true
         }
       });
-      if (!payment || !visibleProjectSet.has(payment.projectId)) return null;
+      if (!payment) return { status: "not_found" };
+      const allowedSpotPaymentIds = await filterReadableSpotPaymentIds(
+        this.prisma,
+        this.visibility,
+        [payment],
+        actorUserId,
+        visibleProjectSet,
+        this.spotAccess,
+        scopeCache
+      );
+      if (!allowedSpotPaymentIds.has(payment.id)) return { status: "forbidden" };
+
       const [invoices, executions] = await Promise.all([
         this.prisma.spotProcurementPaymentInvoice.findMany({
           where: { paymentId: payment.id, status: "active" },
@@ -276,48 +380,290 @@ export class DuplicateRadarService {
           })
         : [];
       return {
-        projectId: payment.projectId,
-        counterpartyName: payment.payeeNameSnapshot ?? payment.merchantNameSnapshot ?? null,
-        amountCents: payment.settlementAmountCents > 0n ? payment.settlementAmountCents : payment.companyPaymentAmountCents,
-        fileIds: [...invoices.map((i) => i.fileId), ...vouchers.map((v) => v.fileId)]
+        status: "ok",
+        data: {
+          projectId: payment.projectId,
+          counterpartyName: payment.payeeNameSnapshot ?? payment.merchantNameSnapshot ?? null,
+          amountCents: payment.settlementAmountCents > 0n ? payment.settlementAmountCents : payment.companyPaymentAmountCents,
+          fileIds: [...invoices.map((i) => i.fileId), ...vouchers.map((v) => v.fileId)]
+        }
       };
     }
 
     if (businessType === "general_procurement") {
       const proc = await this.prisma.generalProcurement.findUnique({
         where: { id: businessId },
-        select: { id: true, projectId: true, applicantNameSnapshot: true, requestedAmountCents: true, archiveFileId: true }
+        select: {
+          id: true,
+          projectId: true,
+          status: true,
+          applicantUserId: true,
+          requestProtocolVersion: true,
+          applicantNameSnapshot: true,
+          requestedAmountCents: true,
+          archiveFileId: true
+        }
       });
-      if (!proc) return null;
-      if (proc.projectId && !visibleProjectSet.has(proc.projectId)) return null;
+      if (!proc) return { status: "not_found" };
+      const canRead = await canReadGeneralProcurementRecord(
+        this.prisma,
+        this.visibility,
+        proc,
+        actorUserId,
+        visibleProjectSet,
+        scopeCache
+      );
+      if (!canRead) return { status: "forbidden" };
+
       return {
-        projectId: proc.projectId,
-        counterpartyName: proc.applicantNameSnapshot,
-        amountCents: proc.requestedAmountCents,
-        fileIds: proc.archiveFileId ? [proc.archiveFileId] : []
+        status: "ok",
+        data: {
+          projectId: proc.projectId,
+          counterpartyName: proc.applicantNameSnapshot,
+          amountCents: proc.requestedAmountCents,
+          fileIds: proc.archiveFileId ? [proc.archiveFileId] : []
+        }
       };
     }
 
-    return null;
+    return { status: "not_found" };
   }
 
-  private async findDuplicateFileHashes(
-    sourceFileIds: string[],
-    currentType: string,
-    currentId: string | undefined,
-    visibleProjectSet: Set<string>
-  ): Promise<DuplicateFileHashMatch[]> {
-    if (!sourceFileIds.length) return [];
+  /**
+   * Authorizes client-supplied file IDs strictly fail-closed: only files linked to a
+   * business record the actor is explicitly authorized to read are permitted.
+   */
+  private async resolveAuthorizedLinkedFileIds(
+    candidateFileIds: string[],
+    actorUserId: string,
+    visibleProjectSet: Set<string>,
+    scopeCache: Map<string, ActorRoleScopes>
+  ): Promise<Set<string>> {
+    const allowed = new Set<string>();
+    if (!candidateFileIds.length) return allowed;
 
-    const sourceFiles = await this.prisma.fileObject.findMany({
+    const [
+      paymentExecutions,
+      registeredVouchers,
+      invoices,
+      spotInvoices,
+      expenseAttachments,
+      expenseExecutions
+    ] = await Promise.all([
+      typeof this.prisma.paymentExecution?.findMany === "function"
+        ? this.prisma.paymentExecution.findMany({
+            where: { voucherFileId: { in: candidateFileIds } },
+            select: { paymentRequestId: true, voucherFileId: true }
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.registeredPaymentVoucher?.findMany === "function"
+        ? this.prisma.registeredPaymentVoucher.findMany({
+            where: { fileId: { in: candidateFileIds } },
+            select: { fileId: true, execution: { select: { paymentRequestId: true } } }
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.invoiceRecord?.findMany === "function"
+        ? this.prisma.invoiceRecord.findMany({
+            where: { fileId: { in: candidateFileIds }, status: "active" },
+            select: {
+              id: true,
+              fileId: true,
+              projectId: true,
+              uploadedByUserId: true,
+              sourceBusinessType: true,
+              sourceBusinessId: true
+            }
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.spotProcurementPaymentInvoice?.findMany === "function"
+        ? this.prisma.spotProcurementPaymentInvoice.findMany({
+            where: { fileId: { in: candidateFileIds }, status: "active" },
+            select: { paymentId: true, fileId: true }
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.expenseClaimAttachment?.findMany === "function"
+        ? this.prisma.expenseClaimAttachment.findMany({
+            where: { fileId: { in: candidateFileIds }, removedAt: null },
+            select: { expenseClaimId: true, fileId: true }
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.expenseClaimPaymentExecution?.findMany === "function"
+        ? this.prisma.expenseClaimPaymentExecution.findMany({
+            where: { voucherFileId: { in: candidateFileIds } },
+            select: { expenseClaimId: true, voucherFileId: true }
+          })
+        : Promise.resolve([])
+    ]);
+
+    const paymentRequestIds = [
+      ...new Set([
+        ...paymentExecutions.map((e) => e.paymentRequestId),
+        ...registeredVouchers.map((v) => v.execution.paymentRequestId)
+      ])
+    ];
+    const expenseClaimIds = [
+      ...new Set([
+        ...expenseAttachments.map((a) => a.expenseClaimId),
+        ...expenseExecutions.map((e) => e.expenseClaimId)
+      ])
+    ];
+    const spotPaymentIds = [...new Set(spotInvoices.map((i) => i.paymentId))];
+
+    const [paymentRequests, expenseClaims, spotPayments] = await Promise.all([
+      paymentRequestIds.length && typeof this.prisma.paymentRequest?.findMany === "function"
+        ? this.prisma.paymentRequest.findMany({
+            where: { id: { in: paymentRequestIds } },
+            select: { id: true, projectId: true, status: true, abandonedAt: true }
+          })
+        : [],
+      expenseClaimIds.length && typeof this.prisma.expenseClaim?.findMany === "function"
+        ? this.prisma.expenseClaim.findMany({
+            where: { id: { in: expenseClaimIds } },
+            select: {
+              id: true,
+              projectId: true,
+              status: true,
+              voidedAt: true,
+              applicantUserId: true,
+              handledByUserId: true,
+              generalProcurementId: true
+            }
+          })
+        : [],
+      spotPaymentIds.length && typeof this.prisma.spotProcurementPayment?.findMany === "function"
+        ? this.prisma.spotProcurementPayment.findMany({
+            where: { id: { in: spotPaymentIds } },
+            select: { id: true, projectId: true, status: true, invalidatedAt: true, handlerUserId: true }
+          })
+        : []
+    ]);
+
+    const [allowedPaymentIds, allowedSpotPaymentIds] = await Promise.all([
+      filterReadablePaymentRequestIds(
+        this.prisma,
+        this.visibility,
+        paymentRequests.filter((p) => !p.abandonedAt),
+        actorUserId,
+        visibleProjectSet,
+        scopeCache
+      ),
+      filterReadableSpotPaymentIds(
+        this.prisma,
+        this.visibility,
+        spotPayments.filter((s) => !s.invalidatedAt),
+        actorUserId,
+        visibleProjectSet,
+        this.spotAccess,
+        scopeCache
+      )
+    ]);
+
+    const allowedClaimIds = new Set<string>();
+    for (const claim of expenseClaims) {
+      if (claim.voidedAt) continue;
+      if (await canReadExpenseClaimRecord(this.prisma, this.visibility, claim, actorUserId, visibleProjectSet, scopeCache)) {
+        allowedClaimIds.add(claim.id);
+      }
+    }
+
+    for (const exec of paymentExecutions) {
+      if (exec.voucherFileId && allowedPaymentIds.has(exec.paymentRequestId)) {
+        allowed.add(exec.voucherFileId);
+      }
+    }
+    for (const reg of registeredVouchers) {
+      if (allowedPaymentIds.has(reg.execution.paymentRequestId)) {
+        allowed.add(reg.fileId);
+      }
+    }
+    for (const inv of invoices) {
+      if (await canReadInvoiceRecord(this.prisma, this.visibility, inv, actorUserId, visibleProjectSet, scopeCache)) {
+        allowed.add(inv.fileId);
+      }
+    }
+    for (const spotInv of spotInvoices) {
+      if (allowedSpotPaymentIds.has(spotInv.paymentId)) {
+        allowed.add(spotInv.fileId);
+      }
+    }
+    for (const att of expenseAttachments) {
+      if (allowedClaimIds.has(att.expenseClaimId)) {
+        allowed.add(att.fileId);
+      }
+    }
+    for (const exec of expenseExecutions) {
+      if (allowedClaimIds.has(exec.expenseClaimId)) {
+        allowed.add(exec.voucherFileId);
+      }
+    }
+
+    return allowed;
+  }
+
+  private async findDuplicateFileHashes(params: {
+    hydratedFileIds: string[];
+    clientFileIds: string[];
+    currentType: string;
+    currentId: string | undefined;
+    actorUserId: string;
+    visibleProjectSet: Set<string>;
+    scopeCache: Map<string, ActorRoleScopes>;
+  }): Promise<DuplicateFileHashMatch[]> {
+    const {
+      hydratedFileIds,
+      clientFileIds,
+      currentType,
+      currentId,
+      actorUserId,
+      visibleProjectSet,
+      scopeCache
+    } = params;
+    const allCandidateIds = [...new Set([...hydratedFileIds, ...clientFileIds])];
+    if (!allCandidateIds.length) return [];
+
+    const hydratedSet = new Set(hydratedFileIds);
+    const rawSourceFiles = await this.prisma.fileObject.findMany({
       where: {
-        id: { in: sourceFileIds },
+        id: { in: allCandidateIds },
         storageStatus: "active",
         contentSha256: { not: null }
       },
-      select: { id: true, originalName: true, contentSha256: true }
+      select: { id: true, originalName: true, contentSha256: true, uploadedByUserId: true }
     });
+    if (!rawSourceFiles.length) return [];
 
+    // Fail closed on client-supplied fileIds: must be hydrated from an authorized record,
+    // uploaded by the actor, global super_admin, or linked to an authorized business record.
+    const globalScopes = await loadActorRoleScopes(this.visibility, actorUserId, null, scopeCache);
+    const unverifiedClientIds: string[] = [];
+    for (const file of rawSourceFiles) {
+      const trustedByContext =
+        hydratedSet.has(file.id) ||
+        file.uploadedByUserId === actorUserId ||
+        globalScopes.isGlobalSuperAdmin;
+      if (!trustedByContext) {
+        unverifiedClientIds.push(file.id);
+      }
+    }
+    const authorizedLinkedIds = unverifiedClientIds.length
+      ? await this.resolveAuthorizedLinkedFileIds(
+          unverifiedClientIds,
+          actorUserId,
+          visibleProjectSet,
+          scopeCache
+        )
+      : new Set<string>();
+
+    const sourceFiles = rawSourceFiles.filter(
+      (file) =>
+        hydratedSet.has(file.id) ||
+        file.uploadedByUserId === actorUserId ||
+        globalScopes.isGlobalSuperAdmin ||
+        authorizedLinkedIds.has(file.id)
+    );
+    if (!sourceFiles.length) return [];
+
+    const authorizedSourceIds = sourceFiles.map((f) => f.id);
     const shaList = [...new Set(sourceFiles.map((f) => f.contentSha256).filter(Boolean))] as string[];
     if (!shaList.length) return [];
 
@@ -331,7 +677,7 @@ export class DuplicateRadarService {
     const peerFiles = await this.prisma.fileObject.findMany({
       where: {
         contentSha256: { in: shaList },
-        id: { notIn: sourceFileIds },
+        id: { notIn: authorizedSourceIds },
         storageStatus: "active"
       },
       select: { id: true, originalName: true, contentSha256: true, createdAt: true },
@@ -368,6 +714,7 @@ export class DuplicateRadarService {
           id: true,
           fileId: true,
           projectId: true,
+          uploadedByUserId: true,
           invoiceNumber: true,
           sourceBusinessType: true,
           sourceBusinessId: true,
@@ -389,7 +736,6 @@ export class DuplicateRadarService {
       })
     ]);
 
-    // Hydrate parent business codes + visibility in batch (zero N+1)
     const paymentRequestIds = [
       ...new Set([
         ...paymentExecutions.map((e) => e.paymentRequestId),
@@ -414,16 +760,70 @@ export class DuplicateRadarService {
       expenseClaimIds.length
         ? this.prisma.expenseClaim.findMany({
             where: { id: { in: expenseClaimIds } },
-            select: { id: true, code: true, projectId: true, status: true, voidedAt: true }
+            select: {
+              id: true,
+              code: true,
+              projectId: true,
+              status: true,
+              voidedAt: true,
+              applicantUserId: true,
+              handledByUserId: true,
+              generalProcurementId: true
+            }
           })
         : [],
       spotPaymentIds.length
         ? this.prisma.spotProcurementPayment.findMany({
             where: { id: { in: spotPaymentIds } },
-            select: { id: true, code: true, projectId: true, status: true, invalidatedAt: true }
+            select: {
+              id: true,
+              code: true,
+              projectId: true,
+              status: true,
+              invalidatedAt: true,
+              handlerUserId: true
+            }
           })
         : []
     ]);
+
+    // Enforce per-record RBAC on every single peer entity before emitting any match!
+    const [allowedPaymentIds, allowedSpotPaymentIds] = await Promise.all([
+      filterReadablePaymentRequestIds(
+        this.prisma,
+        this.visibility,
+        paymentRequests.filter((p) => !p.abandonedAt),
+        actorUserId,
+        visibleProjectSet,
+        scopeCache
+      ),
+      filterReadableSpotPaymentIds(
+        this.prisma,
+        this.visibility,
+        spotPayments.filter((s) => !s.invalidatedAt),
+        actorUserId,
+        visibleProjectSet,
+        this.spotAccess,
+        scopeCache
+      )
+    ]);
+
+    const allowedClaimIds = new Set<string>();
+    for (const claim of expenseClaims) {
+      if (claim.voidedAt) continue;
+      if (
+        await canReadExpenseClaimRecord(
+          this.prisma,
+          this.visibility,
+          claim,
+          actorUserId,
+          visibleProjectSet,
+          scopeCache
+        )
+      ) {
+        allowedClaimIds.add(claim.id);
+      }
+    }
 
     const paymentById = new Map(paymentRequests.map((p) => [p.id, p]));
     const claimById = new Map(expenseClaims.map((c) => [c.id, c]));
@@ -470,18 +870,26 @@ export class DuplicateRadarService {
     for (const exec of paymentExecutions) {
       if (!exec.voucherFileId) continue;
       const parent = paymentById.get(exec.paymentRequestId);
-      if (!parent || parent.abandonedAt || !visibleProjectSet.has(parent.projectId)) continue;
+      if (!parent || parent.abandonedAt || !allowedPaymentIds.has(parent.id)) continue;
       pushMatch(exec.voucherFileId, "payment_request", parent.id, parent.code, parent.status, exec.createdAt, "付款凭证");
     }
 
     for (const reg of registeredVouchers) {
       const parent = paymentById.get(reg.execution.paymentRequestId);
-      if (!parent || parent.abandonedAt || !visibleProjectSet.has(parent.projectId)) continue;
+      if (!parent || parent.abandonedAt || !allowedPaymentIds.has(parent.id)) continue;
       pushMatch(reg.fileId, "payment_request", parent.id, parent.code, parent.status, reg.createdAt, "付款凭证");
     }
 
     for (const inv of invoices) {
-      if (inv.projectId && !visibleProjectSet.has(inv.projectId)) continue;
+      const canReadInv = await canReadInvoiceRecord(
+        this.prisma,
+        this.visibility,
+        inv,
+        actorUserId,
+        visibleProjectSet,
+        scopeCache
+      );
+      if (!canReadInv) continue;
       pushMatch(
         inv.fileId,
         inv.sourceBusinessType || "invoice_record",
@@ -495,21 +903,19 @@ export class DuplicateRadarService {
 
     for (const spotInv of spotInvoices) {
       const parent = spotPaymentById.get(spotInv.paymentId);
-      if (!parent || parent.invalidatedAt || !visibleProjectSet.has(parent.projectId)) continue;
+      if (!parent || parent.invalidatedAt || !allowedSpotPaymentIds.has(parent.id)) continue;
       pushMatch(spotInv.fileId, "spot_procurement_payment", parent.id, parent.code, parent.status, spotInv.createdAt, "零采发票");
     }
 
     for (const att of expenseAttachments) {
       const parent = claimById.get(att.expenseClaimId);
-      if (!parent || parent.voidedAt) continue;
-      if (parent.projectId && !visibleProjectSet.has(parent.projectId)) continue;
+      if (!parent || parent.voidedAt || !allowedClaimIds.has(parent.id)) continue;
       pushMatch(att.fileId, "expense_claim", parent.id, parent.code, parent.status, att.createdAt, "报销票据");
     }
 
     for (const exec of expenseExecutions) {
       const parent = claimById.get(exec.expenseClaimId);
-      if (!parent || parent.voidedAt) continue;
-      if (parent.projectId && !visibleProjectSet.has(parent.projectId)) continue;
+      if (!parent || parent.voidedAt || !allowedClaimIds.has(parent.id)) continue;
       pushMatch(exec.voucherFileId, "expense_claim", parent.id, parent.code, parent.status, exec.createdAt, "报销付款凭证");
     }
 
@@ -523,9 +929,21 @@ export class DuplicateRadarService {
     currentType: string;
     currentId: string | undefined;
     referenceDate: Date;
+    actorUserId: string;
     visibleProjectSet: Set<string>;
+    scopeCache: Map<string, ActorRoleScopes>;
   }): Promise<NearDuplicateRecordMatch[]> {
-    const { projectId, counterpartyName, amountCents, currentType, currentId, referenceDate, visibleProjectSet } = params;
+    const {
+      projectId,
+      counterpartyName,
+      amountCents,
+      currentType,
+      currentId,
+      referenceDate,
+      actorUserId,
+      visibleProjectSet,
+      scopeCache
+    } = params;
     const normalizedCounterparty = normalizeCounterpartyName(counterpartyName);
     if (!projectId || !visibleProjectSet.has(projectId) || !normalizedCounterparty || !amountCents || amountCents <= 0n) {
       return [];
@@ -549,6 +967,7 @@ export class DuplicateRadarService {
         select: {
           id: true,
           code: true,
+          projectId: true,
           contractId: true,
           status: true,
           requestedAmountCents: true,
@@ -568,7 +987,11 @@ export class DuplicateRadarService {
         select: {
           id: true,
           code: true,
+          projectId: true,
           status: true,
+          applicantUserId: true,
+          handledByUserId: true,
+          generalProcurementId: true,
           payeeNameSnapshot: true,
           applicantNameSnapshot: true,
           requestedAmountCents: true,
@@ -590,7 +1013,9 @@ export class DuplicateRadarService {
         select: {
           id: true,
           code: true,
+          projectId: true,
           status: true,
+          handlerUserId: true,
           merchantNameSnapshot: true,
           payeeNameSnapshot: true,
           settlementAmountCents: true,
@@ -609,7 +1034,10 @@ export class DuplicateRadarService {
         select: {
           id: true,
           code: true,
+          projectId: true,
           status: true,
+          applicantUserId: true,
+          requestProtocolVersion: true,
           applicantNameSnapshot: true,
           requestedAmountCents: true,
           createdAt: true
@@ -619,12 +1047,36 @@ export class DuplicateRadarService {
     ]);
 
     const contractIds = [...new Set(paymentRequests.map((p) => p.contractId).filter(Boolean))] as string[];
-    const contracts = contractIds.length
-      ? await this.prisma.contract.findMany({
-          where: { id: { in: contractIds } },
-          select: { id: true, counterparty: true }
-        })
-      : [];
+    const [contracts, allowedPaymentIds, allowedSpotPaymentIds] = await Promise.all([
+      contractIds.length
+        ? this.prisma.contract.findMany({
+            where: { id: { in: contractIds } },
+            select: { id: true, counterparty: true }
+          })
+        : [],
+      filterReadablePaymentRequestIds(
+        this.prisma,
+        this.visibility,
+        paymentRequests.map((p) => ({ id: p.id, projectId: p.projectId ?? projectId, status: p.status })),
+        actorUserId,
+        visibleProjectSet,
+        scopeCache
+      ),
+      filterReadableSpotPaymentIds(
+        this.prisma,
+        this.visibility,
+        spotPayments.map((s) => ({
+          id: s.id,
+          projectId: s.projectId ?? projectId,
+          status: s.status,
+          handlerUserId: s.handlerUserId
+        })),
+        actorUserId,
+        visibleProjectSet,
+        this.spotAccess,
+        scopeCache
+      )
+    ]);
     const contractById = new Map(contracts.map((c) => [c.id, c]));
 
     const matches: NearDuplicateRecordMatch[] = [];
@@ -632,6 +1084,7 @@ export class DuplicateRadarService {
 
     for (const pr of paymentRequests) {
       if (currentId && pr.id === currentId && (currentType === "payment_request" || currentType === "payment")) continue;
+      if (!allowedPaymentIds.has(pr.id)) continue;
       const peerParty = pr.contractId ? contractById.get(pr.contractId)?.counterparty ?? "" : "";
       if (normalizeCounterpartyName(peerParty) !== normalizedCounterparty) continue;
       const daysApart = daysBetween(referenceDate, pr.createdAt);
@@ -651,6 +1104,15 @@ export class DuplicateRadarService {
 
     for (const claim of expenseClaims) {
       if (currentId && claim.id === currentId && currentType === "expense_claim") continue;
+      const canReadClaim = await canReadExpenseClaimRecord(
+        this.prisma,
+        this.visibility,
+        { ...claim, projectId: claim.projectId ?? projectId },
+        actorUserId,
+        visibleProjectSet,
+        scopeCache
+      );
+      if (!canReadClaim) continue;
       const peerParty = claim.payeeNameSnapshot ?? claim.applicantNameSnapshot ?? "";
       if (normalizeCounterpartyName(peerParty) !== normalizedCounterparty) continue;
       const daysApart = daysBetween(referenceDate, claim.createdAt);
@@ -670,6 +1132,7 @@ export class DuplicateRadarService {
 
     for (const sp of spotPayments) {
       if (currentId && sp.id === currentId && currentType === "spot_procurement_payment") continue;
+      if (!allowedSpotPaymentIds.has(sp.id)) continue;
       const peerParty = sp.payeeNameSnapshot ?? sp.merchantNameSnapshot ?? "";
       if (normalizeCounterpartyName(peerParty) !== normalizedCounterparty) continue;
       const daysApart = daysBetween(referenceDate, sp.createdAt);
@@ -689,6 +1152,15 @@ export class DuplicateRadarService {
 
     for (const gp of generalProcurements) {
       if (currentId && gp.id === currentId && currentType === "general_procurement") continue;
+      const canReadGp = await canReadGeneralProcurementRecord(
+        this.prisma,
+        this.visibility,
+        { ...gp, projectId: gp.projectId ?? projectId },
+        actorUserId,
+        visibleProjectSet,
+        scopeCache
+      );
+      if (!canReadGp) continue;
       const peerParty = gp.applicantNameSnapshot ?? "";
       if (normalizeCounterpartyName(peerParty) !== normalizedCounterparty) continue;
       const daysApart = daysBetween(referenceDate, gp.createdAt);

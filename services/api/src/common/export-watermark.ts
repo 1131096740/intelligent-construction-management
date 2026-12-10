@@ -1,4 +1,5 @@
 import * as ExcelJS from "exceljs";
+import { escapeSpreadsheetText } from "../core-flow/ledger-excel";
 import {
   formatMaskedPhoneTail,
   formatShanghaiWatermarkTimestamp,
@@ -12,26 +13,37 @@ export interface ExcelWatermarkOptions {
   appendConfidentialityRow?: boolean;
 }
 
+function sanitizeWatermarkField(raw?: string | null): string {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/\p{Cc}+/gu, " ").replace(/\s+/gu, " ").trim();
+}
+
+function safeSpreadsheetSegment(raw?: string | null): string {
+  const cleaned = sanitizeWatermarkField(raw);
+  if (!cleaned) return "";
+  return escapeSpreadsheetText(cleaned);
+}
+
 export function buildExcelWatermarkText(
   actor: WatermarkActor,
   options: { at?: Date; documentCode?: string | null } = {}
 ): string {
-  const actorName = actor.name?.trim() || "已授权用户";
+  const actorName = safeSpreadsheetSegment(actor.name) || "已授权用户";
   const tail = formatMaskedPhoneTail(actor.phone);
   const actorSegment = tail ? `${actorName}（尾号${tail}）` : actorName;
   const timestamp = formatShanghaiWatermarkTimestamp(options.at);
-  const docCode = options.documentCode?.trim();
+  const docCode = safeSpreadsheetSegment(options.documentCode);
   const segments = [
     `导出人：${actorSegment}`,
     `导出时间：${timestamp}`,
     ...(docCode ? [`单号：${docCode}`] : []),
     "内部经营机密，严禁外传"
   ];
-  return segments.join(" | ");
+  return escapeSpreadsheetText(segments.join(" | "));
 }
 
 function escapeExcelHeaderFooterText(text: string): string {
-  return text.replace(/&/gu, "&&");
+  return sanitizeWatermarkField(text).replace(/&/gu, "&&");
 }
 
 /**
@@ -46,12 +58,14 @@ export function applyExcelWorkbookWatermark(
 ): string {
   const watermarkText = buildExcelWatermarkText(actor, options);
   const safeFooter = escapeExcelHeaderFooterText(watermarkText);
+  const safeActorName = safeSpreadsheetSegment(actor.name);
+  const safeDocCode = safeSpreadsheetSegment(options.documentCode);
 
-  workbook.creator = actor.name?.trim() ? `${actor.name.trim()}（建工智管）` : "建工智管";
+  workbook.creator = safeActorName ? escapeSpreadsheetText(`${safeActorName}（建工智管）`) : "建工智管";
   workbook.lastModifiedBy = workbook.creator;
   workbook.company = "建工智管";
-  workbook.subject = options.documentCode?.trim()
-    ? `建工智管受控导出（${options.documentCode.trim()}）`
+  workbook.subject = safeDocCode
+    ? escapeSpreadsheetText(`建工智管受控导出（${safeDocCode}）`)
     : "建工智管受控导出";
   workbook.description = watermarkText;
 
@@ -71,7 +85,7 @@ export function applyExcelWorkbookWatermark(
       // Leave one blank spacer row after data/totals so Excel table auto-filters stay clean
       const noteRowIndex = sheet.rowCount + 2;
       const row = sheet.getRow(noteRowIndex);
-      row.getCell(1).value = watermarkText;
+      row.getCell(1).value = escapeSpreadsheetText(watermarkText);
       row.getCell(1).font = {
         name: "PingFang SC",
         size: 9,

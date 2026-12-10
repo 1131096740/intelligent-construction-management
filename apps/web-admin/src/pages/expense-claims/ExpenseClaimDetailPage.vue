@@ -1273,16 +1273,20 @@ async function review() {
     }, target);
     reviewVisible.value = false;
     const inContinuousQueue = isContinuousApprovalQuery(route.query as Record<string, unknown>);
+    if (props.actionPage === "review") {
+      bypassActionLeaveGuard = true;
+      initialActionDigest = "";
+    }
     if (form.decision === "reject" && (target.parallel || reviewResult?.status === "draft")) {
       void MessagePlugin.success("已退回给报销人修改");
       continuousApprovalSignal.value += 1;
       if (inContinuousQueue) {
         await loadDetail();
+        if (props.actionPage === "review") {
+          bypassActionLeaveGuard = true;
+          initialActionDigest = "";
+        }
         return;
-      }
-      if (props.actionPage === "review") {
-        bypassActionLeaveGuard = true;
-        initialActionDigest = "";
       }
       await router.replace(postReturnPath);
       return;
@@ -1291,9 +1295,11 @@ async function review() {
     continuousApprovalSignal.value += 1;
     if (inContinuousQueue) {
       await loadDetail();
+      if (props.actionPage === "review") {
+        bypassActionLeaveGuard = true;
+        initialActionDigest = "";
+      }
     } else if (props.actionPage === "review") {
-      bypassActionLeaveGuard = true;
-      initialActionDigest = "";
       await router.replace(detailPagePath.value);
     } else {
       await loadDetail();

@@ -124,4 +124,47 @@ describe("PDF and Excel dynamic watermarks", () => {
     expect(reloaded.worksheets[0].headerFooter?.oddFooter).toContain("内部经营机密，严禁外传");
     expect(reloaded.worksheets[0].getRow(2).getCell(1).value).toBe("FK-2026-001");
   });
+
+  it("neutralizes OWASP formula prefixes and strips control characters in Excel watermark metadata and footer cells without disturbing numeric totals", () => {
+    const formulaNames = [
+      "=CMD|' /C calc'!A0",
+      "+1+1",
+      "-2+3",
+      "@SUM(A1:A5)",
+      "\t=HYPERLINK(\"http://evil.example\")",
+      "\r\n=1+2\u0000"
+    ];
+
+    for (const rawName of formulaNames) {
+      const workbook = new ExcelJS.Workbook();
+      const sheet = workbook.addWorksheet("付款台账");
+      sheet.addRow(["单号", "金额"]);
+      sheet.addRow(["FK-001", 12345.67]);
+      sheet.addRow(["合计", { formula: "SUM(B2:B2)", result: 12345.67 }]);
+
+      const text = applyExcelWorkbookWatermark(
+        workbook,
+        { name: rawName, phone: "13900008888" },
+        { at: new Date("2026-12-10T03:00:00.000Z"), documentCode: "=DOC\r\n001" }
+      );
+
+      // Creator & lastModifiedBy must never start with formula prefixes or contain control chars
+      expect(workbook.creator).not.toMatch(/^[\t\r\s]*[=+\-@]/u);
+      expect(workbook.creator).toMatch(/^'/u);
+      expect(workbook.creator).not.toMatch(/\p{Cc}/u);
+      expect(workbook.lastModifiedBy).toBe(workbook.creator);
+
+      // Confidentiality row text & print headers/footers must contain no control chars
+      expect(text).not.toMatch(/\p{Cc}/u);
+      expect(text).toContain("导出人：'");
+      expect(text).toContain("单号：'=DOC 001");
+      expect(sheet.headerFooter?.oddHeader).not.toMatch(/\p{Cc}/u);
+      expect(sheet.headerFooter?.oddFooter).not.toMatch(/\p{Cc}/u);
+
+      // Numeric data and formula totals remain 100% intact
+      expect(sheet.getRow(2).getCell(2).value).toBe(12345.67);
+      expect(sheet.getRow(3).getCell(2).value).toEqual({ formula: "SUM(B2:B2)", result: 12345.67 });
+      expect(sheet.getRow(5).getCell(1).value).toBe(text);
+    }
+  });
 });

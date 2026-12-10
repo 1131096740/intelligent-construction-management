@@ -325,7 +325,8 @@ function rememberApprovalQueue() {
       title: item.title,
       targetPath: item.targetPath,
       amountText: item.amountText
-    }))
+    })),
+    auth.user?.id
   );
 }
 
@@ -588,7 +589,9 @@ h3 { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semi
   .filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter-search :deep(.t-input),
   .filter-toggle,
-  .item-action { min-height: 44px; }
+  .item-action,
+  .continuous-approval-toggle,
+  .continuous-approval-controls :deep(.t-button) { min-height: 44px; }
   .approval-item {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "main main" "applicant applicant" "current action";
