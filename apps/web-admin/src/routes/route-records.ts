@@ -41,8 +41,6 @@ export const necessaryExpenseReserveRoleKeys =
   ACTION_REQUIRED_ROLES["necessary_expense_reserve.read"];
 export const projectFundDisputeRoleKeys =
   ACTION_REQUIRED_ROLES["project_fund_dispute.read"];
-export const payableSettlementRoleKeys =
-  ACTION_REQUIRED_ROLES["payable_settlement.read"];
 export const businessPartyCreateRoleKeys =
   ACTION_REQUIRED_ROLES["business_party.create"];
 export const settlementTemplateAdminRoleKeys = [
@@ -139,8 +137,6 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
       { label: "资金执行案件", path: "/资金执行案件", access: "fund_execution_cases" },
       { label: "公司互转台账", path: "/公司互转台账", access: "company_transfer_ledger" },
       { label: "资金移动工作台", path: "/资金移动工作台", access: "fund_movement_workbench" },
-      { label: "历史工资承担", path: "/工资承担工作台", access: "wage_assumption" },
-      { label: "历史工资应付核销", path: "/工资应付核销工作台", access: "payable_settlement_workbench" },
       { label: "统一更正", path: "/更正中心", access: "correction_center" }
     ]
   },
@@ -411,11 +407,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         }
       },
       {
-        path: "工资承担工作台",
-        component: () => import("../pages/wage/WageStatementWorkbenchPage.vue"),
-        meta: { title: "历史工资承担" }
-      },
-      {
         path: "全局发票与清分分配",
         component: () => import("../pages/clearing/GlobalInvoiceWorkbenchPage.vue"),
         meta: {
@@ -536,14 +527,6 @@ export const webAdminRoutes: RouteRecordRaw[] = [
         path: "资金执行案件",
         component: () => import("../pages/fund-executions/FundExecutionWorkbenchPage.vue"),
         meta: { requiredGlobalRoleKeys: fundExecutionRoleKeys, title: "资金执行案件" }
-      },
-      {
-        path: "工资应付核销工作台",
-        component: () => import("../pages/payable-settlements/PayableSettlementWorkbenchPage.vue"),
-        meta: {
-          requiredGlobalRoleKeys: payableSettlementRoleKeys,
-          title: "历史工资应付核销"
-        }
       },
       {
         path: "付款工作台",
