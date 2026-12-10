@@ -25,6 +25,7 @@
 - **站外免费合成拨测**：按 [站外免费合成拨测接入手册](./external-uptime-probe.md) 配置腾讯云免费云拨测或 UptimeRobot，每 5 分钟从站外探测 `https://jgzg.site/api/health/readiness` 与 HTTPS 证书到期（提前 14 天），补齐整机宕机盲区。
 - **COS 防公开与防勒索 WORM**：应用上传默认开启 `AES256` 加密与 `Content-MD5` 校验；腾讯云控制台 Bucket Policy 与备份桶 WORM 不可变锁按 [COS 防公开与 WORM 操作手册](./cos-worm-and-bucket-policy.md) 经所有者确认后配置。
 - **发布快照自动留存清理与外网金丝雀**：`scripts/ops/deploy-production-server.sh` 在切流后自动验收外网首页入口脚本 `200`、`/api/health/readiness` 就绪以及受保护接口未鉴权 `401`（任一失败自动秒级回滚），发布成功后自动调用 `deploy/ops/prune-old-releases.sh` 仅保留最近 3 份历史快照（手工排查可先运行 `bash deploy/ops/prune-old-releases.sh --dry-run` 只读预览）。
+- **5 分钟 RPO 连续 WAL 归档与 0ms 蓝绿发版（Wave 3B / `#664`）**：脱机构建发布包、蓝绿双槽零停服切流/回滚与 PG16 连续 WAL 归档（复用成都私有 COS 备份桶）及隔离 PITR 恢复演练，详见 [蓝绿零停服发版与 5 分钟 RPO 容灾手册](blue-green-and-pitr.md)。
 
 ## 3. 常见场景与安全边界
 
@@ -52,8 +53,8 @@
   ```
 - **发布后**：立即核验三大服务 `active`、`/usr/local/bin/jiangkong-healthcheck` 返回 `runtime health ok`、`GET /health` 正常、关键未鉴权路由返回 `401`，随后更新 `PROGRESS.md`。
 - **应急回滚**：
-  - 仅应用层故障且无不可逆新表写入：经所有者确认后，停止 `jiangkong-api`，切回最近的 `.rollback-*` 旧运行目录并重启服务。
-  - 涉及数据异常或破坏性写入：立即停止写入口，使用部署前快照整库恢复，严禁手工篡改 `_prisma_migrations`。
+  - 仅应用层故障且无不可逆新表写入：经所有者确认后，蓝绿模式下直接执行 `deploy/blue-green/rollback-blue-green.sh` 实现 0ms 回滚（传统单槽模式则停止 `jiangkong-api`，切回最近的 `.rollback-*` 旧运行目录并重启服务）。
+  - 涉及数据异常或破坏性写入：立即停止写入口，使用部署前快照整库恢复或按 [蓝绿零停服发版与 5 分钟 RPO 容灾手册](blue-green-and-pitr.md) 执行 PITR 按时间点恢复，严禁手工篡改 `_prisma_migrations`。
 
 ## 4. 本地仓库卫生规范
 

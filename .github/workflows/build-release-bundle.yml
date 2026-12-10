@@ -1,0 +1,197 @@
+name: Build Release Bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: "要打包的分支名、Tag 或 40 位 commit SHA（默认 main）"
+        required: false
+        default: "main"
+        type: string
+      release_label:
+        description: "可选发布标签后缀（仅字母/数字/._-，留空自动按时间+SHA命名）"
+        required: false
+        default: ""
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-release-bundle-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-bundle:
+    name: Build and verify off-host release bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout target revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.target_ref || github.ref }}
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          version: 9.15.9
+
+      - name: Setup Node.js 20 and cache pnpm store
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install frozen dependencies
+        run: CI=true pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter @jiangkong/api exec prisma generate
+
+      - name: Verify migration baseline
+        run: pnpm check:migration-baseline
+
+      - name: Package pruned release bundle off-host
+        id: package
+        env:
+          RELEASE_LABEL: ${{ github.event_name == 'workflow_dispatch' && inputs.release_label || '' }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [[ -n "$RELEASE_LABEL" ]]; then
+            if [[ ! "$RELEASE_LABEL" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+              echo "release_label format is invalid: $RELEASE_LABEL" >&2
+              exit 1
+            fi
+            short_sha="$(git rev-parse --short=12 HEAD)"
+            extra_args+=(--release-id "${RELEASE_LABEL}-${short_sha}")
+          fi
+
+          mkdir -p dist/release-bundles
+          summary_json="$(node scripts/release/package-release-bundle.mjs --out-dir dist/release-bundles "${extra_args[@]}")"
+          printf '%s\n' "$summary_json"
+
+          SUMMARY_JSON="$summary_json" node <<'NODE'
+          const { appendFileSync } = require("node:fs");
+          const summary = JSON.parse(process.env.SUMMARY_JSON);
+          appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            [
+              `release_id=${summary.releaseId}`,
+              `git_sha=${summary.gitSha}`,
+              `migration_count=${summary.migrationCount}`,
+              `bundle_filename=${summary.bundleFilename}`,
+              `bundle_path=${summary.bundlePath}`,
+              `checksum_path=${summary.checksumPath}`,
+              `manifest_path=${summary.manifestPath}`,
+              `bundle_sha256=${summary.bundleSha256}`,
+              `bundle_size_bytes=${summary.bundleSizeBytes}`
+            ].join("\n") + "\n"
+          );
+          NODE
+
+      - name: Verify bundle archive, SHA256SUMS, and pruned layout
+        env:
+          BUNDLE_PATH: ${{ steps.package.outputs.bundle_path }}
+          CHECKSUM_PATH: ${{ steps.package.outputs.checksum_path }}
+          EXPECTED_SHA: ${{ steps.package.outputs.git_sha }}
+          EXPECTED_MIGRATIONS: ${{ steps.package.outputs.migration_count }}
+        run: |
+          set -euo pipefail
+          (cd "$(dirname "$BUNDLE_PATH")" && sha256sum -c "$(basename "$CHECKSUM_PATH")")
+
+          verify_dir="$(mktemp -d)"
+          trap 'rm -rf "$verify_dir"' EXIT
+          tar -xzf "$BUNDLE_PATH" -C "$verify_dir"
+
+          test -f "$verify_dir/release/release-manifest.json"
+          test -f "$verify_dir/release/SHA256SUMS"
+          test -f "$verify_dir/release/api/dist/main.js"
+          test -f "$verify_dir/release/web-admin/dist/index.html"
+          test -x "$verify_dir/release/deploy/blue-green/deploy-blue-green.sh"
+
+          (cd "$verify_dir/release" && sha256sum -c SHA256SUMS >/dev/null)
+
+          dts_count="$(find "$verify_dir/release/api/dist" -name '*.d.ts' -o -name '*.d.ts.map' | wc -l | tr -d '[:space:]')"
+          if [[ "$dts_count" != "0" ]]; then
+            echo "Found unexpected .d.ts files in packaged api/dist: $dts_count" >&2
+            exit 1
+          fi
+
+          gz_count="$(find "$verify_dir/release/web-admin/dist" -name '*.gz' | wc -l | tr -d '[:space:]')"
+          if [[ "$gz_count" == "0" ]]; then
+            echo "Expected precompressed .gz assets in packaged web-admin/dist" >&2
+            exit 1
+          fi
+
+          node - "$verify_dir/release/release-manifest.json" "$EXPECTED_SHA" "$EXPECTED_MIGRATIONS" <<'NODE'
+          const { readFileSync } = require("node:fs");
+          const [manifestPath, expectedSha, expectedMigrations] = process.argv.slice(2);
+          const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+          if (manifest.gitSha !== expectedSha) {
+            throw new Error(`Manifest gitSha mismatch: ${manifest.gitSha} !== ${expectedSha}`);
+          }
+          if (String(manifest.migrationCount) !== expectedMigrations) {
+            throw new Error(`Manifest migrationCount mismatch: ${manifest.migrationCount} !== ${expectedMigrations}`);
+          }
+          if (manifest.platform !== "linux" || manifest.arch !== "x64") {
+            throw new Error(`Unexpected release platform/arch: ${manifest.platform}/${manifest.arch}`);
+          }
+          if (!manifest.api?.prodDepsPruned || !manifest.api?.hasPrismaClient) {
+            throw new Error("Expected pruned production dependencies and generated .prisma/client in release bundle");
+          }
+          NODE
+
+          # Extracted-bundle runtime require smoke test (verifies @prisma/client,
+          # @jiangkong/shared-domain, prisma/task12-*.cjs, and Nest AppModule load cleanly)
+          (
+            cd "$verify_dir/release"
+            NODE_ENV=production node -e '
+              const { PrismaClient } = require("./api/node_modules/@prisma/client");
+              if (typeof PrismaClient !== "function") throw new Error("PrismaClient constructor missing");
+              new PrismaClient({ datasources: { db: { url: "postgresql://smoke:smoke@127.0.0.1:5432/smoke" } } });
+              require("./api/dist/contract-document/contract-body-pdf-converter.js");
+              require("./api/dist/contract-document/libreoffice-converter.js");
+              const appMod = require("./api/dist/app.module.js");
+              if (!appMod.AppModule) throw new Error("AppModule export missing");
+              console.log("Extracted release bundle runtime require smoke test PASS");
+            '
+          )
+
+      - name: Upload checksummed release bundle artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: jiangkong-release-${{ steps.package.outputs.release_id }}
+          path: |
+            ${{ steps.package.outputs.bundle_path }}
+            ${{ steps.package.outputs.checksum_path }}
+            ${{ steps.package.outputs.manifest_path }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Write release bundle summary
+        env:
+          RELEASE_ID: ${{ steps.package.outputs.release_id }}
+          GIT_SHA: ${{ steps.package.outputs.git_sha }}
+          MIGRATION_COUNT: ${{ steps.package.outputs.migration_count }}
+          BUNDLE_FILENAME: ${{ steps.package.outputs.bundle_filename }}
+          BUNDLE_SHA256: ${{ steps.package.outputs.bundle_sha256 }}
+          BUNDLE_SIZE_BYTES: ${{ steps.package.outputs.bundle_size_bytes }}
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ### Off-Host Release Bundle Ready
+
+          - **Release ID**: \`${RELEASE_ID}\`
+          - **Git SHA**: \`${GIT_SHA}\`
+          - **Prisma Migrations**: \`${MIGRATION_COUNT}\`
+          - **Archive**: \`${BUNDLE_FILENAME}\` (\`${BUNDLE_SIZE_BYTES}\` bytes)
+          - **Archive SHA-256**: \`${BUNDLE_SHA256}\`
+
+          > 本工作流仅负责脱机构建与校验，**不会自动写入生产服务器**。
+          > 获所有者明确确认后，下载产物包传至 \`jgzg-prod\` 并先执行 \`deploy-blue-green.sh --dry-run --bundle ...\` 预演。
+          EOF

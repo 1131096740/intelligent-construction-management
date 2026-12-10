@@ -26,12 +26,12 @@
     ]
   },
   "inventory": {
-    "pendingFiles": 115,
-    "fullyPendingSuites": 95,
+    "pendingFiles": 113,
+    "fullyPendingSuites": 93,
     "partiallyPendingSuites": 20,
-    "pendingTests": 644,
-    "coveredFiles": 115,
-    "coveredTests": 644,
+    "pendingTests": 614,
+    "coveredFiles": 113,
+    "coveredTests": 614,
     "remainingFiles": 0,
     "remainingTests": 0
   },
@@ -404,7 +404,7 @@
     },
     {
       "id": "remaining_dynamic_postgresql16",
-      "pendingTests": 180,
+      "pendingTests": 150,
       "testFiles": [
         {
           "path": "services/api/src/database/operating-takeover-constraints.spec.ts",
@@ -569,16 +569,6 @@
         {
           "path": "services/api/src/database/payable-settlement-concurrency.spec.ts",
           "pendingTests": 20,
-          "suiteStatus": "fully_pending"
-        },
-        {
-          "path": "services/api/src/database/wage-statement-constraints.spec.ts",
-          "pendingTests": 24,
-          "suiteStatus": "fully_pending"
-        },
-        {
-          "path": "services/api/src/operating-takeover/historical-wage-takeover.pg.spec.ts",
-          "pendingTests": 6,
           "suiteStatus": "fully_pending"
         },
         {
@@ -1219,8 +1209,8 @@
   "executionInventory": {
     "ciEligible": {
       "groups": 47,
-      "files": 113,
-      "tests": 642
+      "files": 111,
+      "tests": 612
     },
     "manualOnly": {
       "groups": 2,

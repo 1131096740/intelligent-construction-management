@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { Test } from "@nestjs/testing";
-import { PayableRegistryController } from "./payable-registry.controller";
 import { PayableRegistryService } from "./payable-registry.service";
 
 describe("PayableRegistryService", () => {
@@ -22,12 +20,13 @@ describe("PayableRegistryService", () => {
     ]);
   });
 
-  it("retains an exact historical allocation replay through HTTP and refuses fresh writes", async () => {
+  it("retains an exact historical allocation replay on the internal service and refuses fresh writes", async () => {
     const historicalUuid = "00000000-0000-4000-8000-000000000460";
     const futureUuid = "00000000-0000-4000-8000-000000000461";
     const input = {
+      payableRef: "payable-history",
       selectionRef: "stored-opaque-reference", selectionExpiresAt: "2026-08-01T00:00:00Z",
-      amountCents: "10000", expectedCaseRevision: 3
+      amountCents: 10000n, expectedCaseRevision: 3
     };
     const snapshot = { settlementCaseId: "historical-case", status: "draft", revision: 4, allocatedAmountCents: "10000" };
     const payloadFingerprint = createHash("sha256").update(JSON.stringify({
@@ -52,34 +51,16 @@ describe("PayableRegistryService", () => {
     const service = new PayableRegistryService(
       prisma as never, { resolveActiveRoleScopes: async () => ["finance_accountant"] } as never, { record: jest.fn() } as never
     );
-    const module = await Test.createTestingModule({
-      controllers: [PayableRegistryController],
-      providers: [{ provide: PayableRegistryService, useValue: service }]
-    }).compile();
-    const app = module.createNestApplication({ logger: false });
-    app.use((request: { user?: { id: string } }, _response: unknown, next: () => void) => {
-      request.user = { id: "finance-user" };
-      next();
-    });
-    try {
-      await app.listen(0, "127.0.0.1");
-      const path = `${await app.getUrl()}/payable-settlements/wage-payable-cases/payable-history/allocations`;
-      const post = (idempotencyKey: string, amountCents = input.amountCents) => fetch(path, {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...input, idempotencyKey, amountCents })
-      });
 
-      const replay = await post(historicalUuid);
-      expect(replay.status).toBe(201);
-      expect(await replay.json()).toEqual(snapshot);
-      expect((await post(historicalUuid, "9999")).status).toBe(409);
-      expect((await post(futureUuid)).status).toBe(410);
-      expect(tx.wagePayableRef.findUnique).not.toHaveBeenCalled();
-      expect(tx.payableSettlementCommandReceipt.create).not.toHaveBeenCalled();
-      expect(tx.payableSettlementAllocation.create).not.toHaveBeenCalled();
-    } finally {
-      await app.close();
-    }
+    await expect(service.allocatePaymentExecution("finance-user", { ...input, idempotencyKey: historicalUuid }))
+      .resolves.toEqual(snapshot);
+    await expect(service.allocatePaymentExecution("finance-user", { ...input, amountCents: 9999n, idempotencyKey: historicalUuid }))
+      .rejects.toMatchObject({ status: 409 });
+    await expect(service.allocatePaymentExecution("finance-user", { ...input, idempotencyKey: futureUuid }))
+      .rejects.toMatchObject({ status: 410 });
+    expect(tx.wagePayableRef.findUnique).not.toHaveBeenCalled();
+    expect(tx.payableSettlementCommandReceipt.create).not.toHaveBeenCalled();
+    expect(tx.payableSettlementAllocation.create).not.toHaveBeenCalled();
   });
 
   it.each([
