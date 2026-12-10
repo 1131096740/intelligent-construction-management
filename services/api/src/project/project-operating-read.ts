@@ -1,4 +1,11 @@
-import { mergeContractDrilldown } from "./project-operating-drilldown";
+import { isBridgedChangeSupplementCarrier } from "../contract/contract-supplement-convergence";
+import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
+import {
+  mergeContractDrilldown,
+  type ContractDrilldownAffiliateContractInput,
+  type ContractDrilldownCompanyContractInput,
+  type ContractDrilldownContractInput
+} from "./project-operating-drilldown";
 import { readProjectOwnerBalance } from "./project-owner-balance";
 import { BadRequestException, NotFoundException, PayloadTooLargeException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -30,6 +37,295 @@ type UpstreamFundFactSnapshot = {
   snapshotRowCount: string;
   snapshotStateFingerprint: string;
 };
+
+type ProjectionRelationshipTotalLike = {
+  relationship: string;
+  contractCommitmentCents?: string | null;
+  contractCommitmentYuan?: string | null;
+  knownContractCommitmentYuan?: string | null;
+  unknownContractCommitmentCount?: number | null;
+};
+
+type ProjectionCommitmentsLike = {
+  contractCommitmentCents?: string | null;
+  contractCommitmentYuan?: string | null;
+  knownContractCommitmentYuan?: string | null;
+  unknownContractCommitmentCount?: number | null;
+};
+
+function parseYuan4Units(
+  value: { toString(): string; toFixed?: (dp?: number) => string } | string | number | null | undefined
+): bigint | null {
+  if (value === null || value === undefined) return null;
+  const raw =
+    typeof value === "string"
+      ? value.trim()
+      : typeof value === "number"
+        ? (Number.isFinite(value) ? value.toFixed(4) : "")
+        : typeof value.toFixed === "function"
+          ? value.toFixed(4).trim()
+          : value.toString().trim();
+  if (!raw) return null;
+  const match = /^(-?\d+)(?:\.(\d+))?$/u.exec(raw);
+  if (!match) return null;
+  const [, rawWhole, rawFrac = ""] = match;
+  if (rawFrac.length > 4) return null;
+  const negative = rawWhole.startsWith("-");
+  const wholeAbs = BigInt(negative ? rawWhole.slice(1) : rawWhole);
+  const fracUnits = BigInt(rawFrac.padEnd(4, "0"));
+  const total = wholeAbs * 10000n + fracUnits;
+  return negative ? -total : total;
+}
+
+function formatYuan4Units(units: bigint): string {
+  const negative = units < 0n;
+  const abs = negative ? -units : units;
+  return `${negative ? "-" : ""}${(abs / 10000n).toString()}.${(abs % 10000n).toString().padStart(4, "0")}`;
+}
+
+function centsStringToYuan4Units(cents: string | null | undefined): bigint | null {
+  if (typeof cents !== "string") return null;
+  const trimmed = cents.trim();
+  if (!/^-?\d+$/u.test(trimmed)) return null;
+  return BigInt(trimmed) * 100n;
+}
+
+function exactWholeCentsFromYuan4Units(units: bigint): string | null {
+  return units % 100n === 0n ? (units / 100n).toString() : null;
+}
+
+function summarizeContractCommitments(projection: {
+  commitments: ProjectionCommitmentsLike;
+  relationshipTotals?: ReadonlyArray<ProjectionRelationshipTotalLike> | null;
+}) {
+  const relationshipTotals = Array.isArray(projection.relationshipTotals)
+    ? projection.relationshipTotals
+    : [];
+  if (relationshipTotals.length > 0) {
+    let downstreamKnownUnits = 0n;
+    let downstreamUnknownCount = 0;
+    let upwardKnownUnits = 0n;
+    let upwardUnknownCount = 0;
+
+    for (const row of relationshipTotals) {
+      const rowKnownUnits =
+        parseYuan4Units(row.knownContractCommitmentYuan) ??
+        parseYuan4Units(row.contractCommitmentYuan) ??
+        centsStringToYuan4Units(row.contractCommitmentCents) ??
+        0n;
+      const rowUnknownCount =
+        typeof row.unknownContractCommitmentCount === "number" &&
+        Number.isFinite(row.unknownContractCommitmentCount) &&
+        row.unknownContractCommitmentCount > 0
+          ? Math.trunc(row.unknownContractCommitmentCount)
+          : 0;
+      if (row.relationship === "inside" || row.relationship === "outside") {
+        downstreamKnownUnits += rowKnownUnits;
+        downstreamUnknownCount += rowUnknownCount;
+      } else if (row.relationship === "upward") {
+        upwardKnownUnits += rowKnownUnits;
+        upwardUnknownCount += rowUnknownCount;
+      }
+    }
+
+    const knownEffectiveContractAmountYuan = formatYuan4Units(downstreamKnownUnits);
+    const effectiveContractAmountYuan =
+      downstreamUnknownCount === 0 ? knownEffectiveContractAmountYuan : null;
+    const effectiveContractAmountCents =
+      downstreamUnknownCount === 0
+        ? exactWholeCentsFromYuan4Units(downstreamKnownUnits)
+        : null;
+    const upwardKnownContractAmountYuan = formatYuan4Units(upwardKnownUnits);
+    const upwardContractAmountYuan =
+      upwardUnknownCount === 0 ? upwardKnownContractAmountYuan : null;
+
+    return {
+      effectiveContractAmountCents,
+      effectiveContractAmountYuan,
+      knownEffectiveContractAmountYuan,
+      unknownContractCount: downstreamUnknownCount,
+      upwardContractAmountYuan,
+      upwardKnownContractAmountYuan,
+      upwardUnknownContractCount: upwardUnknownCount
+    };
+  }
+
+  const commitments = projection.commitments ?? {};
+  const fallbackUnknownCount =
+    typeof commitments.unknownContractCommitmentCount === "number" &&
+    Number.isFinite(commitments.unknownContractCommitmentCount) &&
+    commitments.unknownContractCommitmentCount > 0
+      ? Math.trunc(commitments.unknownContractCommitmentCount)
+      : 0;
+  const fallbackKnownUnits =
+    parseYuan4Units(commitments.knownContractCommitmentYuan) ??
+    parseYuan4Units(commitments.contractCommitmentYuan) ??
+    centsStringToYuan4Units(commitments.contractCommitmentCents);
+  const knownEffectiveContractAmountYuan =
+    fallbackKnownUnits !== null ? formatYuan4Units(fallbackKnownUnits) : "0.0000";
+  const effectiveContractAmountYuan =
+    fallbackKnownUnits !== null && fallbackUnknownCount === 0
+      ? knownEffectiveContractAmountYuan
+      : null;
+  const effectiveContractAmountCents =
+    fallbackKnownUnits !== null && fallbackUnknownCount === 0
+      ? (exactWholeCentsFromYuan4Units(fallbackKnownUnits) ??
+          commitments.contractCommitmentCents ??
+          null)
+      : (commitments.contractCommitmentCents ?? null);
+
+  return {
+    effectiveContractAmountCents,
+    effectiveContractAmountYuan,
+    knownEffectiveContractAmountYuan,
+    unknownContractCount: fallbackUnknownCount,
+    upwardContractAmountYuan: "0.0000",
+    upwardKnownContractAmountYuan: "0.0000",
+    upwardUnknownContractCount: 0
+  };
+}
+
+function isUndefinedFunctionError(error: unknown): boolean {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2010" &&
+    error.meta?.code === "42883"
+  ) {
+    return true;
+  }
+  if (error && typeof error === "object") {
+    const candidate = error as { code?: unknown; meta?: { code?: unknown }; message?: unknown };
+    if (candidate.meta?.code === "42883" || candidate.code === "42883") return true;
+    if (typeof candidate.message === "string" && candidate.message.includes("42883")) return true;
+  }
+  return false;
+}
+
+async function readApprovedSignedChangeDeltaUnitsByVersion(
+  tx: Prisma.TransactionClient,
+  targets: ReadonlyArray<{ versionId: string; contractId: string; projectId: string }>
+): Promise<Map<string, bigint>> {
+  const totals = new Map<string, bigint>();
+  if (!targets.length) return totals;
+
+  type SignedChangeRow = {
+    contractId?: string;
+    baseVersionId: string;
+    status?: string;
+    amountDeltaYuan: Prisma.Decimal | string | number;
+    reviewedAt: Date | string | null;
+  };
+  const signedChangeClient = (
+    tx as unknown as {
+      contractSignedChange?: {
+        findMany?: (args: {
+          where: {
+            baseVersionId: { in: string[] };
+            status: "approved";
+            reviewedAt: { not: null };
+          };
+          select: {
+            contractId: true;
+            baseVersionId: true;
+            status: true;
+            amountDeltaYuan: true;
+            reviewedAt: true;
+          };
+        }) => Promise<SignedChangeRow[]>;
+      };
+    }
+  ).contractSignedChange;
+
+  const targetByVersionId = new Map(targets.map((target) => [target.versionId, target]));
+  const versionIds = targets.map((target) => target.versionId);
+  const projectIds = targets.map((target) => target.projectId);
+  const contractIds = targets.map((target) => target.contractId);
+
+  const readDirectTable = async (): Promise<SignedChangeRow[]> => {
+    if (typeof signedChangeClient?.findMany !== "function") {
+      return [];
+    }
+    return (
+      (await signedChangeClient.findMany({
+        where: {
+          baseVersionId: { in: versionIds },
+          status: "approved",
+          reviewedAt: { not: null }
+        },
+        select: {
+          contractId: true,
+          baseVersionId: true,
+          status: true,
+          amountDeltaYuan: true,
+          reviewedAt: true
+        }
+      })) ?? []
+    );
+  };
+
+  let rows: SignedChangeRow[] = [];
+
+  if (typeof tx.$queryRaw === "function") {
+    const useSavepoint =
+      typeof (tx as unknown as { $executeRawUnsafe?: unknown }).$executeRawUnsafe === "function";
+    const savepointName = "jg_read_signed_changes_v1";
+    if (useSavepoint) {
+      await tx.$executeRawUnsafe(`SAVEPOINT ${savepointName}`);
+    }
+    let fallbackToDirectTable = false;
+    try {
+      rows =
+        (await tx.$queryRaw<SignedChangeRow[]>`
+          SELECT
+            input."contractId" AS "contractId",
+            change."baseVersionId" AS "baseVersionId",
+            change."status" AS "status",
+            change."amountDeltaYuan" AS "amountDeltaYuan",
+            change."reviewedAt" AS "reviewedAt"
+          FROM unnest(${versionIds}::text[], ${projectIds}::text[], ${contractIds}::text[])
+            AS input("versionId", "projectId", "contractId")
+          CROSS JOIN LATERAL public.jg_list_contract_signed_changes_v1(
+            input."versionId",
+            input."projectId",
+            input."contractId"
+          ) AS change
+          WHERE change."baseVersionId" = input."versionId"
+            AND change."status" = 'approved'
+            AND change."reviewedAt" IS NOT NULL
+        `) ?? [];
+      if (useSavepoint) {
+        await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${savepointName}`);
+      }
+    } catch (error) {
+      if (useSavepoint) {
+        await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${savepointName}`);
+        await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${savepointName}`);
+      }
+      if (isUndefinedFunctionError(error) && typeof signedChangeClient?.findMany === "function") {
+        fallbackToDirectTable = true;
+      } else {
+        throw error;
+      }
+    }
+    if (fallbackToDirectTable) {
+      rows = await readDirectTable();
+    }
+  } else {
+    rows = await readDirectTable();
+  }
+
+  for (const row of rows ?? []) {
+    const target = targetByVersionId.get(row.baseVersionId);
+    if (!target) continue;
+    if (row.contractId !== undefined && row.contractId !== target.contractId) continue;
+    if (row.status !== undefined && row.status !== "approved") continue;
+    if (!row.reviewedAt) continue;
+    const deltaUnits = parseYuan4Units(row.amountDeltaYuan);
+    if (deltaUnits === null || deltaUnits === 0n) continue;
+    totals.set(row.baseVersionId, (totals.get(row.baseVersionId) ?? 0n) + deltaUnits);
+  }
+  return totals;
+}
 
 export function upstreamFundFactSnapshotQuery(projectId: string, readAt: Date): Prisma.Sql {
   return Prisma.sql`
@@ -173,20 +469,47 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
             readConstructionEnterprisePaid(tx, projectId),
             tx.contract.findMany({
               where: { projectId, voidedAt: null },
-              select: { id: true, code: true, name: true }
+              select: {
+                id: true,
+                code: true,
+                name: true,
+                counterparty: true,
+                source: true,
+                contractTypeKey: true
+              }
             }),
             tx.projectAffiliateContractFact.findMany({
               where: { projectId, status: "confirmed" },
-              select: { ledgerId: true, externalContractReference: true }
+              select: {
+                ledgerId: true,
+                entryKind: true,
+                externalContractReference: true,
+                counterpartyName: true,
+                amountNature: true,
+                amountCents: true,
+                effectDirection: true,
+                sourceMode: true,
+                approvalApplicationId: true
+              }
             }),
             tx.projectAffiliateCompanyContract.findMany({
               where: { projectId, status: "confirmed" },
-              select: { id: true, contractName: true }
+              select: {
+                id: true,
+                contractReference: true,
+                contractName: true,
+                companyEntityNameSnapshot: true,
+                amountNature: true,
+                amountCents: true,
+                sourceMode: true,
+                approvalApplicationId: true
+              }
             }),
             tx.paymentRequest.findMany({
               where: { projectId },
               select: {
                 contractId: true,
+                affiliateContractLedgerId: true,
                 status: true,
                 requestedAmountCents: true,
                 approvedAmountCents: true,
@@ -194,6 +517,337 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
               }
             })
           ]);
+
+        const contractIds = contractRows.map((row) => row.id);
+        const [versionRows, takeoverRows] =
+          contractIds.length > 0
+            ? await Promise.all([
+                typeof tx.contractVersion?.findMany === "function"
+                  ? tx.contractVersion.findMany({
+                      where: {
+                        contractId: { in: contractIds },
+                        effectiveAt: { not: null }
+                      },
+                      orderBy: [{ versionNo: "desc" }, { effectiveAt: "desc" }],
+                      select: {
+                        id: true,
+                        contractId: true,
+                        versionNo: true,
+                        status: true,
+                        signingSubjectType: true,
+                        amountLimitType: true,
+                        numericProtocolVersion: true,
+                        amountCents: true,
+                        amountYuan: true,
+                        draftData: true
+                      }
+                    })
+                  : Promise.resolve([]),
+                typeof tx.contractTakeover?.findMany === "function"
+                  ? tx.contractTakeover.findMany({
+                      where: {
+                        projectId,
+                        contractId: { in: contractIds },
+                        takeoverStatus: "confirmed",
+                        activatedAt: { not: null }
+                      },
+                      orderBy: [
+                        { activatedAt: "desc" },
+                        { confirmedAt: "desc" },
+                        { createdAt: "desc" }
+                      ],
+                      select: {
+                        id: true,
+                        contractId: true,
+                        contractVersionId: true,
+                        historicalSettledCents: true,
+                        historicalPaidCents: true,
+                        historicalAdvancePaidCents: true,
+                        historicalAdvanceDeductedCents: true
+                      }
+                    })
+                  : Promise.resolve([])
+              ])
+            : [[], []];
+
+        const latestEffectiveVersionByContractId = new Map<
+          string,
+          (typeof versionRows)[number]
+        >();
+        for (const version of versionRows) {
+          if (!latestEffectiveVersionByContractId.has(version.contractId)) {
+            latestEffectiveVersionByContractId.set(version.contractId, version);
+          }
+        }
+
+        const activeContractRows = contractRows.filter((contract) => {
+          const version = latestEffectiveVersionByContractId.get(contract.id);
+          return !(version && isBridgedChangeSupplementCarrier(contract, version));
+        });
+
+        const takeoverIds = takeoverRows.map((row) => row.id);
+        const signedChangeTargets = activeContractRows
+          .map((contract) => {
+            const version = latestEffectiveVersionByContractId.get(contract.id);
+            if (
+              !version ||
+              version.amountLimitType === "unlimited" ||
+              version.amountLimitType === "uncapped"
+            ) {
+              return null;
+            }
+            return {
+              versionId: version.id,
+              contractId: contract.id,
+              projectId
+            };
+          })
+          .filter(
+            (target): target is { versionId: string; contractId: string; projectId: string } =>
+              target !== null
+          );
+        const upwardContractIds = activeContractRows
+          .filter((contract) => {
+            const version = latestEffectiveVersionByContractId.get(contract.id);
+            return Boolean(
+              version &&
+                (version.signingSubjectType === "upward" ||
+                  isHistoricalUpwardDraft(version.draftData))
+            );
+          })
+          .map((contract) => contract.id);
+        const companyContractIds = companyContractRows.map((row) => row.id);
+
+        const [
+          advanceAccountRows,
+          extraUpwardSettlementRows,
+          upwardRevisionRows,
+          companyUpwardSettlementRows,
+          companyUpwardReceiptRows
+        ] = await Promise.all([
+          takeoverIds.length > 0 &&
+          typeof tx.contractTakeoverBalanceAccount?.findMany === "function"
+            ? tx.contractTakeoverBalanceAccount.findMany({
+                where: {
+                  takeoverId: { in: takeoverIds },
+                  balanceType: "historical_advance"
+                },
+                select: {
+                  takeoverId: true,
+                  balanceCents: true
+                }
+              })
+            : Promise.resolve([]),
+          upwardContractIds.length > 0 &&
+          typeof tx.settlement?.findMany === "function"
+            ? tx.settlement.findMany({
+                where: {
+                  projectId,
+                  contractId: { in: upwardContractIds },
+                  status: { in: ["effective", "partially_paid", "paid"] },
+                  sourceType: { not: "historical_takeover" }
+                },
+                select: {
+                  contractId: true,
+                  amountCents: true
+                }
+              })
+            : Promise.resolve([]),
+          companyContractIds.length > 0 &&
+          typeof tx.upwardContractAmountRevision?.findMany === "function"
+            ? tx.upwardContractAmountRevision.findMany({
+                where: {
+                  contractId: { in: companyContractIds },
+                  status: "confirmed"
+                },
+                orderBy: [{ effectiveAt: "desc" }, { confirmedAt: "desc" }, { id: "desc" }],
+                select: {
+                  contractId: true,
+                  amountNature: true,
+                  amountCents: true
+                }
+              })
+            : Promise.resolve([]),
+          companyContractIds.length > 0 &&
+          typeof tx.projectAffiliateSettlementFact?.findMany === "function"
+            ? tx.projectAffiliateSettlementFact.findMany({
+                where: {
+                  projectId,
+                  status: "confirmed",
+                  affiliateCompanyContractId: { in: companyContractIds }
+                },
+                select: {
+                  affiliateCompanyContractId: true,
+                  amountCents: true,
+                  effectDirection: true
+                }
+              })
+            : Promise.resolve([]),
+          companyContractIds.length > 0 &&
+          typeof tx.projectUpstreamFundFact?.findMany === "function"
+            ? tx.projectUpstreamFundFact.findMany({
+                where: {
+                  projectId,
+                  status: "confirmed",
+                  factType: "affiliate_remittance_to_company",
+                  affiliateCompanyContractId: { in: companyContractIds }
+                },
+                select: {
+                  affiliateCompanyContractId: true,
+                  amountCents: true,
+                  effectDirection: true
+                }
+              })
+            : Promise.resolve([])
+        ]);
+
+        // Run RPC-first signed-change query sequentially outside Promise.all so SAVEPOINT
+        // rollback/release never interleaves with sibling queries on the same PG transaction.
+        const signedChangeDeltaByVersionId =
+          signedChangeTargets.length > 0
+            ? await readApprovedSignedChangeDeltaUnitsByVersion(tx, signedChangeTargets)
+            : new Map<string, bigint>();
+
+        const advanceBalanceByTakeoverId = new Map<string, bigint>();
+        for (const account of advanceAccountRows) {
+          advanceBalanceByTakeoverId.set(account.takeoverId, account.balanceCents);
+        }
+
+        const takeoversByContractId = new Map<string, (typeof takeoverRows)[number][]>();
+        for (const takeover of takeoverRows) {
+          const list = takeoversByContractId.get(takeover.contractId);
+          if (list) list.push(takeover);
+          else takeoversByContractId.set(takeover.contractId, [takeover]);
+        }
+
+        const extraUpwardSettledByContractId = new Map<string, bigint>();
+        for (const row of extraUpwardSettlementRows) {
+          extraUpwardSettledByContractId.set(
+            row.contractId,
+            (extraUpwardSettledByContractId.get(row.contractId) ?? 0n) + row.amountCents
+          );
+        }
+
+        const enrichedContracts: ContractDrilldownContractInput[] = activeContractRows.map(
+          (contract) => {
+            const version = latestEffectiveVersionByContractId.get(contract.id) ?? null;
+            const contractTakeovers = takeoversByContractId.get(contract.id) ?? [];
+            const matchedTakeover =
+              (version
+                ? contractTakeovers.find((item) => item.contractVersionId === version.id)
+                : undefined) ??
+              contractTakeovers[0] ??
+              null;
+            const accountBalance = matchedTakeover
+              ? advanceBalanceByTakeoverId.get(matchedTakeover.id)
+              : undefined;
+            const fallbackAdvanceBalance = matchedTakeover
+              ? matchedTakeover.historicalAdvancePaidCents >
+                (matchedTakeover.historicalAdvanceDeductedCents ?? 0n)
+                ? matchedTakeover.historicalAdvancePaidCents -
+                  (matchedTakeover.historicalAdvanceDeductedCents ?? 0n)
+                : 0n
+              : 0n;
+            return {
+              id: contract.id,
+              code: contract.code,
+              name: contract.name,
+              counterparty: contract.counterparty,
+              source: contract.source,
+              contractTypeKey: contract.contractTypeKey,
+              effectiveVersion: version
+                ? {
+                    signingSubjectType: version.signingSubjectType,
+                    isHistoricalUpward: isHistoricalUpwardDraft(version.draftData),
+                    amountLimitType: version.amountLimitType,
+                    numericProtocolVersion: version.numericProtocolVersion,
+                    amountCents: version.amountCents,
+                    amountYuan: version.amountYuan,
+                    signedChangeDeltaUnits:
+                      signedChangeDeltaByVersionId.get(version.id) ?? 0n
+                  }
+                : null,
+              confirmedTakeover: matchedTakeover
+                ? {
+                    historicalSettledCents: matchedTakeover.historicalSettledCents,
+                    historicalPaidCents: matchedTakeover.historicalPaidCents,
+                    historicalAdvancePaidCents: matchedTakeover.historicalAdvancePaidCents,
+                    advanceBalanceCents:
+                      accountBalance !== undefined
+                        ? accountBalance > 0n
+                          ? accountBalance
+                          : 0n
+                        : fallbackAdvanceBalance
+                  }
+                : null,
+              extraUpwardSettledCents:
+                extraUpwardSettledByContractId.get(contract.id) ?? 0n
+            };
+          }
+        );
+
+        const enrichedAffiliateContracts: ContractDrilldownAffiliateContractInput[] =
+          affiliateContractRows.map((row) => ({
+            ledgerId: row.ledgerId,
+            entryKind: row.entryKind,
+            externalContractReference: row.externalContractReference,
+            counterpartyName: row.counterpartyName,
+            amountNature: row.amountNature,
+            amountCents: row.amountCents,
+            effectDirection: row.effectDirection,
+            sourceMode: row.sourceMode,
+            approvalApplicationId: row.approvalApplicationId,
+            projectId
+          }));
+
+        const latestUpwardRevisionByContractId = new Map<
+          string,
+          (typeof upwardRevisionRows)[number]
+        >();
+        for (const revision of upwardRevisionRows) {
+          if (!latestUpwardRevisionByContractId.has(revision.contractId)) {
+            latestUpwardRevisionByContractId.set(revision.contractId, revision);
+          }
+        }
+        const companyUpwardSettledById = new Map<string, bigint>();
+        for (const row of companyUpwardSettlementRows) {
+          if (!row.affiliateCompanyContractId) continue;
+          const delta =
+            row.effectDirection === "decrease" ? -row.amountCents : row.amountCents;
+          companyUpwardSettledById.set(
+            row.affiliateCompanyContractId,
+            (companyUpwardSettledById.get(row.affiliateCompanyContractId) ?? 0n) + delta
+          );
+        }
+        const companyUpwardReceivedById = new Map<string, bigint>();
+        for (const row of companyUpwardReceiptRows) {
+          if (!row.affiliateCompanyContractId) continue;
+          const delta =
+            row.effectDirection === "decrease" ? -row.amountCents : row.amountCents;
+          companyUpwardReceivedById.set(
+            row.affiliateCompanyContractId,
+            (companyUpwardReceivedById.get(row.affiliateCompanyContractId) ?? 0n) + delta
+          );
+        }
+
+        const enrichedCompanyContracts: ContractDrilldownCompanyContractInput[] =
+          companyContractRows.map((row) => {
+            const revision = latestUpwardRevisionByContractId.get(row.id);
+            return {
+              id: row.id,
+              contractReference: row.contractReference,
+              contractName: row.contractName,
+              companyEntityNameSnapshot: row.companyEntityNameSnapshot,
+              amountNature: revision ? revision.amountNature : row.amountNature,
+              amountCents: revision ? revision.amountCents : row.amountCents,
+              sourceMode: row.sourceMode,
+              approvalApplicationId: row.approvalApplicationId,
+              projectId,
+              upwardSettledCents: companyUpwardSettledById.get(row.id) ?? 0n,
+              upwardReceivedCents: companyUpwardReceivedById.get(row.id) ?? 0n
+            };
+          });
+
         return {
           project,
           writtenCount,
@@ -203,9 +857,9 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
           payments,
           ownerBalance,
           constructionEnterprisePaid,
-          contractDrilldownContracts: contractRows,
-          contractDrilldownAffiliateContracts: affiliateContractRows,
-          contractDrilldownCompanyContracts: companyContractRows,
+          contractDrilldownContracts: enrichedContracts,
+          contractDrilldownAffiliateContracts: enrichedAffiliateContracts,
+          contractDrilldownCompanyContracts: enrichedCompanyContracts,
           contractDrilldownPaymentRequests: paymentRequestRows
         };
       }
@@ -241,6 +895,32 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
   if (!project) {
     throw new NotFoundException("项目不存在或已停用，请刷新后重试");
   }
+  const contractDrilldown = mergeContractDrilldown({
+    projectionRows: projection.contractDrilldown ?? [],
+    contracts: contractDrilldownContracts,
+    affiliateContracts: contractDrilldownAffiliateContracts,
+    companyContracts: contractDrilldownCompanyContracts,
+    paymentRequests: contractDrilldownPaymentRequests,
+    includeAllEffectiveContracts: true,
+    projectId
+  });
+  const contractCommitments = summarizeContractCommitments(projection);
+  const upwardContractKeys = new Set(
+    contractDrilldown
+      .filter((row) => row.isInternalUpward)
+      .map((row) => row.contractKey)
+  );
+  const downstreamProjectionRows = (projection.contractDrilldown ?? []).filter(
+    (row) => !upwardContractKeys.has(row.contractKey)
+  );
+  const effectiveSettlementAmountCents =
+    downstreamProjectionRows.length > 0 &&
+    downstreamProjectionRows.every((row) => row.settledCents !== null)
+      ? downstreamProjectionRows
+          .reduce((sum, row) => sum + BigInt(row.settledCents!), 0n)
+          .toString()
+      : null;
+
   const compatibilityGap =
     "旧经营总览仅保留导航兼容；正式金额统一取自经营投影，待审批金额不再用业务表二次拼装。";
   return {
@@ -260,8 +940,18 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     },
     business: {
       effectiveContractAmountCents:
-        projection.commitments.contractCommitmentCents,
-      effectiveSettlementAmountCents: null,
+        contractCommitments.effectiveContractAmountCents,
+      effectiveContractAmountYuan:
+        contractCommitments.effectiveContractAmountYuan,
+      knownEffectiveContractAmountYuan:
+        contractCommitments.knownEffectiveContractAmountYuan,
+      unknownContractCount: contractCommitments.unknownContractCount,
+      upwardContractAmountYuan: contractCommitments.upwardContractAmountYuan,
+      upwardKnownContractAmountYuan:
+        contractCommitments.upwardKnownContractAmountYuan,
+      upwardUnknownContractCount:
+        contractCommitments.upwardUnknownContractCount,
+      effectiveSettlementAmountCents,
       payableSettlementAmountCents: null,
       operatingIncomeCents: projection.operating.confirmedIncomeCents,
       operatingIncomeYuan: projection.operating.confirmedIncomeYuan,
@@ -278,13 +968,7 @@ export async function getOperatingFundsOverview(deps: Pick<ProjectDependencies, 
     },
     ownerBalance,
     constructionEnterprisePaid: constructionEnterprisePaidSummary,
-    contractDrilldown: mergeContractDrilldown({
-      projectionRows: projection.contractDrilldown ?? [],
-      contracts: contractDrilldownContracts,
-      affiliateContracts: contractDrilldownAffiliateContracts,
-      companyContracts: contractDrilldownCompanyContracts,
-      paymentRequests: contractDrilldownPaymentRequests
-    }),
+    contractDrilldown,
     upstreamFunds: {
       ownerPaymentCents: null,
       affiliateRemittanceCents: null,

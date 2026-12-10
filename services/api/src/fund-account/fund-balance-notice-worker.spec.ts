@@ -1,24 +1,25 @@
-const mockDisconnect = jest.fn().mockResolvedValue(undefined);
-const mockPrismaClientCtor = jest.fn().mockImplementation(() => ({
-  $disconnect: mockDisconnect
-}));
-
-jest.mock("@prisma/client", () => ({
-  PrismaClient: mockPrismaClientCtor
-}));
-
+import * as prismaClientModule from "@prisma/client";
 import {
   FundBalanceNoticeWorker,
   resolveFundBalanceNoticeWorkerUrl
 } from "./fund-balance-notice-worker";
 
+jest.mock("@prisma/client", () => ({
+  PrismaClient: jest.fn()
+}));
+
 describe("FundBalanceNoticeWorker (#658 bounded single-connection distinct-role guard)", () => {
   const originalWorkerUrl = process.env.FUND_BALANCE_NOTICE_WORKER_DATABASE_URL;
   const originalDatabaseUrl = process.env.DATABASE_URL;
+  let mockDisconnect: jest.Mock;
+  let mockPrismaClientCtor: jest.Mock;
 
   beforeEach(() => {
-    mockPrismaClientCtor.mockClear();
-    mockDisconnect.mockClear();
+    mockDisconnect = jest.fn().mockResolvedValue(undefined);
+    mockPrismaClientCtor = prismaClientModule.PrismaClient as unknown as jest.Mock;
+    mockPrismaClientCtor.mockReset().mockImplementation(() => ({
+      $disconnect: mockDisconnect
+    }));
     process.env.DATABASE_URL =
       "postgresql://jiangkong_runtime:interactive-pass@127.0.0.1:5432/jiangkong?connection_limit=12";
   });
@@ -89,7 +90,7 @@ describe("FundBalanceNoticeWorker (#658 bounded single-connection distinct-role 
     expect(worker.client).toBeDefined();
     expect(mockPrismaClientCtor).toHaveBeenCalledTimes(1);
 
-    const passedConfig = mockPrismaClientCtor.mock.calls[0][0] as {
+    const passedConfig = mockPrismaClientCtor.mock.calls[0]?.[0] as {
       datasources: { db: { url: string } };
     };
     const parsed = new URL(passedConfig.datasources.db.url);

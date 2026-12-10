@@ -78,3 +78,414 @@ describe("OPS-14 总览按合同钻取", () => {
     expect(rows.find((row) => row.contractKey === "b")?.unpaidCents).toBe("1000");
   });
 });
+
+describe("#668 全量在履约合同钻取 (includeAllEffectiveContracts: true)", () => {
+  it("包含零结算零付款的生效合同并排除未生效草稿，同时合并补充协议增减额与无固定总价口径", () => {
+    const rows = mergeContractDrilldown({
+      includeAllEffectiveContracts: true,
+      projectId: "proj-1",
+      projectionRows: [],
+      contracts: [
+        {
+          id: "c-inside-v2",
+          code: "HT-001",
+          name: "表内主材采购合同",
+          counterparty: "甲材料供应商",
+          source: "system",
+          contractTypeKey: "material_purchase",
+          effectiveVersion: {
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 0n,
+            amountYuan: { toFixed: () => "125000.5000", toString: () => "125000.5" },
+            signedChangeDeltaUnits: 50000n // +5.0000 元
+          }
+        },
+        {
+          id: "c-outside-uncapped",
+          code: "HT-002",
+          name: "表外机械租赁框架合同",
+          counterparty: "乙机械租赁公司",
+          source: "historical_takeover",
+          contractTypeKey: "equipment_rental",
+          effectiveVersion: {
+            signingSubjectType: "affiliate",
+            amountLimitType: "unlimited",
+            numericProtocolVersion: 2,
+            amountCents: 0n,
+            amountYuan: null
+          }
+        },
+        {
+          id: "c-draft-excluded",
+          code: "HT-DRAFT",
+          name: "未生效草稿合同",
+          counterparty: "丙供应商",
+          source: "system",
+          contractTypeKey: "material_purchase",
+          effectiveVersion: null
+        }
+      ],
+      affiliateContracts: [],
+      companyContracts: [],
+      paymentRequests: []
+    });
+
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.contractKey === "c-draft-excluded")).toBeUndefined();
+    expect(rows[0]).toEqual({
+      contractKey: "c-inside-v2",
+      contractCode: "HT-001",
+      contractName: "表内主材采购合同",
+      counterpartyName: "甲材料供应商",
+      contractKindLabel: "表内合同",
+      contractRelationship: "inside",
+      isInternalUpward: false,
+      amountNature: "fixed",
+      contractAmountYuan: "125005.5000",
+      sourceMode: "system",
+      settledCents: "0",
+      paidCents: "0",
+      unpaidCents: "0",
+      historicalAdvanceBalanceCents: "0",
+      historicalDirectCostCents: "0",
+      approvalPendingRequestCents: "0",
+      approvedPendingPaymentCents: "0",
+      detailPath: "/合同管理/c-inside-v2"
+    });
+    expect(rows[1]).toEqual({
+      contractKey: "c-outside-uncapped",
+      contractCode: "HT-002",
+      contractName: "表外机械租赁框架合同",
+      counterpartyName: "乙机械租赁公司",
+      contractKindLabel: "表外合同",
+      contractRelationship: "outside",
+      isInternalUpward: false,
+      amountNature: "uncapped",
+      contractAmountYuan: null,
+      sourceMode: "historical_takeover",
+      settledCents: "0",
+      paidCents: "0",
+      unpaidCents: "0",
+      historicalAdvanceBalanceCents: "0",
+      historicalDirectCostCents: "0",
+      approvalPendingRequestCents: "0",
+      approvedPendingPaymentCents: "0",
+      detailPath: "/合同管理/c-outside-uncapped"
+    });
+  });
+
+  it("区分结算类历史预付余额与通用类历史期初入成本，不重复计入应付", () => {
+    const rows = mergeContractDrilldown({
+      includeAllEffectiveContracts: true,
+      projectId: "proj-1",
+      projectionRows: [
+        {
+          contractKey: "c-adv-settled",
+          settledCents: "10000",
+          paidCents: "10000",
+          unpaidCents: "0"
+        }
+      ],
+      contracts: [
+        {
+          id: "c-adv-settled",
+          code: "HT-010",
+          name: "劳务分包历史接管（含预付余额）",
+          counterparty: "甲劳务公司",
+          source: "historical_takeover",
+          contractTypeKey: "labor_subcontract",
+          effectiveVersion: {
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            numericProtocolVersion: 1,
+            amountCents: 50000n,
+            amountYuan: null
+          },
+          confirmedTakeover: {
+            historicalSettledCents: 10000n,
+            historicalPaidCents: 10000n,
+            historicalAdvancePaidCents: 5000n,
+            advanceBalanceCents: 3000n
+          }
+        },
+        {
+          id: "c-adv-only",
+          code: "HT-011",
+          name: "材料采购零结算纯预付",
+          counterparty: "乙材料公司",
+          source: "historical_takeover",
+          contractTypeKey: "material_purchase",
+          effectiveVersion: {
+            signingSubjectType: "affiliate",
+            amountLimitType: "capped",
+            numericProtocolVersion: 1,
+            amountCents: 20000n,
+            amountYuan: null
+          },
+          confirmedTakeover: {
+            historicalSettledCents: 0n,
+            historicalPaidCents: 0n,
+            historicalAdvancePaidCents: 4000n,
+            advanceBalanceCents: 4000n
+          }
+        },
+        {
+          id: "c-generic-cost",
+          code: "HT-012",
+          name: "设计咨询通用历史合同",
+          counterparty: "丙设计院",
+          source: "historical_takeover",
+          contractTypeKey: "generic",
+          effectiveVersion: {
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 30000n,
+            amountYuan: "300.0000"
+          },
+          confirmedTakeover: {
+            historicalSettledCents: 0n,
+            historicalPaidCents: 8000n,
+            historicalAdvancePaidCents: 2000n
+          }
+        }
+      ],
+      affiliateContracts: [],
+      companyContracts: [],
+      paymentRequests: []
+    });
+
+    expect(rows.find((r) => r.contractKey === "c-adv-settled")).toMatchObject({
+      contractKindLabel: "表内合同",
+      settledCents: "10000",
+      paidCents: "15000",
+      unpaidCents: "0",
+      historicalAdvanceBalanceCents: "3000",
+      historicalDirectCostCents: "0"
+    });
+    expect(rows.find((r) => r.contractKey === "c-adv-only")).toMatchObject({
+      contractKindLabel: "表外合同",
+      settledCents: "0",
+      paidCents: "4000",
+      unpaidCents: "0",
+      historicalAdvanceBalanceCents: "4000",
+      historicalDirectCostCents: "0"
+    });
+    expect(rows.find((r) => r.contractKey === "c-generic-cost")).toMatchObject({
+      contractKindLabel: "表内合同",
+      settledCents: "0",
+      paidCents: "10000",
+      unpaidCents: "0",
+      historicalAdvanceBalanceCents: "0",
+      historicalDirectCostCents: "10000"
+    });
+  });
+
+  it("对上合同单独标记并排在所有下游合同之后，同时正确聚合表外补录增减与付款申请", () => {
+    const rows = mergeContractDrilldown({
+      includeAllEffectiveContracts: true,
+      projectId: "proj-1",
+      projectionRows: [
+        {
+          contractKey: "aff-ledger-1",
+          settledCents: "20000",
+          paidCents: "5000",
+          unpaidCents: "15000"
+        }
+      ],
+      contracts: [
+        {
+          id: "c-upward-contract",
+          code: "AA-001",
+          name: "对上内部施工协议",
+          counterparty: "我方参与公司",
+          source: "historical_takeover",
+          contractTypeKey: "professional_subcontract",
+          effectiveVersion: {
+            signingSubjectType: "upward",
+            amountLimitType: "capped",
+            numericProtocolVersion: 2,
+            amountCents: 0n,
+            amountYuan: "500000.0000"
+          },
+          confirmedTakeover: {
+            historicalSettledCents: 100000n,
+            historicalPaidCents: 60000n,
+            historicalAdvancePaidCents: 0n
+          },
+          extraUpwardSettledCents: 20000n
+        },
+        {
+          id: "c-downstream-z",
+          code: "ZZ-999",
+          name: "下游压轴合同",
+          counterparty: "丁供应商",
+          source: "system",
+          contractTypeKey: "material_purchase",
+          effectiveVersion: {
+            signingSubjectType: "our_company",
+            amountLimitType: "capped",
+            numericProtocolVersion: 1,
+            amountCents: 10000n,
+            amountYuan: null
+          }
+        }
+      ],
+      affiliateContracts: [
+        {
+          ledgerId: "aff-ledger-1",
+          entryKind: "adjustment",
+          externalContractReference: "表外调整说明",
+          counterpartyName: "外部劳务队",
+          amountCents: 2000n,
+          effectDirection: "decrease"
+        },
+        {
+          ledgerId: "aff-ledger-1",
+          entryKind: "original",
+          externalContractReference: "表外主合同-01",
+          counterpartyName: "外部劳务队（原）",
+          amountCents: 30000n,
+          effectDirection: "increase",
+          sourceMode: "post_sign_record"
+        }
+      ],
+      companyContracts: [
+        {
+          id: "cc-upward-1",
+          contractReference: "DS-002",
+          contractName: "施工企业对上补录合同",
+          companyEntityNameSnapshot: "我方二公司",
+          amountCents: 800000n,
+          upwardSettledCents: 400000n,
+          upwardReceivedCents: 150000n
+        }
+      ],
+      paymentRequests: [
+        {
+          contractId: null,
+          affiliateContractLedgerId: "aff-ledger-1",
+          status: "approval_pending",
+          requestedAmountCents: 3000n,
+          approvedAmountCents: null,
+          paidAmountCents: 0n
+        }
+      ]
+    });
+
+    // 下游（含表外补录）排在对上之前
+    expect(rows.map((r) => r.contractKey)).toEqual([
+      "aff-ledger-1",
+      "c-downstream-z",
+      "c-upward-contract",
+      "cc-upward-1"
+    ]);
+    expect(rows[0]).toMatchObject({
+      contractKey: "aff-ledger-1",
+      contractName: "表外主合同-01",
+      counterpartyName: "外部劳务队（原）",
+      contractKindLabel: "表外合同",
+      contractRelationship: "outside",
+      isInternalUpward: false,
+      amountNature: "fixed",
+      contractAmountYuan: "280.0000",
+      sourceMode: "post_sign_record",
+      settledCents: "20000",
+      paidCents: "5000",
+      unpaidCents: "15000",
+      approvalPendingRequestCents: "3000",
+      detailPath: "/合同工作台/已签补录?type=outside&projectId=proj-1"
+    });
+    expect(rows[2]).toMatchObject({
+      contractKey: "c-upward-contract",
+      contractKindLabel: "对上合同",
+      contractRelationship: "upward",
+      isInternalUpward: true,
+      contractAmountYuan: "500000.0000",
+      settledCents: "120000",
+      paidCents: "60000",
+      unpaidCents: "60000",
+      historicalAdvanceBalanceCents: "0",
+      historicalDirectCostCents: "0"
+    });
+    expect(rows[3]).toMatchObject({
+      contractKey: "cc-upward-1",
+      contractCode: "DS-002",
+      contractKindLabel: "对上合同",
+      contractRelationship: "upward",
+      isInternalUpward: true,
+      contractAmountYuan: "8000.0000",
+      settledCents: "400000",
+      paidCents: "150000",
+      unpaidCents: "250000",
+      detailPath: "/合同工作台/已签补录?type=upward&projectId=proj-1"
+    });
+  });
+
+  it("生产合规旧对上历史接管（isHistoricalUpward: true 且 signingSubjectType 非 upward）仍识别为对上合同并排在下游之后", () => {
+    const rows = mergeContractDrilldown({
+      includeAllEffectiveContracts: true,
+      projectId: "proj-1",
+      projectionRows: [],
+      contracts: [
+        {
+          id: "c-legacy-upward",
+          code: "AA-UPWARD",
+          name: "旧对上历史接管合同",
+          counterparty: "施工企业甲",
+          source: "historical_takeover",
+          contractTypeKey: "professional_subcontract",
+          effectiveVersion: {
+            signingSubjectType: "our_company",
+            isHistoricalUpward: true,
+            amountLimitType: "capped",
+            numericProtocolVersion: 1,
+            amountCents: 300000n,
+            amountYuan: null
+          },
+          confirmedTakeover: {
+            historicalSettledCents: 120000n,
+            historicalPaidCents: 50000n,
+            historicalAdvancePaidCents: 0n
+          },
+          extraUpwardSettledCents: 30000n
+        },
+        {
+          id: "c-downstream",
+          code: "ZZ-DOWN",
+          name: "表内下游合同",
+          counterparty: "供应商乙",
+          source: "system",
+          contractTypeKey: "material_purchase",
+          effectiveVersion: {
+            signingSubjectType: "our_company",
+            isHistoricalUpward: false,
+            amountLimitType: "capped",
+            numericProtocolVersion: 1,
+            amountCents: 100000n,
+            amountYuan: null
+          }
+        }
+      ],
+      affiliateContracts: [],
+      companyContracts: [],
+      paymentRequests: []
+    });
+
+    expect(rows.map((r) => r.contractKey)).toEqual(["c-downstream", "c-legacy-upward"]);
+    expect(rows[1]).toMatchObject({
+      contractKey: "c-legacy-upward",
+      contractKindLabel: "对上合同",
+      contractRelationship: "upward",
+      isInternalUpward: true,
+      contractAmountYuan: "3000.0000",
+      settledCents: "150000",
+      paidCents: "50000",
+      unpaidCents: "100000",
+      historicalAdvanceBalanceCents: "0",
+      historicalDirectCostCents: "0"
+    });
+  });
+});
