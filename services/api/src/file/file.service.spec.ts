@@ -3256,13 +3256,16 @@ describe("FileService", () => {
             Host: "private-bucket.cos.ap-guangzhou.myqcloud.com",
             Authorization: expect.stringContaining("q-ak=secret-id")
           }),
-          body: new Uint8Array(Buffer.from("private-file"))
+          body: new Uint8Array(Buffer.from("private-file")),
+          signal: expect.any(AbortSignal)
         })
       );
+
       expect(fetchMock).toHaveBeenLastCalledWith(
         "https://private-bucket.cos.ap-guangzhou.myqcloud.com/uploads/%E5%90%88%E5%90%8C.pdf",
         expect.objectContaining({
           method: "GET",
+          signal: expect.any(AbortSignal),
           headers: expect.objectContaining({
             Authorization:
               "q-sign-algorithm=sha1&q-ak=secret-id&q-sign-time=1700000000;1700000600" +
@@ -3271,6 +3274,29 @@ describe("FileService", () => {
           })
         })
       );
+
+      // Verify DELETE also attaches an AbortSignal timeout (#657).
+      fetchMock.mockClear();
+      await privateStorage.delete("uploads/合同.pdf");
+      expect(fetchMock).toHaveBeenCalledWith(
+        "https://private-bucket.cos.ap-guangzhou.myqcloud.com/uploads/%E5%90%88%E5%90%8C.pdf",
+        expect.objectContaining({
+          method: "DELETE",
+          signal: expect.any(AbortSignal)
+        })
+      );
+
+      // Verify zero-copy Uint8Array view (shares backing ArrayBuffer & byteOffset, no RAM doubling).
+      const backing = Buffer.from("PREFIX-zero-copy-payload-SUFFIX");
+      const sliced = backing.subarray(7, 24);
+      fetchMock.mockClear();
+      await privateStorage.write("uploads/zero-copy.bin", sliced);
+      const putInit = fetchMock.mock.calls[0]?.[1] as { body?: Uint8Array } | undefined;
+      expect(putInit?.body).toBeInstanceOf(Uint8Array);
+      expect(putInit?.body?.buffer).toBe(sliced.buffer);
+      expect(putInit?.body?.byteOffset).toBe(sliced.byteOffset);
+      expect(putInit?.body?.byteLength).toBe(sliced.byteLength);
+      expect(Buffer.from(putInit!.body!).toString("utf8")).toBe("zero-copy-payload");
     } finally {
       dateNowMock.mockRestore();
       fetchMock.mockRestore();

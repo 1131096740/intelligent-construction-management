@@ -1,15 +1,10 @@
 import { BadRequestException, Controller, Get, Headers, Param, Post, Query, UploadedFile, UseInterceptors } from "@nestjs/common";
 import { CurrentUser } from "../auth/decorators/current-user.decorator";
 import type { AuthenticatedUser } from "../auth/auth.types";
-import { FileInterceptor } from "../file/uploaded-file";
+import { FileInterceptor, type MemoryUploadedFile } from "../file/uploaded-file";
 import { MeService } from "./me.service";
 
-interface MemoryUploadedFile {
-  originalname: string;
-  mimetype: string;
-  size: number;
-  buffer: Buffer;
-}
+export const SIGNATURE_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 
 @Controller("me")
 export class MeController {
@@ -26,7 +21,7 @@ export class MeController {
   }
 
   @Post("signature/canvas")
-  @UseInterceptors(FileInterceptor("file"))
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: SIGNATURE_UPLOAD_MAX_BYTES } }))
   uploadCanvasSignature(
     @UploadedFile() file: MemoryUploadedFile | undefined,
     @CurrentUser() user: AuthenticatedUser
@@ -53,7 +48,7 @@ export class MeController {
   }
 
   @Post("signature/canvas-handoffs/:token/complete")
-  @UseInterceptors(FileInterceptor("file"))
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: SIGNATURE_UPLOAD_MAX_BYTES } }))
   completeCanvasSignatureHandoff(
     @Param("token") token: string,
     @UploadedFile() file: MemoryUploadedFile | undefined,

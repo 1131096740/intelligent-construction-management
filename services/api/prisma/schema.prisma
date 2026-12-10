@@ -4719,6 +4719,7 @@ model SpotProcurementPayment {
   @@index([merchantPaymentProofFileId])
   @@index([payerCompanyEntityId])
   @@index([sourcePaymentId])
+  @@index([actualPurchaseBatchId], map: "SpotProcurementPayment_actual_batch_idx")
 }
 
 model SpotProcurementPaymentExecution {
@@ -5549,6 +5550,7 @@ model ExpenseClaim {
 
   @@index([generalProcurementId])
   @@index([spotProcurementId])
+  @@index([actualPurchaseBatchId], map: "ExpenseClaim_actual_batch_idx")
   @@index([claimType, status, updatedAt])
   @@index([projectId, status])
   @@index([applicantUserId, status])

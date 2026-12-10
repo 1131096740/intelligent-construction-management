@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Body,
   Get,
@@ -55,7 +56,7 @@ export class FileController {
     @Body() body: UploadPrivateFileDto = new UploadPrivateFileDto()
   ) {
     if (!file) {
-      throw new Error("请选择要上传的资料文件");
+      throw new BadRequestException("请选择要上传的资料文件");
     }
 
     return this.files.uploadPrivateFile({

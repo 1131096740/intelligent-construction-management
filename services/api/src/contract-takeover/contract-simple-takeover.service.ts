@@ -45,6 +45,11 @@ import {
   type OperatingSourceAppendPort
 } from "../operating-ledger/operating-source-replay.service";
 import { OperationalWriteFreezeService } from "../operational-write-freeze/operational-write-freeze.service";
+import { autoActivateProjectOperatingLedgerIfReadyInTransaction } from "../project/project-operating-activation";
+import {
+  CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
+  simpleTakeoverOpeningPaidSourceBusinessId
+} from "./contract-takeover-operating-source.adapter";
 import {
   SIMPLE_TAKEOVER_KEY,
   SIMPLE_TAKEOVER_SIGNED_SCAN_LIMIT,
@@ -1377,6 +1382,14 @@ export class ContractSimpleTakeoverService {
             if (!activeConstructionEnterprise) {
               throw new BadRequestException("当前项目在生效日尚未配置有效的唯一施工企业，请先在项目经营配置中设置后再复核归档");
             }
+            const effectiveOperatingLedgerDate =
+              project?.operatingLedgerEffectiveDate ??
+              (await autoActivateProjectOperatingLedgerIfReadyInTransaction(tx, {
+                projectId: scope.contract.projectId,
+                actorUserId: actor,
+                audit: this.audit,
+                triggerSource: "contract_simple_takeover_approve"
+              }));
 
             const signingSubjectType = isUpwardContract
               ? "upward"
@@ -1615,7 +1628,7 @@ export class ContractSimpleTakeoverService {
                 : undefined,
               autoIngestedPartyBVersionId
             );
-            if (signingSubjectType !== "upward" && project?.operatingLedgerEffectiveDate && !syncedParties.partyBVersionId) {
+            if (signingSubjectType !== "upward" && effectiveOperatingLedgerDate && !syncedParties.partyBVersionId) {
               throw new BadRequestException("当前项目已启用经营账，乙方单位必须关联已登记的受控往来单位主数据，请退回并在第 1 步从「搜索往来单位」中选择乙方后再复核归档");
             }
 
@@ -1767,6 +1780,20 @@ export class ContractSimpleTakeoverService {
                   projectId: scope.takeover.projectId,
                   sourceType: "settlement",
                   sourceBusinessId: historicalInitialSettlementId
+                },
+                actor
+              );
+            }
+            const shouldAppendSimpleOpeningPaid = isSettlementContract
+              ? normalAllocatedCents > 0n && Boolean(historicalInitialSettlementId)
+              : signingSubjectType !== "upward" && historicalPaidTotalCents > 0n;
+            if (shouldAppendSimpleOpeningPaid) {
+              await this.operatingSources.appendConfirmedSourceIfEnabledInTransaction(
+                tx,
+                {
+                  projectId: scope.takeover.projectId,
+                  sourceType: CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
+                  sourceBusinessId: simpleTakeoverOpeningPaidSourceBusinessId(scope.takeover.id)
                 },
                 actor
               );

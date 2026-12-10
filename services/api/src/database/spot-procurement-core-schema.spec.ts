@@ -240,7 +240,8 @@ const EXPECTED_PRISMA_MODELS: Record<string, PrismaModelExpectation> = {
       "@@index([supportingAttachmentFileId])",
       "@@index([merchantPaymentProofFileId])",
       "@@index([payerCompanyEntityId])",
-      "@@index([sourcePaymentId])"
+      "@@index([sourcePaymentId])",
+      '@@index([actualPurchaseBatchId], map: "SpotProcurementPayment_actual_batch_idx")'
     ]
   ),
   SpotProcurementPaymentExecution: expectedModel(

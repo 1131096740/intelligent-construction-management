@@ -560,4 +560,17 @@ describe("FileController authorization wiring", () => {
       actorUserId: "user-1"
     });
   });
+
+  it("throws BadRequestException (HTTP 400) rather than raw Error when upload file is missing (#657)", () => {
+    const files = { uploadPrivateFile: jest.fn() };
+    const controller = new FileController(files as never);
+
+    expect(() =>
+      controller.upload(
+        undefined,
+        { id: "user-1", name: "张三", phone: "13800000000" }
+      )
+    ).toThrow(BadRequestException);
+    expect(files.uploadPrivateFile).not.toHaveBeenCalled();
+  });
 });
