@@ -3,12 +3,13 @@
 # Target path on jgzg-prod (OWNER-APPROVED PRODUCTION ROLLOUT ONLY):
 #   /etc/postgresql/16/main/conf.d/99-jiangkong-tuning.conf
 #
-# Host hardware & resource budget (Tencent Cloud Lighthouse, 3.6 GiB RAM, SSD):
-#   - PostgreSQL shared_buffers        : 512 MB (~14% of host RAM)
+# Host hardware & resource budget (Tencent Cloud Lighthouse, 3.6 GiB RAM, SSD,
+# co-hosted with jxc-erp + Nginx + NestJS API + LibreOffice conversion bursts):
+#   - PostgreSQL shared_buffers        : 512 MB (~14% of host RAM, leaving headroom for OS cache, API, jxc-erp & bursts)
 #   - OS page cache / effective_cache  : 2 GB
 #   - Connections budget               : max_connections = 60 (incl. 3 superuser)
 #   - Prisma API DATABASE_URL pool     : ?connection_limit=12&pool_timeout=15&connect_timeout=5
-#       * Steady-state total backends  : 16-22 / 60 (API 12 + dedicated archive roles + ops/backup)
+#       * Steady-state total backends  : 16-22 / 60 (API 12 + dedicated archive roles [connection_limit=1 each] + jxc-erp/ops/backup)
 #       * Blue-green deploy overlap    : 32-38 / 60 (well below 60 ceiling)
 #       * Note: Do NOT introduce PgBouncer — dedicated archive roles require direct
 #         session-level TLS & connection_limit=1 invariants
