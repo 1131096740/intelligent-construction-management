@@ -1,5 +1,16 @@
-import { Injectable, Logger, Optional, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
+import {
+  Injectable,
+  Logger,
+  Optional,
+  type OnApplicationShutdown,
+  type OnModuleDestroy,
+  type OnModuleInit
+} from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import {
+  ManagedBackgroundLoop,
+  shouldRunBackgroundWorkers
+} from "../common/background-worker-runtime";
 import { PrismaService } from "../database/prisma.service";
 import { ApprovalProgressService } from "./approval-progress.service";
 import { ApprovalSmsService } from "./approval-sms.service";
@@ -14,6 +25,34 @@ const DEFAULT_THRESHOLDS_HOURS = [24, 72, 144] as const;
 const DEFAULT_SEND_HOUR = 9;
 const DEFAULT_SEND_MINUTE = 30;
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
+export const OVERDUE_SWEEP_BASE_INTERVAL_MS = 15 * 60_000;
+export const OVERDUE_SWEEP_MAX_IDLE_INTERVAL_MS = 30 * 60_000;
+export const OVERDUE_SWEEP_STARTUP_JITTER_MS = 15_000;
+
+export function parseOverdueSweepIntervalMs(raw: string | undefined): number {
+  const parsed = Number(raw?.trim());
+  if (!Number.isFinite(parsed) || parsed < 60_000) return OVERDUE_SWEEP_BASE_INTERVAL_MS;
+  return Math.min(OVERDUE_SWEEP_MAX_IDLE_INTERVAL_MS, Math.floor(parsed));
+}
+
+export function msUntilNextOverdueSendWindow(
+  now: Date,
+  window: { hour: number; minute: number }
+): number {
+  const shifted = new Date(now.getTime() + SHANGHAI_OFFSET_MS);
+  const targetShifted = Date.UTC(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth(),
+    shifted.getUTCDate(),
+    window.hour,
+    window.minute,
+    0,
+    0
+  );
+  const diff = targetShifted - shifted.getTime();
+  if (diff > 0) return diff;
+  return 24 * 60 * 60_000 + diff;
+}
 
 export interface OverdueDutyCandidate {
   dutyKey: string;
@@ -66,8 +105,8 @@ export function highestReachedOverdueTier(elapsedMs: number, thresholdsHours: re
 }
 
 @Injectable()
-export class OverdueDutySmsService implements OnModuleInit, OnModuleDestroy {
-  private timer?: ReturnType<typeof setInterval>;
+export class OverdueDutySmsService implements OnModuleInit, OnModuleDestroy, OnApplicationShutdown {
+  private loop?: ManagedBackgroundLoop;
   private running = false;
   private readonly logger = new Logger(OverdueDutySmsService.name);
 
@@ -84,16 +123,42 @@ export class OverdueDutySmsService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit() {
-    if (process.env.NODE_ENV === "test" || process.env.SKIP_DATABASE_CONNECT === "true" || !this.enabled()) return;
-    this.timer = setInterval(() => {
-      void this.runDueSweep();
-    }, 60_000);
-    this.timer.unref();
-    void this.runDueSweep();
+    if (!shouldRunBackgroundWorkers() || !this.enabled()) return;
+    if (this.loop?.isActive()) return;
+    const baseIntervalMs = parseOverdueSweepIntervalMs(process.env.APPROVAL_SMS_OVERDUE_SWEEP_INTERVAL_MS);
+    const maxIdleIntervalMs = Math.max(baseIntervalMs, OVERDUE_SWEEP_MAX_IDLE_INTERVAL_MS);
+    this.loop = new ManagedBackgroundLoop({
+      name: "OverdueDutySmsService",
+      baseIntervalMs,
+      maxIdleIntervalMs,
+      activeIntervalMs: baseIntervalMs,
+      backoffFactor: 2,
+      initialDelayMs: 0,
+      startupJitterMs: OVERDUE_SWEEP_STARTUP_JITTER_MS,
+      tick: async () => {
+        const result = await this.runDueSweep();
+        return result.sentCount > 0;
+      },
+      computeNextDelayMs: ({ defaultDelayMs }) => {
+        const now = new Date();
+        const window = parseOverdueSendWindow(process.env.APPROVAL_SMS_OVERDUE_SEND_HOUR_MINUTE);
+        if (!isAtOrAfterSendWindow(shanghaiClock(now), window)) {
+          return Math.min(maxIdleIntervalMs, Math.max(60_000, msUntilNextOverdueSendWindow(now, window)));
+        }
+        return defaultDelayMs;
+      }
+    });
+    this.loop.start();
   }
 
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    const active = this.loop;
+    this.loop = undefined;
+    if (active) void active.stop();
+  }
+
+  onApplicationShutdown() {
+    this.onModuleDestroy();
   }
 
   async runDueSweep(now: Date = new Date()): Promise<{

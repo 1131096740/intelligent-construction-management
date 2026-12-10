@@ -18,8 +18,25 @@ export class FundAccountTransferNotificationService extends DutyNotificationPoll
     super(prisma, sms);
   }
 
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [kind];
+  }
+
   protected runPollingTick(): Promise<void> {
     return this.afterCommit();
+  }
+
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+    const access = this.noticeAccess();
+    return dispatchAuditDutyNotices(
+      access.prisma,
+      access.sms,
+      access.kind,
+      access.lockDuty,
+      access.currentMessage,
+      undefined,
+      intentIds
+    );
   }
 
   async queue(tx: Prisma.TransactionClient, transferId: string, actorUserId: string) {

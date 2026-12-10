@@ -30,6 +30,10 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
     super(prisma, sms);
   }
 
+  protected override get dutyNoticeKinds(): readonly string[] {
+    return [KIND];
+  }
+
   protected async runPollingTick(): Promise<void> {
     try {
       await this.reconcilePending();
@@ -38,12 +42,20 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
     }
   }
 
-  async queueInTransaction(tx: Prisma.TransactionClient, row: GeneralProcurement, round: ApprovalInstance) {
-    if (row.requestProtocolVersion !== 2 || row.approvalInstanceId !== round.id || round.businessType !== "general_procurement" || round.businessId !== row.id) return;
+  protected override dispatchOutboxBatch(_kind: string, intentIds: readonly string[]): Promise<void> {
+    return this.dispatchQueued(undefined, intentIds);
+  }
+
+  protected override async reconcilePendingDuties(): Promise<boolean> {
+    return this.reconcilePending({ dispatchAfterReconcile: false });
+  }
+
+  async queueInTransaction(tx: Prisma.TransactionClient, row: GeneralProcurement, round: ApprovalInstance): Promise<boolean> {
+    if (row.requestProtocolVersion !== 2 || row.approvalInstanceId !== round.id || round.businessType !== "general_procurement" || round.businessId !== row.id) return false;
     const approval = row.status === "approval_pending" && round.status === "in_progress";
     const procurement = row.status === "approved_pending_procurement" && round.status === "approved";
     const correction = row.status === "returned" && round.status === "returned";
-    if (!approval && !procurement && !correction) return;
+    if (!approval && !procurement && !correction) return false;
     const stage = approval ? "approval" : procurement ? "procurement" : "correction";
     const users = await tx.user.findMany({
       where: { isActive: true, ...(correction ? { id: row.applicantUserId } : {}) }, select: { id: true }
@@ -59,24 +71,56 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
       intents.push({ id: digest(KIND, round.id, stage, index, user.id), approvalInstanceId: round.id, actorUserId: row.applicantUserId, action: "system_notification",
         metadata: { kind: KIND, event: "queued", stage, nodeIndex: index, recipientId: user.id, businessCode: row.code, dutyName: approval ? String(nodes[index].name) : correction ? "修改退回的申请" : "综合部采购" } });
     }
-    if (intents.length) await tx.approvalActionLog.createMany({ data: intents, skipDuplicates: true });
+    if (!intents.length) return false;
+    return (await tx.approvalActionLog.createMany({ data: intents, skipDuplicates: true })).count > 0;
   }
 
-  async reconcilePending() {
-    if (this.busy || !this.sms.available()) return;
+  async reconcilePending(options: { dispatchAfterReconcile?: boolean } = {}): Promise<boolean> {
+    if (this.busy || !this.sms.available()) return false;
     this.busy = true;
+    let enqueuedAny = false;
     try {
-      const rounds = await this.prisma.approvalInstance.findMany({ where: { businessType: "general_procurement", status: { in: ["in_progress", "approved"] } }, orderBy: { id: "asc" }, take: 100, ...(this.roundCursor ? { cursor: { id: this.roundCursor }, skip: 1 } : {}) });
-      this.roundCursor = rounds.length === 100 ? rounds.at(-1)!.id : undefined;
-      for (const round of rounds) await this.prisma.$transaction(async tx => {
+      let targets: Array<{ id: string; businessId: string }>;
+      if (typeof this.prisma.generalProcurement?.findMany === "function") {
+        // Lightweight active-only ID query: skips all historical completed/cancelled/draft procurements.
+        const activeRows = await this.prisma.generalProcurement.findMany({
+          where: {
+            requestProtocolVersion: 2,
+            status: { in: ["approval_pending", "approved_pending_procurement"] },
+            approvalInstanceId: { not: null }
+          },
+          select: { id: true, approvalInstanceId: true },
+          orderBy: { id: "asc" },
+          take: 100,
+          ...(this.roundCursor ? { cursor: { id: this.roundCursor }, skip: 1 } : {})
+        });
+        this.roundCursor = activeRows.length === 100 ? activeRows.at(-1)!.id : undefined;
+        targets = activeRows
+          .filter((row): row is { id: string; approvalInstanceId: string } => typeof row.approvalInstanceId === "string")
+          .map(row => ({ id: row.approvalInstanceId, businessId: row.id }));
+      } else {
+        const rounds = await this.prisma.approvalInstance.findMany({
+          where: { businessType: "general_procurement", status: { in: ["in_progress", "approved"] } },
+          select: { id: true, businessId: true },
+          orderBy: { id: "asc" }, take: 100, ...(this.roundCursor ? { cursor: { id: this.roundCursor }, skip: 1 } : {})
+        });
+        this.roundCursor = rounds.length === 100 ? rounds.at(-1)!.id : undefined;
+        targets = rounds;
+      }
+      for (const round of targets) await this.prisma.$transaction(async tx => {
         const row = await tx.generalProcurement.findUnique({ where: { id: round.businessId } });
         if (!row) return;
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "GeneralProcurement" WHERE "id" = ${row.id} FOR UPDATE`);
         const current = await tx.generalProcurement.findUnique({ where: { id: row.id } });
         const fresh = await tx.approvalInstance.findUnique({ where: { id: round.id } });
-        if (current && fresh) await this.queueInTransaction(tx, current, fresh);
+        if (current && fresh && await this.queueInTransaction(tx, current, fresh)) {
+          enqueuedAny = true;
+        }
       });
-      await this.dispatchQueued();
+      if (options.dispatchAfterReconcile !== false) {
+        await this.dispatchQueued();
+      }
+      return enqueuedAny;
     } finally { this.busy = false; }
   }
 
@@ -184,13 +228,15 @@ export class GeneralProcurementRequestNotificationService extends DutyNotificati
       && (!row.projectId || (await this.visibility.visibleRequestedProjectIdsInTransaction(tx, row.applicantUserId, [row.projectId])).includes(row.projectId));
   }
 
-  async dispatchQueued(attemptId?: string) {
+  async dispatchQueued(attemptId?: string, intentIds?: readonly string[]) {
     if (!this.sms.available()) return;
+    if (intentIds && intentIds.length === 0) return;
     const events = await this.prisma.$queryRaw<ApprovalActionLog[]>(Prisma.sql`
       SELECT queued.* FROM "ApprovalActionLog" queued
       WHERE queued."action" = 'system_notification' AND queued."metadata"->>'kind' = ${KIND}
         AND queued."metadata"->>'event' = 'queued'
         ${attemptId ? Prisma.sql`AND queued."id" = ${attemptId}` : Prisma.empty}
+        ${intentIds?.length ? Prisma.sql`AND queued."id" IN (${Prisma.join(intentIds)})` : Prisma.empty}
         AND NOT EXISTS (SELECT 1 FROM "ApprovalActionLog" receipt
           WHERE receipt."action" = 'system_notification' AND receipt."metadata"->>'kind' = ${KIND}
             AND receipt."metadata"->>'intentId' = queued."id"
