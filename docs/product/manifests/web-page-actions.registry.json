@@ -11332,6 +11332,56 @@
           "name": "downloadPrivateFileByTicket"
         }
       ]
+    },
+    {
+      "id": "auth-sessions.revoke",
+      "usage": "page_action",
+      "routePaths": [
+        "/系统配置"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/settings/components/JgActiveSessionsPanel.vue",
+      "trigger": {
+        "element": "t-dialog",
+        "event": "confirm",
+        "handler": "handleRevokeSingle"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "sessionAvailableActions",
+        "key": "revoke_session"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/auth-sessions.api.ts",
+          "name": "revokeActiveSession"
+        }
+      ]
+    },
+    {
+      "id": "auth-sessions.revoke-others",
+      "usage": "page_action",
+      "routePaths": [
+        "/系统配置"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/settings/components/JgActiveSessionsPanel.vue",
+      "trigger": {
+        "element": "t-dialog",
+        "event": "confirm",
+        "handler": "handleRevokeOthers"
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "sessionAvailableActions",
+        "key": "revoke_other_sessions"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/auth-sessions.api.ts",
+          "name": "revokeOtherActiveSessions"
+        }
+      ]
     }
   ]
 }

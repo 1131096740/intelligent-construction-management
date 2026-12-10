@@ -11,6 +11,7 @@ export interface AccountHttpRequest {
   route?: { path?: string };
   path?: string;
   body?: Record<string, unknown>;
+  user?: { id?: string };
 }
 export function accountClientAddress(request: AccountHttpRequest) {
   const peer = request.socket?.remoteAddress ?? "unknown";

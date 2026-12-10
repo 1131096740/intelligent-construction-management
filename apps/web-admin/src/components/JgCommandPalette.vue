@@ -15,6 +15,7 @@ import JgNavIcon from "./JgNavIcon.vue";
 
 const props = defineProps<{
   visible: boolean;
+  disabled?: boolean;
   userId?: string | null;
   roleKeys?: readonly RoleKey[];
   globalRoleKeys?: readonly RoleKey[];
@@ -90,11 +91,26 @@ watch(
   }
 );
 
+watch(
+  () => props.disabled,
+  (isDisabled) => {
+    if (isDisabled && props.visible) {
+      emit("update:visible", false);
+    }
+  }
+);
+
 function close() {
   emit("update:visible", false);
 }
 
 function handleGlobalKeydown(event: KeyboardEvent) {
+  if (props.disabled) {
+    if (isCommandPaletteShortcut(event)) {
+      event.preventDefault();
+    }
+    return;
+  }
   if (isCommandPaletteShortcut(event)) {
     event.preventDefault();
     emit("update:visible", !props.visible);
@@ -162,7 +178,7 @@ onBeforeUnmount(() => {
 
 <template>
   <t-dialog
-    :visible="visible"
+    :visible="visible && !disabled"
     class="jg-command-palette"
     :header="false"
     :footer="false"

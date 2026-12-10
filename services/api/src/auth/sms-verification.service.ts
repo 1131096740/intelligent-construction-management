@@ -4,7 +4,7 @@ import { PrismaService } from "../database/prisma.service";
 import { AuthRateLimitService } from "./auth-rate-limit.service";
 import { TencentSmsGateway } from "./tencent-sms.gateway";
 
-export type SmsPurpose = "register" | "reset" | "change_phone";
+export type SmsPurpose = "register" | "reset" | "change_phone" | "login_2fa";
 
 @Injectable()
 export class SmsVerificationService {

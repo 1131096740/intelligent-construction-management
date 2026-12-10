@@ -9,27 +9,27 @@
     "authorizationScope": "ui_capability_binding_only"
   },
   "summary": {
-    "registeredActionCount": 448,
-    "pageActionCount": 95,
+    "registeredActionCount": 450,
+    "pageActionCount": 97,
     "backgroundActionCount": 353,
-    "reachableVueFileCount": 253,
+    "reachableVueFileCount": 257,
     "routeRootCount": 89,
-    "totalVueFileCount": 259,
-    "parsedVueFileCount": 259,
-    "reachableProductionModuleCount": 449,
-    "templateEventDirectiveCount": 1604,
+    "totalVueFileCount": 263,
+    "parsedVueFileCount": 263,
+    "reachableProductionModuleCount": 457,
+    "templateEventDirectiveCount": 1621,
     "propCallbackDirectiveCount": 4,
-    "coveredProductionMutationConsumerCount": 451,
-    "candidateProductionMutationConsumerCount": 451,
-    "acceptedProductionMutationConsumerCount": 451,
-    "productionMutationConsumerPairCount": 451,
+    "coveredProductionMutationConsumerCount": 453,
+    "candidateProductionMutationConsumerCount": 453,
+    "acceptedProductionMutationConsumerCount": 453,
+    "productionMutationConsumerPairCount": 453,
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 465,
-    "reachableProductionModuleCount": 449,
-    "totalVueFileCount": 259,
-    "parsedVueFileCount": 259
+    "totalProductionModuleCount": 473,
+    "reachableProductionModuleCount": 457,
+    "totalVueFileCount": 263,
+    "parsedVueFileCount": 263
   },
   "actions": [
     {
@@ -860,6 +860,136 @@
             "localCallChain": [
               "downloadProjectBundleWithCapability",
               "downloadProjectArchiveBundle"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "auth-sessions.revoke",
+      "usage": "page_action",
+      "routePaths": [
+        "/系统配置"
+      ],
+      "ownerRoutePaths": [
+        "/系统配置"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/settings/components/JgActiveSessionsPanel.vue",
+      "trigger": {
+        "element": "t-dialog",
+        "event": "confirm",
+        "handler": "handleRevokeSingle",
+        "kind": "event",
+        "sourceLine": 117,
+        "sourceColumn": 6
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "sessionAvailableActions",
+        "key": "revoke_session",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/auth-sessions.api.ts",
+          "wrapper": "revokeActiveSession",
+          "method": "DELETE",
+          "path": "/auth/sessions/:param",
+          "normalizedKey": "DELETE /auth/sessions/:param",
+          "bodyKind": "none",
+          "nestRoute": {
+            "method": "DELETE",
+            "path": "/auth/sessions/:sessionId",
+            "normalizedKey": "DELETE /auth/sessions/:param",
+            "controller": "AuthController",
+            "handler": "revokeSession",
+            "sourceFile": "services/api/src/auth/auth.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/settings/components/JgActiveSessionsPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/settings/components/JgActiveSessionsPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleRevokeSingle",
+              "revokeActiveSession"
+            ]
+          },
+          "ticketFollowups": []
+        }
+      ]
+    },
+    {
+      "id": "auth-sessions.revoke-others",
+      "usage": "page_action",
+      "routePaths": [
+        "/系统配置"
+      ],
+      "ownerRoutePaths": [
+        "/系统配置"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/settings/components/JgActiveSessionsPanel.vue",
+      "trigger": {
+        "element": "t-dialog",
+        "event": "confirm",
+        "handler": "handleRevokeOthers",
+        "kind": "event",
+        "sourceLine": 102,
+        "sourceColumn": 6
+      },
+      "semantic": "technical_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "sessionAvailableActions",
+        "key": "revoke_other_sessions",
+        "serverDerived": true,
+        "dominatesTrigger": true
+      },
+      "bindings": [
+        {
+          "apiFile": "apps/web-admin/src/api/auth-sessions.api.ts",
+          "wrapper": "revokeOtherActiveSessions",
+          "method": "POST",
+          "path": "/auth/sessions/revoke-others",
+          "normalizedKey": "POST /auth/sessions/revoke-others",
+          "bodyKind": "json",
+          "nestRoute": {
+            "method": "POST",
+            "path": "/auth/sessions/revoke-others",
+            "normalizedKey": "POST /auth/sessions/revoke-others",
+            "controller": "AuthController",
+            "handler": "revokeOtherSessions",
+            "sourceFile": "services/api/src/auth/auth.controller.ts",
+            "authorizationScope": "guard_metadata_only",
+            "authentication": "authenticated",
+            "guardAuthorization": "authenticated_only",
+            "isPublic": false,
+            "requiredPositions": [],
+            "requiredProjectAction": null
+          },
+          "productionConsumers": [
+            "apps/web-admin/src/pages/settings/components/JgActiveSessionsPanel.vue"
+          ],
+          "acceptedProductionConsumers": [
+            "apps/web-admin/src/pages/settings/components/JgActiveSessionsPanel.vue"
+          ],
+          "causalVerified": true,
+          "causalProof": {
+            "localCallChain": [
+              "handleRevokeOthers",
+              "revokeOtherActiveSessions"
             ]
           },
           "ticketFollowups": []
@@ -2556,7 +2686,7 @@
         "event": "call",
         "handler": "delegateContractApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 1046,
+        "sourceLine": 1061,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2621,7 +2751,7 @@
         "event": "call",
         "handler": "downloadContractApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 1015,
+        "sourceLine": 1030,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2688,7 +2818,7 @@
         "event": "confirm",
         "handler": "confirmContractReviewApprove",
         "kind": "event",
-        "sourceLine": 758,
+        "sourceLine": 771,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -2756,7 +2886,7 @@
         "event": "confirm",
         "handler": "confirmContractReviewReject",
         "kind": "event",
-        "sourceLine": 771,
+        "sourceLine": 784,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -2824,7 +2954,7 @@
         "event": "call",
         "handler": "transferContractApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 1031,
+        "sourceLine": 1046,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2889,7 +3019,7 @@
         "event": "confirm",
         "handler": "confirmContractWithdrawal",
         "kind": "event",
-        "sourceLine": 783,
+        "sourceLine": 796,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -2956,7 +3086,7 @@
         "event": "call",
         "handler": "associateContractArchiveFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1077,
+        "sourceLine": 1092,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3021,7 +3151,7 @@
         "event": "call",
         "handler": "confirmContractArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1092,
+        "sourceLine": 1107,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3086,7 +3216,7 @@
         "event": "call",
         "handler": "generateContractPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1107,
+        "sourceLine": 1122,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3151,7 +3281,7 @@
         "event": "call",
         "handler": "uploadContractArchivePrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1061,
+        "sourceLine": 1076,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3572,7 +3702,7 @@
         "event": "call",
         "handler": "downloadArchiveBundleWithCapability",
         "kind": "background_call",
-        "sourceLine": 2102,
+        "sourceLine": 2122,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4798,7 +4928,7 @@
         "event": "call",
         "handler": "downloadContractPrivateFileByTicket",
         "kind": "background_call",
-        "sourceLine": 1226,
+        "sourceLine": 1241,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4923,7 +5053,7 @@
         "event": "call",
         "handler": "createContractFileDownloadTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 1214,
+        "sourceLine": 1229,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -4988,7 +5118,7 @@
         "event": "call",
         "handler": "associateContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1149,
+        "sourceLine": 1164,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5053,7 +5183,7 @@
         "event": "call",
         "handler": "confirmContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1198,
+        "sourceLine": 1213,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5118,7 +5248,7 @@
         "event": "call",
         "handler": "returnContractFinalFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1183,
+        "sourceLine": 1198,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -5183,7 +5313,7 @@
         "event": "call",
         "handler": "uploadContractFinalPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1121,
+        "sourceLine": 1136,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7857,7 +7987,7 @@
         "event": "confirm",
         "handler": "confirmSigningMaterialChange",
         "kind": "event",
-        "sourceLine": 872,
+        "sourceLine": 885,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -8955,7 +9085,7 @@
         "event": "call",
         "handler": "loginApplicationWithCapability",
         "kind": "background_call",
-        "sourceLine": 93,
+        "sourceLine": 254,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29179,7 +29309,7 @@
         "event": "save",
         "handler": "submitCanvasSignature",
         "kind": "event",
-        "sourceLine": 203,
+        "sourceLine": 206,
         "sourceColumn": 14
       },
       "semantic": "business_write",
@@ -34827,7 +34957,7 @@
         "event": "call",
         "handler": "validateUserSelfProfileWithDefinition",
         "kind": "background_call",
-        "sourceLine": 548,
+        "sourceLine": 566,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -34905,7 +35035,7 @@
         "event": "call",
         "handler": "commitUserSelfProfileWithDefinition",
         "kind": "background_call",
-        "sourceLine": 557,
+        "sourceLine": 575,
         "sourceColumn": 0
       },
       "semantic": "business_write",

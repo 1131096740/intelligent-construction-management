@@ -40,7 +40,8 @@ describe("admin navigation accessibility and responsive boundary", () => {
     expect(layout).toContain('window.matchMedia("(max-width: 1280px)")');
     expect(layout).toContain('role="dialog"');
     expect(layout).toContain(':inert="navigationOpen ? undefined : true"');
-    expect(layout).toContain(':inert="navigationOpen ? true : undefined"');
+    expect(layout).toContain(':inert="navigationOpen || screenLocked ? true : undefined"');
+    expect(layout).toContain(':disabled="screenLocked"');
     expect(layout).toContain("requestAnimationFrame(focusVisibleNavigationLink)");
     expect(layout).toContain("cancelAnimationFrame");
     expect(layout).toContain('event.key !== "Tab"');
