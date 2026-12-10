@@ -45,6 +45,7 @@ import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
 import { zipExportConcurrencyGate } from "../common/concurrency-gate";
 import { fileContentDisposition } from "./download-content-disposition";
 import { AuditService } from "../audit/audit.service";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
 import { SpotProcurementAccessService } from "../spot-procurement/spot-procurement-access.service";
@@ -1342,7 +1343,8 @@ export class FileService {
       new SpotProcurementAccessService(prisma),
     private readonly companyRoles: CompanyRoleResolverService =
       new CompanyRoleResolverService(prisma),
-    @Optional() private readonly moduleRef?: ModuleRef
+    @Optional() private readonly moduleRef?: ModuleRef,
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
   ) {
     this.assertDownloadSecret();
   }
@@ -2061,6 +2063,13 @@ export class FileService {
         fileIds: checked.ordered.map((file) => file.id)
       }
     }));
+    this.notifyDownloadAnomalyMonitor({
+      actorUserId,
+      fileCount: checked.ordered.length,
+      totalBytes,
+      source: "file_package",
+      targetLabel: fileName
+    });
     return {
       buffer,
       fileName,
@@ -2122,6 +2131,13 @@ export class FileService {
           fileIds: checked.ordered.map((file) => file.id)
         }
       }));
+      this.notifyDownloadAnomalyMonitor({
+        actorUserId,
+        fileCount: checked.ordered.length,
+        totalBytes,
+        source: "file_package",
+        targetLabel: fileName
+      });
 
       const stream = createArchivePackageStream(
         checked.ordered.map((file) => {
@@ -2287,6 +2303,26 @@ export class FileService {
         }
       })
     );
+    if (accessMode !== "preview") {
+      this.notifyDownloadAnomalyMonitor({
+        actorUserId,
+        fileCount: 1,
+        totalBytes: file.sizeBytes,
+        source: "file_download",
+        targetLabel: effectiveName
+      });
+    }
+  }
+
+  private notifyDownloadAnomalyMonitor(input: {
+    actorUserId: string;
+    fileCount: number;
+    totalBytes: number;
+    source: "file_download" | "file_package";
+    targetLabel: string;
+  }) {
+    if (!this.downloadAnomalyMonitor) return;
+    void this.downloadAnomalyMonitor.recordDownloadAndInspect(input).catch(() => undefined);
   }
 
   /**
@@ -2503,6 +2539,15 @@ export class FileService {
         }
       })
     );
+    if (accessMode !== "preview") {
+      this.notifyDownloadAnomalyMonitor({
+        actorUserId: input.actorUserId,
+        fileCount: 1,
+        totalBytes: file.sizeBytes,
+        source: "file_download",
+        targetLabel: access?.businessType === "contract_economic_review" ? access.fileName : file.originalName
+      });
+    }
 
     return {
       file: access?.businessType === "contract_economic_review" ? { ...file, originalName: access.fileName } : file,

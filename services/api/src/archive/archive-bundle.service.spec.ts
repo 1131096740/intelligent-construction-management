@@ -168,7 +168,10 @@ describe("ArchiveBundleService", () => {
     ]);
     expect(zip.file("03-双方盖章归档件/___归档.pdf")!.asText()).toBe("PDF");
     expect(manifest.skipped).toHaveLength(4);
-    expect(watermarkApprovalPdf).toHaveBeenCalledWith(Buffer.from("PDF"), ["建工智管", "下载人：归档员", manifest.exportedAt]);
+    expect(watermarkApprovalPdf).toHaveBeenCalledWith(
+      Buffer.from("PDF"),
+      expect.arrayContaining(["归档员", "建工智管·内部机密"])
+    );
     expect(files.getFileBuffer).not.toHaveBeenCalledWith("inactive");
     expect(files.getFileBuffer).not.toHaveBeenCalledWith("voucher");
     expect(files.getFileBuffer).not.toHaveBeenCalledWith("other-project-file");

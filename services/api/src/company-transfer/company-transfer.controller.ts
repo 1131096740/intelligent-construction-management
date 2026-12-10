@@ -2,6 +2,8 @@ import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dt
 import { CompanyTransferNotificationService } from "./company-transfer-notification.service";
 import * as ExcelJS from "exceljs";
 import { appendLedgerWorksheet, buildLedgerWorkbook, XLSX_MIME } from "../core-flow/ledger-excel";
+import { applyExcelWorkbookWatermark } from "../common/export-watermark";
+import { resolveWatermarkActorSafely } from "../common/pdf-watermark";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
@@ -71,6 +73,8 @@ export class CompanyTransferController {
         asOf: result.asOf
       }))
     });
+    const watermarkActor = await resolveWatermarkActorSafely(this.prisma, u.id, { name: u.name, phone: u.phone });
+    applyExcelWorkbookWatermark(workbook, watermarkActor);
     const output = Buffer.from(await workbook.xlsx.writeBuffer());
     await this.audit.record(this.prisma, { actorUserId: u.id, action: "company_transfer.export", businessType: "company_transfer", metadata: { projectId: q.projectId, companyId: q.companyId, asOf: result.asOf, rows: result.rows.length } });
     response.set({ "Content-Type": XLSX_MIME, "Content-Length": String(output.length), "Content-Disposition": "attachment; filename=company-transfers.xlsx" }); return new StreamableFile(output);

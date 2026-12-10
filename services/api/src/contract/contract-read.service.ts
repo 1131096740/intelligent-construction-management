@@ -82,6 +82,7 @@ import {
   shanghaiDateStamp,
   type LedgerExcelColumn
 } from "../core-flow/ledger-excel";
+import { watermarkExportedExcelBuffer } from "../common/export-watermark";
 import {
   hasLedgerExportFilters,
   matchesLedgerExportQuery,
@@ -1321,13 +1322,14 @@ export class ContractReadService {
       { header: "更新时间", key: "updatedAt", width: 16, kind: "date", numFmt: LEDGER_DATE_FORMAT }
     ];
     const selectedColumns = resolveLedgerExportColumns(columns, query.columnKeys);
-    const buffer = await buildLedgerWorkbook({
+    const rawBuffer = await buildLedgerWorkbook({
       sheetName: "合同台账",
       columns: selectedColumns,
       rows,
       totals: { label: "合计", note: "不含待确定金额" },
       print: { landscape: true }
     });
+    const buffer = await watermarkExportedExcelBuffer(this.prisma, actorUserId, rawBuffer);
 
     if (!this.audit) {
       throw new Error("合同台账导出审计服务暂不可用，请稍后重试");

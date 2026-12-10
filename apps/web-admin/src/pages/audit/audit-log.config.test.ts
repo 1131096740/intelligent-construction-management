@@ -159,6 +159,43 @@ describe("audit log page configuration", () => {
       }).map((row) => row.id)
     ).toEqual(["r2"]);
   });
+
+  it("renders copyable IP via JgCopyText, concise browser/device tags, and plain-Chinese summaries in AuditLogPage", () => {
+    const pageSource = readFileSync(new URL("./AuditLogPage.vue", import.meta.url), "utf8");
+    expect(pageSource).toContain("JgCopyText");
+    expect(pageSource).toContain("row.deviceLabel");
+    expect(pageSource).toContain("row.summary || row.trace");
+
+    const rows: AuditLogRow[] = [
+      {
+        id: "r-device",
+        occurredAt: "2026-12-10T09:00:00.000Z",
+        actor: "张经理",
+        action: "档案打包下载",
+        actionTone: "warning",
+        businessType: "项目档案",
+        businessTarget: "XM-001",
+        ipAddress: "118.122.45.9",
+        deviceLabel: "微信内置浏览器 / iOS",
+        resultRisk: "需复核",
+        riskTone: "warning",
+        summary: "张经理 打包下载项目档案（共 12 份，约 4.5 MB）",
+        trace: "审计详情已留存"
+      }
+    ];
+    expect(
+      filterAuditLogRows(rows, {
+        ...emptyAuditLogClientFilters(),
+        keyword: "微信内置浏览器"
+      })
+    ).toHaveLength(1);
+    expect(
+      filterAuditLogRows(rows, {
+        ...emptyAuditLogClientFilters(),
+        keyword: "4.5 MB"
+      })
+    ).toHaveLength(1);
+  });
 });
 
 function downloadRow(overrides: Partial<FileDownloadAuditRow>): FileDownloadAuditRow {

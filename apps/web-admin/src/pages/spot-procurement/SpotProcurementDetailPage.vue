@@ -7,6 +7,8 @@ import {buildApprovalSelfReviewPayload} from "../../components/approval-self-rev
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
+import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import type { BusinessSummaryTone } from "../../components/business-status-summary.config";
@@ -89,6 +91,7 @@ type ActionKind =
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
+const continuousApprovalSignal = ref(0);
 const spotProcurementCapability = ref<SpotProcurementDetailReadModel | null>(null);
 const detail = ref<SpotProcurementDetailReadModel | null>(null);
 const loading = ref(false);
@@ -1168,6 +1171,7 @@ function completeReview(context: SpotProcurementReviewActionContext) {
         ? "采购申请已驳回。"
         : "采购申请已退回，并已生成新的修改草稿。"
   );
+  continuousApprovalSignal.value += 1;
   return loadDetail();
 }
 
@@ -1961,6 +1965,12 @@ onBeforeUnmount(() => {
     />
 
     <template v-if="detail">
+      <JgContinuousApprovalBar :completed-signal="continuousApprovalSignal" />
+      <JgApprovalRiskSummaryCard
+        business-type="spot_procurement"
+        :business-id="detail.procurement.id"
+        :refresh-key="`${detail.currentVersion.id}:${detail.procurement.status}`"
+      />
       <BusinessDetailHeader
         :business-code="detail.procurement.code"
         :title="spotProcurementHeaderTitle"

@@ -1,9 +1,11 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { ARCHIVE_READ_ROLE_KEYS } from "@jiangkong/shared-domain";
 import type { FileObject, Prisma } from "@prisma/client";
 import type { Readable } from "node:stream";
 import { watermarkApprovalPdf } from "../approval/approval-pdf-watermark";
+import { buildDynamicPdfWatermarkLines } from "../common/pdf-watermark";
 import { AuditService } from "../audit/audit.service";
+import { DownloadAnomalyMonitorService } from "../security/download-anomaly-monitor.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { zipExportConcurrencyGate } from "../common/concurrency-gate";
 import { readRichBodyDocument, recordValue } from "../contract-html-document/contract-html-document.types";
@@ -69,7 +71,8 @@ export class ArchiveBundleService {
     private readonly files: FileService,
     private readonly audit: AuditService,
     private readonly contracts: ContractReadService,
-    private readonly spotAccess: SpotProcurementAccessService
+    private readonly spotAccess: SpotProcurementAccessService,
+    @Optional() private readonly downloadAnomalyMonitor?: DownloadAnomalyMonitorService
   ) {}
 
   private async getContractForBundle(contractId: string) {
@@ -154,7 +157,7 @@ export class ArchiveBundleService {
 
   private async assertAccess(projectId: string, actorUserId: string) {
     const actor = await this.prisma.user.findUnique({
-      where: { id: actorUserId }, select: { isActive: true, name: true }
+      where: { id: actorUserId }, select: { isActive: true, name: true, phone: true }
     });
     if (actor?.isActive !== true) throw new ForbiddenException("当前账号已停用或不存在");
     if (!(await this.visibility.visibleProjectIds(actorUserId)).includes(projectId)) {
@@ -164,7 +167,7 @@ export class ArchiveBundleService {
     if (!ARCHIVE_READ_ROLE_KEYS.some((role) =>
       globalRoleKeys.includes(role) || (role !== "super_admin" && projectRoleKeys.includes(role))
     )) throw new ForbiddenException("当前账号缺少该项目的档案下载岗位权限");
-    return { id: actorUserId, name: actor.name };
+    return { id: actorUserId, name: actor.name, phone: actor.phone ?? null };
   }
 
   private async contractFolders(contract: ContractSummary, actorUserId: string): Promise<Folder[]> {
@@ -508,7 +511,7 @@ export class ArchiveBundleService {
   private async openBundleEntryPayload(
     file: FileObject,
     ref: BundleFile,
-    actor: { id: string; name: string },
+    actor: { id: string; name: string; phone?: string | null },
     exportedAt: string,
     signal?: AbortSignal
   ): Promise<{ kind: "buffer"; buffer: Buffer } | { kind: "stream"; stream: Readable } | null> {
@@ -524,11 +527,13 @@ export class ArchiveBundleService {
         return null;
       }
       if (ref.approvalCopy) {
-        const watermarked = await watermarkApprovalPdf(result.buffer, [
-          "建工智管",
-          `下载人：${actor.name}`,
-          exportedAt
-        ]).catch(() => null);
+        const watermarked = await watermarkApprovalPdf(
+          result.buffer,
+          buildDynamicPdfWatermarkLines(
+            { name: actor.name, phone: actor.phone },
+            { at: new Date(exportedAt) }
+          )
+        ).catch(() => null);
         return watermarked ? { kind: "buffer", buffer: watermarked } : null;
       }
       return { kind: "buffer", buffer: result.buffer };
@@ -546,7 +551,7 @@ export class ArchiveBundleService {
   private async buildStream(
     businessType: "contract" | "project",
     business: { id: string; code: string | null; temporaryCode?: string | null; name: string },
-    actor: { id: string; name: string },
+    actor: { id: string; name: string; phone?: string | null },
     folders: Folder[],
     summary: { contract: ContractSummary } | { project: { id: string; name: string; code: string } },
     options: { signal?: AbortSignal } = {}
@@ -697,6 +702,18 @@ export class ArchiveBundleService {
         businessId: business.id,
         metadata: { fileCount: authorizedCount, totalBytes: estimatedTotalBytes }
       });
+      if (this.downloadAnomalyMonitor) {
+        void this.downloadAnomalyMonitor
+          .recordDownloadAndInspect({
+            actorUserId: actor.id,
+            actorName: actor.name,
+            fileCount: authorizedCount,
+            totalBytes: estimatedTotalBytes,
+            source: "archive_bundle",
+            targetLabel: `${businessType === "project" ? "项目" : "合同"}档案 ${business.code || business.temporaryCode || business.name}`
+          })
+          .catch(() => undefined);
+      }
     } catch (error) {
       if (firstPayload?.kind === "stream") firstPayload.stream.destroy();
       externalSignal?.removeEventListener("abort", onExternalAbort);

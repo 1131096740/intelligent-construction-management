@@ -302,6 +302,13 @@
           placeholder="请输入申请金额"
           required
         />
+
+        <JgDuplicateRadarAlert
+          business-type="payment_request"
+          :project-id="createForm.projectId"
+          :counterparty-name="selectedContract?.counterparty"
+          :amount-yuan="createForm.requestedAmountYuan"
+        />
       </div>
 
       <t-alert
@@ -505,6 +512,7 @@ import {
 } from "../../api/core-flow-read.api";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgDuplicateRadarAlert from "../../components/JgDuplicateRadarAlert.vue";
 import MoneyInput from "../../components/MoneyInput.vue";
 import PaymentConfirmationSummary from "../../components/PaymentConfirmationSummary.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";

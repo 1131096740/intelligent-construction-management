@@ -34,6 +34,26 @@
           />
         </t-tabs>
         <div
+          v-if="activeView === 'pendingApproval'"
+          class="continuous-approval-controls"
+        >
+          <label class="continuous-approval-toggle">
+            <span>连续审批</span>
+            <t-switch
+              v-model="continuousApprovalMode"
+              size="small"
+            />
+          </label>
+          <t-button
+            v-if="actionablePendingItems.length"
+            theme="primary"
+            size="small"
+            @click="startContinuousApproval"
+          >
+            开始连续审批（{{ actionablePendingItems.length }}）
+          </t-button>
+        </div>
+        <div
           v-if="isWorkItemView && hasAnyFilter"
           class="list-heading"
         >
@@ -195,9 +215,11 @@
             </div>
             <JgBusinessRecordLink
               class="item-action"
-              :to="item.targetPath"
+              :to="approvalItemTarget(item)"
+              :new-tab="!(continuousApprovalMode && item.canHandle)"
               :theme="item.canHandle ? 'primary' : 'default'"
               :label="item.canHandle ? '去办理' : '打开原单及附件'"
+              @click="rememberApprovalQueue"
             />
           </article>
         </div>
@@ -234,10 +256,16 @@ import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import RelatedApprovalList from "../../components/RelatedApprovalList.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { useWorkItemsStore } from "../../stores/work-items.store";
 import { createReturnFocusRefreshController } from "../../lib/new-tab-navigation";
+import {
+  appendApprovalQueueQuery,
+  readContinuousApprovalPreference,
+  saveApprovalQueueEntries,
+  saveContinuousApprovalPreference
+} from "../../lib/approval-queue";
 import {
   fetchWorkItems,
   type WorkItemReadModel,
@@ -258,8 +286,13 @@ import {
 } from "./approval-center-view";
 
 const route = useRoute();
+const router = useRouter();
 const auth = useAuthStore();
 const workItemsStore = useWorkItemsStore();
+const continuousApprovalMode = ref(readContinuousApprovalPreference());
+watch(continuousApprovalMode, (enabled) => {
+  saveContinuousApprovalPreference(enabled);
+});
 const reviewId = computed(() => typeof route.query.review === "string" && route.query.review ? route.query.review : undefined);
 const focusedReview = computed(() => Boolean(reviewId.value) && !reviewId.value?.startsWith("independent:"));
 const loading = ref(false);
@@ -278,6 +311,38 @@ const sourceItems = computed<WorkItemReadModel[]>(() => {
   return activeView.value === "pendingApproval" ? center.pendingApproval : center.startedByMe;
 });
 const filteredItems = computed(() => isWorkItemView.value ? filterApprovalItems(sourceItems.value, filters.value) : []);
+const actionablePendingItems = computed(() =>
+  activeView.value === "pendingApproval"
+    ? filteredItems.value.filter((item) => item.canHandle && Boolean(item.targetPath))
+    : []
+);
+
+function rememberApprovalQueue() {
+  if (!actionablePendingItems.value.length) return;
+  saveApprovalQueueEntries(
+    actionablePendingItems.value.map((item) => ({
+      id: item.id,
+      title: item.title,
+      targetPath: item.targetPath,
+      amountText: item.amountText
+    }))
+  );
+}
+
+function approvalItemTarget(item: WorkItemReadModel) {
+  if (continuousApprovalMode.value && item.canHandle && item.targetPath) {
+    return appendApprovalQueueQuery(item.targetPath);
+  }
+  return item.targetPath;
+}
+
+function startContinuousApproval() {
+  const first = actionablePendingItems.value[0];
+  if (!first) return;
+  continuousApprovalMode.value = true;
+  rememberApprovalQueue();
+  void router.push(appendApprovalQueueQuery(first.targetPath));
+}
 const filterOptions = computed(() => approvalFilterOptions(sourceItems.value));
 const activeFilterCount = computed(() => [
   filters.value.projectName,
@@ -361,6 +426,19 @@ h3 { font-size: var(--jg-font-size-body); font-weight: var(--jg-font-weight-semi
 }
 .approval-workbench-card__tabs {
   padding-block: 0;
+}
+.continuous-approval-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm);
+}
+.continuous-approval-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 .tab-bar { flex: 1; min-width: 0; }
 .tab-bar :deep(.t-tabs__nav-container::after) { display: none; }

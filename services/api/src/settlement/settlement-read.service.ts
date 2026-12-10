@@ -35,6 +35,7 @@ import {
   buildLedgerWorkbook,
   shanghaiDateStamp
 } from "../core-flow/ledger-excel";
+import { watermarkExportedExcelBuffer } from "../common/export-watermark";
 import { PrismaService } from "../database/prisma.service";
 import { MeService } from "../me/me.service";
 import {
@@ -873,7 +874,7 @@ export class SettlementReadService {
       nextAction: row.nextAction,
       updatedAt: row.updatedAt
     }));
-    const buffer = await buildLedgerWorkbook({
+    const rawBuffer = await buildLedgerWorkbook({
       sheetName: "结算台账",
       columns: [
         { header: "结算编号", key: "settlementNo", width: 20 },
@@ -892,6 +893,7 @@ export class SettlementReadService {
       ],
       rows
     });
+    const buffer = await watermarkExportedExcelBuffer(this.prisma, actorUserId, rawBuffer);
 
     if (!this.audit) {
       throw new Error("结算台账导出审计服务暂不可用，请稍后重试");

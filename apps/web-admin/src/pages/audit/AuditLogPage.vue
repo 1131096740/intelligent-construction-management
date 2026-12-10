@@ -131,8 +131,22 @@
                   />
                 </dd>
                 <dt>原始 UTC</dt><dd class="jg-mono-code">{{ row.occurredAt || '—' }}</dd>
-                <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress || '—' }}</dd>
-                <dt>追溯信息</dt><dd>{{ row.trace || '—' }}</dd>
+                <dt>IP 与设备</dt>
+                <dd class="audit-network-cell">
+                  <JgCopyText
+                    :text="row.ipAddress === '-' ? '' : row.ipAddress"
+                    :display-text="row.ipAddress || '—'"
+                    label="IP 地址"
+                  />
+                  <t-tag
+                    v-if="row.deviceLabel && row.deviceLabel !== '—'"
+                    size="small"
+                    variant="light"
+                  >
+                    {{ row.deviceLabel }}
+                  </t-tag>
+                </dd>
+                <dt>操作说明</dt><dd>{{ row.summary || row.trace || '—' }}</dd>
               </dl>
             </template>
           </BusinessRecordCard>
@@ -175,8 +189,26 @@
             <template #businessTarget="{ row }">
               <JgBusinessRecordLink
                 :to="resolveAuditBusinessRoute(row)"
+                :business-type="row.businessTypeKey"
+                :record-id="row.businessId"
                 :label="row.businessTarget || '—'"
               />
+            </template>
+            <template #ipAddress="{ row }">
+              <div class="audit-network-cell">
+                <JgCopyText
+                  :text="row.ipAddress === '-' ? '' : row.ipAddress"
+                  :display-text="row.ipAddress || '—'"
+                  label="IP 地址"
+                />
+                <t-tag
+                  v-if="row.deviceLabel && row.deviceLabel !== '—'"
+                  size="small"
+                  variant="light"
+                >
+                  {{ row.deviceLabel }}
+                </t-tag>
+              </div>
             </template>
             <template #resultRisk="{ row }">
               <t-tag
@@ -186,6 +218,9 @@
               >
                 {{ row.resultRisk }}
               </t-tag>
+            </template>
+            <template #trace="{ row }">
+              <span class="audit-summary-text">{{ row.summary || row.trace || '—' }}</span>
             </template>
             <template #operation="{ row }">
               <t-link
@@ -314,8 +349,22 @@
                     :label="row.businessTarget || '—'"
                   />
                 </dd>
-                <dt>IP 地址</dt><dd class="jg-mono-code">{{ row.ipAddress || '—' }}</dd>
-                <dt>审计说明</dt><dd>{{ row.auditNote || '—' }}</dd>
+                <dt>IP 与设备</dt>
+                <dd class="audit-network-cell">
+                  <JgCopyText
+                    :text="row.ipAddress === '-' ? '' : row.ipAddress"
+                    :display-text="row.ipAddress || '—'"
+                    label="IP 地址"
+                  />
+                  <t-tag
+                    v-if="row.deviceLabel && row.deviceLabel !== '—'"
+                    size="small"
+                    variant="light"
+                  >
+                    {{ row.deviceLabel }}
+                  </t-tag>
+                </dd>
+                <dt>审计说明</dt><dd>{{ row.summary || row.auditNote || '—' }}</dd>
               </dl>
             </template>
           </BusinessRecordCard>
@@ -358,8 +407,29 @@
             <template #businessTarget="{ row }">
               <JgBusinessRecordLink
                 :to="resolveAuditBusinessRoute(row)"
+                :business-type="row.businessTypeKey"
+                :record-id="row.businessId"
                 :label="row.businessTarget || '—'"
               />
+            </template>
+            <template #ipAddress="{ row }">
+              <div class="audit-network-cell">
+                <JgCopyText
+                  :text="row.ipAddress === '-' ? '' : row.ipAddress"
+                  :display-text="row.ipAddress || '—'"
+                  label="IP 地址"
+                />
+                <t-tag
+                  v-if="row.deviceLabel && row.deviceLabel !== '—'"
+                  size="small"
+                  variant="light"
+                >
+                  {{ row.deviceLabel }}
+                </t-tag>
+              </div>
+            </template>
+            <template #auditNote="{ row }">
+              <span class="audit-summary-text">{{ row.summary || row.auditNote || '—' }}</span>
             </template>
           </t-table>
         </div>
@@ -388,6 +458,7 @@ import { fetchAuditLogs, fetchFileDownloadAudits } from "../../api/core-flow-rea
 import { formatUnknownApiError } from "../../api/error-message";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgCopyText from "../../components/JgCopyText.vue";
 import { useCompactContainer } from "../../composables/useCompactViewport";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import { resolveAuditBusinessRoute } from "../../lib/business-record-route";
@@ -578,7 +649,8 @@ function showAuditTrace(row: AuditLogRow) {
   const timeInfo = parts
     ? `北京时间 ${parts.full}（原始 UTC：${parts.rawIso}）`
     : row.occurredAt;
-  message.value = `${timeInfo} · ${row.trace}`;
+  const deviceInfo = row.deviceLabel && row.deviceLabel !== "—" ? ` · 终端：${row.deviceLabel}` : "";
+  message.value = `${timeInfo} · IP：${row.ipAddress}${deviceInfo} · ${row.summary || row.trace}`;
 }
 
 function statusTagTheme(tone: AuditTone) {
@@ -742,6 +814,19 @@ function statusTagTheme(tone: AuditTone) {
 .audit-time__clock {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
+}
+
+.audit-network-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.audit-summary-text {
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-meta);
+  line-height: 1.5;
 }
 
 .audit-cards { display: grid; gap: 10px; min-width: 0; padding: 12px; }

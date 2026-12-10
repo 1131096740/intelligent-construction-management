@@ -22,10 +22,14 @@ export interface AuditLogRow {
   action: string;
   actionTone: AuditTone;
   businessType: string;
+  businessTypeKey?: string;
+  businessId?: string;
   businessTarget: string;
   ipAddress: string;
+  deviceLabel?: string;
   resultRisk: string;
   riskTone: AuditTone;
+  summary?: string;
   trace: string;
 }
 
@@ -37,9 +41,13 @@ export interface FileDownloadAuditRow {
   actionKind: "ticket" | "download" | "other";
   fileName: string;
   businessType: string;
+  businessTypeKey?: string;
+  businessId?: string;
   businessTarget: string;
   downloadReason: string;
   ipAddress: string;
+  deviceLabel?: string;
+  summary?: string;
   auditNote: string;
 }
 
@@ -154,7 +162,9 @@ export function filterAuditLogRows(
       row.businessType,
       row.businessTarget,
       row.ipAddress,
+      row.deviceLabel,
       row.resultRisk,
+      row.summary,
       row.trace
     ].some((value) => (value ?? "").toLowerCase().includes(keyword));
   });
@@ -184,6 +194,8 @@ export function filterFileDownloadAuditRows(
           row.businessType,
           row.businessTarget,
           row.ipAddress,
+          row.deviceLabel ?? "",
+          row.summary ?? "",
           row.auditNote
         ],
         filters.keyword

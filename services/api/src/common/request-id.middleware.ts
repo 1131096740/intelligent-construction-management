@@ -1,9 +1,11 @@
 import { Injectable, NestMiddleware } from "@nestjs/common";
 import {
+  extractClientIp,
+  normalizeUserAgent,
   REQUEST_ID_HEADER,
   REQUEST_ID_RESPONSE_HEADER,
   resolveRequestId,
-  runWithRequestId,
+  runWithRequestContext,
   type RequestWithId
 } from "./request-id";
 
@@ -16,8 +18,19 @@ export class RequestIdMiddleware implements NestMiddleware {
   use(req: RequestWithId, res: ResponseWithHeader, next: () => void) {
     const incoming = req.headers?.[REQUEST_ID_HEADER];
     const requestId = resolveRequestId(incoming);
+    const ipAddress = extractClientIp(req);
+    const userAgent = normalizeUserAgent(req.headers?.["user-agent"]);
     req.requestId = requestId;
+    req.clientIp = ipAddress;
+    req.clientUserAgent = userAgent;
     res.setHeader?.(REQUEST_ID_RESPONSE_HEADER, requestId);
-    runWithRequestId(requestId, () => next());
+    runWithRequestContext(
+      {
+        requestId,
+        ...(ipAddress ? { ipAddress } : {}),
+        ...(userAgent ? { userAgent } : {})
+      },
+      () => next()
+    );
   }
 }

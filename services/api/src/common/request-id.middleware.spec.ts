@@ -14,7 +14,10 @@ import { Test } from "@nestjs/testing";
 import { AddressInfo } from "node:net";
 import { ProjectOperatingConstraintFilter } from "../project/project-operating-constraint.filter";
 import {
+  extractClientIp,
+  formatUserAgentLabel,
   generateRequestId,
+  getCurrentRequestContext,
   getCurrentRequestId,
   REQUEST_ID_RESPONSE_HEADER,
   sanitizeIncomingRequestId
@@ -26,6 +29,11 @@ class RequestIdProbeController {
   @Get("ok")
   ok() {
     return { ok: true, traceId: getCurrentRequestId() };
+  }
+
+  @Get("context")
+  context() {
+    return getCurrentRequestContext();
   }
 
   @Get("bad-request")
@@ -198,5 +206,47 @@ describe("RequestIdMiddleware and end-to-end X-Request-Id tracing", () => {
     } finally {
       logSpy.mockRestore();
     }
+  });
+
+  it("extracts real client IP behind loopback proxy while blocking header spoofing from public peers", () => {
+    expect(
+      extractClientIp({
+        socket: { remoteAddress: "127.0.0.1" },
+        headers: { "x-real-ip": "118.122.45.9", "x-forwarded-for": "10.0.0.8, 127.0.0.1" }
+      })
+    ).toBe("118.122.45.9");
+    expect(
+      extractClientIp({
+        socket: { remoteAddress: "::ffff:127.0.0.1" },
+        headers: { "x-forwarded-for": "203.0.113.10, 127.0.0.1" }
+      })
+    ).toBe("203.0.113.10");
+    // Direct non-loopback peer cannot spoof X-Real-IP / X-Forwarded-For
+    expect(
+      extractClientIp({
+        socket: { remoteAddress: "198.51.100.22" },
+        headers: { "x-real-ip": "1.2.3.4", "x-forwarded-for": "5.6.7.8" }
+      })
+    ).toBe("198.51.100.22");
+  });
+
+  it("parses browser and device labels cleanly from User-Agent headers and propagates request context", async () => {
+    expect(formatUserAgentLabel("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36")).toBe("Chrome / macOS");
+    expect(formatUserAgentLabel("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Version/17.5 Mobile/15E148 Safari/604.1")).toBe("Safari / iOS");
+    expect(formatUserAgentLabel("Mozilla/5.0 (Linux; Android 14) MicroMessenger/8.0.50")).toBe("微信内置浏览器 / Android");
+    expect(formatUserAgentLabel("Mozilla/5.0 (Windows NT 10.0; Win64; x64) wxwork/4.1.20")).toBe("企业微信 / Windows");
+    expect(formatUserAgentLabel("")).toBe("—");
+
+    const response = await fetch(`${baseUrl}/request-id-probe/context`, {
+      headers: {
+        "X-Real-IP": "118.122.45.9",
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36"
+      }
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      ipAddress: "118.122.45.9",
+      userAgent: expect.stringContaining("Chrome/128.0.0.0")
+    });
   });
 });
