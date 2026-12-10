@@ -16,11 +16,18 @@ import { fetchContractCreateProjects } from "../../api/project-operating.api";
 import { fetchProjectOwnerContracts } from "../../api/project-owner-contract.api";
 import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/company-entity.api";
 import { fetchContractCounterparties } from "../../api/contract-economic-review.api";
+import { listBusinessParties } from "../../api/contract-workbench.api";
+import {
+  applyCounterpartyBankAutoFill,
+  fetchCounterpartyBankInfo,
+  isPayeeAccountNameMismatch
+} from "../../lib/counterparty-bank-autofill";
 import type { ProjectOptionReadModel } from "../../api/core-flow-read.types";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { vInputMode } from "../../lib/input-mode";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
   pricingModeToAmountNature,
@@ -80,6 +87,36 @@ const constructionEnterpriseLoading = ref(false);
 const loading = ref(false);
 const saving = ref(false);
 const errorText = ref("");
+const initialFormSignature = ref("");
+const currentFormSignature = computed(() =>
+  JSON.stringify({
+    applicationType: applicationType.value,
+    projectId: projectId.value,
+    contractTypeKey: contractTypeKey.value,
+    contractName: contractName.value,
+    paperContractNumber: paperContractNumber.value,
+    counterpartyName: counterpartyName.value,
+    counterpartyContactName: counterpartyContactName.value,
+    counterpartyContactPhone: counterpartyContactPhone.value,
+    counterpartyBankName: counterpartyBankName.value,
+    counterpartyBankAccountName: counterpartyBankAccountName.value,
+    counterpartyBankAccountNo: counterpartyBankAccountNo.value,
+    companyEntityId: companyEntityId.value,
+    pricingMode: pricingMode.value,
+    amountYuan: amountYuan.value,
+    taxRatePercent: taxRatePercent.value,
+    summary: summary.value,
+    paymentTermsSummary: paymentTermsSummary.value,
+    advanceAllowed: advanceAllowed.value,
+    advanceLimitYuan: advanceLimitYuan.value,
+    advanceTermsSummary: advanceTermsSummary.value,
+    draftFiles: draftFiles.value.map((f) => f.id)
+  })
+);
+const leaveGuard = useUnsavedChangesGuard({
+  isDirty: computed(() => Boolean(initialFormSignature.value) && currentFormSignature.value !== initialFormSignature.value),
+  message: "当前表外/对上合同申请有未保存的内容，离开后已填写的信息将丢失，确定要离开吗？"
+});
 
 const contractTypeOptions = computed(() =>
   applicationType.value === "outside"
@@ -187,10 +224,53 @@ async function loadInitialData() {
   }
 }
 
-function handleCounterpartyPick(name: string) {
+const counterpartyBankAutoFillHint = ref("");
+const counterpartyAccountMismatch = computed(() =>
+  applicationType.value === "outside" &&
+  isPayeeAccountNameMismatch(counterpartyName.value, counterpartyBankAccountName.value)
+);
+let counterpartyBankLookupSeq = 0;
+
+async function handleCounterpartyPick(name: string) {
   counterpartyName.value = name;
   const matched = counterparties.value.find((p) => p.name === name);
   counterpartyVersionId.value = matched?.versionId ?? "";
+  counterpartyBankAutoFillHint.value = "";
+  const normalized = name.trim();
+  if (!normalized || applicationType.value !== "outside") return;
+  const seq = ++counterpartyBankLookupSeq;
+  try {
+    const listed = (await listBusinessParties(normalized)) as Array<{
+      id?: string;
+      name?: string;
+      status?: string;
+    }>;
+    if (seq !== counterpartyBankLookupSeq || counterpartyName.value.trim() !== normalized) return;
+    const exact = listed.find((item) => item.status === "active" && item.name === normalized);
+    if (!exact?.id) return;
+    const info = await fetchCounterpartyBankInfo(exact.id);
+    if (seq !== counterpartyBankLookupSeq || counterpartyName.value.trim() !== normalized) return;
+    const result = applyCounterpartyBankAutoFill(
+      {
+        accountName: counterpartyBankAccountName.value,
+        bankName: counterpartyBankName.value,
+        bankAccount: counterpartyBankAccountNo.value,
+        contactName: counterpartyContactName.value,
+        contactPhone: counterpartyContactPhone.value
+      },
+      info
+    );
+    if (result.filledAny) {
+      if (result.patch.contactName) counterpartyContactName.value = result.patch.contactName;
+      if (result.patch.contactPhone) counterpartyContactPhone.value = result.patch.contactPhone;
+      if (result.patch.bankName) counterpartyBankName.value = result.patch.bankName;
+      if (result.patch.accountName) counterpartyBankAccountName.value = result.patch.accountName;
+      if (result.patch.bankAccount) counterpartyBankAccountNo.value = result.patch.bankAccount;
+      counterpartyBankAutoFillHint.value = result.hint;
+    }
+  } catch {
+    // Auto-fill is best-effort; never interrupt manual input.
+  }
 }
 
 async function handleUploadFilesChange(files: UploadFile[]) {
@@ -321,6 +401,7 @@ async function handleSave(andSubmit: boolean) {
     } else {
       MessagePlugin.success("合同申请草稿已保存");
     }
+    leaveGuard.markSubmitted();
     await router.push(`/合同工作台/表外对上/${encodeURIComponent(appId)}`);
   } catch (err) {
     errorText.value = formatUnknownApiError(err, andSubmit ? "保存并提交审批失败" : "保存草稿失败");
@@ -330,7 +411,10 @@ async function handleSave(andSubmit: boolean) {
 }
 
 onMounted(() => {
-  void loadInitialData();
+  void loadInitialData().then(() => {
+    initialFormSignature.value = currentFormSignature.value;
+    leaveGuard.resetSubmitted();
+  });
 });
 </script>
 
@@ -525,6 +609,19 @@ onMounted(() => {
               <t-input v-model="counterpartyBankAccountNo" placeholder="选填" />
             </t-form-item>
           </div>
+          <p
+            v-if="counterpartyBankAutoFillHint"
+            class="ext-bank-autofill-hint"
+            role="status"
+          >
+            {{ counterpartyBankAutoFillHint }}
+          </p>
+          <p
+            v-if="counterpartyAccountMismatch"
+            class="ext-bank-mismatch-hint"
+          >
+            银行户名与下游合作单位名称不一致，请核对是否为指定收款账户
+          </p>
         </div>
 
         <t-form-item label="合同主要内容与权利义务摘要" required-mark>
@@ -655,6 +752,16 @@ onMounted(() => {
   font-weight: 600;
   margin-bottom: var(--jg-space-sm);
   color: var(--jg-color-text-primary);
+}
+.ext-bank-autofill-hint {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+.ext-bank-mismatch-hint {
+  margin: var(--jg-space-xs) 0 0;
+  color: var(--jg-color-warning);
+  font-size: var(--jg-font-size-meta);
 }
 .ext-mt {
   margin-top: var(--jg-space-sm);

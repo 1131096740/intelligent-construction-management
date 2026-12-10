@@ -260,6 +260,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import SimpleContractDraftActions from "./workbench/SimpleContractDraftActions.vue";
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
 import { useSimpleContractWorkbench } from "./workbench/use-simple-contract-workbench";
@@ -272,7 +273,7 @@ const router = useRouter();
 const {
   step, id, projectId, form, notionBill, projects, partyAOptions, snapshot, originalContractInfo, wordDirty, savedAt, previousStatus, loading, error, projectError,
   operation, qualificationFiles, counterpartyScans, pendingFiles, editable, canSave, hasCore, hasSavedBody,
-  status, bodyStale, details, load, loadProjects, changeCreationScope, saveDraft, advanceToBody, bodySaved, keepBody,
+  status, bodyStale, details, hasUnsavedChanges, load, loadProjects, changeCreationScope, saveDraft, advanceToBody, bodySaved, keepBody,
   queueFiles, removeFile, importBill, exportBill, submit
 } = useSimpleContractWorkbench();
 
@@ -296,6 +297,10 @@ const pendingImport = ref<File>();
 const pendingQualifications = computed(() => pendingFiles.value.filter(file => file.purpose === "qualification"));
 const pendingScans = computed(() => pendingFiles.value.filter(file => file.purpose === "counterparty_scan"));
 const submitReady = computed(() => hasCore.value && hasSavedBody.value && counterpartyScans.value.length > 0);
+useUnsavedChangesGuard({
+  isDirty: hasUnsavedChanges,
+  message: "当前合同草稿有未保存的内容，离开后未保存的修改将丢失，确定要离开吗？"
+});
 
 watch(step, async value => {
   if (value === 2) bodyMounted.value = true;

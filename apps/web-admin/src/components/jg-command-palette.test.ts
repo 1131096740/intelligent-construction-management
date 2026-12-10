@@ -1,0 +1,196 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createSSRApp, defineComponent, h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { describe, expect, it, vi } from "vitest";
+import {
+  buildAuthorizedCommandItems,
+  classifyRecentRecordPath,
+  clearRecentCommandRecords,
+  groupCommandPaletteItems,
+  isCommandPaletteShortcut,
+  readRecentCommandRecords,
+  recordRecentCommandRecord,
+  scoreCommandMatch
+} from "../lib/command-palette";
+import JgCommandPalette from "./JgCommandPalette.vue";
+
+vi.mock("vue-router", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    resolve: (to: unknown) => ({ href: typeof to === "string" ? to : "/全局搜索" })
+  })
+}));
+
+function createMemoryStorage(): Storage {
+  const data = new Map<string, string>();
+  return {
+    get length() {
+      return data.size;
+    },
+    clear: () => data.clear(),
+    getItem: (key: string) => data.get(key) ?? null,
+    key: (index: number) => [...data.keys()][index] ?? null,
+    removeItem: (key: string) => {
+      data.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      data.set(key, value);
+    }
+  };
+}
+
+const srcRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+
+describe("command palette logic and component (#675 M3)", () => {
+  it("strictly enforces role authorization for navigation and quick-create actions", () => {
+    const employeeItems = buildAuthorizedCommandItems({
+      roleKeys: ["employee"],
+      globalRoleKeys: ["employee"]
+    });
+    expect(employeeItems.some((item) => item.path === "/合同工作台/新建")).toBe(false);
+    expect(employeeItems.some((item) => item.path === "/资金账户")).toBe(false);
+    expect(employeeItems.some((item) => item.path === "/审计日志")).toBe(false);
+    expect(employeeItems.some((item) => item.path === "/首页")).toBe(true);
+
+    const contractDirectorItems = buildAuthorizedCommandItems({
+      roleKeys: ["contract_director"],
+      globalRoleKeys: ["contract_director"]
+    });
+    const newContract = contractDirectorItems.find((item) => item.path === "/合同工作台/新建");
+    expect(newContract).toBeDefined();
+    expect(newContract?.openInNewTab).toBe(true);
+    expect(contractDirectorItems.some((item) => item.path === "/结算工作台/已签登记")).toBe(true);
+  });
+
+  it("supports fuzzy search and provides 1-Enter global search jump opening in a new tab", () => {
+    const items = buildAuthorizedCommandItems({
+      roleKeys: ["chairman"],
+      globalRoleKeys: ["chairman"],
+      query: "HT-2026-018"
+    });
+    const searchJump = items.find((item) => item.kind === "global_search");
+    expect(searchJump).toBeDefined();
+    expect(searchJump?.path).toBe("/全局搜索");
+    expect(searchJump?.query).toEqual({ q: "HT-2026-018" });
+    expect(searchJump?.openInNewTab).toBe(true);
+
+    const fuzzyItems = buildAuthorizedCommandItems({
+      roleKeys: ["chairman"],
+      globalRoleKeys: ["chairman"],
+      query: "spzx"
+    });
+    expect(fuzzyItems[0]?.path).toBe("/审批中心");
+    expect(scoreCommandMatch(fuzzyItems[0], "审批")).toBeGreaterThan(0);
+  });
+
+  it("stores up to 8 recent session records per user and clears cleanly on logout", () => {
+    const storage = createMemoryStorage();
+    expect(classifyRecentRecordPath("/合同管理/c-1")).toBe("合同详情");
+    expect(classifyRecentRecordPath("/首页")).toBeNull();
+
+    for (let i = 1; i <= 10; i += 1) {
+      recordRecentCommandRecord(
+        "user-1",
+        { path: `/合同管理/c-${i}`, title: `HT-2026-00${i} 钢筋合同 - 建工智管` },
+        storage
+      );
+    }
+    const stored = readRecentCommandRecords("user-1", storage);
+    expect(stored).toHaveLength(8);
+    expect(stored[0]?.path).toBe("/合同管理/c-10");
+    expect(stored[0]?.title).toBe("HT-2026-0010 钢筋合同");
+
+    // Dedupes re-visited records and moves them to top
+    recordRecentCommandRecord(
+      "user-1",
+      { path: "/合同管理/c-5", title: "HT-2026-005 钢筋合同" },
+      storage
+    );
+    const deduped = readRecentCommandRecords("user-1", storage);
+    expect(deduped).toHaveLength(8);
+    expect(deduped[0]?.path).toBe("/合同管理/c-5");
+
+    clearRecentCommandRecords(undefined, storage);
+    expect(readRecentCommandRecords("user-1", storage)).toEqual([]);
+  });
+
+  it("detects Cmd+K / Ctrl+K while ignoring IME composing events", () => {
+    expect(
+      isCommandPaletteShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false })
+    ).toBe(true);
+    expect(
+      isCommandPaletteShortcut({ key: "K", metaKey: false, ctrlKey: true, altKey: false, shiftKey: false, isComposing: false })
+    ).toBe(true);
+    expect(
+      isCommandPaletteShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, isComposing: true })
+    ).toBe(false);
+    expect(
+      isCommandPaletteShortcut({ key: "k", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false })
+    ).toBe(false);
+  });
+
+  it("renders TDesign dialog palette cleanly and integrates with AdminLayout logout cleanup", async () => {
+    const app = createSSRApp(JgCommandPalette, {
+      visible: true,
+      userId: "user-1",
+      roleKeys: ["chairman"],
+      globalRoleKeys: ["chairman"]
+    });
+    const PassThrough = defineComponent({
+      setup(_, { slots }) {
+        return () => h("div", slots.default?.());
+      }
+    });
+    app.component("t-dialog", PassThrough);
+    app.component("t-input", PassThrough);
+    app.component("t-button", PassThrough);
+    app.component("t-tag", PassThrough);
+
+    const html = await renderToString(app);
+    expect(html).toContain('role="listbox"');
+    expect(html).toContain("业务导航");
+    expect(html).toContain("快捷新建单据");
+
+    const layoutSource = fs.readFileSync(path.join(srcRoot, "app/AdminLayout.vue"), "utf8");
+    expect(layoutSource).toContain("<JgCommandPalette");
+    expect(layoutSource).toContain("clearRecentCommandRecords()");
+    expect(layoutSource).toContain("recordRecentCommandRecord");
+  });
+
+  it("keeps ArrowDown/ArrowUp visual order strictly sequential across multi-section search queries and uses 100dvw dialog width", () => {
+    const rawItems = buildAuthorizedCommandItems({
+      roleKeys: ["contract_director"],
+      globalRoleKeys: ["contract_director"],
+      recentRecords: [
+        {
+          path: "/合同管理/c-101",
+          title: "一期钢筋合同",
+          subtitle: "合同详情",
+          visitedAt: Date.now()
+        }
+      ],
+      query: "合同"
+    });
+    const { sections, visualItems } = groupCommandPaletteItems(rawItems);
+    expect(sections.map((section) => section.kind)).toEqual([
+      "recent",
+      "quick_create",
+      "navigation",
+      "global_search"
+    ]);
+    const flattened = sections.flatMap((section) => section.entries);
+    expect(flattened.map((entry) => entry.flatIndex)).toEqual(
+      Array.from({ length: visualItems.length }, (_, idx) => idx)
+    );
+    expect(flattened.map((entry) => entry.item.id)).toEqual(
+      visualItems.map((item) => item.id)
+    );
+
+    const paletteSource = fs.readFileSync(path.join(srcRoot, "components/JgCommandPalette.vue"), "utf8");
+    expect(paletteSource).toContain("100dvw");
+    expect(paletteSource).not.toContain("100vw");
+    expect(paletteSource).toContain("visualItems.value[activeIndex.value]");
+  });
+});

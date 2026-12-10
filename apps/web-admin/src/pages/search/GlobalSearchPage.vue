@@ -149,8 +149,10 @@
 import { formatUnknownApiError } from "../../api/error-message";
 import { fetchContractRelationshipLedger } from "../../api/contract-relationship-ledger.api";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactContainer } from "../../composables/useCompactViewport";
+import { readSingleRouteQuery } from "../../lib/new-tab-navigation";
 import {
   fetchArchives,
   fetchContractLedger,
@@ -175,9 +177,10 @@ import {
 } from "./global-search.config";
 
 const auth = useAuthStore();
+const route = useRoute();
 const ledgerCardRef = ref<HTMLElement | null>(null);
 const isCompact = useCompactContainer(ledgerCardRef, 840);
-const query = ref("");
+const query = ref(readSingleRouteQuery(route.query, "q"));
 const activeType = ref<"all" | GlobalSearchType>("all");
 const loading = ref(false);
 const message = ref("");
@@ -229,10 +232,23 @@ const visibleGlobalSearchColumns = computed(() => {
 });
 
 onMounted(() => {
+  const fromRoute = readSingleRouteQuery(route.query, "q");
+  if (fromRoute) {
+    query.value = fromRoute;
+  }
   if (query.value.trim()) {
     void loadSearchIndex(false);
   }
 });
+
+watch(
+  () => readSingleRouteQuery(route.query, "q"),
+  (nextRouteQuery) => {
+    if (nextRouteQuery && nextRouteQuery !== query.value) {
+      query.value = nextRouteQuery;
+    }
+  }
+);
 
 onBeforeUnmount(() => {
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
@@ -423,14 +439,15 @@ function typeTheme(type: GlobalSearchType) {
 }
 
 function loadPersonalPreferences() {
+  const routeQuery = readSingleRouteQuery(route.query, "q");
   const storageKey = preferenceStorageKey.value;
   if (!storageKey) {
-    query.value = "";
+    query.value = routeQuery;
     visibleColumnKeys.value = [...configurableColumnKeys];
     return;
   }
   const preferences = readPersonalTablePreferences(getPreferenceStorage(), storageKey, configurableColumnKeys);
-  query.value = preferences.query;
+  query.value = routeQuery || preferences.query;
   visibleColumnKeys.value = preferences.visibleColumnKeys;
 }
 

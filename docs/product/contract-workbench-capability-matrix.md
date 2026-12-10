@@ -8,7 +8,7 @@
 | --- | --- |
 | Controller 源码路由 | 已扫描 310 条 |
 | Web API 请求 | 已扫描 159 条 |
-| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 858 条；源码缺运行时 0 条，运行时缺源码 0 条 |
+| 实际 Nest route manifest | 已通过 `app.init()` 读取，共 871 条；源码缺运行时 0 条，运行时缺源码 0 条 |
 | 生产或生产等价旧路由命中 | 缺失；不得据静态矩阵执行删除 |
 | route-usage 候选退出 | 已读取 10 条合同专项候选；物理删除授权固定为否 |
 
@@ -35,7 +35,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | GET | `/approval-insights/contract-diff/:param` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | POST | `/archives/contracts/:param/bundle/download` | downloadContractArchiveBundle | apps/web-admin/src/pages/archives/ArchiveListPage.vue<br>apps/web-admin/src/pages/contracts/ContractDetailPage.vue | matched | 保留 | 否 | — |
-| GET | `/business-parties` | listBusinessParties | apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue<br>apps/web-admin/src/pages/contracts/workbench/SimpleContractStep1Form.vue<br>apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue | matched | 保留 | 否 | — |
+| GET | `/business-parties` | listBusinessParties | apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue<br>apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue<br>apps/web-admin/src/pages/contracts/workbench/SimpleContractStep1Form.vue<br>apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue | matched | 保留 | 否 | — |
 | POST | `/business-parties` | — |  | backend_without_frontend | 补入口 | 否 | — |
 | GET | `/business-parties/:param` | getBusinessParty | apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue | matched | 保留 | 否 | — |
 | GET | `/business-parties/:param/maintenance-capability` | getBusinessPartyMaintenanceCapability | apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue | matched | 保留 | 否 | — |

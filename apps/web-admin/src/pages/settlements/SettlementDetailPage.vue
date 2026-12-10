@@ -246,7 +246,7 @@
         <section class="content-panel">
           <header class="section-heading">
             <div>
-              <h2>可付金额关系</h2>
+              <h2>可付金额关系 <JgBusinessHelp term="可付余额" /></h2>
               <p>仅展示系统已核定的结算与付款事实，不在本页重新计算额度。</p>
             </div>
           </header>
@@ -631,6 +631,14 @@
       :business-id="settlementDetail?.id"
       :refresh-key="JSON.stringify(settlementDetail)"
     />
+    <JgMobileStickyActionBar
+      :visible="Boolean(settlementDetail && isSettlementActionEnabled('confirm_archive'))"
+      summary-label="结算归档生效确认"
+      primary-label="确认结算归档"
+      :show-secondary="false"
+      :primary-loading="archiveActionBusy === 'confirm'"
+      @primary="requestSettlementArchiveConfirmation"
+    />
   </JgApprovalDetailShell>
 </template>
 
@@ -644,6 +652,8 @@ import type {
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";

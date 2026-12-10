@@ -38,6 +38,14 @@ function compile(file: string, dependencies: Record<string, unknown>): Vue.Compo
 const page = compile("./DelegationListPage.vue", {
   "../../api/core-flow-read.api": api,
   "../../api/error-message": errors,
+  "../../lib/unsaved-changes-guard": {
+    useUnsavedChangesGuard: () => ({
+      requestClose: async () => true,
+      markSubmitted: () => undefined,
+      resetSubmitted: () => undefined,
+      allowNextNavigation: () => undefined
+    })
+  },
   "../../auth/auth.store": { useAuthStore },
   "../../components/BusinessPageHeader.vue": { default: compile("../../components/BusinessPageHeader.vue", {}) },
   "../../components/BusinessRecordCard.vue": { default: compile("../../components/BusinessRecordCard.vue", {}) },

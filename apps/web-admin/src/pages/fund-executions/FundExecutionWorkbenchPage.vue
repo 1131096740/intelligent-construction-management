@@ -33,6 +33,7 @@ import {
   type FundExecutionReversalOption
 } from "../../api/fund-execution.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
 import JgResultState from "../../components/JgResultState.vue";
@@ -95,6 +96,17 @@ const createForm = reactive({
   observationSelectionRef: "",
   targetSelectionRef: "",
   reason: ""
+});
+const fundExecutionLeaveGuard = useUnsavedChangesGuard({
+  isDirty: computed(
+    () =>
+      Boolean(
+        (createDrawerVisible.value &&
+          (createForm.observationSelectionRef || createForm.targetSelectionRef || createForm.reason.trim())) ||
+        (caseDrawerVisible.value && (draftReason.value.trim() || approvalComment.value.trim()))
+      )
+  ),
+  message: "当前资金执行案件表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
 });
 
 const columns = [
@@ -289,8 +301,10 @@ async function submitCreate() {
       idempotencyLease.complete(command, payload);
       MessagePlugin.success("待分类资金执行案件已创建");
     }
+    fundExecutionLeaveGuard.markSubmitted();
     clearCreateForm();
     createDrawerVisible.value = false;
+    fundExecutionLeaveGuard.resetSubmitted();
     await loadWorkbench();
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "创建资金执行案件失败");

@@ -381,4 +381,50 @@ describe("ContractWorkbenchPage state", () => {
       })
     }));
   });
+
+  it("clears hasUnsavedChanges synchronously before router.replace on new draft save and before router.push on submit (#675)", async () => {
+    const savedDraft = workbench({
+      counterpartyScans: [scan],
+      readiness: {
+        canSaveDraft: true,
+        hasCoreFields: true,
+        hasRichBody: true,
+        hasCounterpartyScan: true,
+        canSubmitApproval: true,
+        missingForApproval: []
+      }
+    });
+    mocks.create.mockResolvedValue(savedDraft);
+    mocks.fetch.mockResolvedValue(savedDraft);
+    mocks.submit.mockResolvedValue({ ok: true });
+
+    const page = await mount();
+    // Clean right after initial mount (even with default partyA autofilled)
+    expect(page.hasUnsavedChanges.value).toBe(false);
+
+    page.form.value.contractName = form.contractName;
+    expect(page.hasUnsavedChanges.value).toBe(true);
+
+    let dirtyDuringReplace: boolean | null = null;
+    mocks.replace.mockImplementation(async (path: string) => {
+      dirtyDuringReplace = page.hasUnsavedChanges.value;
+      route.params = { contractId: path.split("/").at(-1)! };
+      route.query = {};
+    });
+
+    await page.saveDraft();
+    expect(mocks.replace).toHaveBeenCalledTimes(1);
+    expect(dirtyDuringReplace).toBe(false);
+    expect(page.hasUnsavedChanges.value).toBe(false);
+
+    let dirtyDuringSubmitPush: boolean | null = null;
+    mocks.push.mockImplementation(async () => {
+      dirtyDuringSubmitPush = page.hasUnsavedChanges.value;
+    });
+
+    await page.submit();
+    expect(mocks.submit).toHaveBeenCalledTimes(1);
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+    expect(dirtyDuringSubmitPush).toBe(false);
+  });
 });

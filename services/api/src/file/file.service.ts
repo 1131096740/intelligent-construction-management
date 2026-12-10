@@ -3612,6 +3612,56 @@ export class FileService {
       return;
     }
 
+    const advanceReceiptClient = tx as unknown as {
+      registeredFundAdvanceReceipt?: Prisma.TransactionClient["registeredFundAdvanceReceipt"];
+    };
+    const advanceReceiptEvidence = typeof advanceReceiptClient.registeredFundAdvanceReceipt?.findUnique === "function"
+      ? await advanceReceiptClient.registeredFundAdvanceReceipt.findUnique({
+          where: { evidenceFileId: file.id },
+          select: { id: true }
+        })
+      : null;
+    if (advanceReceiptEvidence) {
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      if (!roles.some((role) => [
+        "comprehensive_director",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role))) {
+        throw new ForbiddenException("当前账号无权读取垫资/借款凭证");
+      }
+      return;
+    }
+
+    const nonOperatingIncomeClient = tx as unknown as {
+      nonOperatingIncomeRegistration?: Prisma.TransactionClient["nonOperatingIncomeRegistration"];
+    };
+    const nonOperatingIncomeEvidence = typeof nonOperatingIncomeClient.nonOperatingIncomeRegistration?.findUnique === "function"
+      ? await nonOperatingIncomeClient.nonOperatingIncomeRegistration.findUnique({
+          where: { evidenceFileId: file.id },
+          select: { id: true }
+        })
+      : null;
+    if (nonOperatingIncomeEvidence) {
+      const roles = await this.companyRoles.resolveActiveRoleScopesInTransaction(tx, actorUserId).catch(() => [] as RoleKey[]);
+      if (!roles.some((role) => [
+        "comprehensive_director",
+        "finance_staff",
+        "finance_accountant",
+        "finance_director",
+        "chairman",
+        "general_manager",
+        "deputy_general_manager"
+      ].includes(role))) {
+        throw new ForbiddenException("当前账号无权读取营业外收入凭证");
+      }
+      return;
+    }
+
     const approvalFormClients = tx as unknown as {
       pdfDocument?: Prisma.TransactionClient["pdfDocument"];
       approvalFormGenerationClaim?: Prisma.TransactionClient["approvalFormGenerationClaim"];

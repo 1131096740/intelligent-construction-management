@@ -2808,6 +2808,58 @@
     },
     {
       "method": "GET",
+      "path": "/fund-account-advance-receipts",
+      "normalizedKey": "GET /fund-account-advance-receipts",
+      "controller": "FundAccountAdvanceController",
+      "handler": "list",
+      "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "chairman",
+        "comprehensive_director",
+        "deputy_general_manager",
+        "finance_accountant",
+        "finance_director",
+        "finance_staff",
+        "general_manager"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "GET",
+      "path": "/fund-account-advance-receipts/:id",
+      "normalizedKey": "GET /fund-account-advance-receipts/:param",
+      "controller": "FundAccountAdvanceController",
+      "handler": "detail",
+      "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "chairman",
+        "comprehensive_director",
+        "deputy_general_manager",
+        "finance_accountant",
+        "finance_director",
+        "finance_staff",
+        "general_manager"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "GET",
       "path": "/fund-account-advance-receipts/company-owned-bank-options",
       "normalizedKey": "GET /fund-account-advance-receipts/company-owned-bank-options",
       "controller": "FundAccountAdvanceController",
@@ -4484,6 +4536,32 @@
     },
     {
       "method": "GET",
+      "path": "/project-cash-returns/:id",
+      "normalizedKey": "GET /project-cash-returns/:param",
+      "controller": "FundAccountCashReturnController",
+      "handler": "detail",
+      "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "chairman",
+        "comprehensive_director",
+        "deputy_general_manager",
+        "finance_accountant",
+        "finance_director",
+        "finance_staff",
+        "general_manager"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "GET",
       "path": "/project-cash-returns/options",
       "normalizedKey": "GET /project-cash-returns/options",
       "controller": "FundAccountCashReturnController",
@@ -4494,7 +4572,9 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "comprehensive_director"
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -11089,6 +11169,111 @@
     },
     {
       "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/cancel",
+      "normalizedKey": "POST /fund-account-advance-receipts/:param/cancel",
+      "controller": "FundAccountAdvanceController",
+      "handler": "cancel",
+      "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/confirm",
+      "normalizedKey": "POST /fund-account-advance-receipts/:param/confirm",
+      "controller": "FundAccountAdvanceController",
+      "handler": "confirm",
+      "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "finance_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/resubmit",
+      "normalizedKey": "POST /fund-account-advance-receipts/:param/resubmit",
+      "controller": "FundAccountAdvanceController",
+      "handler": "resubmit",
+      "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/return",
+      "normalizedKey": "POST /fund-account-advance-receipts/:param/return",
+      "controller": "FundAccountAdvanceController",
+      "handler": "returnRecord",
+      "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "finance_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/:id/reversals",
+      "normalizedKey": "POST /fund-account-advance-receipts/:param/reversals",
+      "controller": "FundAccountAdvanceController",
+      "handler": "reverse",
+      "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
       "path": "/fund-account-advance-receipts/company-owned",
       "normalizedKey": "POST /fund-account-advance-receipts/company-owned",
       "controller": "FundAccountAdvanceController",
@@ -11100,6 +11285,28 @@
       "isPublic": false,
       "requiredPositions": [
         "finance_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/fund-account-advance-receipts/evidence-file-uploads",
+      "normalizedKey": "POST /fund-account-advance-receipts/evidence-file-uploads",
+      "controller": "FundAccountAdvanceController",
+      "handler": "uploadEvidenceFile",
+      "sourceFile": "services/api/src/fund-account/fund-account-advance.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -12862,7 +13069,93 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "comprehensive_director"
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/cancel",
+      "normalizedKey": "POST /project-cash-returns/:param/cancel",
+      "controller": "FundAccountCashReturnController",
+      "handler": "cancel",
+      "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/confirm",
+      "normalizedKey": "POST /project-cash-returns/:param/confirm",
+      "controller": "FundAccountCashReturnController",
+      "handler": "confirm",
+      "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "finance_director"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/resubmit",
+      "normalizedKey": "POST /project-cash-returns/:param/resubmit",
+      "controller": "FundAccountCashReturnController",
+      "handler": "resubmit",
+      "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
+      ],
+      "requiredProjectAction": null,
+      "authorizationCombination": null,
+      "contractCutoverSurface": false,
+      "contractCutoverLegacyWrite": false,
+      "contractCutoverTombstoneWrite": false
+    },
+    {
+      "method": "POST",
+      "path": "/project-cash-returns/:id/return",
+      "normalizedKey": "POST /project-cash-returns/:param/return",
+      "controller": "FundAccountCashReturnController",
+      "handler": "returnRecord",
+      "sourceFile": "services/api/src/fund-account/fund-account-cash-return.controller.ts",
+      "authorizationScope": "guard_metadata_only",
+      "authentication": "authenticated",
+      "guardAuthorization": "positions",
+      "isPublic": false,
+      "requiredPositions": [
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -12882,7 +13175,8 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "comprehensive_director"
+        "comprehensive_director",
+        "finance_director"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,
@@ -12902,7 +13196,9 @@
       "guardAuthorization": "positions",
       "isPublic": false,
       "requiredPositions": [
-        "comprehensive_director"
+        "comprehensive_director",
+        "finance_director",
+        "finance_staff"
       ],
       "requiredProjectAction": null,
       "authorizationCombination": null,

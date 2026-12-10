@@ -117,7 +117,7 @@
       <template v-if="paymentReviewEnabled">
         <dl class="payment-review-facts" aria-label="付款审批摘要">
           <div>
-            <dt>申请金额</dt>
+            <dt>申请金额 <JgBusinessHelp term="已批待付" /></dt>
             <dd class="payment-review-facts__amount">{{ paymentRequestedAmountView }}</dd>
           </div>
           <div>
@@ -808,6 +808,17 @@
       :business-id="paymentDetail?.id"
       :refresh-key="JSON.stringify(paymentDetail)"
     />
+    <JgMobileStickyActionBar
+      :visible="Boolean(paymentDetail && paymentReviewEnabled)"
+      :summary-label="`付款审批 · ${paymentRequestedAmountView}`"
+      primary-label="通过"
+      :secondary-label="paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? '退回修改' : '驳回'"
+      :show-secondary="Boolean(!parallelPaymentReview || paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision)"
+      :primary-loading="actionBusy === 'approval'"
+      :secondary-loading="actionBusy === 'approval'"
+      @primary="requestApproval('approve', $event)"
+      @secondary="requestApproval(paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? 'return_to_applicant' : 'reject', $event)"
+    />
   </JgApprovalDetailShell>
 </template>
 
@@ -819,6 +830,8 @@ import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vu
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
+import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import {
   computed,

@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 456,
-    "reachableProductionModuleCount": 440
+    "productionModuleCount": 465,
+    "reachableProductionModuleCount": 449
   },
   "wrappers": [
     {
@@ -6350,6 +6350,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/business-parties/BusinessPartyListPage.vue",
+        "apps/web-admin/src/pages/contracts/ExternalContractCreatePage.vue",
         "apps/web-admin/src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue"
       ],
       "unreachableConsumers": []

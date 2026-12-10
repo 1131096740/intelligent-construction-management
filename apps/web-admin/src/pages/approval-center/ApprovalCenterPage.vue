@@ -260,6 +260,7 @@ import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { useWorkItemsStore } from "../../stores/work-items.store";
 import { createReturnFocusRefreshController } from "../../lib/new-tab-navigation";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
 import {
   appendApprovalQueueQuery,
   readContinuousApprovalPreference,
@@ -302,6 +303,40 @@ const activeView = ref<ApprovalCenterTabKey>(initialQuery.view);
 const workItems = ref<WorkItemsReadModel | null>(null);
 const filters = ref<ApprovalCenterFilters>({ ...initialQuery.filters });
 const filtersOpen = ref(false);
+const syncedApprovalKeyword = computed({
+  get: () => filters.value.keyword,
+  set: (value: string) => {
+    filters.value = { ...filters.value, keyword: value };
+  }
+});
+const syncedApprovalStatus = computed({
+  get: () => filters.value.status,
+  set: (value: string) => {
+    filters.value = { ...filters.value, status: value };
+  }
+});
+const syncedApprovalProject = computed({
+  get: () => filters.value.projectName,
+  set: (value: string) => {
+    filters.value = { ...filters.value, projectName: value };
+  }
+});
+useUrlQuerySync({
+  route,
+  router,
+  fields: {
+    view: {
+      type: "enum",
+      state: activeView,
+      allowed: approvalCenterTabs.map((tab) => tab.key),
+      defaultValue: "pendingApproval",
+      debounceMs: 0
+    },
+    keyword: { type: "string", state: syncedApprovalKeyword },
+    status: { type: "string", state: syncedApprovalStatus, debounceMs: 0 },
+    project: { type: "string", state: syncedApprovalProject, debounceMs: 0 }
+  }
+});
 
 const isWorkItemView = computed(() => activeView.value === "pendingApproval" || activeView.value === "startedByMe");
 const activeTab = computed(() => approvalCenterTabs.find(tab => tab.key === activeView.value) ?? approvalCenterTabs[0]);

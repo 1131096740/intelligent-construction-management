@@ -1,0 +1,87 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createSSRApp, defineComponent, h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { describe, expect, it } from "vitest";
+import JgMobileStickyActionBar from "./JgMobileStickyActionBar.vue";
+
+const srcRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
+const readSrc = (relativePath: string) => fs.readFileSync(path.join(srcRoot, relativePath), "utf8");
+
+const TButtonStub = defineComponent({
+  name: "TButton",
+  props: {
+    theme: { type: String, default: "default" },
+    variant: { type: String, default: "base" }
+  },
+  setup(props, { slots }) {
+    return () =>
+      h(
+        "span",
+        { class: "t-button-stub", "data-theme": props.theme, "data-variant": props.variant },
+        slots.default?.()
+      );
+  }
+});
+
+describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
+  it("renders summary, primary and secondary buttons when visible, and omits DOM when hidden", async () => {
+    const visibleApp = createSSRApp(JgMobileStickyActionBar, {
+      visible: true,
+      summaryLabel: "付款审批 · ¥50,000.00",
+      primaryLabel: "通过",
+      secondaryLabel: "驳回"
+    });
+    visibleApp.component("t-button", TButtonStub);
+    const html = await renderToString(visibleApp);
+    expect(html).toContain("jg-mobile-sticky-bar");
+    expect(html).toContain("jg-no-print");
+    expect(html).toContain("付款审批 · ¥50,000.00");
+    expect(html).toContain("通过");
+    expect(html).toContain("驳回");
+
+    const hiddenApp = createSSRApp(JgMobileStickyActionBar, { visible: false });
+    hiddenApp.component("t-button", TButtonStub);
+    const hiddenHtml = await renderToString(hiddenApp);
+    expect(hiddenHtml).not.toContain("jg-mobile-sticky-bar");
+  });
+
+  it("enforces < 768px mobile display, non-overlapping bottom nav offset, safe-area inset, >= 44px tap targets, and print hiding", () => {
+    const source = readSrc("components/JgMobileStickyActionBar.vue");
+    expect(source).toContain("@media (max-width: 767px)");
+    expect(source).toContain("var(--jg-layout-mobile-bottom-nav-height");
+    expect(source).toContain("env(safe-area-inset-bottom)");
+    expect(source).toContain("min-height: 44px");
+    expect(source).toContain("var(--jg-bg-panel)");
+    expect(source).toContain("var(--jg-color-border-subtle)");
+    expect(source).toContain("@media print");
+    expect(source).toContain('html[data-keyboard="open"]');
+  });
+
+  it("wires JgMobileStickyActionBar onto all 6 core approval detail pages", () => {
+    const pages = [
+      "pages/contracts/ContractDetailPage.vue",
+      "pages/settlements/SettlementDetailPage.vue",
+      "pages/payments/PaymentDetailPage.vue",
+      "pages/spot-procurement/SpotProcurementDetailPage.vue",
+      "pages/general-procurement/GeneralProcurementDetailPage.vue",
+      "pages/expense-claims/ExpenseClaimDetailPage.vue"
+    ];
+    for (const pagePath of pages) {
+      const source = readSrc(pagePath);
+      expect(source, `${pagePath} should mount JgMobileStickyActionBar`).toContain(
+        "<JgMobileStickyActionBar"
+      );
+    }
+  });
+
+  it("exposes live ApprovalCenter todo badge and immediately restores persisted sidebarCollapsed state on reload", () => {
+    const layout = readSrc("app/AdminLayout.vue");
+    expect(layout).toContain('navigationBadgeCounts.value["/审批中心"]');
+    expect(layout).toContain(':count="approvalTodoCount"');
+    expect(layout).not.toContain('!["/首页", "/审批中心"].includes(path)');
+    expect(layout).toContain("const sidebarCollapsed = ref(readSidebarCollapsed(auth.user?.id));");
+    expect(layout).toContain("sidebarCollapsed.value = readSidebarCollapsed(auth.user?.id);");
+  });
+});

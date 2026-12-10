@@ -20,6 +20,7 @@ import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import { vInputMode } from "../../lib/input-mode";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
 const route = useRoute();
@@ -41,6 +42,7 @@ const paymentVoucherFile = ref<OfflineBackfillFileMeta | null>(null);
 const invoiceFile = ref<OfflineBackfillFileMeta | null>(null);
 const repaymentVoucherFile = ref<OfflineBackfillFileMeta | null>(null);
 const allocationInputs = reactive<Record<string, string>>({});
+const initialBackfillSignature = ref("");
 
 const form = reactive({
   businessType: "expense_reimbursement" as OfflineBackfillBusinessType,
@@ -341,6 +343,7 @@ async function submit() {
         ? `补录单据 ${result.code} 已直接生效入账`
         : `补录单据 ${result.code} 已提交，等待财务主管复核`
     );
+    backfillLeaveGuard.markSubmitted();
     void router.push(`/线下已付补录/${encodeURIComponent(result.id)}`);
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "补录提交失败，请核对信息后重试");
@@ -406,7 +409,39 @@ onMounted(async () => {
     loadError.value = formatUnknownApiError(failure, "加载补录页面失败");
   } finally {
     loading.value = false;
+    initialBackfillSignature.value = currentBackfillSignature.value;
+    backfillLeaveGuard.resetSubmitted();
   }
+});
+
+const currentBackfillSignature = computed(() =>
+  JSON.stringify({
+    businessType: form.businessType,
+    scopeKey: form.scopeKey,
+    openingTreatment: form.openingTreatment,
+    paidOn: form.paidOn,
+    paidAmountYuan: form.paidAmountYuan,
+    projectId: form.projectId,
+    expenseCategory: form.expenseCategory,
+    payeeName: form.payeeName,
+    summary: form.summary,
+    reason: form.reason,
+    offlineDocumentNo: form.offlineDocumentNo,
+    note: form.note,
+    approvalProofId: approvalProofFile.value?.id ?? "",
+    paymentVoucherId: paymentVoucherFile.value?.id ?? "",
+    invoiceId: invoiceFile.value?.id ?? "",
+    repaymentVoucherId: repaymentVoucherFile.value?.id ?? ""
+  })
+);
+const backfillLeaveGuard = useUnsavedChangesGuard({
+  isDirty: computed(
+    () =>
+      !loading.value &&
+      Boolean(initialBackfillSignature.value) &&
+      currentBackfillSignature.value !== initialBackfillSignature.value
+  ),
+  message: "当前线下已付补录单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
 });
 </script>
 

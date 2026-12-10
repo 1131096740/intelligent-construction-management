@@ -877,6 +877,16 @@
       :business-id="contractDetail?.contractVersionId"
       :refresh-key="JSON.stringify(contractDetail)"
     />
+    <JgMobileStickyActionBar
+      :visible="Boolean(contractDetail && contractReviewActionEnabled())"
+      summary-label="合同审批办理"
+      primary-label="通过"
+      secondary-label="驳回"
+      :primary-loading="archiveActionBusy === 'reviewApproval'"
+      :secondary-loading="archiveActionBusy === 'reviewApproval'"
+      @primary="requestContractReview('approve')"
+      @secondary="requestContractReview('reject')"
+    />
   </JgApprovalDetailShell>
 </template>
 
@@ -901,6 +911,7 @@ import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCar
 import JgContractDiffView from "../../components/JgContractDiffView.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";

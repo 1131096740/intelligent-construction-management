@@ -18,6 +18,7 @@ import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCar
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { isContinuousApprovalQuery } from "../../lib/approval-queue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -3026,6 +3027,13 @@ watch(
       @confirm="confirmLeaveActionPage"
       @cancel="cancelLeaveActionPage"
       @close="cancelLeaveActionPage"
+    />
+    <JgMobileStickyActionBar
+      :visible="Boolean(detail?.approval?.canReview && !workbenchAction && actionPage !== 'review')"
+      summary-label="费用与报销审批办理"
+      primary-label="办理审批"
+      :show-secondary="false"
+      @primary="openReview"
     />
   </JgApprovalDetailShell>
 </template>

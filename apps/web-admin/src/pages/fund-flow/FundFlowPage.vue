@@ -13,11 +13,18 @@ import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-
 import { fetchProjectParticipatingCompanyOptions, type ProjectParticipatingCompanyOption } from "../../api/project-operating-profile.api";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import {
+  formatCentsBigIntYuan,
+  parseCentsString,
+  resolveStickyHeaderAffix
+} from "../../lib/ledger-totals";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 
 const route = useRoute();
@@ -32,6 +39,54 @@ const dateTo = ref("");
 const type = ref<FundFlowType | "">("");
 const page = ref(1);
 const pageSize = 100;
+let syncingExternalFundFlowQuery = false;
+useUrlQuerySync({
+  route,
+  router,
+  fields: {
+    type: {
+      type: "enum",
+      state: type,
+      allowed: ["", "receipt", "payment", "transfer_in", "transfer_out", "refund"],
+      defaultValue: "",
+      debounceMs: 0
+    },
+    page: { type: "page", state: page }
+  },
+  onExternalSync: () => {
+    syncingExternalFundFlowQuery = true;
+    void load();
+    queueMicrotask(() => {
+      syncingExternalFundFlowQuery = false;
+    });
+  }
+});
+const fundFlowPageTotals = computed(() => {
+  let inflowCents = 0n;
+  let outflowCents = 0n;
+  for (const row of displayRows.value) {
+    const cents = parseCentsString(row.amountCents);
+    if (cents === null) continue;
+    const abs = cents < 0n ? -cents : cents;
+    if (row.directionLabel === "流入") inflowCents += abs;
+    else outflowCents += abs;
+  }
+  return {
+    inflowCents,
+    outflowCents,
+    netCents: inflowCents - outflowCents
+  };
+});
+const fundFlowPageFootData = computed(() => {
+  if (!displayRows.value.length) return [];
+  const { netCents } = fundFlowPageTotals.value;
+  return [
+    {
+      occurredText: `本页净变动（${displayRows.value.length} 笔）`,
+      amountText: `${netCents > 0n ? "+" : ""}${formatCentsBigIntYuan(netCents)}`
+    }
+  ];
+});
 const result = ref<FundFlowPage | null>(null);
 const loading = ref(false);
 const exporting = ref(false);
@@ -227,6 +282,7 @@ watch([projectId], async () => {
   await Promise.all([loadCompanies(), load()]);
 });
 watch([companyEntityId, dateFrom, dateTo, type], () => {
+  if (syncingExternalFundFlowQuery) return;
   if (suppressCompanyFilterWatch) {
     suppressCompanyFilterWatch = false;
     return;
@@ -319,6 +375,8 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
             table-content-width="1650px"
             :columns="columns"
             :data="displayRows"
+            :foot-data="fundFlowPageFootData"
+            :header-affixed-top="resolveStickyHeaderAffix(displayRows.length, true)"
             :loading="loading"
             :max-height="displayRows.length >= 60 ? 640 : undefined"
             :scroll="{ type: 'virtual', rowHeight: 44, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
@@ -337,7 +395,10 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
               </t-tag>
             </template>
             <template #amountText="{ row }">
-              <span class="flow-amount flow-amount--strong">{{ row.amountText }}</span>
+              <span
+                class="flow-amount flow-amount--strong"
+                :class="row.directionLabel === '流入' ? 'jg-money--inflow' : 'jg-money--outflow'"
+              >{{ row.directionLabel === "流入" ? `+${row.amountText}` : `-${row.amountText}` }}</span>
             </template>
             <template #balanceText="{ row }">
               <span class="flow-amount">{{ row.balanceText }}</span>
@@ -358,6 +419,28 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
           </t-table>
         </div>
       </JgResultState>
+
+      <div
+        v-if="displayRows.length"
+        class="jg-ledger-summary-bar"
+        aria-label="本页资金流水汇总"
+      >
+        <span>本页共 {{ displayRows.length }} 笔 <JgBusinessHelp term="经营净现金流" /></span>
+        <div class="jg-ledger-summary-bar__metrics">
+          <span class="jg-ledger-summary-bar__item">
+            流入 <strong class="jg-money--inflow">+{{ formatCentsBigIntYuan(fundFlowPageTotals.inflowCents) }}</strong>
+          </span>
+          <span class="jg-ledger-summary-bar__item">
+            流出 <strong class="jg-money--outflow">-{{ formatCentsBigIntYuan(fundFlowPageTotals.outflowCents) }}</strong>
+          </span>
+          <span class="jg-ledger-summary-bar__item">
+            净变动
+            <strong
+              :class="fundFlowPageTotals.netCents < 0n ? 'jg-money--risk' : 'jg-money--inflow'"
+            >{{ fundFlowPageTotals.netCents > 0n ? "+" : "" }}{{ formatCentsBigIntYuan(fundFlowPageTotals.netCents) }}</strong>
+          </span>
+        </div>
+      </div>
 
       <footer class="jg-ledger-card__footer pager">
         <span>第 {{ result?.meta.page ?? 1 }} / {{ result?.meta.totalPages || 1 }} 页</span>

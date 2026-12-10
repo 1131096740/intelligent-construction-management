@@ -103,6 +103,7 @@
   --jg-layout-sidebar-width: 220px;
   --jg-layout-sidebar-collapsed-width: 56px;
   --jg-layout-header-height: 52px;
+  --jg-layout-mobile-bottom-nav-height: 56px;
   --jg-layout-content-padding: clamp(var(--jg-space-lg), 1.2vw, var(--jg-space-lg-plus));
   --jg-layout-content-padding-compact: 12px;
   --jg-layout-readable-line: 52ic;
@@ -357,6 +358,69 @@
 .jg-money {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.jg-money--inflow {
+  color: var(--jg-status-success-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.jg-money--outflow {
+  color: var(--jg-color-text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.jg-money--risk {
+  color: var(--jg-color-danger);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.jg-ledger-card__table .t-table tfoot td {
+  background: var(--jg-color-bg-muted);
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-bottom: 0;
+}
+
+.jg-ledger-summary-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm) var(--jg-space-lg);
+  padding: var(--jg-space-sm-plus) var(--jg-space-lg);
+  background: var(--jg-color-bg-muted);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.jg-ledger-summary-bar__metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-sm) var(--jg-space-lg);
+}
+
+.jg-ledger-summary-bar__item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--jg-space-xs);
+}
+
+.jg-ledger-summary-bar__value {
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
 }
 
 .jg-field-label {

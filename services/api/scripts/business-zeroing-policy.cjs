@@ -179,7 +179,8 @@ const protectedTables = Object.freeze({
   InterEntityRelationshipEvidenceClaim: "主体间关系依据认领",
   PayableSettlementAllocation: "应付结算分配",
   PayableSettlementCommandReceipt: "应付结算命令回执",
-  DutyNotificationOutbox: "待办短信通知统一出件箱"
+  DutyNotificationOutbox: "待办短信通知统一出件箱",
+  NonOperatingIncomeRegistration: "营业外收入登记事实"
 });
 
 const reviewedFoundationTables = Object.freeze({

@@ -2,7 +2,13 @@
 import type { SpotProcurementStatus } from "@jiangkong/shared-domain";
 import type { UploadFile } from "tdesign-vue-next";
 import { MessagePlugin } from "tdesign-vue-next";
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from "vue";
+import {
+  LEDGER_STICKY_HEADER_AFFIX,
+  formatCentsBigIntYuan,
+  sumDisplayAmounts
+} from "../../lib/ledger-totals";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { useAuthStore } from "../../auth/auth.store";
 import { createDebouncedRecoverySaver, localBusinessForm } from "../../lib/local-business-form";
 import { useCompactViewport } from "../../composables/useCompactViewport";
@@ -171,6 +177,51 @@ const filters = reactive({
   dateFrom: "",
   dateTo: "",
   view: "active" as "active" | "ended"
+});
+const syncedSpotPage = computed({
+  get: () => listMeta.value.page,
+  set: (value: number) => {
+    listMeta.value.page = value;
+  }
+});
+useUrlQuerySync({
+  route,
+  router,
+  fields: {
+    view: {
+      type: "enum",
+      state: toRef(filters, "view"),
+      allowed: ["active", "ended"],
+      defaultValue: "active",
+      debounceMs: 0
+    },
+    status: { type: "string", state: toRef(filters, "status"), debounceMs: 0 },
+    q: { type: "string", state: toRef(filters, "keyword") },
+    page: { type: "page", state: syncedSpotPage }
+  },
+  onExternalSync: () => {
+    void loadWorkbench(listMeta.value.page);
+  }
+});
+const spotPageFootData = computed(() => {
+  if (!rows.value.length) return [];
+  const amounts = rows.value.map((row) =>
+    row.requestProtocolVersion === 2
+      ? row.estimatedTotalAmount == null
+        ? null
+        : String(row.estimatedTotalAmount)
+      : row.approvedAmountCents
+        ? centsTextToYuanText(row.approvedAmountCents)
+        : null
+  );
+  const { totalCents, count } = sumDisplayAmounts(amounts);
+  const firstColKey = String(columns.value[0]?.colKey ?? "code");
+  return [
+    {
+      [firstColKey]: `本页合计（${rows.value.length} 笔）`,
+      estimatedAmount: count > 0 ? formatCentsBigIntYuan(totalCents) : "—"
+    }
+  ];
 });
 const tableSort = ref<PersonalTableSort | null>(null);
 const advancedFiltersOpen = ref(false);
@@ -899,7 +950,7 @@ function openMobileRow(id: string) {
 
 watch(preferenceKey, loadPreferences, { immediate: true });
 onMounted(() => {
-  void Promise.all([loadReferenceData(), loadWorkbench()]);
+  void Promise.all([loadReferenceData(), loadWorkbench(listMeta.value.page)]);
 });
 </script>
 
@@ -1130,6 +1181,8 @@ onMounted(() => {
             table-content-width="1430px"
             :columns="columns"
             :data="rows"
+            :foot-data="spotPageFootData"
+            :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
             :loading="loading"
             :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
             horizontal-scroll-affixed-bottom
