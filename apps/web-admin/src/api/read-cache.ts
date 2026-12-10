@@ -26,6 +26,7 @@ interface SessionBucket {
 const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 const mutationListeners = new Set<(pathname: string) => void>();
+const clearListeners = new Set<() => void>();
 const globalBuckets = new Set<SessionBucket>();
 const tagVersions = new Map<string, number>();
 let globalVersion = 0;
@@ -45,11 +46,25 @@ export function onApiMutation(listener: (pathname: string) => void): () => void 
   };
 }
 
+export function onApiReadCacheClear(listener: () => void): () => void {
+  clearListeners.add(listener);
+  return () => {
+    clearListeners.delete(listener);
+  };
+}
+
 export function clearAllApiReadCaches(): void {
   globalVersion += 1;
   for (const bucket of globalBuckets) {
     bucket.entries.clear();
     bucket.inFlight.clear();
+  }
+  for (const listener of clearListeners) {
+    try {
+      listener();
+    } catch {
+      // Keep cache clear isolated from subscriber errors.
+    }
   }
 }
 
@@ -90,10 +105,8 @@ export function resolveReadCachePolicy(path: string, init: ApiFetchInit): ReadCa
     return { ttlMs: 30_000, tag: "fund-accounts" };
   }
   if (
-    pathname.startsWith("/fund-accounts/") &&
-    !pathname.includes("/registrations/") &&
-    !pathname.includes("/ledger") &&
-    !pathname.includes("/review")
+    /^\/fund-accounts\/[^/]+$/.test(pathname) &&
+    pathname !== "/fund-accounts/principal-returns"
   ) {
     return { ttlMs: 1_500, tag: "fund-accounts" };
   }
@@ -101,7 +114,7 @@ export function resolveReadCachePolicy(path: string, init: ApiFetchInit): ReadCa
     return { ttlMs: 15_000, tag: "contract-relationship-ledger" };
   }
   if (
-    pathname.startsWith("/business-entry-definitions/") &&
+    /^\/business-entry-definitions\/[^/]+$/.test(pathname) &&
     !query.includes("createTarget=")
   ) {
     return { ttlMs: 120_000, tag: "business-entry-definitions" };
@@ -110,28 +123,18 @@ export function resolveReadCachePolicy(path: string, init: ApiFetchInit): ReadCa
 }
 
 function invalidationTagsForMutation(pathname: string): string[] {
-  const tags = new Set<string>(["contract-relationship-ledger"]);
-  if (pathname.startsWith("/projects")) {
+  const tags = new Set<string>(["contract-relationship-ledger", "fund-accounts"]);
+  if (
+    pathname.startsWith("/projects") ||
+    pathname.startsWith("/operating-takeover") ||
+    pathname.startsWith("/organization") ||
+    pathname.startsWith("/approval-delegations") ||
+    pathname.startsWith("/personnel")
+  ) {
     tags.add("projects");
-    tags.add("fund-accounts");
   }
   if (pathname.startsWith("/company-entities")) {
     tags.add("company-entities");
-    tags.add("fund-accounts");
-  }
-  if (
-    pathname.startsWith("/fund-accounts") ||
-    pathname.startsWith("/fund-movements") ||
-    pathname.startsWith("/fund-executions") ||
-    pathname.startsWith("/payments") ||
-    pathname.startsWith("/expense-claims") ||
-    pathname.startsWith("/spot-procurements") ||
-    pathname.startsWith("/company-transfers") ||
-    pathname.startsWith("/offline-paid-backfills") ||
-    pathname.startsWith("/clearing") ||
-    pathname.startsWith("/operating-takeover")
-  ) {
-    tags.add("fund-accounts");
   }
   if (pathname.startsWith("/business-entry-definitions")) {
     tags.add("business-entry-definitions");

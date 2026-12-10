@@ -252,11 +252,13 @@ export const useAuthStore = defineStore("auth", {
       this.refreshToken = result.tokens.refreshToken;
       const user = normalizeUser(result.user);
       this.user = user;
+      clearAllApiReadCaches();
       this.persist();
 
       return user;
     },
     async refreshTokens({ clearSessionOnFailure = true }: { clearSessionOnFailure?: boolean } = {}): Promise<boolean> {
+      const accessToken = this.accessToken;
       const refreshToken = this.refreshToken;
       const user = this.user;
       if (!refreshToken) {
@@ -270,7 +272,7 @@ export const useAuthStore = defineStore("auth", {
         user &&
         stored.user.id === user.id &&
         stored.refreshToken !== refreshToken &&
-        stored.accessToken !== this.accessToken
+        stored.accessToken !== accessToken
       ) {
         this.accessToken = stored.accessToken;
         this.refreshToken = stored.refreshToken;
@@ -309,14 +311,25 @@ export const useAuthStore = defineStore("auth", {
           this.persist();
           return true;
         } catch {
-          // Before clearing session, check if another tab rotated the token concurrently.
+          // If a storage event already rotated this tab's session while our refresh was in flight, treat as refreshed.
+          if (
+            user &&
+            this.user?.id === user.id &&
+            this.refreshToken &&
+            this.refreshToken !== refreshToken &&
+            this.accessToken &&
+            this.accessToken !== accessToken
+          ) {
+            return true;
+          }
+          // Before clearing session, check if another tab rotated the token concurrently in storage.
           const latest = parsePersistedSession(getStorage()?.getItem(AUTH_STORAGE_KEY));
           if (
             latest &&
             user &&
             latest.user.id === user.id &&
             latest.refreshToken !== refreshToken &&
-            latest.accessToken !== this.accessToken
+            latest.accessToken !== accessToken
           ) {
             this.accessToken = latest.accessToken;
             this.refreshToken = latest.refreshToken;

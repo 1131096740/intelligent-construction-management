@@ -300,6 +300,7 @@ async function loadSearchIndex(force = false) {
   );
   hasSearched.value = true;
   if (!needed.length) {
+    loadError.value = "";
     rebuildAllItems();
     return;
   }

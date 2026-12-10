@@ -3046,27 +3046,27 @@ async function loadOverview() {
         financingQuotaWorkbench.value = nextFinancingQuota.workbench;
         financingQuotaError.value = nextFinancingQuota.error;
         spotProcurementEnabled.value = spotCapability.enabled;
+        if (
+          spotCapability.enabled &&
+          expenseForm.value.expenseType === "spot_purchase" &&
+          !expenseFormDirty.value
+        ) {
+          expenseForm.value = createProjectExpenseForm("sporadic_payment");
+          syncExpenseFormBaseline();
+        }
+        selectedExpenseRow.value = selectedExpenseId
+          ? nextExpenses?.rows.find((row) => row.id === selectedExpenseId) ?? null
+          : null;
       }
       if (shouldLoadCloseProfit) {
         closeProfitLoadedForProject.value = projectId;
         closeProfitWorkbench.value = closeProfitResult.workbench;
         closeProfitError.value = closeProfitResult.error;
+        closeProfitLoading.value = false;
       }
-      closeProfitLoading.value = false;
       if (!nextOverview && nextFinancingQuota.workbench && activeTab.value === "overview") {
         activeTab.value = "operations";
       }
-      if (
-        spotCapability.enabled &&
-        expenseForm.value.expenseType === "spot_purchase" &&
-        !expenseFormDirty.value
-      ) {
-        expenseForm.value = createProjectExpenseForm("sporadic_payment");
-        syncExpenseFormBaseline();
-      }
-      selectedExpenseRow.value = selectedExpenseId
-        ? nextExpenses?.rows.find((row) => row.id === selectedExpenseId) ?? null
-        : null;
     }
   } catch (error) {
     if (

@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkItemsReadModel } from "../api/core-flow-read.api";
-import { createReadCacheFetch } from "../api/read-cache";
+import { clearAllApiReadCaches, createReadCacheFetch } from "../api/read-cache";
 import { useWorkItemsStore } from "./work-items.store";
 
 function sampleWorkItems(visibleProjectCount: number): WorkItemsReadModel {
@@ -91,5 +91,12 @@ describe("useWorkItemsStore", () => {
     const r3 = await store.load("u2", loader);
     expect(loader).toHaveBeenCalledTimes(3);
     expect(r3.visibleProjectCount).toBe(7);
+
+    // Same-user logout/re-login clears read caches and forces fresh work-items fetch within 15s TTL
+    loader.mockResolvedValueOnce(sampleWorkItems(9));
+    clearAllApiReadCaches();
+    const r4 = await store.load("u2", loader);
+    expect(loader).toHaveBeenCalledTimes(4);
+    expect(r4.visibleProjectCount).toBe(9);
   });
 });

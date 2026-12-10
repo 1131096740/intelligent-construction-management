@@ -349,4 +349,45 @@ describe("createApiFetch", () => {
 
     await expect(apiFetch("/contracts/slow")).rejects.toThrow("请求超时，请检查网络或稍后重试。");
   });
+
+  it("does not retry or call onRequestFailure when caller aborts with a custom reason", async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(init.signal?.reason ?? new Error("aborted"));
+          });
+        })
+    );
+    const onRequestFailure = vi.fn();
+    const apiFetch = createApiFetch(bridge({ onRequestFailure }), fetchImpl, {
+      retryDelayMs: () => 0
+    });
+
+    const pending = apiFetch("/projects", { signal: controller.signal });
+    controller.abort("switched");
+
+    await expect(pending).rejects.toBe("switched");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(onRequestFailure).not.toHaveBeenCalled();
+  });
+
+  it("clears the per-attempt timeout once response headers arrive so slow downloads finish", async () => {
+    let observedSignal: AbortSignal | undefined;
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      observedSignal = init?.signal ?? undefined;
+      return new Response("pdf-payload", { status: 200 });
+    });
+    const apiFetch = createApiFetch(bridge(), fetchImpl, {
+      defaultTimeoutMs: 25,
+      defaultGetMaxRetries: 0
+    });
+
+    const response = await apiFetch("/files/download/1");
+    await new Promise((resolve) => setTimeout(resolve, 45));
+
+    expect(observedSignal?.aborted).toBe(false);
+    expect(await response.text()).toBe("pdf-payload");
+  });
 });

@@ -1,11 +1,14 @@
 import { defineStore } from "pinia";
 import type { WorkItemsReadModel } from "../api/core-flow-read.api";
-import { onApiMutation } from "../api/read-cache";
+import { onApiMutation, onApiReadCacheClear } from "../api/read-cache";
 
 const DEFAULT_WORK_ITEMS_TTL_MS = 15_000;
 
 let globalMutationVersion = 0;
 onApiMutation(() => {
+  globalMutationVersion += 1;
+});
+onApiReadCacheClear(() => {
   globalMutationVersion += 1;
 });
 

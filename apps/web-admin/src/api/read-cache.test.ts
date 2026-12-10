@@ -4,6 +4,7 @@ import {
   createReadCacheFetch,
   invalidateApiReadCache,
   onApiMutation,
+  onApiReadCacheClear,
   resolveReadCachePolicy
 } from "./read-cache";
 
@@ -25,6 +26,16 @@ describe("read-cache", () => {
       ttlMs: 30_000,
       tag: "fund-accounts"
     });
+    expect(resolveReadCachePolicy("/fund-accounts/scope-company-1", {})).toEqual({
+      ttlMs: 1_500,
+      tag: "fund-accounts"
+    });
+    expect(resolveReadCachePolicy("/fund-accounts/principal-returns", {})).toBeNull();
+    expect(resolveReadCachePolicy("/fund-accounts/principal-returns/results/idem-1", {})).toBeNull();
+    expect(
+      resolveReadCachePolicy("/fund-accounts/principal-returns/applications/a1/duty-sms/k1", {})
+    ).toBeNull();
+    expect(resolveReadCachePolicy("/fund-accounts/scope-1/ledger", {})).toBeNull();
     expect(resolveReadCachePolicy("/contract-relationship-ledger?projectId=p1", {})).toEqual({
       ttlMs: 15_000,
       tag: "contract-relationship-ledger"
@@ -33,6 +44,9 @@ describe("read-cache", () => {
       ttlMs: 120_000,
       tag: "business-entry-definitions"
     });
+    expect(
+      resolveReadCachePolicy("/business-entry-definitions/expense_claim/excel-template", {})
+    ).toBeNull();
     expect(
       resolveReadCachePolicy("/business-entry-definitions/contract?createTarget=main_contract", {})
     ).toBeNull();
@@ -149,6 +163,38 @@ describe("read-cache", () => {
     expect(await r3.json()).toEqual([{ id: "b2" }]);
     expect(rawFetch).toHaveBeenCalledTimes(3);
 
+    const onClear = vi.fn();
+    const unsubClear = onApiReadCacheClear(onClear);
     clearAllApiReadCaches();
+    expect(onClear).toHaveBeenCalledTimes(1);
+    unsubClear();
+  });
+
+  it("invalidates fund-accounts on every successful financial write and projects on org/delegation writes", async () => {
+    let calls = 0;
+    const rawFetch = vi.fn((path: string, init?: RequestInit) => {
+      calls += 1;
+      if (init?.method === "POST") {
+        return Promise.resolve(jsonResponse({ ok: true }, 201));
+      }
+      return Promise.resolve(jsonResponse({ path, n: calls }));
+    });
+    const cachedFetch = createReadCacheFetch(rawFetch, () => "user-1", {
+      getTransportIdentity: () => "t1"
+    });
+
+    await cachedFetch("/fund-accounts");
+    await cachedFetch("/projects");
+    expect(rawFetch).toHaveBeenCalledTimes(2);
+
+    // Unlisted financial route (e.g. /payment-executions/:id/registrations) must still invalidate fund-accounts
+    await cachedFetch("/payment-executions/ex-1/registrations", { method: "POST" });
+    await cachedFetch("/fund-accounts");
+    expect(rawFetch).toHaveBeenCalledTimes(4);
+
+    // Delegation / org write invalidates projects
+    await cachedFetch("/approval-delegations", { method: "POST" });
+    await cachedFetch("/projects");
+    expect(rawFetch).toHaveBeenCalledTimes(6);
   });
 });

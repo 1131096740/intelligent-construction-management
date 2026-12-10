@@ -72,58 +72,46 @@ function buildTimedSignal(
   callerSignal: AbortSignal | null | undefined,
   timeoutMs: number
 ): { signal: AbortSignal | undefined; cleanup: () => void; didTimeout: () => boolean } {
-  if (timeoutMs <= 0) {
-    return { signal: callerSignal ?? undefined, cleanup: () => undefined, didTimeout: () => false };
-  }
-  const abortSignalCtor = typeof AbortSignal !== "undefined" ? AbortSignal : undefined;
-  const hasNativeTimeout = Boolean(abortSignalCtor && typeof abortSignalCtor.timeout === "function");
-  const hasNativeAny = Boolean(abortSignalCtor && typeof abortSignalCtor.any === "function");
-
-  if (!callerSignal && hasNativeTimeout) {
-    const timeoutSignal = abortSignalCtor!.timeout(timeoutMs);
-    return {
-      signal: timeoutSignal,
-      cleanup: () => undefined,
-      didTimeout: () => timeoutSignal.aborted
-    };
-  }
-
-  if (callerSignal && hasNativeTimeout && hasNativeAny) {
-    const timeoutSignal = abortSignalCtor!.timeout(timeoutMs);
-    return {
-      signal: abortSignalCtor!.any([callerSignal, timeoutSignal]),
-      cleanup: () => undefined,
-      didTimeout: () => timeoutSignal.aborted && !callerSignal.aborted
-    };
-  }
-
-  if (typeof AbortController === "undefined") {
+  if (timeoutMs <= 0 || typeof AbortController === "undefined") {
     return { signal: callerSignal ?? undefined, cleanup: () => undefined, didTimeout: () => false };
   }
 
-  const controller = new AbortController();
+  // Use a cancellable per-attempt timeout controller so clearing the timer once headers arrive
+  // prevents long PDF/Excel .blob() body reads from being aborted mid-stream, while callerSignal
+  // still propagates aborts cleanly (including post-header stream cancellation).
+  const timeoutController = new AbortController();
   let timedOut = false;
-  const onCallerAbort = () => controller.abort(callerSignal?.reason);
-  if (callerSignal) {
-    if (callerSignal.aborted) {
-      controller.abort(callerSignal.reason);
-    } else {
-      callerSignal.addEventListener("abort", onCallerAbort, { once: true });
-    }
-  }
   const timer = setTimeout(() => {
     timedOut = true;
     const timeoutError = new Error("signal timed out");
     timeoutError.name = "TimeoutError";
-    controller.abort(timeoutError);
+    timeoutController.abort(timeoutError);
   }, timeoutMs);
+
+  const hasNativeAny =
+    typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function";
+
+  let signal: AbortSignal = timeoutController.signal;
+  if (callerSignal) {
+    if (hasNativeAny) {
+      signal = AbortSignal.any([callerSignal, timeoutController.signal]);
+    } else if (callerSignal.aborted) {
+      timeoutController.abort(callerSignal.reason);
+    } else {
+      callerSignal.addEventListener(
+        "abort",
+        () => timeoutController.abort(callerSignal.reason),
+        { once: true }
+      );
+    }
+  }
+
   return {
-    signal: controller.signal,
+    signal,
     cleanup: () => {
       clearTimeout(timer);
-      callerSignal?.removeEventListener("abort", onCallerAbort);
     },
-    didTimeout: () => timedOut
+    didTimeout: () => timedOut && !callerSignal?.aborted
   };
 }
 
@@ -225,7 +213,7 @@ export function createApiFetch(
           }
           return response;
         } catch (error) {
-          if (callerSignal?.aborted && isAbortError(error)) {
+          if (callerSignal?.aborted) {
             throw error;
           }
           const transient = !isAbortError(error) || isTimeoutError(error);

@@ -1345,8 +1345,10 @@ async function ensureAssignmentUsersLoaded() {
   if (assignmentUsersLoaded || assignmentUsersLoading.value) return;
   assignmentUsersLoading.value = true;
   try {
-    assignmentUsers.value = await fetchApprovalDelegationUserOptions().catch(() => []);
+    assignmentUsers.value = await fetchApprovalDelegationUserOptions();
     assignmentUsersLoaded = true;
+  } catch {
+    // Allow retry next time the selector opens after a transient failure.
   } finally {
     assignmentUsersLoading.value = false;
   }
