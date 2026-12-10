@@ -1,4 +1,5 @@
 import type { ExecutionContext } from "@nestjs/common";
+import { PrismaClient } from "@prisma/client";
 import { ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import { AuthRateLimitService } from "./auth-rate-limit.service";
 import { CompanyRoleResolverService } from "./company-role-resolver.service";
@@ -263,7 +264,7 @@ describe("Wave 2A (#661) Auth Request Context, Position Catalog Cache & Batch RB
   describe("PermissionGuard single-JOIN extractProjectId & AuthRateLimitService low-frequency prune", () => {
     it("resolves contractVersionId, billId, and differenceId in 1 SQL JOIN instead of 2-5 serial queries", async () => {
       const $queryRaw = jest.fn().mockResolvedValue([{ projectId: "proj-join" }]);
-      const prisma = {
+      const prisma = Object.assign(Object.create(PrismaClient.prototype), {
         $queryRaw,
         contractVersion: { findUnique: jest.fn() },
         contract: { findUnique: jest.fn() },
@@ -272,7 +273,7 @@ describe("Wave 2A (#661) Auth Request Context, Position Catalog Cache & Batch RB
         userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "p1" }]) },
         projectMember: { findMany: jest.fn().mockResolvedValue([]) },
         position: { findMany: jest.fn().mockResolvedValue([{ id: "p1", key: "contract_director" }]) }
-      };
+      });
       const guard = new PermissionGuard(
         {
           getAllAndOverride: jest.fn((key: string) =>

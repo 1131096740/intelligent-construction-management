@@ -30,7 +30,7 @@ import {
   resolveApprovalReviewIdentity,
   type FrozenApprovalNode
 } from "../../approval/approval-review-identity";
-import { Prisma } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { CompanyRoleResolverService } from "../company-role-resolver.service";
 import { loadPositionsByIdsCached } from "../position-catalog-cache";
@@ -984,8 +984,14 @@ export class PermissionGuard implements CanActivate {
     return undefined;
   }
 
+  private supportsRawSqlJoin(hasOrmFallback: boolean): boolean {
+    if (typeof this.prisma.$queryRaw !== "function") return false;
+    if (this.prisma instanceof PrismaClient) return true;
+    return !hasOrmFallback;
+  }
+
   private async extractProjectIdFromContractVersion(contractVersionId: string) {
-    if (typeof this.prisma.$queryRaw === "function") {
+    if (this.supportsRawSqlJoin(typeof this.prisma.contractVersion?.findUnique === "function")) {
       const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
         SELECT c."projectId"
         FROM "ContractVersion" cv
@@ -1011,7 +1017,7 @@ export class PermissionGuard implements CanActivate {
   }
 
   private async extractProjectIdFromContractBill(contractBillId: string) {
-    if (typeof this.prisma.$queryRaw === "function") {
+    if (this.supportsRawSqlJoin(typeof this.prisma.contractBill?.findUnique === "function")) {
       const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
         SELECT c."projectId"
         FROM "ContractBill" b
@@ -1042,7 +1048,7 @@ export class PermissionGuard implements CanActivate {
   }
 
   private async extractProjectIdFromContractNegotiationRound(roundId: string) {
-    if (typeof this.prisma.$queryRaw === "function") {
+    if (this.supportsRawSqlJoin(typeof this.prisma.contractNegotiationRound?.findUnique === "function")) {
       const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
         SELECT c."projectId"
         FROM "ContractNegotiationRound" r
@@ -1064,7 +1070,7 @@ export class PermissionGuard implements CanActivate {
   }
 
   private async extractProjectIdFromContractOfflineRevision(revisionId: string) {
-    if (typeof this.prisma.$queryRaw === "function") {
+    if (this.supportsRawSqlJoin(typeof this.prisma.contractOfflineRevision?.findUnique === "function")) {
       const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
         SELECT c."projectId"
         FROM "ContractOfflineRevision" r
@@ -1086,7 +1092,7 @@ export class PermissionGuard implements CanActivate {
   }
 
   private async extractProjectIdFromContractGeneratedDocument(documentId: string) {
-    if (typeof this.prisma.$queryRaw === "function") {
+    if (this.supportsRawSqlJoin(typeof this.prisma.contractGeneratedDocument?.findUnique === "function")) {
       const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
         SELECT c."projectId"
         FROM "ContractGeneratedDocument" d
@@ -1110,7 +1116,7 @@ export class PermissionGuard implements CanActivate {
   private async extractProjectIdFromContractDocumentDifference(
     differenceId: string
   ) {
-    if (typeof this.prisma.$queryRaw === "function") {
+    if (this.supportsRawSqlJoin(typeof this.prisma.contractDocumentDifference?.findUnique === "function")) {
       const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
         SELECT c."projectId"
         FROM "ContractDocumentDifference" diff
