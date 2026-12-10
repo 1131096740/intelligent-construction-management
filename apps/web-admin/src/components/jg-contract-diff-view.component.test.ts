@@ -114,4 +114,22 @@ describe("contract diff helper and JgContractDiffView", () => {
     const html = await renderToString(app);
     expect(html).not.toContain("合同版本变更对照");
   });
+
+  it("guards partial diff payloads without milestoneDiffs or signedChangeDiffs arrays", async () => {
+    const app = createSSRApp(JgContractDiffView, {
+      contractId: "c-partial",
+      preloaded: {
+        contractId: "c-partial",
+        hasDiff: true,
+        sourceKind: "version",
+        baseLabel: "V1",
+        targetLabel: "V2"
+      } as unknown as ContractDiffReadModel
+    });
+    app.component("t-tag", TTagStub);
+    app.component("t-checkbox", TCheckboxStub);
+    const html = await renderToString(app);
+    expect(html).toContain("合同版本变更对照");
+    expect(html).toContain("V1 → V2");
+  });
 });

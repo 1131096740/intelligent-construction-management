@@ -145,4 +145,42 @@ describe("JgApprovalRiskSummaryCard", () => {
     expect(html).toContain("FK-2026-015");
     expect(html).toContain('target="_blank"');
   });
+
+  it("renders nothing without crashing when payload is empty or lacks identity fields", async () => {
+    const app = createSSRApp(JgApprovalRiskSummaryCard, {
+      businessType: "settlement",
+      businessId: "JS-E2E-001",
+      preloaded: {} as ApprovalRiskSummary
+    });
+    app.component("t-tag", TTagStub);
+    app.component("t-alert", TAlertStub);
+    app.component("t-tooltip", TTooltipStub);
+    app.component("t-button", TButtonStub);
+    app.component("t-link", TLinkStub);
+
+    const html = await renderToString(app);
+    expect(html).not.toContain("审批风控摘要");
+  });
+
+  it("guards missing metrics, completeness, and riskFlags arrays without throwing", async () => {
+    const app = createSSRApp(JgApprovalRiskSummaryCard, {
+      businessType: "contract",
+      businessId: "HT-E2E-001",
+      preloaded: {
+        businessType: "contract",
+        businessId: "HT-E2E-001",
+        amountLabel: "合同金额",
+        overallRiskLevel: "clear"
+      } as unknown as ApprovalRiskSummary
+    });
+    app.component("t-tag", TTagStub);
+    app.component("t-alert", TAlertStub);
+    app.component("t-tooltip", TTooltipStub);
+    app.component("t-button", TButtonStub);
+    app.component("t-link", TLinkStub);
+
+    const html = await renderToString(app);
+    expect(html).toContain("审批风控摘要");
+    expect(html).toContain("风控核查正常");
+  });
 });
