@@ -39,6 +39,7 @@ import { PAYMENT_EXECUTION_SOURCE_TYPE } from "./payment-operating-source.adapte
 import { mapBigIntMoneyFieldsToApi, moneyCentsToApi } from "../money/decimal-money";
 import type { RecordPaymentExecutionDto } from "./dto/record-payment-execution.dto";
 import { assertCurrentProjectFinanceStaff } from "./payment-request-access";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import {
   assertHistoricalTakeoverPaymentReady,
   assertSignedSettlementPaymentExecutionCapacity,
@@ -277,6 +278,16 @@ export async function executePayment(
   const projectFunding = deps.projectFunding;
   const registeredCoordinates = { idempotencyKey, paymentId, actorUserId, amountCents, paidAt };
 
+  // Run off-thread bcrypt OUTSIDE the Serializable DB transaction (avoiding both CPU-in-tx
+  // and the missing-`tx` pool self-deadlock on line 330), while deferring errors until the exact
+  // post-replay check point inside `tx` where `passwordHash` is re-verified atomically.
+  const assertPasswordInTx = await prepareDeferredOutOfTxPasswordCheck(
+    deps.auth,
+    actorUserId,
+    input.confirmationPassword,
+    { passTxToLegacyMock: Boolean(registered) }
+  );
+
   try {
     const execution = await deps.prisma.$transaction(async (tx) => {
       await lockPaymentExecutionReceipt(tx, idempotencyKey);
@@ -326,8 +337,7 @@ export async function executePayment(
         return existingExecution;
       }
 
-      if (registered) await deps.auth!.confirmPassword(actorUserId, input.confirmationPassword, tx);
-      else await deps.auth!.confirmPassword(actorUserId, input.confirmationPassword);
+      await assertPasswordInTx(tx);
       const fundingScope = await tx.paymentRequest.findFirst({
         where: {
           OR: [{ id: paymentId }, { code: paymentId }]
