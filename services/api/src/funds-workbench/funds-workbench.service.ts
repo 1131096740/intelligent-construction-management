@@ -53,6 +53,7 @@ type FundRow = {
   originalDebtorCompanyId?: string | null;
   payeeIdentityKey?: string | null;
   effectivePayeeName?: string | null;
+  applicantPhoneSnapshot?: string | null;
   payeeAccountNameSnapshot?: string | null;
   payeeBankNameSnapshot?: string | null;
   payeeBankAccountSnapshot?: string | null;
@@ -179,6 +180,7 @@ export class FundsWorkbenchService {
                   id: true, code: true, claimType: true, loanFundingChannel: true, paymentSubject: true, status: true, projectId: true, reason: true,
                   companyEntityId: true, applicantUserId: true,
                   companyEntityNameSnapshot: true, paymentSubjectNameSnapshot: true, payeeNameSnapshot: true, applicantNameSnapshot: true,
+                  applicantPhoneSnapshot: true,
                   payeeAccountNameSnapshot: true, payeeBankNameSnapshot: true, payeeBankAccountSnapshot: true,
                   requestedAmountCents: true,
                   companyPayableAmountCents: true, fundedAmountCents: true, updatedAt: true
@@ -469,6 +471,7 @@ export class FundsWorkbenchService {
     id: string; code: string; claimType: string; loanFundingChannel?: string | null; paymentSubject?: string | null; status: string; projectId: string | null; reason: string;
     companyEntityId?: string | null; applicantUserId?: string | null;
     companyEntityNameSnapshot: string | null; paymentSubjectNameSnapshot: string | null; payeeNameSnapshot: string | null; applicantNameSnapshot?: string;
+    applicantPhoneSnapshot?: string | null;
     payeeAccountNameSnapshot?: string | null; payeeBankNameSnapshot?: string | null; payeeBankAccountSnapshot?: string | null;
     requestedAmountCents: bigint;
     companyPayableAmountCents: bigint; updatedAt: Date;
@@ -492,6 +495,7 @@ export class FundsWorkbenchService {
       originalDebtorCompanyId: expense.companyEntityNameSnapshot?.trim() ? (expense.companyEntityId ?? null) : null,
       payeeIdentityKey: payeeIdentity.payeeIdentityKey || null,
       effectivePayeeName: payeeIdentity.effectivePayeeName || null,
+      applicantPhoneSnapshot: expense.applicantPhoneSnapshot ?? null,
       payeeAccountNameSnapshot: expense.payeeAccountNameSnapshot ?? null,
       payeeBankNameSnapshot: expense.payeeBankNameSnapshot ?? null,
       payeeBankAccountSnapshot: expense.payeeBankAccountSnapshot ?? null

@@ -9,10 +9,41 @@ import {
 } from "./expense-claim-batch-payment";
 
 describe("expense-claim-batch-payment", () => {
-  it("normalizes names, bank accounts, and phone numbers consistently", () => {
+  it("normalizes names, bank accounts, and phone numbers consistently (including NFKC full-width)", () => {
     expect(normName("  张   三  ")).toBe("张 三");
+    expect(normName("　张　　三（ＡＢＣ）　")).toBe("张 三(ABC)");
     expect(normAcct(" 6222-0200 1234 abc ")).toBe("622202001234ABC");
+    expect(normAcct("６２２２－０２００　１２３４　ａｂｃ")).toBe("622202001234ABC");
     expect(normPhone(" 138-0000 0001 ")).toBe("13800000001");
+    expect(normPhone("１３８－００００　０００１")).toBe("13800000001");
+  });
+
+  it("matches compatibility across full-width and half-width bank/phone inputs", () => {
+    const res = validateBatchPayeeCompatibility([
+      {
+        applicantUserId: null,
+        applicantNameSnapshot: "外部张三",
+        applicantPhoneSnapshot: "138-0000-0001",
+        payeeNameSnapshot: null,
+        payeeAccountNameSnapshot: "外部张三",
+        payeeBankNameSnapshot: "建行",
+        payeeBankAccountSnapshot: "6222-0200-1234-abc"
+      },
+      {
+        applicantUserId: null,
+        applicantNameSnapshot: "　外部张三　",
+        applicantPhoneSnapshot: "１３８０００００００１",
+        payeeNameSnapshot: null,
+        payeeAccountNameSnapshot: "　外部张三　",
+        payeeBankNameSnapshot: "建行",
+        payeeBankAccountSnapshot: "６２２２　０２００　１２３４　ａｂｃ"
+      }
+    ]);
+    expect(res).toMatchObject({
+      ok: true,
+      payeeIdentityKey: "external:外部张三",
+      matchedBankAccount: "6222-0200-1234-abc"
+    });
   });
 
   it("isolates custom payees from active employee user identity", () => {
@@ -36,8 +67,8 @@ describe("expense-claim-batch-payment", () => {
         payeeAccountNameSnapshot: null
       })
     ).toEqual({
-      payeeIdentityKey: "custom:李四（代收）",
-      effectivePayeeName: "李四（代收）"
+      payeeIdentityKey: "custom:李四(代收)",
+      effectivePayeeName: "李四(代收)"
     });
 
     expect(

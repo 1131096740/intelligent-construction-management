@@ -830,4 +830,132 @@ describe("ExpenseClaimPaymentBatchService & chained funding (#710)", () => {
       })
     ).rejects.toThrow(BadRequestException);
   });
+
+  it("preview() recovers existing batch via idempotencyKey and enforces actor authorization", async () => {
+    const existingBatch = {
+      id: "batch-1",
+      code: "HBFK-2026-0001",
+      paidAt: new Date("2026-12-10T00:00:00Z"),
+      totalAmountCents: 15000n,
+      claimCount: 2,
+      scopeKey: "company:company-1",
+      accountId: "acc-1",
+      recordedByUserId: "cashier-1",
+      payeeIdentityKey: "user:emp-1",
+      payeeDisplayName: "张三",
+      executions: [
+        { id: "exec-1", expenseClaimId: "claim-1", amountCents: 10000n },
+        { id: "exec-2", expenseClaimId: "claim-2", amountCents: 5000n }
+      ]
+    };
+
+    const prismaCashier = {
+      ...makeRolePrisma("finance_staff"),
+      expenseClaimPaymentBatch: {
+        findUnique: jest.fn().mockResolvedValue(existingBatch)
+      }
+    };
+    const svcCashier = new ExpenseClaimPaymentBatchService(
+      prismaCashier as never,
+      { record: jest.fn() } as never,
+      { allocateDaily: jest.fn() } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn() } as never,
+      { generateReimbursementFinalPaymentPdf: jest.fn() } as never,
+      { confirmPassword: jest.fn() } as never
+    );
+
+    const recovered = await svcCashier.preview("cashier-1", {
+      claimIds: ["claim-1", "claim-2"],
+      idempotencyKey: "idem-recover-1"
+    });
+    expect(recovered).toMatchObject({
+      alreadyRecorded: true,
+      claimCount: 2,
+      totalAmountCents: "15000",
+      recordedBatch: {
+        id: "batch-1",
+        code: "HBFK-2026-0001",
+        totalAmountCents: "15000",
+        claimCount: 2,
+        scopeKey: "company:company-1",
+        accountId: "acc-1",
+        executions: [
+          { id: "exec-1", expenseClaimId: "claim-1", amountCents: "10000" },
+          { id: "exec-2", expenseClaimId: "claim-2", amountCents: "5000" }
+        ]
+      }
+    });
+
+    // Custodian cannot recover a company-account batch recorded by cashier-1
+    const prismaCustodian = {
+      ...makeRolePrisma("comprehensive_director"),
+      registeredFundAccount: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "acc-cash",
+          publicCashCustody: { currentCustodianId: "custodian-1" }
+        })
+      },
+      expenseClaimPaymentBatch: {
+        findUnique: jest.fn().mockResolvedValue(existingBatch)
+      }
+    };
+    const svcCustodian = new ExpenseClaimPaymentBatchService(
+      prismaCustodian as never,
+      { record: jest.fn() } as never,
+      { allocateDaily: jest.fn() } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn() } as never,
+      { generateReimbursementFinalPaymentPdf: jest.fn() } as never,
+      { confirmPassword: jest.fn() } as never
+    );
+    await expect(
+      svcCustodian.preview("custodian-1", {
+        claimIds: ["claim-1", "claim-2"],
+        idempotencyKey: "idem-recover-1"
+      })
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it("passes extended 30s timeout to prisma.$transaction in recordBatchPayment", async () => {
+    const txSpy = jest.fn().mockResolvedValue({
+      id: "batch-1",
+      code: "HBFK-1",
+      totalAmountCents: 10000n,
+      claimCount: 2,
+      voucherFileId: "file-1",
+      scopeKey: "company:c1",
+      actualPayerCompanyId: "c1",
+      actualPayerName: "一公司",
+      payeeIdentityKey: "user:u1",
+      payeeDisplayName: "张三",
+      paidAt: "2026-12-10T00:00:00.000Z",
+      executions: [],
+      claimIdsForPdf: [],
+      replayed: true
+    });
+    const prisma = {
+      ...makeRolePrisma("finance_staff"),
+      $transaction: txSpy
+    };
+    const svc = new ExpenseClaimPaymentBatchService(
+      prisma as never,
+      { record: jest.fn() } as never,
+      { allocateDaily: jest.fn() } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn() } as never,
+      { generateReimbursementFinalPaymentPdf: jest.fn() } as never,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
+    );
+    await svc.recordBatchPayment("cashier-1", {
+      idempotencyKey: "idem-tx-timeout",
+      voucherFileId: "file-1",
+      paymentMethod: "bank_transfer",
+      paidAt: "2026-12-10",
+      confirmationPassword: "pw",
+      registeredFunding: { scopeKey: "company:c1", expectedRegistrationId: "reg-1", openingTreatment: "not_included" },
+      items: [
+        { expenseClaimId: "claim-1", amountCents: "5000", sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "5000" }] },
+        { expenseClaimId: "claim-2", amountCents: "5000", sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "5000" }] }
+      ]
+    });
+    expect(txSpy).toHaveBeenCalledWith(expect.any(Function), { timeout: 30_000, maxWait: 10_000 });
+  });
 });

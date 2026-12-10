@@ -1488,6 +1488,7 @@ describe("ExpenseClaimService", () => {
     tx.expenseClaim.findUnique.mockResolvedValue(claim);
     tx.user.findUnique.mockResolvedValue({ isActive: true, passwordHash: "verified-hash" });
     tx.$queryRaw
+      .mockResolvedValueOnce([{ id: "project-1" }])
       .mockResolvedValueOnce([claim])
       .mockResolvedValueOnce([{ ...instance, currentNodeIndex: lockedNode }])
       .mockResolvedValueOnce([lockedAccount])

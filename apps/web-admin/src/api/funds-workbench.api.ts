@@ -27,6 +27,7 @@ export interface FundsWorkbenchItem {
   originalDebtorCompanyId?: string | null;
   payeeIdentityKey?: string | null;
   effectivePayeeName?: string | null;
+  applicantPhoneSnapshot?: string | null;
   payeeAccountNameSnapshot?: string | null;
   payeeBankNameSnapshot?: string | null;
   payeeBankAccountSnapshot?: string | null;

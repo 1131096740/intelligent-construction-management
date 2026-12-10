@@ -236,6 +236,24 @@ describe("expense-claim merged procurement rules (M1)", () => {
           paymentType: "company_direct"
         })
       ).toBe(false);
+      expect(
+        isUntouchedSpotPlaceholderPayment({
+          ...placeholder,
+          merchantNameSnapshot: "测试商户"
+        })
+      ).toBe(false);
+      expect(
+        isUntouchedSpotPlaceholderPayment({
+          ...placeholder,
+          lineCount: 1
+        })
+      ).toBe(false);
+      expect(
+        isUntouchedSpotPlaceholderPayment({
+          ...placeholder,
+          activeReservationCount: 1
+        })
+      ).toBe(false);
 
       const spUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
       const paymentUpdateMany = jest.fn().mockResolvedValue({ count: 1 });

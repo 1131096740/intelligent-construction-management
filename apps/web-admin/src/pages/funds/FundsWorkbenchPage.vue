@@ -9,7 +9,8 @@ import {
   MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE,
   MIN_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE,
   normAcct,
-  normName
+  normName,
+  normPhone
 } from "@jiangkong/shared-domain";
 import {
   fetchFundsWorkbench,
@@ -131,6 +132,10 @@ function rowBatchSelectionDisabledReason(row: FundsWorkbenchItem): string | null
   if (!isEligibleBatchReimbursementRow(row)) {
     return "当前报销单不可合并实付";
   }
+  const rowKey = row.payeeIdentityKey?.trim() || "";
+  if (rowKey.startsWith("external:") && !normPhone(row.applicantPhoneSnapshot) && !normAcct(row.payeeBankAccountSnapshot)) {
+    return "无账号收款人缺少联系电话和收款账号，不可合并实付";
+  }
   if (selectedMap.value.size >= MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE) {
     return `单次合并实付最多支持 ${MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE} 张报销单`;
   }
@@ -138,7 +143,6 @@ function rowBatchSelectionDisabledReason(row: FundsWorkbenchItem): string | null
   if (!anchor) return null;
 
   const anchorKey = anchor.payeeIdentityKey?.trim() || "";
-  const rowKey = row.payeeIdentityKey?.trim() || "";
   if (!anchorKey || !rowKey || anchorKey !== rowKey) {
     return "仅支持同一收款人合并实付";
   }
@@ -160,6 +164,26 @@ function rowBatchSelectionDisabledReason(row: FundsWorkbenchItem): string | null
       .find(Boolean);
     if (existingAcctName && existingAcctName !== rowAcctName) {
       return "收款户名不一致，不可合并实付";
+    }
+  }
+
+  if (anchorKey.startsWith("external:")) {
+    const rowPhone = normPhone(row.applicantPhoneSnapshot);
+    if (rowPhone) {
+      const existingPhone = selectedRows.value
+        .map((item) => normPhone(item.applicantPhoneSnapshot))
+        .find(Boolean);
+      if (existingPhone && existingPhone !== rowPhone) {
+        return "无账号收款人联系电话不一致，不可合并实付";
+      }
+    }
+    const combined = [...selectedRows.value, row];
+    const phones = combined.map((item) => normPhone(item.applicantPhoneSnapshot));
+    const accts = combined.map((item) => normAcct(item.payeeBankAccountSnapshot));
+    const allSamePhone = phones.every((p) => p.length > 0) && new Set(phones).size === 1;
+    const allSameAcct = accts.every((a) => a.length > 0) && new Set(accts).size === 1;
+    if (!allSamePhone && !allSameAcct) {
+      return "无账号收款人须全部具备一致的联系电话或一致的收款账号，不可合并实付";
     }
   }
 
@@ -190,13 +214,25 @@ const payeeQuickSelectGroups = computed(() => {
     const key = row.payeeIdentityKey?.trim();
     const payeeName = row.effectivePayeeName?.trim() || row.payeeName?.trim() || "";
     if (!key || !payeeName) continue;
-    const group = groups.get(key) ?? { key, payeeName, items: [] };
+    const candidatePhone = normPhone(row.applicantPhoneSnapshot);
     const candidateAcct = normAcct(row.payeeBankAccountSnapshot);
+    if (key.startsWith("external:") && !candidatePhone && !candidateAcct) continue;
+    const group = groups.get(key) ?? { key, payeeName, items: [] };
     const candidateAcctName = normName(row.payeeAccountNameSnapshot);
     const existingAcct = group.items.map((item) => normAcct(item.payeeBankAccountSnapshot)).find(Boolean);
     const existingAcctName = group.items.map((item) => normName(item.payeeAccountNameSnapshot)).find(Boolean);
     if (candidateAcct && existingAcct && candidateAcct !== existingAcct) continue;
     if (candidateAcctName && existingAcctName && candidateAcctName !== existingAcctName) continue;
+    if (key.startsWith("external:") && group.items.length > 0) {
+      const existingPhone = group.items.map((item) => normPhone(item.applicantPhoneSnapshot)).find(Boolean);
+      if (candidatePhone && existingPhone && candidatePhone !== existingPhone) continue;
+      const combined = [...group.items, row];
+      const phones = combined.map((item) => normPhone(item.applicantPhoneSnapshot));
+      const accts = combined.map((item) => normAcct(item.payeeBankAccountSnapshot));
+      const allSamePhone = phones.every((p) => p.length > 0) && new Set(phones).size === 1;
+      const allSameAcct = accts.every((a) => a.length > 0) && new Set(accts).size === 1;
+      if (!allSamePhone && !allSameAcct) continue;
+    }
     if (group.items.length < MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE) {
       group.items.push(row);
     }

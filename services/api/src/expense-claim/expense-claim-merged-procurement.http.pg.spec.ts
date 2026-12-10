@@ -1325,6 +1325,371 @@ acceptance(
       }
       expect((await ownerDb.generalProcurement.findUniqueOrThrow({ where: { id: gpDaily1.id } })).status).toBe("closed");
       expect((await ownerDb.generalProcurement.findUniqueOrThrow({ where: { id: gpDaily2.id } })).status).toBe("closed");
+
+      // =========================================================================
+      // Regression 1: editReturnedDraft transitions (null -> general -> spot_material)
+      // & clears costBearingCompanyEntityId while rejecting explicit non-null company
+      // =========================================================================
+      const companyVer = await ownerDb.companyEntityVersion.create({
+        data: {
+          companyEntityId: company.id,
+          versionNo: 1,
+          name: company.name,
+          unifiedSocialCreditCode: company.unifiedSocialCreditCode,
+          isActive: true,
+          action: "create",
+          actorUserId: users.chairman.id
+        }
+      });
+      await ownerDb.projectParticipatingCompany.create({
+        data: {
+          projectId: project.id,
+          companyEntityId: company.id,
+          companyEntityVersionId: companyVer.id,
+          companyNameSnapshot: company.name,
+          companyCreditCodeSnapshot: company.unifiedSocialCreditCode,
+          effectiveFrom: new Date("2026-01-01"),
+          changeReason: "#708 测试参与公司",
+          addedByUserId: users.chairman.id
+        }
+      });
+      const gpEdit = await ownerDb.generalProcurement.create({
+        data: {
+          code: `ZHCG-EDIT-${suffix}`,
+          requestKey: randomUUID(),
+          creationFingerprint: `fp-${randomUUID()}`,
+          projectId: project.id,
+          companyEntityId: company.id,
+          companyNameSnapshot: company.name,
+          applicantUserId: users.employee.id,
+          applicantNameSnapshot: users.employee.name,
+          category: "office_supplies",
+          reason: "草稿改绑综合采购",
+          estimatedAmount: "150.0000",
+          lines: gpV2.lines as object[],
+          requestProtocolVersion: 2,
+          scope: "project",
+          status: "approved_pending_procurement"
+        }
+      });
+      const spEdit = await ownerDb.spotProcurement.create({
+        data: {
+          projectId: project.id,
+          code: `LXCG-EDIT-${suffix}`,
+          applicantUserId: users.material_staff.id,
+          handlerUserId: users.material_staff.id,
+          status: "approved_in_progress"
+        }
+      });
+      const spEditVer = await ownerDb.spotProcurementVersion.create({
+        data: {
+          procurementId: spEdit.id,
+          versionNo: 1,
+          status: "approved",
+          requestProtocolVersion: 1,
+          reason: "草稿改绑零星采购",
+          handlerUserId: users.material_staff.id,
+          applicationDepartmentSnapshot: "工程部",
+          applicationNameSnapshot: users.material_staff.name,
+          purchaserNameSnapshot: users.material_staff.name,
+          purchaserDepartmentNameSnapshot: "工程部",
+          createdByUserId: users.material_staff.id
+        }
+      });
+      await ownerDb.spotProcurement.update({ where: { id: spEdit.id }, data: { currentVersionId: spEditVer.id } });
+      await ownerDb.spotProcurementLine.create({
+        data: {
+          versionId: spEditVer.id,
+          sortOrder: 1,
+          materialName: "膨胀螺栓",
+          specification: "M10",
+          unit: "盒",
+          quantity: "10",
+          unitPrice: "10",
+          amountCents: 10000n
+        }
+      });
+
+      const standaloneDraft = await request(
+        "/expense-claims",
+        "POST",
+        {
+          claimType: "reimbursement",
+          projectId: project.id,
+          paymentSubjectKind: "company",
+          companyEntityId: company.id,
+          costBearingCompanyEntityId: company.id,
+          applicantUserId: users.employee.id,
+          reason: "独立费用转采购关联",
+          requestedAmountCents: "10000",
+          lines: [baseLine]
+        },
+        users.employee.token
+      );
+      if (standaloneDraft.status !== 201) {
+        throw new Error(`standaloneDraft failed (${standaloneDraft.status}): ${JSON.stringify(standaloneDraft.body)}`);
+      }
+      expect(standaloneDraft.status).toBe(201);
+      const editClaimId = String(standaloneDraft.body.id);
+      let editUpdatedAt = String((await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: editClaimId } })).updatedAt.toISOString());
+      expect((await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: editClaimId } })).costBearingCompanyEntityId).toBe(company.id);
+
+      // Explicitly passing non-null costBearingCompanyEntityId alongside procurement links -> 400
+      const rejectNonNullBearing = await request(
+        `/expense-claims/${editClaimId}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: editUpdatedAt,
+          reason: "禁止保留成本承担公司",
+          generalProcurementIds: [gpEdit.id],
+          costBearingCompanyEntityId: company.id
+        },
+        users.employee.token
+      );
+      expect(rejectNonNullBearing.status).toBe(400);
+
+      // null -> general (must clear costBearingCompanyEntityId & update linkedProcurementKind BEFORE inserting links)
+      const switchToGp = await request(
+        `/expense-claims/${editClaimId}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: editUpdatedAt,
+          reason: "切换为综合采购报销",
+          generalProcurementIds: [gpEdit.id]
+        },
+        users.employee.token
+      );
+      expect(switchToGp.status).toBe(200);
+      const afterGpSwitch = await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: editClaimId } });
+      expect(afterGpSwitch.linkedProcurementKind).toBe("general");
+      expect(afterGpSwitch.costBearingCompanyEntityId).toBeNull();
+      editUpdatedAt = afterGpSwitch.updatedAt.toISOString();
+      const gpEditLinks = await ownerDb.expenseClaimProcurementLink.findMany({ where: { expenseClaimId: editClaimId } });
+      expect(gpEditLinks).toHaveLength(1);
+      expect(gpEditLinks[0]?.isActive).toBe(true);
+      expect(gpEditLinks[0]?.generalProcurementId).toBe(gpEdit.id);
+
+      // general -> spot_material (must release old GP link, update linkedProcurementKind, then insert SP link)
+      const switchToSp = await request(
+        `/expense-claims/${editClaimId}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: editUpdatedAt,
+          reason: "切换为零星材料报销",
+          spotProcurementIds: [spEdit.id]
+        },
+        users.employee.token
+      );
+      expect(switchToSp.status).toBe(200);
+      const afterSpSwitch = await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: editClaimId } });
+      expect(afterSpSwitch.linkedProcurementKind).toBe("spot_material");
+      expect(afterSpSwitch.costBearingCompanyEntityId).toBeNull();
+      const allEditLinks = await ownerDb.expenseClaimProcurementLink.findMany({
+        where: { expenseClaimId: editClaimId },
+        orderBy: [{ createdAt: "asc" }]
+      });
+      expect(allEditLinks.find((l) => l.generalProcurementId === gpEdit.id)?.isActive).toBe(false);
+      expect(allEditLinks.find((l) => l.generalProcurementId === gpEdit.id)?.releaseReason).toBe("draft_removed");
+      expect(allEditLinks.find((l) => l.spotProcurementId === spEdit.id)?.isActive).toBe(true);
+
+      // Submit editClaimId -> approval_pending SP link blocks Spot createVersion & voidProcurement (409)
+      const subEdit = await request(`/expense-claims/${editClaimId}/submission`, "POST", {}, users.employee.token);
+      expect(subEdit.status).toBe(201);
+      const createVerBlocked = await request(
+        `/spot-procurements/${spEdit.id}/versions`,
+        "POST",
+        {
+          changeReason: "审批中报销应拦截",
+          lines: [
+            {
+              materialName: "膨胀螺栓",
+              unit: "盒",
+              quantity: "10",
+              estimatedUnitPrice: "10",
+              estimatedAmount: "100"
+            }
+          ]
+        },
+        users.material_staff.token
+      );
+      if (createVerBlocked.status !== 409) {
+        throw new Error(`createVerBlocked failed (${createVerBlocked.status}): ${JSON.stringify(createVerBlocked.body)}`);
+      }
+      expect(createVerBlocked.status).toBe(409);
+      const voidBlocked = await request(
+        `/spot-procurements/${spEdit.id}/voiding`,
+        "POST",
+        { reason: "审批中报销应拦截撤销" },
+        users.project_manager.token
+      );
+      expect(voidBlocked.status).toBe(409);
+
+      // =========================================================================
+      // Regression 2: Concurrent review() auto-close vs manual GP/SP close race
+      // (Level 0 Project FOR UPDATE -> Level 1 GP/SP FOR UPDATE -> Level 2 Claim)
+      // =========================================================================
+      const gpRace = await ownerDb.generalProcurement.create({
+        data: {
+          code: `ZHCG-RACE-${suffix}`,
+          requestKey: randomUUID(),
+          creationFingerprint: `fp-${randomUUID()}`,
+          projectId: project.id,
+          companyEntityId: company.id,
+          companyNameSnapshot: company.name,
+          applicantUserId: users.employee.id,
+          applicantNameSnapshot: users.employee.name,
+          category: "office_supplies",
+          reason: "并发办结竞态 GP",
+          estimatedAmount: "100.0000",
+          lines: gpV2.lines as object[],
+          requestProtocolVersion: 2,
+          scope: "project",
+          status: "approved_pending_procurement"
+        }
+      });
+      const gpRaceDraft = await request(
+        "/expense-claims",
+        "POST",
+        {
+          claimType: "reimbursement",
+          generalProcurementIds: [gpRace.id],
+          projectId: project.id,
+          paymentSubjectKind: "company",
+          companyEntityId: company.id,
+          applicantUserId: users.employee.id,
+          reason: "并发办结 GP 报销",
+          requestedAmountCents: "10000",
+          lines: [baseLine]
+        },
+        users.employee.token
+      );
+      expect(gpRaceDraft.status).toBe(201);
+      const gpRaceClaimId = String(gpRaceDraft.body.id);
+      const gpRaceSub = await request(`/expense-claims/${gpRaceClaimId}/submission`, "POST", {}, users.employee.token);
+      expect(gpRaceSub.status).toBe(201);
+      const gpRaceAppId = String(gpRaceSub.body.approvalInstanceId);
+      const gpRaceNodes = (await ownerDb.approvalInstance.findUniqueOrThrow({ where: { id: gpRaceAppId } })).frozenNodes as Array<{ roleKeys: string[] }>;
+      for (const step of [
+        { role: "comprehensive_director", token: users.comprehensive_director.token },
+        { role: "project_manager", token: users.project_manager.token },
+        { role: "finance_director", token: users.finance_director.token },
+        { role: "deputy_general_manager", token: users.deputy_general_manager.token }
+      ]) {
+        const idx = gpRaceNodes.findIndex((n) => n.roleKeys.includes(step.role));
+        if (idx >= 0) {
+          expect((await request(`/expense-claims/${gpRaceClaimId}/approval`, "POST", { decision: "approve", approvalInstanceId: gpRaceAppId, approvalDutyIndex: idx }, step.token)).status).toBe(201);
+        }
+      }
+      const gpRaceChairIdx = gpRaceNodes.findIndex((n) => n.roleKeys.includes("chairman"));
+      const [gpAutoCloseRes, gpManualCloseRes] = await Promise.all([
+        request(
+          `/expense-claims/${gpRaceClaimId}/approval`,
+          "POST",
+          { decision: "approve", approvalInstanceId: gpRaceAppId, approvalDutyIndex: gpRaceChairIdx },
+          users.chairman.token
+        ),
+        request(`/general-procurements/${gpRace.id}/close`, "POST", { revision: gpRace.revision, reason: "并发手工办结" }, users.comprehensive_director.token)
+      ]);
+      expect(gpAutoCloseRes.status).toBe(201);
+      expect([200, 201, 409]).toContain(gpManualCloseRes.status);
+      expect((await ownerDb.generalProcurement.findUniqueOrThrow({ where: { id: gpRace.id } })).status).toBe("closed");
+
+      // Concurrent SP review() auto-close vs manual SP close
+      const spRaceNodes = (await ownerDb.approvalInstance.findUniqueOrThrow({ where: { id: String(subEdit.body.approvalInstanceId) } })).frozenNodes as Array<{ roleKeys: string[] }>;
+      const spRaceAppId = String(subEdit.body.approvalInstanceId);
+      for (const step of [
+        { role: "comprehensive_director", token: users.comprehensive_director.token },
+        { role: "project_manager", token: users.project_manager.token },
+        { role: "finance_director", token: users.finance_director.token }
+      ]) {
+        const idx = spRaceNodes.findIndex((n) => n.roleKeys.includes(step.role));
+        if (idx >= 0) {
+          expect((await request(`/expense-claims/${editClaimId}/approval`, "POST", { decision: "approve", approvalInstanceId: spRaceAppId, approvalDutyIndex: idx }, step.token)).status).toBe(201);
+        }
+      }
+      const spRaceChairIdx = spRaceNodes.findIndex((n) => n.roleKeys.includes("chairman"));
+      const [spAutoCloseRes, spManualCloseRes] = await Promise.all([
+        request(
+          `/expense-claims/${editClaimId}/approval`,
+          "POST",
+          { decision: "approve", approvalInstanceId: spRaceAppId, approvalDutyIndex: spRaceChairIdx },
+          users.chairman.token
+        ),
+        request(`/spot-procurements/${spEdit.id}/close`, "POST", { reason: "并发手工办结 SP" }, users.material_director.token)
+      ]);
+      expect(spAutoCloseRes.status).toBe(201);
+      expect([200, 201, 409]).toContain(spManualCloseRes.status);
+      expect((await ownerDb.spotProcurement.findUniqueOrThrow({ where: { id: spEdit.id } })).status).toBe("closed");
+
+      // =========================================================================
+      // Regression 3: #388 backfill / Step A column-filtered ExpenseClaim_lock_standalone_assignment
+      // when ProjectAffiliateAssignment already ended
+      // =========================================================================
+      const endedProj = await ownerDb.project.create({
+        data: { code: `EP707-END-${suffix}`, name: `已终止施工企业项目-${suffix}`, isActive: true }
+      });
+      const endedAssign = await ownerDb.projectAffiliateAssignment.create({
+        data: {
+          projectId: endedProj.id,
+          businessPartyId: affiliate.id,
+          businessPartyVersionId: affiliateVersion.id,
+          affiliateNameSnapshot: affiliate.name,
+          affiliateCreditCodeSnapshot: affiliate.unifiedSocialCreditCode,
+          effectiveFrom: new Date("2025-01-01"),
+          changeReason: "历史施工企业配置",
+          assignedByUserId: users.chairman.id
+        }
+      });
+      const histClaim = await ownerDb.expenseClaim.create({
+        data: {
+          code: `BX-HIST-${suffix}`,
+          claimType: "reimbursement",
+          projectId: endedProj.id,
+          companyEntityId: company.id,
+          companyEntityNameSnapshot: company.name,
+          paymentSubject: "company",
+          paymentSubjectCompanyEntityId: company.id,
+          paymentSubjectNameSnapshot: company.name,
+          applicantUserId: users.employee.id,
+          applicantNameSnapshot: users.employee.name,
+          handledByUserId: users.employee.id,
+          handledByNameSnapshot: users.employee.name,
+          reason: "历史已审批报销",
+          requestedAmountCents: 10000n,
+          loanOffsetAmountCents: 0n,
+          companyPayableAmountCents: 10000n,
+          status: "approved_pending_payment",
+          submittedAt: new Date("2025-03-01"),
+          approvedAt: new Date("2025-03-02")
+        }
+      });
+      // Simulate historical ended affiliate assignment after histClaim was already approved
+      await ownerDb.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = 'replica'`);
+        await tx.projectAffiliateAssignment.update({
+          where: { id: endedAssign.id },
+          data: {
+            endedAt: new Date("2025-06-30"),
+            endedByUserId: users.chairman.id
+          }
+        });
+      });
+      // Non-trigger column updates (such as #388 backfill updating linkedProcurementKind) MUST succeed even after assignment ended
+      await ownerDb.expenseClaim.update({
+        where: { id: histClaim.id },
+        data: { linkedProcurementKind: "general" }
+      });
+      expect((await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: histClaim.id } })).linkedProcurementKind).toBe("general");
+      // Updating trigger-filtered column (e.g. status -> voided) on an ended-assignment project MUST still invoke ExpenseClaim_lock_standalone_assignment
+      const [trigMeta] = await ownerDb.$queryRaw<Array<{ def: string }>>`
+        SELECT pg_get_triggerdef(t.oid) AS def
+        FROM pg_trigger t
+        JOIN pg_class c ON c.oid = t.tgrelid
+        WHERE c.relname = 'ExpenseClaim'
+          AND t.tgname = 'ExpenseClaim_lock_standalone_assignment'
+          AND NOT t.tgisinternal
+      `;
+      expect(trigMeta?.def).toContain('UPDATE OF "projectId", "claimType", "actualPurchaseBatchId", status, "voidedAt", "approvedAt"');
     } finally {
       await app.close();
       await ownerDb.$disconnect();

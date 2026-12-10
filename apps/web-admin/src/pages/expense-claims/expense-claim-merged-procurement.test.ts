@@ -630,6 +630,107 @@ describe("M2 多采购单合并报销前端完整链路", () => {
     expect(html).toContain("采购清单.pdf");
   });
 
+  it("ExpenseClaimDetailPage edit-draft 根据实时关联采购动态显隐成本归属并在关联采购时清空 costBearingCompanyEntityId", async () => {
+    runtime.fetchCapability.mockResolvedValue({
+      claimId: "claim-1",
+      availableActions: ["edit_returned_expense_claim"],
+      removableAttachmentIds: []
+    });
+    runtime.fetchSelectableProcurements.mockResolvedValue({
+      items: [makeSelectableItem({ id: "gp-1", code: "ZHCG-20261211-001", reason: "办公耗材" })]
+    });
+    runtime.editReturnedDraft.mockResolvedValue({
+      id: "claim-1",
+      status: "draft",
+      updatedAt: "2026-12-11T03:00:00.000Z",
+      requestedAmountCents: "24000"
+    });
+
+    const pageComponent = ExpenseClaimDetailPage as Component & {
+      setup?: NonNullable<typeof ExpenseClaimDetailPage.setup>;
+    };
+
+    // 场景 A：原本无关联采购且选了成本归属 comp-1 -> 改为关联采购后隐藏成本归属并显式清空 costBearingCompanyEntityId=null
+    const unlinkedDetail = makeDetailReadModel({
+      linkedProcurementKind: null,
+      linkedProcurementCount: 0,
+      linkedProcurements: [],
+      generalProcurement: null,
+      costBearingCompanyEntityId: "comp-1"
+    } as Partial<ExpenseClaimDetailReadModel>);
+    runtime.fetchDetail.mockResolvedValueOnce(unlinkedDetail);
+
+    const scopeA = effectScope();
+    const vmA = scopeA.run(() =>
+      pageComponent.setup!(
+        { actionPage: "edit-draft" } as never,
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      detail: { value: ExpenseClaimDetailReadModel | null };
+      draftForm: { value: { linkedProcurementKeys: string[]; costBearingCompany: string } };
+      showDraftCostBearingField: { value: boolean };
+      initReturnedDraftEditor: () => boolean;
+      saveReturnedDraft: () => Promise<void>;
+    };
+    vmA.detail.value = unlinkedDetail;
+    expect(vmA.initReturnedDraftEditor()).toBe(true);
+    await flushAll();
+    expect(vmA.showDraftCostBearingField.value).toBe(true);
+
+    vmA.draftForm.value.linkedProcurementKeys = ["general:gp-1"];
+    await flushAll();
+    expect(vmA.showDraftCostBearingField.value).toBe(false);
+
+    await vmA.saveReturnedDraft();
+    expect(runtime.editReturnedDraft).toHaveBeenCalledWith(
+      "claim-1",
+      expect.objectContaining({
+        costBearingCompanyEntityId: null,
+        generalProcurementIds: ["gp-1"]
+      })
+    );
+    scopeA.stop();
+
+    // 场景 B：原本关联采购 -> 清空关联采购后展示成本归属并提交所选成本归属主体
+    runtime.editReturnedDraft.mockClear();
+    const linkedDetail = makeDetailReadModel();
+    runtime.fetchDetail.mockResolvedValueOnce(linkedDetail);
+
+    const scopeB = effectScope();
+    const vmB = scopeB.run(() =>
+      pageComponent.setup!(
+        { actionPage: "edit-draft" } as never,
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      detail: { value: ExpenseClaimDetailReadModel | null };
+      draftForm: { value: { linkedProcurementKeys: string[]; costBearingCompany: string } };
+      showDraftCostBearingField: { value: boolean };
+      initReturnedDraftEditor: () => boolean;
+      saveReturnedDraft: () => Promise<void>;
+    };
+    vmB.detail.value = linkedDetail;
+    expect(vmB.initReturnedDraftEditor()).toBe(true);
+    await flushAll();
+    expect(vmB.showDraftCostBearingField.value).toBe(false);
+
+    vmB.draftForm.value.linkedProcurementKeys = [];
+    vmB.draftForm.value.costBearingCompany = "comp-2";
+    await flushAll();
+    expect(vmB.showDraftCostBearingField.value).toBe(true);
+
+    await vmB.saveReturnedDraft();
+    expect(runtime.editReturnedDraft).toHaveBeenCalledWith(
+      "claim-1",
+      expect.objectContaining({
+        costBearingCompanyEntityId: "comp-2",
+        generalProcurementIds: []
+      })
+    );
+    scopeB.stop();
+  });
+
   it("comprehensive_staff 具备零星材料采购工作台与台账导航只读可见性", () => {
     const paths = visibleAdminNavigationItems(["comprehensive_staff"], ["comprehensive_staff"]).map((item) => item.path);
     expect(paths).toContain("/零星采购工作台");

@@ -32,6 +32,12 @@ export class PreviewExpenseClaimPaymentBatchDto {
   @IsOptional()
   @IsUUID("4", { message: "余额核对版本标识格式不正确" })
   expectedRegistrationId?: string;
+
+  @IsOptional()
+  @IsString({ message: "幂等键必须是文字" })
+  @MinLength(1, { message: "幂等键不能为空" })
+  @MaxLength(200, { message: "幂等键长度不能超过 200" })
+  idempotencyKey?: string;
 }
 
 export class ExpenseClaimBatchSourceAllocationDto {

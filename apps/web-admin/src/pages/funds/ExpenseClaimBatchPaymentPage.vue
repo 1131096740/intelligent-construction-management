@@ -11,6 +11,7 @@ import { useAuthStore } from "../../auth/auth.store";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchExpenseClaimActionCapability,
+  fetchExpenseClaimDetail,
   previewExpenseClaimPaymentBatch,
   recordExpenseClaimPaymentBatch,
   uploadExpenseClaimPaymentBatchVoucherFile,
@@ -93,6 +94,7 @@ const actionError = ref("");
 const submitting = ref(false);
 const confirmVisible = ref(false);
 const completedResult = ref<RecordExpenseClaimPaymentBatchResult | null>(null);
+const recoveredFromReload = ref(false);
 
 const preview = ref<ExpenseClaimPaymentBatchPreviewResult | null>(null);
 const fundingAccounts = ref<FundAccount[]>([]);
@@ -348,7 +350,8 @@ watch(
 async function previewExpenseClaimPaymentBatchWithCapability(
   anchorClaimId: string,
   claimIds: string[],
-  targetScopeKey?: string
+  targetScopeKey?: string,
+  idempotencyKey?: string
 ) {
   const capability = await fetchExpenseClaimActionCapability(anchorClaimId, { scopeKey: targetScopeKey });
   const matchesRequestedClaim = capability.claimId === anchorClaimId;
@@ -359,7 +362,47 @@ async function previewExpenseClaimPaymentBatchWithCapability(
   if (!operationAllowed) {
     throw new Error("当前账号无权发起报销合并实付");
   }
-  return previewExpenseClaimPaymentBatch({ claimIds });
+  return previewExpenseClaimPaymentBatch({
+    claimIds,
+    idempotencyKey
+  });
+}
+
+function clearFrozenDraftStorage() {
+  const scope = batchStorageScope.value;
+  if (scope) {
+    sessionStorage.removeItem(scope);
+  }
+  frozenBatchDraft.value = null;
+}
+
+function applyRecoveredBatchResult(
+  batch: NonNullable<ExpenseClaimPaymentBatchPreviewResult["recordedBatch"]>,
+  accounts: FundAccount[],
+  payeeDisplayName: string,
+  payeeIdentityKey: string
+) {
+  const matchedAccount = accounts.find((acc) => acc.scopeKey === batch.scopeKey);
+  const actualPayerName =
+    matchedAccount?.name ?? (batch.scopeKey === "public_cash" ? "公共现金" : "已登记公司账户");
+  completedResult.value = {
+    id: batch.id,
+    code: batch.code,
+    totalAmountCents: batch.totalAmountCents,
+    claimCount: batch.claimCount,
+    voucherFileId: frozenBatchDraft.value?.voucherFileId ?? "",
+    scopeKey: batch.scopeKey,
+    actualPayerCompanyId: matchedAccount?.companyEntityId ?? null,
+    actualPayerName,
+    payeeIdentityKey,
+    payeeDisplayName,
+    paidAt: batch.paidAt,
+    replayed: true,
+    executions: batch.executions
+  };
+  recoveredFromReload.value = true;
+  clearFrozenDraftStorage();
+  leaveGuard.markSubmitted();
 }
 
 async function loadPage() {
@@ -377,14 +420,68 @@ async function loadPage() {
       previewExpenseClaimPaymentBatchWithCapability(
         selectedClaimIds.value[0]!,
         selectedClaimIds.value,
-        isFinanceStaff.value ? undefined : "public_cash"
+        isFinanceStaff.value ? undefined : "public_cash",
+        frozenBatchDraft.value?.idempotencyKey
       ),
       fetchFundAccounts(undefined, { includeSourceOwnership: true })
     ]);
-    preview.value = previewData;
     fundingAccounts.value = accountsData.accounts;
+    if (previewData.alreadyRecorded && previewData.recordedBatch) {
+      preview.value = null;
+      applyRecoveredBatchResult(
+        previewData.recordedBatch,
+        accountsData.accounts,
+        previewData.payeeCompatibility.effectivePayeeName,
+        previewData.payeeCompatibility.payeeIdentityKey
+      );
+      return;
+    }
+    preview.value = previewData;
     applyAutoAllocations();
   } catch (failure) {
+    if (frozenBatchDraft.value && selectedClaimIds.value[0]) {
+      try {
+        const anchorDetail = await fetchExpenseClaimDetail(selectedClaimIds.value[0]);
+        const matchedExecution = anchorDetail.paymentExecutions.find(
+          (exec) =>
+            exec.paymentBatch &&
+            (exec.paymentBatch.voucherFileId === frozenBatchDraft.value?.voucherFileId ||
+              exec.effectiveVoucherFileId === frozenBatchDraft.value?.voucherFileId)
+        );
+        if (matchedExecution?.paymentBatch) {
+          const batch = matchedExecution.paymentBatch;
+          completedResult.value = {
+            id: batch.id,
+            code: batch.code,
+            totalAmountCents: batch.totalAmountCents,
+            claimCount: batch.claimCount,
+            voucherFileId: batch.voucherFileId,
+            scopeKey: frozenBatchDraft.value.registeredFunding.scopeKey,
+            actualPayerCompanyId: matchedExecution.registeredFunding?.actualPayerCompanyId ?? null,
+            actualPayerName:
+              matchedExecution.registeredFunding?.actualPayerName ??
+              (batch.paymentChannel === "public_cash" ? "公共现金" : "已登记公司账户"),
+            payeeIdentityKey: "",
+            payeeDisplayName:
+              anchorDetail.payeeNameSnapshot || anchorDetail.applicantNameSnapshot || "收款人",
+            paidAt: batch.paidAt,
+            replayed: true,
+            executions: batch.siblingClaims.map((sibling) => ({
+              id: sibling.id,
+              expenseClaimId: sibling.id,
+              amountCents: sibling.amountCents
+            }))
+          };
+          recoveredFromReload.value = true;
+          clearFrozenDraftStorage();
+          leaveGuard.markSubmitted();
+          preview.value = null;
+          return;
+        }
+      } catch {
+        // Fall back to standard loadError display with discard option.
+      }
+    }
     loadError.value = formatUnknownApiError(failure, "读取合并实付预核对数据失败");
   } finally {
     loading.value = false;
@@ -594,13 +691,14 @@ function requestConfirmBatchPayment() {
 }
 
 function discardFrozenDraft() {
-  const scope = batchStorageScope.value;
-  if (scope) {
-    sessionStorage.removeItem(scope);
-  }
-  frozenBatchDraft.value = null;
+  clearFrozenDraftStorage();
   batchIdempotencyKey.value = crypto.randomUUID();
   actionError.value = "";
+  applyAutoAllocations();
+  if (loadError.value && !preview.value) {
+    loadError.value = "";
+    void loadPage();
+  }
 }
 
 async function executeBatchPayment() {
@@ -672,6 +770,7 @@ async function executeBatchPayment() {
     frozenBatchDraft.value = null;
     confirmVisible.value = false;
     confirmationPassword.value = "";
+    recoveredFromReload.value = false;
     completedResult.value = result;
     leaveGuard.markSubmitted();
     void MessagePlugin.success(`合并实付已登记（批次号 ${result.code}）`);
@@ -714,11 +813,27 @@ function goBack() {
       </template>
     </t-alert>
 
+    <t-alert
+      v-if="loadError && frozenBatchDraft && !claimCountError"
+      theme="warning"
+      message="检测到本机暂存的合并实付草稿与当前单据状态冲突或已过期，您可以放弃本地暂存草稿后重新加载。"
+    >
+      <template #operation>
+        <t-button
+          size="small"
+          variant="outline"
+          @click="discardFrozenDraft"
+        >
+          放弃本地暂存草稿
+        </t-button>
+      </template>
+    </t-alert>
+
     <JgResultState
-      v-else
+      v-if="!claimCountError"
       :loading="loading"
       :error="loadError"
-      :has-results="Boolean(preview)"
+      :has-results="Boolean(preview || completedResult)"
       empty-title="未找到可合并实付的报销单"
       empty-description="请返回统一资金办理工作台重新勾选同一收款人的待付报销单。"
       @retry="loadPage"
@@ -729,7 +844,9 @@ function goBack() {
       >
         <t-alert
           theme="success"
-          :message="`合并实付登记完成！批次号 ${completedResult.code} · 实付总额 ¥${centsTextToYuanText(completedResult.totalAmountCents)} · 共 ${completedResult.claimCount} 张报销单`"
+          :message="recoveredFromReload
+            ? `该合并实付批次已登记完成（批次号 ${completedResult.code} · 实付总额 ¥${centsTextToYuanText(completedResult.totalAmountCents)} · 共 ${completedResult.claimCount} 张报销单）`
+            : `合并实付登记完成！批次号 ${completedResult.code} · 实付总额 ¥${centsTextToYuanText(completedResult.totalAmountCents)} · 共 ${completedResult.claimCount} 张报销单`"
         />
         <div class="batch-payment__done-meta">
           <span>实际付款账户：{{ completedResult.actualPayerName }}</span>

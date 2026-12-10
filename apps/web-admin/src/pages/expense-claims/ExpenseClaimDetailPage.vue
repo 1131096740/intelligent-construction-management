@@ -905,6 +905,15 @@ const draftProcurementLinksChanged = computed(() => {
   if (original.length !== current.length) return true;
   return original.some((key, index) => current[index] !== key);
 });
+const showDraftCostBearingField = computed(() => Boolean(
+  detail.value &&
+  detail.value.claimType !== "loan" &&
+  detail.value.projectId &&
+  !detail.value.actualPurchaseBatchId &&
+  (detail.value.claimType === "reimbursement"
+    ? draftForm.value.linkedProcurementKeys.length === 0
+    : !detail.value.generalProcurement && !detail.value.spotProcurement)
+));
 
 async function loadDraftSelectableProcurements(row: ExpenseClaimDetailReadModel) {
   draftSelectableProcurementsLoading.value = true;
@@ -1057,8 +1066,16 @@ async function saveReturnedDraft() {
         payload.companyEntityId = parsedSubject.companyEntityId;
       }
     }
-    if (row.claimType !== "loan" && row.projectId && !row.actualPurchaseBatchId && !row.generalProcurement && !row.spotProcurement && !row.linkedProcurementKind && costBearingCompany !== "organization") {
-      payload.costBearingCompanyEntityId = costBearingCompany === "pending" ? null : costBearingCompany;
+    if (row.claimType !== "loan" && row.projectId && !row.actualPurchaseBatchId) {
+      if (row.claimType === "reimbursement") {
+        if (draftForm.value.linkedProcurementKeys.length > 0) {
+          payload.costBearingCompanyEntityId = null;
+        } else if (costBearingCompany !== "organization") {
+          payload.costBearingCompanyEntityId = costBearingCompany === "pending" ? null : costBearingCompany;
+        }
+      } else if (!row.generalProcurement && !row.spotProcurement && costBearingCompany !== "organization") {
+        payload.costBearingCompanyEntityId = costBearingCompany === "pending" ? null : costBearingCompany;
+      }
     }
     if (row.claimType === "reimbursement" && !row.actualPurchaseBatchId && draftProcurementLinksChanged.value) {
       const keys = draftForm.value.linkedProcurementKeys;
@@ -2221,7 +2238,7 @@ watch(
                     />
                   </t-form-item>
                   <t-form-item
-                    v-if="detail.claimType !== 'loan' && detail.projectId && !detail.actualPurchaseBatchId && !detail.generalProcurement && !detail.spotProcurement && !detail.linkedProcurementKind"
+                    v-if="showDraftCostBearingField"
                     label="成本归属"
                   >
                     <t-select

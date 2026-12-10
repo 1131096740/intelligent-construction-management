@@ -181,6 +181,60 @@ describe("GeneralProcurement 合并报销台账与详情页", () => {
     scope.stop();
   });
 
+  it("gpPageFootData 在真实后端返回合并整单 actualAmountCents=null 时正确展示不含合并整单汇总", () => {
+    const scope = effectScope();
+    const setupResult = scope.run(() =>
+      GeneralProcurementWorkbenchPage.setup!(
+        {},
+        { attrs: {}, slots: {}, emit: () => undefined, expose: () => undefined }
+      )
+    ) as unknown as {
+      rows: { value: ProcurementListItem[] };
+      gpPageFootData: { value: Array<Record<string, unknown>> };
+    };
+
+    const mergedSummary = {
+      claimId: "claim-merged-null-1",
+      claimCode: "BX-MERGED-NULL-1",
+      claimStatus: "paid",
+      applicantName: "张三",
+      payeeName: "张三",
+      totalAmountCents: "30000",
+      linkedProcurementCount: 2,
+      isMergedReimbursement: true
+    };
+    const mergedRow1 = makeListItem({
+      id: "gp-m1",
+      estimatedAmount: "100.00",
+      actualAmountCents: null,
+      mergedReimbursement: mergedSummary,
+      canAdvanceReimburse: false
+    });
+    const mergedRow2 = makeListItem({
+      id: "gp-m2",
+      estimatedAmount: "200.00",
+      actualAmountCents: null,
+      mergedReimbursement: mergedSummary,
+      canAdvanceReimburse: false
+    });
+
+    setupResult.rows.value = [mergedRow1, mergedRow2];
+    expect(setupResult.gpPageFootData.value[0]?.estimatedAmount).toBe("¥300.00");
+    expect(setupResult.gpPageFootData.value[0]?.actualAmount).toBe("—（含合并整单）");
+
+    const singleRow = makeListItem({
+      id: "gp-single",
+      estimatedAmount: "80.00",
+      actualAmountCents: "5000",
+      mergedReimbursement: null,
+      canAdvanceReimburse: false
+    });
+    setupResult.rows.value = [mergedRow1, mergedRow2, singleRow];
+    expect(setupResult.gpPageFootData.value[0]?.estimatedAmount).toBe("¥380.00");
+    expect(setupResult.gpPageFootData.value[0]?.actualAmount).toBe("¥50.00（不含合并整单）");
+    scope.stop();
+  });
+
   it("GeneralProcurementDetailPage 渲染 MergedReimbursementNoticeCard 醒目提示与免误解说明", async () => {
     const pageComponent = GeneralProcurementDetailPage as Component & {
       setup?: NonNullable<typeof GeneralProcurementDetailPage.setup>;

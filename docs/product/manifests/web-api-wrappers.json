@@ -8726,7 +8726,8 @@
         "apps/web-admin/src/api/expense-claim.api.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+        "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+        "apps/web-admin/src/pages/funds/ExpenseClaimBatchPaymentPage.vue"
       ],
       "unreachableConsumers": []
     },
@@ -8934,7 +8935,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1044,
+          "sourceLine": 1060,
           "method": "POST",
           "path": "/expense-claims/payment-batches/preview",
           "normalizedPath": "/expense-claims/payment-batches/preview",
@@ -9044,7 +9045,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1132,
+          "sourceLine": 1148,
           "method": "POST",
           "path": "/expense-claims/payment-batches",
           "normalizedPath": "/expense-claims/payment-batches",
@@ -9272,7 +9273,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 1068,
+          "sourceLine": 1084,
           "method": "POST",
           "path": "/expense-claims/payment-batches/voucher-file-uploads",
           "normalizedPath": "/expense-claims/payment-batches/voucher-file-uploads",
@@ -11362,7 +11363,7 @@
       "requests": [
         {
           "kind": "main",
-          "sourceLine": 48,
+          "sourceLine": 49,
           "method": "GET",
           "path": "/funds-workbench",
           "normalizedPath": "/funds-workbench",

@@ -26,6 +26,7 @@ export interface UntouchedSpotPaymentLike {
   status: string;
   draftOrigin?: string | null;
   paymentType?: string | null;
+  merchantNameSnapshot?: string | null;
   payeeNameSnapshot?: string | null;
   settlementAmountCents: bigint;
   companyPaymentAmountCents: bigint;
@@ -36,6 +37,10 @@ export interface UntouchedSpotPaymentLike {
   paidAmountCents: bigint;
   executedSupplierBalanceAmountCents: bigint;
   canceledAmountCents: bigint;
+  lineCount?: number;
+  channelCount?: number;
+  attachmentCount?: number;
+  activeReservationCount?: number;
 }
 
 export interface LinkedProcurementSummary {
@@ -80,6 +85,7 @@ export const UNTOUCHED_SPOT_PLACEHOLDER_SQL = Prisma.sql`(
   spp."draftOrigin" = 'auto_after_procurement_approval'
   AND spp."status" = 'draft'
   AND spp."paymentType" IS NULL
+  AND spp."merchantNameSnapshot" IS NULL
   AND spp."payeeNameSnapshot" IS NULL
   AND spp."settlementAmountCents" = 0
   AND spp."companyPaymentAmountCents" = 0
@@ -90,6 +96,10 @@ export const UNTOUCHED_SPOT_PLACEHOLDER_SQL = Prisma.sql`(
   AND spp."paidAmountCents" = 0
   AND spp."executedSupplierBalanceAmountCents" = 0
   AND spp."canceledAmountCents" = 0
+  AND NOT EXISTS (SELECT 1 FROM "SpotProcurementPaymentLine" l WHERE l."paymentId" = spp."id")
+  AND NOT EXISTS (SELECT 1 FROM "SpotProcurementPaymentChannel" ch WHERE ch."paymentId" = spp."id")
+  AND NOT EXISTS (SELECT 1 FROM "SpotProcurementPaymentAttachment" att WHERE att."paymentId" = spp."id")
+  AND NOT EXISTS (SELECT 1 FROM "SupplierBalanceReservation" r WHERE r."paymentId" = spp."id" AND r."status" <> 'released')
 )`;
 
 export function isUntouchedSpotPlaceholderPayment(
@@ -99,6 +109,7 @@ export function isUntouchedSpotPlaceholderPayment(
     payment.draftOrigin === "auto_after_procurement_approval" &&
     payment.status === "draft" &&
     payment.paymentType == null &&
+    payment.merchantNameSnapshot == null &&
     payment.payeeNameSnapshot == null &&
     payment.settlementAmountCents === 0n &&
     payment.companyPaymentAmountCents === 0n &&
@@ -108,7 +119,71 @@ export function isUntouchedSpotPlaceholderPayment(
     payment.actualPurchaseBatchId == null &&
     payment.paidAmountCents === 0n &&
     payment.executedSupplierBalanceAmountCents === 0n &&
-    payment.canceledAmountCents === 0n
+    payment.canceledAmountCents === 0n &&
+    (payment.lineCount ?? 0) === 0 &&
+    (payment.channelCount ?? 0) === 0 &&
+    (payment.attachmentCount ?? 0) === 0 &&
+    (payment.activeReservationCount ?? 0) === 0
+  );
+}
+
+async function withSpotPlaceholderChildCounts<T extends UntouchedSpotPaymentLike & { id?: string }>(
+  tx: TxLike,
+  payments: readonly T[]
+): Promise<T[]> {
+  const candidateIds = payments
+    .filter((p): p is T & { id: string } => Boolean(p.id) && isUntouchedSpotPlaceholderPayment(p))
+    .map((p) => p.id);
+  if (candidateIds.length === 0) {
+    return [...payments];
+  }
+  const [lines, channels, attachments, reservations] = await Promise.all([
+    typeof tx.spotProcurementPaymentLine?.findMany === "function"
+      ? tx.spotProcurementPaymentLine.findMany({
+          where: { paymentId: { in: candidateIds } },
+          select: { paymentId: true }
+        })
+      : Promise.resolve([]),
+    typeof tx.spotProcurementPaymentChannel?.findMany === "function"
+      ? tx.spotProcurementPaymentChannel.findMany({
+          where: { paymentId: { in: candidateIds } },
+          select: { paymentId: true }
+        })
+      : Promise.resolve([]),
+    typeof tx.spotProcurementPaymentAttachment?.findMany === "function"
+      ? tx.spotProcurementPaymentAttachment.findMany({
+          where: { paymentId: { in: candidateIds } },
+          select: { paymentId: true }
+        })
+      : Promise.resolve([]),
+    typeof tx.supplierBalanceReservation?.findMany === "function"
+      ? tx.supplierBalanceReservation.findMany({
+          where: { paymentId: { in: candidateIds }, status: { not: "released" } },
+          select: { paymentId: true }
+        })
+      : Promise.resolve([])
+  ]);
+  const countBy = (rows: ReadonlyArray<{ paymentId: string }>) => {
+    const map = new Map<string, number>();
+    for (const row of rows) {
+      map.set(row.paymentId, (map.get(row.paymentId) ?? 0) + 1);
+    }
+    return map;
+  };
+  const lineMap = countBy(lines);
+  const channelMap = countBy(channels);
+  const attMap = countBy(attachments);
+  const resMap = countBy(reservations);
+  return payments.map((p) =>
+    p.id
+      ? {
+          ...p,
+          lineCount: lineMap.get(p.id) ?? 0,
+          channelCount: channelMap.get(p.id) ?? 0,
+          attachmentCount: attMap.get(p.id) ?? 0,
+          activeReservationCount: resMap.get(p.id) ?? 0
+        }
+      : p
   );
 }
 
@@ -756,11 +831,13 @@ export async function validateEligibleProcurementsForReimbursement(
               status: { notIn: ["voided", "invalidated", "rejected"] }
             },
             select: {
+              id: true,
               procurementId: true,
               code: true,
               status: true,
               draftOrigin: true,
               paymentType: true,
+              merchantNameSnapshot: true,
               payeeNameSnapshot: true,
               settlementAmountCents: true,
               companyPaymentAmountCents: true,
@@ -833,7 +910,8 @@ export async function validateEligibleProcurementsForReimbursement(
       `零星材料采购申请 ${sp?.code ?? ""} 已被报销单 ${activeLink.expenseClaim.code} 占用，请勿重复选择`
     );
   }
-  for (const payment of spPayments) {
+  const spPaymentsChecked = await withSpotPlaceholderChildCounts(tx, spPayments);
+  for (const payment of spPaymentsChecked) {
     if (!isUntouchedSpotPlaceholderPayment(payment)) {
       const sp = rowById.get(payment.procurementId);
       throw new ConflictException(
@@ -878,39 +956,43 @@ export async function syncDraftProcurementLinksInTransaction(
     claimId: string;
     actorUserId: string;
     targetLinks: NormalizedProcurementLinkInput | null;
+    phase?: "all" | "release_removed" | "upsert_targets";
   }
 ): Promise<void> {
+  const phase = params.phase ?? "all";
   const existingLinks = await readActiveProcurementLinksForClaim(tx, params.claimId);
   const now = new Date();
   const targetKind = params.targetLinks?.kind ?? null;
   const targetIds = params.targetLinks?.ids ?? [];
   const targetIdSet = new Set(targetIds);
 
-  // Release any removed or kind-switched links BEFORE inserting new ones
-  const linkIdsToRelease = existingLinks
-    .filter((link) => {
-      if (!targetKind || link.procurementKind !== targetKind) {
-        return true;
-      }
-      const targetId = link.generalProcurementId ?? link.spotProcurementId;
-      return !targetId || !targetIdSet.has(targetId);
-    })
-    .map((link) => link.id);
+  if (phase !== "upsert_targets") {
+    // Release any removed or kind-switched links BEFORE ExpenseClaim.linkedProcurementKind changes
+    const linkIdsToRelease = existingLinks
+      .filter((link) => {
+        if (!targetKind || link.procurementKind !== targetKind) {
+          return true;
+        }
+        const targetId = link.generalProcurementId ?? link.spotProcurementId;
+        return !targetId || !targetIdSet.has(targetId);
+      })
+      .map((link) => link.id);
 
-  if (linkIdsToRelease.length > 0) {
-    await tx.expenseClaimProcurementLink.updateMany({
-      where: { id: { in: linkIdsToRelease }, isActive: true },
-      data: {
-        isActive: false,
-        releasedAt: now,
-        releasedByUserId: params.actorUserId,
-        releaseReason: "draft_removed",
-        updatedAt: now
-      }
-    });
+    if (linkIdsToRelease.length > 0) {
+      await tx.expenseClaimProcurementLink.updateMany({
+        where: { id: { in: linkIdsToRelease }, isActive: true },
+        data: {
+          isActive: false,
+          releasedAt: now,
+          releasedByUserId: params.actorUserId,
+          releaseReason: "draft_removed",
+          updatedAt: now
+        }
+      });
+    }
   }
 
-  if (!targetKind || targetIds.length === 0) {
+  if (phase === "release_removed" || !targetKind || targetIds.length === 0) {
     return;
   }
 
@@ -1152,6 +1234,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
         status: true,
         draftOrigin: true,
         paymentType: true,
+        merchantNameSnapshot: true,
         payeeNameSnapshot: true,
         settlementAmountCents: true,
         companyPaymentAmountCents: true,
@@ -1170,9 +1253,10 @@ export async function autoCloseLinkedProcurementsOnApproval(
     })
   ]);
 
+  const spPaymentsChecked = await withSpotPlaceholderChildCounts(tx, spPayments);
   const spById = new Map(sps.map((s) => [s.id, s]));
-  const paymentsBySpId = new Map<string, typeof spPayments>();
-  for (const payment of spPayments) {
+  const paymentsBySpId = new Map<string, typeof spPaymentsChecked>();
+  for (const payment of spPaymentsChecked) {
     const list = paymentsBySpId.get(payment.procurementId) ?? [];
     list.push(payment);
     paymentsBySpId.set(payment.procurementId, list);

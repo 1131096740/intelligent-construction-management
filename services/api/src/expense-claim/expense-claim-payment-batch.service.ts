@@ -124,6 +124,72 @@ export class ExpenseClaimPaymentBatchService {
       throw new ForbiddenException("当前账号缺少执行合并实付的权限");
     }
 
+    const previewIdempotencyKey = input.idempotencyKey?.trim();
+    if (previewIdempotencyKey) {
+      const existing = await this.prisma.expenseClaimPaymentBatch?.findUnique({
+        where: { idempotencyKey: previewIdempotencyKey },
+        select: {
+          id: true,
+          code: true,
+          paidAt: true,
+          totalAmountCents: true,
+          claimCount: true,
+          scopeKey: true,
+          accountId: true,
+          recordedByUserId: true,
+          payeeIdentityKey: true,
+          payeeDisplayName: true,
+          executions: {
+            select: {
+              id: true,
+              expenseClaimId: true,
+              amountCents: true
+            },
+            orderBy: { expenseClaimId: "asc" }
+          }
+        }
+      });
+      if (existing) {
+        const canRecover =
+          existing.recordedByUserId === actorUserId ||
+          globalRoles.includes("finance_staff") ||
+          globalRoles.includes("finance_director") ||
+          globalRoles.includes("finance_accountant") ||
+          (isCustodian && existing.scopeKey === "public_cash");
+        if (!canRecover) {
+          throw new ForbiddenException("当前账号无权查看该合并实付批次结果");
+        }
+        return {
+          alreadyRecorded: true,
+          recordedBatch: {
+            id: existing.id,
+            code: existing.code,
+            paidAt: existing.paidAt.toISOString(),
+            totalAmountCents: moneyCentsToApi(existing.totalAmountCents),
+            claimCount: existing.claimCount,
+            scopeKey: existing.scopeKey,
+            accountId: existing.accountId,
+            executions: existing.executions.map((exec) => ({
+              id: exec.id,
+              expenseClaimId: exec.expenseClaimId,
+              amountCents: moneyCentsToApi(exec.amountCents)
+            }))
+          },
+          claimCount: existing.claimCount,
+          totalAmountCents: moneyCentsToApi(existing.totalAmountCents),
+          payeeCompatibility: {
+            payeeIdentityKey: existing.payeeIdentityKey,
+            effectivePayeeName: existing.payeeDisplayName,
+            matchedAccountName: null,
+            matchedBankName: null,
+            matchedBankAccount: null,
+            missingBankAccountCount: 0
+          },
+          claims: []
+        };
+      }
+    }
+
     const claims = await this.prisma.expenseClaim.findMany({
       where: { id: { in: claimIds } },
       select: {
@@ -867,7 +933,7 @@ export class ExpenseClaimPaymentBatchService {
           claimIdsForPdf: sortedClaimIds,
           replayed: false
         };
-      }),
+      }, { timeout: 30_000, maxWait: 10_000 }),
       "合并实付遇到参与公司并发变化，请刷新后重试"
     );
 

@@ -47,17 +47,17 @@ export type BatchPayeeCompatibilityResult =
 
 export function normName(value: string | null | undefined): string {
   if (typeof value !== "string") return "";
-  return value.trim().replace(/\s+/gu, " ");
+  return value.normalize("NFKC").trim().replace(/\s+/gu, " ");
 }
 
 export function normAcct(value: string | null | undefined): string {
   if (typeof value !== "string") return "";
-  return value.trim().replace(/[\s-]+/gu, "").toUpperCase();
+  return value.normalize("NFKC").trim().replace(/[\s-]+/gu, "").toUpperCase();
 }
 
 export function normPhone(value: string | null | undefined): string {
   if (typeof value !== "string") return "";
-  return value.trim().replace(/[\s-]+/gu, "");
+  return value.normalize("NFKC").trim().replace(/[\s-]+/gu, "");
 }
 
 export function computeExpensePayeeIdentity(

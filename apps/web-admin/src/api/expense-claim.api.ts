@@ -991,6 +991,7 @@ export interface PreviewExpenseClaimPaymentBatchInput {
   claimIds: string[];
   scopeKey?: string;
   expectedRegistrationId?: string;
+  idempotencyKey?: string;
 }
 
 export interface ExpenseClaimPaymentBatchPreviewClaim {
@@ -1025,6 +1026,21 @@ export interface ExpenseClaimPaymentBatchPreviewClaim {
 }
 
 export interface ExpenseClaimPaymentBatchPreviewResult {
+  alreadyRecorded?: boolean;
+  recordedBatch?: {
+    id: string;
+    code: string;
+    paidAt: string;
+    totalAmountCents: string;
+    claimCount: number;
+    scopeKey: string;
+    accountId: string;
+    executions: Array<{
+      id: string;
+      expenseClaimId: string;
+      amountCents: string;
+    }>;
+  };
   claimCount: number;
   totalAmountCents: string;
   payeeCompatibility: {

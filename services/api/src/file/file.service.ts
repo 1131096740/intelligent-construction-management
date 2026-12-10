@@ -2832,7 +2832,6 @@ export class FileService {
         UNION ALL SELECT 1 FROM "ProjectExpenseRequest" WHERE "attachmentFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "GeneralProcurement" WHERE "archiveFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ExpenseClaimAttachment" WHERE "fileId" = ${fileId}
-        UNION ALL SELECT 1 FROM "ExpenseClaimPaymentExecution" WHERE "voucherFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ProjectExpenseExecution" WHERE "voucherFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ProjectReceipt" WHERE "voucherFileId" = ${fileId}
         UNION ALL SELECT 1 FROM "ProjectProxyPayment" WHERE "voucherFileId" = ${fileId}
@@ -2861,9 +2860,14 @@ export class FileService {
       temporaryContractAdvanceAttachment?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceAttachment"]["findFirst"] };
       temporaryContractAdvanceExecution?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceExecution"]["findFirst"] };
       temporaryContractAdvanceRefund?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceRefund"]["findFirst"] };
+      expenseClaimPaymentExecution?: { findFirst?: Prisma.TransactionClient["expenseClaimPaymentExecution"]["findFirst"] };
       expenseClaimPaymentBatch?: { findFirst?: Prisma.TransactionClient["expenseClaimPaymentBatch"]["findFirst"] };
     };
     try {
+      if (typeof tempClient.expenseClaimPaymentExecution?.findFirst === "function") {
+        const hit = await tempClient.expenseClaimPaymentExecution.findFirst({ where: { voucherFileId: fileId }, select: { id: true } });
+        if (hit) return true;
+      }
       if (typeof tempClient.expenseClaimPaymentBatch?.findFirst === "function") {
         const hit = await tempClient.expenseClaimPaymentBatch.findFirst({ where: { voucherFileId: fileId }, select: { id: true } });
         if (hit) return true;

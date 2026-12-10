@@ -2354,10 +2354,13 @@ export class ExpenseClaimService {
             allowSameScopeCompanyDaily: true
           });
         }
+        // Phase (a): Release removed/switched active links BEFORE updating ExpenseClaim.linkedProcurementKind
+        // so ExpenseClaim_linked_procurement_guard allows the kind transition.
         await syncDraftProcurementLinksInTransaction(tx, {
           claimId: claim.id,
           actorUserId,
-          targetLinks: patchedLinks
+          targetLinks: patchedLinks,
+          phase: "release_removed"
         });
       } else if (claim.linkedProcurementKind && currentActiveLinks.length > 0) {
         const retainedIds = currentActiveLinks
@@ -2405,7 +2408,9 @@ export class ExpenseClaimService {
       const effectiveCostBearingUpdate =
         input.costBearingCompanyEntityId !== undefined
           ? input.costBearingCompanyEntityId
-          : claim.projectId && effectiveCompanyId === null && !claim.costBearingCompanySpecified
+          : claim.projectId &&
+              (nextLinkedProcurementKind !== null ||
+                (effectiveCompanyId === null && !claim.costBearingCompanySpecified))
             ? null
             : undefined;
       const costBearingCompany = claim.claimType === "loan"
@@ -2453,6 +2458,7 @@ export class ExpenseClaimService {
               : {})
           }
         : {};
+      // Phase (b): Update ExpenseClaim (including linkedProcurementKind & clearing costBearingCompanyEntityId)
       const updated = await tx.expenseClaim.update({
         where: { id: claimId },
         data: {
@@ -2462,6 +2468,9 @@ export class ExpenseClaimService {
           ...(hasLinkPatch ? { linkedProcurementKind: nextLinkedProcurementKind } : {}),
           ...paymentSubjectUpdate,
           ...costBearingCompany,
+          ...(nextLinkedProcurementKind !== null && claim.claimType !== "loan"
+            ? { costBearingCompanyEntityId: null }
+            : {}),
           ...payeeDraftPatch,
           ...incidentalCategoryPatch,
           ...loanDraftPatch,
@@ -2469,6 +2478,16 @@ export class ExpenseClaimService {
         },
         select: { id: true, status: true, updatedAt: true, requestedAmountCents: true, requestedAmountYuan: true }
       });
+      // Phase (c): Insert new target links AFTER ExpenseClaim.linkedProcurementKind is updated
+      // so jg_guard_expense_claim_procurement_link() sees the matching linkedProcurementKind.
+      if (hasLinkPatch) {
+        await syncDraftProcurementLinksInTransaction(tx, {
+          claimId: claim.id,
+          actorUserId,
+          targetLinks: patchedLinks,
+          phase: "upsert_targets"
+        });
+      }
       await this.audit.record(tx, {
         actorUserId, action: "expense_claim.draft.edit_returned", businessType: "expense_claim", businessId: claimId,
         metadata: { previousAmountCents: claim.requestedAmountCents.toString(), requestedAmountCents: requestedAmountCents.toString(), ...(requestedAmountYuan === undefined ? {} : { previousAmountYuan: claim.requestedAmountYuan?.toFixed(4) ?? formatMoneyCentsAsPlainYuan(claim.requestedAmountCents), requestedAmountYuan, numericProtocolVersion: 2 }) }
@@ -2754,22 +2773,23 @@ export class ExpenseClaimService {
     let notificationQueued = false;
     const result = await translateProjectOperatingSerializationConflict(
       this.prisma.$transaction(async (tx) => {
-      const preLinks = await readActiveProcurementLinksForClaim(tx, claimId);
-      let preProjectId: string | null | undefined;
+      const [preLinks, preClaim] = await Promise.all([
+        readActiveProcurementLinksForClaim(tx, claimId),
+        typeof tx.expenseClaim?.findUnique === "function"
+          ? tx.expenseClaim.findUnique({
+              where: { id: claimId },
+              select: { projectId: true }
+            })
+          : Promise.resolve(null)
+      ]);
+      const preProjectId = preClaim ? (preClaim.projectId ?? null) : undefined;
+      if (preProjectId) {
+        await lockMasterDataRow(tx, "Project", preProjectId, "update");
+      }
       const preGpIds = preLinks.map((l) => l.generalProcurementId).filter((v): v is string => Boolean(v));
       const preSpIds = preLinks.map((l) => l.spotProcurementId).filter((v): v is string => Boolean(v));
-      if (preLinks.length > 0) {
-        const preClaim = await tx.expenseClaim.findUnique({
-          where: { id: claimId },
-          select: { projectId: true }
-        });
-        preProjectId = preClaim?.projectId ?? null;
-        if (preProjectId) {
-          await lockMasterDataRow(tx, "Project", preProjectId, "share");
-        }
-        if (preGpIds.length) await lockProcurementsInCanonicalOrder(tx, "general", preGpIds);
-        if (preSpIds.length) await lockProcurementsInCanonicalOrder(tx, "spot_material", preSpIds);
-      }
+      if (preGpIds.length) await lockProcurementsInCanonicalOrder(tx, "general", preGpIds);
+      if (preSpIds.length) await lockProcurementsInCanonicalOrder(tx, "spot_material", preSpIds);
       const claims = await tx.$queryRaw<Array<{
         id: string; code?: string; claimType: string; status: string; projectId: string | null; actualPurchaseBatchId: string | null; generalProcurementId: string | null; linkedProcurementKind?: string | null; approvalInstanceId: string | null; applicantUserId: string | null; handledByUserId: string; factWitnessUserId: string | null; requestedAmountCents: bigint; loanOffsetAmountCents: bigint; companyPayableAmountCents: bigint; approvedAt: Date | null; voidedAt: Date | null; fundedAmountCents: bigint; costBearingCompanySpecified: boolean; costBearingCompanyEntityId: string | null;
       }>>(Prisma.sql`SELECT "id", "code", "claimType", "status", "projectId", "actualPurchaseBatchId", "generalProcurementId", "linkedProcurementKind", "approvalInstanceId", "applicantUserId", "handledByUserId", "factWitnessUserId", "requestedAmountCents", "loanOffsetAmountCents", "companyPayableAmountCents", "approvedAt", "voidedAt", "fundedAmountCents", "costBearingCompanySpecified", "costBearingCompanyEntityId" FROM "ExpenseClaim" WHERE "id" = ${claimId} FOR UPDATE`);
