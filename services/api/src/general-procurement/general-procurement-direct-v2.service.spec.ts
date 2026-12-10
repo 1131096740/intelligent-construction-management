@@ -1,10 +1,12 @@
-import { ConflictException, ForbiddenException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { additionalApprovalFacts } from "../approval/approval-business-facts";
 import { ExpenseClaimService } from "../expense-claim/expense-claim.service";
+import { canReadGeneralProcurement } from "./general-procurement-access";
 import { prepareProcurementPayment } from "./general-procurement-payment";
 import { generalRequestCanRead } from "./general-procurement-request-access";
 import { GeneralProcurementRequestService } from "./general-procurement-request.service";
+import { GeneralProcurementService } from "./general-procurement.service";
 
 describe("GeneralProcurement direct V2 payment, advance reimbursement, closure, finance read, and PDF facts", () => {
   it("allows finance_director, finance_accountant, and finance_staff to read V2 general procurement applications", () => {
@@ -184,6 +186,7 @@ describe("GeneralProcurement direct V2 payment, advance reimbursement, closure, 
         $queryRaw: jest
           .fn()
           .mockResolvedValue([])
+          .mockResolvedValueOnce([{ id: claim.generalProcurementId ?? claim.spotProcurementId }])
           .mockResolvedValueOnce([claim]),
         expenseClaim: {
           findUnique: jest
@@ -362,5 +365,473 @@ describe("GeneralProcurement direct V2 payment, advance reimbursement, closure, 
         { label: "采购清单第 1 项", value: "笔记本电脑（32G/1T） · 2台 · 预计 12000 元" }
       ])
     );
+  });
+
+  it("unlocks V1 archived 0.10 yuan general procurement for single/multiple 80.50+ yuan payments and aligns V2 permission matrix", async () => {
+    const runV1Payment = async (opts: {
+      status?: string;
+      actorId: string;
+      globalRoles?: string[];
+      projectRoles?: string[];
+      projectId?: string;
+      category?: string;
+      amountCents: bigint;
+      requestKey?: string;
+      paymentSubjectKind?: "pending" | "public_cash" | "company";
+      companyEntityId?: string;
+      existingClaim?: Record<string, unknown> | null;
+    }) => {
+      const globalRoles = opts.globalRoles ?? [];
+      const projectRoles = opts.projectRoles ?? [];
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: "gp-v1-zhcg" }]),
+        generalProcurement: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "gp-v1-zhcg",
+            code: "ZHCG-20261124-001",
+            requestProtocolVersion: 1,
+            status: opts.status ?? "archived",
+            scope: "project",
+            projectId: "project-1",
+            companyEntityId: "company-old",
+            category: "office_supplies",
+            requestedAmountCents: 10n,
+            applicantUserId: "applicant-1"
+          })
+        },
+        user: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: opts.actorId,
+            name: "经办人",
+            isActive: true
+          })
+        },
+        userPosition: {
+          findMany: jest.fn().mockImplementation(({ where }: { where: { projectId?: unknown } }) => {
+            if (where.projectId === null) {
+              return Promise.resolve(globalRoles.map((_r, idx) => ({ positionId: `g-${idx}`, projectId: null })));
+            }
+            return Promise.resolve(projectRoles.map((_r, idx) => ({ positionId: `p-${idx}`, projectId: "project-1" })));
+          })
+        },
+        position: {
+          findMany: jest.fn().mockResolvedValue([
+            ...globalRoles.map((r, idx) => ({ id: `g-${idx}`, key: r })),
+            ...projectRoles.map((r, idx) => ({ id: `p-${idx}`, key: r }))
+          ])
+        },
+        projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+        auditLog: { findFirst: jest.fn().mockResolvedValue(null) },
+        expenseClaim: {
+          findUnique: jest.fn().mockResolvedValue(opts.existingClaim ?? null),
+          aggregate: jest.fn()
+        }
+      };
+
+      const result = await prepareProcurementPayment(
+        tx as never,
+        {} as never,
+        opts.actorId,
+        {
+          generalProcurementId: "gp-v1-zhcg",
+          generalProcurementRequestKey: opts.requestKey ?? "22222222-2222-4222-8222-222222222222",
+          claimType: "incidental_expense",
+          incidentalExpenseCategory: opts.category ?? "procurement_office_supplies",
+          projectId: opts.projectId ?? "project-1",
+          paymentSubjectKind: opts.paymentSubjectKind ?? "pending",
+          companyEntityId: opts.companyEntityId,
+          reason: "电热取暖器采购付款",
+          requestedAmountCents: opts.amountCents.toString(),
+          payeeName: "电器商城"
+        } as never,
+        opts.amountCents
+      );
+      return { result, tx };
+    };
+
+    // 0.10 yuan V1 archived procurement allows 80.50 yuan single payment & second 50.00 yuan payment without aggregate cap
+    const first = await runV1Payment({
+      actorId: "director-1",
+      globalRoles: ["comprehensive_director"],
+      amountCents: 8050n,
+      paymentSubjectKind: "pending"
+    });
+    expect(first.result).toMatchObject({ existing: null });
+    expect(first.tx.expenseClaim.aggregate).not.toHaveBeenCalled();
+
+    const second = await runV1Payment({
+      actorId: "staff-1",
+      globalRoles: ["comprehensive_staff"],
+      amountCents: 5000n,
+      requestKey: "33333333-3333-4333-8333-333333333333",
+      paymentSubjectKind: "public_cash"
+    });
+    expect(second.result).toMatchObject({ existing: null });
+
+    // Project comprehensive_director, project comprehensive_staff, and original applicant are all allowed
+    await expect(
+      runV1Payment({
+        actorId: "proj-dir-1",
+        projectRoles: ["comprehensive_director"],
+        amountCents: 8050n,
+        paymentSubjectKind: "company",
+        companyEntityId: "company-new"
+      })
+    ).resolves.toMatchObject({ result: { existing: null } });
+
+    await expect(
+      runV1Payment({
+        actorId: "proj-staff-1",
+        projectRoles: ["comprehensive_staff"],
+        amountCents: 8050n
+      })
+    ).resolves.toMatchObject({ result: { existing: null } });
+
+    await expect(
+      runV1Payment({
+        actorId: "applicant-1",
+        globalRoles: ["employee"],
+        amountCents: 8050n
+      })
+    ).resolves.toMatchObject({ result: { existing: null } });
+
+    // Unrelated employee & general_manager are blocked with 403
+    await expect(
+      runV1Payment({
+        actorId: "unrelated-1",
+        globalRoles: ["employee"],
+        amountCents: 8050n
+      })
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      runV1Payment({
+        actorId: "gm-1",
+        globalRoles: ["general_manager"],
+        amountCents: 8050n
+      })
+    ).rejects.toThrow(ForbiddenException);
+
+    // Status guards: approved_pending_archive must archive first; closed blocks new payments
+    await expect(
+      runV1Payment({
+        status: "approved_pending_archive",
+        actorId: "director-1",
+        globalRoles: ["comprehensive_director"],
+        amountCents: 8050n
+      })
+    ).rejects.toThrow(ConflictException);
+
+    await expect(
+      runV1Payment({
+        status: "closed",
+        actorId: "director-1",
+        globalRoles: ["comprehensive_director"],
+        amountCents: 8050n
+      })
+    ).rejects.toThrow(ConflictException);
+
+    // Project/category mismatch and idempotency fingerprint mismatch still protected
+    await expect(
+      runV1Payment({
+        actorId: "director-1",
+        globalRoles: ["comprehensive_director"],
+        projectId: "other-project",
+        amountCents: 8050n
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      runV1Payment({
+        actorId: "director-1",
+        globalRoles: ["comprehensive_director"],
+        category: "procurement_equipment",
+        amountCents: 8050n
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      runV1Payment({
+        actorId: "director-1",
+        globalRoles: ["comprehensive_director"],
+        amountCents: 8050n,
+        existingClaim: { id: "claim-old", generalProcurementFingerprint: "different-fp" }
+      })
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it("closes V1 archived general procurement, blocks when payments are approval_pending, and supports idempotent repeat close", async () => {
+    const buildV1CloseHarness = (opts: {
+      status?: string;
+      pendingClaims?: number;
+      globalRoles?: string[];
+      projectRoles?: string[];
+      actorId: string;
+    }) => {
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: "gp-v1" }]),
+        generalProcurement: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "gp-v1",
+            code: "ZHCG-20261124-001",
+            requestProtocolVersion: 1,
+            status: opts.status ?? "archived",
+            revision: 6,
+            scope: "project",
+            projectId: "project-1",
+            applicantUserId: "applicant-1",
+            closedAt: opts.status === "closed" ? new Date("2026-12-10T05:00:00.000Z") : null
+          }),
+          update: jest.fn().mockResolvedValue({
+            id: "gp-v1",
+            status: "closed",
+            revision: 7,
+            closedAt: new Date("2026-12-10T06:00:00.000Z")
+          })
+        },
+        user: {
+          findUnique: jest.fn().mockResolvedValue({ id: opts.actorId, name: "经办人", isActive: true })
+        },
+        expenseClaim: { count: jest.fn().mockResolvedValue(opts.pendingClaims ?? 0) }
+      };
+      const visibility = {
+        effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({
+          globalRoleKeys: opts.globalRoles ?? [],
+          projectRoleKeys: opts.projectRoles ?? []
+        })
+      };
+      const prisma = { $transaction: jest.fn((fn: (c: typeof tx) => unknown) => fn(tx)) };
+      const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const requestService = new GeneralProcurementRequestService(
+        prisma as never,
+        visibility as never,
+        {} as never,
+        audit as never,
+        {} as never,
+        {} as never
+      );
+      const service = new GeneralProcurementService(
+        prisma as never,
+        visibility as never,
+        {} as never,
+        audit as never,
+        {} as never,
+        {} as never,
+        requestService
+      );
+      return { service, tx, audit };
+    };
+
+    // Blocks when linked claims are approval_pending
+    const blocked = buildV1CloseHarness({
+      pendingClaims: 1,
+      globalRoles: ["comprehensive_staff"],
+      actorId: "staff-1"
+    });
+    await expect(blocked.service.close("gp-v1", "staff-1", { revision: 6 })).rejects.toThrow(ConflictException);
+
+    // Blocks unarchived V1
+    const unarchived = buildV1CloseHarness({
+      status: "approved_pending_archive",
+      globalRoles: ["comprehensive_director"],
+      actorId: "dir-1"
+    });
+    await expect(unarchived.service.close("gp-v1", "dir-1", { revision: 6 })).rejects.toThrow(ConflictException);
+
+    // Blocks unrelated role
+    const forbidden = buildV1CloseHarness({
+      globalRoles: ["finance_director"],
+      actorId: "fin-1"
+    });
+    await expect(forbidden.service.close("gp-v1", "fin-1", { revision: 6 })).rejects.toThrow(ForbiddenException);
+
+    // Project manager, original applicant, and comprehensive roles can close V1 archived -> closed
+    const okPm = buildV1CloseHarness({
+      projectRoles: ["project_manager"],
+      actorId: "pm-1"
+    });
+    const closed = await okPm.service.close("gp-v1", "pm-1", { revision: 6, reason: "取暖器已购齐并报销完毕" });
+    expect(closed).toMatchObject({ id: "gp-v1", status: "closed", revision: 7 });
+    expect(okPm.audit.record).toHaveBeenCalledWith(
+      okPm.tx,
+      expect.objectContaining({ action: "general_procurement.close", businessId: "gp-v1" })
+    );
+
+    // Idempotent repeat close returns closed without re-updating
+    const repeat = buildV1CloseHarness({
+      status: "closed",
+      actorId: "applicant-1",
+      globalRoles: ["employee"]
+    });
+    const repeatResult = await repeat.service.close("gp-v1", "applicant-1", { revision: 6 });
+    expect(repeatResult).toMatchObject({ id: "gp-v1", status: "closed", revision: 6 });
+    expect(repeat.tx.generalProcurement.update).not.toHaveBeenCalled();
+  });
+
+  it("keeps V1 archived and closed procurements readable for finance, comprehensive, project_manager, executives, and applicant while hiding from unrelated employees", () => {
+    for (const status of ["archived", "closed"] as const) {
+      for (const role of [
+        "chairman",
+        "general_manager",
+        "deputy_general_manager",
+        "comprehensive_director",
+        "comprehensive_staff",
+        "finance_director",
+        "finance_accountant",
+        "finance_staff"
+      ] as const) {
+        expect(
+          canReadGeneralProcurement(
+            { applicantUserId: "applicant-1", status },
+            { id: "viewer-1", globalRoleKeys: [role], projectRoleKeys: [] }
+          )
+        ).toBe(true);
+      }
+      for (const role of [
+        "project_manager",
+        "comprehensive_director",
+        "comprehensive_staff",
+        "finance_director",
+        "finance_accountant",
+        "finance_staff"
+      ] as const) {
+        expect(
+          canReadGeneralProcurement(
+            { applicantUserId: "applicant-1", status },
+            { id: "viewer-2", globalRoleKeys: [], projectRoleKeys: [role] }
+          )
+        ).toBe(true);
+      }
+      expect(
+        canReadGeneralProcurement(
+          { applicantUserId: "applicant-1", status },
+          { id: "applicant-1", globalRoleKeys: ["employee"], projectRoleKeys: [] }
+        )
+      ).toBe(true);
+      expect(
+        canReadGeneralProcurement(
+          { applicantUserId: "applicant-1", status },
+          { id: "stranger-1", globalRoleKeys: ["employee"], projectRoleKeys: [] }
+        )
+      ).toBe(false);
+    }
+  });
+
+  it("forbids cancelling employee reimbursement drafts on V1 general procurement and hides canCancel for reimbursement rows", async () => {
+    const baseRow = {
+      id: "gp-v1-cancel",
+      code: "ZHCG-20261124-001",
+      requestProtocolVersion: 1,
+      scope: "project",
+      projectId: "project-1",
+      companyEntityId: "company-1",
+      companyNameSnapshot: "测试公司",
+      applicantUserId: "emp-1",
+      applicantNameSnapshot: "张员工",
+      category: "construction_tools",
+      reason: "旧单测试",
+      requestedAmountCents: 10n,
+      estimatedAmount: null,
+      lines: [],
+      status: "archived",
+      revision: 6,
+      approvalInstanceId: null,
+      submissions: [],
+      archiveFileId: null,
+      archiveNote: "已归档",
+      archivedAt: new Date("2026-10-01T00:00:00.000Z"),
+      archivedByUserId: "dir-1",
+      closedAt: null,
+      closedByUserId: null,
+      createdAt: new Date("2026-09-30T00:00:00.000Z"),
+      updatedAt: new Date("2026-10-01T00:00:00.000Z")
+    };
+    const reimbursementClaim = {
+      id: "claim-reimb-1",
+      code: "BX-2026-0001",
+      claimType: "reimbursement",
+      status: "draft",
+      generalProcurementId: "gp-v1-cancel",
+      handledByUserId: "emp-1",
+      applicantUserId: "emp-1",
+      applicantNameSnapshot: "张员工",
+      requestedAmountCents: 3250n,
+      fundedAmountCents: 0n,
+      createdAt: new Date("2026-10-02T00:00:00.000Z")
+    };
+    const directPaymentClaim = {
+      id: "claim-pay-1",
+      code: "BX-2026-0002",
+      claimType: "incidental_expense",
+      status: "draft",
+      generalProcurementId: "gp-v1-cancel",
+      handledByUserId: "emp-1",
+      applicantUserId: "emp-1",
+      applicantNameSnapshot: "张员工",
+      requestedAmountCents: 8050n,
+      fundedAmountCents: 0n,
+      createdAt: new Date("2026-10-02T01:00:00.000Z")
+    };
+
+    const detailPrisma: Record<string, unknown> = {
+      generalProcurement: { findUnique: jest.fn().mockResolvedValue(baseRow) },
+      project: { findUnique: jest.fn().mockResolvedValue({ name: "测试项目" }) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      expenseClaim: { findMany: jest.fn().mockResolvedValue([reimbursementClaim, directPaymentClaim]) },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: "dir-1", name: "综合主管", isActive: true }),
+        findMany: jest.fn().mockResolvedValue([{ id: "emp-1", name: "张员工" }, { id: "dir-1", name: "综合主管" }])
+      },
+      storedFile: { findUnique: jest.fn().mockResolvedValue(null) }
+    };
+    detailPrisma.$transaction = jest.fn((fn: (client: typeof detailPrisma) => unknown) => fn(detailPrisma));
+    const visibility = {
+      effectiveRoleScopesInTransaction: jest.fn().mockResolvedValue({
+        globalRoleKeys: ["comprehensive_director"],
+        projectRoleKeys: []
+      })
+    };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const service = new GeneralProcurementService(
+      detailPrisma as never,
+      visibility as never,
+      {} as never,
+      audit as never,
+      {} as never,
+      {} as never,
+      {} as never
+    );
+
+    const detail = await service.detail("gp-v1-cancel", "dir-1");
+    expect(detail.payments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "claim-reimb-1", claimType: "reimbursement", canCancel: false }),
+        expect.objectContaining({ id: "claim-pay-1", claimType: "incidental_expense", canCancel: true })
+      ])
+    );
+    expect(detail.canCancelPayment).toBe(true);
+
+    // When only reimbursement draft exists, canCancelPayment is false
+    (detailPrisma.expenseClaim as { findMany: jest.Mock }).findMany.mockResolvedValueOnce([reimbursementClaim]);
+    const detailReimbOnly = await service.detail("gp-v1-cancel", "dir-1");
+    expect(detailReimbOnly.canCancelPayment).toBe(false);
+
+    // Direct call to cancelPayment on a reimbursement draft is rejected with ConflictException
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "locked" }]),
+      generalProcurement: { findUnique: jest.fn().mockResolvedValue(baseRow) },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: "dir-1", name: "综合主管", isActive: true }) },
+      expenseClaim: {
+        findUnique: jest.fn().mockResolvedValue(reimbursementClaim),
+        update: jest.fn()
+      }
+    };
+    (detailPrisma.$transaction as jest.Mock).mockImplementation((fn: (client: typeof tx) => unknown) => fn(tx));
+    await expect(
+      service.cancelPayment("gp-v1-cancel", "claim-reimb-1", "dir-1", "误点撤销")
+    ).rejects.toThrow(new ConflictException("员工垫付报销草稿请由垫付人本人在报销单详情页删除"));
+    expect(tx.expenseClaim.update).not.toHaveBeenCalled();
   });
 });
