@@ -337,4 +337,32 @@ describe("project operating overview structure", () => {
     expect(source).toContain("routeContractsQuickAction");
     expect(source).toContain("routeAffiliatePaymentRequestId");
   });
+
+  it("renders V2 business contract metrics, conditional upward commitment, and V2 evidence totals", () => {
+    expect(source).toContain("formatV2ContractAmount({");
+    expect(source).toContain("business?.effectiveContractAmountYuan");
+    expect(source).toContain("business?.knownEffectiveContractAmountYuan");
+    expect(source).toContain("business?.unknownContractCount");
+    expect(source).toContain("hasUpwardContractCommitment(business)");
+    expect(source).toContain("对上合同额（内部往来，不并入下游合同额）");
+    expect(source).toContain("business?.upwardKnownContractAmountYuan");
+    expect(source).toContain("business?.upwardUnknownContractCount");
+    expect(source).toContain("formatOperatingEvidenceSummary([evidence?.A, evidence?.B])");
+    expect(source).toContain("formatOperatingEvidenceSummary([evidence?.C])");
+    expect(source).toContain("summary?.knownContractAmountYuan");
+    expect(source).toContain("summary?.unknownContractCount");
+  });
+
+  it("renders all active contracts in the drilldown TDesign table with upward distinction and detail navigation", () => {
+    expect(source).toContain("<t-table");
+    expect(source).toContain(':columns="contractDrilldownTableColumns"');
+    expect(source).toContain(':data="overview.contractDrilldown ?? []"');
+    expect(source).toContain("contractDrilldownCategoryBadge(row)");
+    expect(source).toContain("formatContractDrilldownAmount(row)");
+    expect(source).toContain("contractDrilldownPaidHints(row)");
+    expect(source).toContain("row.detailPath");
+    expect(source).toContain("合同详情");
+    expect(source).toContain("结算台账");
+    expect(source).toContain("drilldown-row--upward");
+  });
 });
