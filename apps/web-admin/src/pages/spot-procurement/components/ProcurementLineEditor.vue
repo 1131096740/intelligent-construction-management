@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../../api/error-message";
-import { computed, nextTick, ref } from "vue";
+import { computed, defineAsyncComponent, nextTick, ref } from "vue";
 import { calculateBusinessLineAmount, normalizeBusinessAmount, normalizeBusinessQuantity, sumBusinessAmounts } from "@jiangkong/shared-domain";
 import { VGridVueTemplate, type ColumnRegular } from "@revolist/vue3-datagrid";
-import JgBusinessGrid from "../../../components/JgBusinessGrid.vue";
 import JgBusinessGridSelectionCell from "../../../components/JgBusinessGridSelectionCell.vue";
 import JgBusinessGridRowActionsCell from "../../../components/JgBusinessGridRowActionsCell.vue";
+const JgBusinessGrid = defineAsyncComponent(() => import("../../../components/JgBusinessGrid.vue").then((m) => m.default));
+type JgBusinessGridHandle = { editCell(rowIndex: number, prop: string): Promise<void>; focusCell(rowIndex: number, prop: string): Promise<void> };
 export interface ProcurementLineDraft extends Record<string, string> {
   materialName: string; specification: string; unit: string; quantity: string; note: string;
 }
 const props = withDefaults(defineProps<{modelValue: ProcurementLineDraft[]; readonly?: boolean}>(), {readonly: false});
 const emit = defineEmits<{"update:modelValue": [value: ProcurementLineDraft[]]; "editor-input": [state: {pending: boolean; edited: boolean}]} >();
-const grid = ref<InstanceType<typeof JgBusinessGrid>>();
+const grid = ref<JgBusinessGridHandle>();
 const selected = ref<number[]>([]);
 const undo = ref<ProcurementLineDraft[] | null>(null);
 let anchor = 0;

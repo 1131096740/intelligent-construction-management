@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, defineAsyncComponent } from "vue";
 import type { BusinessEntrySceneDefinition, GeneralProcurementRequestLine } from "@jiangkong/shared-domain";
-import JgBusinessGrid from "../../../components/JgBusinessGrid.vue";
 import type { JgBusinessGridColumn, JgBusinessGridRow } from "../../../components/jg-business-grid.config";
+const JgBusinessGrid = defineAsyncComponent(() => import("../../../components/JgBusinessGrid.vue").then((m) => m.default));
 const props = defineProps<{ lines: GeneralProcurementRequestLine[]; definition?: BusinessEntrySceneDefinition; readonly?: boolean }>();
 const emit = defineEmits<{ "update:lines": [lines: GeneralProcurementRequestLine[]]; "editor-input": [state: { pending: boolean; edited: boolean }] }>();
 const widths: Record<string, number> = { name: 180, specification: 160, unit: 80, quantity: 120, unitPrice: 140, estimatedAmount: 140, requiredOn: 140, note: 220 };

@@ -41,7 +41,11 @@ withDefaults(defineProps<{
   min-height: 100vh;
   min-height: 100dvh;
   background-color: var(--jg-bg-page);
-  background-image: url("/images/auth-background.png");
+  background-image: url("/images/auth-background.jpg");
+  background-image: image-set(
+    url("/images/auth-background.webp") type("image/webp"),
+    url("/images/auth-background.jpg") type("image/jpeg")
+  );
   background-position: center;
   background-size: cover;
   background-repeat: no-repeat;
@@ -72,6 +76,30 @@ withDefaults(defineProps<{
 .account-page :deep(.site-filing-footer) {
   background: color-mix(in srgb, var(--jg-bg-panel) 82%, transparent);
   backdrop-filter: blur(8px);
+}
+
+@media (max-width: 768px) {
+  .account-page {
+    background-image: url("/images/auth-background-mobile.jpg");
+    background-image: image-set(
+      url("/images/auth-background-mobile.webp") type("image/webp"),
+      url("/images/auth-background-mobile.jpg") type("image/jpeg")
+    );
+  }
+
+  .account-page--plain {
+    background-image: none;
+  }
+
+  .account-panel {
+    background: var(--jg-bg-panel);
+    backdrop-filter: none;
+  }
+
+  .account-page :deep(.site-filing-footer) {
+    background: var(--jg-bg-panel);
+    backdrop-filter: none;
+  }
 }
 
 .account-area {

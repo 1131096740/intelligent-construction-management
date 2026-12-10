@@ -1,5 +1,3 @@
-import * as contractTaxFacts from "./contract-tax-facts";
-
 export {
   BUSINESS_APPROVAL_ROLES,
   GLOBAL_BUSINESS_ROLE_KEYS,
@@ -26,15 +24,17 @@ export {
   COMPANY_ENTITY_READER_ROLES
 } from "./company-entity";
 export type { CompanyEntityDataStatus } from "./company-entity";
-export const CONTRACT_INVOICE_TYPES = contractTaxFacts.CONTRACT_INVOICE_TYPES;
-export const CONTRACT_TAX_FACT_SOURCES = contractTaxFacts.CONTRACT_TAX_FACT_SOURCES;
-export const CONTRACT_TAX_FACT_STATUSES = contractTaxFacts.CONTRACT_TAX_FACT_STATUSES;
-export const CONTRACT_TAX_MODES = contractTaxFacts.CONTRACT_TAX_MODES;
-export const contractInvoiceTypeLabel = contractTaxFacts.contractInvoiceTypeLabel;
-export const contractTaxFactSourceLabel = contractTaxFacts.contractTaxFactSourceLabel;
-export const contractTaxFactStatusLabel = contractTaxFacts.contractTaxFactStatusLabel;
-export const contractTaxModeLabel = contractTaxFacts.contractTaxModeLabel;
-export const normalizeTaxRatePercent = contractTaxFacts.normalizeTaxRatePercent;
+export {
+  CONTRACT_INVOICE_TYPES,
+  CONTRACT_TAX_FACT_SOURCES,
+  CONTRACT_TAX_FACT_STATUSES,
+  CONTRACT_TAX_MODES,
+  contractInvoiceTypeLabel,
+  contractTaxFactSourceLabel,
+  contractTaxFactStatusLabel,
+  contractTaxModeLabel,
+  normalizeTaxRatePercent
+} from "./contract-tax-facts";
 export type {
   ContractInvoiceType,
   ContractTaxFactSource,

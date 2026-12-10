@@ -2,7 +2,7 @@
 import type { SpotProcurementStatus } from "@jiangkong/shared-domain";
 import type { UploadFile } from "tdesign-vue-next";
 import { MessagePlugin } from "tdesign-vue-next";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useAuthStore } from "../../auth/auth.store";
 import { localBusinessForm } from "../../lib/local-business-form";
 import { centsTextToYuanText } from "../../lib/money";
@@ -46,9 +46,8 @@ import {
   spotProcurementQuotationFileError,
   spotProcurementReferencePhotoFileError
 } from "../../components/file-upload-policy.config";
-import ProcurementLineEditor, {
-  type ProcurementLineDraft
-} from "./components/ProcurementLineEditor.vue";
+import type { ProcurementLineDraft } from "./components/ProcurementLineEditor.vue";
+const ProcurementLineEditor = defineAsyncComponent(() => import("./components/ProcurementLineEditor.vue"));
 import ProcurementStatusSummary from "./components/ProcurementStatusSummary.vue";
 import {
   normalizeColumnOrder,

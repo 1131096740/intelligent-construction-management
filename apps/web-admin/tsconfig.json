@@ -13,5 +13,5 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["node", "vitest"]
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts", "scripts/tdesign-auto-import.ts"]
+  "include": ["src/**/*.ts", "src/**/*.vue", "vite.config.ts", "scripts/tdesign-auto-import.ts", "scripts/precompress-assets.ts"]
 }
