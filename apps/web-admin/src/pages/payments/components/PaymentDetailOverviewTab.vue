@@ -66,7 +66,13 @@
           >
             <dt>{{ item.label }}</dt>
             <dd :class="{ 'payment-agreement-text': item.label.includes('付款约定') }">
-              {{ item.value }}
+              <JgCopyText
+                v-if="isCopyablePaymentLabel(item.label)"
+                :text="item.value"
+                :label="item.label"
+                :mono="isMonoPaymentLabel(item.label)"
+              />
+              <template v-else>{{ item.value }}</template>
             </dd>
           </template>
         </dl>
@@ -101,6 +107,15 @@
 <script setup lang="ts">
 import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot } from "@jiangkong/shared-domain";
 import BusinessEntryGrid from "../../../components/BusinessEntryGrid.vue";
+import JgCopyText from "../../../components/JgCopyText.vue";
+
+function isCopyablePaymentLabel(label: string) {
+  return /(?:银行账号|账号|开户行|统一社会信用代码|税号|编号|单号)/.test(label);
+}
+
+function isMonoPaymentLabel(label: string) {
+  return /(?:银行账号|账号|统一社会信用代码|税号|编号|单号)/.test(label);
+}
 import type { PaymentDetailMetaItem } from "../payment-detail.config";
 
 defineProps<{

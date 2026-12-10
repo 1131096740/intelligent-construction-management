@@ -19,6 +19,8 @@ import { fetchContractCounterparties } from "../../api/contract-economic-review.
 import type { ProjectOptionReadModel } from "../../api/core-flow-read.types";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { vInputMode } from "../../lib/input-mode";
+import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
 import {
   CONTRACT_PRICING_MODE_OPTIONS,
   pricingModeToAmountNature,
@@ -483,11 +485,16 @@ onMounted(() => {
           </t-form-item>
 
           <t-form-item v-if="amountNature === 'fixed'" label="合同金额（元）" required-mark>
-            <t-input v-model="amountYuan" placeholder="例如：500000.00" />
+            <t-input
+              v-model="amountYuan"
+              v-input-mode="'decimal'"
+              placeholder="例如：500000.00"
+              :tips="formatMoneyInputRmbHint(amountYuan)"
+            />
           </t-form-item>
 
           <t-form-item label="参考税率（%，选填）">
-            <t-input v-model="taxRatePercent" placeholder="例如：13 或 9 或 3" />
+            <t-input v-model="taxRatePercent" v-input-mode="'decimal'" placeholder="例如：13 或 9 或 3" />
           </t-form-item>
         </div>
 
@@ -546,7 +553,12 @@ onMounted(() => {
           </t-space>
           <div v-if="advanceAllowed" class="ext-grid-2 ext-mt">
             <t-form-item label="预付款上限（元）" required-mark>
-              <t-input v-model="advanceLimitYuan" placeholder="例如：50000.00" />
+              <t-input
+                v-model="advanceLimitYuan"
+                v-input-mode="'decimal'"
+                placeholder="例如：50000.00"
+                :tips="formatMoneyInputRmbHint(advanceLimitYuan)"
+              />
             </t-form-item>
             <t-form-item label="预付款约定摘要" required-mark>
               <t-input v-model="advanceTermsSummary" placeholder="例如：合同签订后3日内支付10%备料款" />

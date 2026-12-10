@@ -6,7 +6,7 @@
  *
  * 逻辑做成纯工厂 + 依赖注入，便于单测；默认实例在 `api-fetch.ts` 里接 Pinia store。
  */
-import { formatUnknownApiError } from "./error-message";
+import { extractResponseRequestId, formatUnknownApiError } from "./error-message";
 
 export interface AuthBridge {
   getAccessToken(): string | null;
@@ -239,8 +239,18 @@ export function createApiFetch(
 
     const reportFailedResponse = (response: Response) => {
       if (response.ok || !responseIsCurrent()) return;
-      const failure = new Error(`HTTP ${response.status}`) as Error & { status: number };
+      const requestId = extractResponseRequestId(response);
+      if (requestId) {
+        (response as Response & { requestId?: string }).requestId = requestId;
+      }
+      const failure = new Error(`HTTP ${response.status}`) as Error & {
+        status: number;
+        requestId?: string;
+      };
       failure.status = response.status;
+      if (requestId) {
+        failure.requestId = requestId;
+      }
       bridge.onRequestFailure?.(path, failure);
     };
 

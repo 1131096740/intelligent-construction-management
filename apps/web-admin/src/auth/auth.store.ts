@@ -1,6 +1,10 @@
 import { defineStore } from "pinia";
 import type { RoleKey } from "@jiangkong/shared-domain";
-import { formatApiErrorMessage, formatUnknownApiError } from "../api/error-message";
+import {
+  extractResponseRequestId,
+  formatApiErrorMessage,
+  formatUnknownApiError
+} from "../api/error-message";
 import { clearAllApiReadCaches } from "../api/read-cache";
 import { clearContractDraftLocalRecoveriesForUser } from "../pages/contracts/workbench/contract-draft-local-recovery";
 
@@ -60,28 +64,38 @@ async function postAuth<T>(path: string, body: unknown): Promise<T> {
 
   if (!response.ok) {
     const text = await response.text();
-    throw new AuthRequestError(formatAuthError(text, response.status, "登录请求失败"), response.status);
+    throw new AuthRequestError(
+      formatAuthError(text, response.status, "登录请求失败", extractResponseRequestId(response)),
+      response.status
+    );
   }
 
   return response.json() as Promise<T>;
 }
 
-function formatAuthError(text: string, status: number, fallback: string) {
+function formatAuthError(
+  text: string,
+  status: number,
+  fallback: string,
+  headerRequestId?: string | null
+) {
   if (!text) {
-    return formatApiErrorMessage(text, status, fallback);
+    return formatApiErrorMessage(text, status, fallback, headerRequestId);
   }
 
   try {
-    const parsed = JSON.parse(text) as { message?: unknown };
+    const parsed = JSON.parse(text) as { message?: unknown; requestId?: unknown };
     const message = Array.isArray(parsed.message)
       ? parsed.message.filter((item): item is string => typeof item === "string").join("；")
       : typeof parsed.message === "string"
         ? parsed.message
         : "";
+    const requestId =
+      typeof parsed.requestId === "string" ? parsed.requestId : headerRequestId;
 
-    return formatApiErrorMessage(message, status, fallback);
+    return formatApiErrorMessage(message, status, fallback, requestId);
   } catch {
-    return formatApiErrorMessage(text, status, fallback);
+    return formatApiErrorMessage(text, status, fallback, headerRequestId);
   }
 }
 
@@ -111,7 +125,16 @@ async function sendSensitiveAccountChange(
     session.clearSession();
     throw new AuthRequestError("登录已过期，请返回登录后重试", 401);
   }
-  if (!response.ok) throw new Error(formatAuthError(await response.text(), response.status, fallback));
+  if (!response.ok) {
+    throw new Error(
+      formatAuthError(
+        await response.text(),
+        response.status,
+        fallback,
+        extractResponseRequestId(response)
+      )
+    );
+  }
   return response.json() as Promise<AuthenticatedSessionResponse>;
 }
 

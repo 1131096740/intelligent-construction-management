@@ -31,6 +31,7 @@
   --jg-color-text-muted: #646e7b;
   --jg-color-text-disabled: #c9cdd4;
   --jg-color-text-inverse: #ffffff;
+  --jg-color-watermark: rgba(29, 33, 41, 0.055);
 
   /* Crisp enterprise brand & semantic tokens */
   --jg-color-brand: #165dff;
@@ -183,6 +184,7 @@
   --td-text-color-primary: var(--jg-color-text-primary);
   --td-text-color-secondary: var(--jg-color-text-secondary);
   --td-text-color-placeholder: var(--jg-color-text-tertiary);
+  --td-text-color-watermark: var(--jg-color-watermark);
   --td-bg-color-page: var(--jg-color-bg-page);
   --td-bg-color-container: var(--jg-color-bg-surface);
   --td-bg-color-container-hover: var(--jg-color-bg-hover);

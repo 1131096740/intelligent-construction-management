@@ -11,6 +11,7 @@ import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/c
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
@@ -24,6 +25,17 @@ const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 const detail = ref<ProcurementDetail>();
+usePageTitle(
+  () =>
+    detail.value
+      ? buildRecordPageTitle({
+          code: detail.value.code,
+          name: detail.value.projectName || "综合采购申请",
+          fallback: "综合采购申请详情"
+        })
+      : "综合采购申请详情",
+  { fallback: "综合采购申请详情" }
+);
 const loading = ref(true);
 const loadError = ref("");
 const error = ref("");

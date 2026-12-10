@@ -1,7 +1,8 @@
 import {CompanyTransferModule} from "./company-transfer/company-transfer.module";
 import { ContractRelationshipLedgerModule } from "./contract-ledger/contract-relationship-ledger.module";
-import { Module } from "@nestjs/common";
+import { MiddlewareConsumer, Module, NestModule } from "@nestjs/common";
 import { APP_FILTER } from "@nestjs/core";
+import { RequestIdMiddleware } from "./common/request-id.middleware";
 import { ArchiveModule } from "./archive/archive.module";
 import { ApprovalModule } from "./approval/approval.module";
 import { AuditModule } from "./audit/audit.module";
@@ -113,4 +114,8 @@ import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/tem
     { provide: APP_FILTER, useClass: ProjectOperatingConstraintFilter }
   ]
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(RequestIdMiddleware).forRoutes("*");
+  }
+}

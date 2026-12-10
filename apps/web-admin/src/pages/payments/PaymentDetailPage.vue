@@ -864,6 +864,7 @@ import {
 } from "../../components/file-upload-policy.config";
 import { buildFileUploadSummary } from "../../components/file-upload-summary.config";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import type {
   PaymentExecutionAllocationRow,
   PaymentExecutionCoverageRow
@@ -1127,6 +1128,17 @@ const paymentDetailHeaderView = computed(() => {
     }))
   );
 });
+usePageTitle(
+  () =>
+    paymentDetail.value
+      ? buildRecordPageTitle({
+          code: paymentDetailHeaderView.value.businessCode,
+          name: paymentDetailHeaderView.value.title,
+          fallback: "付款详情"
+        })
+      : "付款详情",
+  { fallback: "付款详情" }
+);
 const registeredExecutionCapability = computed(() => paymentDetail.value?.registeredExecutionCapability);
 const paymentTraceRulesView = computed(() => paymentDetail.value?.traceRules ?? []);
 const paymentExecutionAllocationRowsView = computed<PaymentExecutionAllocationRow[]>(() =>
