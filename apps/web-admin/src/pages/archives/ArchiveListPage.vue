@@ -31,13 +31,12 @@
         >
           去付款凭证
         </t-button>
-        <t-button
-          variant="outline"
+        <JgBusinessRecordLink
+          to="/审计日志"
+          appearance="button-outline"
           size="small"
-          @click="router.push('/审计日志')"
-        >
-          查看下载审计
-        </t-button>
+          label="查看下载审计"
+        />
       </template>
     </BusinessPageHeader>
 
@@ -208,7 +207,16 @@
             <dl>
               <dt>资料编号</dt><dd class="jg-mono-code">{{ row.documentNo }}</dd>
               <dt>合同分类</dt><dd>{{ row.contractRelationshipLabel || "—" }}</dd>
-              <dt>合同</dt><dd>{{ row.contractName || "未关联合同" }}</dd>
+              <dt>合同</dt>
+              <dd>
+                <JgBusinessRecordLink
+                  v-if="row.contractId"
+                  business-type="contract"
+                  :record-id="row.contractId"
+                  :label="row.contractName || row.contractNo || '查看合同'"
+                />
+                <template v-else>{{ row.contractName || "未关联合同" }}</template>
+              </dd>
               <dt>单位</dt><dd>{{ row.counterpartyName || "未记录相对方" }}</dd>
               <dt>上传部门</dt><dd>{{ row.uploadDepartment }}</dd>
               <dt>上传人</dt><dd>{{ row.uploadedByName || "—" }}</dd>
@@ -218,6 +226,11 @@
           </template>
           <template #actions>
             <div class="archive-row-actions">
+              <JgBusinessRecordLink
+                v-if="resolveArchiveBusinessRecordRoute(row)"
+                :to="resolveArchiveBusinessRecordRoute(row)"
+                label="查看原单"
+              />
               <ArchiveFileActions
                 :row="row"
                 :busy="fileBusyId === row.fileId"
@@ -268,13 +281,31 @@
             {{ row.counterpartyName || "未记录相对方" }}
           </template>
           <template #contractName="{ row }">
-            {{ row.contractName || "未关联合同" }}
+            <JgBusinessRecordLink
+              v-if="row.contractId"
+              business-type="contract"
+              :record-id="row.contractId"
+              :label="row.contractName || row.contractNo || '查看合同'"
+            />
+            <template v-else>{{ row.contractName || "未关联合同" }}</template>
+          </template>
+          <template #businessRef="{ row }">
+            <JgBusinessRecordLink
+              :to="resolveArchiveBusinessRecordRoute(row)"
+              :label="row.businessRef || '—'"
+              mono
+            />
           </template>
           <template #uploadedByName="{ row }">
             {{ row.uploadedByName || "—" }}
           </template>
           <template #operation="{ row }">
             <div class="archive-row-actions">
+              <JgBusinessRecordLink
+                v-if="resolveArchiveBusinessRecordRoute(row)"
+                :to="resolveArchiveBusinessRecordRoute(row)"
+                label="查看原单"
+              />
               <ArchiveFileActions
                 :row="row"
                 :busy="fileBusyId === row.fileId"
@@ -376,7 +407,10 @@ import {
 } from "../../api/core-flow-read.api";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { useCompactContainer } from "../../composables/useCompactViewport";
+import { resolveArchiveBusinessRecordRoute } from "../../lib/business-record-route";
+import { openRouteInNewTab, openUrlInNewTab } from "../../lib/new-tab-navigation";
 import ArchiveFileActions from "./ArchiveFileActions.vue";
 import type { ArchiveLedgerRow, ArchiveTone } from "./archive-list.config";
 import {
@@ -459,7 +493,7 @@ function showNotice(text: string, tone: "success" | "danger" | "default" = "defa
 
 function openBusinessArchive(path: string) {
   const project = archiveFilters.project.trim();
-  void router.push(project ? `${path}?project=${encodeURIComponent(project)}` : path);
+  openRouteInNewTab(router, project ? `${path}?project=${encodeURIComponent(project)}` : path);
 }
 
 function applyRouteProjectFilter(value: unknown) {
@@ -563,7 +597,7 @@ async function openFile(row: ArchiveLedgerRow, accessMode: "preview" | "download
   fileBusyId.value = row.fileId;
   try {
     const ticket = await createArchiveFileDownloadTicketWithCapability(row.fileId, accessMode);
-    window.open(apiDownloadUrl(ticket.downloadUrl), "_blank", "noopener");
+    openUrlInNewTab(apiDownloadUrl(ticket.downloadUrl));
     showNotice(accessMode === "preview"
       ? "已申请在线预览，请在新窗口查看。"
       : "已申请资料下载，实际下载可在审计日志查看。", "success");

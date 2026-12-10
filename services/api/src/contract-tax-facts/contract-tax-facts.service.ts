@@ -394,6 +394,8 @@ export class ContractTaxFactsService {
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
       const context = await this.loadContext(tx, projectId, takeoverId);
+      // Canonical parent -> child lock order: ContractVersion -> ContractTaxFactRevision
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractVersion" WHERE "id" = ${context.version.id} FOR UPDATE`);
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractTaxFactRevision" WHERE "id" = ${revisionId} FOR UPDATE`);
       const revision = await this.loadRevision(tx, context.version.id, revisionId);
       if (revision.status !== "pending_finance_review") {
@@ -468,14 +470,14 @@ export class ContractTaxFactsService {
     actorUserId: string
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "ContractTaxFactRevision" WHERE "id" = ${revisionId} FOR UPDATE`
-      );
+      // Canonical parent -> child lock order: ContractVersion -> ContractTaxFactRevision -> ContractBillRow
       const context = await this.loadContext(tx, projectId, takeoverId);
       await tx.$queryRaw(
         Prisma.sql`SELECT "id" FROM "ContractVersion" WHERE "id" = ${context.version.id} FOR UPDATE`
       );
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ContractTaxFactRevision" WHERE "id" = ${revisionId} FOR UPDATE`);
+      await tx.$queryRaw(
+        Prisma.sql`SELECT "id" FROM "ContractTaxFactRevision" WHERE "id" = ${revisionId} FOR UPDATE`
+      );
       const revision = await this.loadRevision(tx, context.version.id, revisionId);
       if (revision.status !== "pending_contract_confirmation") {
         throw new BadRequestException("当前税务事实修订不在合同部确认节点");
@@ -519,9 +521,11 @@ export class ContractTaxFactsService {
       const candidate = this.candidateFromRevision(revision);
       await this.assertCandidateReady(tx, context, candidate);
       if (context.rows.length) {
+        const sortedRowIds = [...context.rows.map((row) => row.id)].sort();
         await tx.$queryRaw(
           Prisma.sql`SELECT "id" FROM "ContractBillRow"
-            WHERE "id" IN (${Prisma.join(context.rows.map((row) => row.id))})
+            WHERE "id" IN (${Prisma.join(sortedRowIds)})
+            ORDER BY "id" ASC
             FOR UPDATE`
         );
       }

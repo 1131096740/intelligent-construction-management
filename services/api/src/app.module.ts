@@ -32,6 +32,7 @@ import { FundsWorkbenchModule } from "./funds-workbench/funds-workbench.module";
 import { FundMovementModule } from "./fund-movement/fund-movement.module";
 import { FundExecutionModule } from "./fund-execution/fund-execution.module";
 import { HistoryExpenseModule } from "./history-expense/history-expense.module";
+import { ApiShutdownStateService } from "./api-shutdown";
 import { HealthController } from "./health.controller";
 import { JxcSsoModule } from "./integrations/jxc/jxc-sso.module";
 import { InvoiceLedgerModule } from "./invoice-ledger/invoice-ledger.module";
@@ -107,6 +108,9 @@ import { TemporaryContractAdvanceModule } from "./temporary-contract-advance/tem
     PdfModule
   ],
   controllers: [HealthController],
-  providers: [{ provide: APP_FILTER, useClass: ProjectOperatingConstraintFilter }]
+  providers: [
+    ApiShutdownStateService,
+    { provide: APP_FILTER, useClass: ProjectOperatingConstraintFilter }
+  ]
 })
 export class AppModule {}

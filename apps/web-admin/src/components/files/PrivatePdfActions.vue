@@ -24,6 +24,18 @@
     :footer="false"
     @close="releasePreview"
   >
+    <div
+      v-if="previewVisible && previewBlob"
+      class="pdf-preview-bar"
+    >
+      <t-button
+        size="small"
+        variant="outline"
+        @click="openPreviewInNewTab"
+      >
+        新标签页阅读
+      </t-button>
+    </div>
     <LayoutPdfPreview
       v-if="previewVisible && previewUrl"
       :url="previewUrl"
@@ -42,16 +54,23 @@ import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
 } from "../../api/core-flow-read.api";
+import { openBlobInNewTab } from "../../lib/new-tab-navigation";
 
 const LayoutPdfPreview = defineAsyncComponent(() => import("./LayoutPdfPreview.vue"));
 
 const props = defineProps<{ fileId: string }>();
 const previewVisible = ref(false);
 const previewUrl = ref("");
+const previewBlob = ref<Blob | null>(null);
 function releasePreview() {
   previewVisible.value = false;
   if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
   previewUrl.value = "";
+  previewBlob.value = null;
+}
+function openPreviewInNewTab() {
+  if (!previewBlob.value) return;
+  openBlobInNewTab(previewBlob.value);
 }
 const busy = ref(false);
 const message = ref("");
@@ -74,6 +93,7 @@ async function open(accessMode: "preview" | "download") {
     const result = await downloadSampleWithCapability(fileId, accessMode);
     if (!result) throw new Error("读取版式样张失败");
     releasePreview();
+    previewBlob.value = result.blob;
     previewUrl.value = URL.createObjectURL(result.blob);
     if (accessMode === "preview") {
       previewVisible.value = true;
@@ -99,6 +119,12 @@ onUnmounted(releasePreview);
 <style scoped>
 .pdf-actions {
   display: inline-flex;
-  gap: 8px;
+  gap: var(--jg-space-xs);
+}
+
+.pdf-preview-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--jg-space-sm);
 }
 </style>

@@ -855,6 +855,7 @@ import PaymentDetailRelatedAuditSection from "./components/PaymentDetailRelatedA
 import PaymentFinanceEntryForm from "./PaymentFinanceEntryForm.vue";
 import RegisteredPaymentExecutionPanel from "./RegisteredPaymentExecutionPanel.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import { openRouteInNewTab, openUrlInNewTab } from "../../lib/new-tab-navigation";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import { formatContractVersionLabel } from "../contracts/contract-labels";
 import {
@@ -1381,7 +1382,7 @@ function buttonVariant(key: string) {
 }
 
 function openChainLink(to: string) {
-  void router.push(to);
+  openRouteInNewTab(router, to);
 }
 
 function openPrimaryAction() {
@@ -2569,7 +2570,7 @@ function performPaymentFileDownload(values: { reason: string; password: string }
       confirmationPassword: values.password,
       downloadReason: values.reason
     });
-    window.open(apiDownloadUrl(ticket.downloadUrl), "_blank", "noopener");
+    openUrlInNewTab(apiDownloadUrl(ticket.downloadUrl));
   });
 }
 

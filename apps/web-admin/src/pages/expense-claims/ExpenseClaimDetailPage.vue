@@ -14,6 +14,7 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -1557,7 +1558,12 @@ watch(
                   </div>
                 </div>
                 <div class="jg-responsive-actions">
-                  <router-link class="expense-payment-workbench__link" :to="`/费用与报销/${encodeURIComponent(detail.id)}`">查看业务原单</router-link>
+                  <JgBusinessRecordLink
+                    class="expense-payment-workbench__link"
+                    business-type="expense_claim"
+                    :record-id="detail.id"
+                    label="查看业务原单"
+                  />
                   <t-button v-if="workbenchAction === 'register' && canOpenPayment && !paymentVisible" theme="primary" @click="openPayment">
                     {{ paymentActionLabel }}
                   </t-button>
@@ -2433,17 +2439,21 @@ watch(
           v-if="!workbenchAction && !actionPage && detail.generalProcurement"
           class="expense-claim-detail__source-link"
         >
-          <router-link :to="`/综合采购申请/${encodeURIComponent(detail.generalProcurement.id)}`">
-            查看关联综合采购申请 {{ detail.generalProcurement.code }}
-          </router-link>
+          <JgBusinessRecordLink
+            business-type="general_procurement"
+            :record-id="detail.generalProcurement.id"
+            :label="`查看关联综合采购申请 ${detail.generalProcurement.code}`"
+          />
         </p>
         <p
           v-if="!workbenchAction && !actionPage && detail.spotProcurement"
           class="expense-claim-detail__source-link"
         >
-          <router-link :to="`/零星采购/${encodeURIComponent(detail.spotProcurement.id)}`">
-            查看关联零星材料采购 {{ detail.spotProcurement.code }}
-          </router-link>
+          <JgBusinessRecordLink
+            business-type="spot_procurement"
+            :record-id="detail.spotProcurement.id"
+            :label="`查看关联零星材料采购 ${detail.spotProcurement.code}`"
+          />
         </p>
         <JgPageHeader
           v-if="!workbenchAction && !actionPage"
@@ -2769,14 +2779,13 @@ watch(
               >
                 <dt>原采购来源</dt>
                 <dd class="expense-claim-detail__source-purchase">
-                  <router-link
+                  <JgBusinessRecordLink
                     v-if="detail.sourcePurchase.procurementCode"
-                    :to="detail.sourcePurchase.kind === 'general'
-                      ? `/综合采购申请/${encodeURIComponent(detail.sourcePurchase.procurementId)}`
-                      : `/零星采购/${encodeURIComponent(detail.sourcePurchase.procurementId)}`"
-                  >
-                    {{ detail.sourcePurchase.procurementCode }}
-                  </router-link>
+                    :business-type="detail.sourcePurchase.kind === 'general' ? 'general_procurement' : 'spot_procurement'"
+                    :record-id="detail.sourcePurchase.procurementId"
+                    :label="detail.sourcePurchase.procurementCode"
+                    mono
+                  />
                   <span v-else>原采购编号待核对</span>
                   <span>供应商：{{ detail.sourcePurchase.supplierName }}</span>
                   <span>原采购类别：{{ detail.sourcePurchase.categoryLabel ?? '待核对' }}</span>

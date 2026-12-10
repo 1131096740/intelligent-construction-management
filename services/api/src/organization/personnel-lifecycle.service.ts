@@ -70,14 +70,26 @@ export class PersonnelLifecycleService {
   }
 
   async apply(actorId: string, input: ApplyPersonnelChangeDto) {
-    await this.auth.confirmPassword(actorId, input.confirmationPassword);
+    let verifiedPasswordHash: string | null = null;
+    if (
+      typeof this.auth.preparePasswordConfirmation === "function" &&
+      typeof this.auth.assertConfirmedPasswordInTransaction === "function"
+    ) {
+      verifiedPasswordHash = (await this.auth.preparePasswordConfirmation(actorId, input.confirmationPassword)).passwordHash;
+    } else {
+      await this.auth.confirmPassword(actorId, input.confirmationPassword);
+    }
     const fingerprint = personnelFingerprint(normalize(input));
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         return await this.prisma.$transaction(async (tx) => {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`personnel-command:${input.commandKey}`}))`;
           await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${actorId} FOR UPDATE`;
-          await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
+          if (verifiedPasswordHash !== null) {
+            await this.auth.assertConfirmedPasswordInTransaction!(tx, actorId, verifiedPasswordHash);
+          } else {
+            await this.auth.confirmPassword(actorId, input.confirmationPassword, tx);
+          }
           await this.authorize(tx, actorId, input.userId);
           const saved = await tx.personnelChange.findUnique({ where: { commandKey: input.commandKey } });
           // A committed result wins over an obsolete preview/revision.

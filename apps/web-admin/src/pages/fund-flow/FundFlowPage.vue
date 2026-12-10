@@ -13,9 +13,11 @@ import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-
 import { fetchProjectParticipatingCompanyOptions, type ProjectParticipatingCompanyOption } from "../../api/project-operating-profile.api";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 
 const route = useRoute();
@@ -100,7 +102,8 @@ const mobileRows = computed(() => displayRows.value.map((row) => ({
     { label: "业务编号", value: row.sourceBusinessCode },
     ...(row.description ? [{ label: "说明", value: row.description }] : [])
   ],
-  nextAction: "查看原记录"
+  nextAction: "查看原记录",
+  to: sourceLocation(row)
 })));
 function openMobileSource(id: string) {
   const row = displayRows.value.find((item) => item.id === id);
@@ -177,17 +180,20 @@ function dateTime(value: string) {
   return value.replace("T", " ").slice(0, 16);
 }
 
-function openSource(row: FundFlowRow) {
-  const query = row.sourceType.includes("settlement")
+function sourceLocation(row: FundFlowRow) {
+  return row.sourceType.includes("settlement")
     ? { path: "/结算工作台", query: { project: row.projectId } }
     : row.sourceType === "payment_execution"
       ? { path: `/付款管理/${encodeURIComponent(row.factId)}` }
       : row.sourceType === "company_transfer_event"
-        ? { path: "/公司互转台账", query: { project: row.projectId } }
+        ? { path: "/公司互转台账", query: { projectId: row.projectId } }
         : row.sourceType === "fund_movement"
           ? { path: "/资金移动工作台", query: { project: row.projectId } }
           : { path: "/项目经营", query: { project: row.projectId } };
-  void router.push(query);
+}
+
+function openSource(row: FundFlowRow) {
+  openRouteInNewTab(router, sourceLocation(row));
 }
 
 function previousPage() {
@@ -337,15 +343,17 @@ watch([companyEntityId, dateFrom, dateTo, type], () => {
               <span class="flow-amount">{{ row.balanceText }}</span>
             </template>
             <template #sourceBusinessCode="{ row }">
-              <span class="jg-mono-code">{{ row.sourceBusinessCode }}</span>
+              <JgBusinessRecordLink
+                :to="sourceLocation(row)"
+                :label="row.sourceBusinessCode"
+                mono
+              />
             </template>
             <template #action="{ row }">
-              <t-link
-                theme="primary"
-                @click="openSource(row)"
-              >
-                查看原记录
-              </t-link>
+              <JgBusinessRecordLink
+                :to="sourceLocation(row)"
+                label="查看原记录"
+              />
             </template>
           </t-table>
         </div>

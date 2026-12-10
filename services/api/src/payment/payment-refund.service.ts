@@ -5,6 +5,7 @@ import { chinaDateOnly, requiredPastChinaDate } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { runReadOnlyTransaction, withSerializableRetry } from "../database/serializable-transaction";
 import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import type { RecordPaymentRefundDto } from "./dto/record-payment-refund.dto";
 import {
@@ -81,7 +82,7 @@ export class PaymentRefundService {
   }
 
   async capability(paymentId: string, actorUserId: string) {
-    return this.prisma.$transaction(async tx => {
+    return runReadOnlyTransaction(this.prisma, async tx => {
       const roles = await this.requireFinanceActor(tx, actorUserId);
       const payment = await this.loadPayment(tx, paymentId);
       const { executions, refunds } = await this.executionAggregates(tx, payment.id);
@@ -116,7 +117,7 @@ export class PaymentRefundService {
         }),
         roles
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    });
   }
 
   async recordRefund(paymentId: string, executionId: string, actorUserId: string, input: RecordPaymentRefundDto) {
@@ -134,7 +135,7 @@ export class PaymentRefundService {
     if (!idempotencyKey) throw new BadRequestException("请提供退款登记幂等键");
 
     try {
-      return await this.prisma.$transaction(async tx => {
+      return await withSerializableRetry(this.prisma, async tx => {
         const roles = await this.requireFinanceActor(tx, actorUserId);
         const payment = await this.loadPayment(tx, paymentId);
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PaymentExecution" WHERE "id" = ${executionId} FOR UPDATE`);
@@ -249,7 +250,7 @@ export class PaymentRefundService {
           }
         });
         return this.refundView(tx, refund, false);
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      }, { timeout: 15_000 });
     } catch (error) {
       if (error instanceof ConflictException || error instanceof BadRequestException || error instanceof ForbiddenException || error instanceof NotFoundException) throw error;
       const message = error instanceof Error ? error.message : "";

@@ -2,8 +2,7 @@ import { BadRequestException, ServiceUnavailableException } from "@nestjs/common
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { decodePDFRawStream, PDFDocument, PDFName, PDFRawStream } from "pdf-lib";
-import { chromium, type Browser, type BrowserContext } from "playwright-core";
-import { findContractChromiumExecutable } from "../contract-html-document/contract-html-pdf.service";
+import { sharedChromiumPool } from "../pdf/shared-chromium.service";
 import { sanitizeApprovalPdfValue } from "./approval-pdf-labels";
 
 const FONT_PATH = resolve(__dirname, "../../assets/fonts/NotoSansSC-Regular.otf");
@@ -534,7 +533,7 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; background: #ffffff; color: #0f172a; }
     body {
-      font-family: "Heiti SC", "STHeiti", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Noto Sans CJK SC", "Approval Chinese", sans-serif;
+      font-family: "Noto Sans SC", "Noto Sans CJK SC", "Heiti SC", "STHeiti", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Zen Hei", "WenQuanYi Micro Hei", "Approval Chinese", sans-serif;
       font-size: ${baseFont};
       line-height: 1.42;
       font-synthesis: weight style;
@@ -544,7 +543,7 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
     .sheet { position: relative; width: 100%; }
     .num { font-variant-numeric: tabular-nums; }
     .doc-title {
-      font-family: "Songti SC", "STSong", "SimSun", "PingFang SC", "WenQuanYi Zen Hei", "Noto Serif CJK SC", "Approval Chinese", serif;
+      font-family: "Songti SC", "STSong", "SimSun", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "WenQuanYi Zen Hei", "Noto Serif CJK SC", "Approval Chinese", serif;
       font-size: ${titleFont};
       font-weight: 700;
       letter-spacing: 0.06em;
@@ -650,18 +649,17 @@ export function buildApprovalFormV3Html(doc: ApprovalPdfV3Document, fontFaceCss 
 </html>`;
 }
 
-let sharedBrowser: Browser | undefined;
 let sharedFontFace: Promise<string> | undefined;
-let renderQueue: Promise<void> = Promise.resolve();
-let exitHookRegistered = false;
 
 export async function closeApprovalPdfBrowser(): Promise<void> {
-  const browser = sharedBrowser;
-  sharedBrowser = undefined;
-  await browser?.close().catch(() => undefined);
+  await sharedChromiumPool.close();
 }
 
 async function getFontFaceCss(): Promise<string> {
+  // Rely on OS / fontconfig Noto Sans SC by default (eliminating 10.6 MB Base64 HTML injection per render).
+  if (process.env.PDF_INLINE_FONT_FALLBACK !== "true") {
+    return "";
+  }
   sharedFontFace ??= readFile(FONT_PATH).then(
     (font) =>
       `@font-face { font-family: "Approval Chinese"; src: url(data:font/otf;base64,${font.toString("base64")}) format("opentype"); font-weight: 100 900; font-style: normal; font-display: block; }`,
@@ -670,112 +668,92 @@ async function getFontFaceCss(): Promise<string> {
   return sharedFontFace;
 }
 
-async function getSharedBrowser(): Promise<Browser> {
-  if (sharedBrowser?.isConnected()) return sharedBrowser;
-  const executablePath = await findContractChromiumExecutable();
-  if (!executablePath) {
-    throw new ServiceUnavailableException("审批单 PDF 渲染服务暂未就绪，请联系管理员");
-  }
-  sharedBrowser = await chromium.launch({
-    executablePath,
-    timeout: 30_000,
-    args: ["--disable-background-networking", "--disable-component-update", "--no-proxy-server"]
-  });
-  if (!exitHookRegistered) {
-    exitHookRegistered = true;
-    process.once("beforeExit", () => {
-      void closeApprovalPdfBrowser();
-    });
-  }
-  return sharedBrowser;
-}
-
 /**
  * 渲染新版 V3.1 正式凭证级审批单 PDF：
  * - A4 竖向：合同审批单、项目付款审批表；
  * - A5 横向：其余全部审批单，且自动严控为单页（A5 绝不溢出到第 2 页）。
  */
 export async function renderApprovalFormV3Pdf(doc: ApprovalPdfV3Document): Promise<Buffer> {
-  const task = renderQueue.then(() => renderQueuedV3Pdf(doc));
-  renderQueue = task.then(
-    () => undefined,
-    () => undefined
-  );
-  return task;
+  return renderQueuedV3Pdf(doc);
 }
 
 async function renderQueuedV3Pdf(doc: ApprovalPdfV3Document): Promise<Buffer> {
-  let context: BrowserContext | undefined;
-  let pdfTimeout: NodeJS.Timeout | undefined;
+  const fontFace = await getFontFaceCss();
+  const html = buildApprovalFormV3Html(doc, fontFace);
+
   try {
-    const [browser, fontFace] = await Promise.all([getSharedBrowser(), getFontFaceCss()]);
-    const html = buildApprovalFormV3Html(doc, fontFace);
-    context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: "block", offline: true });
-    const page = await context.newPage();
-    await page.route("**/*", (route) => route.abort());
-    await page.setContent(html, { waitUntil: "load", timeout: 30_000 });
+    return await sharedChromiumPool.withContext(
+      async (context) => {
+        let pdfTimeout: NodeJS.Timeout | undefined;
+        const page = await context.newPage();
+        try {
+          await page.route("**/*", (route) => route.abort());
+          await page.setContent(html, { waitUntil: "load", timeout: 30_000 });
 
-    const renderWithScale = async (scale: number) => {
-      const bytes = await Promise.race([
-        page.pdf({ preferCSSPageSize: true, printBackground: true, scale }),
-        new Promise<never>((_resolve, reject) => {
-          pdfTimeout = setTimeout(() => reject(new Error("审批单 PDF 生成超时")), 20_000);
-        })
-      ]);
-      clearTimeout(pdfTimeout);
-      return Buffer.from(bytes);
-    };
+          const renderWithScale = async (scale: number) => {
+            const bytes = await Promise.race([
+              page.pdf({ preferCSSPageSize: true, printBackground: true, scale }),
+              new Promise<never>((_resolve, reject) => {
+                pdfTimeout = setTimeout(() => reject(new Error("审批单 PDF 生成超时")), 20_000);
+              })
+            ]);
+            clearTimeout(pdfTimeout);
+            return Buffer.from(bytes);
+          };
 
-    let buffer = await renderWithScale(1);
-    let pdf = await PDFDocument.load(buffer, { updateMetadata: false });
+          let buffer = await renderWithScale(1);
+          let pdf = await PDFDocument.load(buffer, { updateMetadata: false });
 
-    // A5 横向恒定 1 页：若内容偏多触发第 2 页，按单调页数二分查找可落入 1 页 A5 的最大缩放比例（最多 3 次打印）。
-    if (doc.paper === "A5_LANDSCAPE" && pdf.getPageCount() > 1) {
-      const scales = [0.92, 0.85, 0.78, 0.72, 0.66, 0.6, 0.54] as const;
-      let lo = 0;
-      let hi = scales.length - 1;
-      let bestBuffer: typeof buffer | null = null;
-      let bestPdf: PDFDocument | null = null;
-      let lastBuffer = buffer;
-      let lastPdf = pdf;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        const candidateBuffer = await renderWithScale(scales[mid]);
-        const candidatePdf = await PDFDocument.load(candidateBuffer, { updateMetadata: false });
-        lastBuffer = candidateBuffer;
-        lastPdf = candidatePdf;
-        if (candidatePdf.getPageCount() === 1) {
-          bestBuffer = candidateBuffer;
-          bestPdf = candidatePdf;
-          hi = mid - 1;
-        } else {
-          lo = mid + 1;
+          // A5 横向恒定 1 页：若内容偏多触发第 2 页，按单调页数二分查找可落入 1 页 A5 的最大缩放比例（最多 3 次打印）。
+          if (doc.paper === "A5_LANDSCAPE" && pdf.getPageCount() > 1) {
+            const scales = [0.92, 0.85, 0.78, 0.72, 0.66, 0.6, 0.54] as const;
+            let lo = 0;
+            let hi = scales.length - 1;
+            let bestBuffer: typeof buffer | null = null;
+            let bestPdf: PDFDocument | null = null;
+            let lastBuffer = buffer;
+            let lastPdf = pdf;
+            while (lo <= hi) {
+              const mid = (lo + hi) >> 1;
+              const candidateBuffer = await renderWithScale(scales[mid]);
+              const candidatePdf = await PDFDocument.load(candidateBuffer, { updateMetadata: false });
+              lastBuffer = candidateBuffer;
+              lastPdf = candidatePdf;
+              if (candidatePdf.getPageCount() === 1) {
+                bestBuffer = candidateBuffer;
+                bestPdf = candidatePdf;
+                hi = mid - 1;
+              } else {
+                lo = mid + 1;
+              }
+            }
+            buffer = bestBuffer ?? lastBuffer;
+            pdf = bestPdf ?? lastPdf;
+          }
+
+          // 精确校准 ISO 216 物理纸张尺寸（消除 Chromium CSS 像素取整带来的 0.32pt 微差）
+          const targetWidth = 595.28;
+          const targetHeight = doc.paper === "A5_LANDSCAPE" ? 419.53 : 841.89;
+          for (const pdfPage of pdf.getPages()) {
+            pdfPage.setSize(targetWidth, targetHeight);
+          }
+
+          normalizePdfToUnicodeCmaps(pdf);
+          pdf.setCreationDate(PDF_EPOCH);
+          pdf.setModificationDate(PDF_EPOCH);
+          return Buffer.from(await pdf.save());
+        } finally {
+          clearTimeout(pdfTimeout);
+          await page.close().catch(() => undefined);
         }
-      }
-      buffer = bestBuffer ?? lastBuffer;
-      pdf = bestPdf ?? lastPdf;
-    }
-
-    // 精确校准 ISO 216 物理纸张尺寸（消除 Chromium CSS 像素取整带来的 0.32pt 微差）
-    const targetWidth = 595.28;
-    const targetHeight = doc.paper === "A5_LANDSCAPE" ? 419.53 : 841.89;
-    for (const pdfPage of pdf.getPages()) {
-      pdfPage.setSize(targetWidth, targetHeight);
-    }
-
-    normalizePdfToUnicodeCmaps(pdf);
-    pdf.setCreationDate(PDF_EPOCH);
-    pdf.setModificationDate(PDF_EPOCH);
-    return Buffer.from(await pdf.save());
+      },
+      { unavailableMessage: "审批单 PDF 渲染服务暂未就绪，请联系管理员" }
+    );
   } catch (error) {
     if (error instanceof BadRequestException || error instanceof ServiceUnavailableException) {
       throw error;
     }
-    await closeApprovalPdfBrowser();
     throw new ServiceUnavailableException("审批单 PDF 生成失败，请稍后重试");
-  } finally {
-    clearTimeout(pdfTimeout);
-    await context?.close().catch(() => undefined);
   }
 }
 

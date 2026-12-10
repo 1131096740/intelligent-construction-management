@@ -12,14 +12,12 @@
         </div>
       </header>
       <div class="chain-links">
-        <t-link
+        <JgBusinessRecordLink
           v-for="link in chainLinks"
           :key="link.to"
-          theme="primary"
-          @click="emit('open-chain-link', link.to)"
-        >
-          {{ link.label }}
-        </t-link>
+          :to="link.to"
+          :label="link.label"
+        />
         <EmptyBusinessState
           v-if="!chainLinks.length"
           title="暂无关联记录"
@@ -40,12 +38,11 @@
           <h2>审批与办理时间线</h2>
           <p>这里展示当前付款详情返回的时间线；全量安全审计请进入审计台账。</p>
         </div>
-        <t-button
-          variant="outline"
-          @click="emit('open-chain-link', '/audit')"
-        >
-          打开审计台账
-        </t-button>
+        <JgBusinessRecordLink
+          to="/audit"
+          appearance="button-outline"
+          label="打开审计台账"
+        />
       </header>
       <ApprovalTimeline :items="approvalTimeline" />
     </section>
@@ -56,6 +53,7 @@
 import type { PaymentLifecycleDetailReadModel } from "../../../api/core-flow-read.api";
 import ApprovalTimeline from "../../../components/ApprovalTimeline.vue";
 import EmptyBusinessState from "../../../components/EmptyBusinessState.vue";
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 
 defineProps<{
   mode: "related" | "audit";
@@ -63,7 +61,7 @@ defineProps<{
   approvalTimeline: PaymentLifecycleDetailReadModel["approvalTimeline"];
 }>();
 
-const emit = defineEmits<{
+defineEmits<{
   "open-chain-link": [to: string];
 }>();
 </script>

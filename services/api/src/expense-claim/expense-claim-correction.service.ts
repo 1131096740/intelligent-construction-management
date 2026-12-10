@@ -5,6 +5,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { moneyCentsToApi, parseMoneyCentsInput } from "../money/decimal-money";
 import {
   occurredBeforeEffectiveDate,
@@ -89,7 +90,7 @@ export class ExpenseClaimCorrectionService {
     if (!password) throw new BadRequestException("更正费用金额需要当前登录密码确认");
     await this.auth.confirmPassword(actorUserId, password);
 
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const roles = await this.requireDirector(tx, actorUserId);
       const rows = await tx.$queryRaw<ClaimLockRow[]>(Prisma.sql`
         SELECT "id", "code", "claimType", "status", "projectId", "companyEntityId", "costBearingCompanySpecified",
@@ -275,7 +276,7 @@ export class ExpenseClaimCorrectionService {
         status: capacity.status,
         replayed: false
       };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   private replayView(claim: ClaimLockRow, snapshot: Record<string, unknown>) {

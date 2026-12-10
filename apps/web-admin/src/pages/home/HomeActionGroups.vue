@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import type { HomeActionGroupCard } from "./home.config";
 
 defineProps<{ groups: readonly HomeActionGroupCard[] }>();
@@ -38,14 +39,16 @@ const emit = defineEmits<{ open: [path: string]; viewAll: [key: string] }>();
             v-for="item in group.items"
             :key="item.id"
           >
-            <t-button
-              variant="text"
+            <JgBusinessRecordLink
+              :to="item.targetPath"
+              appearance="block"
               class="home-action-group__item"
-              @click="emit('open', item.targetPath)"
             >
-              <span>{{ item.title }}</span>
-              <small>{{ item.meta }}</small>
-            </t-button>
+              <span class="home-action-group__item-body">
+                <span>{{ item.title }}</span>
+                <small>{{ item.meta }}</small>
+              </span>
+            </JgBusinessRecordLink>
           </li>
         </ul>
         <p
@@ -62,12 +65,10 @@ const emit = defineEmits<{ open: [path: string]; viewAll: [key: string] }>();
           >
             查看全部 {{ group.countText }} 项
           </t-button>
-          <t-link
-            theme="primary"
-            @click="emit('open', group.targetPath)"
-          >
-            前往办理
-          </t-link>
+          <JgBusinessRecordLink
+            :to="group.targetPath"
+            label="前往办理"
+          />
         </footer>
       </article>
     </div>
@@ -86,7 +87,7 @@ const emit = defineEmits<{ open: [path: string]; viewAll: [key: string] }>();
 .home-action-group__count { min-width: 28px; padding: 0 var(--jg-space-sm); text-align: center; color: var(--jg-color-text-inverse); background: var(--jg-color-brand); border-radius: 999px; font-size: var(--jg-font-size-meta); line-height: 22px; }
 .home-action-group__items { display: grid; gap: var(--jg-space-xs); margin: 0; padding: 0; list-style: none; }
 .home-action-group__item { width: 100%; height: auto; padding: var(--jg-space-xs) 0; text-align: left; background: none; color: var(--jg-color-text-primary); }
-.home-action-group__item :deep(.t-button__text) { display: grid; gap: 2px; width: 100%; }
+.home-action-group__item-body { display: grid; gap: 2px; width: 100%; }
 .home-action-group__item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-action-group__item small { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-regular); }
 .home-action-group__item:hover span { color: var(--jg-color-brand); text-decoration: underline; }

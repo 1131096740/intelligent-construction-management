@@ -11,6 +11,7 @@ import { canPerform, type RoleKey as SharedRoleKey } from "@jiangkong/shared-dom
 import { AuditService } from "../audit/audit.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import {
   HistoricalFinancialTakeoverAdapter,
   type HistoricalFinancialTakeoverMapping,
@@ -950,7 +951,7 @@ export class HistoricalFinancialTakeoverService {
   }
 
   private serializable<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    return withSerializableRetry(this.prisma, work, { timeout: 30_000 });
   }
 }
 

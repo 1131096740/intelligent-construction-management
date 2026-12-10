@@ -44,6 +44,13 @@ type PdfInspectionSnapshot = {
   differences: Array<"page_count" | "orientation" | "dimensions" | "rotation">;
 };
 
+export interface PreloadedPdfInspection {
+  fileId: string;
+  sizeBytes: number;
+  contentSha256: string;
+  inspection: Awaited<ReturnType<typeof inspectSignedPdf>>;
+}
+
 @Injectable()
 export class SettlementCounterpartyDocumentService {
   constructor(
@@ -52,7 +59,56 @@ export class SettlementCounterpartyDocumentService {
     @Optional() private readonly files?: FileService
   ) {}
 
-  async assertReadyForSubmission(tx: Prisma.TransactionClient, draft: LockedDraft) {
+  /**
+   * Pre-downloads and inspects immutable active signed PDF files OUTSIDE any DB transaction
+   * so `assertReadyForSubmission` never performs COS I/O or PDF parsing while holding FOR UPDATE locks.
+   */
+  async preloadInspectionFiles(draftId: string): Promise<Map<string, PreloadedPdfInspection>> {
+    const preloaded = new Map<string, PreloadedPdfInspection>();
+    if (!this.files || typeof this.prisma.settlementSignedDocument?.findMany !== "function") {
+      return preloaded;
+    }
+    const docs = await this.prisma.settlementSignedDocument.findMany({
+      where: {
+        settlementDraftId: draftId,
+        status: "active",
+        purpose: { in: ["frozen_counterparty_copy", "counterparty_signed_original"] }
+      },
+      select: { fileId: true, contentSha256: true }
+    }).catch(() => []);
+
+    const uniqueFileIds = [...new Set(docs.map((doc) => doc.fileId).filter(Boolean))];
+    for (const fileId of uniqueFileIds) {
+      try {
+        const loaded = await this.files.getFileBuffer(fileId);
+        const actualSha = createHash("sha256").update(loaded.buffer).digest("hex");
+        if (
+          loaded.file.storageStatus !== "active" ||
+          loaded.file.mimeType !== "application/pdf" ||
+          loaded.buffer.length !== loaded.file.sizeBytes ||
+          loaded.file.contentSha256 !== actualSha
+        ) {
+          continue;
+        }
+        const inspection = await inspectSignedPdf(loaded.buffer);
+        preloaded.set(fileId, {
+          fileId,
+          sizeBytes: loaded.file.sizeBytes,
+          contentSha256: actualSha,
+          inspection
+        });
+      } catch {
+        // Defer exact business denial handling to `inspectFile` inside the transaction.
+      }
+    }
+    return preloaded;
+  }
+
+  async assertReadyForSubmission(
+    tx: Prisma.TransactionClient,
+    draft: LockedDraft,
+    preloaded?: ReadonlyMap<string, PreloadedPdfInspection>
+  ) {
     if (draft.governanceVersion !== 1) return null;
     const documents = await this.lockDocuments(tx, draft.id);
     this.assertReplacementGraph(documents);
@@ -67,7 +123,7 @@ export class SettlementCounterpartyDocumentService {
     for (const document of [frozen, original].sort((left, right) => left.fileId.localeCompare(right.fileId))) {
       inspections.set(
         document.id,
-        await this.inspectFile(tx, document.fileId, document.contentSha256)
+        await this.inspectFile(tx, document.fileId, document.contentSha256, undefined, preloaded)
       );
     }
     const frozenPdf = inspections.get(frozen.id)!;
@@ -111,13 +167,24 @@ export class SettlementCounterpartyDocumentService {
     }
   }
 
-  private async inspectFile(tx: Prisma.TransactionClient, fileId: string, expectedSha?: string, owner?: string) {
+  private async inspectFile(
+    tx: Prisma.TransactionClient,
+    fileId: string,
+    expectedSha?: string,
+    owner?: string,
+    preloaded?: ReadonlyMap<string, PreloadedPdfInspection>
+  ) {
     if (!this.files) throw new BadRequestException("结算 PDF 校验服务暂不可用，请稍后重试");
     const [file] = await tx.$queryRaw<Array<{ id: string; uploadedByUserId: string; storageStatus: string; mimeType: string; sizeBytes: number; contentSha256: string | null }>>(Prisma.sql`SELECT "id", "uploadedByUserId", "storageStatus", "mimeType", "sizeBytes", "contentSha256" FROM "FileObject" WHERE "id" = ${fileId} FOR UPDATE`);
     if (!file || file.storageStatus !== "active" || file.mimeType !== "application/pdf" || file.sizeBytes <= 0 || file.sizeBytes > Number(process.env.FILE_UPLOAD_MAX_BYTES ?? 104_857_600)) throw this.deny("结算扫描件不存在、格式不正确或大小超限，请重新上传", "settlement.counterparty_document.file_denied");
     if (owner && file.uploadedByUserId !== owner) throw this.deny("只能关联本人本次上传的结算扫描件", "settlement.counterparty_document.file_denied");
     if (!file.contentSha256 || !SHA256.test(file.contentSha256) || (expectedSha && file.contentSha256 !== expectedSha)) throw this.deny("结算 PDF 完整性摘要异常，请重新上传", "settlement.counterparty_document.file_denied");
-    const loaded = await this.files.getFileBuffer(fileId);
+    const cached = preloaded?.get(fileId);
+    if (cached && cached.sizeBytes === file.sizeBytes && cached.contentSha256 === file.contentSha256) {
+      return cached.inspection;
+    }
+    // Fallback when invoked without preload: always pass `tx` to avoid pool self-deadlock on locked FileObject.
+    const loaded = await this.files.getFileBuffer(fileId, tx);
     if (loaded.buffer.length !== file.sizeBytes || loaded.file.contentSha256 !== file.contentSha256 || createHash("sha256").update(loaded.buffer).digest("hex") !== file.contentSha256) throw this.deny("结算 PDF 原字节完整性校验失败，请重新上传", "settlement.counterparty_document.file_denied");
     try { return await inspectSignedPdf(loaded.buffer); } catch { throw this.deny("无法读取结算 PDF，请确认文件未损坏、未加密后重试", "settlement.counterparty_document.file_denied"); }
   }

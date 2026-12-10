@@ -53,6 +53,8 @@ watch(() => props.projectId, async (projectId) => {
     <router-link
       v-if="projectId"
       :to="personnelTarget"
+      target="_blank"
+      rel="noopener noreferrer"
     >
       前往人员与岗位
     </router-link>

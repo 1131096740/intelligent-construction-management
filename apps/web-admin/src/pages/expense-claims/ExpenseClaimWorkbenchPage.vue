@@ -29,11 +29,13 @@ import {
   writePersonalTablePreferences,
   type PersonalTableSort
 } from "../../app/personal-table-preferences";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 
 const route = useRoute();
 const router = useRouter();
@@ -203,7 +205,6 @@ const showExport = ref(false);
 const exporting = ref(false);
 const exportError = ref("");
 let latestRequest = 0;
-let displayedPosition: Pick<ExpenseLedgerPosition, "query" | "sort"> | undefined;
 
 const viewOptions: ReadonlyArray<{ label: string; value: ExpenseClaimWorkbenchView }> = [
   { label: "当前", value: "all" },
@@ -351,7 +352,8 @@ const mobileRows = computed(() => displayRows.value.map((row) => ({
         ? "查看驳回意见并修改重提"
         : row.status === "draft"
           ? "继续填写"
-          : "查看办理进度"
+          : "查看办理进度",
+  to: rowDetailLocation(row)
 })));
 
 function claimTypeLabel(value: string) {
@@ -391,47 +393,26 @@ function dateTime(value: string) {
   return formatBeijingDateTime(value, { seconds: true });
 }
 
-function openDetail(claimId: string) {
-  if (auth.user?.id) {
-    const expenseLedgerPosition: ExpenseLedgerPosition = {
-      userId: auth.user.id,
-      claimId,
-      query: displayedPosition?.query ?? queryParams(),
-      sort: displayedPosition ? displayedPosition.sort : tableSort.value,
-      filtersExpanded: filtersExpanded.value
-    };
-    window.history.replaceState({ ...window.history.state, expenseLedgerPosition }, "");
-  }
-  void router.push(`/费用与报销/${encodeURIComponent(claimId)}`);
-}
-
-function openRowDetail(row: UnifiedExpenseWorkbenchRow) {
+function rowDetailLocation(row: UnifiedExpenseWorkbenchRow) {
   if (row.isOfflineBackfill && row.offlineBackfillId) {
-    void router.push(`/线下已付补录/${encodeURIComponent(row.offlineBackfillId)}`);
-    return;
+    return `/线下已付补录/${encodeURIComponent(row.offlineBackfillId)}`;
   }
-  openDetail(row.id);
+  return `/费用与报销/${encodeURIComponent(row.id)}`;
 }
 
 function openRowById(id: string) {
   if (id.startsWith("offline:")) {
-    void router.push(`/线下已付补录/${encodeURIComponent(id.slice("offline:".length))}`);
+    openRouteInNewTab(router, `/线下已付补录/${encodeURIComponent(id.slice("offline:".length))}`);
     return;
   }
-  openDetail(id);
+  openRouteInNewTab(router, `/费用与报销/${encodeURIComponent(id)}`);
 }
 
-function openOfflineBackfillCreate() {
-  void router.push("/线下已付补录/新建");
-}
-
-function openCreate() {
-  void router.push(
-    claimType.value
-      ? { path: "/费用与报销工作台/新建", query: { type: claimType.value } }
-      : "/费用与报销工作台/新建"
-  );
-}
+const createClaimLocation = computed(() =>
+  claimType.value
+    ? { path: "/费用与报销工作台/新建", query: { type: claimType.value } }
+    : "/费用与报销工作台/新建"
+);
 
 function queryParams(page = currentPage.value): ExpenseClaimLedgerQuery {
   return {
@@ -453,7 +434,6 @@ function queryParams(page = currentPage.value): ExpenseClaimLedgerQuery {
 async function loadWorkbench(page = 1) {
   const request = ++latestRequest;
   const query = queryParams(page);
-  const sort = tableSort.value;
   loading.value = true;
   loadError.value = "";
   try {
@@ -480,7 +460,6 @@ async function loadWorkbench(page = 1) {
       ...result.summary,
       ended: result.summary.ended ?? 0
     };
-    displayedPosition = { query: { ...query, page: result.pagination.page }, sort };
   } catch (error) {
     if (request !== latestRequest) return;
     loadError.value = formatUnknownApiError(error, "费用与报销台账读取失败");
@@ -636,21 +615,19 @@ onMounted(async () => {
       >
         导出当前筛选
       </t-button>
-      <t-button
+      <JgBusinessRecordLink
         v-if="canCreateOfflineBackfill"
-        variant="outline"
+        to="/线下已付补录/新建"
+        appearance="button-outline"
         size="small"
-        @click="openOfflineBackfillCreate"
-      >
-        补录线下已付单据
-      </t-button>
-      <t-button
-        theme="primary"
+        label="补录线下已付单据"
+      />
+      <JgBusinessRecordLink
+        :to="createClaimLocation"
+        appearance="button-primary"
         size="small"
-        @click="openCreate"
-      >
-        新建费用申请
-      </t-button>
+        label="新建费用申请"
+      />
     </template>
 
     <section class="jg-ledger-card expense-ledger-card">
@@ -840,16 +817,12 @@ onMounted(async () => {
           >
             <template #code="{ row }">
               <div class="expense-code-cell">
-                <t-link
-                  class="jg-mono-code"
+                <JgBusinessRecordLink
+                  :to="rowDetailLocation(row)"
+                  :label="row.code"
                   :data-expense-claim-id="row.id"
-                  tabindex="0"
-                  :href="router.resolve(row.isOfflineBackfill && row.offlineBackfillId ? `/线下已付补录/${encodeURIComponent(row.offlineBackfillId)}` : `/费用与报销/${encodeURIComponent(row.id)}`).href"
-                  theme="primary"
-                  @click.exact.prevent="openRowDetail(row)"
-                >
-                  {{ row.code }}
-                </t-link>
+                  mono
+                />
                 <t-tag
                   v-if="row.isOfflineBackfill"
                   theme="warning"
@@ -892,13 +865,10 @@ onMounted(async () => {
             </template>
             <template #operation="{ row }">
               <t-space size="small">
-                <t-link
-                  theme="primary"
-                  hover="color"
-                  @click="openRowDetail(row)"
-                >
-                  查看详情
-                </t-link>
+                <JgBusinessRecordLink
+                  :to="rowDetailLocation(row)"
+                  label="查看详情"
+                />
               </t-space>
             </template>
           </t-table>

@@ -328,7 +328,11 @@
           :loading="ledgerLoading"
         >
           <template #contractNo="{ row }">
-            <span class="jg-mono-code">{{ row.contractNo }}</span>
+            <JgBusinessRecordLink
+              :to="recordRouteLocation(row)"
+              :label="row.contractNo"
+              mono
+            />
           </template>
           <template #partyA="{ row }">
             {{ row.partyA || row.signingParty || "待确定" }}
@@ -355,21 +359,30 @@
           </template>
           <template #operation="{ row }">
             <div class="record-actions">
-              <t-link theme="primary" @click="openRecord(row)">{{ recordActionLabel(row) }}</t-link>
+              <JgBusinessRecordLink
+                v-if="recordRouteLocation(row)"
+                :to="recordRouteLocation(row)"
+                :label="recordActionLabel(row)"
+              />
               <t-link
+                v-else
+                theme="primary"
+                @click="openRecord(row)"
+              >
+                {{ recordActionLabel(row) }}
+              </t-link>
+              <JgBusinessRecordLink
                 v-if="canInitiatePayment(row)"
-                theme="primary"
-                @click="openPaymentWorkbench(row)"
-              >
-                发起付款
-              </t-link>
-              <t-link
+                :to="paymentWorkbenchRouteLocation(row)"
+                label="发起付款"
+              />
+              <JgBusinessRecordLink
                 v-if="canOpenSignedChange(row)"
-                theme="primary"
-                @click="openDetail(row.id, undefined, true)"
-              >
-                补充/变更
-              </t-link>
+                business-type="contract"
+                :record-id="row.id"
+                :route-context="{ signedChange: true }"
+                label="补充/变更"
+              />
             </div>
           </template>
         </t-table>
@@ -421,27 +434,35 @@
             </dl>
           </details>
           <div class="record-actions">
-            <t-button size="small" variant="text" theme="primary" @click="openRecord(row)">
+            <JgBusinessRecordLink
+              v-if="recordRouteLocation(row)"
+              :to="recordRouteLocation(row)"
+              size="small"
+              :label="recordActionLabel(row)"
+            />
+            <t-button
+              v-else
+              size="small"
+              variant="text"
+              theme="primary"
+              @click="openRecord(row)"
+            >
               {{ recordActionLabel(row) }}
             </t-button>
-            <t-button
+            <JgBusinessRecordLink
               v-if="canInitiatePayment(row)"
+              :to="paymentWorkbenchRouteLocation(row)"
               size="small"
-              variant="text"
-              theme="primary"
-              @click="openPaymentWorkbench(row)"
-            >
-              发起付款
-            </t-button>
-            <t-button
+              label="发起付款"
+            />
+            <JgBusinessRecordLink
               v-if="canOpenSignedChange(row)"
+              business-type="contract"
+              :record-id="row.id"
+              :route-context="{ signedChange: true }"
               size="small"
-              variant="text"
-              theme="primary"
-              @click="openDetail(row.id, undefined, true)"
-            >
-              补充/变更
-            </t-button>
+              label="补充/变更"
+            />
           </div>
         </li>
       </ul>
@@ -487,7 +508,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, r
 const ContractRelationshipLedger = defineAsyncComponent(() =>
   import("../../components/ContractRelationshipLedger.vue").then((m) => m.default)
 );
-import { useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import {
   downloadContractLedgerExport,
   fetchContractLifecycleLedger,
@@ -504,8 +525,10 @@ import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../components/JgFilterBar.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import ContractEndedRetentionPanel from "./components/ContractEndedRetentionPanel.vue";
 import FullContractLedgerPanel from "./components/FullContractLedgerPanel.vue";
 import ContractWorkbenchClassificationHub, {
@@ -784,7 +807,7 @@ function applyRouteProjectFilter(value: unknown) {
 }
 
 function goNewContract() {
-  void router.push("/合同工作台/新建");
+  openRouteInNewTab(router, "/合同工作台/新建");
 }
 
 function handleNewContractOption(option: DropdownOption) {
@@ -794,7 +817,7 @@ function handleNewContractOption(option: DropdownOption) {
     return;
   }
   if (value === "outside" || value === "upward") {
-    void router.push({
+    openRouteInNewTab(router, {
       path: "/合同工作台/表外对上新建",
       query: { type: value }
     });
@@ -811,7 +834,7 @@ function handleSignedRecordOption(option: DropdownOption) {
 function handleTakeoverOption(option: DropdownOption) {
   const value = String(option.value ?? "");
   if (value === "in_ledger" || value === "affiliate" || value === "upward") {
-    void router.push({
+    openRouteInNewTab(router, {
       path: "/历史合同接管",
       query: { relationship: value }
     });
@@ -819,10 +842,47 @@ function handleTakeoverOption(option: DropdownOption) {
 }
 
 function openQuickRecordPicker(target: "outside" | "upward" | "owner") {
-  void router.push({
+  openRouteInNewTab(router, {
     path: "/合同工作台/已签补录",
     query: { type: target }
   });
+}
+
+function recordRouteLocation(row: ContractLedgerRow & ContractLifecycleLedgerRow): RouteLocationRaw | null {
+  if (!props.formalLedgerOnly && isHistoricalTakeoverLedgerRow(row)) {
+    if (
+      !canReadTakeovers.value ||
+      row.takeoverReadable === false ||
+      row.takeoverStatus === "abandoned"
+    ) {
+      return { path: `/合同管理/${encodeURIComponent(row.id)}` };
+    }
+    return historicalTakeoverRouteForContractLedgerRow(row);
+  }
+  if (!isLedgerView.value) {
+    return {
+      path: `/合同工作台/${encodeURIComponent(contractWorkbenchRouteContractId(row))}`,
+      query: row.contractVersionId ? { versionId: row.contractVersionId } : undefined
+    };
+  }
+  const versionId = activeTab.value === "ended" ? row.contractVersionId : undefined;
+  return {
+    path: `/合同管理/${encodeURIComponent(row.id)}`,
+    query: versionId ? { versionId } : undefined
+  };
+}
+
+function paymentWorkbenchRouteLocation(row: ContractLedgerRow & ContractLifecycleLedgerRow): RouteLocationRaw | null {
+  const projectId = row.projectId?.trim();
+  const contractId = contractWorkbenchRouteContractId(row);
+  if (!projectId || !contractId) return null;
+  return {
+    path: "/付款工作台",
+    query: {
+      project: projectId,
+      contract: contractId
+    }
+  };
 }
 
 function recordActionLabel(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
@@ -859,28 +919,15 @@ function canInitiatePayment(row: ContractLedgerRow & ContractLifecycleLedgerRow)
   );
 }
 
-function openPaymentWorkbench(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
-  const projectId = row.projectId?.trim();
-  const contractId = contractWorkbenchRouteContractId(row);
-  if (!projectId || !contractId) return;
-  void router.push({
-    path: "/付款工作台",
-    query: {
-      project: projectId,
-      contract: contractId
-    }
-  });
-}
-
 function openDetail(contractId: string, versionId?: string, signedChange = false) {
-  void router.push({
-    path: `/合同管理/${contractId}`,
+  openRouteInNewTab(router, {
+    path: `/合同管理/${encodeURIComponent(contractId)}`,
     query: signedChange ? { signedChange: "1" } : versionId ? { versionId } : undefined
   });
 }
 
 function openLifecycleRow(row: ContractLedgerRow & ContractLifecycleLedgerRow) {
-  void router.push({
+  openRouteInNewTab(router, {
     path: `/合同工作台/${encodeURIComponent(contractWorkbenchRouteContractId(row))}`,
     query: row.contractVersionId ? { versionId: row.contractVersionId } : undefined
   });
@@ -912,7 +959,7 @@ async function openHistoricalTakeoverRow(
     );
     return;
   }
-  await router.push(target);
+  openRouteInNewTab(router, target);
 }
 
 function canDeleteDraftFromLedger(row: ContractLedgerRow & ContractLifecycleLedgerRow) {

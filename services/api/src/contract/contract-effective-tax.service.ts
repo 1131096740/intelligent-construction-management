@@ -4,6 +4,7 @@ import { confirmApprovalSelfReview } from "../approval/approval-self-review";
 import { fundBalanceWitnessBinding, signFundBalanceWitness } from "../fund-account/fund-balance-witness-signing";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { resolveGovernedFinalArchiveAccess } from "./contract-final-archive-access";
 import type { ReviewSignedContractChangeDto, SubmitContractTaxRevisionDto } from "./dto/signed-contract-change.dto";
 
@@ -154,20 +155,20 @@ export class ContractEffectiveTaxService {
   }
 
   submit(versionId: string, actorUserId: string, input: SubmitContractTaxRevisionDto) {
-    return this.prisma.$transaction(async tx => {
+    return withSerializableRetry(this.prisma, async tx => {
       const { version, projectId, access } = await this.scope(tx, versionId, actorUserId, true);
       if (!access.canUpload) throw new ForbiddenException("只有有权经办的合同员或合同部主管可以填写合同税务资料");
       return this.writeRevision(tx, {
         operation: "submit", projectId, contractId: version.contractId, versionId, actorUserId,
         invoiceType: input.invoiceType ?? null, taxRate: input.taxRate ?? null, explanation: input.explanation.trim()
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   review(versionId: string, revisionId: string, actorUserId: string, input: ReviewSignedContractChangeDto) {
     const comment = input.reason?.trim() || null;
     if (input.decision === "reject" && !comment) throw new BadRequestException("驳回税务更正时请填写原因");
-    return this.prisma.$transaction(async tx => {
+    return withSerializableRetry(this.prisma, async tx => {
       const { version, projectId, access } = await this.scope(tx, versionId, actorUserId, true);
       if (!access.canConfirm) throw new ForbiddenException("只有当前合同部主管可以复核税务更正");
       const revisions = await this.listRevisions(tx, version.id, version.contractId, projectId);
@@ -184,7 +185,7 @@ export class ContractEffectiveTaxService {
         operation: input.decision, projectId, contractId: version.contractId, versionId, actorUserId, revisionId, comment,
         selfReason: selfReview.isSelfReview ? selfReview.metadata.selfReviewReason : null
       });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   private async scope(tx: Prisma.TransactionClient, versionId: string, actorUserId: string, requireCurrent: boolean) {

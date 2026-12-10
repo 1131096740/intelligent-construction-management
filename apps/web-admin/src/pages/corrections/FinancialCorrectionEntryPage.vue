@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
-import { useRouter } from "vue-router";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchFinancialCorrectionCapability,
@@ -9,7 +9,6 @@ import {
   type FinancialCorrectionDocType
 } from "../../api/payment-financial.api";
 
-const router = useRouter();
 const type = ref<FinancialCorrectionDocType>("payment_request");
 const businessId = ref("");
 const loading = ref(false);
@@ -51,11 +50,6 @@ async function search() {
   } finally {
     if (current === request) loading.value = false;
   }
-}
-
-function open(action: { path: string; enabled: boolean }) {
-  if (!action.enabled) return;
-  void router.push(action.path);
 }
 </script>
 
@@ -138,12 +132,19 @@ function open(action: { path: string; enabled: boolean }) {
               v-for="action in capability.actions"
               :key="action.key"
             >
-              <t-button
+              <JgBusinessRecordLink
+                v-if="action.enabled"
+                :to="action.path"
+                appearance="button-primary"
                 size="small"
-                :theme="action.enabled ? 'primary' : 'default'"
-                :variant="action.enabled ? 'base' : 'outline'"
-                :disabled="!action.enabled"
-                @click="open(action)"
+                :label="action.label"
+              />
+              <t-button
+                v-else
+                size="small"
+                theme="default"
+                variant="outline"
+                disabled
               >
                 {{ action.label }}
               </t-button>

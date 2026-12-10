@@ -8,14 +8,13 @@
       >
         返回模板库
       </t-button>
-      <t-button
+      <JgBusinessRecordLink
         v-if="creationCapability?.canCreate"
-        theme="primary"
+        to="/合同模板库/版式/new/维护"
+        appearance="button-primary"
         size="small"
-        @click="router.push('/合同模板库/版式/new/维护')"
-      >
-        上传Word模板
-      </t-button>
+        label="上传Word模板"
+      />
     </template>
     <section class="jg-ledger-card layout-ledger">
       <div class="jg-ledger-card__tabs layout-ledger__head">
@@ -56,14 +55,11 @@
                     {{ templateStatusLabel(version.status) }}
                   </t-tag>
                 </div>
-                <t-button
-                  theme="primary"
-                  variant="text"
+                <JgBusinessRecordLink
+                  :to="{ path: `/合同模板库/版式/${record.id}/维护`, query: { versionId: version.id } }"
                   size="small"
-                  @click="router.push({ path: `/合同模板库/版式/${record.id}/维护`, query: { versionId: version.id } })"
-                >
-                  维护此版本
-                </t-button>
+                  label="维护此版本"
+                />
               </li>
             </ul>
           </section>
@@ -77,6 +73,7 @@ import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { getLayoutCreationCapability, listMaintainedLayouts, type MaintainedLayout } from "../../api/contract-template-mapping.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { templateStatusLabel } from "../contracts/contract-labels";

@@ -193,15 +193,12 @@
                 {{ item.nextAction }}
               </p>
             </div>
-            <t-link
+            <JgBusinessRecordLink
               class="item-action"
-              :href="router.resolve(item.targetPath).href"
+              :to="item.targetPath"
               :theme="item.canHandle ? 'primary' : 'default'"
-              hover="underline"
-              @click.exact.prevent="goDetail(item)"
-            >
-              {{ item.canHandle ? "去办理" : "打开原单及附件" }}
-            </t-link>
+              :label="item.canHandle ? '去办理' : '打开原单及附件'"
+            />
           </article>
         </div>
 
@@ -234,17 +231,18 @@ import { formatUnknownApiError } from "../../api/error-message";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import RelatedApprovalList from "../../components/RelatedApprovalList.vue";
-import { computed, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import { useWorkItemsStore } from "../../stores/work-items.store";
+import { createReturnFocusRefreshController } from "../../lib/new-tab-navigation";
 import {
   fetchWorkItems,
   type WorkItemReadModel,
   type WorkItemsReadModel
 } from "../../api/core-flow-read.api";
-import { navigateToApprovalWorkItem } from "./approval-center-navigation";
 import {
   approvalCenterTabs,
   approvalFilterOptions,
@@ -259,7 +257,6 @@ import {
   type ApprovalCenterTabKey
 } from "./approval-center-view";
 
-const router = useRouter();
 const route = useRoute();
 const auth = useAuthStore();
 const workItemsStore = useWorkItemsStore();
@@ -320,13 +317,27 @@ async function loadWorkItems(force?: unknown) {
   }
 }
 
-function goDetail(item: WorkItemReadModel) {
-  void navigateToApprovalWorkItem(router, item);
-}
+let returnFocusRefresh: ReturnType<typeof createReturnFocusRefreshController> | null = null;
 
 watch(focusedReview, focused => {
   if (!focused && !workItems.value) void loadWorkItems();
 }, { immediate: true });
+
+onMounted(() => {
+  returnFocusRefresh = createReturnFocusRefreshController(
+    () => {
+      void loadWorkItems(true);
+    },
+    {
+      shouldRefresh: () => !focusedReview.value && !loading.value
+    }
+  );
+});
+
+onBeforeUnmount(() => {
+  returnFocusRefresh?.dispose();
+  returnFocusRefresh = null;
+});
 </script>
 
 <style scoped>

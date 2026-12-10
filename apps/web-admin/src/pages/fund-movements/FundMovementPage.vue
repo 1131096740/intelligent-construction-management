@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from "vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -135,7 +136,7 @@ onMounted(() => void load());
             <template #legs="{ row }">
               {{ row.legs.length }} 条项目腿
             </template>
-            <template #repayment="{row}"><p v-for="debt in row.repaymentBalances??[]" :key="debt.originalId" class="movement-repayment">未清 {{ amount(debt.remainingCents) }} · 可申请 {{ amount(debt.availableCents) }} <router-link class="movement-link" :to="{path:'/公司互转台账',query:{originalFundMovementRelationshipId:debt.originalId}}">申请归还</router-link></p></template>
+            <template #repayment="{row}"><p v-for="debt in row.repaymentBalances??[]" :key="debt.originalId" class="movement-repayment">未清 {{ amount(debt.remainingCents) }} · 可申请 {{ amount(debt.availableCents) }} <JgBusinessRecordLink class="movement-link" :to="{path:'/公司互转台账',query:{originalFundMovementRelationshipId:debt.originalId}}" label="申请归还" /></p></template>
             <template #status="{ row }">
               <JgStatusTag :label='statusLabels[row.status] ?? "待处理"' :tone="statusTone(row.status)" />
             </template>
@@ -179,9 +180,10 @@ onMounted(() => void load());
         :key="debt.originalId"
       >
         未清 {{ amount(debt.remainingCents) }} · 可申请 {{ amount(debt.availableCents) }}
-        <router-link :to="{ path: '/公司互转台账', query: { originalFundMovementRelationshipId: debt.originalId } }">
-          申请归还
-        </router-link>
+        <JgBusinessRecordLink
+          :to="{ path: '/公司互转台账', query: { originalFundMovementRelationshipId: debt.originalId } }"
+          label="申请归还"
+        />
       </p>
     </t-dialog>
   </section>

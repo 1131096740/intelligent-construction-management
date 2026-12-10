@@ -1,0 +1,67 @@
+# =============================================================================
+# PostgreSQL 16 Single-Host Tuning Drop-In Template (Issue #658 / Wave 1A)
+# Target path on jgzg-prod (OWNER-APPROVED PRODUCTION ROLLOUT ONLY):
+#   /etc/postgresql/16/main/conf.d/99-jiangkong-tuning.conf
+#
+# Host hardware & resource budget (Tencent Cloud Lighthouse, 3.6 GiB RAM, SSD,
+# co-hosted with jxc-erp + Nginx + NestJS API + LibreOffice conversion bursts):
+#   - PostgreSQL shared_buffers        : 512 MB (~14% of host RAM, leaving headroom for OS cache, API, jxc-erp & bursts)
+#   - OS page cache / effective_cache  : 2 GB
+#   - Connections budget               : max_connections = 60 (incl. 3 superuser)
+#   - Prisma API DATABASE_URL pool     : ?connection_limit=12&pool_timeout=15&connect_timeout=5
+#       * Steady-state total backends  : 16-22 / 60 (API 12 + dedicated archive roles [connection_limit=1 each] + jxc-erp/ops/backup)
+#       * Blue-green deploy overlap    : 32-38 / 60 (well below 60 ceiling)
+#       * Note: Do NOT introduce PgBouncer — dedicated archive roles require direct
+#         session-level TLS & connection_limit=1 invariants
+#         (see services/api/src/contract/contract-direct-archive-runtime.ts:6-38).
+#
+# Rollout & Verification (requires explicit owner approval before prod write):
+#   1. Copy to /etc/postgresql/16/main/conf.d/99-jiangkong-tuning.conf (0644 postgres:postgres).
+#   2. Update /etc/jiangkong/api.env DATABASE_URL query params:
+#        ?connection_limit=12&pool_timeout=15&connect_timeout=5
+#   3. Planned short restart (~5s):
+#        sudo systemctl restart postgresql && sudo systemctl restart jiangkong-api
+#   4. Apply deploy/postgresql/runtime-role-timeouts.sql.example as DB superuser/owner.
+#   5. Verify:
+#        SHOW shared_buffers;
+#        SHOW max_connections;
+#        SHOW random_page_cost;
+#        SHOW jit;
+#        SELECT extname, extversion FROM pg_extension WHERE extname IN ('pg_trgm', 'pg_stat_statements');
+#        SELECT state, count(*) FROM pg_stat_activity GROUP BY state;
+#
+# Rollback (~10s):
+#   sudo rm -f /etc/postgresql/16/main/conf.d/99-jiangkong-tuning.conf
+#   # Restore prior DATABASE_URL backup in /etc/jiangkong/api.env
+#   sudo systemctl restart postgresql && sudo systemctl restart jiangkong-api
+# =============================================================================
+
+# --- Memory & Planner (3.6 GiB single-host SSD) ------------------------------
+shared_buffers = 512MB
+effective_cache_size = 2GB
+work_mem = 6MB
+maintenance_work_mem = 128MB
+random_page_cost = 1.1
+effective_io_concurrency = 200
+jit = off
+
+# --- Connections & Session Guards --------------------------------------------
+max_connections = 60
+superuser_reserved_connections = 3
+idle_in_transaction_session_timeout = '30s'
+
+# --- WAL & Checkpoint Smoothing ----------------------------------------------
+wal_compression = lz4
+checkpoint_completion_target = 0.9
+
+# --- Aggressive Autovacuum for High-Churn Small Tables (48%-86% dead tuples) -
+autovacuum_vacuum_threshold = 20
+autovacuum_vacuum_scale_factor = 0.05
+autovacuum_analyze_threshold = 20
+autovacuum_analyze_scale_factor = 0.02
+
+# --- Observability (pg_stat_statements + Slow Query Log) ---------------------
+shared_preload_libraries = 'pg_stat_statements'
+pg_stat_statements.max = 5000
+pg_stat_statements.track = top
+log_min_duration_statement = 200

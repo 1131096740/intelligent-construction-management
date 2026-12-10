@@ -12,6 +12,8 @@ import { fetchActiveCompanyEntities, type CompanyEntityModel } from "../../api/c
 import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { centsTextToYuanText } from "../../lib/money";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import YuanMoneyInput from "../../components/YuanMoneyInput.vue";
@@ -31,7 +33,7 @@ const paymentSubjectOptions = computed(() => [
 ]);
 function openEmployeeAdvanceReimbursement() {
   if (!detail.value) return;
-  void router.push({
+  openRouteInNewTab(router, {
     path: "/费用与报销工作台/新建",
     query: {
       generalProcurementId: detail.value.id,
@@ -490,12 +492,12 @@ onMounted(load);
           >
             <span>{{ item.code }} · {{ item.claimType === 'reimbursement' ? '员工垫付报销' : '综合采购付款' }}{{ item.payeeName ? ` · ${item.payeeName}` : '' }} · {{ paymentStatus(item.status) }}</span>
             <span>申请 {{ money(item.requestedAmountCents) }} · 已付 {{ money(item.fundedAmountCents) }}</span>
-            <router-link
+            <JgBusinessRecordLink
               v-if="item.canOpen"
-              :to="`/费用与报销/${encodeURIComponent(item.id)}`"
-            >
-              查看单据
-            </router-link><t-button
+              business-type="expense_claim"
+              :record-id="item.id"
+              label="查看单据"
+            /><t-button
               v-if="item.canCancel"
               theme="default"
               variant="text"

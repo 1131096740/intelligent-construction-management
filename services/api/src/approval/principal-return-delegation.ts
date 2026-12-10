@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { AuditService } from "../audit/audit.service";
 import type { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { currentFundCompanyRoles } from "../fund-account/fund-account-duty";
 import {
   PRINCIPAL_RETURN_BUSINESS_TYPE,
@@ -75,7 +76,7 @@ export async function createPrincipalReturnDelegation(prisma: PrismaService, aud
   if (!Number.isFinite(startsAt.getTime()) || !(endsAt > startsAt && endsAt > new Date())) {
     throw new BadRequestException("请填写有效且尚未结束的委托起止时间");
   }
-  return prisma.$transaction(async tx => {
+  return withSerializableRetry(prisma, async tx => {
     await tx.$queryRaw(Prisma.sql`SELECT id FROM public."ApprovalInstance" WHERE id = ${roundId} FOR UPDATE`);
     const duty = await loadPrincipalReturnDelegationDuty(tx, actorId, resourceId);
     if (!duty) throw new ForbiddenException("归还审批职责不存在");
@@ -94,5 +95,5 @@ export async function createPrincipalReturnDelegation(prisma: PrismaService, aud
         startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() },
     });
     return row;
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  }, { label: "principal_return_delegation.create" });
 }

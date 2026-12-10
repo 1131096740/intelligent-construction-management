@@ -53,6 +53,12 @@ async function renderExpenseComponent(component: Component, props: Record<string
       return () => h("a", slots.default?.());
     }
   }));
+  app.component("TLink", defineComponent({
+    props: { href: String, target: String, rel: String },
+    setup(linkProps, { slots }) {
+      return () => h("a", { href: linkProps.href, target: linkProps.target, rel: linkProps.rel }, slots.default?.());
+    }
+  }));
   return renderToString(app);
 }
 
@@ -120,6 +126,8 @@ describe("expense claim extracted read-only cards", () => {
     expect(html).toContain("¥256.00");
     expect(html).toContain("建工一分公司");
     expect(html).toContain("查看公司代付归还");
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain("已归档");
   });
 });

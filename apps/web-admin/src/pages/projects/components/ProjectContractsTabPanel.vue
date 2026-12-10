@@ -38,20 +38,18 @@
         >
           对上已签补录
         </t-button>
-        <t-button
-          variant="outline"
+        <JgBusinessRecordLink
+          :to="{ path: '/历史合同接管', query: { projectId } }"
+          appearance="button-outline"
           size="small"
-          @click="router.push({ path: '/历史合同接管', query: { projectId } })"
-        >
-          历史合同接管
-        </t-button>
-        <t-button
-          variant="outline"
+          label="历史合同接管"
+        />
+        <JgBusinessRecordLink
+          :to="{ path: '/付款工作台', query: { project: projectId } }"
+          appearance="button-outline"
           size="small"
-          @click="router.push({ path: '/付款工作台', query: { project: projectId } })"
-        >
-          发起付款申请
-        </t-button>
+          label="发起付款申请"
+        />
       </div>
     </section>
 
@@ -143,7 +141,12 @@
             </t-tag>
           </template>
           <template #applicationCode="{ row }">
-            <span class="jg-mono-code">{{ row.applicationCode }}</span>
+            <JgBusinessRecordLink
+              business-type="external_contract_application"
+              :record-id="row.id"
+              :label="row.applicationCode"
+              mono
+            />
           </template>
           <template #partyB="{ row }">
             {{ row.applicationType === "upward" ? (row.companyEntityNameSnapshot || "我方参与公司") : row.counterpartyName }}
@@ -164,19 +167,16 @@
           </template>
           <template #operation="{ row }">
             <div class="project-contracts-tab__row-actions">
-              <t-link
-                theme="primary"
-                @click="router.push(`/合同工作台/表外对上/${encodeURIComponent(row.id)}`)"
-              >
-                查看办理
-              </t-link>
-              <t-link
+              <JgBusinessRecordLink
+                business-type="external_contract_application"
+                :record-id="row.id"
+                label="查看办理"
+              />
+              <JgBusinessRecordLink
                 v-if="row.applicationType === 'outside' && row.status === 'effective' && row.materializedAffiliateFactId"
-                theme="primary"
-                @click="router.push({ path: '/付款工作台', query: { project: projectId, contract: row.materializedAffiliateFactId } })"
-              >
-                发起付款需求
-              </t-link>
+                :to="{ path: '/付款工作台', query: { project: projectId, contract: row.materializedAffiliateFactId } }"
+                label="发起付款需求"
+              />
             </div>
           </template>
         </t-table>
@@ -196,7 +196,9 @@ import {
   type ExternalContractApplicationStatus
 } from "../../../api/external-contract-application.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import { centsTextToYuanText } from "../../../lib/money";
+import { openRouteInNewTab } from "../../../lib/new-tab-navigation";
 import { canManageContractRecords } from "../../business-readonly-access";
 import AffiliateBusinessLedgerPanel from "./AffiliateBusinessLedgerPanel.vue";
 import AffiliateCompanyContractPanel from "./AffiliateCompanyContractPanel.vue";
@@ -244,9 +246,9 @@ const appColumns: PrimaryTableCol[] = [
 function handleNewContractSelect(option: DropdownOption) {
   const value = String(option.value ?? "");
   if (value === "inside") {
-    void router.push({ path: "/合同工作台/新建", query: { projectId: props.projectId } });
+    openRouteInNewTab(router, { path: "/合同工作台/新建", query: { projectId: props.projectId } });
   } else if (value === "outside" || value === "upward") {
-    void router.push({
+    openRouteInNewTab(router, {
       path: "/合同工作台/表外对上新建",
       query: { type: value, projectId: props.projectId }
     });
