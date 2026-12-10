@@ -252,7 +252,7 @@ test("334 routes Line A, A28, finance and Remaining and rejects other groups bef
   assert.deepEqual(resolved.args.slice(1), [sha, "--historical-settlement-334", "a187dc73a133114e1cfbbc891a4aec923abe2545"]);
   const remaining = manifest.coveredGroups.find(group => group.id === "remaining_dynamic_postgresql16");
   const resolvedRemaining = resolveGroupCommand(remaining, { candidateSha: sha, migrationCount: 334 });
-  assert.equal(remaining.pendingTests, 180);
+  assert.equal(remaining.pendingTests, 150);
   assert.equal(resolvedRemaining.command, "bash");
   assert.match(resolvedRemaining.args[0], /contract-finance\/run-remaining[.]sh$/u);
   assert.deepEqual(resolvedRemaining.args.slice(1), [sha, "--historical-settlement-334"]);
@@ -447,8 +447,8 @@ test("public inventory distinguishes CI eligible tests from the explicitly manua
   assert.equal(result.status, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.executed, false);
-  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 47, files: 113, tests: 642 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
-  assert.equal(report.coveredTests, 644);
+  assert.deepEqual(report.executionInventory, { ciEligible: { groups: 47, files: 111, tests: 612 }, manualOnly: { groups: 2, files: 2, tests: 2 } });
+  assert.equal(report.coveredTests, 614);
 });
 
 test("automatic-only lists the complete CI-eligible denominator and defers the manual operator", () => {
@@ -539,9 +539,9 @@ module.exports.executeAutomaticFixture = async argv => {
   assert.equal(receipt.candidateSha, candidateSha);
   assert.deepEqual(task398Shas, { task398_shared_standard: candidateSha, task398_browser: candidateSha, task398_browser_completion: candidateSha, task407_public_cash_handover: candidateSha, task409_principal_return: candidateSha, task410_company_proxy_repayment: candidateSha });
   assert.equal(receipt.executionScope, "automatic-only");
-  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 46, files: 112, tests: 634 });
-  assert.equal(receipt.coveredFiles, 112);
-  assert.equal(receipt.coveredTests, 634);
+  assert.deepEqual(receipt.executionInventory.ciEligible, { groups: 46, files: 110, tests: 604 });
+  assert.equal(receipt.coveredFiles, 110);
+  assert.equal(receipt.coveredTests, 604);
   assert.deepEqual(receipt.deferredManualOnly, {
     groups: 2, files: 2, tests: 2, groupIds: ["enterprise_task01_entry", "task426_sealed_project_chain"], executionStatus: "NOT_EXECUTED"
   });
@@ -813,19 +813,19 @@ test("manifest preserves source inventory and one separately invoked task01 oper
   const baseline = deriveMigrationBaseline(path.join(__dirname, "migrations"));
 
   assert.deepEqual(result, {
-    pendingFiles: 115,
-    fullyPendingSuites: 95,
+    pendingFiles: 113,
+    fullyPendingSuites: 93,
     partiallyPendingSuites: 20,
-    pendingTests: 644,
-    coveredFiles: 115,
-    coveredTests: 644,
+    pendingTests: 614,
+    coveredFiles: 113,
+    coveredTests: 614,
     remainingFiles: 0,
     remainingTests: 0,
     migrationCount: baseline.expectedDirectoryCount,
     terminalMigration: baseline.terminalMigration,
     terminalMigrationChecksum: baseline.terminalMigrationChecksum
   });
-  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 642);
+  assert.equal(manifest.coveredGroups.filter(group => group.ciExecution !== "manual-only").reduce((n, group) => n + group.pendingTests, 0), 612);
   assert.equal(manifest.coveredGroups.find(group => group.id === "enterprise_task01_entry").executionStatus, "NOT_EXECUTED");
 });
 
@@ -1261,7 +1261,7 @@ test("manifest validation fails closed when inventory totals drift", () => {
 
   assert.throws(
     () => validateManifest(manifest),
-    /inventory\.coveredTests=26，派生值=644/u
+    /inventory\.coveredTests=26，派生值=614/u
   );
 });
 
@@ -1376,32 +1376,17 @@ test("remaining runner can isolate one exact database subgroup", () => {
   assert.equal(selectRemainingGroups([]).length, remainingGroups.length);
 });
 
-test("wage subgroup upgrades from the immediately preceding migration baseline", () => {
-  const group = remainingGroups.find(({ id }) => id === "wage_statement");
-  assert.ok(group);
-  assert.equal(group.pendingTests, 24);
-  assert.equal(group.preTerminalMigrationFixture, "terminal_migration");
-  assert.equal(group.requiresOperatingLedgerWriteSecret, true);
+test("retired wage subgroup is removed from the remaining runner inventory", () => {
+  assert.equal(remainingGroups.find(({ id }) => id === "wage_statement"), undefined);
+  assert.throws(() => selectRemainingGroups(["--group", "wage_statement"]), /未知剩余数据库动态门子组：wage_statement/u);
 });
 
-test("historical wage subgroup derives the service baseline SHA without inheriting caller commit metadata", () => {
-  const group = remainingGroups.find(({ id }) => id === "historical_wage_takeover");
-  assert.ok(group);
-
-  const environment = createRemainingRuntimeEnvironment(
-    {
-      PATH: "/usr/bin",
-      DATABASE_DYNAMIC_GATE_CANDIDATE_SHA: "a".repeat(40),
-      BUILD_COMMIT_SHA: "b".repeat(40),
-      GIT_COMMIT_SHA: "c".repeat(40)
-    },
-    "/tmp/dynamic-gate",
-    "postgresql://jiangkong:jiangkong@127.0.0.1:5432/jiangkong_historical_wage_takeover_dynamic_test",
-    group
+test("retired historical wage subgroup is removed from the remaining runner inventory", () => {
+  assert.equal(remainingGroups.find(({ id }) => id === "historical_wage_takeover"), undefined);
+  assert.throws(
+    () => selectRemainingGroups(["--group", "historical_wage_takeover"]),
+    /未知剩余数据库动态门子组：historical_wage_takeover/u
   );
-
-  assert.equal(environment.GIT_COMMIT_SHA, "a".repeat(40));
-  assert.equal(environment.BUILD_COMMIT_SHA, undefined);
 });
 
 test("historical financial subgroup derives the service baseline SHA without inheriting caller commit metadata", () => {

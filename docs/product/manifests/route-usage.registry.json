@@ -3,24 +3,24 @@
   "authorizationScope": "route_usage_classification_only",
   "exitCandidateSemantics": "candidate_only_no_deletion_authorization",
   "expectations": {
-    "routeCount": 879,
-    "classificationOverrideCount": 222,
-    "derivedProductionPageCount": 657,
-    "classificationOverrideSha256": "dd46bc1514434c994e2d6099303783a3bc55232e5be54279b027d4279c7e63c3",
-    "consumerSurfaceOverrideSha256": "3a1ab565407407174f78b56cd9efaa49f642c9023988a47587f8eda2969426e9",
+    "routeCount": 855,
+    "classificationOverrideCount": 205,
+    "derivedProductionPageCount": 650,
+    "classificationOverrideSha256": "8d702fc3fd3007abc74f00cb4ce9aac1cb2424b17760ad9d9b1b7203b9612215",
+    "consumerSurfaceOverrideSha256": "73045bfc75143ef912801e5fb3d62ec0b905fa72f622d45296beedfc2c6b696e",
     "usageCounts": {
-      "page": 676,
+      "page": 669,
       "external_takeover": 73,
       "exit_candidate": 13,
-      "internal_task": 117,
+      "internal_task": 100,
       "unclassified": 0
     },
     "consumerSurfaceCounts": {
-      "web_api_wrapper": 689,
+      "web_api_wrapper": 682,
       "auth_store": 5,
       "signed_ticket_delivery": 2,
       "machine_probe": 2,
-      "operator_endpoint": 115,
+      "operator_endpoint": 98,
       "none": 66
     }
   },
@@ -288,24 +288,6 @@
       "path": "/draft-retention/controlled-entry",
       "usage": "internal_task",
       "reason": "super_admin_operator_preview_only"
-    },
-    {
-      "method": "GET",
-      "path": "/wage-statements/capabilities",
-      "usage": "internal_task",
-      "reason": "issue_425_historical_wage_access_capabilities_legacy_clients"
-    },
-    {
-      "method": "GET",
-      "path": "/wage-statements/:statementId/non-sensitive-summary",
-      "usage": "internal_task",
-      "reason": "wage_management_summary_controlled_operator_workflow_no_page_consumer"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/:statementId/sensitive-export-ticket",
-      "usage": "internal_task",
-      "reason": "wage_sensitive_export_fail_closed_controlled_operator_workflow_no_page_consumer"
     },
     {
       "method": "POST",
@@ -801,48 +783,6 @@
     },
     {
       "method": "GET",
-      "path": "/operating-takeovers/historical-wage/options",
-      "usage": "internal_task",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/operating-takeovers/historical-wage/scopes",
-      "usage": "internal_task",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/operating-takeovers/historical-wage/scopes/activate",
-      "usage": "internal_task",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/operating-takeovers/historical-wage/scopes/apply",
-      "usage": "internal_task",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/operating-takeovers/historical-wage/scopes/attest",
-      "usage": "internal_task",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/operating-takeovers/historical-wage/scopes/compensate",
-      "usage": "internal_task",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/operating-takeovers/historical-wage/scopes/selection-ref",
-      "usage": "internal_task",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "GET",
       "path": "/contract-business-scenarios/available",
       "usage": "exit_candidate",
       "reason": "task09_CON09_manual_selection_replaces_recommendation_test_only_read_candidate_no_deletion_authorization"
@@ -1044,48 +984,6 @@
       "path": "/settlement-workbench/contract-versions/:contractVersionId/preview",
       "usage": "internal_task",
       "reason": "issue_425_legacy_settlement_read_or_nonpersisting_preview_retained_for_historical_interfaces"
-    },
-    {
-      "method": "POST",
-      "path": "/payable-settlements/wage-payable-cases/:payableRef/allocations",
-      "usage": "internal_task",
-      "reason": "issue_425_immutable_wage_settlement_receipt_replay_only"
-    },
-    {
-      "method": "POST",
-      "path": "/payable-settlements/:settlementCaseId/submit",
-      "usage": "internal_task",
-      "reason": "issue_425_immutable_wage_settlement_receipt_replay_only"
-    },
-    {
-      "method": "POST",
-      "path": "/payable-settlements/:settlementCaseId/confirm",
-      "usage": "internal_task",
-      "reason": "issue_425_immutable_wage_settlement_receipt_replay_only"
-    },
-    {
-      "method": "POST",
-      "path": "/payable-settlements/:settlementCaseId/return",
-      "usage": "internal_task",
-      "reason": "issue_425_immutable_wage_settlement_receipt_replay_only"
-    },
-    {
-      "method": "GET",
-      "path": "/payable-settlements/wage-payable-cases/:payableRef/payment-execution-candidates",
-      "usage": "internal_task",
-      "reason": "issue_425_historical_wage_settlement_revision_read"
-    },
-    {
-      "method": "POST",
-      "path": "/payable-settlements/inter-entity-relationships/:relationshipEntryId/evidence",
-      "usage": "internal_task",
-      "reason": "issue_425_retained_inter_entity_return_api_web_routes_through_company_transfer"
-    },
-    {
-      "method": "POST",
-      "path": "/payable-settlements/inter-entity-relationships/:relationshipEntryId/returns",
-      "usage": "internal_task",
-      "reason": "issue_425_retained_inter_entity_return_api_web_routes_through_company_transfer"
     },
     {
       "method": "POST",
@@ -1417,24 +1315,6 @@
     },
     {
       "method": "GET",
-      "path": "/wage-statements/capabilities",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_historical_wage_access_capabilities_legacy_clients"
-    },
-    {
-      "method": "GET",
-      "path": "/wage-statements/:statementId/non-sensitive-summary",
-      "consumerSurface": "operator_endpoint",
-      "reason": "wage_management_summary_controlled_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/wage-statements/:statementId/sensitive-export-ticket",
-      "consumerSurface": "operator_endpoint",
-      "reason": "wage_sensitive_export_fail_closed_controlled_operator_workflow"
-    },
-    {
-      "method": "GET",
       "path": "/fund-movements/:movementId",
       "consumerSurface": "operator_endpoint",
       "reason": "pol_13c_controlled_fund_movement_operator_read_model"
@@ -1558,48 +1438,6 @@
       "path": "/projects/:projectId/operating-takeovers/historical-financial/manifests/:batchId/compensate",
       "consumerSurface": "operator_endpoint",
       "reason": "pol_224_non_production_historical_financial_operator_workflow"
-    },
-    {
-      "method": "GET",
-      "path": "/operating-takeovers/historical-wage/options",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/operating-takeovers/historical-wage/scopes",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/operating-takeovers/historical-wage/scopes/activate",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/operating-takeovers/historical-wage/scopes/apply",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/operating-takeovers/historical-wage/scopes/attest",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/operating-takeovers/historical-wage/scopes/compensate",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
-    },
-    {
-      "method": "POST",
-      "path": "/operating-takeovers/historical-wage/scopes/selection-ref",
-      "consumerSurface": "operator_endpoint",
-      "reason": "pol_219_non_production_historical_wage_takeover_operator_workflow"
     },
     {
       "method": "GET",
@@ -1794,48 +1632,6 @@
       "path": "/settlement-workbench/contract-versions/:contractVersionId/preview",
       "consumerSurface": "operator_endpoint",
       "reason": "issue_425_retained_legacy_settlement_read_or_preview_without_current_web_consumer"
-    },
-    {
-      "method": "POST",
-      "path": "/payable-settlements/wage-payable-cases/:payableRef/allocations",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_immutable_wage_settlement_receipt_replay_only"
-    },
-    {
-      "method": "POST",
-      "path": "/payable-settlements/:settlementCaseId/submit",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_immutable_wage_settlement_receipt_replay_only"
-    },
-    {
-      "method": "POST",
-      "path": "/payable-settlements/:settlementCaseId/confirm",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_immutable_wage_settlement_receipt_replay_only"
-    },
-    {
-      "method": "POST",
-      "path": "/payable-settlements/:settlementCaseId/return",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_immutable_wage_settlement_receipt_replay_only"
-    },
-    {
-      "method": "GET",
-      "path": "/payable-settlements/wage-payable-cases/:payableRef/payment-execution-candidates",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_historical_wage_settlement_revision_read"
-    },
-    {
-      "method": "POST",
-      "path": "/payable-settlements/inter-entity-relationships/:relationshipEntryId/evidence",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_retained_inter_entity_return_api_web_routes_through_company_transfer"
-    },
-    {
-      "method": "POST",
-      "path": "/payable-settlements/inter-entity-relationships/:relationshipEntryId/returns",
-      "consumerSurface": "operator_endpoint",
-      "reason": "issue_425_retained_inter_entity_return_api_web_routes_through_company_transfer"
     },
     {
       "method": "POST",
