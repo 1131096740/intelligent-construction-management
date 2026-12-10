@@ -177,7 +177,6 @@ export async function hasActiveApprovalReviewerAccess(
   if (!Array.isArray(instances) || !instances.length) return false;
 
   for (const instance of instances) {
-    if (instance.applicantUserId === actorUserId) return true;
     const review = resolveApprovalReviewOnFrozenNode(
       instance.frozenNodes,
       instance.currentNodeIndex,

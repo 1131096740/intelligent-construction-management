@@ -158,6 +158,34 @@ describe("ApprovalRiskSummaryService", () => {
     visibility.visibleProjectIds.mockResolvedValue(["proj-other"]);
     visibility.effectiveRoleScopes.mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: ["project_manager"] });
     await expect(service.getRiskSummary("u-pm-other", "payment_request", "pr-secret")).rejects.toThrow(ForbiddenException);
+
+    // Former applicant removed from the project cannot bypass !ledgerVisible on an approval_pending payment
+    const removedApplicantPrisma = {
+      ...prisma,
+      approvalInstance: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ai-1",
+            applicantUserId: "u-removed-applicant",
+            currentNodeIndex: 0,
+            frozenNodes: [{ name: "董事长审批", roleKeys: ["chairman"] }]
+          }
+        ])
+      },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "ai-1" }])
+    };
+    const removedApplicantVisibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-other"]),
+      effectiveRoleScopes: jest.fn().mockResolvedValue({ globalRoleKeys: [], projectRoleKeys: [] })
+    };
+    const removedApplicantService = new ApprovalRiskSummaryService(
+      removedApplicantPrisma as never,
+      removedApplicantVisibility as never,
+      duplicateRadar as never
+    );
+    await expect(
+      removedApplicantService.getRiskSummary("u-removed-applicant", "payment_request", "pr-secret")
+    ).rejects.toThrow(ForbiddenException);
   });
 
   it("blocks ordinary project employees and unauthorized draft viewers on contract risk summaries", async () => {
