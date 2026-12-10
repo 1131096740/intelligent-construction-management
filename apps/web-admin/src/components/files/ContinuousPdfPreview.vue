@@ -1,0 +1,572 @@
+<script setup lang="ts">
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import JgNavIcon from "../JgNavIcon.vue";
+import { openBlobInNewTab } from "../../lib/new-tab-navigation";
+import {
+  PDF_AUTO_EXPAND_MAX_PAGES,
+  resolveInlinePdfDisplayMode
+} from "../../lib/inline-file-gallery";
+
+type PdfjsModule = typeof import("pdfjs-dist");
+let pdfjsPromise: Promise<PdfjsModule> | undefined;
+
+function loadPdfjs(): Promise<PdfjsModule> {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import("pdfjs-dist")
+      .then((module) => {
+        module.GlobalWorkerOptions.workerSrc = new URL(
+          "pdfjs-dist/build/pdf.worker.min.mjs",
+          import.meta.url
+        ).toString();
+        return module;
+      })
+      .catch((cause) => {
+        pdfjsPromise = undefined;
+        throw cause;
+      });
+  }
+  return pdfjsPromise;
+}
+
+const props = withDefaults(defineProps<{
+  url: string;
+  blob?: Blob | null;
+  contextLabel?: string;
+  autoExpandMaxPages?: number;
+  allowDownload?: boolean;
+  downloadLabel?: string;
+  downloading?: boolean;
+}>(), {
+  blob: null,
+  contextLabel: "PDF 文档",
+  autoExpandMaxPages: PDF_AUTO_EXPAND_MAX_PAGES,
+  allowDownload: false,
+  downloadLabel: "下载",
+  downloading: false
+});
+
+const emit = defineEmits<{
+  loaded: [payload: { numPages: number }];
+  error: [message: string];
+  download: [];
+}>();
+
+const trayRef = ref<HTMLDivElement | null>(null);
+const canvasMap = new Map<number, HTMLCanvasElement>();
+const pageCount = ref(0);
+const currentPage = ref(1);
+const expanded = ref(false);
+const zoomMode = ref<"fit" | "manual">("fit");
+const requestedScale = ref(1);
+const renderedScale = ref(1);
+const busy = ref(true);
+const error = ref("");
+const renderedPages = ref<number[]>([]);
+
+let loadingTask: PDFDocumentLoadingTask | undefined;
+let pdfDoc: PDFDocumentProxy | undefined;
+const activeRenderTasks = new Map<number, RenderTask>();
+let loadGeneration = 0;
+let renderGeneration = 0;
+let resizeObserver: ResizeObserver | undefined;
+let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+let lastRenderedWidth = 0;
+
+const previewLabel = computed(() => props.contextLabel.trim() || "PDF 文档");
+const pageNumbers = computed(() =>
+  Array.from({ length: pageCount.value }, (_, index) => index + 1)
+);
+const displayMode = computed(() =>
+  resolveInlinePdfDisplayMode(pageCount.value, expanded.value, props.autoExpandMaxPages)
+);
+const isLongDocument = computed(() => pageCount.value > props.autoExpandMaxPages);
+
+function setPageCanvas(pageNo: number, el: unknown) {
+  if (typeof HTMLCanvasElement !== "undefined" && el instanceof HTMLCanvasElement) {
+    canvasMap.set(pageNo, el);
+  } else {
+    canvasMap.delete(pageNo);
+  }
+}
+
+function cancelActiveRenders() {
+  renderGeneration += 1;
+  for (const task of activeRenderTasks.values()) {
+    try {
+      task.cancel();
+    } catch {
+      // Ignore already settled render tasks.
+    }
+  }
+  activeRenderTasks.clear();
+}
+
+function releaseDocument() {
+  loadGeneration += 1;
+  cancelActiveRenders();
+  pdfDoc = undefined;
+  void loadingTask?.destroy().catch(() => undefined);
+  loadingTask = undefined;
+  canvasMap.clear();
+  renderedPages.value = [];
+}
+
+async function renderPageToCanvas(
+  pdf: PDFDocumentProxy,
+  pageNo: number,
+  generation: number
+) {
+  const target = canvasMap.get(pageNo);
+  if (!target || generation !== renderGeneration || pdf !== pdfDoc) return;
+
+  const page = await pdf.getPage(pageNo);
+  if (generation !== renderGeneration || pdf !== pdfDoc) return;
+
+  const base = page.getViewport({ scale: 1 });
+  const containerWidth = Math.max(240, (trayRef.value?.clientWidth ?? base.width) - 24);
+  const fittedScale = Math.min(1.6, Math.max(0.35, containerWidth / base.width));
+  const scale =
+    zoomMode.value === "manual"
+      ? requestedScale.value
+      : Math.max(0.35, Math.floor(fittedScale * 100) / 100);
+  const viewport = page.getViewport({ scale });
+  const ratio = Math.min(
+    typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
+    2
+  );
+  const context = target.getContext("2d");
+  if (!context) throw new Error("无法初始化 PDF 预览画布");
+
+  target.width = Math.ceil(viewport.width * ratio);
+  target.height = Math.ceil(viewport.height * ratio);
+  target.style.width = `${Math.ceil(viewport.width)}px`;
+  target.style.height = `${Math.ceil(viewport.height)}px`;
+
+  const task = page.render({
+    canvas: target,
+    canvasContext: context,
+    viewport,
+    transform: [ratio, 0, 0, ratio, 0, 0]
+  });
+  activeRenderTasks.set(pageNo, task);
+  try {
+    await task.promise;
+  } finally {
+    if (activeRenderTasks.get(pageNo) === task) {
+      activeRenderTasks.delete(pageNo);
+    }
+  }
+  if (generation !== renderGeneration || pdf !== pdfDoc) return;
+
+  renderedScale.value = scale;
+  lastRenderedWidth = trayRef.value?.clientWidth ?? lastRenderedWidth;
+  if (!renderedPages.value.includes(pageNo)) {
+    renderedPages.value = [...renderedPages.value, pageNo];
+  }
+}
+
+async function renderAllPages() {
+  const pdf = pdfDoc;
+  if (!pdf) return;
+  cancelActiveRenders();
+  const generation = renderGeneration;
+  busy.value = true;
+  error.value = "";
+  renderedPages.value = [];
+
+  try {
+    await nextTick();
+    for (let pageNo = 1; pageNo <= pdf.numPages; pageNo += 1) {
+      if (generation !== renderGeneration || pdf !== pdfDoc) return;
+      await renderPageToCanvas(pdf, pageNo, generation);
+    }
+    if (generation === renderGeneration) {
+      busy.value = false;
+    }
+  } catch (cause) {
+    if (generation !== renderGeneration || pdf !== pdfDoc) return;
+    if (cause instanceof Error && cause.name === "RenderingCancelledException") return;
+    error.value = `${previewLabel.value}渲染失败，请点击下载核对原件。`;
+    busy.value = false;
+    emit("error", error.value);
+  }
+}
+
+async function loadDocument() {
+  releaseDocument();
+  if (!props.url) {
+    busy.value = false;
+    return;
+  }
+  const current = loadGeneration;
+  pageCount.value = 0;
+  currentPage.value = 1;
+  expanded.value = false;
+  zoomMode.value = "fit";
+  requestedScale.value = 1;
+  renderedScale.value = 1;
+  busy.value = true;
+  error.value = "";
+
+  try {
+    const { getDocument } = await loadPdfjs();
+    if (current !== loadGeneration) return;
+    loadingTask = getDocument({ url: props.url });
+    const pdf = await loadingTask.promise;
+    if (current !== loadGeneration) return;
+    pdfDoc = pdf;
+    pageCount.value = pdf.numPages;
+    emit("loaded", { numPages: pdf.numPages });
+    await nextTick();
+    await renderAllPages();
+  } catch {
+    if (current !== loadGeneration) return;
+    error.value = `${previewLabel.value}加载失败，请点击下载原件查看。`;
+    busy.value = false;
+    emit("error", error.value);
+  }
+}
+
+function jumpToPage(pageNo: number) {
+  if (pageNo < 1 || pageNo > pageCount.value) return;
+  currentPage.value = pageNo;
+  const targetCanvas = canvasMap.get(pageNo);
+  const tray = trayRef.value;
+  if (targetCanvas && tray && typeof targetCanvas.scrollIntoView === "function") {
+    targetCanvas.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+function handleTrayScroll() {
+  const tray = trayRef.value;
+  if (!tray || pageCount.value <= 1) return;
+  const trayRect = tray.getBoundingClientRect();
+  let closestPage = currentPage.value;
+  let minDistance = Infinity;
+  for (const [pageNo, canvas] of canvasMap.entries()) {
+    const rect = canvas.getBoundingClientRect();
+    const distance = Math.abs(rect.top - trayRect.top);
+    if (distance < minDistance) {
+      minDistance = distance;
+      closestPage = pageNo;
+    }
+  }
+  currentPage.value = closestPage;
+}
+
+function changeZoom(delta: number) {
+  if (busy.value || !pdfDoc) return;
+  zoomMode.value = "manual";
+  requestedScale.value = Math.min(2.5, Math.max(0.5, Math.round((renderedScale.value + delta) * 100) / 100));
+  void renderAllPages();
+}
+
+function resetFit() {
+  if (busy.value || !pdfDoc) return;
+  zoomMode.value = "fit";
+  void renderAllPages();
+}
+
+function toggleExpanded() {
+  expanded.value = !expanded.value;
+}
+
+function openFullTab() {
+  if (!props.blob) return;
+  openBlobInNewTab(props.blob);
+}
+
+watch(
+  () => props.url,
+  () => {
+    void loadDocument();
+  },
+  { immediate: true, flush: "post" }
+);
+
+onMounted(() => {
+  if (typeof ResizeObserver === "undefined" || !trayRef.value) return;
+  resizeObserver = new ResizeObserver(() => {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      resizeTimer = undefined;
+      const width = trayRef.value?.clientWidth ?? 0;
+      if (
+        zoomMode.value === "fit" &&
+        !busy.value &&
+        pdfDoc &&
+        width > 0 &&
+        Math.abs(width - lastRenderedWidth) >= 24
+      ) {
+        void renderAllPages();
+      }
+    }, 180);
+  });
+  resizeObserver.observe(trayRef.value);
+});
+
+onBeforeUnmount(() => {
+  if (resizeTimer) {
+    clearTimeout(resizeTimer);
+    resizeTimer = undefined;
+  }
+  resizeObserver?.disconnect();
+  releaseDocument();
+});
+</script>
+
+<template>
+  <section
+    class="jg-continuous-pdf"
+    :class="{
+      'jg-continuous-pdf--scrollable': displayMode === 'scrollable-reader',
+      'jg-continuous-pdf--expanded': displayMode === 'inline-all'
+    }"
+    :data-pdf-mode="displayMode"
+    :data-page-count="pageCount"
+    :aria-label="`${previewLabel} 在线预览`"
+  >
+    <div class="jg-continuous-pdf__toolbar">
+      <div class="jg-continuous-pdf__nav">
+        <t-tag
+          v-if="pageCount > 0"
+          size="small"
+          variant="light"
+          theme="default"
+          class="jg-continuous-pdf__page-badge"
+        >
+          <template v-if="isLongDocument">
+            第 {{ currentPage }} / {{ pageCount }} 页
+          </template>
+          <template v-else>
+            共 {{ pageCount }} 页
+          </template>
+        </t-tag>
+        <template v-if="isLongDocument && displayMode === 'scrollable-reader'">
+          <t-button
+            size="small"
+            variant="text"
+            :disabled="busy || currentPage <= 1"
+            @click="jumpToPage(currentPage - 1)"
+          >
+            上一页
+          </t-button>
+          <t-button
+            size="small"
+            variant="text"
+            :disabled="busy || currentPage >= pageCount"
+            @click="jumpToPage(currentPage + 1)"
+          >
+            下一页
+          </t-button>
+        </template>
+        <t-button
+          v-if="isLongDocument"
+          size="small"
+          variant="text"
+          theme="primary"
+          @click="toggleExpanded"
+        >
+          {{ expanded ? "收起为滚动阅读" : `展开全部 ${pageCount} 页` }}
+        </t-button>
+      </div>
+
+      <div class="jg-continuous-pdf__actions">
+        <t-button
+          size="small"
+          variant="text"
+          :disabled="busy || !pageCount || renderedScale <= 0.5"
+          @click="changeZoom(-0.25)"
+        >
+          缩小
+        </t-button>
+        <span
+          class="jg-continuous-pdf__zoom-label"
+          role="status"
+          aria-label="缩放比例"
+        >
+          {{ Math.round(renderedScale * 100) }}%
+        </span>
+        <t-button
+          size="small"
+          variant="text"
+          :disabled="busy || !pageCount || renderedScale >= 2.5"
+          @click="changeZoom(0.25)"
+        >
+          放大
+        </t-button>
+        <t-button
+          size="small"
+          variant="text"
+          :disabled="busy || !pageCount"
+          @click="resetFit"
+        >
+          适宽
+        </t-button>
+        <t-button
+          v-if="blob"
+          size="small"
+          variant="outline"
+          @click="openFullTab"
+        >
+          新标签页全屏阅读
+        </t-button>
+        <t-button
+          v-if="allowDownload"
+          size="small"
+          variant="outline"
+          theme="primary"
+          :loading="downloading"
+          @click="emit('download')"
+        >
+          <template #icon>
+            <JgNavIcon
+              name="download"
+              :size="14"
+            />
+          </template>
+          {{ downloadLabel }}
+        </t-button>
+      </div>
+    </div>
+
+    <div
+      v-if="busy && !renderedPages.length"
+      class="jg-continuous-pdf__status"
+      role="status"
+    >
+      <t-loading
+        size="small"
+        text="正在渲染 PDF 原件…"
+      />
+    </div>
+
+    <t-alert
+      v-if="error"
+      theme="error"
+      :message="error"
+    />
+
+    <div
+      ref="trayRef"
+      class="jg-continuous-pdf__tray jg-paper-tray"
+      :class="{ 'jg-continuous-pdf__tray--scrollable': displayMode === 'scrollable-reader' }"
+      @scroll.passive="handleTrayScroll"
+    >
+      <div
+        v-for="pageNo in pageNumbers"
+        :key="pageNo"
+        class="jg-continuous-pdf__page jg-paper-sheet"
+      >
+        <canvas
+          :ref="(el) => setPageCanvas(pageNo, el)"
+          role="img"
+          :aria-label="`${previewLabel} 第 ${pageNo} 页`"
+          :data-page="pageNo"
+        />
+        <span
+          v-if="pageCount > 1"
+          class="jg-continuous-pdf__page-num"
+        >
+          第 {{ pageNo }} / {{ pageCount }} 页
+        </span>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.jg-continuous-pdf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--jg-space-sm);
+  min-width: 0;
+}
+
+.jg-continuous-pdf__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs) var(--jg-space-md);
+  padding: var(--jg-space-xs) var(--jg-space-sm);
+  background: var(--jg-color-bg-muted);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+}
+
+.jg-continuous-pdf__nav,
+.jg-continuous-pdf__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
+}
+
+.jg-continuous-pdf__page-badge,
+.jg-continuous-pdf__zoom-label,
+.jg-continuous-pdf__page-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.jg-continuous-pdf__zoom-label {
+  min-width: 42px;
+  text-align: center;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+}
+
+.jg-continuous-pdf__status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  background: var(--jg-color-bg-document-tray);
+  border-radius: var(--jg-radius-control);
+}
+
+.jg-continuous-pdf__tray {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: var(--jg-space-md);
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.jg-continuous-pdf__tray--scrollable {
+  max-height: 620px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.jg-continuous-pdf__page {
+  display: grid;
+  justify-items: center;
+  gap: var(--jg-space-xs);
+  max-width: 100%;
+  padding: var(--jg-space-xs);
+}
+
+.jg-continuous-pdf__page canvas {
+  display: block;
+  max-width: 100%;
+  background: var(--jg-color-bg-surface);
+}
+
+.jg-continuous-pdf__page-num {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-mini);
+}
+
+@media (max-width: 720px) {
+  .jg-continuous-pdf__toolbar :deep(.t-button) {
+    min-height: 44px;
+  }
+
+  .jg-continuous-pdf__tray--scrollable {
+    max-height: 520px;
+  }
+}
+</style>
