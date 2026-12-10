@@ -1,0 +1,126 @@
+import { defineStore } from "pinia";
+import type { WorkItemsReadModel } from "../api/core-flow-read.api";
+import { onApiMutation } from "../api/read-cache";
+
+const DEFAULT_WORK_ITEMS_TTL_MS = 15_000;
+
+let globalMutationVersion = 0;
+onApiMutation(() => {
+  globalMutationVersion += 1;
+});
+
+interface CachedWorkItemsEntry {
+  data: WorkItemsReadModel;
+  fetchedAt: number;
+  version: number;
+}
+
+interface InFlightWorkItemsEntry {
+  promise: Promise<WorkItemsReadModel>;
+  version: number;
+}
+
+interface WorkItemsBucket {
+  userId: string;
+  localVersion: number;
+  entries: Map<string, CachedWorkItemsEntry>;
+  inFlight: Map<string, InFlightWorkItemsEntry>;
+}
+
+const bucketsByStore = new WeakMap<object, WorkItemsBucket>();
+
+function getBucket(store: object, userId: string): WorkItemsBucket {
+  const existing = bucketsByStore.get(store);
+  if (existing && existing.userId === userId) {
+    return existing;
+  }
+  const fresh: WorkItemsBucket = {
+    userId,
+    localVersion: 0,
+    entries: new Map(),
+    inFlight: new Map()
+  };
+  bucketsByStore.set(store, fresh);
+  return fresh;
+}
+
+function combinedVersion(bucket: WorkItemsBucket): number {
+  return globalMutationVersion + bucket.localVersion;
+}
+
+export const useWorkItemsStore = defineStore("work-items", {
+  state: () => ({
+    fullData: null as WorkItemsReadModel | null,
+    noticeData: null as WorkItemsReadModel | null,
+    ownerUserId: "" as string
+  }),
+  actions: {
+    invalidate() {
+      const bucket = bucketsByStore.get(this);
+      if (bucket) {
+        bucket.localVersion += 1;
+        bucket.entries.clear();
+        bucket.inFlight.clear();
+      }
+    },
+    reset() {
+      this.invalidate();
+      this.fullData = null;
+      this.noticeData = null;
+      this.ownerUserId = "";
+    },
+    async load(
+      userId: string,
+      loader: (noticeOffset?: number) => Promise<WorkItemsReadModel>,
+      options: { noticeOffset?: number; force?: boolean; ttlMs?: number; now?: () => number } = {}
+    ): Promise<WorkItemsReadModel> {
+      if (this.ownerUserId !== userId) {
+        this.fullData = null;
+        this.noticeData = null;
+        this.ownerUserId = userId;
+      }
+
+      const key = options.noticeOffset === undefined ? "full" : `notice:${options.noticeOffset}`;
+      const bucket = getBucket(this, userId);
+      const now = options.now ?? Date.now;
+      const ttlMs = options.ttlMs ?? DEFAULT_WORK_ITEMS_TTL_MS;
+      const versionAtStart = combinedVersion(bucket);
+
+      if (!options.force) {
+        const cached = bucket.entries.get(key);
+        if (cached && cached.version === versionAtStart && now() - cached.fetchedAt < ttlMs) {
+          return cached.data;
+        }
+        const inFlight = bucket.inFlight.get(key);
+        if (inFlight && inFlight.version === versionAtStart) {
+          return inFlight.promise;
+        }
+      }
+
+      const promise = loader(options.noticeOffset)
+        .then((result) => {
+          if (
+            bucketsByStore.get(this) === bucket &&
+            this.ownerUserId === userId &&
+            combinedVersion(bucket) === versionAtStart
+          ) {
+            bucket.entries.set(key, { data: result, fetchedAt: now(), version: versionAtStart });
+            if (options.noticeOffset === undefined) {
+              this.fullData = result;
+            } else {
+              this.noticeData = result;
+            }
+          }
+          return result;
+        })
+        .finally(() => {
+          if (bucket.inFlight.get(key)?.promise === promise) {
+            bucket.inFlight.delete(key);
+          }
+        });
+
+      bucket.inFlight.set(key, { promise, version: versionAtStart });
+      return promise;
+    }
+  }
+});

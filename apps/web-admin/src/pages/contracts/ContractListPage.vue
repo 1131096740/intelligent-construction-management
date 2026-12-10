@@ -463,23 +463,30 @@
       />
     </section>
 
-    <ContractRelationshipLedger
+    <div
       v-if="!formalLedgerOnly"
-      initial-section="contracts"
-    />
+      ref="relationshipLedgerAnchor"
+    >
+      <ContractRelationshipLedger
+        v-if="relationshipLedgerMounted"
+        initial-section="contracts"
+      />
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
-import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { MessagePlugin, type DropdownOption } from "tdesign-vue-next";
 import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
   type DraftLedgerView
 } from "@jiangkong/shared-domain";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+const ContractRelationshipLedger = defineAsyncComponent(() =>
+  import("../../components/ContractRelationshipLedger.vue").then((m) => m.default)
+);
 import { useRoute, useRouter } from "vue-router";
 import {
   downloadContractLedgerExport,
@@ -999,6 +1006,12 @@ watch(canManageContracts, (allowed) => {
   activeTab.value = "formal_ledger";
 });
 
+const relationshipLedgerAnchor = ref<HTMLElement | null>(null);
+const relationshipLedgerMounted = ref(
+  Boolean(route.query.ledgerSection || route.query.contractHandling)
+);
+let relationshipLedgerObserver: IntersectionObserver | null = null;
+
 onMounted(() => {
   compactRecordQuery.addEventListener("change", updateCompactRecords);
   if (!props.formalLedgerOnly && route.query.view !== activeTab.value) {
@@ -1008,8 +1021,27 @@ onMounted(() => {
     void loadContractLedger();
     if (props.formalLedgerOnly) void loadFormalProjects();
   }
+  if (!props.formalLedgerOnly && !relationshipLedgerMounted.value && relationshipLedgerAnchor.value && typeof IntersectionObserver !== "undefined") {
+    relationshipLedgerObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          relationshipLedgerMounted.value = true;
+          relationshipLedgerObserver?.disconnect();
+          relationshipLedgerObserver = null;
+        }
+      },
+      { rootMargin: "240px 0px" }
+    );
+    relationshipLedgerObserver.observe(relationshipLedgerAnchor.value);
+  } else if (!props.formalLedgerOnly) {
+    relationshipLedgerMounted.value = true;
+  }
 });
-onBeforeUnmount(() => compactRecordQuery.removeEventListener("change", updateCompactRecords));
+onBeforeUnmount(() => {
+  compactRecordQuery.removeEventListener("change", updateCompactRecords);
+  relationshipLedgerObserver?.disconnect();
+  relationshipLedgerObserver = null;
+});
 </script>
 
 <style scoped>

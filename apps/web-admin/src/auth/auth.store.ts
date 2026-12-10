@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { formatApiErrorMessage, formatUnknownApiError } from "../api/error-message";
+import { clearAllApiReadCaches } from "../api/read-cache";
 import { clearContractDraftLocalRecoveriesForUser } from "../pages/contracts/workbench/contract-draft-local-recovery";
 
 export const AUTH_STORAGE_KEY = "jiangkong-web-admin-auth";
@@ -188,10 +189,12 @@ export const useAuthStore = defineStore("auth", {
       this.user = session.user;
     },
     syncFromStorageEvent(newValue: string | null) {
+      const previousUserId = this.user?.id ?? null;
       if (!newValue) {
         this.accessToken = null;
         this.refreshToken = null;
         this.user = null;
+        clearAllApiReadCaches();
         return;
       }
       const session = parsePersistedSession(newValue);
@@ -201,6 +204,9 @@ export const useAuthStore = defineStore("auth", {
       this.accessToken = session.accessToken;
       this.refreshToken = session.refreshToken;
       this.user = session.user;
+      if (previousUserId && previousUserId !== session.user.id) {
+        clearAllApiReadCaches();
+      }
     },
     installCrossTabSync(
       win: Window | undefined = typeof window === "undefined" ? undefined : window,
@@ -233,6 +239,7 @@ export const useAuthStore = defineStore("auth", {
       this.accessToken = null;
       this.refreshToken = null;
       this.user = null;
+      clearAllApiReadCaches();
       this.persist();
     },
     async login(phone: string, password: string) {

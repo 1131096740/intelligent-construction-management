@@ -475,8 +475,17 @@ function resetRecentFilters() {
   recentPage.value = 1;
 }
 
+let fileDownloadTabLoaded = false;
+
+watch(activeTab, (tab) => {
+  if (tab === "download" && !fileDownloadTabLoaded) {
+    fileDownloadTabLoaded = true;
+    void loadFileDownloadAudits();
+  }
+});
+
 onMounted(() => {
-  void Promise.all([loadAuditLogs(), loadFileDownloadAudits()]);
+  void loadAuditLogs();
 });
 
 async function loadAuditLogs() {

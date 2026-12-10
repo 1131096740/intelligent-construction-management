@@ -209,6 +209,8 @@
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useAuthStore } from "../../auth/auth.store";
+import { useWorkItemsStore } from "../../stores/work-items.store";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchProjects,
@@ -238,6 +240,8 @@ import {
 
 const router = useRouter();
 const route = useRoute();
+const auth = useAuthStore();
+const workItemsStore = useWorkItemsStore();
 const initialState = readHomeWorkItemQuery(route.query as Record<string, unknown>);
 const loading = ref(false);
 const errorMessage = ref("");
@@ -333,11 +337,13 @@ onBeforeUnmount(() => {
   window.clearTimeout(keywordQuerySyncTimer);
 });
 
-async function loadSummary() {
+async function loadSummary(force?: unknown) {
   loading.value = true;
   errorMessage.value = "";
   try {
-    workItems.value = await fetchWorkItems();
+    workItems.value = await workItemsStore.load(auth.user?.id ?? "", fetchWorkItems, {
+      force: Boolean(force)
+    });
   } catch (error) {
     const reason = formatUnknownApiError(error, "工作项读取失败");
     errorMessage.value = `未能刷新工作项：${reason}。当前无法判断是否有新的待办；已加载内容不会被清空，请检查网络与账号权限后重试。`;

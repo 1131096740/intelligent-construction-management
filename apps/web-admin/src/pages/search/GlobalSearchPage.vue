@@ -62,9 +62,9 @@
         :loading="loading"
         :has-results="filteredItems.length > 0"
         :error="loadError"
-        empty-title="未找到匹配业务"
-        empty-description="请调整关键词或切换上方业务分类后重试。"
-        @retry="loadSearchIndex"
+        :empty-title="hasSearched ? '未找到匹配业务' : '输入关键词开始全局搜索'"
+        :empty-description="hasSearched ? '请调整关键词或切换上方业务分类后重试。' : '支持按项目、编号、相对方、状态或文件名检索，输入关键词后自动查询。'"
+        @retry="() => loadSearchIndex(true)"
       >
         <div
           v-if="message"
@@ -145,7 +145,7 @@
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
 import { fetchContractRelationshipLedger } from "../../api/contract-relationship-ledger.api";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import {
@@ -178,6 +178,29 @@ const loading = ref(false);
 const message = ref("");
 const loadError = ref("");
 const allItems = ref<GlobalSearchItem[]>([]);
+const hasSearched = ref(false);
+const loadedSections = ref(new Set<GlobalSearchType>());
+let searchRequestId = 0;
+let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+let preferenceSaveTimer: ReturnType<typeof setTimeout> | undefined;
+let searchAbortController: AbortController | null = null;
+const sectionCache: {
+  contracts: Awaited<ReturnType<typeof fetchContractLedger>>["rows"];
+  settlements: Awaited<ReturnType<typeof fetchSettlementLedger>>["rows"];
+  payments: Awaited<ReturnType<typeof fetchPaymentLedger>>["rows"];
+  archives: Awaited<ReturnType<typeof fetchArchives>>["rows"];
+  relationshipContracts: Awaited<ReturnType<typeof fetchContractRelationshipLedger>>["rows"];
+  relationshipSettlements: Awaited<ReturnType<typeof fetchContractRelationshipLedger>>["rows"];
+  relationshipPayments: Awaited<ReturnType<typeof fetchContractRelationshipLedger>>["rows"];
+} = {
+  contracts: [],
+  settlements: [],
+  payments: [],
+  archives: [],
+  relationshipContracts: [],
+  relationshipSettlements: [],
+  relationshipPayments: []
+};
 const configurableColumnKeys = globalSearchColumns
   .map((column) => String(column.colKey))
   .filter((key) => key !== "operation");
@@ -201,7 +224,15 @@ const visibleGlobalSearchColumns = computed(() => {
 });
 
 onMounted(() => {
-  void loadSearchIndex();
+  if (query.value.trim()) {
+    void loadSearchIndex(false);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+  if (preferenceSaveTimer) clearTimeout(preferenceSaveTimer);
+  searchAbortController?.abort();
 });
 
 watch(
@@ -212,45 +243,148 @@ watch(
   { immediate: true }
 );
 
-watch(
-  [query, visibleColumnKeys],
-  () => {
+watch(query, (nextQuery) => {
+  if (preferenceSaveTimer) clearTimeout(preferenceSaveTimer);
+  preferenceSaveTimer = setTimeout(() => {
+    preferenceSaveTimer = undefined;
     savePersonalPreferences();
-  },
-  { deep: true }
-);
+  }, 400);
 
-async function loadSearchIndex() {
+  if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+  if (!nextQuery.trim()) {
+    message.value = "";
+    return;
+  }
+  searchDebounceTimer = setTimeout(() => {
+    searchDebounceTimer = undefined;
+    void loadSearchIndex(false);
+  }, 320);
+});
+
+watch(visibleColumnKeys, () => {
+  savePersonalPreferences();
+});
+
+watch(activeType, () => {
+  if (query.value.trim() || hasSearched.value) {
+    void loadSearchIndex(false);
+  }
+});
+
+function requiredSectionsForTab(tab: "all" | GlobalSearchType): GlobalSearchType[] {
+  return tab === "all" ? ["合同", "结算", "付款", "资料"] : [tab];
+}
+
+function rebuildAllItems() {
+  allItems.value = buildGlobalSearchItems({
+    relationships: [
+      ...sectionCache.relationshipContracts,
+      ...sectionCache.relationshipSettlements,
+      ...sectionCache.relationshipPayments
+    ],
+    contracts: sectionCache.contracts,
+    settlements: sectionCache.settlements,
+    payments: sectionCache.payments,
+    archives: sectionCache.archives
+  });
+}
+
+async function loadSearchIndex(force = false) {
+  const needed = requiredSectionsForTab(activeType.value).filter(
+    (section) => force || !loadedSections.value.has(section)
+  );
+  hasSearched.value = true;
+  if (!needed.length) {
+    rebuildAllItems();
+    return;
+  }
+
+  searchAbortController?.abort();
+  const controller = new AbortController();
+  searchAbortController = controller;
+  const requestId = ++searchRequestId;
   loading.value = true;
   loadError.value = "";
   try {
-    const [contracts, settlements, payments, archives, relationships] = await Promise.all([
-      fetchContractLedger(),
-      fetchSettlementLedger(),
-      fetchPaymentLedger(),
-      fetchArchives(),
-      Promise.all((["contracts","settlements","payments"] as const).map(section=>fetchContractRelationshipLedger({section})))
-    ]);
-    allItems.value = buildGlobalSearchItems({
-      relationships:relationships.flatMap(r=>r.rows),
-      contracts: contracts.rows,
-      settlements: settlements.rows,
-      payments: payments.rows,
-      archives: archives.rows
-    });
+    const tasks: Array<Promise<void>> = [];
+    if (needed.includes("合同")) {
+      tasks.push(
+        Promise.all([
+          fetchContractLedger(),
+          fetchContractRelationshipLedger({ section: "contracts" })
+        ]).then(([contracts, rel]) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return;
+          sectionCache.contracts = contracts.rows;
+          sectionCache.relationshipContracts = rel.rows;
+          loadedSections.value.add("合同");
+        })
+      );
+    }
+    if (needed.includes("结算")) {
+      tasks.push(
+        Promise.all([
+          fetchSettlementLedger(),
+          fetchContractRelationshipLedger({ section: "settlements" })
+        ]).then(([settlements, rel]) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return;
+          sectionCache.settlements = settlements.rows;
+          sectionCache.relationshipSettlements = rel.rows;
+          loadedSections.value.add("结算");
+        })
+      );
+    }
+    if (needed.includes("付款")) {
+      tasks.push(
+        Promise.all([
+          fetchPaymentLedger(),
+          fetchContractRelationshipLedger({ section: "payments" })
+        ]).then(([payments, rel]) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return;
+          sectionCache.payments = payments.rows;
+          sectionCache.relationshipPayments = rel.rows;
+          loadedSections.value.add("付款");
+        })
+      );
+    }
+    if (needed.includes("资料")) {
+      tasks.push(
+        fetchArchives().then((archives) => {
+          if (controller.signal.aborted || requestId !== searchRequestId) return;
+          sectionCache.archives = archives.rows;
+          loadedSections.value.add("资料");
+        })
+      );
+    }
+    await Promise.all(tasks);
+    if (controller.signal.aborted || requestId !== searchRequestId) return;
+    rebuildAllItems();
     message.value = "";
   } catch (error) {
+    if (controller.signal.aborted || requestId !== searchRequestId) return;
     loadError.value = formatUnknownApiError(error, "读取全局搜索数据失败");
   } finally {
-    loading.value = false;
+    if (requestId === searchRequestId) {
+      loading.value = false;
+    }
   }
 }
 
-function applySearch() {
-  message.value = `已筛选出 ${filteredItems.value.length} 条结果。`;
+async function applySearch() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = undefined;
+  }
+  await loadSearchIndex(false);
+  if (!loadError.value) {
+    message.value = `已筛选出 ${filteredItems.value.length} 条结果。`;
+  }
 }
 
 function resetSearch() {
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = undefined;
+  }
   query.value = "";
   activeType.value = "all";
   message.value = "";

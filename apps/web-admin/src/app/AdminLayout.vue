@@ -293,6 +293,7 @@ import { MessagePlugin, type DropdownOption } from "tdesign-vue-next";
 import { useRoute, useRouter } from "vue-router";
 import { fetchWorkItemNoticeDetails, fetchWorkItemNoticeKeys, fetchWorkItems, type WorkItemReadModel, type WorkItemsReadModel } from "../api/core-flow-read.api";
 import { useAuthStore } from "../auth/auth.store";
+import { useWorkItemsStore } from "../stores/work-items.store";
 import { attemptStaleChunkReload, isStaleChunkError } from "./chunk-reload-guard";
 import BusinessNavigation from "../components/BusinessNavigation.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
@@ -310,6 +311,7 @@ import {
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
+const workItemsStore = useWorkItemsStore();
 const compactNavigationQuery = window.matchMedia("(max-width: 1280px)");
 const compactNavigation = ref(compactNavigationQuery.matches);
 const homeChrome = computed(() => route.path === "/首页");
@@ -385,6 +387,7 @@ onBeforeUnmount(() => {
 });
 watch(() => auth.user?.id, () => {
   workItemBadgeRequestId += 1;
+  workItemsStore.reset();
   navigationBadgeCounts.value = {};
   workItemNoticePage.value = { offset: 0, size: 30 };
   pendingNotifications.value = [];
@@ -577,7 +580,7 @@ async function syncNoticeIndex(workItems: WorkItemsReadModel, requestId: number,
 
 async function loadNavigationBadges(requestId: number, userId: string, offset: number) {
   try {
-    const workItems = await fetchWorkItems(offset);
+    const workItems = await workItemsStore.load(userId, fetchWorkItems, { noticeOffset: offset });
     if (requestId === workItemBadgeRequestId) {
       navigationBadgeCounts.value = navigationWorkItemBadgeCounts(workItems);
       pendingNotifications.value = workItems.queues.pending;

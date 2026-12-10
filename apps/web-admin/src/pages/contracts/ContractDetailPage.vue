@@ -359,7 +359,10 @@
                 <t-select
                   v-model="contractArchiveForm.assignmentUserId"
                   :options="assignmentUserOptions"
+                  :loading="assignmentUsersLoading"
                   placeholder="选择目标处理人"
+                  @focus="ensureAssignmentUsersLoaded"
+                  @popup-visible-change="handleAssignmentUsersPopup"
                 />
               </label>
               <div class="action-buttons action-buttons--end">
@@ -1335,6 +1338,23 @@ const finalConfirmationOptions = [
 ] as const;
 const finalConfirmationKeys = finalConfirmationOptions.map((item) => item.value);
 const assignmentUsers = ref<Array<{ id: string; name: string }>>([]);
+const assignmentUsersLoading = ref(false);
+let assignmentUsersLoaded = false;
+
+async function ensureAssignmentUsersLoaded() {
+  if (assignmentUsersLoaded || assignmentUsersLoading.value) return;
+  assignmentUsersLoading.value = true;
+  try {
+    assignmentUsers.value = await fetchApprovalDelegationUserOptions().catch(() => []);
+    assignmentUsersLoaded = true;
+  } finally {
+    assignmentUsersLoading.value = false;
+  }
+}
+
+function handleAssignmentUsersPopup(visible: boolean) {
+  if (visible) void ensureAssignmentUsersLoaded();
+}
 const archiveActionBusy = ref("");
 type ContractDocument = ContractOverviewDocument;
 
@@ -3533,11 +3553,7 @@ async function submitContractPdfGeneration() {
 }
 
 onMounted(async () => {
-  const [, users] = await Promise.all([
-    reloadContractDetail(),
-    fetchApprovalDelegationUserOptions().catch(() => [])
-  ]);
-  assignmentUsers.value = users;
+  await reloadContractDetail();
 });
 
 onBeforeUnmount(() => {

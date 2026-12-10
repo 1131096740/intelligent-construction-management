@@ -155,10 +155,7 @@ async function open(account: FundAccount, kind: "opening" | "correction") {
     });
     coveredExecutionIds.value = []; coverageConfirmed.value = false;
     sources.value = kind === "correction" ? loadedAccount.sources.map(source => ({ amountYuan: source.amountYuan ?? "", sourceStatus: source.sourceStatus, sourceName: source.sourceName, projectStatus: source.projectStatus, projectId: source.projectId, previousSourceBatchId: source.id })) : [];
-    const permission = await fetchFundAccount(account.scopeKey);
-    if (revision !== selectionRevision) return;
-    if (permission.scopeKey !== loadedAccount.scopeKey || permission.currentRegistrationId !== loadedAccount.currentRegistrationId) throw new Error("原有效登记已变化，请刷新后重新核对，原依据不会被自动替换");
-    editing.value = permission;
+    editing.value = loadedAccount;
   } catch (failure) { if (revision === selectionRevision) error.value = formatUnknownApiError(failure, "账户权限或余额已变化，请刷新后重试"); }
 }
 function addSource() { sources.value.push({ amountYuan: "", sourceStatus: "pending", sourceName: null, projectStatus: "pending", projectId: null, previousSourceBatchId: null }); }

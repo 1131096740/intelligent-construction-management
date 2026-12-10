@@ -115,24 +115,38 @@ function filters(): FundFlowFilters {
   };
 }
 
+let fundFlowRequestId = 0;
+let suppressCompanyFilterWatch = false;
+
 async function load() {
+  const requestId = ++fundFlowRequestId;
   loading.value = true;
   errorMessage.value = "";
   try {
-    result.value = await fetchFundFlows({
+    const next = await fetchFundFlows({
       ...filters(),
       page: page.value,
       pageSize
     });
+    if (requestId === fundFlowRequestId) {
+      result.value = next;
+    }
   } catch (error) {
-    errorMessage.value = formatUnknownApiError(error, "读取资金流水失败");
+    if (requestId === fundFlowRequestId) {
+      errorMessage.value = formatUnknownApiError(error, "读取资金流水失败");
+    }
   } finally {
-    loading.value = false;
+    if (requestId === fundFlowRequestId) {
+      loading.value = false;
+    }
   }
 }
 
 async function loadCompanies() {
-  companyEntityId.value = "";
+  if (companyEntityId.value) {
+    suppressCompanyFilterWatch = true;
+    companyEntityId.value = "";
+  }
   companies.value = [];
   if (!projectId.value) return;
   try {
@@ -188,16 +202,27 @@ function nextPage() {
 }
 
 onMounted(async () => {
-  projects.value = await fetchProjects().catch(() => []);
-  await loadCompanies();
-  await load();
+  await Promise.all([
+    fetchProjects()
+      .then((items) => {
+        projects.value = items;
+      })
+      .catch(() => {
+        projects.value = [];
+      }),
+    loadCompanies(),
+    load()
+  ]);
 });
 watch([projectId], async () => {
   page.value = 1;
-  await loadCompanies();
-  await load();
+  await Promise.all([loadCompanies(), load()]);
 });
 watch([companyEntityId, dateFrom, dateTo, type], () => {
+  if (suppressCompanyFilterWatch) {
+    suppressCompanyFilterWatch = false;
+    return;
+  }
   page.value = 1;
   void load();
 });

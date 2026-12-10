@@ -237,6 +237,8 @@ import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import RelatedApprovalList from "../../components/RelatedApprovalList.vue";
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useAuthStore } from "../../auth/auth.store";
+import { useWorkItemsStore } from "../../stores/work-items.store";
 import {
   fetchWorkItems,
   type WorkItemReadModel,
@@ -259,6 +261,8 @@ import {
 
 const router = useRouter();
 const route = useRoute();
+const auth = useAuthStore();
+const workItemsStore = useWorkItemsStore();
 const reviewId = computed(() => typeof route.query.review === "string" && route.query.review ? route.query.review : undefined);
 const focusedReview = computed(() => Boolean(reviewId.value) && !reviewId.value?.startsWith("independent:"));
 const loading = ref(false);
@@ -302,11 +306,13 @@ function tabLabel(tab: typeof approvalCenterTabs[number]) {
   return `${tab.label} ${count}`;
 }
 
-async function loadWorkItems() {
+async function loadWorkItems(force?: unknown) {
   loading.value = true;
   errorMessage.value = "";
   try {
-    workItems.value = await fetchWorkItems();
+    workItems.value = await workItemsStore.load(auth.user?.id ?? "", fetchWorkItems, {
+      force: Boolean(force)
+    });
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "读取审批中心失败");
   } finally {
