@@ -199,7 +199,7 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
     </div>
 
     <div
-      v-if="diff.milestoneDiffs.length"
+      v-if="diff.milestoneDiffs?.length"
       class="jg-contract-diff__section"
     >
       <h3 class="jg-contract-diff__sub-title">
@@ -247,7 +247,7 @@ function milestoneTag(status: string): { theme: "success" | "danger" | "warning"
     </div>
 
     <div
-      v-if="diff.signedChangeDiffs.length && diff.sourceKind === 'version'"
+      v-if="diff.signedChangeDiffs?.length && diff.sourceKind === 'version'"
       class="jg-contract-diff__section"
     >
       <h3 class="jg-contract-diff__sub-title">

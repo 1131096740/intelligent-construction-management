@@ -24,14 +24,27 @@ const props = withDefaults(
   }
 );
 
-const summary = ref<ApprovalRiskSummary | null>(props.preloaded ?? null);
+function isRenderableRiskSummary(value: unknown): value is ApprovalRiskSummary {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<ApprovalRiskSummary>;
+  return (
+    typeof candidate.businessType === "string" &&
+    candidate.businessType.length > 0 &&
+    typeof candidate.businessId === "string" &&
+    candidate.businessId.length > 0
+  );
+}
+
+const summary = ref<ApprovalRiskSummary | null>(
+  isRenderableRiskSummary(props.preloaded) ? props.preloaded : null
+);
 const loading = ref(false);
 const loadFailed = ref(false);
 let abortController: AbortController | null = null;
 
 async function loadSummary() {
-  if (props.preloaded) {
-    summary.value = props.preloaded;
+  if (props.preloaded !== null && props.preloaded !== undefined) {
+    summary.value = isRenderableRiskSummary(props.preloaded) ? props.preloaded : null;
     loading.value = false;
     loadFailed.value = false;
     return;
@@ -45,11 +58,12 @@ async function loadSummary() {
   loading.value = true;
   loadFailed.value = false;
   try {
-    summary.value = await fetchApprovalRiskSummary(
+    const fetched = await fetchApprovalRiskSummary(
       props.businessType,
       props.businessId,
       abortController.signal
     );
+    summary.value = isRenderableRiskSummary(fetched) ? fetched : null;
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") return;
     summary.value = null;
@@ -106,6 +120,14 @@ const progressTrackClass = computed(() => {
 const hasDuplicateMatches = computed(() =>
   Boolean(summary.value?.duplicateRadar?.hasDuplicates)
 );
+
+const metrics = computed(() =>
+  Array.isArray(summary.value?.metrics) ? summary.value.metrics : []
+);
+const riskFlags = computed(() =>
+  Array.isArray(summary.value?.riskFlags) ? summary.value.riskFlags : []
+);
+const completeness = computed(() => summary.value?.completeness ?? null);
 
 const duplicateFileMatches = computed(() => summary.value?.duplicateRadar?.fileHashMatches ?? []);
 const duplicateNearMatches = computed(() => summary.value?.duplicateRadar?.nearDuplicateMatches ?? []);
@@ -180,11 +202,11 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
       class="jg-risk-card__body"
     >
       <dl
-        v-if="summary.metrics.length"
+        v-if="metrics.length"
         class="jg-risk-card__metrics"
       >
         <div
-          v-for="metric in summary.metrics"
+          v-for="metric in metrics"
           :key="metric.key"
           class="risk-metric"
         >
@@ -225,22 +247,28 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
         </div>
       </div>
 
-      <div class="jg-risk-card__facts">
-        <div class="risk-fact-group">
+      <div
+        v-if="completeness || summary.counterparty"
+        class="jg-risk-card__facts"
+      >
+        <div
+          v-if="completeness"
+          class="risk-fact-group"
+        >
           <span class="risk-fact-group__label">资料与票据</span>
           <t-tag
             size="small"
-            :theme="completenessTheme(summary.completeness.archiveStatus)"
+            :theme="completenessTheme(completeness.archiveStatus)"
             variant="light"
           >
-            {{ summary.completeness.archiveLabel }}
+            {{ completeness.archiveLabel }}
           </t-tag>
           <t-tag
             size="small"
-            :theme="completenessTheme(summary.completeness.invoiceStatus)"
+            :theme="completenessTheme(completeness.invoiceStatus)"
             variant="light"
           >
-            {{ summary.completeness.invoiceLabel }}
+            {{ completeness.invoiceLabel }}
           </t-tag>
         </div>
 
@@ -275,12 +303,12 @@ function completenessTheme(status: string): "success" | "warning" | "default" {
       </div>
 
       <ul
-        v-if="summary.riskFlags.length"
+        v-if="riskFlags.length"
         class="jg-risk-card__flags"
         aria-label="风控核查提醒"
       >
         <li
-          v-for="flag in summary.riskFlags"
+          v-for="flag in riskFlags"
           :key="flag.code"
           class="risk-flag"
           :class="`risk-flag--${flag.level}`"
