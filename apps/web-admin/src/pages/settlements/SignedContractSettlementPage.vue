@@ -258,6 +258,7 @@ import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { vInputMode } from "../../lib/input-mode";
 import { formatMoneyInputRmbHint } from "../../lib/rmb-uppercase";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import {
   fetchSignedSettlementContracts, fetchSignedSettlementOverview, fetchSignedSettlements,
   readSignedSettlementAttachment, reviewSignedSettlement, saveSignedSettlement, submitSignedSettlement, uploadSignedSettlementFile,
@@ -386,9 +387,28 @@ function show(row: SignedSettlementRow) {
 }
 
 function open(row: SignedSettlementRow) {
+  settlementLeaveGuard.resetSubmitted();
   show(row);
   return loadOverview();
 }
+
+const hasUnsavedSettlementDraft = computed(() => {
+  if (!overview.value?.canRegister) return false;
+  const savedNumber = selected.value?.number ?? "";
+  const savedAmount = selected.value?.amountYuan ?? "";
+  const savedFileIds = (selected.value?.attachments ?? []).map((item) => item.fileId).join(",");
+  const currentFileIds = attachments.value.map((item) => item.fileId).join(",");
+  return (
+    number.value.trim() !== savedNumber.trim() ||
+    amount.value.trim() !== savedAmount.trim() ||
+    currentFileIds !== savedFileIds
+  );
+});
+
+const settlementLeaveGuard = useUnsavedChangesGuard({
+  isDirty: hasUnsavedSettlementDraft,
+  message: "当前已签结算登记有尚未保存的内容，离开后已填写的信息将丢失，确定要离开吗？"
+});
 
 function addFiles(event: Event) {
   if (!overview.value?.canRegister) return;
@@ -457,7 +477,10 @@ function save(submit: boolean) {
       number: number.value, amountYuan: amount.value, fileIds: attachments.value.map(file => file.fileId)
     }, selected.value);
     selected.value = saved;
-    if (submit) selected.value = await submitSignedSettlement(projectId.value, saved);
+    if (submit) {
+      selected.value = await submitSignedSettlement(projectId.value, saved);
+      settlementLeaveGuard.markSubmitted();
+    }
     notice.value = [submit ? "已提交主管复核" : "草稿已保存", saved.duplicateNumber ? "该合同已有同号结算，请核对原单" : ""].filter(Boolean).join("。");
     rows.value = await fetchSignedSettlements(projectId.value);
   });

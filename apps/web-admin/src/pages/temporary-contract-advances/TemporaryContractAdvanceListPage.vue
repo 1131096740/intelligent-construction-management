@@ -19,6 +19,11 @@ import { formatUnknownApiError } from "../../api/error-message";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import MoneyInput from "../../components/MoneyInput.vue";
 import { formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
+import {
+  applyCounterpartyBankAutoFill,
+  fetchCounterpartyBankInfo
+} from "../../lib/counterparty-bank-autofill";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 
 const router = useRouter();
 
@@ -150,14 +155,34 @@ watch(formProjectId, (nextProjectId) => {
   uploadedAttachments.value = [];
 });
 
-function handlePartySelect(selectedId: unknown) {
+const partyBankAutoFillHint = ref("");
+let partyBankLookupSeq = 0;
+
+async function handlePartySelect(selectedId: unknown) {
   const id = typeof selectedId === "string" ? selectedId : "";
   formPartyId.value = id;
+  partyBankAutoFillHint.value = "";
   if (!id) return;
   const party = partyOptions.value.find((p) => p.id === id);
   if (party) {
     formPayeeName.value = party.name;
     formPayeeCreditCode.value = party.unifiedSocialCreditCode ?? "";
+  }
+  const seq = ++partyBankLookupSeq;
+  const info = await fetchCounterpartyBankInfo(id);
+  if (seq !== partyBankLookupSeq || formPartyId.value !== id) return;
+  const result = applyCounterpartyBankAutoFill(
+    {
+      bankName: formPayeeBankName.value,
+      bankAccount: formPayeeBankAccount.value
+    },
+    info,
+    ["bankName", "bankAccount"]
+  );
+  if (result.filledAny) {
+    if (result.patch.bankName) formPayeeBankName.value = result.patch.bankName;
+    if (result.patch.bankAccount) formPayeeBankAccount.value = result.patch.bankAccount;
+    partyBankAutoFillHint.value = result.hint;
   }
 }
 
@@ -299,6 +324,7 @@ async function submitCreate() {
       requestedAmountCents,
       attachmentFileIds: uploadedAttachments.value.map((f) => f.id)
     });
+    advanceLeaveGuard.markSubmitted();
     drawerVisible.value = false;
     await router.push(`/待补合同暂付款/${encodeURIComponent(created.id)}`);
   } catch (error) {
@@ -310,6 +336,24 @@ async function submitCreate() {
 
 watch([activeView, projectFilter], () => {
   void loadList();
+});
+
+const advanceLeaveGuard = useUnsavedChangesGuard({
+  isDirty: computed(
+    () =>
+      drawerVisible.value &&
+      Boolean(
+        formPayeeName.value.trim() ||
+        formSummary.value.trim() ||
+        formUrgencyReason.value.trim() ||
+        formAmountYuan.value.trim() ||
+        uploadedAttachments.value.length > 0
+      )
+  ),
+  message: "当前待补合同暂付款申请尚未提交，离开后已填写的内容将丢失，确定要离开吗？"
+});
+watch(drawerVisible, (visible) => {
+  if (visible) advanceLeaveGuard.resetSubmitted();
 });
 
 onMounted(async () => {
@@ -639,6 +683,13 @@ onMounted(async () => {
             />
           </div>
         </div>
+        <p
+          v-if="partyBankAutoFillHint"
+          class="temp-advance-bank-hint"
+          role="status"
+        >
+          {{ partyBankAutoFillHint }}
+        </p>
 
         <MoneyInput
           v-model="formAmountYuan"
@@ -769,6 +820,12 @@ onMounted(async () => {
 .temp-advance-kpi__label {
   font-size: var(--jg-font-size-summary-label);
   color: var(--jg-color-text-secondary);
+}
+
+.temp-advance-bank-hint {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .temp-advance-kpi__value {

@@ -36,6 +36,13 @@ import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import { formatBeijingDateTime } from "../../lib/date-display";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
+import {
+  LEDGER_STICKY_HEADER_AFFIX,
+  formatCentsBigIntYuan,
+  sumCentsValues,
+  sumDisplayAmounts
+} from "../../lib/ledger-totals";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
 
 const route = useRoute();
 const router = useRouter();
@@ -192,6 +199,47 @@ function normalizeClaimTypeParam(value: unknown): "" | "reimbursement" | "incide
 const claimType = ref<"" | "reimbursement" | "incidental_expense" | "loan">(
   normalizeClaimTypeParam(route.query.type) || (returnQuery?.claimType ?? "")
 );
+useUrlQuerySync({
+  route,
+  router,
+  fields: {
+    view: {
+      type: "enum",
+      state: view,
+      allowed: ["all", "drafts", "in_progress", "pending_funds", "ended"],
+      defaultValue: "all",
+      debounceMs: 0
+    },
+    type: {
+      type: "enum",
+      state: claimType,
+      allowed: ["", "reimbursement", "incidental_expense", "loan"],
+      defaultValue: "",
+      debounceMs: 0
+    },
+    status: { type: "string", state: status, debounceMs: 0 },
+    q: { type: "string", state: keyword },
+    page: { type: "page", state: currentPage }
+  },
+  onExternalSync: () => {
+    void loadWorkbench(currentPage.value);
+  }
+});
+const expensePageFootData = computed(() => {
+  if (!displayRows.value.length) return [];
+  const requested = sumCentsValues(displayRows.value.map((row) => row.requestedAmountCents));
+  const settled = sumDisplayAmounts(displayRows.value.map((row) => settledAmount(row)));
+  const outstanding = sumDisplayAmounts(displayRows.value.map((row) => outstandingAmount(row)));
+  const firstColKey = String(visibleTableColumns.value[0]?.colKey ?? "code");
+  return [
+    {
+      [firstColKey]: `本页合计（${displayRows.value.length} 笔）`,
+      requestedAmount: requested.count > 0 ? formatCentsBigIntYuan(requested.totalCents) : "—",
+      settledAmount: settled.count > 0 ? formatCentsBigIntYuan(settled.totalCents) : "—",
+      outstandingAmount: outstanding.count > 0 ? formatCentsBigIntYuan(outstanding.totalCents) : "—"
+    }
+  ];
+});
 const claimTypeOptions = [
   { label: "全部类型", value: "" },
   { label: "员工报销", value: "reimbursement" },
@@ -810,6 +858,8 @@ onMounted(async () => {
             table-layout="fixed"
             :columns="visibleTableColumns"
             :data="displayRows"
+            :foot-data="expensePageFootData"
+            :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
             :loading="loading"
             :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
             horizontal-scroll-affixed-bottom

@@ -8,6 +8,7 @@
             <span class="sr-only">当前项目</span>
             <t-select
               v-model="selectedProjectId"
+              filterable
               :disabled="loadingProjects || projectSwitching || projects.length === 0"
               :options="projectSelectOptions"
               :popup-props="projectSelectPopupProps"
@@ -187,26 +188,38 @@
 
         <div v-if="overview" class="overview-grid overview-metrics">
           <section class="panel">
-            <h2>现金口径</h2>
+            <h2>现金口径 <JgBusinessHelp term="经营净现金流" /></h2>
             <dl>
               <div
                 v-for="item in cashItems"
                 :key="item.label"
               >
-                <dt>{{ item.label }}</dt>
+                <dt>
+                  {{ item.label }}
+                  <JgBusinessHelp
+                    v-if="glossaryTermForOperatingLabel(item.label)"
+                    :term="glossaryTermForOperatingLabel(item.label)"
+                  />
+                </dt>
                 <dd>{{ item.value }}</dd>
               </div>
             </dl>
           </section>
 
           <section class="panel">
-            <h2>经营口径</h2>
+            <h2>经营口径 <JgBusinessHelp term="含税合同额" /></h2>
             <dl>
               <div
                 v-for="item in businessItems"
                 :key="item.label"
               >
-                <dt>{{ item.label }}</dt>
+                <dt>
+                  {{ item.label }}
+                  <JgBusinessHelp
+                    v-if="glossaryTermForOperatingLabel(item.label)"
+                    :term="glossaryTermForOperatingLabel(item.label)"
+                  />
+                </dt>
                 <dd>{{ item.value }}</dd>
               </div>
             </dl>
@@ -249,7 +262,13 @@
                 :key="item.label"
                 class="summary-item"
               >
-                <span>{{ item.label }}</span>
+                <span>
+                  {{ item.label }}
+                  <JgBusinessHelp
+                    v-if="glossaryTermForOperatingLabel(item.label)"
+                    :term="glossaryTermForOperatingLabel(item.label)"
+                  />
+                </span>
                 <strong>{{ item.value }}</strong>
               </div>
             </div>
@@ -291,7 +310,13 @@
               :key="item.label"
               class="summary-item"
             >
-              <span>{{ item.label }}</span>
+              <span>
+                {{ item.label }}
+                <JgBusinessHelp
+                  v-if="glossaryTermForOperatingLabel(item.label)"
+                  :term="glossaryTermForOperatingLabel(item.label)"
+                />
+              </span>
               <strong>{{ item.value }}</strong>
             </div>
           </div>
@@ -1518,6 +1543,7 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
+import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
@@ -2228,6 +2254,52 @@ const cashWaterfall = computed(() => {
   };
 });
 
+const OPERATING_LABEL_GLOSSARY_MAP: Record<string, string> = {
+  可用资金: "经营净现金流",
+  已实付: "实付净额",
+  审批中预占: "在途占用",
+  已批待付款: "已批待付",
+  已批待付: "已批待付",
+  生效合同额: "含税合同额",
+  "对上合同额（内部往来，不并入下游合同额）": "表外对上合同",
+  生效结算额: "累计生效结算",
+  结算可付额: "可付余额",
+  未结算业主预付款: "暂付款",
+  必要费用准备: "必要费用准备",
+  垫资本金: "垫资本金",
+  应付未付: "应付未付"
+};
+
+function glossaryTermForOperatingLabel(label: string): string | undefined {
+  return OPERATING_LABEL_GLOSSARY_MAP[label];
+}
+
+const VALID_OPERATING_TABS = new Set([
+  "overview",
+  "contracts",
+  "operations",
+  "affiliate-business",
+  "close-profit",
+  "settings"
+]);
+
+function syncOperatingRouteQuery(projectId: string, tab: string) {
+  const nextQuery = { ...route.query } as Record<string, unknown>;
+  if (projectId) nextQuery.projectId = projectId;
+  else delete nextQuery.projectId;
+  if (tab && tab !== "overview" && VALID_OPERATING_TABS.has(tab)) {
+    nextQuery.tab = tab;
+  } else {
+    delete nextQuery.tab;
+  }
+  const sameProject = (typeof route.query.projectId === "string" ? route.query.projectId : "") === (projectId || "");
+  const sameTab =
+    (typeof route.query.tab === "string" ? route.query.tab : "") ===
+    (tab && tab !== "overview" && VALID_OPERATING_TABS.has(tab) ? tab : "");
+  if (sameProject && sameTab) return;
+  void router.replace({ path: route.path, query: nextQuery as Record<string, string>, hash: route.hash });
+}
+
 const cashItems = computed(() => {
   const cash = overview.value?.cash;
   return [
@@ -2443,6 +2515,7 @@ watch(
     }
     const projectId = selectedProjectId.value;
     if (!projectId) return;
+    syncOperatingRouteQuery(projectId, tab);
     if (tab === "operations" && operationsLoadedForProject.value !== projectId) {
       void loadOperationsTabData(projectId);
     } else if (tab === "close-profit" && closeProfitLoadedForProject.value !== projectId) {
@@ -2487,7 +2560,10 @@ async function loadProjects() {
     selectedProjectId.value = requestedProject
       ? projects.value.find(project => project.id === requestedProject)?.id ?? ""
       : projects.value[0]?.id ?? "";
-    if (route.query.tab === "settings") activeTab.value = "settings";
+    const requestedTab = typeof route.query.tab === "string" ? route.query.tab.trim() : "";
+    if (requestedTab && VALID_OPERATING_TABS.has(requestedTab)) {
+      activeTab.value = requestedTab;
+    }
     if (
       route.query.registerConstructionPayment === "1" &&
       selectedProjectId.value &&
@@ -2659,6 +2735,7 @@ async function requestProjectChange(projectId: string) {
     loadedProjectId.value = projectId;
     expenseLedgerPage.value = 1;
     syncSelectedProjectName();
+    syncOperatingRouteQuery(projectId, activeTab.value);
     await loadOverview();
   } finally {
     projectSwitching.value = false;

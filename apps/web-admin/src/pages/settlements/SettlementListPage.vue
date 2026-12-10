@@ -143,6 +143,8 @@
           table-layout="fixed"
           :columns="visibleSettlementLedgerColumns"
           :data="filteredSettlementLedgerRows"
+          :foot-data="settlementPageFootData"
+          :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
           horizontal-scroll-affixed-bottom
         >
@@ -303,8 +305,14 @@
 <script setup lang="ts">
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { MessagePlugin } from "tdesign-vue-next";
-import { computed, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref, toRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import {
+  LEDGER_STICKY_HEADER_AFFIX,
+  formatCentsBigIntYuan,
+  sumDisplayAmounts
+} from "../../lib/ledger-totals";
+import { useUrlQuerySync } from "../../lib/url-query-sync";
 import { formatUnknownApiError } from "../../api/error-message";
 import type { SettlementWorkbenchView } from "@jiangkong/shared-domain";
 import {
@@ -423,6 +431,37 @@ const summaryValues = computed(() => {
 const filteredSettlementLedgerRows = computed(() =>
   filterSettlementLedgerRows(settlementLedgerRows.value, settlementFilters)
 );
+const settlementPageFootData = computed(() => {
+  if (!filteredSettlementLedgerRows.value.length) return [];
+  const { totalCents, count } = sumDisplayAmounts(
+    filteredSettlementLedgerRows.value.map((row) => row.amount)
+  );
+  const firstColKey = String(visibleSettlementLedgerColumns.value[0]?.colKey ?? "settlementNo");
+  return [
+    {
+      [firstColKey]: `本页合计（${filteredSettlementLedgerRows.value.length} 笔）`,
+      amount: count > 0 ? formatCentsBigIntYuan(totalCents) : "—"
+    }
+  ];
+});
+const syncedSettlementPage = computed({
+  get: () => lifecycleMeta.value.page,
+  set: (value: number) => {
+    lifecycleMeta.value.page = value;
+  }
+});
+useUrlQuerySync({
+  route,
+  router,
+  fields: {
+    q: { type: "string", state: toRef(settlementFilters, "keyword") },
+    status: { type: "string", state: toRef(settlementFilters, "settlementStatus"), debounceMs: 0 },
+    page: { type: "page", state: syncedSettlementPage }
+  },
+  onExternalSync: () => {
+    void loadSettlementLedger();
+  }
+});
 const signedLedgerText = computed(() => {
   if (signedLedgerError.value) return signedLedgerError.value;
   const summary = signedLedgerSummary.value;

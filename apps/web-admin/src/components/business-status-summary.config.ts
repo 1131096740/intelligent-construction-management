@@ -4,6 +4,7 @@ export interface BusinessStatusSummaryItem {
   label: string;
   value: string;
   tone?: BusinessSummaryTone;
+  helpTerm?: string;
 }
 
 const ZERO_SUMMARY_VALUE_PATTERN = /^(?:¥\s*)?0+(?:\.0+)?(?:\s*(?:元|条|项|个|笔|份|次))?$/u;
@@ -25,7 +26,8 @@ export function normalizeBusinessStatusSummaryItems(
     return {
       label: String(item.label ?? "").trim(),
       value,
-      tone
+      tone,
+      ...(item.helpTerm ? { helpTerm: item.helpTerm } : {})
     };
   });
 }

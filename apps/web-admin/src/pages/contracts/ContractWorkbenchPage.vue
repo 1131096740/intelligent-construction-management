@@ -260,6 +260,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import SimpleContractDraftActions from "./workbench/SimpleContractDraftActions.vue";
 import SimpleContractStep1Form from "./workbench/SimpleContractStep1Form.vue";
 import { useSimpleContractWorkbench } from "./workbench/use-simple-contract-workbench";
@@ -296,6 +297,35 @@ const pendingImport = ref<File>();
 const pendingQualifications = computed(() => pendingFiles.value.filter(file => file.purpose === "qualification"));
 const pendingScans = computed(() => pendingFiles.value.filter(file => file.purpose === "counterparty_scan"));
 const submitReady = computed(() => hasCore.value && hasSavedBody.value && counterpartyScans.value.length > 0);
+const savedFormSignature = ref("");
+const currentFormSignature = computed(() =>
+  JSON.stringify({ projectId: projectId.value, form: form.value, notionBill: notionBill.value })
+);
+const hasUnsavedContractChanges = computed(() => {
+  if (!editable.value || loading.value) return false;
+  if (wordDirty.value) return true;
+  if (!savedFormSignature.value) return false;
+  return currentFormSignature.value !== savedFormSignature.value;
+});
+const leaveGuard = useUnsavedChangesGuard({
+  isDirty: hasUnsavedContractChanges,
+  message: "当前合同草稿有未保存的内容，离开后未保存的修改将丢失，确定要离开吗？"
+});
+watch(
+  [loading, savedAt, id],
+  ([isLoading]) => {
+    if (!isLoading) {
+      savedFormSignature.value = currentFormSignature.value;
+      leaveGuard.resetSubmitted();
+    }
+  },
+  { immediate: true, flush: "post" }
+);
+watch(status, (nextStatus) => {
+  if (nextStatus && nextStatus !== "draft" && nextStatus !== "approval_rejected") {
+    leaveGuard.markSubmitted();
+  }
+});
 
 watch(step, async value => {
   if (value === 2) bodyMounted.value = true;

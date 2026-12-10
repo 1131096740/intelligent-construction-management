@@ -8,6 +8,7 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import type { BusinessSummaryTone } from "../../components/business-status-summary.config";
 import type { UploadFile } from "tdesign-vue-next";
@@ -2610,6 +2611,16 @@ onBeforeUnmount(() => {
       business-type="spot_procurement_version"
       :business-id="detail?.currentVersion.id"
       :refresh-key="JSON.stringify(detail)"
+    />
+    <JgMobileStickyActionBar
+      :visible="Boolean(detail && reviewApprovalActionEnabled('review_approval'))"
+      summary-label="零星采购审批办理"
+      primary-label="审批通过"
+      secondary-label="驳回"
+      :primary-loading="actionBusy"
+      :secondary-loading="actionBusy"
+      @primary="openConfirmation('review_approve')"
+      @secondary="openConfirmation('review_reject')"
     />
   </JgApprovalDetailShell>
 </template>

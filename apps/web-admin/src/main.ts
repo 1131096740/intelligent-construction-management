@@ -5,6 +5,7 @@ import "./app/design-tokens.css";
 import "./app/responsive-layout.css";
 import "./app/business-layout.css";
 import "./app/approval-detail-layout.css";
+import "./styles/print.css";
 import { installMobileViewport } from "./app/mobile-viewport";
 import {
   globalErrorHandlerPlugin,
