@@ -407,8 +407,13 @@ describe("Wave 0B (#657) actual-purchase concurrency locks & cross-channel guard
       expect(body).toContain('FROM public."ActualPurchaseBatch" WHERE "id" = batch_id FOR UPDATE');
       expect(body).toContain('FROM public."SpotProcurementPaymentExecution"');
       expect(body).toContain('FROM public."ExpenseClaimPaymentExecution"');
+      expect(body).toContain('AND re."voidedAt" IS NULL');
+      expect(body).toContain("TG_OP <> 'UPDATE' OR e.\"id\" <> OLD.\"id\"");
       expect(body).toContain("actual_purchase_batch_overpay");
     }
+    expect(spotFn).toContain('IF NEW."voidedAt" IS NOT NULL THEN RETURN NEW; END IF;');
+    expect(spotFn).toContain('BEFORE INSERT OR UPDATE OF "paymentId", "amountCents", "voidedAt"');
+    expect(claimFn).toContain('BEFORE INSERT OR UPDATE OF "expenseClaimId", "amountCents"');
     // 4. Refund triggers lock target execution rows FOR UPDATE
     const refundGuardFn = codeLines.slice(
       codeLines.indexOf('CREATE OR REPLACE FUNCTION public."jg_payment_execution_refund_guard"'),

@@ -4,8 +4,10 @@
 -- Notes:
 --   1. Never use CREATE INDEX CONCURRENTLY inside Prisma migration.sql (SQLSTATE 25001).
 --   2. Both SpotProcurementPaymentExecution_actual_batch_capacity and
---      ExpenseClaimPaymentExecution_actual_batch_capacity now lock ActualPurchaseBatch
---      FOR UPDATE and sum net paid across BOTH payment channels (spot + expense claim).
+--      ExpenseClaimPaymentExecution_actual_batch_capacity fire on BEFORE INSERT OR UPDATE,
+--      lock ActualPurchaseBatch FOR UPDATE, sum net paid across BOTH payment channels
+--      (spot + expense claim), exclude the row being updated on UPDATE, and filter out
+--      refunds belonging to voided spot executions so voided rows never inflate capacity.
 --   3. Both jg_payment_execution_refund_guard and jg_payment_refund_effective_capacity_v1
 --      lock the target execution row FOR UPDATE before summing prior refunds so concurrent
 --      double-refunds cannot exceed execution amount under Read Committed isolation.
@@ -32,6 +34,8 @@ DECLARE
   claim_net_paid NUMERIC;
   paid_total NUMERIC;
 BEGIN
+  IF NEW."voidedAt" IS NOT NULL THEN RETURN NEW; END IF;
+
   SELECT p."actualPurchaseBatchId" INTO batch_id
   FROM public."SpotProcurementPayment" p WHERE p."id" = NEW."paymentId";
   IF batch_id IS NULL THEN RETURN NEW; END IF;
@@ -52,11 +56,14 @@ BEGIN
       JOIN public."SpotProcurementPayment" rp ON rp."id" = re."paymentId"
       WHERE rp."actualPurchaseBatchId" = batch_id
         AND r."executionType" = 'spot_procurement_payment_execution'
+        AND re."voidedAt" IS NULL
     ), 0)
   INTO spot_net_paid
   FROM public."SpotProcurementPaymentExecution" e
   JOIN public."SpotProcurementPayment" p ON p."id" = e."paymentId"
-  WHERE p."actualPurchaseBatchId" = batch_id AND e."voidedAt" IS NULL;
+  WHERE p."actualPurchaseBatchId" = batch_id
+    AND e."voidedAt" IS NULL
+    AND (TG_OP <> 'UPDATE' OR e."id" <> OLD."id");
 
   SELECT COALESCE(SUM(e."amountCents"), 0) - COALESCE((
       SELECT SUM(r."amountCents")
@@ -82,7 +89,8 @@ $$;
 DROP TRIGGER IF EXISTS "SpotProcurementPaymentExecution_actual_batch_capacity"
   ON public."SpotProcurementPaymentExecution";
 CREATE TRIGGER "SpotProcurementPaymentExecution_actual_batch_capacity"
-BEFORE INSERT ON public."SpotProcurementPaymentExecution"
+BEFORE INSERT OR UPDATE OF "paymentId", "amountCents", "voidedAt"
+ON public."SpotProcurementPaymentExecution"
 FOR EACH ROW EXECUTE FUNCTION public."jg_actual_purchase_batch_spot_capacity_guard"();
 
 -- Cross-channel actual purchase batch capacity guard for expense claim executions.
@@ -116,6 +124,7 @@ BEGIN
       JOIN public."SpotProcurementPayment" rp ON rp."id" = re."paymentId"
       WHERE rp."actualPurchaseBatchId" = batch_id
         AND r."executionType" = 'spot_procurement_payment_execution'
+        AND re."voidedAt" IS NULL
     ), 0)
   INTO spot_net_paid
   FROM public."SpotProcurementPaymentExecution" e
@@ -133,7 +142,8 @@ BEGIN
   INTO claim_net_paid
   FROM public."ExpenseClaimPaymentExecution" e
   JOIN public."ExpenseClaim" c ON c."id" = e."expenseClaimId"
-  WHERE c."actualPurchaseBatchId" = batch_id;
+  WHERE c."actualPurchaseBatchId" = batch_id
+    AND (TG_OP <> 'UPDATE' OR e."id" <> OLD."id");
 
   paid_total := spot_net_paid + claim_net_paid;
   IF paid_total + NEW."amountCents" > batch_total THEN
@@ -146,7 +156,8 @@ $$;
 DROP TRIGGER IF EXISTS "ExpenseClaimPaymentExecution_actual_batch_capacity"
   ON public."ExpenseClaimPaymentExecution";
 CREATE TRIGGER "ExpenseClaimPaymentExecution_actual_batch_capacity"
-BEFORE INSERT ON public."ExpenseClaimPaymentExecution"
+BEFORE INSERT OR UPDATE OF "expenseClaimId", "amountCents"
+ON public."ExpenseClaimPaymentExecution"
 FOR EACH ROW EXECUTE FUNCTION public."jg_actual_purchase_batch_claim_capacity_guard"();
 
 -- Refund guard: serialize concurrent refunds by locking the target execution row FOR UPDATE

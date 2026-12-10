@@ -5,7 +5,7 @@
   "migrationBaseline": {
     "expectedDirectoryCount": 381,
     "terminalMigration": "20261210060000_actual_purchase_batch_concurrency_guards",
-    "terminalMigrationChecksum": "d5754cff20b2200178b5316a63543652a1472e0e6253e6ebff724b9edb770272",
+    "terminalMigrationChecksum": "4896e85ac84829ecef364c8f287341374469a13d0d682e41dc8da315d14ffbb3",
     "postgresMajorVersion": 16,
     "containerImage": "postgres:16",
     "allowImagePull": false

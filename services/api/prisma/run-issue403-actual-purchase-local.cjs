@@ -16,7 +16,10 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "../../..");
 const image = "postgres:16";
 const database = "jiangkong_issue403";
-const specFile = "src/database/issue403-actual-purchase-batch.pg.spec.ts";
+const specFiles = [
+  "src/database/issue403-actual-purchase-batch.pg.spec.ts",
+  "src/database/issue657-actual-purchase-concurrency.pg.spec.ts"
+];
 const migrationFile = path.join(root, "services/api/prisma/migrations/20261123220000_actual_purchase_batch/migration.sql");
 const concurrencyGuardMigrationFile = path.join(root, "services/api/prisma/migrations/20261210060000_actual_purchase_batch_concurrency_guards/migration.sql");
 const runId = randomUUID();
@@ -97,7 +100,7 @@ async function main() {
         'ExpenseClaimPaymentExecution_actual_batch_capacity',
         'PaymentExecutionRefund_guard');`], { quiet: true }).stdout;
     await phase("pg-actual-purchase-spec", () => command("pnpm", ["--filter", "@jiangkong/api", "exec", "jest", "--runInBand",
-      "--runTestsByPath", specFile], env, { timeout: 600_000 }));
+      "--runTestsByPath", ...specFiles], env, { timeout: 600_000 }));
     const receipt = {
       schemaVersion: 1, purpose: "ISSUE403_ACTUAL_PURCHASE_SPLIT_PAYMENT", status: "PASSED",
       candidateSha, worktreeClean: dirty.length === 0, containerImage: image, imageId, database,

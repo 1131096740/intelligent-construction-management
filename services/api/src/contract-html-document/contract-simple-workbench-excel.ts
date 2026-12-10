@@ -50,7 +50,7 @@ export async function importSimpleBill(file: MemoryUploadedFile | undefined): Pr
       ) {
         throw new BadRequestException("无法读取合同清单，请检查文件格式");
       }
-      await assertSafeXlsxArchive(file.buffer, 10_001, 100, { allowEmptyDimension: true });
+      await assertSafeXlsxArchive(file.buffer, 10_001, 100, { allowMergedCells: true, allowEmptyDimension: true });
       await workbook.xlsx.read(Readable.from([file.buffer]));
       sheet = workbook.worksheets[0];
     }
