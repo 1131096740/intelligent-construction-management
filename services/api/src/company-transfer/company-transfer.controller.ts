@@ -1,7 +1,7 @@
 import { RetryDutyNotificationDto } from "../approval/retry-duty-notification.dto";
 import { CompanyTransferNotificationService } from "./company-transfer-notification.service";
 import * as ExcelJS from "exceljs";
-import { buildLedgerWorkbook, XLSX_MIME } from "../core-flow/ledger-excel";
+import { appendLedgerWorksheet, buildLedgerWorkbook, XLSX_MIME } from "../core-flow/ledger-excel";
 import { formatMoneyCentsAsYuan } from "../money/decimal-money";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
@@ -20,9 +20,56 @@ export class CompanyTransferController {
     const result = await this.reader.list(u.id, q, true), amount = (s: string) => formatMoneyCentsAsYuan(BigInt(s));
     const buffer = await buildLedgerWorkbook({ sheetName: "公司互转台账", columns: [{ header: "申请编号", key: "code" }, { header: "类别", key: "kindLabel" }, { header: "转出公司", key: "sourceCompany" }, { header: "代还债务人", key: "repaymentDebtorCompany" }, { header: "转出归属", key: "sourceScope" }, { header: "转入公司", key: "destinationCompany" }, { header: "转入归属", key: "destinationScope" }, { header: "申请金额（元）", key: "amount" }, { header: "已出款（元）", key: "sent" }, { header: "已到账（元）", key: "received" }, { header: "已退回（元）", key: "returned" }, { header: "在途（元）", key: "transit" }, { header: "状态", key: "statusLabel" }, { header: "用途", key: "reason" }, { header: "基准日", key: "asOf" }], rows: result.rows.map(r => ({ ...r, amount: amount(r.amountCents), sent: amount(r.sentCents), received: amount(r.receivedCents), returned: amount(r.returnedCents), transit: amount(r.inTransitCents), asOf: result.asOf })) });
     const workbook = new ExcelJS.Workbook(); await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
-    const balances = workbook.addWorksheet("资金往来余额"); balances.addRow(["公司", "资金归属", "互转资金净变化（元）", "在途（元）", "借款应收（元）", "借款应还（元）", "代付应收（元）", "代付应还（元）", "第三家代还应收（元）", "第三家代还应还（元）", "基准日"]);
-    for (const b of result.balances) balances.addRow([b.companyName, b.projectId ? result.projects.find(p => p.id === b.projectId)?.name ?? "项目资金" : "公司自有资金", amount(b.cashChangeCents), amount(b.inTransitCents), amount(b.receivableCents), amount(b.payableCents), amount(b.legacyReceivableCents ?? "0"), amount(b.legacyPayableCents ?? "0"), amount(b.onBehalfReceivableCents ?? "0"), amount(b.onBehalfPayableCents ?? "0"), result.asOf]);
-    const originals = workbook.addWorksheet("已有往来归还余额"); originals.addRow(["原往来", "归还方公司", "收款方公司", "基准日未清（元）", "当前可申请（元）", "基准日"]); for (const r of result.legacyOptions) originals.addRow([r.reference, result.companies.find(c => c.id === r.sourceCompanyId)?.name ?? "原公司", result.companies.find(c => c.id === r.destinationCompanyId)?.name ?? "原公司", amount(r.remainingCents), amount(r.availableCents), result.asOf]);
+    appendLedgerWorksheet(workbook, {
+      sheetName: "资金往来余额",
+      totals: false,
+      columns: [
+        { header: "公司", key: "companyName" },
+        { header: "资金归属", key: "scope" },
+        { header: "互转资金净变化（元）", key: "cashChange" },
+        { header: "在途（元）", key: "inTransit" },
+        { header: "借款应收（元）", key: "receivable" },
+        { header: "借款应还（元）", key: "payable" },
+        { header: "代付应收（元）", key: "legacyReceivable" },
+        { header: "代付应还（元）", key: "legacyPayable" },
+        { header: "第三家代还应收（元）", key: "onBehalfReceivable" },
+        { header: "第三家代还应还（元）", key: "onBehalfPayable" },
+        { header: "基准日", key: "asOf" }
+      ],
+      rows: result.balances.map(b => ({
+        companyName: b.companyName,
+        scope: b.projectId ? result.projects.find(p => p.id === b.projectId)?.name ?? "项目资金" : "公司自有资金",
+        cashChange: amount(b.cashChangeCents),
+        inTransit: amount(b.inTransitCents),
+        receivable: amount(b.receivableCents),
+        payable: amount(b.payableCents),
+        legacyReceivable: amount(b.legacyReceivableCents ?? "0"),
+        legacyPayable: amount(b.legacyPayableCents ?? "0"),
+        onBehalfReceivable: amount(b.onBehalfReceivableCents ?? "0"),
+        onBehalfPayable: amount(b.onBehalfPayableCents ?? "0"),
+        asOf: result.asOf
+      }))
+    });
+    appendLedgerWorksheet(workbook, {
+      sheetName: "已有往来归还余额",
+      totals: false,
+      columns: [
+        { header: "原往来", key: "reference" },
+        { header: "归还方公司", key: "sourceCompany" },
+        { header: "收款方公司", key: "destinationCompany" },
+        { header: "基准日未清（元）", key: "remaining" },
+        { header: "当前可申请（元）", key: "available" },
+        { header: "基准日", key: "asOf" }
+      ],
+      rows: result.legacyOptions.map(r => ({
+        reference: r.reference,
+        sourceCompany: result.companies.find(c => c.id === r.sourceCompanyId)?.name ?? "原公司",
+        destinationCompany: result.companies.find(c => c.id === r.destinationCompanyId)?.name ?? "原公司",
+        remaining: amount(r.remainingCents),
+        available: amount(r.availableCents),
+        asOf: result.asOf
+      }))
+    });
     const output = Buffer.from(await workbook.xlsx.writeBuffer());
     await this.audit.record(this.prisma, { actorUserId: u.id, action: "company_transfer.export", businessType: "company_transfer", metadata: { projectId: q.projectId, companyId: q.companyId, asOf: result.asOf, rows: result.rows.length } });
     response.set({ "Content-Type": XLSX_MIME, "Content-Length": String(output.length), "Content-Disposition": "attachment; filename=company-transfers.xlsx" }); return new StreamableFile(output);

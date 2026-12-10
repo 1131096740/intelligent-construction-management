@@ -711,13 +711,35 @@ export class PrivateFileStorage implements OnModuleInit {
     const requestPath = versioned ? canonicalPath.split("/").map(encodeCosUriPart).join("/") : encodeURI(canonicalPath);
     const encodedGeneration = versioned?.generation === undefined ? undefined : encodeCosUriPart(versioned.generation);
     const query = encodedGeneration === undefined ? "" : `?versionId=${encodedGeneration}`;
+    const putHeaders: Record<string, string> = {};
+    if (method === "PUT") {
+      if (body !== undefined) {
+        putHeaders["Content-MD5"] = createHash("md5").update(body).digest("base64");
+      }
+      const sseAlgorithm = this.cosServerSideEncryption();
+      if (sseAlgorithm) {
+        putHeaders["x-cos-server-side-encryption"] = sseAlgorithm;
+      }
+    }
+    const signedHeaders: Record<string, string> = {
+      host,
+      ...Object.fromEntries(
+        Object.entries(putHeaders).map(([key, value]) => [key.toLowerCase(), value])
+      )
+    };
     let response: Response;
     try {
       response = await fetch(`https://${host}${requestPath}${query}`, {
         method,
         headers: {
-          Authorization: this.cosAuthorization(method, canonicalPath, host, encodedGeneration),
+          Authorization: this.cosAuthorization(
+            method,
+            canonicalPath,
+            signedHeaders,
+            encodedGeneration
+          ),
           Host: host,
+          ...putHeaders,
           ...(sessionToken ? { "x-cos-security-token": sessionToken } : {}),
           ...(versioned ? { "Accept-Encoding": "identity" } : {})
         },
@@ -823,17 +845,42 @@ export class PrivateFileStorage implements OnModuleInit {
     return normalized;
   }
 
-  private cosAuthorization(method: "DELETE" | "GET" | "PUT", pathname: string, host: string, encodedGeneration?: string) {
+  private cosServerSideEncryption(): string | undefined {
+    const raw = process.env.COS_SERVER_SIDE_ENCRYPTION?.trim();
+    if (!raw) return "AES256";
+    if (/^(?:none|off|false|disabled)$/iu.test(raw)) return undefined;
+    if (raw === "AES256") return "AES256";
+    throw new Error("私有对象存储服务端加密配置无效");
+  }
+
+  private cosAuthorization(
+    method: "DELETE" | "GET" | "PUT",
+    pathname: string,
+    signedHeaders: Record<string, string>,
+    encodedGeneration?: string
+  ) {
     const secretId = this.requiredEnv("COS_SECRET_ID");
     const secretKey = this.requiredEnv("COS_SECRET_KEY");
     const now = Math.floor(Date.now() / 1000);
     const keyTime = `${now};${now + 600}`;
-    const headerList = "host";
+    const sortedHeaders = Object.entries(signedHeaders)
+      .map(([key, value]) => [key.toLowerCase(), value.trim()] as const)
+      .sort(([left], [right]) => left.localeCompare(right));
+    const headerList = sortedHeaders.map(([key]) => key).join(";");
+    const canonicalHeaders = sortedHeaders
+      .map(
+        ([key, value]) =>
+          `${key}=${encodeURIComponent(value).replace(
+            /[!'()*]/g,
+            (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+          )}`
+      )
+      .join("&");
     const httpString = [
       method.toLowerCase(),
       pathname,
       encodedGeneration === undefined ? "" : `versionid=${encodedGeneration}`,
-      `host=${encodeURIComponent(host)}`,
+      canonicalHeaders,
       ""
     ].join("\n");
     const stringToSign = [
