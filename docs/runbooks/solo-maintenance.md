@@ -22,6 +22,7 @@
 - **03:00 每日数据库异机备份 + 每月 1 日 03:30 月备**：由 `/etc/cron.d/jiangkong-offsite-db-backup` 执行，导出全库并上传至成都 COS 备份桶。
 - **每 15 分钟备份核验**：`jiangkong-db-backup-monitor.timer` 自动核验当日异机备份有效。
 - **每 5 分钟健康检查**：`jiangkong-healthcheck.timer` 调用 `/usr/local/bin/jiangkong-healthcheck`，核验 API 健康接口、systemd 状态、磁盘占用（< 85%）与近 15 分钟告警日志。
+- **5 分钟 RPO 连续 WAL 归档与 0ms 蓝绿发版（Wave 3B / `#664`）**：脱机构建发布包、蓝绿双槽零停服切流/回滚与 PG16 连续 WAL 归档（复用成都私有 COS 备份桶）及隔离 PITR 恢复演练，详见 [蓝绿零停服发版与 5 分钟 RPO 容灾手册](blue-green-and-pitr.md)。
 
 ## 3. 常见场景与安全边界
 
@@ -49,8 +50,8 @@
   ```
 - **发布后**：立即核验三大服务 `active`、`/usr/local/bin/jiangkong-healthcheck` 返回 `runtime health ok`、`GET /health` 正常、关键未鉴权路由返回 `401`，随后更新 `PROGRESS.md`。
 - **应急回滚**：
-  - 仅应用层故障且无不可逆新表写入：经所有者确认后，停止 `jiangkong-api`，切回最近的 `.rollback-*` 旧运行目录并重启服务。
-  - 涉及数据异常或破坏性写入：立即停止写入口，使用部署前快照整库恢复，严禁手工篡改 `_prisma_migrations`。
+  - 仅应用层故障且无不可逆新表写入：经所有者确认后，蓝绿模式下直接执行 `deploy/blue-green/rollback-blue-green.sh` 实现 0ms 回滚（传统单槽模式则停止 `jiangkong-api`，切回最近的 `.rollback-*` 旧运行目录并重启服务）。
+  - 涉及数据异常或破坏性写入：立即停止写入口，使用部署前快照整库恢复或按 [蓝绿零停服发版与 5 分钟 RPO 容灾手册](blue-green-and-pitr.md) 执行 PITR 按时间点恢复，严禁手工篡改 `_prisma_migrations`。
 
 ## 4. 本地仓库卫生规范
 

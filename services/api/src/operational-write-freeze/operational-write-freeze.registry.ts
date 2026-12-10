@@ -59,7 +59,6 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   HistoryExpenseController: "expense",
   CompanyHistoryExpenseController: "expense",
   HistoricalFinancialTakeoverController: "finance",
-  HistoricalWageTakeoverController: "finance",
   JxcSsoController: "account",
   ClearingController: "finance",
   MeController: "account",
@@ -74,7 +73,6 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   OperatingProjectionController: "finance",
   OperatingTakeoverController: "project",
   OtherProjectPaymentController: "expense",
-  PayableRegistryController: "payment",
   PaymentController: "payment",
   PaymentFinancialController: "payment",
   RegisteredPaymentExecutionController: "payment",
@@ -88,8 +86,7 @@ export const OPERATIONAL_WRITE_CONTROLLER_MODULES: Readonly<
   SpotProcurementInvoiceController: "procurement",
   SpotProcurementPaymentController: "procurement",
   SpotProcurementReceiptController: "procurement",
-  TemporaryContractAdvanceController: "payment",
-  WageStatementController: "finance"
+  TemporaryContractAdvanceController: "payment"
 });
 
 /**

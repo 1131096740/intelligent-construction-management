@@ -1,0 +1,26 @@
+# =============================================================================
+# Linux Kernel Network & Memory Tuning Template (Issue #664 / Wave 3B)
+# Target path on jgzg-prod (OWNER-APPROVED PRODUCTION ROLLOUT ONLY):
+#   /etc/sysctl.d/99-jiangkong.conf
+#
+# Live jgzg-prod baseline (Ubuntu 24.04, 2 vCPU / 3.6 GiB RAM + 1.9 GiB /swap.img):
+#   - Replace cubic + fq_codel with TCP BBR + fq (2x-5x better mobile 4G/5G upload/download)
+#   - Lower vm.swappiness from default 60 -> 10 (keep hot API/PG memory in RAM)
+#   - Smooth dirty page writeback for SSD PostgreSQL stability
+#   - somaxconn=4096 & tcp_tw_reuse=2 are already optimal on jgzg-prod.
+#
+# Apply:
+#   sudo install -m 0644 deploy/sysctl/99-jiangkong.conf.example /etc/sysctl.d/99-jiangkong.conf
+#   sudo sysctl --system
+#   sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc vm.swappiness
+#
+# Rollback:
+#   sudo rm -f /etc/sysctl.d/99-jiangkong.conf && sudo sysctl --system
+# =============================================================================
+
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
+
+vm.swappiness = 10
+vm.dirty_ratio = 10
+vm.dirty_background_ratio = 5

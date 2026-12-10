@@ -38,7 +38,6 @@ describe("OperatingLedgerModule formal source registry", () => {
       "spot_procurement_invoice_record",
       "contract_takeover_historical_payment",
       "operating_takeover",
-      "wage_statement_version",
       "project_necessary_expense_reserve_entry",
       "project_fund_dispute_entry",
       "temporary_contract_advance_event"
@@ -46,8 +45,8 @@ describe("OperatingLedgerModule formal source registry", () => {
     expect(registry.require("contract_signed_change").sourceType).toBe(
       "contract_signed_change"
     );
-    expect(registry.require("wage_statement_version").sourceType).toBe(
-      "wage_statement_version"
+    expect(() => registry.require("wage_statement_version")).toThrow(
+      "缺少经营来源适配器"
     );
     expect(registry.require("project_necessary_expense_reserve_entry").sourceType).toBe(
       "project_necessary_expense_reserve_entry"

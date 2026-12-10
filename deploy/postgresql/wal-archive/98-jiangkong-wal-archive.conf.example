@@ -1,0 +1,59 @@
+# =============================================================================
+# PostgreSQL 16 Continuous WAL Archiving Drop-In Template (Issue #664 / Wave 3B)
+# Target path on jgzg-prod (OWNER-APPROVED PRODUCTION ROLLOUT ONLY):
+#   /etc/postgresql/16/main/conf.d/98-jiangkong-wal-archive.conf
+#
+# Coexists with Wave 1A tuning drop-in:
+#   /etc/postgresql/16/main/conf.d/99-jiangkong-tuning.conf
+#
+# Objective:
+#   Reduce worst-case RPO from 24 hours (daily 03:00 logical dump) to <= 5 minutes
+#   by shipping completed WAL segments to the existing Chengdu private COS backup
+#   bucket (jiangkong-prod-db-backups-1438687719, ap-chengdu) with AES256 SSE.
+#   On jgzg-prod, Tencent Cloud internal DNS automatically resolves COS to intranet
+#   169.254.0.47 (no public bandwidth cost, ~3s upload).
+#
+# Prerequisites (BEFORE enabling this drop-in):
+#   1. Install /usr/local/lib/jiangkong-wal-archive/cos-wal-transfer.mjs (0644)
+#   2. Install /usr/local/bin/jiangkong-archive-wal.sh (0755)
+#      and /usr/local/bin/jiangkong-restore-wal.sh (0755)
+#   3. Create /etc/jiangkong/wal-archive.env (postgres:postgres 0600) containing
+#      dedicated backup CAM credentials (NEVER commit real secrets to Git):
+#        DB_BACKUP_COS_SECRET_ID=...
+#        DB_BACKUP_COS_SECRET_KEY=...
+#        DB_BACKUP_COS_BUCKET=jiangkong-prod-db-backups-1438687719
+#        DB_BACKUP_COS_REGION=ap-chengdu
+#        WAL_ARCHIVE_PREFIX=wal/pg16
+#        WAL_ARCHIVE_HOST_TAG=jgzg-prod
+#   4. Configure COS bucket lifecycle rule on prefix `wal/pg16/` to expire segments
+#      older than 14 days so archived WAL never accumulates unboundedly.
+#   5. Copy this file to /etc/postgresql/16/main/conf.d/98-jiangkong-wal-archive.conf
+#      (0644 postgres:postgres), then run ONE owner-approved planned restart (~5s):
+#        sudo systemctl restart postgresql
+#   6. Verify live archiving:
+#        sudo -u postgres psql -c "SELECT pg_switch_wal();"
+#        sudo -u postgres psql -c "SELECT archived_count, last_archived_wal, failed_count, last_failed_wal FROM pg_stat_archiver;"
+#
+# =============================================================================
+# Rollback Snippet (zero impact on existing 03:00 daily full backup)
+# =============================================================================
+# Option A — Immediate emergency bypass without restarting PostgreSQL
+#   (use if COS outage threatens pg_wal disk exhaustion):
+#   sudo -u postgres psql -c "ALTER SYSTEM SET archive_command = '/bin/true';"
+#   sudo -u postgres psql -c "SELECT pg_reload_conf();"
+#
+# Option B — Permanent disable (planned ~5s restart):
+#   sudo rm -f /etc/postgresql/16/main/conf.d/98-jiangkong-wal-archive.conf
+#   sudo -u postgres psql -c "ALTER SYSTEM RESET archive_command;"
+#   sudo systemctl restart postgresql
+# =============================================================================
+
+wal_level = replica
+archive_mode = on
+archive_library = ''
+archive_timeout = 300
+archive_command = '/usr/local/bin/jiangkong-archive-wal.sh "%p" "%f"'
+
+# Base backup & short retention headroom on 59 GiB disk
+max_wal_senders = 4
+wal_keep_size = 256MB

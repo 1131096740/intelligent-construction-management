@@ -8,3 +8,4 @@
   - **`release-gates`** (`Release gates`) aggregates all jobs and accepts `success` or `skipped` for conditional jobs while strictly requiring `changes` and `quality-gates` to succeed.
 - **`.github/workflows/ci-full-matrix.yml`** is `workflow_dispatch`-only and preserves the full multi-shard PostgreSQL 16 verification matrix for major release rehearsals when explicitly triggered.
 - **`.github/workflows/deploy-production.yml`** remains the sole manual production deployment workflow and requires a clean exact-SHA local release receipt from `pnpm release:local` / `pnpm deploy:local`.
+- **`.github/workflows/build-release-bundle.yml`** builds and verifies a checksummed, `.d.ts`-stripped off-host production release bundle (`tar.gz` + `.sha256` + `release-manifest.json`) on `workflow_dispatch` or `v*` tags without touching `jgzg-prod`, eliminating OOM-prone builds on the 3.6 GiB server.
