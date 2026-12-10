@@ -45,13 +45,21 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
   );
 }
 
-async function readJson<T>(path: string, headers?: Record<string, string>, options?: Pick<ApiFetchInit, "retryUnauthorized" | "responseIsCurrent">): Promise<T> {
+async function readJson<T>(
+  path: string,
+  headers?: Record<string, string>,
+  options?: Pick<ApiFetchInit, "retryUnauthorized" | "responseIsCurrent" | "signal">
+): Promise<T> {
   const response = await apiFetch(path, headers || options ? { headers, ...options } : undefined);
   await ensureOk(response, "读取失败");
   return response.json() as Promise<T>;
 }
 
-async function postJson<TResponse>(path: string, body?: unknown, options?: Pick<ApiFetchInit, "retryUnauthorized" | "responseIsCurrent">): Promise<TResponse> {
+async function postJson<TResponse>(
+  path: string,
+  body?: unknown,
+  options?: Pick<ApiFetchInit, "retryUnauthorized" | "responseIsCurrent" | "signal">
+): Promise<TResponse> {
   const response = await apiFetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -84,7 +92,10 @@ export function uploadPrivateFile(
 }
 
 
-export function getPrivateFileDownloadTicketCapability(fileId: string) {
+export function getPrivateFileDownloadTicketCapability(
+  fileId: string,
+  options?: Pick<ApiFetchInit, "signal">
+) {
   return readJson<{
     availableActions: Array<"create_private_file_download_ticket">;
     action: {
@@ -92,15 +103,22 @@ export function getPrivateFileDownloadTicketCapability(fileId: string) {
       enabled: boolean;
     };
   }>(
-    `/files/${encodeURIComponent(fileId)}/download-ticket-capability`
+    `/files/${encodeURIComponent(fileId)}/download-ticket-capability`,
+    undefined,
+    options
   );
 }
 
 export function createPrivateFileDownloadTicket(
   fileId: string,
-  body: CreatePrivateFileDownloadTicketPayload
+  body: CreatePrivateFileDownloadTicketPayload,
+  options?: Pick<ApiFetchInit, "signal">
 ) {
-  return postJson<PrivateFileDownloadTicketReadModel>(`/files/${fileId}/download-ticket`, body);
+  return postJson<PrivateFileDownloadTicketReadModel>(
+    `/files/${fileId}/download-ticket`,
+    body,
+    options
+  );
 }
 
 /**
@@ -110,14 +128,15 @@ export function createPrivateFileDownloadTicket(
 export async function downloadPrivateFileByTicket(
   fileId: string,
   body: CreatePrivateFileDownloadTicketPayload,
-  delivery?: "pdf-blob" | "preview-blob"
+  delivery?: "pdf-blob" | "preview-blob",
+  options?: Pick<ApiFetchInit, "signal">
 ) {
-  const capability = await getPrivateFileDownloadTicketCapability(fileId);
+  const capability = await getPrivateFileDownloadTicketCapability(fileId, options);
   const operationAllowed = capability.availableActions.includes(
     "create_private_file_download_ticket"
   );
   if (!operationAllowed) throw new Error("当前用户不能访问该文件");
-  const ticket = await createPrivateFileDownloadTicket(fileId, body);
+  const ticket = await createPrivateFileDownloadTicket(fileId, body, options);
   if ((delivery === "pdf-blob" || delivery === "preview-blob") &&
     (!/^\/files\/[^/?#]+\/download\?/.test(ticket.downloadUrl) || ticket.downloadUrl.includes("\\"))) {
     throw new Error(
@@ -126,7 +145,10 @@ export async function downloadPrivateFileByTicket(
         : "附件访问地址无效，请刷新后重试"
     );
   }
-  const response = await apiFetch(ticket.downloadUrl);
+  const response = await apiFetch(
+    ticket.downloadUrl,
+    options?.signal ? { signal: options.signal } : undefined
+  );
   await ensureOk(response, delivery === "preview-blob" ? "查看文件失败" : "下载文件失败");
   if (delivery === "pdf-blob" && !/^application\/pdf(?:;|$)/i.test(response.headers.get("content-type") ?? "")) {
     throw new Error("版式样张格式不正确，请联系合同部核对");

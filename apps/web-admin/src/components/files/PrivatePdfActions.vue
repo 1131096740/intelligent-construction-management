@@ -36,9 +36,11 @@
         新标签页阅读
       </t-button>
     </div>
-    <LayoutPdfPreview
+    <ContinuousPdfPreview
       v-if="previewVisible && previewUrl"
       :url="previewUrl"
+      :blob="previewBlob"
+      context-label="版式样张"
     />
   </t-dialog>
   <span
@@ -56,7 +58,7 @@ import {
 } from "../../api/core-flow-read.api";
 import { openBlobInNewTab } from "../../lib/new-tab-navigation";
 
-const LayoutPdfPreview = defineAsyncComponent(() => import("./LayoutPdfPreview.vue"));
+const ContinuousPdfPreview = defineAsyncComponent(() => import("./ContinuousPdfPreview.vue"));
 
 const props = defineProps<{ fileId: string }>();
 const previewVisible = ref(false);

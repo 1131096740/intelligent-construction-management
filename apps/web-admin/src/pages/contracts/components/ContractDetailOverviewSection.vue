@@ -200,18 +200,17 @@
         :src="documentPreview.url"
         :alt="documentPreview.name"
       >
-      <iframe
+      <ContinuousPdfPreview
         v-else
-        :src="documentPreview.url"
-        :title="documentPreview.name"
-        referrerpolicy="no-referrer"
-        class="contract-pdf-preview"
+        :url="documentPreview.url"
+        :context-label="documentPreview.name"
       />
     </section>
   </section>
 </template>
 
 <script setup lang="ts">
+import { defineAsyncComponent } from "vue";
 import { formatNotionBillCell } from "@jiangkong/shared-domain";
 import JgCopyText from "../../../components/JgCopyText.vue";
 
@@ -222,6 +221,10 @@ function isCopyableFactLabel(label: string) {
 function isMonoFactLabel(label: string) {
   return /(?:银行账号|统一社会信用代码|税号|编号|单号)/.test(label);
 }
+
+const ContinuousPdfPreview = defineAsyncComponent(
+  () => import("../../../components/files/ContinuousPdfPreview.vue")
+);
 
 export interface ContractOverviewFact {
   label: string;

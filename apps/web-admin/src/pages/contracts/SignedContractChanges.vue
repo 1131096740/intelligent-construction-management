@@ -49,9 +49,11 @@
           </p>
           <div class="signed-change-actions">
             <t-button
+              v-if="detail.canDownloadOriginals"
               size="small"
               variant="text"
-              @click="chooseDownload(row)"
+              :loading="busy"
+              @click="downloadOriginal(row)"
             >
               下载签署原件
             </t-button>
@@ -68,25 +70,7 @@
       </ul>
 
       <form
-        v-if="downloadTarget && detail.canDownloadOriginals"
-        class="signed-change-form"
-        @submit.prevent="download"
-      >
-        <label>下载原因<t-input v-model="downloadReason" /></label>
-        <label>当前密码<t-input
-          v-model="password"
-          type="password"
-        /></label>
-        <t-button
-          type="submit"
-          :loading="busy"
-        >
-          确认下载签署原件
-        </t-button>
-      </form>
-
-      <form
-        v-else-if="reviewTarget && detail.canReview"
+        v-if="reviewTarget && detail.canReview"
         class="signed-change-form"
         @submit.prevent="review"
       >
@@ -191,11 +175,9 @@ const delta = ref("0");
 const files = ref<UploadFile[]>([]);
 const uploadedFile = ref<{ source: File; id: string }>();
 const reviewTarget = ref<SignedContractChange>();
-const downloadTarget = ref<SignedContractChange>();
 const decision = ref<"approve" | "reject">("approve");
 const reviewReason = ref("");
 const reviewReasonSelf = ref("");
-const downloadReason = ref("");
 const password = ref("");
 const reviewOptions = [{ label: "通过", value: "approve" }, { label: "驳回", value: "reject" }];
 const balanceWarning = computed(() => detail.value
@@ -238,7 +220,6 @@ watch(visible, value => {
     loading.value = false;
     busy.value = false;
     reviewTarget.value = undefined;
-    downloadTarget.value = undefined;
     files.value = [];
     uploadedFile.value = undefined;
     summary.value = "";
@@ -251,18 +232,10 @@ watch(() => [props.versionId, props.openRequested, props.disabled], () => {
 }, { immediate: true });
 
 function chooseReview(row: SignedContractChange) {
-  downloadTarget.value = undefined;
   reviewTarget.value = row;
   decision.value = "approve";
   reviewReason.value = "";
   reviewReasonSelf.value = "";
-  password.value = "";
-}
-
-function chooseDownload(row: SignedContractChange) {
-  reviewTarget.value = undefined;
-  downloadTarget.value = row;
-  downloadReason.value = "";
   password.value = "";
 }
 
@@ -344,21 +317,15 @@ async function review() {
   }
 }
 
-async function download() {
-  const row = downloadTarget.value;
-  if (busy.value || !row || !detail.value?.canDownloadOriginals) return;
+async function downloadOriginal(row: SignedContractChange) {
+  if (busy.value || !detail.value?.canDownloadOriginals) return;
   busy.value = true;
   error.value = "";
   const token = generation;
   try {
     await downloadPrivateFileByTicket(row.appendixFileId, {
-      downloadReason: downloadReason.value,
-      confirmationPassword: password.value
+      downloadReason: "合同补充/变更签署原件下载"
     });
-    if (token === generation) {
-      downloadTarget.value = undefined;
-      password.value = "";
-    }
   } catch (cause) {
     if (token === generation) error.value = formatUnknownApiError(cause, "下载签署原件失败");
   } finally {

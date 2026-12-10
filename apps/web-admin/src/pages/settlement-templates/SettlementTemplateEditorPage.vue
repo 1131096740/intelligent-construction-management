@@ -160,11 +160,6 @@
             </t-button>
           </div>
           <span>{{ previewStatus }}</span>
-          <t-input
-            v-model="downloadReason"
-            label="下载原因"
-            placeholder="例如：发布前核对打印版式"
-          />
           <t-space break-line>
             <t-button
               variant="outline"
@@ -331,7 +326,6 @@ const busyAction = ref("");
 const message = ref("");
 const messageTone = ref<"success" | "error">("success");
 const publicationSummary = ref("");
-const downloadReason = ref("");
 const confirmVisible = ref(false);
 const confirmAction = ref<"publish" | "stop">("publish");
 const editorBaseline = ref("");
@@ -417,7 +411,7 @@ const previewStatus = computed(() => {
   return labels[preview.status];
 });
 const canDownloadPreview = computed(
-  () => governance.value.previewCurrent && Boolean(downloadReason.value.trim())
+  () => governance.value.previewCurrent
 );
 const versionActionSubject = computed(() => ({
   businessCode: detail.value?.template.code ?? "—",
@@ -491,7 +485,6 @@ function syncVersionForm() {
   form.requiredColumns = Array.isArray(version.columnSchema.requiredColumns) ? [...version.columnSchema.requiredColumns] as string[] : [];
   form.evidenceRequiredColumns = Array.isArray(version.evidenceRules.requiredColumns) ? [...version.evidenceRules.requiredColumns] as string[] : [];
   publicationSummary.value = version.changeSummary ?? "";
-  downloadReason.value = "";
 }
 
 async function createTemplateWithCapability(body: Parameters<typeof createSettlementTemplate>[0]) {
@@ -568,7 +561,11 @@ async function cloneTemplateWithCapability(versionId: Parameters<typeof cloneSet
   return cloneSettlementTemplateVersion(versionId);
 }
 
-async function downloadTemplateWithCapability(versionId: Parameters<typeof downloadSettlementTemplatePreview>[0], format: Parameters<typeof downloadSettlementTemplatePreview>[1], reason: Parameters<typeof downloadSettlementTemplatePreview>[2]) {
+async function downloadTemplateWithCapability(
+  versionId: Parameters<typeof downloadSettlementTemplatePreview>[0],
+  format: Parameters<typeof downloadSettlementTemplatePreview>[1],
+  reason?: Parameters<typeof downloadSettlementTemplatePreview>[2]
+) {
   const actionCapability = await fetchTemplateVersionCapability(versionId);
   const operationAllowed = actionCapability.workbenchActions.includes("download_preview");
   if (!operationAllowed) throw new Error("当前不允许该操作，请刷新后重试");
@@ -679,7 +676,7 @@ async function downloadPreview(format: "xlsx" | "pdf") {
   if (!version || !canDownloadPreview.value || busyAction.value || !version.workbenchActions?.includes("download_preview")) return;
   busyAction.value = `download-${format}`;
   try {
-    await downloadTemplateWithCapability(version.id, format, downloadReason.value.trim());
+    await downloadTemplateWithCapability(version.id, format);
     showSuccess(`${format.toUpperCase()} 脱敏样张已下载。`);
   } catch (error) {
     showError(formatUnknownApiError(error, "下载脱敏样张失败。"));

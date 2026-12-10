@@ -1185,14 +1185,6 @@
               </div>
               <div class="receipt-form">
                 <label>
-                  <span>附件下载密码</span>
-                  <input
-                    v-model="expenseActionForm.downloadPassword"
-                    type="password"
-                    autocomplete="current-password"
-                  >
-                </label>
-                <label>
                   <span>采购执行日期</span>
                   <input
                     v-model="expenseActionForm.purchaseExecutedAt"
@@ -1562,7 +1554,6 @@ import {
   isContractDrilldownUpward,
   type ExecutiveProjectOverview
 } from "./project-operating.config";
-import { promptSensitiveActionReason } from "../confirm-sensitive-action";
 
 type ProjectExpenseRow = ProjectExpenseRequestListReadModel["rows"][number];
 
@@ -1617,7 +1608,6 @@ interface ProjectExpenseActionFormState {
   purchaseExecutedAt: string;
   purchaseExecutionNote: string;
   purchaseExecutionPassword: string;
-  downloadPassword: string;
 }
 
 const auth = useAuthStore();
@@ -3810,8 +3800,7 @@ function createProjectExpenseActionForm(): ProjectExpenseActionFormState {
   return {
     purchaseExecutedAt: todayText(),
     purchaseExecutionNote: "",
-    purchaseExecutionPassword: "",
-    downloadPassword: ""
+    purchaseExecutionPassword: ""
   };
 }
 
@@ -3965,13 +3954,8 @@ async function downloadExpenseAttachment() {
     if (!row.hasAttachment) {
       throw new Error("该支出单未上传申请附件");
     }
-    const downloadReason = promptSensitiveActionReason("请输入本次下载原因");
-    if (!downloadReason) {
-      throw new Error("请填写下载原因");
-    }
     const ticket = await downloadProjectExpenseAttachmentWithCapability(selectedProjectId.value, row.id, {
-      confirmationPassword: requiredText(expenseActionForm.value.downloadPassword, "附件下载密码"),
-      downloadReason
+      downloadReason: "项目支出附件下载"
     });
     triggerFileDownload(apiDownloadUrl(ticket.downloadUrl), ticket.fileName);
   });
@@ -4004,13 +3988,8 @@ async function downloadExpenseApprovalPdf() {
     if (!row.hasApprovalPdf) {
       throw new Error("该支出单审批单文件尚未生成");
     }
-    const downloadReason = promptSensitiveActionReason("请输入本次下载原因");
-    if (!downloadReason) {
-      throw new Error("请填写下载原因");
-    }
     await downloadProjectExpenseApprovalPdfWithCapability(selectedProjectId.value, row.id, {
-      confirmationPassword: requiredText(expenseActionForm.value.downloadPassword, "审批单下载密码"),
-      downloadReason
+      downloadReason: "项目支出审批单下载"
     });
   });
 }

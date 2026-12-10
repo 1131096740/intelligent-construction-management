@@ -102,7 +102,12 @@ export const reviewSignedSettlement = (projectId: string, row: SignedSettlementR
   });
 
 
-export async function readSignedSettlementAttachment(projectId: string, settlementId: string, fileId: string, input: CreatePrivateFileDownloadTicketPayload) {
+export async function readSignedSettlementAttachment(
+  projectId: string,
+  settlementId: string,
+  fileId: string,
+  input: CreatePrivateFileDownloadTicketPayload = {}
+) {
   const path = `${endpoint(projectId)}/${encodeURIComponent(settlementId)}/attachments/${encodeURIComponent(fileId)}`;
   const file = await request<SignedSettlementFile>(path);
   const ticket = await request<PrivateFileDownloadTicketReadModel>(`${path}/download-ticket`, {

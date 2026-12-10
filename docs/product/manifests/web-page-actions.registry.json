@@ -8671,9 +8671,9 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/contracts/SignedContractChanges.vue",
       "trigger": {
-        "element": "form",
-        "event": "submit",
-        "handler": "download"
+        "element": "t-button",
+        "event": "click",
+        "handler": "downloadOriginal"
       },
       "semantic": "business_write",
       "capability": {
@@ -8771,9 +8771,9 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
-        "handler": "confirmAttachmentAccess"
+        "element": "jg-inline-file-gallery",
+        "event": "download",
+        "handler": "accessAttachment"
       },
       "semantic": "business_write",
       "capability": {
@@ -8795,9 +8795,9 @@
       ],
       "sourceFile": "apps/web-admin/src/pages/payments/SignedSettlementPaymentBasisPanel.vue",
       "trigger": {
-        "element": "sensitive-action-dialog",
-        "event": "confirm",
-        "handler": "download"
+        "element": "t-button",
+        "event": "click",
+        "handler": "openDownload"
       },
       "semantic": "business_write",
       "capability": {
