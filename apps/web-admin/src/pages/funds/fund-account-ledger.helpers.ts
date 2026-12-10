@@ -16,6 +16,7 @@ export type LedgerBusinessKindFilter =
   | "cash_return"
   | "transfer"
   | "advance_and_return"
+  | "non_operating_income"
   | "refund_and_correction"
   | "offline_backfill"
   | "opening_and_correction";
@@ -49,7 +50,8 @@ export const LEDGER_BUSINESS_KIND_OPTIONS: Array<{ label: string; value: LedgerB
   { label: "员工暂支（放款/退回/冲销）", value: "employee_loan" },
   { label: "项目现金回流（登记/冲销）", value: "cash_return" },
   { label: "资金转款（转入/转出）", value: "transfer" },
-  { label: "垫资到账 / 本金归还", value: "advance_and_return" },
+  { label: "垫资与借款 / 本金归还", value: "advance_and_return" },
+  { label: "营业外收入（登记/冲销）", value: "non_operating_income" },
   { label: "付款退款 / 付款更正", value: "refund_and_correction" },
   { label: "线下已付补录（含冲销）", value: "offline_backfill" },
   { label: "期初登记 / 余额更正", value: "opening_and_correction" }
@@ -66,7 +68,10 @@ const LEGACY_KIND_LABELS: Record<string, string> = {
   correction: "余额核对更正",
   transfer: "资金转款",
   advance_receipt: "垫资/本金到账",
+  advance_reversal: "垫资/借款冲销",
   principal_return: "本金归还",
+  non_operating_income: "营业外收入",
+  non_operating_income_reversal: "营业外收入冲销",
   operational_payment: "业务实付扣减",
   payment_refund: "付款退款回补",
   payment_correction: "付款更正变动",
@@ -140,7 +145,10 @@ function mapLegacyKindToBusinessKind(kind: string, changeUnits: bigint | null): 
   if (kind === "correction") return "correction";
   if (kind === "transfer") return changeUnits !== null && changeUnits < 0n ? "transfer_out" : "transfer_in";
   if (kind === "advance_receipt") return "advance_receipt";
+  if (kind === "advance_reversal") return "advance_reversal";
   if (kind === "principal_return") return "principal_return";
+  if (kind === "non_operating_income") return "non_operating_income";
+  if (kind === "non_operating_income_reversal") return "non_operating_income_reversal";
   if (kind === "payment_refund") return "payment_refund";
   if (kind === "payment_correction") return "payment_correction";
   if (kind === "employee_loan_disbursement") return "employee_loan_disbursement";
@@ -266,7 +274,10 @@ function matchesBusinessKindGroup(kind: FundAccountLedgerBusinessKind, group: Le
     return kind === "transfer_in" || kind === "transfer_out";
   }
   if (group === "advance_and_return") {
-    return kind === "advance_receipt" || kind === "principal_return";
+    return kind === "advance_receipt" || kind === "advance_reversal" || kind === "principal_return";
+  }
+  if (group === "non_operating_income") {
+    return kind === "non_operating_income" || kind === "non_operating_income_reversal";
   }
   if (group === "refund_and_correction") {
     return kind === "payment_refund" || kind === "payment_correction";
@@ -287,6 +298,7 @@ export function filterLedgerEntries(
   const keyword = filters.keyword.trim().toLowerCase();
   const filtered = entries.filter(entry => {
     if (filters.scopeKey && entry.scopeKey !== filters.scopeKey) return false;
+    if (entry.status !== "confirmed" && !filters.includeNonEffective) return false;
     if (entry.includedInOpening && !filters.includeOpeningIncluded) return false;
     if (!entry.affectsBalance && !entry.includedInOpening && !filters.includeNonEffective) return false;
     if (filters.dateFrom && entry.occurredDate < filters.dateFrom) return false;
@@ -339,7 +351,7 @@ export function summarizeLedgerEntries(entries: FundAccountLedgerEntry[]): FundA
   let businessCount = 0;
 
   for (const entry of entries) {
-    if (!entry.affectsBalance) continue;
+    if (!entry.affectsBalance || entry.includedInOpening || entry.status !== "confirmed") continue;
     if (entry.businessKind === "opening" || entry.businessKind === "correction") continue;
     const units = parseYuanToTenThousandths(entry.changeYuan);
     if (units === null || units === 0n) continue;
@@ -368,18 +380,40 @@ function escapeCsvCell(value: string, guardFormula = true): string {
   return safe;
 }
 
+export function isLedgerReceiptEntry(entry: Pick<FundAccountLedgerEntry, "direction" | "businessKind" | "entrySource">): boolean {
+  if (entry.direction === "inflow") return true;
+  if (entry.direction === "outflow") return false;
+  if (
+    entry.entrySource === "cash_return" ||
+    entry.entrySource === "advance_receipt" ||
+    entry.entrySource === "non_operating_income"
+  ) {
+    return true;
+  }
+  return (
+    entry.businessKind === "cash_return_receipt" ||
+    entry.businessKind === "advance_receipt" ||
+    entry.businessKind === "non_operating_income" ||
+    entry.businessKind === "transfer_in" ||
+    entry.businessKind === "employee_loan_repayment" ||
+    entry.businessKind === "payment_refund"
+  );
+}
+
 export function buildLedgerCsv(entries: FundAccountLedgerEntry[]): string {
   const headers = [
     "业务日期",
     "资金账户",
     "业务类型",
     "状态",
+    "口径（实时动余额 / 已含期初）",
     "业务单号",
     "关联项目",
     "业务摘要",
     "付款方",
     "收款方",
     "付款/变动原因",
+    "原单金额（元）",
     "本次变动金额（元）",
     "变动后余额（元）",
     "经办人",
@@ -388,6 +422,14 @@ export function buildLedgerCsv(entries: FundAccountLedgerEntry[]): string {
     "核对依据"
   ];
   const rows = entries.map(entry => {
+    const treatmentDisplay = entry.includedInOpening
+      ? "已含期初（不动余额）"
+      : entry.affectsBalance
+        ? "实时动余额"
+        : entry.statusLabel;
+    const originalDisplay = entry.originalAmountYuan !== null
+      ? formatLedgerMoney(entry.originalAmountYuan).replace(/¥/gu, "")
+      : "";
     const changeDisplay = entry.includedInOpening
       ? "0.00"
       : entry.changeYuan !== null
@@ -402,12 +444,14 @@ export function buildLedgerCsv(entries: FundAccountLedgerEntry[]): string {
       escapeCsvCell(entry.accountName),
       escapeCsvCell(entry.businessKindLabel),
       escapeCsvCell(entry.statusLabel),
+      escapeCsvCell(treatmentDisplay),
       escapeCsvCell(entry.businessCode ?? ""),
       escapeCsvCell(entry.projectName ?? ""),
       escapeCsvCell(entry.summary),
       escapeCsvCell(entry.payerName),
       escapeCsvCell(entry.payeeName),
       escapeCsvCell(entry.reason),
+      escapeCsvCell(originalDisplay, false),
       escapeCsvCell(changeDisplay, false),
       escapeCsvCell(balanceDisplay, false),
       escapeCsvCell(entry.actorName),

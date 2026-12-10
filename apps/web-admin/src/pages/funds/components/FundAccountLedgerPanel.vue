@@ -9,6 +9,7 @@ import {
   collectAccountLedgerEntries,
   filterLedgerEntries,
   formatLedgerMoney,
+  isLedgerReceiptEntry,
   LEDGER_BUSINESS_KIND_OPTIONS,
   LEDGER_DIRECTION_OPTIONS,
   parseYuanToTenThousandths,
@@ -58,7 +59,7 @@ const allEntries = computed(() => collectAccountLedgerEntries(props.accounts, pr
 const nonEffectiveCount = computed(() =>
   allEntries.value.filter(entry =>
     (!props.selectedScopeKey || entry.scopeKey === props.selectedScopeKey)
-    && !entry.affectsBalance && !entry.includedInOpening
+    && (entry.status !== "confirmed" || (!entry.affectsBalance && !entry.includedInOpening))
   ).length
 );
 
@@ -66,6 +67,7 @@ const openingIncludedCount = computed(() =>
   allEntries.value.filter(entry =>
     (!props.selectedScopeKey || entry.scopeKey === props.selectedScopeKey)
     && entry.includedInOpening
+    && (entry.status === "confirmed" || props.includeNonEffective)
   ).length
 );
 
@@ -204,6 +206,10 @@ function changeAmountText(entry: FundAccountLedgerEntry): string {
   return formatLedgerMoney(entry.changeYuan, { signed: true });
 }
 
+function originalAmountPrefix(entry: FundAccountLedgerEntry): string {
+  return isLedgerReceiptEntry(entry) ? "原收" : "原付";
+}
+
 function formatBeijingTime(iso: string | null): string {
   if (!iso) return "—";
   return chinaDateTimeInput(new Date(iso));
@@ -323,7 +329,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
           v-if="openingIncludedCount > 0 || localFilters.includeOpeningIncluded"
           v-model="localFilters.includeOpeningIncluded"
         >
-          显示已含当前核对余额的历史实付/补录（不扣余额 · {{ openingIncludedCount }} 条）
+          显示已含当前核对余额的历史收支单据（不动余额 · {{ openingIncludedCount }} 条）
         </t-checkbox>
       </div>
     </div>
@@ -437,7 +443,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             <span
               v-if="row.includedInOpening && row.originalAmountYuan"
               class="fund-ledger__sub"
-            >原付 {{ formatLedgerMoney(row.originalAmountYuan) }}</span>
+            >{{ originalAmountPrefix(row) }} {{ formatLedgerMoney(row.originalAmountYuan) }}</span>
           </div>
         </template>
 
@@ -454,7 +460,7 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             <span
               v-else
               class="fund-ledger__sub"
-            >不扣减余额</span>
+            >不动余额</span>
           </div>
         </template>
 
@@ -616,6 +622,10 @@ function sourceChangeClass(changeYuan: string, isBaseline: boolean): string {
             v-if="row.affectsBalance"
             class="fund-ledger__balance"
           >余 {{ formatLedgerMoney(row.balanceAfterYuan) }}</strong>
+          <span
+            v-else-if="row.includedInOpening && row.originalAmountYuan"
+            class="fund-ledger__sub"
+          >{{ originalAmountPrefix(row) }} {{ formatLedgerMoney(row.originalAmountYuan) }} · 不动余额</span>
         </div>
 
         <p class="fund-ledger__reason">

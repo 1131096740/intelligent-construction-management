@@ -25,6 +25,7 @@ export interface FundBalanceRegistration {
     | "correction"
     | "transfer"
     | "advance_receipt"
+    | "advance_reversal"
     | "principal_return"
     | "operational_payment"
     | "payment_refund"
@@ -34,6 +35,8 @@ export interface FundBalanceRegistration {
     | "employee_loan_repayment_reversal"
     | "cash_return_receipt"
     | "cash_return_reversal"
+    | "non_operating_income"
+    | "non_operating_income_reversal"
     | "offline_backfill_payment"
     | "offline_backfill_reversal";
   status: "confirmed" | "pending_review" | "returned" | "withdrawn";
@@ -72,7 +75,10 @@ export type FundAccountLedgerBusinessKind =
   | "transfer_in"
   | "transfer_out"
   | "advance_receipt"
+  | "advance_reversal"
   | "principal_return"
+  | "non_operating_income"
+  | "non_operating_income_reversal"
   | "payment_refund"
   | "payment_correction"
   | "offline_backfill_payment"
@@ -88,7 +94,13 @@ export interface FundAccountLedgerSourceChange {
 }
 export interface FundAccountLedgerEntry {
   id: string;
-  entrySource: "registration" | "contract_payment" | "offline_backfill";
+  entrySource:
+    | "registration"
+    | "contract_payment"
+    | "offline_backfill"
+    | "cash_return"
+    | "advance_receipt"
+    | "non_operating_income";
   registrationId: string | null;
   executionId: string | null;
   scopeKey: string;
@@ -157,7 +169,12 @@ export interface FundAccount {
   sources: FundAvailableSource[];
   projectBalances: Array<Pick<FundAvailableSource, "projectStatus" | "projectId" | "amountYuan">>;
   history: FundBalanceRegistration[];
+  isPublicCashCustodian?: boolean;
+  canRegisterPostOpeningAdvance?: boolean;
+  canRegisterHistoricalAdvance?: boolean;
   canRegisterAdvance?: boolean;
+  canRegisterPostOpeningCashReturn?: boolean;
+  canRegisterHistoricalCashReturn?: boolean;
   canRegisterCashReturn?: boolean;
   needsCustodianSetup?: boolean;
   canRegisterCompanyOwned?: boolean;
