@@ -234,6 +234,63 @@ describe("SettlementOperatingSourceAdapter", () => {
       })
     ]);
   });
+
+  it("uses takeover activatedAt as occurredAt for downstream simple takeover initial settlement (#667)", async () => {
+    const adapter = new SettlementOperatingSourceAdapter();
+    const activatedAt = new Date("2026-12-09T10:00:00.000Z");
+    const tx = settlementTx("labor_subcontract", {
+      signingSubjectType: "affiliate",
+      draftData: {
+        historicalTakeover: true,
+        relationship: "outside",
+        simpleTakeover: { entry: "simple_takeover" }
+      }
+    });
+    tx.settlement.findFirst.mockResolvedValueOnce({
+      id: "settlement-simple-open-1",
+      projectId: "project-1",
+      contractId: "contract-1",
+      contractVersionId: "contract-version-1",
+      code: "HT-OPEN-takeover-simple-1",
+      periodLabel: "历史期初",
+      status: "effective",
+      amountCents: 141_017_588n,
+      payableAmountCents: 141_017_588n,
+      periodEnd: null,
+      calculationVersion: 1,
+      governanceVersion: 1,
+      sourceType: "historical_takeover",
+      sourceTakeoverId: "takeover-simple-1",
+      updatedAt: activatedAt
+    });
+    tx.contractTakeover.findUnique.mockResolvedValueOnce({
+      activatedAt,
+      activatedByUserId: "director-1",
+      confirmedByUserId: "director-1",
+      takeoverLevel: "A",
+      signedAt: new Date("2025-03-12T00:00:00.000Z")
+    });
+    Object.assign(tx, {
+      contractTakeoverContractFacts: { findUnique: jest.fn().mockResolvedValue(null) },
+      contractTakeoverSettlementEvidence: {
+        findFirst: jest.fn().mockResolvedValue({ id: "takeover-evidence-simple-1" })
+      }
+    });
+
+    const snapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: adapter.sourceType,
+      sourceBusinessId: "settlement-simple-open-1"
+    });
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.sourceSnapshot).toEqual(
+      expect.objectContaining({
+        occurredAt: activatedAt.toISOString(),
+        amountCents: "141017588",
+        payableAmountCents: "141017588"
+      })
+    );
+  });
 });
 
 function settlementTx(

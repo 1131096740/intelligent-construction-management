@@ -271,6 +271,9 @@ export class SettlementOperatingSourceAdapter implements OperatingSourceAdapter 
     if (!contract?.contractTypeKey || !version) {
       throw new BadRequestException("生效结算缺少合同类型、签约主体或下游相对方快照");
     }
+    const isSimpleTakeover =
+      confirmation.takeoverLevel !== "NONE" &&
+      isSimpleTakeoverDraft(version.draftData);
     const isSimpleUpward =
       confirmation.takeoverLevel !== "NONE" &&
       version.signingSubjectType === "upward" &&
@@ -290,7 +293,7 @@ export class SettlementOperatingSourceAdapter implements OperatingSourceAdapter 
             row.sourceTakeoverId
           )
         : 0n;
-    const occurredAt = isSimpleUpward ? confirmation.confirmedAt : (row.periodEnd ?? confirmation.occurredAt);
+    const occurredAt = isSimpleUpward || isSimpleTakeover ? confirmation.confirmedAt : (row.periodEnd ?? confirmation.occurredAt);
     const [effectiveDate, affiliate] = await Promise.all([
       readOperatingLedgerEffectiveDate(tx, row.projectId),
       readAffiliateSnapshot(tx, {
@@ -526,6 +529,19 @@ async function resolveHistoricalSettlementSourceBusinessId(
     select: { historicalInitialSettlementId: true }
   });
   return takeover?.historicalInitialSettlementId ?? null;
+}
+
+function isSimpleTakeoverDraft(draftData: Prisma.JsonValue): boolean {
+  if (!draftData || typeof draftData !== "object" || Array.isArray(draftData)) {
+    return false;
+  }
+  const simple = (draftData as Record<string, unknown>).simpleTakeover;
+  return Boolean(
+    simple &&
+    typeof simple === "object" &&
+    !Array.isArray(simple) &&
+    (simple as Record<string, unknown>).entry === "simple_takeover"
+  );
 }
 
 function absolute(value: bigint): bigint {
