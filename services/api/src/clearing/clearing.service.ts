@@ -1568,20 +1568,25 @@ export class ClearingService {
       : linkedFact
         ? { id: linkedFact.id, projectId: linkedFact.projectId, sourceType: linkedFact.sourceType, sourceBusinessId: linkedFact.sourceBusinessId, created: false, impactIds: [] }
         : (() => { throw new ConflictException("正式经营账投影缺少可写影响分录"); })();
-    for (const impact of impacts) {
+    const linkRows = impacts.map((impact) => {
       const linkedImpactId = linkedImpactIds.get(impact.sourceImpactKey);
       const impactId = linkedImpactId ?? result.impactIds[ledgerImpacts.findIndex((entry) => entry.sourceImpactKey === impact.sourceImpactKey)];
       if (!impactId) throw new Error("经营账投影未返回完整影响分录");
-      await tx.clearingImpactLink.create({
-        data: {
-          eventVersionId: version.id,
-          operatingFactId: linkedImpactId && linkedFact ? linkedFact.id : result.id,
-          operatingImpactId: impactId,
-          sourceImpactKey: `${suffix}:${impact.sourceImpactKey}`,
-          amountCents: impact.amountCents,
-          reversesImpactId: adjustment?.reversesImpactIds[impact.sourceImpactKey]
-        }
-      });
+      return {
+        eventVersionId: version.id,
+        operatingFactId: linkedImpactId && linkedFact ? linkedFact.id : result.id,
+        operatingImpactId: impactId,
+        sourceImpactKey: `${suffix}:${impact.sourceImpactKey}`,
+        amountCents: impact.amountCents,
+        reversesImpactId: adjustment?.reversesImpactIds[impact.sourceImpactKey]
+      };
+    });
+    if (linkRows.length > 1 && typeof tx.clearingImpactLink.createMany === "function") {
+      await tx.clearingImpactLink.createMany({ data: linkRows });
+    } else {
+      for (const data of linkRows) {
+        await tx.clearingImpactLink.create({ data });
+      }
     }
   }
 

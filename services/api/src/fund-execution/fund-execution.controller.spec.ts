@@ -165,12 +165,13 @@ describe("FundExecutionController authorization wiring", () => {
     function harness(input: { active: boolean; global: boolean }) {
       const authorizationQueries: string[] = [];
       const businessQueries: string[] = [];
+      let rawObservations = [observation];
       const prisma = {
         companyTransferBankClaim:{count:jest.fn().mockResolvedValue(0),findMany:jest.fn().mockResolvedValue([])},contractBankEventClaim:{findMany:jest.fn().mockResolvedValue([])},contractProxyBankClaim:{findMany:jest.fn().mockResolvedValue([])}, bankTransactionClaim: {
           findMany: jest.fn().mockResolvedValue([])
         },
         verifiedBankTransactionObservation: {
-          findMany: jest.fn().mockResolvedValue([observation])
+          findMany: jest.fn().mockImplementation(async () => rawObservations)
         },
         $queryRaw: jest.fn((query: unknown) => {
           const sql = sqlText(query);
@@ -183,6 +184,19 @@ describe("FundExecutionController authorization wiring", () => {
             );
           }
           businessQueries.push(sql);
+          if (sql.includes('FROM "VerifiedBankTransactionObservation"')) {
+            const values =
+              typeof query === "object" &&
+              query !== null &&
+              "values" in query &&
+              Array.isArray((query as { values?: unknown[] }).values)
+                ? (query as { values: unknown[] }).values
+                : [];
+            const direction = values.find((v) => v === "inflow" || v === "outflow");
+            return Promise.resolve(
+              rawObservations.filter((entry) => !direction || entry.direction === direction)
+            );
+          }
           return Promise.resolve([]);
         }),
         $transaction: jest.fn().mockRejectedValue(
@@ -198,6 +212,9 @@ describe("FundExecutionController authorization wiring", () => {
       const issueAxis = jest.spyOn(refs, "issueAxisBusinessOption");
       return {
         prisma,
+        setRawObservations(next: typeof rawObservations) {
+          rawObservations = next;
+        },
         authorizationQueries,
         businessQueries,
         issueObservation,
@@ -227,16 +244,21 @@ describe("FundExecutionController authorization wiring", () => {
     expect(active.authorizationQueries[0]).toMatch(
       /'finance_staff', 'finance_director'/u
     );
+    expect(active.businessQueries).toHaveLength(1);
+    expect(active.businessQueries[0]).toMatch(/NOT EXISTS.*BankTransactionClaim/u);
+    expect(active.businessQueries[0]).toMatch(/NOT EXISTS.*ContractProxyBankClaim/u);
+    expect(active.businessQueries[0]).toMatch(/NOT EXISTS.*ContractBankEventClaim/u);
+    expect(active.businessQueries[0]).toMatch(/NOT EXISTS.*CompanyTransferBankClaim/u);
+    expect(active.prisma.bankTransactionClaim.findMany).not.toHaveBeenCalled();
     expect(active.prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
-      active.prisma.bankTransactionClaim.findMany.mock.invocationCallOrder[0]!
+      active.prisma.$queryRaw.mock.invocationCallOrder[1]!
     );
     expect(
-      active.prisma.bankTransactionClaim.findMany.mock.invocationCallOrder[0]
+      active.prisma.$queryRaw.mock.invocationCallOrder[1]
     ).toBeLessThan(active.issueObservation.mock.invocationCallOrder[0]!);
 
     const outgoing = { ...observation, id: "outgoing", reference: "OUT-OBS", direction: "outflow" };
-    active.prisma.verifiedBankTransactionObservation.findMany.mockImplementation(async ({ where }) =>
-      [observation, outgoing].filter((entry) => !where.direction || entry.direction === where.direction));
+    active.setRawObservations([observation, outgoing]);
     const incoming = await active.service.listObservationCandidates("active-global-user", new Date(), "fund_execution_case");
     const reversal = await active.service.listObservationCandidates("active-global-user", new Date(), "fund_execution_reversal");
     expect(incoming.map(({ summary }) => summary.slice(0, 2))).toEqual(["入账"]);

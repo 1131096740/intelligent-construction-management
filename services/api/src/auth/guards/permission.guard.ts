@@ -30,8 +30,11 @@ import {
   resolveApprovalReviewIdentity,
   type FrozenApprovalNode
 } from "../../approval/approval-review-identity";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { CompanyRoleResolverService } from "../company-role-resolver.service";
+import { loadPositionsByIdsCached } from "../position-catalog-cache";
+import { getRequestAuthContext } from "../request-auth-context";
 import { SpotProcurementAccessService } from "../../spot-procurement/spot-procurement-access.service";
 import { resolveGovernedFinalArchiveAccess } from "../../contract/contract-final-archive-access";
 import type { AuthenticatedRequest } from "../auth.types";
@@ -87,6 +90,11 @@ export class PermissionGuard implements CanActivate {
     const projectId = anyProjectPositionScope
       ? undefined
       : await this.extractProjectId(request, requiredAction);
+    const requestCtx = getRequestAuthContext(this.prisma, this.prisma);
+    if (requestCtx && !anyProjectPositionScope) {
+      requestCtx.extractedProjectId = projectId;
+      requestCtx.hasExtractedProjectId = true;
+    }
     const includeAnyProjectRole =
       !projectId &&
       (Boolean(requiredPositions?.length) && !requiredAction ||
@@ -240,44 +248,74 @@ export class PermissionGuard implements CanActivate {
         throw new ForbiddenException("当前账号缺少维护基础资料所需的公司级岗位，请联系管理员");
       }
     }
+    const requestCtx = getRequestAuthContext(this.prisma, this.prisma);
     const [globalPositions, userProjectPositions, projectMemberPositions] = await Promise.all([
-      this.prisma.userPosition.findMany({
-        where: { userId, projectId: null }
-      }),
-      projectId
-        ? this.prisma.userPosition.findMany({
-            where: { userId, projectId }
-          })
-        : includeAnyProjectRole
-          ? this.prisma.userPosition.findMany({
-              where: { userId, projectId: { not: null } }
+      requestCtx
+        ? requestCtx.memoize(requestCtx.globalUserPositions, userId, () =>
+            this.prisma.userPosition.findMany({
+              where: { userId, projectId: null }
             })
+          )
+        : this.prisma.userPosition.findMany({
+            where: { userId, projectId: null }
+          }),
+      projectId
+        ? requestCtx
+          ? requestCtx.memoize(requestCtx.projectUserPositions, `${userId}\u0000${projectId}`, () =>
+              this.prisma.userPosition.findMany({
+                where: { userId, projectId }
+              })
+            )
+          : this.prisma.userPosition.findMany({
+              where: { userId, projectId }
+            })
+        : includeAnyProjectRole
+          ? requestCtx
+            ? requestCtx.memoize(requestCtx.allProjectUserPositions, userId, () =>
+                this.prisma.userPosition.findMany({
+                  where: { userId, projectId: { not: null } }
+                })
+              )
+            : this.prisma.userPosition.findMany({
+                where: { userId, projectId: { not: null } }
+              })
         : Promise.resolve([]),
       projectId
-        ? this.prisma.projectMember.findMany({
-            where: { userId, projectId }
-          })
+        ? requestCtx
+          ? requestCtx.memoize(requestCtx.projectMembers, `${userId}\u0000${projectId}`, () =>
+              this.prisma.projectMember.findMany({
+                where: { userId, projectId }
+              })
+            )
+          : this.prisma.projectMember.findMany({
+              where: { userId, projectId }
+            })
         : includeAnyProjectRole
-          ? this.prisma.projectMember.findMany({ where: { userId } })
+          ? requestCtx
+            ? requestCtx.memoize(requestCtx.allProjectMembers, userId, () =>
+                this.prisma.projectMember.findMany({ where: { userId } })
+              )
+            : this.prisma.projectMember.findMany({ where: { userId } })
         : Promise.resolve([])
     ]);
     const positionIds = Array.from(
       new Set([...globalPositions, ...userProjectPositions].map((position) => position.positionId))
     );
-    const positions = await this.prisma.position.findMany({
-      where: { id: { in: positionIds } }
-    });
+    const positions = positionIds.length
+      ? await loadPositionsByIdsCached(this.prisma, positionIds)
+      : [];
+    const positionKeyById = new Map(positions.map((position) => [position.id, position.key as RoleKey]));
+    const globalPositionIds = new Set(globalPositions.map((position) => position.positionId));
+    const userProjectPositionIds = new Set(userProjectPositions.map((position) => position.positionId));
     const globalRoleKeys = positions
-      .filter((position) =>
-        globalPositions.some((userPosition) => userPosition.positionId === position.id)
-      )
-      .map((position) => position.key as RoleKey);
+      .filter((position) => globalPositionIds.has(position.id))
+      .map((position) => positionKeyById.get(position.id)!)
+      .filter(Boolean);
     const projectRoleKeys = [
       ...positions
-        .filter((position) =>
-          userProjectPositions.some((userPosition) => userPosition.positionId === position.id)
-        )
-        .map((position) => position.key as RoleKey),
+        .filter((position) => userProjectPositionIds.has(position.id))
+        .map((position) => positionKeyById.get(position.id)!)
+        .filter(Boolean),
       ...projectMemberPositions.map((position) => position.positionKey as RoleKey)
     ];
 
@@ -947,6 +985,16 @@ export class PermissionGuard implements CanActivate {
   }
 
   private async extractProjectIdFromContractVersion(contractVersionId: string) {
+    if (typeof this.prisma.$queryRaw === "function") {
+      const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
+        SELECT c."projectId"
+        FROM "ContractVersion" cv
+        JOIN "Contract" c ON c."id" = cv."contractId"
+        WHERE cv."id" = ${contractVersionId}
+        LIMIT 1
+      `);
+      return rows[0]?.projectId;
+    }
     const contractVersion = await this.prisma.contractVersion.findUnique({
       where: { id: contractVersionId },
       select: { contractId: true }
@@ -963,6 +1011,20 @@ export class PermissionGuard implements CanActivate {
   }
 
   private async extractProjectIdFromContractBill(contractBillId: string) {
+    if (typeof this.prisma.$queryRaw === "function") {
+      const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
+        SELECT c."projectId"
+        FROM "ContractBill" b
+        JOIN "ContractVersion" cv ON cv."id" = b."contractVersionId"
+        JOIN "Contract" c ON c."id" = cv."contractId"
+        WHERE b."id" = ${contractBillId}
+        LIMIT 1
+      `);
+      if (!rows[0]?.projectId) {
+        throw new ForbiddenException("合同清单资源不存在或当前账号无权访问");
+      }
+      return rows[0].projectId;
+    }
     const bill = await this.prisma.contractBill.findUnique({
       where: { id: contractBillId },
       select: { contractVersionId: true }
@@ -980,6 +1042,20 @@ export class PermissionGuard implements CanActivate {
   }
 
   private async extractProjectIdFromContractNegotiationRound(roundId: string) {
+    if (typeof this.prisma.$queryRaw === "function") {
+      const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
+        SELECT c."projectId"
+        FROM "ContractNegotiationRound" r
+        JOIN "ContractVersion" cv ON cv."id" = r."contractVersionId"
+        JOIN "Contract" c ON c."id" = cv."contractId"
+        WHERE r."id" = ${roundId}
+        LIMIT 1
+      `);
+      if (!rows[0]?.projectId) {
+        throw new ForbiddenException("合同文档资源不存在或当前账号无权访问");
+      }
+      return rows[0].projectId;
+    }
     const round = await this.prisma.contractNegotiationRound.findUnique({
       where: { id: roundId },
       select: { contractVersionId: true }
@@ -988,6 +1064,20 @@ export class PermissionGuard implements CanActivate {
   }
 
   private async extractProjectIdFromContractOfflineRevision(revisionId: string) {
+    if (typeof this.prisma.$queryRaw === "function") {
+      const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
+        SELECT c."projectId"
+        FROM "ContractOfflineRevision" r
+        JOIN "ContractVersion" cv ON cv."id" = r."contractVersionId"
+        JOIN "Contract" c ON c."id" = cv."contractId"
+        WHERE r."id" = ${revisionId}
+        LIMIT 1
+      `);
+      if (!rows[0]?.projectId) {
+        throw new ForbiddenException("合同文档资源不存在或当前账号无权访问");
+      }
+      return rows[0].projectId;
+    }
     const revision = await this.prisma.contractOfflineRevision.findUnique({
       where: { id: revisionId },
       select: { contractVersionId: true }
@@ -996,6 +1086,20 @@ export class PermissionGuard implements CanActivate {
   }
 
   private async extractProjectIdFromContractGeneratedDocument(documentId: string) {
+    if (typeof this.prisma.$queryRaw === "function") {
+      const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
+        SELECT c."projectId"
+        FROM "ContractGeneratedDocument" d
+        JOIN "ContractVersion" cv ON cv."id" = d."contractVersionId"
+        JOIN "Contract" c ON c."id" = cv."contractId"
+        WHERE d."id" = ${documentId}
+        LIMIT 1
+      `);
+      if (!rows[0]?.projectId) {
+        throw new ForbiddenException("合同文档资源不存在或当前账号无权访问");
+      }
+      return rows[0].projectId;
+    }
     const document = await this.prisma.contractGeneratedDocument.findUnique({
       where: { id: documentId },
       select: { contractVersionId: true }
@@ -1006,6 +1110,23 @@ export class PermissionGuard implements CanActivate {
   private async extractProjectIdFromContractDocumentDifference(
     differenceId: string
   ) {
+    if (typeof this.prisma.$queryRaw === "function") {
+      const rows = await this.prisma.$queryRaw<Array<{ projectId: string }>>(Prisma.sql`
+        SELECT c."projectId"
+        FROM "ContractDocumentDifference" diff
+        JOIN "ContractDocumentComparison" cmp ON cmp."id" = diff."comparisonId"
+        LEFT JOIN "ContractOfflineRevision" rev ON rev."id" = cmp."offlineRevisionId"
+        LEFT JOIN "ContractNegotiationRound" rnd ON rnd."id" = cmp."negotiationRoundId"
+        JOIN "ContractVersion" cv ON cv."id" = COALESCE(rev."contractVersionId", rnd."contractVersionId")
+        JOIN "Contract" c ON c."id" = cv."contractId"
+        WHERE diff."id" = ${differenceId}
+        LIMIT 1
+      `);
+      if (!rows[0]?.projectId) {
+        throw new ForbiddenException("合同文档资源不存在或当前账号无权访问");
+      }
+      return rows[0].projectId;
+    }
     const difference = await this.prisma.contractDocumentDifference.findUnique({
       where: { id: differenceId },
       select: { comparisonId: true }

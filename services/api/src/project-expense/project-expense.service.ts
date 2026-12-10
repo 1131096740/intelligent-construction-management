@@ -307,30 +307,200 @@ export class ProjectExpenseService {
       scopedOr.push({ expenseType: "spot_purchase" });
     }
 
+    const baseWhere: Prisma.ProjectExpenseRequestWhereInput = canReadAll
+      ? { projectId }
+      : { projectId, OR: scopedOr };
+    const rowSelect = {
+      id: true,
+      code: true,
+      expenseType: true,
+      expenseSubtype: true,
+      paymentSubject: true,
+      reason: true,
+      requestedAmountCents: true,
+      approvedAmountCents: true,
+      paidAmountCents: true,
+      paymentMethod: true,
+      counterpartyName: true,
+      attachmentFileId: true,
+      purchaseExecutedAt: true,
+      receiptConfirmedAt: true,
+      status: true,
+      applicantUserId: true,
+      createdAt: true,
+      updatedAt: true
+    } as const;
+    const endedStatuses = ["withdrawn", "rejected", "voided"];
+
+    if (query && typeof this.prisma.projectExpenseRequest?.groupBy === "function") {
+      const view = this.projectExpenseLedgerView(query.view);
+      const page = this.positiveInteger(query.page, 1);
+      const pageSize = Math.min(this.positiveInteger(query.pageSize, 20), 100);
+      const offset = (page - 1) * pageSize;
+
+      const viewWhere: Prisma.ProjectExpenseRequestWhereInput | null =
+        view === "formal_ledger"
+          ? { ...baseWhere, status: { notIn: endedStatuses } }
+          : view === "ended"
+            ? { ...baseWhere, status: { in: endedStatuses } }
+            : null;
+
+      const [statusGroups, pageRows] = await Promise.all([
+        this.prisma.projectExpenseRequest.groupBy({
+          by: ["status"],
+          where: baseWhere,
+          _count: { _all: true },
+          _sum: { requestedAmountCents: true, paidAmountCents: true }
+        }),
+        viewWhere
+          ? this.prisma.projectExpenseRequest.findMany({
+              where: viewWhere,
+              orderBy: [{ createdAt: "desc" }, { code: "asc" }],
+              skip: offset,
+              take: pageSize,
+              select: rowSelect
+            })
+          : Promise.resolve([])
+      ]);
+
+      const pdfBusinessIds = pageRows.length
+        ? new Set(
+            (
+              await this.prisma.pdfDocument.findMany({
+                where: {
+                  businessType: "project_expense_request",
+                  businessId: { in: pageRows.map((row) => row.id) },
+                  templateKey: APPROVAL_PDF_TEMPLATE_KEY
+                },
+                select: { businessId: true }
+              })
+            ).map((pdf) => pdf.businessId)
+          )
+        : new Set<string>();
+
+      const mappedPageRows = pageRows.map(({ attachmentFileId, applicantUserId, ...row }) => {
+        const ended = endedStatuses.includes(row.status);
+        const paid = row.paidAmountCents > 0n || row.status === "paid";
+        const receiptConfirmed = row.receiptConfirmedAt instanceof Date;
+        const availableActions: string[] = [];
+        const retired = isRetiredProjectEmployeeLoan(row);
+        if (!retired && row.status === "approval_pending" && applicantUserId === actorUserId) {
+          availableActions.push("withdraw");
+        }
+        if (
+          !retired &&
+          ["approval_pending", "approved_pending_payment"].includes(row.status) &&
+          !paid &&
+          !receiptConfirmed &&
+          canPerform("project_expense.void", roleKeys)
+        ) {
+          availableActions.push("void");
+        }
+        return {
+          ...row,
+          requestedAmountCents: moneyCentsToApi(row.requestedAmountCents),
+          approvedAmountCents:
+            row.approvedAmountCents === null ? null : moneyCentsToApi(row.approvedAmountCents),
+          paidAmountCents: moneyCentsToApi(row.paidAmountCents),
+          hasAttachment: Boolean(attachmentFileId),
+          hasApprovalPdf: pdfBusinessIds.has(row.id),
+          isPurchaseExecuted: Boolean(row.purchaseExecutedAt),
+          isReceiptConfirmed: receiptConfirmed,
+          purchaseExecutedAt: row.purchaseExecutedAt?.toISOString() ?? null,
+          receiptConfirmedAt: row.receiptConfirmedAt?.toISOString() ?? null,
+          lifecycleKind: "formal_record" as const,
+          ledgerView: ended ? ("ended" as const) : ("formal_ledger" as const),
+          hasPersistentDraft: false,
+          availableActions,
+          blockedReasons: receiptConfirmed
+            ? ["已确认收货，不能普通作废"]
+            : paid
+              ? ["已有实付记录，不能删除或普通作废"]
+              : [],
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString()
+        };
+      });
+
+      let total = 0;
+      let approvalPending = 0;
+      let approvedPendingPayment = 0;
+      let paidCount = 0;
+      let paymentBlocked = 0;
+      let totalRequestedCents = 0n;
+      let totalPaidCents = 0n;
+      let formalTotal = 0;
+      let endedTotal = 0;
+      let formalRequestedCents = 0n;
+      let formalPaidCents = 0n;
+
+      for (const group of statusGroups) {
+        const count = group._count._all;
+        const reqSum = group._sum.requestedAmountCents ?? 0n;
+        const paidSum = group._sum.paidAmountCents ?? 0n;
+        total += count;
+        totalRequestedCents += reqSum;
+        totalPaidCents += paidSum;
+        if (group.status === "approval_pending") approvalPending += count;
+        if (group.status === "approved_pending_payment" || group.status === "partially_paid") {
+          approvedPendingPayment += count;
+        }
+        if (group.status === "paid") paidCount += count;
+        if (group.status === "payment_blocked") paymentBlocked += count;
+        if (endedStatuses.includes(group.status)) {
+          endedTotal += count;
+        } else {
+          formalTotal += count;
+          formalRequestedCents += reqSum;
+          formalPaidCents += paidSum;
+        }
+      }
+
+      const viewCounts: Record<ProjectExpenseLedgerView, number> = {
+        formal_ledger: formalTotal,
+        my_drafts: 0,
+        returned_for_revision: 0,
+        ended: endedTotal
+      };
+      const viewTotal = viewCounts[view];
+
+      return {
+        rows: mappedPageRows,
+        summary: {
+          total,
+          approvalPending,
+          approvedPendingPayment,
+          paid: paidCount,
+          paymentBlocked,
+          totalRequestedCents: moneyCentsToApi(totalRequestedCents),
+          totalPaidCents: moneyCentsToApi(totalPaidCents)
+        },
+        view,
+        hasPersistentDraft: false,
+        localUnsavedAction: "discard_local",
+        pagination: {
+          page,
+          pageSize,
+          total: viewTotal,
+          totalPages: viewTotal === 0 ? 0 : Math.ceil(viewTotal / pageSize)
+        },
+        viewCounts,
+        statistics: {
+          formalTotal,
+          pendingApproval: approvalPending,
+          pendingPayment: approvedPendingPayment,
+          paid: paidCount,
+          formalRequestedAmountCents: moneyCentsToApi(formalRequestedCents),
+          formalPaidAmountCents: moneyCentsToApi(formalPaidCents)
+        }
+      };
+    }
+
     const rows = await this.prisma.projectExpenseRequest.findMany({
-      where: canReadAll ? { projectId } : { projectId, OR: scopedOr },
+      where: baseWhere,
       orderBy: [{ createdAt: "desc" }, { code: "asc" }],
       ...(query ? {} : { take: 100 }),
-      select: {
-        id: true,
-        code: true,
-        expenseType: true,
-        expenseSubtype: true,
-        paymentSubject: true,
-        reason: true,
-        requestedAmountCents: true,
-        approvedAmountCents: true,
-        paidAmountCents: true,
-        paymentMethod: true,
-        counterpartyName: true,
-        attachmentFileId: true,
-        purchaseExecutedAt: true,
-        receiptConfirmedAt: true,
-        status: true,
-        applicantUserId: true,
-        createdAt: true,
-        updatedAt: true
-      }
+      select: rowSelect
     });
 
     const pdfBusinessIds = rows.length

@@ -31,6 +31,9 @@ import {contractHandlingWorkItems} from "../contract-ledger/contract-handling-wo
 import { addContractRelationshipSummaries } from "../contract-ledger/contract-relationship-summary";
 import { generalProcurementActor } from "../general-procurement/general-procurement-access";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import { loadPositionsByIdsCached } from "../auth/position-catalog-cache";
+import { getRequestAuthContext } from "../auth/request-auth-context";
+import { getMeCachedEntry, setMeCachedEntry } from "./me-read-cache";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Optional } from "@nestjs/common";
 import { Prisma, type ContractVersion } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
@@ -571,16 +574,119 @@ export class MeService {
 
   async getWorkbenchSummary(userId: string): Promise<WorkbenchSummary> {
     const scopes = await this.loadProjectRoleScopes(userId);
-    const cards: WorkbenchCard[] = [];
+    const scopeFingerprint = roleScopesFingerprint(scopes);
+    const cached = getMeCachedEntry<{ scopeFingerprint: string; summary: WorkbenchSummary }>(
+      this.prisma,
+      "summary",
+      userId
+    );
+    if (cached && cached.scopeFingerprint === scopeFingerprint) {
+      return cached.summary;
+    }
 
     const takeoverProjects = this.projectIdsFor(scopes, ["contract.create", "contract.submit"]);
-    if (takeoverProjects.length) {
+    const takeoverConfirmProjects = this.projectIdsFor(scopes, ["contract.archive.confirm"]);
+    const approvalProjects = this.projectIdsFor(scopes, [
+      "contract.approve",
+      "payment.approve",
+      "project_expense.approve",
+      "spot_procurement.approve",
+      "spot_procurement.payment.approve"
+    ]);
+    const balanceProjects = this.projectIdsFor(scopes, [
+      "contract.create",
+      "contract.archive.confirm"
+    ]);
+    const paymentCreateProjects = this.projectIdsFor(scopes, ["payment.create"]);
+
+    const [
+      takeoverTodoCount,
+      takeoverReviewCount,
+      handoverContinuation,
+      approvalSummary,
+      paymentExecution,
+      balanceMissingCount,
+      paymentBlockedCount
+    ] = await runBounded<unknown>(
+      [
+        () =>
+          takeoverProjects.length
+            ? this.countTakeovers(takeoverProjects, {
+                takeoverStatus: { in: ["draft", "needs_supplement"] }
+              })
+            : Promise.resolve(null),
+        () =>
+          takeoverConfirmProjects.length
+            ? this.countTakeovers(takeoverConfirmProjects, {
+                takeoverStatus: "pending_review"
+              })
+            : Promise.resolve(null),
+        () => this.contractTakeoverHandoverWorkItems(userId, scopes, new Map()),
+        async () => {
+          const [scopedSpotMandate, fundReviewTodos] = await Promise.all([
+            typeof this.prisma.approvalDelegation?.findFirst === "function"
+              ? this.prisma.approvalDelegation.findFirst({
+                  where: {
+                    toUserId: userId,
+                    enabled: true,
+                    actionKey: "spot_procurement.approve",
+                    resourceType: SPOT_APPROVAL_DUTY_RESOURCE,
+                    startsAt: { lte: new Date() },
+                    endsAt: { gt: new Date() }
+                  },
+                  select: { id: true }
+                })
+              : Promise.resolve(null),
+            fundReviewWorkItems(this.prisma, userId)
+          ]);
+          const hasOtherApprovalScope = Boolean(
+            approvalProjects.length || scopedSpotMandate || fundReviewTodos.length
+          );
+          const canApproveCompanyExpense =
+            !hasOtherApprovalScope && (await this.hasCompanyExpenseApprovalRole(userId));
+          const approvalCounts =
+            hasOtherApprovalScope || canApproveCompanyExpense
+              ? await this.countApprovalTodos(scopes, userId, !hasOtherApprovalScope)
+              : null;
+          return { fundReviewTodos, hasOtherApprovalScope, approvalCounts };
+        },
+        () => new RegisteredPaymentExecutionService(this.prisma).visibleWorkItems(userId),
+        () =>
+          balanceProjects.length
+            ? this.countTakeovers(balanceProjects, {
+                takeoverStatus: "confirmed",
+                historicalBalanceConfirmedAt: null
+              })
+            : Promise.resolve(null),
+        () =>
+          paymentCreateProjects.length
+            ? this.countTakeovers(paymentCreateProjects, {
+                takeoverStatus: { in: activeTakeoverStatuses },
+                OR: [{ takeoverStatus: { not: "confirmed" } }, { historicalBalanceConfirmedAt: null }]
+              })
+            : Promise.resolve(null)
+      ],
+      6
+    ) as [
+      number | null,
+      number | null,
+      WorkItem[],
+      {
+        fundReviewTodos: WorkItem[];
+        hasOtherApprovalScope: boolean;
+        approvalCounts: Awaited<ReturnType<MeService["countApprovalTodos"]>> | null;
+      },
+      Awaited<ReturnType<RegisteredPaymentExecutionService["visibleWorkItems"]>>,
+      number | null,
+      number | null
+    ];
+
+    const cards: WorkbenchCard[] = [];
+    if (takeoverTodoCount !== null) {
       cards.push({
         id: "contract_takeover_todo",
         title: "待接管合同",
-        count: await this.countTakeovers(takeoverProjects, {
-          takeoverStatus: { in: ["draft", "needs_supplement"] }
-        }),
+        count: takeoverTodoCount,
         description: "历史合同草稿或待补充资料，需要补录后提交复核。",
         targetPath: "/历史合同接管",
         actionText: "去接管",
@@ -588,14 +694,11 @@ export class MeService {
       });
     }
 
-    const takeoverConfirmProjects = this.projectIdsFor(scopes, ["contract.archive.confirm"]);
-    if (takeoverConfirmProjects.length) {
+    if (takeoverReviewCount !== null) {
       cards.push({
         id: "contract_takeover_review",
         title: "待复核/确认接管",
-        count: await this.countTakeovers(takeoverConfirmProjects, {
-          takeoverStatus: "pending_review"
-        }),
+        count: takeoverReviewCount,
         description: "历史合同已提交复核，等待合同部主管确认接管。",
         targetPath: "/历史合同接管",
         actionText: "去确认",
@@ -603,11 +706,6 @@ export class MeService {
       });
     }
 
-    const handoverContinuation = await this.contractTakeoverHandoverWorkItems(
-      userId,
-      scopes,
-      new Map()
-    );
     if (handoverContinuation.length) {
       cards.push({
         id: "contract_takeover_continuation",
@@ -620,28 +718,13 @@ export class MeService {
       });
     }
 
-    const approvalProjects = this.projectIdsFor(scopes, [
-      "contract.approve",
-      "payment.approve",
-      "project_expense.approve",
-      "spot_procurement.approve",
-      "spot_procurement.payment.approve"
-    ]);
-    const scopedSpotMandate = typeof this.prisma.approvalDelegation?.findFirst === "function" ? await this.prisma.approvalDelegation.findFirst({where: {
-      toUserId: userId, enabled: true, actionKey: "spot_procurement.approve", resourceType: SPOT_APPROVAL_DUTY_RESOURCE,
-      startsAt: {lte: new Date()}, endsAt: {gt: new Date()}
-    }, select: {id: true}}) : null;
-    const fundReviewTodos = await fundReviewWorkItems(this.prisma, userId);
-    const hasOtherApprovalScope = Boolean(approvalProjects.length || scopedSpotMandate || fundReviewTodos.length);
-    const canApproveCompanyExpense = !hasOtherApprovalScope && await this.hasCompanyExpenseApprovalRole(userId);
-    const approvalCounts = hasOtherApprovalScope || canApproveCompanyExpense
-      ? await this.countApprovalTodos(scopes, userId, !hasOtherApprovalScope) : null;
+    const { fundReviewTodos, hasOtherApprovalScope, approvalCounts } = approvalSummary;
     if (approvalCounts && (hasOtherApprovalScope || approvalCounts.total)) {
-      approvalCounts.total += fundReviewTodos.length;
+      const total = approvalCounts.total + fundReviewTodos.length;
       cards.push({
         id: "approval_todo",
         title: "待审批",
-        count: approvalCounts.total,
+        count: total,
         description: `${fundReviewTodos.length ? `余额核对 ${fundReviewTodos.length} · ` : ""}${approvalCounts.procurement || approvalCounts.procurementPayment ? `综合采购 ${approvalCounts.procurement} · 采购付款 ${approvalCounts.procurementPayment} · ` : ""}${approvalCounts.reimbursement ? `报销 ${approvalCounts.reimbursement} · ` : ""}${approvalCounts.incidentalExpense ? `零星费用 ${approvalCounts.incidentalExpense} · ` : ""}合同 ${approvalCounts.contract} · 结算 ${approvalCounts.settlement} · 付款 ${approvalCounts.payment} · 支出 ${approvalCounts.expense}${
           approvalCounts.spotProcurement || approvalCounts.spotPayment
             ? ` · 零星采购 ${approvalCounts.spotProcurement} · 零星付款 ${approvalCounts.spotPayment}`
@@ -653,7 +736,6 @@ export class MeService {
       });
     }
 
-    const paymentExecution = await new RegisteredPaymentExecutionService(this.prisma).visibleWorkItems(userId);
     if (paymentExecution) {
       cards.push({
         id: "approved_pending_payment",
@@ -666,18 +748,11 @@ export class MeService {
       });
     }
 
-    const balanceProjects = this.projectIdsFor(scopes, [
-      "contract.create",
-      "contract.archive.confirm"
-    ]);
-    if (balanceProjects.length) {
+    if (balanceMissingCount !== null) {
       cards.push({
         id: "historical_balance_missing",
         title: "历史余额未确认",
-        count: await this.countTakeovers(balanceProjects, {
-          takeoverStatus: "confirmed",
-          historicalBalanceConfirmedAt: null
-        }),
+        count: balanceMissingCount,
         description: "历史已付、待付或占用余额未确认，付款容量还不能放心使用。",
         targetPath: "/历史合同接管",
         actionText: "补资料",
@@ -685,15 +760,11 @@ export class MeService {
       });
     }
 
-    const paymentCreateProjects = this.projectIdsFor(scopes, ["payment.create"]);
-    if (paymentCreateProjects.length) {
+    if (paymentBlockedCount !== null) {
       cards.push({
         id: "payment_blocked",
         title: "付款阻断风险",
-        count: await this.countTakeovers(paymentCreateProjects, {
-          takeoverStatus: { in: activeTakeoverStatuses },
-          OR: [{ takeoverStatus: { not: "confirmed" } }, { historicalBalanceConfirmedAt: null }]
-        }),
+        count: paymentBlockedCount,
         description: "历史接管或余额未确认的合同，发起付款会被后端拦截。",
         targetPath: "/付款管理",
         actionText: "看付款",
@@ -701,16 +772,28 @@ export class MeService {
       });
     }
 
-    return {
+    const summary: WorkbenchSummary = {
       generatedAt: new Date().toISOString(),
       visibleProjectCount: scopes.length,
       cards
     };
+    setMeCachedEntry(this.prisma, "summary", userId, { scopeFingerprint, summary });
+    return summary;
   }
 
   async getWorkItems(userId: string): Promise<WorkItemsReadModel> {
     const evaluatedAt = new Date();
     const scopes = await this.loadProjectRoleScopes(userId);
+    const scopeFingerprint = roleScopesFingerprint(scopes);
+    const cached = getMeCachedEntry<{ scopeFingerprint: string; result: WorkItemsReadModel }>(
+      this.prisma,
+      "workItems",
+      userId
+    );
+    if (cached && cached.scopeFingerprint === scopeFingerprint) {
+      return cached.result;
+    }
+
     const projectIds = scopes.map((scope) => scope.projectId);
     const projectNameById = await this.projectNames(projectIds);
 
@@ -718,45 +801,56 @@ export class MeService {
       "contract.create",
       "contract.submit"
     ]);
-    const contractLifecyclePromise = this.contractV2LifecycleWorkItems(userId, projectIds, projectNameById);
+    const contractLifecycleItems = await this.contractV2LifecycleWorkItems(userId, projectIds, projectNameById);
     const [
-      contractLifecycleItems,
       pending,
       draftResult,
       blockedTakeovers,
       startedApprovals,
       startedTakeovers,
       handledByMe
-    ] = await Promise.all([
-      contractLifecyclePromise,
-      this.collectCurrentPending(
-        userId,
-        scopes,
-        projectNameById,
-        evaluatedAt,
-        contractLifecyclePromise.then((result) => result.pending)
-      ),
-      this.myDraftWorkItems(
-        userId,
-        contractDraftProjectIds,
-        projectIds,
-        projectNameById
-      ),
-      this.contractTakeoverWorkItems(
-        this.projectIdsFor(scopes, ["contract.create", "contract.archive.confirm", "payment.create"]),
-        ["confirmed"],
-        projectNameById,
-        "历史余额未确认",
-        "确认余额后付款容量才可信",
-        "danger",
-        {
-          historicalBalanceConfirmedAt: null
-        }
-      ),
-      this.approvalWorkItems(scopes, userId, "started", evaluatedAt),
-      this.startedContractTakeoverWorkItems(userId, projectIds, projectNameById),
-      this.handledApprovalWorkItems(scopes, userId)
-    ]);
+    ] = await runBounded<unknown>(
+      [
+        () =>
+          this.collectCurrentPending(
+            userId,
+            scopes,
+            projectNameById,
+            evaluatedAt,
+            contractLifecycleItems.pending
+          ),
+        () =>
+          this.myDraftWorkItems(
+            userId,
+            contractDraftProjectIds,
+            projectIds,
+            projectNameById
+          ),
+        () =>
+          this.contractTakeoverWorkItems(
+            this.projectIdsFor(scopes, ["contract.create", "contract.archive.confirm", "payment.create"]),
+            ["confirmed"],
+            projectNameById,
+            "历史余额未确认",
+            "确认余额后付款容量才可信",
+            "danger",
+            {
+              historicalBalanceConfirmedAt: null
+            }
+          ),
+        () => this.approvalWorkItems(scopes, userId, "started", evaluatedAt),
+        () => this.startedContractTakeoverWorkItems(userId, projectIds, projectNameById),
+        () => this.handledApprovalWorkItems(scopes, userId)
+      ],
+      4
+    ) as [
+      WorkItem[],
+      Awaited<ReturnType<MeService["myDraftWorkItems"]>>,
+      WorkItem[],
+      WorkItem[],
+      WorkItem[],
+      WorkItem[]
+    ];
 
     const blocked = [
       ...blockedTakeovers,
@@ -771,7 +865,7 @@ export class MeService {
     await addContractRelationshipSummaries(this.prisma,[...pending,...blocked,...started,...draftResult.items,...handledByMe]);
     for (const item of pending) item.actionGroup ??= workItemActionGroup(item);
 
-    return {
+    const result: WorkItemsReadModel = {
       generatedAt: evaluatedAt.toISOString(),
       visibleProjectCount: scopes.length,
       queues: {
@@ -799,14 +893,15 @@ export class MeService {
       // 分组计数取全量 pending（不受 30 条截断影响），摘要由投影层取前 3 条。
       groups: groupWorkItems(pending)
     };
+    setMeCachedEntry(this.prisma, "workItems", userId, { scopeFingerprint, result });
+    return result;
   }
 
   async getWorkItemNotices(userId: string, requestedOffset: number): Promise<WorkItemsReadModel> {
     const pageSize = 30;
-    const { evaluatedAt, scopes, pending, noticeItems } = await this.readAuthorizedNotices(userId);
+    const { evaluatedAt, scopes, pending, noticeItems, snapshot } = await this.readAuthorizedNotices(userId);
     const offset = Math.min(requestedOffset, Math.floor(Math.max(0, pending.length - 1) / pageSize) * pageSize);
     const items = pending.slice(offset, offset + pageSize);
-    const snapshot = workItemNoticeSnapshot(noticeItems);
     const recentNotices = [...noticeItems].sort((left, right) =>
       (right[workItemNoticeAt]?.getTime() ?? 0) - (left[workItemNoticeAt]?.getTime() ?? 0)).slice(0, 10)
       .map(item => ({ ...item, noticeKey: workItemNoticeKey(item) }));
@@ -827,27 +922,44 @@ export class MeService {
   }
 
   private async readAuthorizedNotices(userId: string) {
-    const evaluatedAt = new Date();
     const scopes = await this.loadProjectRoleScopes(userId);
+    const scopeFingerprint = roleScopesFingerprint(scopes);
+    const cached = getMeCachedEntry<{
+      scopeFingerprint: string;
+      evaluatedAt: Date;
+      scopes: ProjectRoleScope[];
+      pending: WorkItem[];
+      noticeItems: WorkItem[];
+      snapshot: ReturnType<typeof workItemNoticeSnapshot>;
+    }>(this.prisma, "notices", userId);
+    if (cached && cached.scopeFingerprint === scopeFingerprint) {
+      return cached;
+    }
+
+    const evaluatedAt = new Date();
     const projectIds = scopes.map(scope => scope.projectId);
     const projectNameById = await this.projectNames(projectIds);
-    const lifecyclePromise = this.contractV2LifecycleWorkItems(userId, projectIds, projectNameById);
+    const lifecycleResult = await this.contractV2LifecycleWorkItems(userId, projectIds, projectNameById);
     const pending = await this.collectCurrentPending(
       userId,
       scopes,
       projectNameById,
       evaluatedAt,
-      lifecyclePromise.then(result => result.pending)
+      lifecycleResult.pending
     );
     const [independent] = await Promise.all([
       this.attachIndependentApprovalReminders(userId, pending, evaluatedAt),
       this.attachActiveApprovalReminders(userId, pending, evaluatedAt)
     ]);
-    return { evaluatedAt, scopes, pending, noticeItems: [...pending, ...independent] };
+    const noticeItems = [...pending, ...independent];
+    const snapshot = workItemNoticeSnapshot(noticeItems);
+    const result = { scopeFingerprint, evaluatedAt, scopes, pending, noticeItems, snapshot };
+    setMeCachedEntry(this.prisma, "notices", userId, result);
+    return result;
   }
 
   async getWorkItemNoticeKeys(userId: string, version: string, after?: string) {
-    const snapshot = workItemNoticeSnapshot((await this.readAuthorizedNotices(userId)).noticeItems);
+    const { snapshot } = await this.readAuthorizedNotices(userId);
     if (snapshot.version !== version) return { version: snapshot.version, keys: [], nextCursor: null };
     const start = after === undefined ? 0 : snapshot.keys.findIndex(key => key > after);
     const keys = start < 0 ? [] : snapshot.keys.slice(start, start + 100);
@@ -855,7 +967,7 @@ export class MeService {
   }
 
   async getWorkItemNoticeDetails(userId: string, version: string, keys: string[]): Promise<{ version: string; items: WorkItem[] }> {
-    const snapshot = workItemNoticeSnapshot((await this.readAuthorizedNotices(userId)).noticeItems);
+    const { snapshot } = await this.readAuthorizedNotices(userId);
     if (snapshot.version !== version) return { version: snapshot.version, items: [] };
     return { version, items: keys.flatMap(key => {
       const item = snapshot.entries.get(key);
@@ -868,125 +980,128 @@ export class MeService {
     const projectIds = scopes.map(scope => scope.projectId);
     const contractDraftProjectIds = this.projectIdsFor(scopes, ["contract.create", "contract.submit"]);
     const visibility = new ProjectVisibilityService(this.prisma);
-    const parts = await Promise.all([
-      spotPurchaseWorkItems(this.prisma as Prisma.TransactionClient, userId, this.projectIdsFor(scopes, ["spot_procurement.create"])),
-      generalRequestWorkItems(this.prisma as Prisma.TransactionClient, visibility, userId, "procurement"),
-      contractHandlingWorkItems(this.prisma as Prisma.TransactionClient, userId, scopes, projectNameById),
-      companyTransferWorkItems(this.prisma as Prisma.TransactionClient, userId, visibility),
-      fundTransferWorkItems(this.prisma, userId),
-      this.contractTakeoverWorkItems(
-        contractDraftProjectIds,
-        ["needs_supplement"],
-        projectNameById,
-        "补录历史合同",
-        "补齐资料后提交复核",
-        "primary",
-        {},
-        { ownerUserIdForSimpleTakeover: userId }
-      ),
-      this.contractTakeoverWorkItems(
-        this.projectIdsFor(scopes, ["contract.takeover.payment_evidence.upload"]),
-        ["needs_supplement"],
-        projectNameById,
-        "补充历史付款凭证",
-        "上传后请通知合同岗核对并重新提交复核",
-        "primary",
-        {},
-        {
-          idPrefix: "takeover-payment-evidence",
-          requiresMissingHistoricalPaymentVoucher: true,
-          excludeSimpleTakeover: true
-        }
-      ),
-      this.contractTakeoverWorkItems(
-        this.projectIdsFor(scopes, ["contract.takeover.finance_facts.confirm"]),
-        ["pending_finance"],
-        projectNameById,
-        "财务核对期初",
-        "核对期初金额",
-        "primary"
-      ),
-      this.contractTakeoverWorkItems(
-        this.projectIdsFor(scopes, ["contract.archive.confirm"]),
-        ["pending_review"],
-        projectNameById,
-        "合同主管复核",
-        "复核历史合同",
-        "warning"
-      ),
-      this.contractTakeoverHandoverWorkItems(userId, scopes, projectNameById),
-      this.paymentExecutionWorkItems(
-        userId,
-        projectNameById
-      ),
-      this.expenseFundingWorkItems(scopes, projectNameById, userId),
-      this.temporaryContractAdvanceExecutionWorkItems(scopes, projectNameById),
-      this.spotPaymentExecutionWorkItems(
-        userId,
-        this.projectIdsFor(scopes, ["spot_procurement.payment.execute"]),
-        projectNameById
-      ),
-      Promise.resolve(contractLifecyclePending),
-      this.contractSealFinalUploadWorkItems(
-        userId,
-        projectNameById
-      ),
-      this.contractFinalUploadSubstituteWorkItems(
-        userId,
-        projectIds,
-        projectNameById
-      ),
-      this.contractArchiveWorkItems(
-        this.projectIdsFor(scopes, ["contract.archive.upload"]),
-        ["seal_approved_pending_archive"],
-        projectNameById,
-        "上传盖章合同",
-        "上传后等待合同部主管确认归档",
-        "primary"
-      ),
-      this.contractArchiveWorkItems(
-        this.projectIdsFor(scopes, ["contract.archive.confirm"]),
-        ["pending_archive_confirm"],
-        projectNameById,
-        "确认合同归档",
-        "确认后合同版本生效",
-        "warning",
-        userId
-      ),
-      this.settlementArchiveWorkItems(
-        this.projectIdsFor(scopes, ["settlement.archive.upload"]),
-        ["approved_pending_archive"],
-        projectNameById,
-        "上传结算签认件",
-        "上传后等待合同部主管确认归档",
-        "primary",
-        "legacy"
-      ),
-      this.settlementArchiveWorkItems(
-        this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
-        ["archive_pending", "pending_archive_confirm"],
-        projectNameById,
-        "确认结算归档",
-        "确认后结算生效，可申请付款",
-        "warning",
-        "legacy"
-      ),
-      this.settlementArchiveWorkItems(
-        this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
-        ["pending_archive_confirm"],
-        projectNameById,
-        "确认最终结算文件",
-        "确认后结算生效，可申请付款",
-        "warning",
-        "governed"
-      ),
-      this.failedSettlementGenerationWorkItems(
-        this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
-        projectNameById
-      ),
-      rejectedApprovalCorrectionWorkItems(this.prisma, userId, projectNameById, evaluatedAt),
-      this.approvalWorkItems(scopes, userId, "pending", evaluatedAt)
-    ]);
+    const parts = await runBounded<WorkItem[]>(
+      [
+        () => spotPurchaseWorkItems(this.prisma as Prisma.TransactionClient, userId, this.projectIdsFor(scopes, ["spot_procurement.create"])),
+        () => generalRequestWorkItems(this.prisma as Prisma.TransactionClient, visibility, userId, "procurement"),
+        () => contractHandlingWorkItems(this.prisma as Prisma.TransactionClient, userId, scopes, projectNameById),
+        () => companyTransferWorkItems(this.prisma as Prisma.TransactionClient, userId, visibility),
+        () => fundTransferWorkItems(this.prisma, userId),
+        () => this.contractTakeoverWorkItems(
+          contractDraftProjectIds,
+          ["needs_supplement"],
+          projectNameById,
+          "补录历史合同",
+          "补齐资料后提交复核",
+          "primary",
+          {},
+          { ownerUserIdForSimpleTakeover: userId }
+        ),
+        () => this.contractTakeoverWorkItems(
+          this.projectIdsFor(scopes, ["contract.takeover.payment_evidence.upload"]),
+          ["needs_supplement"],
+          projectNameById,
+          "补充历史付款凭证",
+          "上传后请通知合同岗核对并重新提交复核",
+          "primary",
+          {},
+          {
+            idPrefix: "takeover-payment-evidence",
+            requiresMissingHistoricalPaymentVoucher: true,
+            excludeSimpleTakeover: true
+          }
+        ),
+        () => this.contractTakeoverWorkItems(
+          this.projectIdsFor(scopes, ["contract.takeover.finance_facts.confirm"]),
+          ["pending_finance"],
+          projectNameById,
+          "财务核对期初",
+          "核对期初金额",
+          "primary"
+        ),
+        () => this.contractTakeoverWorkItems(
+          this.projectIdsFor(scopes, ["contract.archive.confirm"]),
+          ["pending_review"],
+          projectNameById,
+          "合同主管复核",
+          "复核历史合同",
+          "warning"
+        ),
+        () => this.contractTakeoverHandoverWorkItems(userId, scopes, projectNameById),
+        () => this.paymentExecutionWorkItems(
+          userId,
+          projectNameById
+        ),
+        () => this.expenseFundingWorkItems(scopes, projectNameById, userId),
+        () => this.temporaryContractAdvanceExecutionWorkItems(scopes, projectNameById),
+        () => this.spotPaymentExecutionWorkItems(
+          userId,
+          this.projectIdsFor(scopes, ["spot_procurement.payment.execute"]),
+          projectNameById
+        ),
+        () => Promise.resolve(contractLifecyclePending),
+        () => this.contractSealFinalUploadWorkItems(
+          userId,
+          projectNameById
+        ),
+        () => this.contractFinalUploadSubstituteWorkItems(
+          userId,
+          projectIds,
+          projectNameById
+        ),
+        () => this.contractArchiveWorkItems(
+          this.projectIdsFor(scopes, ["contract.archive.upload"]),
+          ["seal_approved_pending_archive"],
+          projectNameById,
+          "上传盖章合同",
+          "上传后等待合同部主管确认归档",
+          "primary"
+        ),
+        () => this.contractArchiveWorkItems(
+          this.projectIdsFor(scopes, ["contract.archive.confirm"]),
+          ["pending_archive_confirm"],
+          projectNameById,
+          "确认合同归档",
+          "确认后合同版本生效",
+          "warning",
+          userId
+        ),
+        () => this.settlementArchiveWorkItems(
+          this.projectIdsFor(scopes, ["settlement.archive.upload"]),
+          ["approved_pending_archive"],
+          projectNameById,
+          "上传结算签认件",
+          "上传后等待合同部主管确认归档",
+          "primary",
+          "legacy"
+        ),
+        () => this.settlementArchiveWorkItems(
+          this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
+          ["archive_pending", "pending_archive_confirm"],
+          projectNameById,
+          "确认结算归档",
+          "确认后结算生效，可申请付款",
+          "warning",
+          "legacy"
+        ),
+        () => this.settlementArchiveWorkItems(
+          this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
+          ["pending_archive_confirm"],
+          projectNameById,
+          "确认最终结算文件",
+          "确认后结算生效，可申请付款",
+          "warning",
+          "governed"
+        ),
+        () => this.failedSettlementGenerationWorkItems(
+          this.projectIdsFor(scopes, ["settlement.archive.confirm"]),
+          projectNameById
+        ),
+        () => rejectedApprovalCorrectionWorkItems(this.prisma, userId, projectNameById, evaluatedAt),
+        () => this.approvalWorkItems(scopes, userId, "pending", evaluatedAt)
+      ],
+      6
+    );
     return parts.flat();
   }
 
@@ -1814,22 +1929,50 @@ export class MeService {
   }
 
   private async loadProjectRoleScopes(userId: string): Promise<ProjectRoleScope[]> {
+    const requestCtx = getRequestAuthContext(this.prisma, this.prisma);
     const [globalPositions, projectPositions, projectMembers, activeProjects] = await Promise.all([
-      this.prisma.userPosition.findMany({ where: { userId, projectId: null } }),
-      this.prisma.userPosition.findMany({ where: { userId, projectId: { not: null } } }),
-      this.prisma.projectMember.findMany({ where: { userId } }),
+      requestCtx
+        ? requestCtx.memoize(requestCtx.globalUserPositions, userId, () =>
+            this.prisma.userPosition.findMany({ where: { userId, projectId: null } })
+          )
+        : this.prisma.userPosition.findMany({ where: { userId, projectId: null } }),
+      requestCtx
+        ? requestCtx.memoize(requestCtx.allProjectUserPositions, userId, () =>
+            this.prisma.userPosition.findMany({ where: { userId, projectId: { not: null } } })
+          )
+        : this.prisma.userPosition.findMany({ where: { userId, projectId: { not: null } } }),
+      requestCtx
+        ? requestCtx.memoize(requestCtx.allProjectMembers, userId, () =>
+            this.prisma.projectMember.findMany({ where: { userId } })
+          )
+        : this.prisma.projectMember.findMany({ where: { userId } }),
       this.prisma.project.findMany({ where: { isActive: true }, select: { id: true } })
     ]);
     const positionIds = Array.from(
       new Set([...globalPositions, ...projectPositions].map((position) => position.positionId))
     );
     const positions = positionIds.length
-      ? await this.prisma.position.findMany({ where: { id: { in: positionIds } } })
+      ? await loadPositionsByIdsCached(this.prisma, positionIds)
       : [];
     const positionKeyById = new Map(positions.map((position) => [position.id, position.key as RoleKey]));
     const globalRoleKeys = globalPositions
       .map((position) => positionKeyById.get(position.positionId))
       .filter((role): role is RoleKey => Boolean(role));
+    const projectPositionsByProject = new Map<string, RoleKey[]>();
+    for (const position of projectPositions) {
+      if (typeof position.projectId !== "string") continue;
+      const role = positionKeyById.get(position.positionId);
+      if (!role) continue;
+      const list = projectPositionsByProject.get(position.projectId);
+      if (list) list.push(role);
+      else projectPositionsByProject.set(position.projectId, [role]);
+    }
+    const projectMembersByProject = new Map<string, RoleKey[]>();
+    for (const member of projectMembers) {
+      const list = projectMembersByProject.get(member.projectId);
+      if (list) list.push(member.positionKey as RoleKey);
+      else projectMembersByProject.set(member.projectId, [member.positionKey as RoleKey]);
+    }
     const localProjectIds = new Set<string>([
       ...projectPositions
         .map((position) => position.projectId)
@@ -1841,13 +1984,8 @@ export class MeService {
       .filter((project) => globalRoleKeys.length > 0 || localProjectIds.has(project.id))
       .map((project) => {
         const projectRoleKeys = [
-          ...projectPositions
-            .filter((position) => position.projectId === project.id)
-            .map((position) => positionKeyById.get(position.positionId))
-            .filter((role): role is RoleKey => Boolean(role)),
-          ...projectMembers
-            .filter((member) => member.projectId === project.id)
-            .map((member) => member.positionKey as RoleKey)
+          ...(projectPositionsByProject.get(project.id) ?? []),
+          ...(projectMembersByProject.get(project.id) ?? [])
         ];
 
         return {
@@ -2329,16 +2467,24 @@ export class MeService {
     }));
     let hasGlobalFinance = false;
     let isPublicCashCustodian = false;
-    if (userId && this.prisma.userPosition?.findMany && this.prisma.position?.findMany) {
-      const globalUserPositions = await this.prisma.userPosition.findMany({
-        where: { userId, projectId: null },
-        select: { positionId: true }
-      });
+    if (userId && typeof this.prisma.userPosition?.findMany === "function" && typeof this.prisma.position?.findMany === "function") {
+      const requestCtx = getRequestAuthContext(this.prisma, this.prisma);
+      const globalUserPositions = requestCtx
+        ? await requestCtx.memoize(requestCtx.globalUserPositions, userId, () =>
+            this.prisma.userPosition.findMany({
+              where: { userId, projectId: null },
+              select: { positionId: true }
+            })
+          )
+        : await this.prisma.userPosition.findMany({
+            where: { userId, projectId: null },
+            select: { positionId: true }
+          });
       if (globalUserPositions.length) {
-        const positions = await this.prisma.position.findMany({
-          where: { id: { in: globalUserPositions.map(row => row.positionId) } },
-          select: { key: true }
-        });
+        const positions = await loadPositionsByIdsCached(
+          this.prisma,
+          globalUserPositions.map(row => row.positionId)
+        );
         const globalKeys = new Set(positions.map(row => row.key));
         hasGlobalFinance = globalKeys.has("finance_staff");
         if (globalKeys.has("comprehensive_director") && this.prisma.registeredFundAccount?.findUnique) {
@@ -2523,16 +2669,24 @@ export class MeService {
     const pilot=this.spotPilot;
     if (!pilot || !projectIds.length || !supportsSpotPaymentExecutionAggregation(this.prisma)) return [];
     let isPublicCashCustodian = false;
-    if (this.prisma.userPosition?.findMany && this.prisma.position?.findMany && this.prisma.registeredFundAccount?.findUnique) {
-      const globalPositions = await this.prisma.userPosition.findMany({
-        where: { userId, projectId: null },
-        select: { positionId: true }
-      });
+    if (typeof this.prisma.userPosition?.findMany === "function" && typeof this.prisma.position?.findMany === "function" && typeof this.prisma.registeredFundAccount?.findUnique === "function") {
+      const requestCtx = getRequestAuthContext(this.prisma, this.prisma);
+      const globalPositions = requestCtx
+        ? await requestCtx.memoize(requestCtx.globalUserPositions, userId, () =>
+            this.prisma.userPosition.findMany({
+              where: { userId, projectId: null },
+              select: { positionId: true }
+            })
+          )
+        : await this.prisma.userPosition.findMany({
+            where: { userId, projectId: null },
+            select: { positionId: true }
+          });
       if (globalPositions.length) {
-        const positions = await this.prisma.position.findMany({
-          where: { id: { in: globalPositions.map((row) => row.positionId) } },
-          select: { key: true }
-        });
+        const positions = await loadPositionsByIdsCached(
+          this.prisma,
+          globalPositions.map((row) => row.positionId)
+        );
         if (positions.some((row) => row.key === "comprehensive_director")) {
           const cashAccount = await this.prisma.registeredFundAccount.findUnique({
             where: { scopeKey: "public_cash" },
@@ -3662,9 +3816,14 @@ export class MeService {
   }
 
   private async hasCompanyExpenseApprovalRole(userId: string) {
-    const assignments = await this.prisma.userPosition.findMany({ where: { userId, projectId: null }, select: { positionId: true } });
+    const requestCtx = getRequestAuthContext(this.prisma, this.prisma);
+    const assignments = requestCtx
+      ? await requestCtx.memoize(requestCtx.globalUserPositions, userId, () =>
+          this.prisma.userPosition.findMany({ where: { userId, projectId: null }, select: { positionId: true } })
+        )
+      : await this.prisma.userPosition.findMany({ where: { userId, projectId: null }, select: { positionId: true } });
     if (!assignments.length) return false;
-    const positions = await this.prisma.position.findMany({ where: { id: { in: assignments.map(row => row.positionId) } }, select: { key: true } });
+    const positions = await loadPositionsByIdsCached(this.prisma, assignments.map(row => row.positionId));
     return canPerform("expense_claim.approve", positions.map(row => row.key as RoleKey));
   }
 
@@ -4467,4 +4626,31 @@ function projectExpenseApprovalTitle(expenseType: string) {
   if (expenseType === "reimbursement") return "报销审批";
   if (expenseType === "spot_purchase") return "零星采购审批";
   return "项目支出审批";
+}
+
+function roleScopesFingerprint(scopes: readonly ProjectRoleScope[]): string {
+  return scopes
+    .map((scope) => `${scope.projectId}:${[...scope.roleKeys].sort().join(",")}`)
+    .sort()
+    .join("|");
+}
+
+async function runBounded<T>(
+  tasks: ReadonlyArray<() => Promise<T>>,
+  concurrency: number
+): Promise<T[]> {
+  if (!tasks.length) return [];
+  const limit = Math.max(1, Math.min(concurrency, tasks.length));
+  const results = new Array<T>(tasks.length);
+  let nextIndex = 0;
+  const worker = async () => {
+    for (;;) {
+      const current = nextIndex;
+      nextIndex += 1;
+      if (current >= tasks.length) return;
+      results[current] = await tasks[current]!();
+    }
+  };
+  await Promise.all(Array.from({ length: limit }, () => worker()));
+  return results;
 }

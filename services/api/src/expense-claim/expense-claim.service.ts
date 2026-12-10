@@ -251,12 +251,18 @@ export class ExpenseClaimService {
             : undefined;
     const relatedIds: string[] = [];
     if (this.approvalProgress && normalizedView !== "drafts") {
-      let cursor: string | undefined;
-      do {
-        const page = await this.approvalProgress.list(actorUserId, cursor, "expense_claim");
-        relatedIds.push(...page.items.map(item => item.businessId));
-        cursor = page.nextCursor ?? undefined;
-      } while (cursor);
+      if (typeof this.approvalProgress.listParticipantBusinessIds === "function") {
+        relatedIds.push(
+          ...(await this.approvalProgress.listParticipantBusinessIds(actorUserId, "expense_claim"))
+        );
+      } else {
+        let cursor: string | undefined;
+        do {
+          const page = await this.approvalProgress.list(actorUserId, cursor, "expense_claim");
+          relatedIds.push(...page.items.map(item => item.businessId));
+          cursor = page.nextCursor ?? undefined;
+        } while (cursor);
+      }
     }
     const rows = await this.prisma.expenseClaim.findMany({
       where: {
@@ -710,8 +716,8 @@ export class ExpenseClaimService {
           : paymentSubjectKind === "company"
             ? requestedCompanyId
             : null;
-      if (requestedProjectId) await lockMasterDataRow(tx, "Project", requestedProjectId);
-      if (companyLookupId) await lockMasterDataRow(tx, "CompanyEntity", companyLookupId);
+      if (requestedProjectId) await lockMasterDataRow(tx, "Project", requestedProjectId, "share");
+      if (companyLookupId) await lockMasterDataRow(tx, "CompanyEntity", companyLookupId, "share");
       const [actor, company, project] = await Promise.all([
         tx.user.findUnique({ where: { id: actorUserId }, select: { id: true, name: true, phone: true, isActive: true } }),
         companyLookupId
@@ -1486,7 +1492,7 @@ export class ExpenseClaimService {
       if (!adjustedByRoleKey) throw new ForbiddenException("当前岗位无权调整实际付款主体");
       let company: { id: string; name: string } | null = null;
       if (paymentSubjectKind === "company" && companyEntityId) {
-        await lockMasterDataRow(tx, "CompanyEntity", companyEntityId);
+        await lockMasterDataRow(tx, "CompanyEntity", companyEntityId, "share");
         company = await tx.companyEntity.findFirst({
           where: { id: companyEntityId, isActive: true, dataStatus: "complete" },
           select: { id: true, name: true }
@@ -1954,7 +1960,7 @@ export class ExpenseClaimService {
         }
         if (input.paymentSubjectKind === "company") {
           const nextCompanyId = requiredText(input.companyEntityId, "请选择拟付款公司");
-          await lockMasterDataRow(tx, "CompanyEntity", nextCompanyId);
+          await lockMasterDataRow(tx, "CompanyEntity", nextCompanyId, "share");
           const company = await tx.companyEntity.findFirst({ where: { id: nextCompanyId, isActive: true }, select: { id: true, name: true } });
           if (!company) throw new NotFoundException("拟付款公司不存在或已停用");
           effectiveCompanyId = company.id;
@@ -2142,7 +2148,7 @@ export class ExpenseClaimService {
       const currentActor = await tx.user.findUnique({ where: { id: actorUserId }, select: { isActive: true } });
       if (!currentActor?.isActive) throw new ForbiddenException("当前办理人不存在或已停用");
       if (!source?.generalProcurementId && claim.projectId) {
-        await lockMasterDataRow(tx, "Project", claim.projectId);
+        await lockMasterDataRow(tx, "Project", claim.projectId, "share");
         const project = await tx.project.findFirst({ where: { id: claim.projectId, isActive: true }, select: { id: true } });
         if (!project) throw new ForbiddenException("申请所属项目不存在或已停用");
         const projectIds = await this.selfApplicationProjectIds(tx, actorUserId);

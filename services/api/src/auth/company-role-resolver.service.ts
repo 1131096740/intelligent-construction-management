@@ -5,6 +5,8 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { PrismaService } from "../database/prisma.service";
+import { loadPositionsByIdsCached } from "./position-catalog-cache";
+import { getRequestAuthContext } from "./request-auth-context";
 
 export const COMPANY_ROLE_RESOLUTION_ERROR = "当前账号不可用或岗位数据异常";
 
@@ -39,14 +41,34 @@ export class CompanyRoleResolverService {
     userId: string,
     projectId?: string
   ): Promise<RoleKey[]> {
+    const requestCtx = getRequestAuthContext(client, this.prisma);
+    const cacheKey = `${userId}\u0000${projectId ?? ""}`;
+    if (requestCtx) {
+      return requestCtx.memoize(requestCtx.activeRoleScopes, cacheKey, () =>
+        this.loadRoleScopesUncached(client, userId, projectId, requestCtx)
+      );
+    }
+    return this.loadRoleScopesUncached(client, userId, projectId, undefined);
+  }
+
+  private async loadRoleScopesUncached(
+    client: RoleScopeClient,
+    userId: string,
+    projectId: string | undefined,
+    requestCtx: ReturnType<typeof getRequestAuthContext>
+  ): Promise<RoleKey[]> {
     let user: { isActive: boolean } | null;
-    try {
-      user = await client.user.findUnique({
-        where: { id: userId },
-        select: { isActive: true }
-      });
-    } catch {
-      throw new Error(COMPANY_ROLE_RESOLUTION_ERROR);
+    if (requestCtx?.verifiedUser?.id === userId) {
+      user = { isActive: requestCtx.verifiedUser.isActive };
+    } else {
+      try {
+        user = await client.user.findUnique({
+          where: { id: userId },
+          select: { isActive: true }
+        });
+      } catch {
+        throw new Error(COMPANY_ROLE_RESOLUTION_ERROR);
+      }
     }
     if (!user || !user.isActive) {
       throw new Error(COMPANY_ROLE_RESOLUTION_ERROR);
@@ -54,10 +76,32 @@ export class CompanyRoleResolverService {
 
     let assignments: Array<{ positionId: string }>;
     try {
-      assignments = await client.userPosition.findMany({
-        where: { userId, projectId: projectId ?? null },
-        select: { positionId: true }
-      });
+      if (requestCtx && projectId === undefined) {
+        assignments = await requestCtx.memoize(
+          requestCtx.globalUserPositions,
+          userId,
+          () =>
+            client.userPosition.findMany({
+              where: { userId, projectId: null },
+              select: { positionId: true }
+            })
+        );
+      } else if (requestCtx && projectId !== undefined) {
+        assignments = await requestCtx.memoize(
+          requestCtx.projectUserPositions,
+          `${userId}\u0000${projectId}`,
+          () =>
+            client.userPosition.findMany({
+              where: { userId, projectId },
+              select: { positionId: true, projectId: true }
+            })
+        );
+      } else {
+        assignments = await client.userPosition.findMany({
+          where: { userId, projectId: projectId ?? null },
+          select: { positionId: true }
+        });
+      }
     } catch {
       throw new Error(COMPANY_ROLE_RESOLUTION_ERROR);
     }
@@ -68,10 +112,7 @@ export class CompanyRoleResolverService {
 
     let positions: Array<{ id: string; key: string }>;
     try {
-      positions = await client.position.findMany({
-        where: { id: { in: positionIds } },
-        select: { id: true, key: true }
-      });
+      positions = await loadPositionsByIdsCached(client, positionIds);
     } catch {
       throw new Error(COMPANY_ROLE_RESOLUTION_ERROR);
     }

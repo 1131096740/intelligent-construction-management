@@ -1013,10 +1013,17 @@ describe("ContractReadService", () => {
 
     const result = await service.listRecent(50);
 
-    expect(prisma.contractVersion.findMany).toHaveBeenCalledWith({
-      where: { contractId: { in: ["contract-1", "contract-2"] }, status: { not: "deleting" } },
-      orderBy: [{ contractId: "asc" }, { versionNo: "desc" }]
-    });
+    expect(prisma.contractVersion.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { contractId: { in: ["contract-1", "contract-2"] }, status: { not: "deleting" } },
+        orderBy: [{ contractId: "asc" }, { versionNo: "desc" }],
+        select: expect.not.objectContaining({
+          templateSnapshot: true,
+          clauseSnapshot: true,
+          readinessSnapshot: true
+        })
+      })
+    );
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({ contractNo: "HT-1", version: "v1" });
   });

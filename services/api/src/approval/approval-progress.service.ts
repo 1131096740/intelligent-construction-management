@@ -14,6 +14,8 @@ import {SPOT_APPROVAL_DUTY_RESOURCE, spotApprovalDutyId} from "./spot-approval-d
 import { activeApprovalNodeIndexes, isParallelApprovalRound, isApprovalDutyComplete, isParallelDutyNotificationEvent } from "./parallel-approval-protocol";
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma, type ApprovalInstance } from "@prisma/client";
+import { loadAllPositionsCached, loadPositionsByIdsCached } from "../auth/position-catalog-cache";
+import { getRequestAuthContext } from "../auth/request-auth-context";
 import { resolveEffectiveRoleKeys, type RoleKey } from "@jiangkong/shared-domain";
 import { createHash, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service";
@@ -115,6 +117,136 @@ export class ApprovalProgressService {
       }
       if (rows.length < 100) return { items, nextCursor: null };
     }
+  }
+
+  async listParticipantBusinessIds(actorId: string, businessType: string): Promise<string[]> {
+    if (typeof this.prisma.$queryRaw !== "function") {
+      const ids: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await this.list(actorId, cursor, businessType);
+        ids.push(...page.items.map(item => item.businessId));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      return [...new Set(ids)];
+    }
+
+    const requestCtx = getRequestAuthContext(this.prisma, this.prisma);
+    const actor = requestCtx?.verifiedUser?.id === actorId
+      ? { isActive: requestCtx.verifiedUser.isActive }
+      : await this.prisma.user.findUnique({ where: { id: actorId }, select: { isActive: true } });
+    if (!actor?.isActive) return [];
+
+    // Collect active delegator IDs + actor/delegator role keys so the SQL pre-filter
+    // is a guaranteed superset of `list()` (including legacy non-governed role-key nodes
+    // and active approval delegations) before `this.context(...)` verifies exact participation.
+    const now = new Date();
+    const activeDelegations = typeof this.prisma.approvalDelegation?.findMany === "function"
+      ? await this.prisma.approvalDelegation.findMany({
+          where: { toUserId: actorId, enabled: true, startsAt: { lte: now }, endsAt: { gt: now } },
+          select: { fromUserId: true }
+        })
+      : [];
+    const subjectUserIds = [...new Set([actorId, ...activeDelegations.map(d => d.fromUserId)])];
+    const [subjectAssignments, subjectMembers] = await Promise.all([
+      this.prisma.userPosition.findMany({
+        where: { userId: { in: subjectUserIds } },
+        select: { positionId: true }
+      }),
+      this.prisma.projectMember.findMany({
+        where: { userId: { in: subjectUserIds } },
+        select: { positionKey: true }
+      })
+    ]);
+    const subjectPositionIds = [...new Set(subjectAssignments.map(a => a.positionId))];
+    const subjectPositions = subjectPositionIds.length
+      ? await loadPositionsByIdsCached(this.prisma, subjectPositionIds)
+      : [];
+    const subjectRoleKeys = [...new Set([
+      ...subjectPositions.map(p => p.key),
+      ...subjectMembers.map(m => m.positionKey)
+    ])];
+    const subjectUserMatchClauses = subjectUserIds.map(
+      uid => Prisma.sql`jsonb_path_exists(instance."frozenNodes", '$.** ? (@ == $uid)', jsonb_build_object('uid', CAST(${uid} AS text)))`
+    );
+    const legacyRoleMatchClause = subjectRoleKeys.length
+      ? Prisma.sql`OR EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(instance."frozenNodes") = 'array' THEN instance."frozenNodes" ELSE '[]'::jsonb END
+          ) AS node
+          WHERE (node ? 'roleKeys')
+            AND jsonb_typeof(node->'roleKeys') = 'array'
+            AND NOT (node ? 'candidatePolicy' OR node ? 'selectedUserId' OR node ? 'candidateUserIds')
+            AND EXISTS (
+              SELECT 1 FROM jsonb_array_elements_text(node->'roleKeys') AS rk(role_key)
+              WHERE rk.role_key IN (${Prisma.join(subjectRoleKeys)})
+            )
+        )`
+      : Prisma.empty;
+
+    // Pre-filter candidate approval instances in PostgreSQL via indexed applicant,
+    // action log, active status, and frozenNodes JSONB participation checks instead
+    // of scanning every unrelated approval instance in the database.
+    const candidates = await this.prisma.$queryRaw<ApprovalInstance[]>(Prisma.sql`
+      SELECT instance.*
+      FROM "ApprovalInstance" instance
+      WHERE instance."businessType" = ${businessType}
+        AND instance."flowType" <> 'formal_approval_evidence'
+        AND (
+          instance."applicantUserId" IN (${Prisma.join(subjectUserIds)})
+          OR instance."status" IN ('in_progress', 'approval_pending')
+          OR EXISTS (
+            SELECT 1 FROM "ApprovalActionLog" action
+            WHERE action."approvalInstanceId" = instance."id"
+              AND action."action" IN ('approve', 'reject', 'reject_previous', 'return_to_applicant', 'transfer', 'delegate')
+              AND (
+                action."actorUserId" IN (${Prisma.join(subjectUserIds)})
+                OR action."representedUserId" IN (${Prisma.join(subjectUserIds)})
+                OR action."metadata"->>'fromUserId' IN (${Prisma.join(subjectUserIds)})
+                OR action."metadata"->>'toUserId' IN (${Prisma.join(subjectUserIds)})
+              )
+          )
+          OR ${Prisma.join(subjectUserMatchClauses, " OR ")}
+          ${legacyRoleMatchClause}
+        )
+      ORDER BY instance."id" ASC
+    `);
+    if (!candidates.length) return [];
+
+    const directory = await this.loadDirectorySnapshot(this.prisma);
+    if (!directory.byId.get(actorId)?.isActive) return [];
+
+    const batchLogs = await this.prisma.approvalActionLog.findMany({
+      where: { approvalInstanceId: { in: candidates.map(row => row.id) } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }]
+    });
+    const logsByInstanceId = new Map<string, typeof batchLogs>();
+    for (const log of batchLogs) {
+      const list = logsByInstanceId.get(log.approvalInstanceId);
+      if (list) list.push(log);
+      else logsByInstanceId.set(log.approvalInstanceId, [log]);
+    }
+
+    const businessIds = new Set<string>();
+    for (const instance of candidates) {
+      if (businessIds.has(instance.businessId)) continue;
+      try {
+        await this.context(
+          this.prisma,
+          instance.id,
+          actorId,
+          false,
+          instance,
+          directory,
+          logsByInstanceId.get(instance.id) ?? []
+        );
+        businessIds.add(instance.businessId);
+      } catch (error) {
+        if (!(error instanceof NotFoundException)) throw error;
+      }
+    }
+    return [...businessIds];
   }
 
   async canViewBusiness(businessType: string, businessId: string, actorId: string) {
@@ -419,7 +551,7 @@ export class ApprovalProgressService {
   private async loadDirectorySnapshot(db: Db): Promise<ApprovalDirectorySnapshot> {
     const [users, positions, globalAssignments] = await Promise.all([
       db.user.findMany({ select: { id: true, name: true, phone: true, isActive: true } }),
-      db.position.findMany({ select: { id: true, key: true } }),
+      loadAllPositionsCached(db),
       db.userPosition.findMany({ where: { projectId: null } })
     ]);
     const byId = new Map(users.map(u => [u.id, u]));
@@ -478,7 +610,15 @@ export class ApprovalProgressService {
     return loaded;
   }
 
-  private async context(db: Db, id: string, actorId: string | null, allowViewer = false, loadedRound?: ApprovalInstance, directory?: ApprovalDirectorySnapshot) {
+  private async context(
+    db: Db,
+    id: string,
+    actorId: string | null,
+    allowViewer = false,
+    loadedRound?: ApprovalInstance,
+    directory?: ApprovalDirectorySnapshot,
+    preloadedLogs?: Awaited<ReturnType<Db["approvalActionLog"]["findMany"]>>
+  ) {
     const instance = loadedRound ?? await db.approvalInstance.findUnique({ where: { id } });
     if (!instance) throw new NotFoundException("审批流程不存在或无权查看");
     const business = await this.business(db, instance);
@@ -512,7 +652,9 @@ export class ApprovalProgressService {
     if (directory) {
       [projectRoleKeysByUser, logs, delegations, project] = await Promise.all([
         projectId ? this.loadProjectRoleKeys(db, directory, projectId) : Promise.resolve(new Map<string, RoleKey[]>()),
-        db.approvalActionLog.findMany({ where: { approvalInstanceId: id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+        preloadedLogs !== undefined
+          ? Promise.resolve(preloadedLogs)
+          : db.approvalActionLog.findMany({ where: { approvalInstanceId: id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
         db.approvalDelegation.findMany(delegationQuery),
         projectId ? this.loadProject(db, directory, projectId) : Promise.resolve(null)
       ]);
@@ -522,10 +664,12 @@ export class ApprovalProgressService {
     } else {
       const [loadedUsers, positions, assignments, members, loadedLogs, loadedDelegations, loadedProject] = await Promise.all([
         db.user.findMany({ select: { id: true, name: true, phone: true, isActive: true } }),
-        db.position.findMany({ select: { id: true, key: true } }),
+        loadAllPositionsCached(db),
         db.userPosition.findMany({ where: { OR: [{ projectId: null }, ...(projectId ? [{ projectId }] : [])] } }),
         projectId ? db.projectMember.findMany({ where: { projectId } }) : Promise.resolve([]),
-        db.approvalActionLog.findMany({ where: { approvalInstanceId: id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+        preloadedLogs !== undefined
+          ? Promise.resolve(preloadedLogs)
+          : db.approvalActionLog.findMany({ where: { approvalInstanceId: id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
         db.approvalDelegation.findMany(delegationQuery),
         projectId ? db.project.findUnique({ where: { id: projectId }, select: { name: true, isActive: true } }) : Promise.resolve(null)
       ]);
@@ -610,11 +754,37 @@ export class ApprovalProgressService {
     const legacyCandidates = (node: FrozenApprovalNode) => users.filter(u => u.isActive && resolveApprovalReviewIdentity({ node: { ...node, approvedRoleKeys: [] }, actorUserId: u.id, actorRoleKeys: allRoles(u.id), actorRoleScopes: roles.get(u.id), legacyContractRoute: instance.businessType === "contract_version" })).map(u => u.id);
     const generalNodeIds: string[][] = [];
     if (parallelGeneral && "scope" in business && "requestProtocolVersion" in business) {
+      const visibility = new ProjectVisibilityService(this.prisma);
       for (const [index, node] of rawNodes.entries()) {
         const ids: string[] = [];
-        if (isApprovalDutyComplete(node as unknown as Record<string, unknown>)) ids.push(...logs.filter(log => log.action === "approve" && strings(node.roleKeys).includes(log.approvedRoleKey ?? "")).map(log => log.actorUserId));
-        else for (const user of users) if (user.isActive && await generalRequestDutyIdentity(db as Prisma.TransactionClient, new ProjectVisibilityService(this.prisma),
-          { projectId, scope: String(business.scope) }, instance, index, user.id)) ids.push(user.id);
+        if (isApprovalDutyComplete(node as unknown as Record<string, unknown>)) {
+          ids.push(...logs.filter(log => log.action === "approve" && strings(node.roleKeys).includes(log.approvedRoleKey ?? "")).map(log => log.actorUserId));
+        } else {
+          const nodeRoleKeys = strings(node.roleKeys);
+          const dutyResourceId = generalRequestDutyId(instance.id, index);
+          const delegateUserIds = new Set(
+            delegations
+              .filter(d => d.actionKey === "general_procurement.approve" &&
+                d.resourceType === GENERAL_REQUEST_DUTY_RESOURCE &&
+                d.resourceId === dutyResourceId)
+              .map(d => d.toUserId)
+          );
+          for (const user of users) {
+            if (!user.isActive) continue;
+            const scope = roles.get(user.id);
+            const hasDirectRole =
+              (nodeRoleKeys.includes("comprehensive_director") &&
+                (scope?.globalRoleKeys.includes("comprehensive_director") ||
+                  Boolean(projectId && scope?.projectRoleKeys.includes("comprehensive_director")))) ||
+              (nodeRoleKeys.includes("project_manager") &&
+                Boolean(projectId && scope?.projectRoleKeys.includes("project_manager")));
+            if (!hasDirectRole && !delegateUserIds.has(user.id)) continue;
+            if (await generalRequestDutyIdentity(db as Prisma.TransactionClient, visibility,
+              { projectId, scope: String(business.scope) }, instance, index, user.id)) {
+              ids.push(user.id);
+            }
+          }
+        }
         generalNodeIds.push([...new Set(ids)]);
       }
     }
