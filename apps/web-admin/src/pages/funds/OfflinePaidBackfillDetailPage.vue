@@ -17,6 +17,7 @@ import {
 } from "../../api/offline-paid-backfill.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { centsTextToYuanText } from "../../lib/money";
 import { formatLedgerMoney } from "./fund-account-ledger.helpers";
 
@@ -277,13 +278,12 @@ onMounted(load);
         v-if="detail"
         class="backfill-detail__header-actions"
       >
-        <t-button
-          variant="outline"
+        <JgBusinessRecordLink
+          :to="{ path: '/资金账户', query: { tab: 'history', account: detail.scopeKey } }"
+          appearance="button-outline"
           size="small"
-          @click="router.push({ path: '/资金账户', query: { tab: 'history', account: detail.scopeKey } })"
-        >
-          查看资金明细账
-        </t-button>
+          label="查看资金明细账"
+        />
         <t-button
           v-if="detail.canResubmit"
           theme="primary"

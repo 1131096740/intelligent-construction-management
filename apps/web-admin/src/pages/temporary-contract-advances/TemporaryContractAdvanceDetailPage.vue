@@ -26,6 +26,7 @@ import {
   getPrivateFileDownloadTicketCapability
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import MoneyInput from "../../components/MoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
@@ -1537,13 +1538,12 @@ onMounted(() => {
             >
               <div>
                 <strong>{{ formatCentsDisplay(conv.amountCents) }}</strong>
-                <t-link
-                  theme="primary"
+                <JgBusinessRecordLink
+                  business-type="contract"
+                  :record-id="conv.contractId"
                   class="inline-link"
-                  @click="router.push(`/合同管理/${encodeURIComponent(conv.contractId)}`)"
-                >
-                  {{ conv.contractCode }} {{ conv.contractName }}
-                </t-link>
+                  :label="`${conv.contractCode} ${conv.contractName}`"
+                />
                 <t-tag
                   v-if="conv.advanceWarningExceeded"
                   theme="danger"

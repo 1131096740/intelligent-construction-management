@@ -11,6 +11,7 @@ import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { availableRegisteredBalance, RegisteredBalanceDecimal } from "../payment/registered-payment-funding";
 import { isPostgresSerializationFailure } from "../project/project-operating-constraint";
 import { currentFundCompanyRoles } from "./fund-account-duty";
@@ -366,7 +367,7 @@ export class FundPrincipalReturnService {
       return prior;
     };
     try {
-      await this.prisma.$transaction(async tx=>{
+      await withSerializableRetry(this.prisma, async tx=>{
         const user = await tx.user.findUnique({where:{id:actor},select:{isActive:true}});
         if (!user?.isActive) throw new ForbiddenException("当前账号不可办理本金归还");
         if (await found(tx)) return;
@@ -387,7 +388,7 @@ export class FundPrincipalReturnService {
             public."FundAccountSourceBatch_conserve", public."FundAccountBalanceRegistration_payment_capacity",
             public."FundAccountBalanceRegistration_transfer_capacity" IMMEDIATE`);
         }
-      },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+      },{label:`fund_principal_return.${action}`,rethrowRawOnExhausted:true});
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") &&
           !isPostgresSerializationFailure(error)) throw error;

@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import {exportCompanyTransfers} from "../api/company-transfer.api";
 import { onBeforeUnmount, ref, watch } from "vue";
-import { useRouter } from "vue-router";
 import { fetchContractFinancialBalances, type OperatingProjectionAggregateReadModel } from "../api/core-flow-read.api";
+import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import { centsTextToYuanText } from "../lib/money";
 import { formatUnknownApiError } from "../api/error-message";
 const props = defineProps<{ projectId?: string; companyEntityId?: string; asOf?: string }>();
-const router = useRouter();
 const data = ref<OperatingProjectionAggregateReadModel | null>(null);
 const error = ref("");
 const busy = ref(false);
@@ -41,19 +40,15 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
         </p>
       </div>
       <div class="financial-balances__links">
-        <router-link
+        <JgBusinessRecordLink
           class="financial-balances__link"
           :to="{ path: '/公司互转台账', query: { projectId, companyId: companyEntityId, asOf } }"
-        >
-          查看公司互转、在途及往来台账
-        </router-link>
-        <t-link
-          theme="primary"
-          size="small"
-          @click="router.push({ path: '/资金执行案件', query: { projectId } })"
-        >
-          收付款匹配与核销
-        </t-link>
+          label="查看公司互转、在途及往来台账"
+        />
+        <JgBusinessRecordLink
+          :to="{ path: '/资金执行案件', query: { projectId } }"
+          label="收付款匹配与核销"
+        />
       </div>
     </div>
 

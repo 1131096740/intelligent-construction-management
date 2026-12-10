@@ -148,14 +148,12 @@
                 >
                   {{ row.canFinanceReview ? "去核对期初" : row.canReview ? "去复核" : row.canEdit ? "继续编辑" : "查看详情" }}
                 </t-button>
-                <t-button
+                <JgBusinessRecordLink
                   v-if="row.takeoverStatus === 'confirmed'"
-                  size="small"
-                  variant="text"
-                  @click="router.push(`/合同管理/${row.contractId}`)"
-                >
-                  合同台账详情
-                </t-button>
+                  business-type="contract"
+                  :record-id="row.contractId"
+                  label="合同台账详情"
+                />
                 <t-button
                   v-if="row.canDeleteDraft"
                   size="small"
@@ -296,13 +294,13 @@
               复核通过并归档
             </t-button>
           </template>
-          <t-button
+          <JgBusinessRecordLink
             v-else-if="currentStatus === 'confirmed' && snapshot"
-            theme="primary"
-            @click="router.push(`/合同管理/${snapshot.contract.id}`)"
-          >
-            打开合同详情
-          </t-button>
+            business-type="contract"
+            :record-id="snapshot.contract.id"
+            appearance="button-primary"
+            label="打开合同详情"
+          />
         </div>
 
         <nav
@@ -365,14 +363,12 @@
           : `该历史合同已复核通过并归档生效（合同编号：${snapshot.contract.code}），现已在合同台账、结算与付款中可用。`"
       >
         <template #operation>
-          <t-button
-            size="small"
-            variant="text"
-            theme="primary"
-            @click="router.push(`/合同管理/${snapshot.contract.id}`)"
-          >
-            前往合同详情
-          </t-button>
+          <JgBusinessRecordLink
+            v-if="snapshot"
+            business-type="contract"
+            :record-id="snapshot.contract.id"
+            label="前往合同详情"
+          />
         </template>
       </t-alert>
 
@@ -834,6 +830,7 @@ import {
   type SimpleTakeoverSnapshot,
   type SimpleTakeoverStatus
 } from "../../api/simple-contract-takeover.api";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { vInputMode } from "../../lib/input-mode";
 import SimpleContractAttachments from "./workbench/SimpleContractAttachments.vue";

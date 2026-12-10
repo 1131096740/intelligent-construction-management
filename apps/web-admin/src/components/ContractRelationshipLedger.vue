@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useRoute,useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 import { CONTRACT_RELATIONSHIP_LABELS, type ContractRelationship, type ContractLedgerSection, type ContractRelationshipLedger } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../auth/auth.store";
 import { fetchContractClassificationPreflight,fetchContractRelationshipLedger, exportContractRelationshipLedger } from "../api/contract-relationship-ledger.api";
 import { fetchProjects } from "../api/core-flow-read.api";
 import { formatUnknownApiError } from "../api/error-message";
 import { centsTextToYuanText } from "../lib/money";
+import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
 import JgFullscreenActionPage from "./JgFullscreenActionPage.vue";
 import ContractBankVerificationPanel from "./ContractBankVerificationPanel.vue";
 import UpwardReceiptMatchPanel from "./UpwardReceiptMatchPanel.vue";
@@ -18,7 +19,6 @@ import AffiliateCompanyContractPanel from "../pages/projects/components/Affiliat
 import AffiliateBusinessLedgerPanel from "../pages/projects/components/AffiliateBusinessLedgerPanel.vue";
 
 const props = withDefaults(defineProps<{ projectId?: string; initialSection?: ContractLedgerSection; embedded?: boolean }>(), { projectId: "", initialSection: "contracts", embedded: false });
-const router = useRouter();
 const auth = useAuthStore();
 const route=useRoute();
 const routeSection=String(route.query.ledgerSection??"");
@@ -236,12 +236,11 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
       >
         对上结算办理
       </t-button>
-      <t-button
-        variant="text"
-        @click="router.push({ path: '/合同工作台/新建', query: { projectId: selectedProject } })"
-      >
-        表内合同办理
-      </t-button>
+      <JgBusinessRecordLink
+        :to="{ path: '/合同工作台/新建', query: { projectId: selectedProject } }"
+        appearance="button-text"
+        label="表内合同办理"
+      />
     </div>
     <t-alert
       v-if="error"
@@ -279,13 +278,11 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
           {{ row.actualPayer ?? '不适用' }}
         </template>
         <template #operation="{ row }">
-          <t-button
-            variant="text"
+          <JgBusinessRecordLink
+            :to="row.detailPath"
             size="small"
-            @click="router.push(row.detailPath)"
-          >
-            原业务办理
-          </t-button>
+            label="原业务办理"
+          />
         </template>
       </t-table>
       <div class="relationship-ledger__mobile">
@@ -304,12 +301,10 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
             实际付款方：{{ row.actualPayer }}
           </p>
           <p>{{ row.accountingEffect }}</p>
-          <t-button
-            variant="text"
-            @click="router.push(row.detailPath)"
-          >
-            查看原业务
-          </t-button>
+          <JgBusinessRecordLink
+            :to="row.detailPath"
+            label="查看原业务"
+          />
         </article>
         <t-pagination
           v-model:current="page"

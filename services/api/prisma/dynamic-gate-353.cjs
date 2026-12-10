@@ -366,6 +366,39 @@ function matchesBaseline381(baseline) {
     baseline.terminalMigration==='20261210060000_actual_purchase_batch_concurrency_guards'&&
     baseline.terminalMigrationChecksum==='4896e85ac84829ecef364c8f287341374469a13d0d682e41dc8da315d14ffbb3';
 }
+function commandFor382(groupId,sha,shard) {
+  return commandFor381(groupId,sha,shard);
+}
+function unadmittedGroups382(groups) {
+  return unadmittedGroups381(groups);
+}
+function matchesBaseline382(baseline) {
+  return baseline?.expectedDirectoryCount===382&&
+    baseline.terminalMigration==='20261210070000_perf_core_indexes_and_trgm'&&
+    baseline.terminalMigrationChecksum==='ff9925415456c550ab18ffa4171cb31333814694547245a0b31da6de431234f4';
+}
+function commandFor383(groupId,sha,shard) {
+  return commandFor382(groupId,sha,shard);
+}
+function unadmittedGroups383(groups) {
+  return unadmittedGroups382(groups);
+}
+function matchesBaseline383(baseline) {
+  return baseline?.expectedDirectoryCount===383&&
+    baseline.terminalMigration==='20261210080000_duty_notification_outbox_and_job_notify'&&
+    baseline.terminalMigrationChecksum==='61dc23e44b2930f76f08eac6b22551d2411b0e4a855812a4b8a56b0ebb901e7d';
+}
+function commandFor384(groupId,sha,shard) {
+  return commandFor383(groupId,sha,shard);
+}
+function unadmittedGroups384(groups) {
+  return unadmittedGroups383(groups);
+}
+function matchesBaseline384(baseline) {
+  return baseline?.expectedDirectoryCount===384&&
+    baseline.terminalMigration==='20261210150000_legacy_procurement_v1_unlock'&&
+    baseline.terminalMigrationChecksum==='4f91ce1d2c9ebaa1184885553d5306c077a444ac9369d7de38dd2ce924d875c1';
+}
 module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tests353,
   commandFor354,unadmittedGroups354,matchesBaseline354,
   commandFor355,unadmittedGroups355,matchesBaseline355,
@@ -393,4 +426,7 @@ module.exports={commandFor353,unadmittedGroups353,matchesBaseline353,issue418Tes
   commandFor378,unadmittedGroups378,matchesBaseline378,
   commandFor379,unadmittedGroups379,matchesBaseline379,
   commandFor380,unadmittedGroups380,matchesBaseline380,
-  commandFor381,unadmittedGroups381,matchesBaseline381};
+  commandFor381,unadmittedGroups381,matchesBaseline381,
+  commandFor382,unadmittedGroups382,matchesBaseline382,
+  commandFor383,unadmittedGroups383,matchesBaseline383,
+  commandFor384,unadmittedGroups384,matchesBaseline384};

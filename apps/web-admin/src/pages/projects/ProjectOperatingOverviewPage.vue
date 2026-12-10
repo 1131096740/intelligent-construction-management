@@ -29,13 +29,12 @@
           </dl>
         </div>
         <div class="cockpit-header__actions">
-          <t-button
+          <JgBusinessRecordLink
             v-if="canRegisterProjectAdvance && selectedProjectId"
-            variant="outline"
-            @click="router.push({ path: '/资金账户', query: { advanceForProject: selectedProjectId } })"
-          >
-            登记项目垫资
-          </t-button>
+            :to="{ path: '/资金账户', query: { advanceForProject: selectedProjectId } }"
+            appearance="button-outline"
+            label="登记项目垫资"
+          />
           <t-button
             v-if="canManageProjectEntities && selectedProjectId"
             variant="outline"
@@ -457,7 +456,12 @@
                 <template #contract="{ row }">
                   <div class="drilldown-contract-cell">
                     <div class="drilldown-contract-title">
-                      <strong>{{ row.contractName }}</strong>
+                      <JgBusinessRecordLink
+                        v-if="row.detailPath"
+                        :to="row.detailPath"
+                        :label="row.contractName"
+                      />
+                      <strong v-else>{{ row.contractName }}</strong>
                       <t-tag
                         v-if="contractDrilldownSourceLabel(row.sourceMode)"
                         size="small"
@@ -468,7 +472,16 @@
                       </t-tag>
                     </div>
                     <div class="drilldown-contract-meta">
-                      <span class="jg-mono-code">{{ row.contractCode || "—" }}</span>
+                      <JgBusinessRecordLink
+                        v-if="row.detailPath && row.contractCode"
+                        :to="row.detailPath"
+                        :label="row.contractCode"
+                        mono
+                      />
+                      <span
+                        v-else
+                        class="jg-mono-code"
+                      >{{ row.contractCode || "—" }}</span>
                       <span v-if="row.counterpartyName">· {{ row.counterpartyName }}</span>
                     </div>
                   </div>
@@ -519,21 +532,15 @@
                 </template>
                 <template #actions="{ row }">
                   <div class="drilldown-actions">
-                    <t-link
+                    <JgBusinessRecordLink
                       v-if="row.detailPath"
-                      theme="primary"
-                      hover="color"
-                      @click="go(row.detailPath)"
-                    >
-                      合同详情
-                    </t-link>
-                    <t-link
-                      theme="primary"
-                      hover="color"
-                      @click="router.push({ path: '/结算工作台', query: { project: selectedProjectId } })"
-                    >
-                      结算台账
-                    </t-link>
+                      :to="row.detailPath"
+                      label="合同详情"
+                    />
+                    <JgBusinessRecordLink
+                      :to="{ path: '/结算工作台', query: { project: selectedProjectId } }"
+                      label="结算台账"
+                    />
                   </div>
                 </template>
               </t-table>
@@ -1105,7 +1112,13 @@
                     v-for="row in projectExpenseRows"
                     :key="row.id"
                   >
-                    <td>{{ row.code }}</td>
+                    <td>
+                      <JgBusinessRecordLink
+                        :to="projectExpenseApprovalDetailPath(selectedProjectId, row.id)"
+                        :label="row.code"
+                        mono
+                      />
+                    </td>
                     <td>{{ expenseTypeLabel(row.expenseType) }} · {{ expenseSubtypeLabel(row.expenseSubtype) }}</td>
                     <td>{{ row.paymentSubject }}</td>
                     <td>{{ formatCents(row.requestedAmountCents) }}</td>
@@ -1505,7 +1518,9 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import AffiliateBusinessLedgerPanel from "./components/AffiliateBusinessLedgerPanel.vue";
 import ConstructionEnterprisePaymentDialog from "./components/ConstructionEnterprisePaymentDialog.vue";
@@ -2821,7 +2836,7 @@ async function handleCloseProfitUpdated() {
 }
 
 function go(path: string) {
-  void router.push(path);
+  openRouteInNewTab(router, path);
 }
 
 function syncSelectedProjectName() {
@@ -3907,7 +3922,7 @@ async function runExpenseAction(actionKey: string, action: (row: ProjectExpenseR
 }
 
 function openExpenseApprovalDetail(row: ProjectExpenseRow) {
-  void router.push(projectExpenseApprovalDetailPath(selectedProjectId.value, row.id));
+  openRouteInNewTab(router, projectExpenseApprovalDetailPath(selectedProjectId.value, row.id));
 }
 
 async function submitExpensePurchaseExecution() {

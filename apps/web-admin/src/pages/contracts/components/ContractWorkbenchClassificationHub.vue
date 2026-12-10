@@ -125,20 +125,18 @@
           v-if="canManageContracts"
           class="classification-hub__actions"
         >
-          <t-button
+          <JgBusinessRecordLink
+            to="/合同工作台/新建"
+            appearance="button-primary"
             size="small"
-            theme="primary"
-            @click="router.push('/合同工作台/新建')"
-          >
-            新建表内合同（送审）
-          </t-button>
-          <t-button
+            label="新建表内合同（送审）"
+          />
+          <JgBusinessRecordLink
+            :to="{ path: '/历史合同接管', query: { relationship: 'in_ledger' } }"
+            appearance="button-outline"
             size="small"
-            variant="outline"
-            @click="router.push({ path: '/历史合同接管', query: { relationship: 'in_ledger' } })"
-          >
-            表内历史合同接管
-          </t-button>
+            label="表内历史合同接管"
+          />
         </div>
       </div>
     </template>
@@ -152,13 +150,12 @@
           v-if="canManageContracts"
           class="classification-hub__actions"
         >
-          <t-button
+          <JgBusinessRecordLink
+            :to="{ path: '/合同工作台/表外对上新建', query: { type: 'outside' } }"
+            appearance="button-primary"
             size="small"
-            theme="primary"
-            @click="router.push({ path: '/合同工作台/表外对上新建', query: { type: 'outside' } })"
-          >
-            新建表外合同（送审）
-          </t-button>
+            label="新建表外合同（送审）"
+          />
           <t-button
             size="small"
             variant="outline"
@@ -166,13 +163,12 @@
           >
             补录已签表外合同
           </t-button>
-          <t-button
+          <JgBusinessRecordLink
+            :to="{ path: '/历史合同接管', query: { relationship: 'affiliate' } }"
+            appearance="button-outline"
             size="small"
-            variant="outline"
-            @click="router.push({ path: '/历史合同接管', query: { relationship: 'affiliate' } })"
-          >
-            表外历史合同接管
-          </t-button>
+            label="表外历史合同接管"
+          />
         </div>
       </div>
 
@@ -212,19 +208,15 @@
           </template>
           <template #operation="{ row }">
             <div class="classification-hub__row-actions">
-              <t-link
-                theme="primary"
-                @click="router.push(row.detailPath)"
-              >
-                {{ row.detailActionLabel }}
-              </t-link>
-              <t-link
+              <JgBusinessRecordLink
+                :to="row.detailPath"
+                :label="row.detailActionLabel"
+              />
+              <JgBusinessRecordLink
                 v-if="row.canInitiatePayment"
-                theme="primary"
-                @click="openAffiliatePaymentWorkbench(row)"
-              >
-                发起付款需求
-              </t-link>
+                :to="{ path: '/付款工作台', query: { project: row.projectId, contract: row.paymentContractKey } }"
+                label="发起付款需求"
+              />
             </div>
           </template>
         </t-table>
@@ -240,13 +232,12 @@
           v-if="canManageContracts"
           class="classification-hub__actions"
         >
-          <t-button
+          <JgBusinessRecordLink
+            :to="{ path: '/合同工作台/表外对上新建', query: { type: 'upward' } }"
+            appearance="button-primary"
             size="small"
-            theme="primary"
-            @click="router.push({ path: '/合同工作台/表外对上新建', query: { type: 'upward' } })"
-          >
-            新建对上合同（送审）
-          </t-button>
+            label="新建对上合同（送审）"
+          />
           <t-button
             size="small"
             variant="outline"
@@ -254,13 +245,12 @@
           >
             补录已签对上合同
           </t-button>
-          <t-button
+          <JgBusinessRecordLink
+            :to="{ path: '/历史合同接管', query: { relationship: 'upward' } }"
+            appearance="button-outline"
             size="small"
-            variant="outline"
-            @click="router.push({ path: '/历史合同接管', query: { relationship: 'upward' } })"
-          >
-            对上历史合同接管
-          </t-button>
+            label="对上历史合同接管"
+          />
         </div>
       </div>
 
@@ -299,12 +289,10 @@
             </t-tag>
           </template>
           <template #operation="{ row }">
-            <t-link
-              theme="primary"
-              @click="router.push(row.detailPath)"
-            >
-              {{ row.detailActionLabel }}
-            </t-link>
+            <JgBusinessRecordLink
+              :to="row.detailPath"
+              :label="row.detailActionLabel"
+            />
           </template>
         </t-table>
       </div>
@@ -358,12 +346,10 @@
             </t-tag>
           </template>
           <template #operation="{ row }">
-            <t-link
-              theme="primary"
-              @click="router.push({ path: '/合同工作台/已签补录', query: { type: 'owner', projectId: row.projectId } })"
-            >
-              查看 / 补充协议
-            </t-link>
+            <JgBusinessRecordLink
+              :to="{ path: '/合同工作台/已签补录', query: { type: 'owner', projectId: row.projectId } }"
+              label="查看 / 补充协议"
+            />
           </template>
         </t-table>
       </div>
@@ -375,7 +361,7 @@
 import type { ContractRelationshipLedger, ContractRelationshipLedgerRow } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
 import { computed, onMounted, ref } from "vue";
-import { useRouter } from "vue-router";
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import { fetchContractRelationshipLedger } from "../../../api/contract-relationship-ledger.api";
 import {
   listExternalContractApplications,
@@ -425,7 +411,6 @@ const emit = defineEmits<{
   "quick-record": [target: "outside" | "upward" | "owner"];
 }>();
 
-const router = useRouter();
 const loading = ref(false);
 const loadError = ref("");
 const externalApps = ref<ExternalContractApplicationListItem[]>([]);
@@ -651,16 +636,6 @@ function ownerStatusTheme(status: ProjectOwnerContractItemReadModel["status"]): 
 
 function onCategoryChange(value: string | number) {
   emit("update:selectedCategory", String(value) as ContractWorkbenchCategory);
-}
-
-function openAffiliatePaymentWorkbench(row: ClassifiedContractRow) {
-  void router.push({
-    path: "/付款工作台",
-    query: {
-      project: row.projectId,
-      contract: row.paymentContractKey
-    }
-  });
 }
 
 async function loadAll() {

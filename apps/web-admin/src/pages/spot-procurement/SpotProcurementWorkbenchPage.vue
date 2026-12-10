@@ -41,6 +41,8 @@ import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
 import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
   SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY,
   SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY,
@@ -417,7 +419,7 @@ function paymentDetailUrl(paymentId: string) {
 }
 
 function openDetail(procurementId: string) {
-  void router.push(`/零星采购/${encodeURIComponent(procurementId)}`);
+  openRouteInNewTab(router, `/零星采购/${encodeURIComponent(procurementId)}`);
 }
 
 async function loadWorkbench(page = 1) {
@@ -883,12 +885,15 @@ const mobileRows = computed(() => rows.value.map((row) => ({
     { label: "到位日期", value: arrivalDateText(row) },
     ...(row.requestProtocolVersion === 2 ? [{label: "采购待办", value: row.purchaseTask?.pending ? row.purchaseTask.label : row.statusLabel}] : [{ label: "付款", value: paymentLabel(row) }, { label: "收货", value: receiptLabel(row) }]),
     { label: "当前办理", value: row.approval.currentNodeName || row.statusLabel }],
-  nextAction: mobilePaymentShortcutIds.value.has(row.id) ? "填写付款申请" : row.status === "draft" ? "继续填写" : "查看办理进度"
+  nextAction: mobilePaymentShortcutIds.value.has(row.id) ? "填写付款申请" : row.status === "draft" ? "继续填写" : "查看办理进度",
+  to: canFillPaymentDraft(row) && isRealPaymentSummary(row.payment) && row.payment.paymentId
+    ? paymentDetailUrl(row.payment.paymentId)
+    : `/零星采购/${encodeURIComponent(row.id)}`
 })));
 function openMobileRow(id: string) {
   const row = rows.value.find((item) => item.id === id);
   if (row && canFillPaymentDraft(row) && isRealPaymentSummary(row.payment) && row.payment.paymentId) {
-    void router.push(paymentDetailUrl(row.payment.paymentId));
+    openRouteInNewTab(router, paymentDetailUrl(row.payment.paymentId));
   } else openDetail(id);
 }
 
@@ -1104,13 +1109,13 @@ onMounted(() => {
             @open="openMobileRow"
           >
             <template #actions="{ item }">
-              <router-link
+              <JgBusinessRecordLink
                 v-if="mobilePaymentShortcutIds.has(item.id)"
                 class="procurement-detail-link"
-                :to="`/零星采购/${encodeURIComponent(item.id)}`"
-              >
-                查看采购详情
-              </router-link>
+                business-type="spot_procurement"
+                :record-id="item.id"
+                label="查看采购详情"
+              />
             </template>
           </BusinessMobileCards>
         </div>
@@ -1131,13 +1136,12 @@ onMounted(() => {
             @sort-change="onSortChange"
           >
             <template #code="{ row }">
-              <t-link
-                class="jg-mono-code"
-                theme="primary"
-                @click="openDetail(row.id)"
-              >
-                {{ row.code }}
-              </t-link>
+              <JgBusinessRecordLink
+                business-type="spot_procurement"
+                :record-id="row.id"
+                :label="row.code"
+                mono
+              />
             </template>
             <template #project="{ row }">
               {{ row.project.code }} · {{ row.project.name }}
@@ -1172,14 +1176,11 @@ onMounted(() => {
                   申请预计金额：{{ row.estimatedTotalAmount ?? "待确定" }}
                 </span>
                 <span v-else>付款：{{ paymentLabel(row) }}</span>
-                <t-link
+                <JgBusinessRecordLink
                   v-if="canFillPaymentDraft(row)"
-                  theme="primary"
-                  :href="paymentDetailUrl(row.payment.paymentId)"
-                  @click.prevent="router.push(paymentDetailUrl(row.payment.paymentId))"
-                >
-                  填写付款申请
-                </t-link>
+                  :to="paymentDetailUrl(row.payment.paymentId)"
+                  label="填写付款申请"
+                />
               </div>
             </template>
             <template #status="{ row }">
@@ -1198,12 +1199,11 @@ onMounted(() => {
               <span class="jg-mono-code">{{ updatedAt(row.updatedAt) }}</span>
             </template>
             <template #operation="{ row }">
-              <t-link
-                theme="primary"
-                @click="openDetail(row.id)"
-              >
-                查看详情
-              </t-link>
+              <JgBusinessRecordLink
+                business-type="spot_procurement"
+                :record-id="row.id"
+                label="查看详情"
+              />
             </template>
           </t-table>
         </div>

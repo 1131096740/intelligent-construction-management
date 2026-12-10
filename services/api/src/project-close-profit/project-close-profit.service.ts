@@ -19,6 +19,7 @@ import {
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { OperatingProjectionService, OwnerSettlementBelowCentForCloseError } from "../operating-projection/operating-projection.service";
 import { OperatingLedgerService } from "../operating-ledger/operating-ledger.service";
 import { isWithinPostgresBigIntRange } from "../money/money-storage-range";
@@ -446,7 +447,7 @@ export class ProjectCloseProfitService {
       basis
     });
 
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
 
@@ -561,7 +562,7 @@ export class ProjectCloseProfitService {
         }
       });
       return response;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   async attestDownstreamCost(
@@ -584,7 +585,7 @@ export class ProjectCloseProfitService {
       basis
     });
 
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
       const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
@@ -722,7 +723,7 @@ export class ProjectCloseProfitService {
         }
       });
       return response;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   async submitFinalProfit(
@@ -743,7 +744,7 @@ export class ProjectCloseProfitService {
       basis
     });
 
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
       const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
@@ -826,7 +827,7 @@ export class ProjectCloseProfitService {
         }
       });
       return response;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   async confirmFinalProfit(
@@ -847,7 +848,7 @@ export class ProjectCloseProfitService {
       submissionId
     });
 
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
       const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
@@ -949,7 +950,7 @@ export class ProjectCloseProfitService {
         }
       });
       return response;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   async createTemporaryDistribution(
@@ -981,7 +982,7 @@ export class ProjectCloseProfitService {
       basis
     });
 
-    return translateProjectCloseConcurrencyConflict(this.prisma.$transaction(async (tx) => {
+    return translateProjectCloseConcurrencyConflict(withSerializableRetry(this.prisma, async (tx) => {
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
       const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
@@ -1159,7 +1160,7 @@ export class ProjectCloseProfitService {
         metadata: { projectId, amountCents: amountCents.toString() }
       });
       return response;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }),
+    }, { timeout: 20_000, rethrowRawOnExhausted: true }),
     "暂分利润发生并发冲突，请刷新后重试");
   }
 
@@ -1180,7 +1181,7 @@ export class ProjectCloseProfitService {
       expectedProjectionFingerprint,
       basis
     });
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
       const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
@@ -1365,7 +1366,7 @@ export class ProjectCloseProfitService {
         metadata: response
       });
       return response;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   async submitDistribution(
@@ -1388,7 +1389,7 @@ export class ProjectCloseProfitService {
       lines: requestedLines
     });
 
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
       const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
@@ -1484,7 +1485,7 @@ export class ProjectCloseProfitService {
         }
       });
       return response;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   async confirmDistribution(
@@ -1505,7 +1506,7 @@ export class ProjectCloseProfitService {
       submissionId
     });
 
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       await lockCommandIdempotency(tx, idempotencyKey);
       await lockProjectCloseAggregate(tx, projectId);
       const replay = await readCommandReplay(tx, idempotencyKey, payloadFingerprint);
@@ -1743,7 +1744,7 @@ export class ProjectCloseProfitService {
         }
       });
       return response;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 }
 

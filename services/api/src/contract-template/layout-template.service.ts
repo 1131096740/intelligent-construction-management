@@ -7,6 +7,10 @@ import { Prisma } from "@prisma/client";
 import type { DetailActionReadModel } from "@jiangkong/shared-domain";
 import PizZip from "pizzip";
 import { AuditService } from "../audit/audit.service";
+import {
+  CONTRACT_DOCUMENT_JOBS_CHANNEL,
+  emitLocalWorkerWake
+} from "../common/background-worker-runtime";
 import { PrismaService } from "../database/prisma.service";
 import {
   canonicalContractBillLoopKey,
@@ -448,6 +452,9 @@ export class LayoutTemplateService {
         sourceRevision: version.draftRevision,
         previewJobId: job.id
       });
+      return job;
+    }).then((job) => {
+      emitLocalWorkerWake(CONTRACT_DOCUMENT_JOBS_CHANNEL, `ContractLayoutPreviewJob:${job.id}`);
       return job;
     });
   }

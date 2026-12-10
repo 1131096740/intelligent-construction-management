@@ -44,6 +44,12 @@
 
 ### 场景 C：正式发布与应急回滚（必须先获所有者确认）
 - **发布前**：确认候选已合并 `main` 且 GitHub CI 全绿；若含数据库迁移，先在隔离副本演练升级并确认运行角色权限；上线前务必先执行备份并保存 `.rollback-<日期>-pre-<sha>/` 旧运行目录。
+- **PDF 系统字体基线（一次性初始化）**：共享 Chromium PDF 渲染默认使用系统本机字体（不再每次向 HTML 注入 10.6 MB Base64 字体）。Linux 服务器虽已由 API 自动挂载 `FONTCONFIG_FILE` 兜底，但正式生效前仍建议安装系统字体到 fontconfig 标准目录：
+  ```bash
+  sudo install -d -m 755 /usr/local/share/fonts/jiangkong
+  sudo install -m 644 /srv/jiangkong/apps/api/assets/fonts/NotoSansSC-Regular.otf /usr/local/share/fonts/jiangkong/
+  sudo fc-cache -fv && fc-match "Noto Sans SC"
+  ```
 - **发布后**：立即核验三大服务 `active`、`/usr/local/bin/jiangkong-healthcheck` 返回 `runtime health ok`、`GET /health` 正常、关键未鉴权路由返回 `401`，随后更新 `PROGRESS.md`。
 - **应急回滚**：
   - 仅应用层故障且无不可逆新表写入：经所有者确认后，停止 `jiangkong-api`，切回最近的 `.rollback-*` 旧运行目录并重启服务。

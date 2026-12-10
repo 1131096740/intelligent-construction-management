@@ -9,6 +9,7 @@ import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { lockContractDraftMutationBoundary } from "../contract/contract-draft-lifecycle";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { loadSettlementLineOccupancy } from "../settlement/settlement-line-occupancy";
 import type {
   ConfirmContractBillTransitionsDto
@@ -29,7 +30,7 @@ export class ContractBillTransitionService {
     rawInput: unknown
   ) {
     const input = this.parseConfirmInput(rawInput);
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const context = await this.lockEditablePair(
         tx,
         undefined,
@@ -83,7 +84,7 @@ export class ContractBillTransitionService {
         }
       });
       return this.readMappings(tx, context.fromVersion.id, context.toVersion.id);
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   async listMappings(toContractVersionId: string, actorUserId: string) {

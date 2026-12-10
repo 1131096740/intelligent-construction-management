@@ -9,8 +9,14 @@ import { Prisma } from "@prisma/client";
 import { canPerform, chinaDateOnly, type RoleKey } from "@jiangkong/shared-domain";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
+import { prepareDeferredOutOfTxPasswordCheck } from "../auth/password-crypto";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
+import {
+  DEFAULT_SERIALIZATION_CONFLICT_MESSAGE,
+  isSerializationConflictError,
+  withSerializableRetry
+} from "../database/serializable-transaction";
 import { isPostgresSerializationFailure } from "../project/project-operating-constraint";
 import {
   settlementDedupKey,
@@ -74,7 +80,7 @@ function translateExpenseCashCostConflict(error: unknown): never {
   const target = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" ? error.meta?.target : null;
   const duplicate = Array.isArray(target) && (target.includes("idempotencyKey") ||
     (target.includes("operatingFactId") && target.includes("activeKey")));
-  if (duplicate || isPostgresSerializationFailure(error)) {
+  if (duplicate || isPostgresSerializationFailure(error) || isSerializationConflictError(error)) {
     throw new ConflictException("公共现金归属记录或实付净额已有变化，请刷新后重试", { cause: error });
   }
   throw error;
@@ -128,7 +134,8 @@ export class OperatingCostAttributionService {
     if (!companyEntityId) throw new BadRequestException("请选择成本承担公司");
     const idempotencyKey = input.idempotencyKey?.trim();
     if (!idempotencyKey) throw new BadRequestException("缺少幂等键");
-    const operation = this.prisma.$transaction(
+    const operation = withSerializableRetry(
+      this.prisma,
       async (tx) => {
         const roles = await this.requireProject(tx, projectId, actor);
         if (!canPerform(ROLE_KEYS.request, roles)) {
@@ -276,7 +283,10 @@ export class OperatingCostAttributionService {
         });
         return this.readModel(created);
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      {
+        timeout: 20_000,
+        ...(input.expenseCashCostLinkId ? { rethrowRawOnExhausted: true } : {})
+      }
     );
     return input.expenseCashCostLinkId ? operation.catch(translateExpenseCashCostConflict) : operation;
   }
@@ -292,10 +302,16 @@ export class OperatingCostAttributionService {
     },
     actor: string
   ) {
+    const verifySelfReviewPasswordInTx =
+      typeof input.password === "string" && input.password.trim().length > 0
+        ? await prepareDeferredOutOfTxPasswordCheck(this.auth, actor, input.password)
+        : null;
     let linked = false;
-    return this.prisma.$transaction(
-      async (tx) => {
-        const roles = await this.requireProject(tx, projectId, actor);
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          linked = false;
+          const roles = await this.requireProject(tx, projectId, actor);
         if (!canPerform(ROLE_KEYS.review, roles)) {
           throw new ForbiddenException("仅财务主管可以确认成本归属");
         }
@@ -326,7 +342,7 @@ export class OperatingCostAttributionService {
           if (!reviewReason || !input.password?.trim()) {
             throw new BadRequestException("本人发起后自审须填写原因并确认本人密码");
           }
-          await this.auth.confirmPassword(actor, input.password);
+          await verifySelfReviewPasswordInTx!(tx);
         }
         if (input.decision === "return") {
           if (!reviewReason) throw new BadRequestException("请填写退回原因");
@@ -425,11 +441,18 @@ export class OperatingCostAttributionService {
         });
         return this.readModel(current);
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
-    ).catch(error => {
-      if (linked) translateExpenseCashCostConflict(error);
-      throw error;
-    });
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          timeout: 20_000
+        }
+      )
+      .catch(error => {
+        if (linked) translateExpenseCashCostConflict(error);
+        if (isSerializationConflictError(error)) {
+          throw new ConflictException(DEFAULT_SERIALIZATION_CONFLICT_MESSAGE);
+        }
+        throw error;
+      });
   }
 
   private async readCandidates(

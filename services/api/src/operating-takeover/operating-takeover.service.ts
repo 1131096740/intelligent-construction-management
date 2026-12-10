@@ -27,6 +27,7 @@ import { AuditService } from "../audit/audit.service";
 import { BusinessEntryDefinitionService } from "../business-entry-definition/business-entry-definition.service";
 import { ProjectVisibilityService } from "../auth/project-visibility.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
 import {
   AppendOperatingFactInput,
@@ -393,7 +394,7 @@ export class OperatingTakeoverService {
     const roles = await this.assertProjectAction(projectId, actorUserId, "operating_takeover.confirm");
     const requiredRole = input.profession === "contract" ? "contract_director" : "finance_director";
     if (!roles.includes(requiredRole)) throw new ForbiddenException("当前岗位不能完成该专业确认");
-    const result = await this.prisma.$transaction(async (tx) => {
+    const result = await withSerializableRetry(this.prisma, async (tx) => {
       const idempotent = await tx.operatingTakeoverConfirmation.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
       if (idempotent) {
         if (idempotent.batchId !== batchId) throw new ConflictException("确认幂等键已用于其他接管批次");
@@ -414,13 +415,13 @@ export class OperatingTakeoverService {
       await tx.operatingTakeoverBatch.update({ where: { id: batchId }, data: { revision: { increment: 1 }, status: "under_review" } });
       await this.audit.record(tx, { actorUserId, action: `operating_takeover.${input.profession}.confirm`, businessType: "operating_takeover_batch", businessId: batchId, metadata: { revision: batch.revision, snapshot } });
       return confirmation;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 30_000 });
     return result;
   }
 
   async activate(projectId: string, batchId: string, actorUserId: string, idempotencyKey: string) {
     await this.assertProjectAction(projectId, actorUserId, "operating_takeover.activate");
-    const result = await this.prisma.$transaction(async (tx) => {
+    const result = await withSerializableRetry(this.prisma, async (tx) => {
       const existingActivation = await tx.operatingTakeoverActivation.findUnique({ where: { idempotencyKey } });
       if (existingActivation) {
         if (existingActivation.batchId !== batchId) throw new ConflictException("激活幂等键已用于其他接管批次");
@@ -470,19 +471,19 @@ export class OperatingTakeoverService {
       }
       await this.audit.record(tx, { actorUserId, action: "operating_takeover.activate", businessType: "operating_takeover_batch", businessId: batchId, metadata: { generatedFactIds, gapRowIds } });
       return activation;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 30_000 });
     return result;
   }
 
   async deleteDraft(projectId: string, batchId: string, actorUserId: string, expectedRevision: number) {
     await this.assertProjectAction(projectId, actorUserId, "operating_takeover.manage");
-    return this.prisma.$transaction(async tx => {
+    return withSerializableRetry(this.prisma, async tx => {
       const [result] = await tx.$queryRaw<Array<{ deleted: boolean }>>(Prisma.sql`
         SELECT public.jg_delete_unsubmitted_operating_batch(${batchId}, ${actorUserId}, ${projectId}, ${expectedRevision}::integer) AS deleted
       `);
       if (!result?.deleted) throw new ConflictException("只能删除本人尚未确认、未生成正式事实且版本未变化的接管草稿，请刷新后核对");
       return { id: batchId, deleted: true };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 20_000 });
   }
 
   async addAttachmentGroup(projectId: string, batchId: string, actorUserId: string, input: AddOperatingTakeoverAttachmentGroupDto) {

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
 import { AuthService } from "../auth/auth.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import { FileService } from "../file/file.service";
 import { parseMoneyCentsInput } from "../money/decimal-money";
 import { RecordSettlementRecoveryDto, ReverseSettlementRecoveryDto } from "./dto/record-settlement-recovery.dto";
@@ -69,7 +70,7 @@ export class SettlementRecoveryService {
     const relatedPaymentId = input.relatedPaymentId?.trim() || null;
     const evidenceFileId = required(input.evidenceFileId, "回收凭证");
     const reason = required(input.reason, "回收原因");
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const balance = await this.lockBalance(tx, settlementId);
       await this.requireFinance(tx, actorUserId, balance.projectId);
       const existing = await tx.settlementRecoveryEntry.findUnique({ where: { idempotencyKey } });
@@ -98,7 +99,7 @@ export class SettlementRecoveryService {
       const updated = await tx.settlementRecoveryBalance.update({ where: { id: balance.id }, data: { resolvedAmountCents: nextResolved, outstandingAmountCents: nextOutstanding, status: nextOutstanding === 0n ? "resolved" : "partially_resolved", revision: { increment: 1 } } });
       await this.audit.record(tx, { actorUserId, action: `settlement.recovery.${input.entryType}.record`, businessType: "settlement", businessId: settlementId, metadata: { balanceId: balance.id, entryId: entry.id, amountCents: amountCents.toString(), evidenceFileId: entry.evidenceFileId, idempotencyKey } });
       return { balance: updated, entry };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   async reverse(
@@ -111,7 +112,7 @@ export class SettlementRecoveryService {
     const idempotencyKey = required(input.idempotencyKey, "幂等键");
     const evidenceFileId = required(input.evidenceFileId, "反向更正凭证");
     const reason = required(input.reason, "反向更正原因");
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const balance = await this.lockBalance(tx, settlementId);
       await this.requireFinance(tx, actorUserId, balance.projectId);
       const existing = await tx.settlementRecoveryEntry.findUnique({ where: { idempotencyKey } });
@@ -136,7 +137,7 @@ export class SettlementRecoveryService {
       const updated = await tx.settlementRecoveryBalance.update({ where: { id: balance.id }, data: { resolvedAmountCents: nextResolved, outstandingAmountCents: nextOutstanding, status: nextResolved === 0n ? "open" : "partially_resolved", revision: { increment: 1 } } });
       await this.audit.record(tx, { actorUserId, action: "settlement.recovery.reversal.record", businessType: "settlement", businessId: settlementId, metadata: { balanceId: balance.id, entryId: entry.id, reversalOfEntryId: original.id, amountCents: original.amountCents.toString(), evidenceFileId: entry.evidenceFileId, idempotencyKey } });
       return { balance: updated, entry };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { timeout: 15_000 });
   }
 
   private async lockBalance(tx: Prisma.TransactionClient, settlementId: string) {

@@ -2,9 +2,13 @@
   <section class="party-list-page jg-responsive-ledger">
     <BusinessPageHeader title="合作单位档案">
       <template #actions>
-        <t-button v-if="canCreate" theme="primary" size="small" @click="goCreate">
-          新建合作单位
-        </t-button>
+        <JgBusinessRecordLink
+          v-if="canCreate"
+          to="/business-parties/new"
+          appearance="button-primary"
+          size="small"
+          label="新建合作单位"
+        />
       </template>
     </BusinessPageHeader>
 
@@ -105,7 +109,11 @@
             <span class="jg-mono-code">{{ utcDateTimeToDateOnly(row.createdAt) || "未记录" }}</span>
           </template>
           <template #operation="{ row }">
-            <RouterLink class="party-link" :to="businessPartyDetailPath(row.id)">查看详情</RouterLink>
+            <JgBusinessRecordLink
+              class="party-link"
+              :to="businessPartyDetailPath(row.id)"
+              label="查看详情"
+            />
           </template>
         </t-table>
       </div>
@@ -120,9 +128,11 @@
         <ul v-else class="party-records" role="list" aria-label="合作单位" :aria-busy="loading">
           <li v-for="party in visibleParties" :key="party.id" class="party-record">
             <div class="party-record__heading">
-              <RouterLink class="party-link" :to="businessPartyDetailPath(party.id)">
-                {{ party.name }}
-              </RouterLink>
+              <JgBusinessRecordLink
+                class="party-link"
+                :to="businessPartyDetailPath(party.id)"
+                :label="party.name"
+              />
               <t-tag :theme="party.status === 'active' ? 'success' : 'default'" size="small" variant="light">
                 {{ party.status === "active" ? "启用" : "停用" }}
               </t-tag>
@@ -162,7 +172,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import {
   BUSINESS_PARTY_CATEGORY_OPTIONS,
@@ -171,6 +181,7 @@ import {
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { utcDateTimeToDateOnly } from "../../lib/date-only";
 import { businessPartyDetailPath } from "./business-party-create.state";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -191,8 +202,8 @@ interface PartyRow {
   status?: string;
 }
 
-const router = useRouter();
 const route = useRoute();
+const router = useRouter();
 const categoryOptions = [...BUSINESS_PARTY_CATEGORY_OPTIONS];
 const categoryLabel = businessPartyCategoryLabel;
 const columns = [
@@ -221,10 +232,6 @@ const createActions = ref<string[]>([]);
 const canCreate = computed(() => createActions.value.includes("business_party.create"));
 
 const compactRecords = useCompactViewport(720);
-
-function goCreate() {
-  void router.push("/business-parties/new");
-}
 
 async function loadParties() {
   loading.value = true;

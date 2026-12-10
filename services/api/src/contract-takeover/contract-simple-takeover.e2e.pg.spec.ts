@@ -432,8 +432,19 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
       smsCalls.some(call => call.phone === actors.finance_accountant.phone && call.nodeName === "财务")
     ).toBe(true);
     expect(
-      smsCalls.some(call => call.phone === actors.finance_staff.phone)
-    ).toBe(false);
+      smsCalls.some(call => call.phone === actors.finance_staff.phone && call.nodeName === "财务")
+    ).toBe(true);
+
+    // 验证出纳（finance_staff）同样可在首页工作台看到直达链接待办
+    const cashierWork = await api<{ queues: { pending: Array<{ id: string; nextAction: string; targetPath: string }> } }>(
+      "finance_staff",
+      "/me/work-items"
+    );
+    expect(cashierWork.status).toBe(200);
+    expect(cashierWork.body.queues.pending.find(item => item.id === `takeover:${takeoverId}`)).toMatchObject({
+      nextAction: "核对期初金额",
+      targetPath: `/历史合同接管?takeoverId=${encodeURIComponent(takeoverId)}`
+    });
 
     // 验证财务专员可在首页工作台看到直达链接待办且合同分类不为“无合同业务”
     const financeWork = await api<{ queues: { pending: Array<{ id: string; nextAction: string; targetPath: string; contractRelationshipLabel?: string }> } }>(
@@ -1381,12 +1392,25 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     expect(approved.body.contract.counterparty).toBe(targetCompany.companyName);
     expect(approved.body.version.status).toBe("effective");
 
-    // 5. 校验落库隔离红线：signingSubjectType='upward'、无下游合作单位新增、无下游历史预付余额账户
+    // 5. 校验落库隔离红线（#682 方案 A 零迁移）：signingSubjectType='our_company' + 4 项 affiliate* 为 null
+    //    + draftData 冻结 historicalTakeover/relationship='upward'/historicalUpwardAuthority，
+    //    无下游合作单位新增、无下游历史预付余额账户
     const persistedVersion = await prisma.contractVersion.findUniqueOrThrow({ where: { id: versionId } });
-    expect(persistedVersion.signingSubjectType).toBe("upward");
-    expect(persistedVersion.affiliateAssignmentId).toBeTruthy();
+    expect(persistedVersion.signingSubjectType).toBe("our_company");
+    expect(persistedVersion.affiliateAssignmentId).toBeNull();
+    expect(persistedVersion.affiliateBusinessPartyVersionId).toBeNull();
+    expect(persistedVersion.affiliateNameSnapshot).toBeNull();
+    expect(persistedVersion.affiliateCreditCodeSnapshot).toBeNull();
     expect(persistedVersion.companyEntityIdSnapshot).toBe(targetCompany.companyEntityId);
     expect(persistedVersion.companyEntityVersionId).toBeTruthy();
+    expect(persistedVersion.draftData).toMatchObject({
+      historicalTakeover: true,
+      relationship: "upward",
+      historicalUpwardAuthority: {
+        companyEntityId: targetCompany.companyEntityId,
+        companyName: targetCompany.companyName
+      }
+    });
 
     const partyCountAfter = await prisma.businessParty.count({
       where: { normalizedName: targetCompany.companyName }
@@ -1532,7 +1556,7 @@ describePg("历史合同极简接管端到端贯通验证（真实 NestJS HTTP +
     ).toBe(201);
     expect((await api("contract_staff", `/contract-takeovers/simple/${opTakeoverId}/submit-review`, "POST")).status).toBe(201);
     expect(
-      (await api("finance_accountant", `/contract-takeovers/simple/${opTakeoverId}/finance-confirm`, "POST", {
+      (await api("finance_staff", `/contract-takeovers/simple/${opTakeoverId}/finance-confirm`, "POST", {
         historicalSettledYuan: 100000,
         historicalPaidYuan: 100000
       })).status

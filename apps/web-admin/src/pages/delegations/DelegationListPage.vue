@@ -105,15 +105,12 @@
             v-if="(row.reviewPath && /^\/资金余额复核\/[^/]+$/.test(row.reviewPath)) || (row.fromUserId === auth.user?.id && row.enabled)"
             #actions
           >
-            <t-button
+            <JgBusinessRecordLink
               v-if="row.reviewPath && /^\/资金余额复核\/[^/]+$/.test(row.reviewPath)"
-              variant="text"
+              :to="row.reviewPath"
               size="small"
-              theme="primary"
-              @click="$router.push(row.reviewPath)"
-            >
-              办理本次余额复核
-            </t-button>
+              label="办理本次余额复核"
+            />
             <t-button
               v-if="row.fromUserId === auth.user?.id && row.enabled"
               variant="text"
@@ -223,6 +220,7 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import { mapDelegationLedgerRows } from "./delegation-list.config";
 
 const auth = useAuthStore();

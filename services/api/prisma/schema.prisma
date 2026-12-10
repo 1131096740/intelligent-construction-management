@@ -527,6 +527,9 @@ model RefreshToken {
   expiresAt DateTime
   revokedAt DateTime?
   createdAt DateTime  @default(now())
+
+  @@index([userId, revokedAt], map: "RefreshToken_userId_revokedAt_idx")
+  @@index([expiresAt], map: "RefreshToken_expiresAt_idx")
 }
 
 // 所有新业务正式编号按前缀和北京时间自然日独立递增；编号允许断号且不回收。
@@ -568,6 +571,7 @@ model UserPosition {
 
   @@unique([userId, positionId, projectId])
   @@index([projectId, userId])
+  @@index([positionId], map: "UserPosition_positionId_idx")
 }
 
 model Project {
@@ -1065,7 +1069,6 @@ model OperatingImpactEntry {
   @@unique([factId, sourceImpactKey])
   @@unique([sourceType, sourceBusinessId, sourceImpactKey], map: "OperatingImpactEntry_source_impact_key")
   @@index([projectId, impactKind, createdAt])
-  @@index([factId])
 }
 
 // POL-15P1 / #279：其他必要费用准备的稳定业务根；金额变化只追加 entry。
@@ -1168,7 +1171,6 @@ model ProjectNecessaryExpenseReserveReplacement {
   operatingImpactEntry   OperatingImpactEntry                @relation(fields: [operatingImpactEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "ProjectNecessaryExpenseReserveReplacement_impact_fkey")
 
   @@unique([reserveEntryId, operatingImpactEntryId], map: "ProjectNecessaryExpenseReserveReplacement_entry_impact_key")
-  @@index([reserveEntryId], map: "ProjectNecessaryExpenseReserveReplacement_entry_idx")
 }
 
 // POL-15P2 / #280：待对账以外的一般争议资金稳定业务根；金额变化只追加 entry。
@@ -1274,7 +1276,6 @@ model ProjectFundDisputeReplacement {
   operatingImpactEntry   OperatingImpactEntry    @relation(fields: [operatingImpactEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "ProjectFundDisputeReplacement_impact_fkey")
 
   @@unique([disputeEntryId, operatingImpactEntryId], map: "ProjectFundDisputeReplacement_entry_impact_key")
-  @@index([disputeEntryId], map: "ProjectFundDisputeReplacement_entry_idx")
 }
 
 // POL-11A 清分核心：稳定 case/event 标识与不可变版本分离，正式影响仍投影到 OperatingFact。
@@ -1509,7 +1510,6 @@ model ClearingReconciliationResolution {
   @@unique([decisionEventVersionId, intentItemNo])
   @@index([itemId, confirmedAt, effectiveCaseRevision])
   @@index([reversesResolutionId])
-  @@index([decisionEventVersionId])
 }
 
 model ClearingReconciliationDefinitionReversal {
@@ -1782,7 +1782,6 @@ model OperatingTakeoverRowMapping {
   @@unique([projectId, sourceType, sourceBusinessId, sourceVersion, sourceFingerprint], map: "OperatingTakeoverRowMapping_source_fingerprint_key")
   @@unique([id, manifestVersionId, projectId], map: "OperatingTakeoverRowMapping_envelope_scope_key")
   @@index([manifestVersionId, conflictGroupKey])
-  @@index([projectId, sourceType, sourceBusinessId])
   @@index([wageApprovedSourceVersionId])
   @@index([wageStatementReservationId])
   @@index([historicalWageSummaryAuthorityVersionId])
@@ -2069,7 +2068,6 @@ model HistoricalWageSummaryAuthorityVersion {
   @@unique([summaryBucketKey, revision], map: "HistoricalWageSummaryAuthorityVersion_bucket_revision_key")
   @@unique([employmentCompanyId, projectId, wageMonth, positionCategoryCode, revision], map: "HWSAuthority_business_revision_key")
   @@unique([supersedesVersionId], map: "HistoricalWageSummaryAuthorityVersion_direct_successor_key")
-  @@index([employmentCompanyId, projectId, wageMonth])
   @@index([lineageRootAuthorityVersionId])
 }
 
@@ -2651,6 +2649,7 @@ model ProjectMember {
 
   @@unique([projectId, userId, positionKey])
   @@index([userId, projectId])
+  @@index([positionKey, projectId], map: "ProjectMember_positionKey_projectId_idx")
 }
 
 // 项目花名册归属仅控制人员归属与项目可见性，不授予任何项目业务岗位。
@@ -2693,6 +2692,7 @@ model Contract {
   @@index([scenarioTemplateMappingId])
   @@index([projectId, voidedAt])
   @@index([ownerUserId, voidedAt, updatedAt])
+  @@index([projectId, updatedAt(sort: Desc)], map: "Contract_projectId_updatedAt_desc_idx")
 }
 
 model ContractVersion {
@@ -2995,9 +2995,7 @@ model ContractTakeover {
 
   @@unique([takeoverBatchId, importRowNo])
   @@index([projectId, takeoverStatus])
-  @@index([takeoverBatchId])
   @@index([contractId])
-  @@index([contractVersionId])
   @@index([takeoverStatus, updatedAt])
 }
 
@@ -3060,7 +3058,6 @@ model ContractTakeoverCorrection {
   createdAt                 DateTime  @default(now())
 
   @@index([projectId, takeoverId, createdAt])
-  @@index([takeoverId])
   @@index([takeoverId, correctionType, status])
   @@index([takeoverId, schemaVersion, status])
   @@index([targetHistoricalPaymentId])
@@ -3134,7 +3131,6 @@ model ContractTakeoverHistoricalPaymentAllocation {
   createdAt           DateTime @default(now())
 
   @@unique([historicalPaymentId, allocationOrder])
-  @@index([historicalPaymentId])
 }
 
 model ContractTakeoverHistoricalPaymentVoucher {
@@ -3146,7 +3142,6 @@ model ContractTakeoverHistoricalPaymentVoucher {
   createdAt           DateTime @default(now())
 
   @@unique([historicalPaymentId, displayOrder])
-  @@index([historicalPaymentId])
   @@index([uploadedByUserId])
 }
 
@@ -3159,7 +3154,6 @@ model ContractTakeoverSettlementEvidence {
   createdAt       DateTime @default(now())
 
   @@unique([takeoverId, displayOrder])
-  @@index([takeoverId])
   @@index([createdByUserId])
 }
 
@@ -3172,7 +3166,6 @@ model ContractTakeoverExcessEvidence {
   createdAt       DateTime @default(now())
 
   @@unique([takeoverId, displayOrder])
-  @@index([takeoverId])
   @@index([createdByUserId])
 }
 
@@ -3204,7 +3197,6 @@ model ContractTakeoverBalanceAccount {
   updatedAt    DateTime @updatedAt
 
   @@unique([takeoverId, balanceType])
-  @@index([takeoverId])
 }
 
 model ContractTakeoverBalanceEntry {
@@ -3312,6 +3304,7 @@ model ContractArchiveFile {
 
   @@unique([id, contractVersionId])
   @@index([contractVersionId, status])
+  @@index([createdAt(sort: Desc)], map: "ContractArchiveFile_createdAt_desc_idx")
 }
 
 model ContractArchiveEvidenceFile {
@@ -3826,6 +3819,8 @@ model SettlementArchiveFile {
   confirmedAt       DateTime?
   status            String
   createdAt         DateTime  @default(now())
+
+  @@index([createdAt(sort: Desc)], map: "SettlementArchiveFile_createdAt_desc_idx")
 }
 
 model PaymentRequest {
@@ -3873,7 +3868,9 @@ model PaymentRequest {
   @@index([affiliateSettlementFactId], map: "PaymentRequest_affiliateSettlementFactId_idx")
   @@index([status, updatedAt])
   @@index([projectId, status])
+  @@index([projectId, updatedAt(sort: Desc)], map: "PaymentRequest_projectId_updatedAt_desc_idx")
   @@index([contractVersionId])
+  @@index([paymentTermsVersionId], map: "PaymentRequest_paymentTermsVersionId_idx")
   @@index([settlementId])
 }
 
@@ -3914,6 +3911,8 @@ model PaymentExecution {
   fundMovementLegs               FundMovementLeg[]                           @relation("FundMovementLegPaymentExecution")
   refunds                        PaymentExecutionRefund[]
   corrections                    PaymentExecutionCorrection[]
+
+  @@index([createdAt(sort: Desc)], map: "PaymentExecution_createdAt_desc_idx")
 }
 
 // #400：实际退款是与原实付并列的真实资金事实，不覆盖原 PaymentExecution。
@@ -4169,7 +4168,6 @@ model FundExecutionCaseAxisSelection {
   createdAt                  DateTime @default(now())
 
   @@unique([fundExecutionCaseId, allocationLineNo, axis], map: "FundExecutionCaseAxisSelection_case_line_axis_key")
-  @@index([fundExecutionCaseId, allocationLineNo])
   @@index([originalAxisEffectId])
 }
 
@@ -4322,7 +4320,6 @@ model FundMovement {
   // nullable uniqueness still permits non-payment movements to omit it.
   @@unique([paymentExecutionId], map: "FundMovement_payment_execution_unique")
   @@index([status, updatedAt])
-  @@index([paymentExecutionId])
   @@index([sourceProjectId, beneficiaryProjectId])
   @@index([sourceCompanyEntityId, beneficiaryCompanyEntityId])
   @@index([profitAuthorizationId, status], map: "FundMovement_profit_authorization_status_idx")
@@ -4507,7 +4504,6 @@ model PaymentExecutionWagePayableBinding {
 
   @@unique([paymentExecutionId, wagePayableRefId], map: "PaymentExecutionWagePayableBinding_execution_ref_key")
   @@index([wagePayableRefId])
-  @@index([paymentExecutionId])
   @@index([projectId, debtorCompanyId])
 }
 
@@ -4541,7 +4537,6 @@ model PaymentExecutionAllocation {
   @@unique([paymentExecutionId, allocationType, allocationOrder], map: "PaymentExecutionAllocation_execution_type_order_key")
   @@unique([paymentExecutionId, allocationType, sourceRowId], map: "PaymentExecutionAllocation_execution_type_row_key")
   @@index([paymentRequestId])
-  @@index([contractId])
   @@index([settlementId])
   @@index([contractId, settlementId, stageId], map: "PaymentExecutionAllocation_contract_settlement_stage_idx")
 }
@@ -4635,7 +4630,6 @@ model SpotProcurementLine {
   createdAt            DateTime @default(now())
 
   @@unique([versionId, sortOrder])
-  @@index([versionId])
 }
 
 model SpotProcurementAttachment {
@@ -4816,7 +4810,6 @@ model SpotProcurementPaymentExecutionVoucher {
   createdAt          DateTime @default(now())
 
   @@unique([paymentExecutionId, sortOrder])
-  @@index([paymentExecutionId])
 }
 
 model SpotProcurementPaymentInvoice {
@@ -4857,7 +4850,6 @@ model SpotProcurementPaymentArchiveFile {
   createdAt DateTime @default(now())
 
   @@unique([archiveId, fileRole, sortOrder])
-  @@index([archiveId])
   @@index([fileId])
 }
 
@@ -4934,7 +4926,6 @@ model SupplierBalanceEntry {
   @@index([accountId, createdAt])
   @@index([reservationId])
   @@index([paymentId])
-  @@index([procurementId])
 }
 
 model VatRateOption {
@@ -5027,7 +5018,6 @@ model SpotProcurementReceiptLine {
   @@unique([receiptId, receiptRevisionNo, procurementId, procurementVersionId, procurementLineId])
   @@index([procurementId, procurementVersionId])
   @@index([procurementVersionId, procurementLineId])
-  @@index([receiptId, receiptRevisionNo])
 }
 
 model SpotProcurementReceiptPhoto {
@@ -5242,6 +5232,7 @@ model InvoiceAllocation {
   @@index([paymentId, invalidatedAt])
   @@index([receiptId, receiptRevisionNo])
   @@index([projectId, procurementId])
+  @@index([procurementId, invalidatedAt], map: "InvoiceAllocation_procurementId_invalidatedAt_idx")
 }
 
 model InvoiceClearingAllocation {
@@ -5363,6 +5354,7 @@ model NoInvoiceConfirmation {
   @@index([receiptId, receiptRevisionNo])
   @@index([paymentId])
   @@index([proofFileId])
+  @@index([procurementId, status], map: "NoInvoiceConfirmation_procurementId_status_idx")
 }
 
 model InvoiceExceptionConfirmation {
@@ -5400,6 +5392,7 @@ model InvoiceExceptionConfirmation {
   @@index([paymentId])
   @@index([invoiceLineId])
   @@index([proofFileId])
+  @@index([procurementId, status], map: "InvoiceExceptionConfirmation_procurementId_status_idx")
 }
 
 model FinanceRecord {
@@ -5416,6 +5409,7 @@ model FinanceRecord {
   createdAt               DateTime @default(now())
 
   @@index([projectExpenseRequestId])
+  @@index([paymentRequestId], map: "FinanceRecord_paymentRequestId_idx")
 }
 
 model ProjectExpenseRequest {
@@ -5598,7 +5592,6 @@ model ExpenseClaimLine {
   updatedAt        DateTime @updatedAt
 
   @@unique([expenseClaimId, sortOrder])
-  @@index([expenseClaimId])
 }
 
 // 费用附件是独立的、不复用旧 ProjectExpenseRequest 单附件字段的业务事实。
@@ -5618,7 +5611,6 @@ model ExpenseClaimAttachment {
   createdAt        DateTime  @default(now())
 
   @@index([expenseClaimId, removedAt, createdAt])
-  @@index([fileId])
 }
 
 // 公司补付是独立、只追加的实际付款事实；不复用旧项目支出实付记录。
@@ -6166,7 +6158,6 @@ model AssignedWageAuthorityLine {
 
   @@unique([authorityVersionId, wageMonth, coverageKind, coverageKey])
   @@unique([authorityVersionId, id], map: "AssignedWageAuthorityLine_authority_id_key")
-  @@index([projectId, constructionEnterpriseAssignmentId, wageMonth])
   @@index([coverageKey, wageMonth])
   @@index([affiliateCompanyContractId, wageMonth])
 }
@@ -6509,7 +6500,6 @@ model ProjectFinancingQuota {
 
   @@unique([id, projectId])
   @@index([projectId, validUntil])
-  @@index([attachmentFileId])
   @@index([terminationSignatureFileId])
   @@index([terminationSignatureVersionId])
 }
@@ -6626,6 +6616,8 @@ model ApprovalDelegation {
   createdAt    DateTime @default(now())
 
   @@index([toUserId, actionKey, resourceType, resourceId, enabled, startsAt, endsAt])
+  @@index([enabled, startsAt, endsAt], map: "ApprovalDelegation_enabled_startsAt_endsAt_idx")
+  @@index([fromUserId, enabled, startsAt, endsAt], map: "ApprovalDelegation_fromUser_enabled_window_idx")
 }
 
 model FileObject {
@@ -6655,6 +6647,8 @@ model FileObject {
   @@index([supersedesFileObjectId])
   @@index([purgeReceiptId])
   @@index([storageStatus])
+  @@index([storageStatus, createdAt], map: "FileObject_storageStatus_createdAt_idx")
+  @@index([uploadedByUserId, createdAt], map: "FileObject_uploadedByUserId_createdAt_idx")
   @@index([objectKey], map: "FileObject_objectKey_direct_retention_idx")
 }
 
@@ -6712,6 +6706,8 @@ model AuditLog {
   @@index([businessType, businessId, action, createdAt])
   @@index([businessType, action, createdAt])
   @@index([actorUserId, createdAt])
+  @@index([createdAt(sort: Desc)], map: "AuditLog_createdAt_desc_idx")
+  @@index([action, createdAt(sort: Desc)], map: "AuditLog_action_createdAt_desc_idx")
 }
 
 model ContractBusinessTemplate {
@@ -7180,6 +7176,9 @@ model ContractGeneratedDocument {
   completedAt             DateTime?
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
+
+  @@index([contractVersionId, purpose, status, sourceRevision(sort: Desc)], map: "ContractGeneratedDocument_ver_purpose_status_rev_idx")
+  @@index([purpose, status], map: "ContractGeneratedDocument_purpose_status_idx")
 }
 
 model ContractOfflineRevision {
@@ -7686,7 +7685,6 @@ model InterEntityRelationshipEntry {
   @@index([adjustsEntryId])
   @@index([originalDebtorCompanyId, creditorCompanyId, createdAt])
   @@index([paymentExecutionId])
-  @@index([settlementCaseId])
   @@index([fundExecutionId, fundExecutionCaseId])
   @@index([executionAllocationLineId])
 }
@@ -7849,7 +7847,6 @@ model ActualPurchaseBatchLine {
   batch ActualPurchaseBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([batchId, sortOrder])
-  @@index([batchId])
 }
 
 model ActualPurchaseBatchCorrection {
@@ -8111,6 +8108,9 @@ model CompanyTransfer {
 
   @@index([sourceProjectId, status])
   @@index([destinationProjectId, status])
+  @@index([status, createdAt(sort: Desc)], map: "CompanyTransfer_status_createdAt_desc_idx")
+  @@index([sourceCompanyId, status], map: "CompanyTransfer_sourceCompanyId_status_idx")
+  @@index([destinationCompanyId, status], map: "CompanyTransfer_destinationCompanyId_status_idx")
 }
 
 model CompanyTransferEvent {
@@ -8135,6 +8135,8 @@ model CompanyTransferEvent {
   @@index([transferId, kind])
   @@index([outgoingEventId])
   @@index([returnedIncomingEventId])
+  @@index([transferId, occurredAt], map: "CompanyTransferEvent_transferId_occurredAt_idx")
+  @@index([occurredAt(sort: Desc)], map: "CompanyTransferEvent_occurredAt_desc_idx")
 }
 
 model CompanyTransferBankClaim {
@@ -8592,4 +8594,24 @@ model TemporaryContractAdvanceExpenseConversion {
   advance            TemporaryContractAdvance @relation(fields: [temporaryAdvanceId], references: [id], onDelete: Restrict)
 
   @@index([temporaryAdvanceId, status])
+}
+
+model DutyNotificationOutbox {
+  id             String    @id @default(uuid())
+  dedupeKey      String    @unique
+  noticeKind     String
+  sourceTable    String
+  sourceIntentId String
+  businessId     String?
+  status         String    @default("pending")
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime  @default(now())
+  lockedAt       DateTime?
+  dispatchedAt   DateTime?
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, nextAttemptAt, id], map: "DutyNotificationOutbox_status_nextAttemptAt_id_idx")
+  @@index([noticeKind, status, nextAttemptAt], map: "DutyNotificationOutbox_kind_status_nextAttemptAt_idx")
 }

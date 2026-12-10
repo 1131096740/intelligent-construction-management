@@ -213,7 +213,11 @@
             </t-tag>
           </template>
           <template #reference="{ row }">
-            <span class="jg-mono-code">{{ row.reference || "—" }}</span>
+            <JgBusinessRecordLink
+              :to="rowDetailTarget(row)"
+              :label="row.reference || '—'"
+              mono
+            />
           </template>
           <template #amount="{ row }">
             <strong class="jg-money">{{ formatRowAmount(row) }}</strong>
@@ -231,12 +235,10 @@
             </t-tag>
           </template>
           <template #operation="{ row }">
-            <t-link
-              theme="primary"
-              @click="openRowDetail(row)"
-            >
-              {{ row.relationship === "owner" ? "查看 / 补充协议" : "查看详情" }}
-            </t-link>
+            <JgBusinessRecordLink
+              :to="rowDetailTarget(row)"
+              :label="row.relationship === 'owner' ? '查看 / 补充协议' : '查看详情'"
+            />
           </template>
         </t-table>
 
@@ -254,7 +256,6 @@
 import type { ContractRelationship, ContractRelationshipLedger, ContractRelationshipLedgerRow } from "@jiangkong/shared-domain";
 import { MessagePlugin, type PrimaryTableCol } from "tdesign-vue-next";
 import { computed, onMounted, reactive, ref } from "vue";
-import { useRouter } from "vue-router";
 import {
   exportContractRelationshipLedger,
   fetchContractRelationshipLedger,
@@ -264,6 +265,7 @@ import { fetchProjects, saveBlob } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import EmptyBusinessState from "../../../components/EmptyBusinessState.vue";
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import { centsTextToYuanText } from "../../../lib/money";
 
@@ -274,7 +276,6 @@ defineProps<{
   canExportLedger: boolean;
 }>();
 
-const router = useRouter();
 const loading = ref(false);
 const exporting = ref(false);
 const loadError = ref("");
@@ -438,7 +439,7 @@ function toggleCategoryCard(key: MainCategory) {
   filters.relationship = filters.relationship === key ? "" : key;
 }
 
-function openRowDetail(row: ContractRelationshipLedgerRow) {
+function rowDetailTarget(row: ContractRelationshipLedgerRow): string {
   const fallback =
     row.relationship === "owner"
       ? `/合同工作台/已签补录?type=owner&projectId=${encodeURIComponent(row.projectId)}`
@@ -447,8 +448,7 @@ function openRowDetail(row: ContractRelationshipLedgerRow) {
         : row.relationship === "upward"
           ? `/合同工作台/已签补录?type=upward&projectId=${encodeURIComponent(row.projectId)}`
           : "/合同工作台";
-  const target = row.detailPath && !row.detailPath.startsWith("/项目经营") ? row.detailPath : fallback;
-  void router.push(target);
+  return row.detailPath && !row.detailPath.startsWith("/项目经营") ? row.detailPath : fallback;
 }
 
 async function loadLedger() {

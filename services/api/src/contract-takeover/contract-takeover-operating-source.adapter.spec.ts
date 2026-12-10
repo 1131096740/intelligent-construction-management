@@ -273,6 +273,88 @@ describe("ContractTakeoverHistoricalPaymentOperatingSourceAdapter", () => {
     ]);
   });
 
+  it("maps Option A simple upward opening received (signingSubjectType=our_company + isHistoricalUpwardDraft) to receivable_decrease (#682)", async () => {
+    const adapter = new ContractTakeoverHistoricalPaymentOperatingSourceAdapter();
+    const activatedAt = new Date("2026-12-10T08:00:00.000Z");
+    const tx = historicalPaymentTx();
+    tx.contractTakeover.findFirst.mockResolvedValue({
+      id: "takeover-upward-opt-a",
+      projectId: "project-1",
+      takeoverBatchId: null,
+      contractId: "contract-3",
+      contractVersionId: "version-3",
+      paymentTermsVersionId: "terms-3",
+      takeoverLevel: "A",
+      activatedAt,
+      activatedByUserId: "director-1",
+      confirmedByUserId: "director-1",
+      historicalInitialSettlementId: "initial-settlement-upward-opt-a",
+      historicalSettledCents: 2_915_000n,
+      historicalPaidCents: 2_915_000n,
+      historicalAdvancePaidCents: 0n,
+      historicalBalanceConfirmedAt: activatedAt
+    });
+    tx.contractTakeoverHistoricalPayment.findFirst = jest.fn().mockResolvedValue(null);
+    tx.contract.findUnique.mockResolvedValue({
+      code: "DS-2026-002",
+      name: "管材购销对上合同",
+      counterparty: "我方公司",
+      contractTypeKey: "material_purchase"
+    });
+    tx.contractVersion.findUnique.mockResolvedValue({
+      signingSubjectType: "our_company",
+      draftData: {
+        historicalTakeover: true,
+        relationship: "upward",
+        simpleTakeover: { entry: "simple_takeover" },
+        historicalUpwardAuthority: {
+          affiliate: {
+            assignmentId: "affiliate-assignment-1",
+            businessPartyVersionId: "affiliate-version-1",
+            name: "施工企业甲"
+          },
+          companyEntityId: "company-1",
+          companyEntityVersionId: "company-version-1",
+          companyName: "我方公司"
+        }
+      },
+      companyEntityIdSnapshot: "company-1",
+      companyEntityVersionId: "company-version-1",
+      companyEntityNameSnapshot: "我方公司",
+      affiliateAssignmentId: null,
+      affiliateBusinessPartyVersionId: null,
+      affiliateNameSnapshot: null
+    });
+    tx.contractPartySnapshot.findFirst.mockResolvedValue({
+      businessPartyVersionId: null,
+      snapshot: { name: "我方公司" }
+    });
+
+    const snapshot = await adapter.readSourceSnapshot(tx as never, {
+      projectId: "project-1",
+      sourceType: CONTRACT_TAKEOVER_HISTORICAL_PAYMENT_SOURCE_TYPE,
+      sourceBusinessId: simpleTakeoverOpeningPaidSourceBusinessId("takeover-upward-opt-a")
+    });
+    expect(snapshot).not.toBeNull();
+    const mapped = adapter.toOperatingFactInput(snapshot!);
+    expect(mapped.input).toEqual(
+      expect.objectContaining({
+        factKind: "fund_movement",
+        operatingLevel: "participating_company",
+        direction: "inflow",
+        amountCents: 2_915_000n
+      })
+    );
+    expect(mapped.input.impacts).toEqual([
+      expect.objectContaining({
+        impactKind: "receivable_decrease",
+        amountCents: 2_915_000n,
+        direction: "decrease",
+        impactSnapshot: { relationship: "upward", projectConsolidation: "exclude_internal" }
+      })
+    ]);
+  });
+
   it.each(["NONE", "C"])(
     "maps an activated %s-level historical payment into the formal operating ledger",
     async (level) => {

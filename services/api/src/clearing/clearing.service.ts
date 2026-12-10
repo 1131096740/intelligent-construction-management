@@ -28,6 +28,7 @@ import { activeScopedApprovalDelegatorIds } from "../approval/active-approval-de
 import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import {
   OperatingLedgerService,
   type AppendOperatingFactInput,
@@ -2603,9 +2604,7 @@ export class ClearingService {
   }
 
   private serializable<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(work, {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable
-    });
+    return withSerializableRetry(this.prisma, work);
   }
 }
 

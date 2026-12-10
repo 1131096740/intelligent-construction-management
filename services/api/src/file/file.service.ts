@@ -36,9 +36,14 @@ import {
   type RoleKey
 } from "@jiangkong/shared-domain";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
-import { lstat, mkdir, open, realpath, rm } from "node:fs/promises";
+import { constants as fsConstants, createReadStream } from "node:fs";
+import { lstat, mkdir, open, realpath, rm, stat } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as NodeWebReadableStream } from "node:stream/web";
+import { zipExportConcurrencyGate } from "../common/concurrency-gate";
+import { fileContentDisposition } from "./download-content-disposition";
 import { AuditService } from "../audit/audit.service";
 import { CompanyRoleResolverService } from "../auth/company-role-resolver.service";
 import { PrismaService } from "../database/prisma.service";
@@ -64,7 +69,8 @@ import { isSignedSettlementFileMime, isSignedSettlementObjectKey, signedSettleme
 import {
   archivePackageFileName,
   assertArchivePackageSelection,
-  buildArchivePackageBuffer
+  buildArchivePackageBuffer,
+  createArchivePackageStream
 } from "./archive-package";
 
 export interface UploadPrivateFileInput {
@@ -87,6 +93,15 @@ export interface UploadPrivateFileInput {
     claimToken: string;
   };
 }
+
+export type UploadPrivateFileFromTempFileInput = Omit<UploadPrivateFileInput, "buffer"> & {
+  /** Temp file written by Multer hybrid diskStorage for large (>5 MiB) uploads; cleaned up unconditionally in finally. */
+  tempFilePath: string;
+};
+
+type UploadPrivateFileInternalInput =
+  | (UploadPrivateFileInput & { tempFilePath?: undefined })
+  | (UploadPrivateFileFromTempFileInput & { buffer?: undefined });
 
 // A definite provider rejection of PUT cannot have created an object. Keep it
 // distinct from an interrupted/ambiguous write, which still requires cleanup.
@@ -156,6 +171,54 @@ export interface InternalFileBuffer {
   file: FileObject;
   buffer: Buffer;
 }
+
+export interface InternalFileStream {
+  file: FileObject;
+  stream: Readable;
+}
+
+export type PrivateFileDownloadResult =
+  | {
+      mode: "stream";
+      file: FileObject;
+      stream: Readable;
+      accessMode: FileTicketAccessMode;
+    }
+  | {
+      mode: "buffer";
+      file: FileObject;
+      buffer: Buffer;
+      accessMode: FileTicketAccessMode;
+    }
+  | {
+      mode: "redirect";
+      file: FileObject;
+      presignedUrl: string;
+      expiresAt: string;
+      accessMode: FileTicketAccessMode;
+    };
+
+export type PresignedDownloadResponse =
+  | {
+      delivery: "presigned_cos";
+      fileId: string;
+      fileName: string;
+      mimeType: string;
+      sizeBytes: number;
+      expiresAt: string;
+      presignedUrl: string;
+      accessMode: FileTicketAccessMode;
+    }
+  | {
+      delivery: "stream";
+      fileId: string;
+      fileName: string;
+      mimeType: string;
+      sizeBytes: number;
+      expiresAt: string;
+      downloadUrl: string;
+      accessMode: FileTicketAccessMode;
+    };
 
 export interface ApprovalFormArchiveAnchorInput {
   pdfDocumentId: string;
@@ -442,6 +505,230 @@ export class PrivateFileStorage implements OnModuleInit {
     }
   }
 
+  isCosEnabled(): boolean {
+    return this.useCos();
+  }
+
+  async writeFromFile(objectKey: string, filePath: string, sizeBytes: number): Promise<void> {
+    this.resolveObjectKey(objectKey);
+    if (this.useCos()) {
+      await this.cosUploadFromFile(objectKey, filePath, sizeBytes);
+      return;
+    }
+
+    const { parent, target } = await this.resolveLocalTarget(objectKey, true, "write");
+    let canonicalParent: string;
+    try {
+      canonicalParent = await realpath(parent);
+    } catch {
+      throw new Error("本地文件存储路径校验失败");
+    }
+    await this.assertCanonicalLocalPath(parent, canonicalParent, true);
+
+    try {
+      const targetStat = await lstat(target);
+      if (targetStat.isSymbolicLink()) {
+        throw new InvalidPrivateFilePathError();
+      }
+      if (!targetStat.isFile()) {
+        throw new Error("本地文件写入失败");
+      }
+    } catch (error) {
+      if (error instanceof InvalidPrivateFilePathError) throw error;
+      if (!isFileNotFoundError(error)) {
+        throw new Error("本地文件写入失败");
+      }
+    }
+
+    let handle: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+      handle = await open(
+        target,
+        fsConstants.O_WRONLY |
+          fsConstants.O_CREAT |
+          fsConstants.O_TRUNC |
+          fsConstants.O_NOFOLLOW,
+        0o600
+      );
+      const openedStat = await handle.stat();
+      if (!openedStat.isFile()) {
+        throw new Error("本地文件写入失败");
+      }
+      const sourceStream = createReadStream(filePath, { highWaterMark: 64 * 1024 });
+      const targetStream = handle.createWriteStream({ autoClose: true, highWaterMark: 64 * 1024 });
+      handle = undefined; // Ownership transferred to targetStream (autoClose: true).
+      await pipeline(sourceStream, targetStream);
+    } catch (error) {
+      if (hasErrorCode(error, "ELOOP")) {
+        throw new InvalidPrivateFilePathError();
+      }
+      if (error instanceof InvalidPrivateFilePathError) throw error;
+      throw new Error("本地文件写入失败");
+    } finally {
+      await handle?.close().catch(() => undefined);
+    }
+  }
+
+  async openReadStream(objectKey: string, options: { signal?: AbortSignal } = {}): Promise<Readable> {
+    this.resolveObjectKey(objectKey);
+    if (this.useCos()) {
+      const response = await this.cosResponse("GET", objectKey, undefined, undefined, options.signal);
+      if (response.body) {
+        const stream = Readable.fromWeb(response.body as unknown as NodeWebReadableStream<Uint8Array>);
+        if (options.signal) {
+          const onAbort = () => stream.destroy(new Error("文件读取已取消"));
+          if (options.signal.aborted) {
+            onAbort();
+          } else {
+            options.signal.addEventListener("abort", onAbort, { once: true });
+            stream.once("close", () => options.signal?.removeEventListener("abort", onAbort));
+          }
+        }
+        return stream;
+      }
+      return Readable.from([Buffer.from(await response.arrayBuffer())]);
+    }
+
+    const { target } = await this.resolveLocalTarget(objectKey, false, "read");
+    let canonicalTarget: string;
+    try {
+      const targetStat = await lstat(target);
+      if (targetStat.isSymbolicLink()) {
+        throw new InvalidPrivateFilePathError();
+      }
+      if (!targetStat.isFile()) {
+        throw new Error("本地文件读取失败");
+      }
+      canonicalTarget = await realpath(target);
+    } catch (error) {
+      if (error instanceof InvalidPrivateFilePathError) throw error;
+      throw new Error("本地文件读取失败");
+    }
+
+    await this.assertCanonicalLocalPath(target, canonicalTarget, false);
+
+    let handle: Awaited<ReturnType<typeof open>> | undefined;
+    try {
+      handle = await open(canonicalTarget, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+      const openedStat = await handle.stat();
+      if (!openedStat.isFile()) {
+        throw new Error("本地文件读取失败");
+      }
+      const stream = handle.createReadStream({ highWaterMark: 64 * 1024, autoClose: true });
+      if (options.signal) {
+        const onAbort = () => stream.destroy(new Error("文件读取已取消"));
+        if (options.signal.aborted) {
+          onAbort();
+        } else {
+          options.signal.addEventListener("abort", onAbort, { once: true });
+          stream.once("close", () => options.signal?.removeEventListener("abort", onAbort));
+        }
+      }
+      handle = undefined; // Ownership transferred to stream (autoClose: true).
+      return stream;
+    } catch (error) {
+      await handle?.close().catch(() => undefined);
+      if (hasErrorCode(error, "ELOOP")) {
+        throw new InvalidPrivateFilePathError();
+      }
+      if (error instanceof InvalidPrivateFilePathError) throw error;
+      throw new Error("本地文件读取失败");
+    }
+  }
+
+  /**
+   * Generates a short-lived Tencent COS presigned GET URL (60-300s) with response headers.
+   * Caller MUST complete real-time authorization and write audit logs before invoking this.
+   */
+  createPresignedGetUrl(
+    objectKey: string,
+    options: {
+      originalName: string;
+      mimeType?: string;
+      accessMode?: FileTicketAccessMode;
+      ttlSeconds?: number;
+    }
+  ): { url: string; expiresAt: string } | null {
+    this.resolveObjectKey(objectKey);
+    if (!this.useCos()) {
+      return null;
+    }
+
+    const bucket = this.requiredEnv("COS_BUCKET");
+    const region = this.requiredEnv("COS_REGION");
+    const secretId = this.requiredEnv("COS_SECRET_ID");
+    const secretKey = this.requiredEnv("COS_SECRET_KEY");
+    const sessionToken = this.cosSessionToken();
+    if ([bucket, region].some((label) => label.length > 63 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u.test(label))) {
+      throw new Error(this.cosFailureMessage("GET"));
+    }
+
+    const configuredTtl = Number(process.env.COS_PRESIGNED_GET_TTL_SECONDS ?? 120);
+    const requestedTtl = options.ttlSeconds ?? (Number.isFinite(configuredTtl) ? configuredTtl : 120);
+    const ttlSeconds = Math.min(300, Math.max(60, Math.floor(requestedTtl)));
+    const nowSec = Math.floor(Date.now() / 1000);
+    const expiresSec = nowSec + ttlSeconds;
+    const keyTime = `${nowSec};${expiresSec}`;
+    const host = `${bucket}.cos.${region}.myqcloud.com`;
+    const canonicalPath = `/${objectKey}`;
+    const requestPath = canonicalPath.split("/").map(encodeCosUriPart).join("/");
+
+    const disposition = fileContentDisposition(
+      options.originalName,
+      options.accessMode === "preview" ? "inline" : "attachment"
+    );
+    const queryEntries: Array<[string, string]> = [
+      ["response-cache-control", "private, no-store"],
+      ["response-content-disposition", disposition]
+    ];
+    if (options.mimeType?.trim()) {
+      queryEntries.push(["response-content-type", options.mimeType.trim()]);
+    }
+    if (sessionToken) {
+      queryEntries.push(["x-cos-security-token", sessionToken]);
+    }
+    queryEntries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+    const urlParamList = queryEntries.map(([key]) => key).join(";");
+    const httpParameters = queryEntries
+      .map(([key, value]) => `${key}=${encodeCosUriPart(value)}`)
+      .join("&");
+    const httpString = [
+      "get",
+      canonicalPath,
+      httpParameters,
+      `host=${encodeCosUriPart(host)}`,
+      ""
+    ].join("\n");
+    const stringToSign = [
+      "sha1",
+      keyTime,
+      createHash("sha1").update(httpString).digest("hex"),
+      ""
+    ].join("\n");
+    const signKey = createHmac("sha1", secretKey).update(keyTime).digest("hex");
+    const signature = createHmac("sha1", signKey).update(stringToSign).digest("hex");
+
+    // Tencent COS V5 requires literal `;` delimiters in q-sign-time, q-key-time, and q-url-param-list.
+    const signedParams = [
+      httpParameters,
+      "q-sign-algorithm=sha1",
+      `q-ak=${encodeCosUriPart(secretId)}`,
+      `q-sign-time=${keyTime}`,
+      `q-key-time=${keyTime}`,
+      "q-header-list=host",
+      `q-url-param-list=${urlParamList}`,
+      `q-signature=${signature}`
+    ]
+      .filter(Boolean)
+      .join("&");
+
+    return {
+      url: `https://${host}${requestPath}?${signedParams}`,
+      expiresAt: new Date(expiresSec * 1000).toISOString()
+    };
+  }
+
   async read(objectKey: string) {
     this.resolveObjectKey(objectKey);
     if (this.useCos()) {
@@ -697,8 +984,99 @@ export class PrivateFileStorage implements OnModuleInit {
     return Buffer.from(await response.arrayBuffer());
   }
 
+  private combinedCosSignal(externalSignal?: AbortSignal): AbortSignal {
+    const timeoutSignal = AbortSignal.timeout(this.cosRequestTimeoutMs());
+    if (!externalSignal) return timeoutSignal;
+    return typeof AbortSignal.any === "function"
+      ? AbortSignal.any([timeoutSignal, externalSignal])
+      : externalSignal;
+  }
+
+  private async hashFileMd5Base64(filePath: string): Promise<string> {
+    const hash = createHash("md5");
+    await new Promise<void>((resolveStream, rejectStream) => {
+      const stream = createReadStream(filePath, { highWaterMark: 64 * 1024 });
+      stream.on("data", (chunk) => hash.update(chunk));
+      stream.on("error", rejectStream);
+      stream.on("end", () => resolveStream());
+    });
+    return hash.digest("base64");
+  }
+
+  private async cosUploadFromFile(objectKey: string, filePath: string, sizeBytes: number): Promise<void> {
+    const bucket = this.requiredEnv("COS_BUCKET");
+    const region = this.requiredEnv("COS_REGION");
+    const sessionToken = this.cosSessionToken();
+    if (sessionToken &&
+        [bucket, region].some((label) => label.length > 63 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u.test(label))) {
+      throw new Error(this.cosFailureMessage("PUT"));
+    }
+    const host = `${bucket}.cos.${region}.myqcloud.com`;
+    const canonicalPath = `/${objectKey}`;
+    const requestPath = encodeURI(canonicalPath);
+    const putHeaders: Record<string, string> = {
+      "Content-MD5": await this.hashFileMd5Base64(filePath)
+    };
+    const sseAlgorithm = this.cosServerSideEncryption();
+    if (sseAlgorithm) {
+      putHeaders["x-cos-server-side-encryption"] = sseAlgorithm;
+    }
+    const signedHeaders: Record<string, string> = {
+      host,
+      ...Object.fromEntries(
+        Object.entries(putHeaders).map(([key, value]) => [key.toLowerCase(), value])
+      )
+    };
+    const fileStream = createReadStream(filePath, { highWaterMark: 64 * 1024 });
+    let response: Response;
+    try {
+      const fetchInit: RequestInit & { duplex: "half" } = {
+        method: "PUT",
+        headers: {
+          Authorization: this.cosAuthorization("PUT", canonicalPath, signedHeaders),
+          Host: host,
+          "Content-Length": String(sizeBytes),
+          ...putHeaders,
+          ...(sessionToken ? { "x-cos-security-token": sessionToken } : {})
+        },
+        body: Readable.toWeb(fileStream) as unknown as BodyInit,
+        duplex: "half",
+        ...(sessionToken ? { redirect: "error" as const } : {}),
+        signal: AbortSignal.timeout(this.cosRequestTimeoutMs())
+      };
+      response = await fetch(`https://${host}${requestPath}`, fetchInit);
+    } catch {
+      fileStream.destroy();
+      this.logger.error({
+        event: "private_file_cos_request_failed",
+        operation: this.cosOperationName("PUT"),
+        failureType: "传输失败",
+        objectKeyFingerprint: this.objectKeyFingerprint(objectKey)
+      });
+      throw new Error(this.cosFailureMessage("PUT"));
+    }
+
+    if (!response.ok) {
+      const diagnostics = await this.cosResponseDiagnostics(response);
+      this.logger.error({
+        event: "private_file_cos_request_failed",
+        operation: this.cosOperationName("PUT"),
+        statusCode: response.status,
+        cosErrorCode: diagnostics.errorCode,
+        cosRequestId: diagnostics.requestId,
+        objectKeyFingerprint: this.objectKeyFingerprint(objectKey)
+      });
+      if (response.status === 451) {
+        const message = "资料存储服务当前受限，暂时无法上传。请联系管理员检查服务状态，恢复后重试。";
+        throw new RejectedPrivateFileUploadException(message);
+      }
+      throw new Error(this.cosFailureMessage("PUT"));
+    }
+    await response.body?.cancel().catch(() => undefined);
+  }
+
   private async cosResponse(method: "DELETE" | "GET" | "PUT", objectKey: string, body?: Buffer,
-    versioned?: { generation?: string }) {
+    versioned?: { generation?: string }, externalSignal?: AbortSignal) {
     // ponytail: direct COS XML operations; switch to SDK when multipart/resumable upload matters.
     const bucket = this.requiredEnv("COS_BUCKET");
     const region = this.requiredEnv("COS_REGION");
@@ -746,7 +1124,7 @@ export class PrivateFileStorage implements OnModuleInit {
         },
         body: body ? new Uint8Array(body.buffer as ArrayBuffer, body.byteOffset, body.byteLength) : undefined,
         ...(versioned || sessionToken ? { redirect: "error" as const } : {}),
-        signal: AbortSignal.timeout(this.cosRequestTimeoutMs())
+        signal: this.combinedCosSignal(externalSignal)
       });
     } catch {
       this.logger.error({
@@ -986,11 +1364,47 @@ export class FileService {
   async uploadPrivateFile(input: UploadPrivateFileInput & { signedSettlementProjectId: string }): Promise<Pick<FileObject, "id" | "originalName" | "mimeType">>;
   async uploadPrivateFile(input: UploadPrivateFileInput & { signedSettlementProjectId?: undefined }): Promise<FileObject>;
   async uploadPrivateFile(input: UploadPrivateFileInput) {
+    return this.uploadPrivateFileInternal(input);
+  }
+
+  async uploadPrivateFileFromTempFile(
+    input: UploadPrivateFileFromTempFileInput & { signedSettlementProjectId: string }
+  ): Promise<Pick<FileObject, "id" | "originalName" | "mimeType">>;
+  async uploadPrivateFileFromTempFile(
+    input: UploadPrivateFileFromTempFileInput & { signedSettlementProjectId?: undefined }
+  ): Promise<FileObject>;
+  async uploadPrivateFileFromTempFile(input: UploadPrivateFileFromTempFileInput) {
+    try {
+      return await this.uploadPrivateFileInternal(input);
+    } finally {
+      await rm(input.tempFilePath, { force: true }).catch(() => undefined);
+    }
+  }
+
+  private async computeFileSha256(filePath: string): Promise<string> {
+    const hash = createHash("sha256");
+    const stream = createReadStream(filePath, { highWaterMark: 64 * 1024 });
+    for await (const chunk of stream) {
+      hash.update(chunk as Buffer);
+    }
+    return hash.digest("hex");
+  }
+
+  private async uploadPrivateFileInternal(input: UploadPrivateFileInternalInput) {
     if (!input.uploadedByUserId.trim()) {
       throw new BadRequestException("上传人信息缺失，请重新登录后再上传资料");
     }
 
-    if (!input.buffer.length || input.sizeBytes <= 0) {
+    const tempFilePath = input.tempFilePath;
+    if (tempFilePath) {
+      const fileStat = await stat(tempFilePath).catch(() => null);
+      if (!fileStat || !fileStat.isFile() || fileStat.size <= 0 || input.sizeBytes <= 0) {
+        throw new BadRequestException("上传文件为空，请重新选择资料文件");
+      }
+      if (fileStat.size !== input.sizeBytes) {
+        throw new BadRequestException("上传文件不完整，请重新上传资料文件");
+      }
+    } else if (!input.buffer?.length || input.sizeBytes <= 0) {
       throw new BadRequestException("上传文件为空，请重新选择资料文件");
     }
 
@@ -1026,7 +1440,9 @@ export class FileService {
     if (settlementClaimToken && !UUID_V4_PATTERN.test(settlementClaimToken)) {
       throw new BadRequestException("结算签名合成任务令牌无效，请重新发起生成");
     }
-    const contentSha256 = createHash("sha256").update(input.buffer).digest("hex");
+    const contentSha256 = tempFilePath
+      ? await this.computeFileSha256(tempFilePath)
+      : createHash("sha256").update(input.buffer!).digest("hex");
     const signedSettlementPrefix = input.signedSettlementProjectId === undefined
       ? null
       : signedSettlementUploadPrefix(input.signedSettlementProjectId);
@@ -1108,7 +1524,11 @@ export class FileService {
       }
     };
     try {
-      await this.storage.write(objectKey, input.buffer);
+      if (tempFilePath) {
+        await this.storage.writeFromFile(objectKey, tempFilePath, input.sizeBytes);
+      } else {
+        await this.storage.write(objectKey, input.buffer!);
+      }
     } catch (storageError) {
       if (storageError instanceof RejectedPrivateFileUploadException) throw storageError;
       if (attemptOwnsObjectKey) {
@@ -1651,6 +2071,373 @@ export class FileService {
     };
   }
 
+  /**
+   * Streams selected files directly into a STORE ZIP response under the global ZIP concurrency cap,
+   * avoiding loading up to 200 MiB into Node RAM.
+   */
+  async createDownloadPackageStream(
+    fileIds: readonly string[],
+    actorUserId: string,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<{ stream: Readable; fileName: string; fileCount: number; totalBytes: number }> {
+    if (!actorUserId.trim()) {
+      throw new ForbiddenException("下载人信息缺失，请重新登录后再打包下载资料");
+    }
+    const ids = normalizePackageFileIds(fileIds);
+    assertArchivePackageSelection(ids.map((id) => ({ id, sizeBytes: 0 })));
+    const checked = await this.prisma.$transaction(async (tx) => {
+      const files = await tx.fileObject.findMany({ where: { id: { in: ids } } });
+      const ordered = orderPackageFiles(ids, files);
+      assertArchivePackageSelection(ordered);
+      const generations = new Map<string, string | null>();
+      for (const file of ordered) {
+        if (file.storageStatus !== "active") {
+          throw new BadRequestException("资料文件当前不可用，请联系管理员核对文件状态");
+        }
+        const access = await this.assertCanDownloadFileObject(tx, file, actorUserId, undefined, "ticket");
+        generations.set(
+          file.id,
+          await this.archiveDownloadGeneration(
+            tx, file, actorUserId, "consume", access?.businessType === "contract_economic_review"
+          )
+        );
+      }
+      return { ordered, generations };
+    });
+
+    const releaseGate = await zipExportConcurrencyGate.acquire({ signal: options.signal });
+    const fileName = archivePackageFileName();
+    const totalBytes = checked.ordered.reduce((total, file) => total + file.sizeBytes, 0);
+    const packageId = randomUUID();
+
+    try {
+      await this.prisma.$transaction((tx) => this.audit.record(tx, {
+        actorUserId,
+        action: "file.package.download",
+        businessType: "file_package",
+        businessId: packageId,
+        metadata: {
+          packageId,
+          fileName,
+          fileCount: checked.ordered.length,
+          totalBytes,
+          fileIds: checked.ordered.map((file) => file.id)
+        }
+      }));
+
+      const stream = createArchivePackageStream(
+        checked.ordered.map((file) => {
+          const generation = checked.generations.get(file.id) ?? null;
+          return {
+            fileName: file.originalName,
+            sizeBytes: file.sizeBytes,
+            expectedSha256: generation === null ? (file.contentSha256 ?? undefined) : undefined,
+            open: async (signal?: AbortSignal) => {
+              if (generation !== null) {
+                return this.readPinnedArchiveBuffer(file, generation);
+              }
+              return this.openVerifiedFileReadStream(file, { signal });
+            }
+          };
+        }),
+        {
+          signal: options.signal,
+          onFinally: releaseGate
+        }
+      );
+
+      return {
+        stream,
+        fileName,
+        fileCount: checked.ordered.length,
+        totalBytes
+      };
+    } catch (error) {
+      releaseGate();
+      throw error;
+    }
+  }
+
+  /**
+   * Authorizes a private file download/preview, records the audit log FIRST, and issues a short-lived
+   * COS presigned GET URL when eligible (standard COS file, non-pinned V2 archive, non-wage).
+   * Falls back cleanly to a signed backend streaming URL when local storage or pinned verification is required.
+   */
+  async createPresignedDownload(
+    fileId: string,
+    input: CreateFileDownloadTicketInput
+  ): Promise<PresignedDownloadResponse> {
+    if (!input.actorUserId.trim()) {
+      throw new BadRequestException("下载人信息缺失，请重新登录后再下载资料");
+    }
+    const downloadReason = normalizeDownloadReason(input.downloadReason);
+    const accessMode = input.accessMode ?? "download";
+    const delegatorUserId = normalizeOptionalDelegatorUserId(input.delegatorUserId);
+
+    const authorized = await this.withWageDeniedAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
+      const found = await tx.fileObject.findUnique({ where: { id: fileId } });
+      if (!found) {
+        throw new Error("资料文件不存在或已被移除");
+      }
+      if (found.storageStatus !== "active") {
+        throw new BadRequestException("资料文件当前不可用，请联系管理员核对文件状态");
+      }
+      const access = await this.assertCanDownloadFileObject(
+        tx,
+        found,
+        input.actorUserId,
+        delegatorUserId,
+        "ticket"
+      );
+      const actor = await tx.user.findUnique({
+        where: { id: input.actorUserId },
+        select: { isActive: true, mustChangePassword: true }
+      });
+      if (!actor?.isActive) {
+        throw new ForbiddenException("当前账号已停用或不存在，不能下载资料");
+      }
+      if (actor.mustChangePassword) {
+        throw new ForbiddenException("请先修改初始密码后再下载资料");
+      }
+      if (accessMode === "preview" && !(await this.canPreviewPrivateFile(tx, found))) {
+        throw new BadRequestException("仅 PDF 文件、费用附件图片或已归档合同图片扫描件支持在线预览，请下载原文件查看");
+      }
+      const generation = await this.archiveDownloadGeneration(
+        tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
+      );
+      return { file: found, access, generation };
+    }), downloadReason);
+
+    const { file, access, generation } = authorized;
+    const effectiveName = access?.businessType === "contract_economic_review" ? access.fileName : file.originalName;
+    const wageEvidence = await this.isWageEvidenceFile(file.id);
+    const presignedEnabled = process.env.FILE_DOWNLOAD_PRESIGNED_GET_ENABLED !== "false";
+
+    if (
+      generation === null &&
+      !wageEvidence &&
+      presignedEnabled &&
+      typeof this.storage.createPresignedGetUrl === "function"
+    ) {
+      const presigned = this.storage.createPresignedGetUrl(file.objectKey, {
+        originalName: effectiveName,
+        mimeType: file.mimeType,
+        accessMode
+      });
+      if (presigned) {
+        await this.recordPrivateFileDownloadAudit(
+          input.actorUserId,
+          file,
+          effectiveName,
+          access,
+          accessMode,
+          downloadReason,
+          false,
+          "presigned_cos"
+        );
+        return {
+          delivery: "presigned_cos",
+          fileId: file.id,
+          fileName: effectiveName,
+          mimeType: file.mimeType,
+          sizeBytes: file.sizeBytes,
+          expiresAt: presigned.expiresAt,
+          presignedUrl: presigned.url,
+          accessMode
+        };
+      }
+    }
+
+    const ticket = await this.createDownloadTicket(fileId, input);
+    return {
+      delivery: "stream",
+      fileId: ticket.fileId,
+      fileName: ticket.fileName,
+      mimeType: ticket.mimeType,
+      sizeBytes: ticket.sizeBytes,
+      expiresAt: ticket.expiresAt,
+      downloadUrl: ticket.downloadUrl,
+      accessMode
+    };
+  }
+
+  private async recordPrivateFileDownloadAudit(
+    actorUserId: string,
+    file: FileObject,
+    effectiveName: string,
+    access: GlobalInvoiceFileAccessContext | ContractReviewFileAccess | undefined,
+    accessMode: FileTicketAccessMode,
+    downloadReason: string,
+    wageEvidence: boolean,
+    delivery?: "stream" | "presigned_cos"
+  ): Promise<void> {
+    await this.prisma.$transaction((tx) =>
+      this.audit.record(tx, wageEvidence ? {
+        actorUserId,
+        action: accessMode === "preview" ? "wage_sensitive_download.preview" : "wage_sensitive_download",
+        businessType: "wage_evidence_file",
+        businessId: file.id,
+        metadata: {
+          reasonCode: "wage_sensitive_download_authorized",
+          downloadReason,
+          ...(accessMode === "preview" ? { accessMode } : {})
+        }
+      } : {
+        actorUserId,
+        action: accessMode === "preview" ? "file.preview" : "file.download",
+        businessType: "file_object",
+        businessId: file.id,
+        metadata: {
+          originalName: effectiveName,
+          sizeBytes: file.sizeBytes,
+          downloadReason,
+          ...(delivery ? { delivery } : {}),
+          ...(access?.businessType === "global_invoice" ? {
+            actualActorUserId: access.actualActorUserId,
+            delegatorUserId: access.delegatorUserId,
+            resourceType: "invoice_record",
+            resourceId: access.invoiceRecordId,
+            invoiceRecordId: access.invoiceRecordId
+          } : {}),
+          ...(accessMode === "preview" ? { accessMode } : {})
+        }
+      })
+    );
+  }
+
+  /**
+   * Non-buffering ticket download handler used by FileController.
+   * Performs full ticket validation + real-time authorization + audit logging BEFORE opening
+   * a direct COS/local stream or emitting an opt-in presigned COS redirect.
+   * V2 pinned archive files always use strict backend generation+SHA-256 verification.
+   */
+  async openPrivateFileDownload(
+    fileId: string,
+    input: ReadPrivateFileInput,
+    options: { signal?: AbortSignal; allowPresignedRedirect?: boolean } = {}
+  ): Promise<PrivateFileDownloadResult> {
+    if (typeof input.actorUserId !== "string" || !input.actorUserId.trim()) {
+      throw new BadRequestException("下载人信息缺失，请重新登录后再下载资料");
+    }
+
+    if (Number.isNaN(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) < Date.now()) {
+      return this.rejectWageTicketPreflight(
+        fileId,
+        "wage_sensitive_download_ticket_expired",
+        new BadRequestException("下载链接已过期，请重新申请下载")
+      );
+    }
+    const downloadReason = normalizeDownloadReason(input.downloadReason);
+    const accessMode = input.accessMode ?? "download";
+    const delegatorUserId = normalizeOptionalDelegatorUserId(input.delegatorUserId);
+    const validTicket = this.verifyDownloadToken(
+      fileId,
+      input.actorUserId,
+      input.expiresAt,
+      downloadReason,
+      accessMode,
+      delegatorUserId,
+      input.token
+    );
+
+    if (!validTicket && !(delegatorUserId === undefined && input.accessMode === undefined && this.verifyLegacyDownloadToken(
+      fileId,
+      input.actorUserId,
+      input.expiresAt,
+      downloadReason,
+      input.token
+    ))) {
+      return this.rejectWageTicketPreflight(
+        fileId,
+        "wage_sensitive_download_ticket_invalid",
+        new BadRequestException("下载链接校验失败，请重新申请下载")
+      );
+    }
+
+    const authorized = await this.withWageDeniedAccessAudit(fileId, input.actorUserId, () => this.prisma.$transaction(async (tx) => {
+      const found = await tx.fileObject.findUnique({ where: { id: fileId } });
+      if (!found) {
+        throw new Error("资料文件不存在或已被移除");
+      }
+      const access = await this.assertCanDownloadFileObject(
+        tx,
+        found,
+        input.actorUserId,
+        delegatorUserId,
+        "ticket"
+      );
+      const actor = await tx.user.findUnique({
+        where: { id: input.actorUserId },
+        select: { isActive: true, mustChangePassword: true }
+      });
+      if (!actor?.isActive) {
+        throw new ForbiddenException("当前账号已停用或不存在，不能下载资料");
+      }
+      if (actor.mustChangePassword) {
+        throw new ForbiddenException("请先修改初始密码后再下载资料");
+      }
+      if (accessMode === "preview" && !(await this.canPreviewPrivateFile(tx, found))) {
+        throw new BadRequestException("仅 PDF 文件、费用附件图片或已归档合同图片扫描件支持在线预览，请下载原文件查看");
+      }
+      const generation = await this.archiveDownloadGeneration(
+        tx, found, input.actorUserId, "consume", access?.businessType === "contract_economic_review"
+      );
+      return { file: found, access, generation };
+    }), downloadReason);
+
+    const { file, access, generation } = authorized;
+    const effectiveFile = access?.businessType === "contract_economic_review"
+      ? { ...file, originalName: access.fileName }
+      : file;
+    const wageEvidence = await this.isWageEvidenceFile(file.id);
+
+    if (generation !== null) {
+      const buffer = await this.readPinnedArchiveBuffer(file, generation);
+      await this.recordPrivateFileDownloadAudit(
+        input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason, wageEvidence
+      );
+      return { mode: "buffer", file: effectiveFile, buffer, accessMode };
+    }
+
+    const presignedEnabled = process.env.FILE_DOWNLOAD_PRESIGNED_GET_ENABLED !== "false";
+    if (
+      options.allowPresignedRedirect &&
+      !wageEvidence &&
+      presignedEnabled &&
+      file.storageStatus === "active" &&
+      typeof this.storage.createPresignedGetUrl === "function"
+    ) {
+      const presigned = this.storage.createPresignedGetUrl(file.objectKey, {
+        originalName: effectiveFile.originalName,
+        mimeType: file.mimeType,
+        accessMode
+      });
+      if (presigned) {
+        await this.recordPrivateFileDownloadAudit(
+          input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason, false, "presigned_cos"
+        );
+        return {
+          mode: "redirect",
+          file: effectiveFile,
+          presignedUrl: presigned.url,
+          expiresAt: presigned.expiresAt,
+          accessMode
+        };
+      }
+    }
+
+    const stream = await this.openVerifiedFileReadStream(file, { signal: options.signal });
+    try {
+      await this.recordPrivateFileDownloadAudit(
+        input.actorUserId, file, effectiveFile.originalName, access, accessMode, downloadReason, wageEvidence, "stream"
+      );
+    } catch (error) {
+      stream.destroy();
+      throw error;
+    }
+    return { mode: "stream", file: effectiveFile, stream, accessMode };
+  }
+
   async readPrivateFile(fileId: string, input: ReadPrivateFileInput) {
     if (typeof input.actorUserId !== "string" || !input.actorUserId.trim()) {
       throw new BadRequestException("下载人信息缺失，请重新登录后再下载资料");
@@ -1825,6 +2612,75 @@ export class FileService {
       throw new Error("资料文件不存在或已被移除");
     }
     return { file, buffer: await this.readVerifiedFileBuffer(file) };
+  }
+
+  /** Internal non-buffering file stream reader (e.g. for streaming archive bundles). */
+  async openFileReadStream(
+    fileId: string,
+    options: { signal?: AbortSignal; tx?: Pick<Prisma.TransactionClient, "fileObject"> } = {}
+  ): Promise<InternalFileStream> {
+    const reader = options.tx ?? this.prisma;
+    const file = await reader.fileObject.findUnique({ where: { id: fileId } });
+    if (!file) {
+      throw new Error("资料文件不存在或已被移除");
+    }
+    return { file, stream: await this.openVerifiedFileReadStream(file, { signal: options.signal }) };
+  }
+
+  private async openVerifiedFileReadStream(
+    file: Pick<FileObject, "id" | "objectKey" | "storageStatus" | "contentSha256">,
+    options: { signal?: AbortSignal } = {}
+  ): Promise<Readable> {
+    if (file.storageStatus !== "active") {
+      throw new Error("资料文件当前不可用，请联系管理员核对文件状态");
+    }
+    if (typeof this.storage.openReadStream !== "function") {
+      const buffer = await this.readVerifiedFileBuffer(file);
+      return Readable.from([buffer]);
+    }
+    let source: Readable;
+    try {
+      source = await this.storage.openReadStream(file.objectKey, { signal: options.signal });
+    } catch {
+      throw new Error("资料文件暂时无法读取，请稍后重试或联系管理员核对私有存储");
+    }
+
+    const expectedSha = file.contentSha256;
+    if (expectedSha === null) {
+      return source;
+    }
+    if (!/^[0-9a-f]{64}$/.test(expectedSha)) {
+      source.destroy();
+      this.logger.error(`私有文件完整性校验失败 fileId=${file.id}`);
+      throw new Error("资料文件完整性校验失败，请联系管理员核对存储文件");
+    }
+
+    const hash = createHash("sha256");
+    const logger = this.logger;
+    const verifier = new Transform({
+      highWaterMark: 64 * 1024,
+      transform(chunk: Buffer, _encoding, callback) {
+        hash.update(chunk);
+        callback(null, chunk);
+      },
+      flush(callback) {
+        if (hash.digest("hex") !== expectedSha) {
+          logger.error(`私有文件完整性校验失败 fileId=${file.id}`);
+          callback(new Error("资料文件完整性校验失败，请联系管理员核对存储文件"));
+          return;
+        }
+        callback();
+      }
+    });
+
+    source.on("error", (err) => {
+      if (!verifier.destroyed) verifier.destroy(err);
+    });
+    verifier.on("close", () => {
+      if (!source.destroyed) source.destroy();
+    });
+    source.pipe(verifier);
+    return verifier;
   }
 
   async discardUnlinkedContractRichBodyPdf(fileId: string): Promise<void> {

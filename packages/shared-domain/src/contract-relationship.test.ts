@@ -11,6 +11,34 @@ describe("签约关系独立于付款主体", () => {
       signingSubjectType: "upward", companyEntityVersionId: "c1", affiliateAssignmentId: "a1", affiliateBusinessPartyVersionId: "a2"
     })).toBe("upward");
     expect(downstreamContractRelationship({ signingSubjectType: "upward", companyEntityVersionId: "c1" })).toBe("unclassified");
+    expect(downstreamContractRelationship({
+      signingSubjectType: "our_company",
+      companyEntityIdSnapshot: "comp-1",
+      companyEntityVersionId: "c1",
+      draftData: {
+        historicalTakeover: true,
+        relationship: "upward",
+        simpleTakeover: { entry: "simple_takeover" },
+        historicalUpwardAuthority: { companyEntityId: "comp-1", companyEntityVersionId: "c1" }
+      }
+    })).toBe("upward");
+    expect(downstreamContractRelationship({
+      signingSubjectType: "our_company",
+      draftData: {
+        historicalTakeover: true,
+        relationship: "upward",
+        historicalUpwardAuthority: { companyEntityId: "comp-1", companyEntityVersionId: "c1" }
+      }
+    })).toBe("upward");
+    expect(downstreamContractRelationship({
+      signingSubjectType: "our_company",
+      draftData: { historicalTakeover: true, relationship: "upward" }
+    })).toBe("unclassified");
+    expect(downstreamContractRelationship({
+      signingSubjectType: "our_company",
+      companyEntityVersionId: "c1",
+      draftData: { historicalTakeover: true, relationship: "inside" }
+    })).toBe("inside");
   });
   it("施工企业代付表内合同不改变分类", () => {
     expect(operatingContractRelationship("payment_execution", { signingSubjectType: "our_company", companyEntityVersionId: "c1", actualPayerType: "affiliate" })).toBe("inside");

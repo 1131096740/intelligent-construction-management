@@ -1,5 +1,5 @@
 import { NestFactory } from "@nestjs/core";
-import { apiJsonReplacer } from "./api-json-replacer";
+import { configureFastApiJsonSerialization } from "./api-json-replacer";
 import { listenApi } from "./api-listen";
 import { configureApiShutdown } from "./api-shutdown";
 import { configureApiSecurity } from "./api-security";
@@ -14,7 +14,7 @@ async function bootstrap() {
   configureApiSecurity(app);
   configureContractRichBodyJson(app);
   configureProjectionExportJson(app);
-  app.getHttpAdapter().getInstance().set("json replacer", apiJsonReplacer);
+  configureFastApiJsonSerialization();
   app.enableCors({
     origin: process.env.WEB_ORIGIN?.split(",") ?? [],
     credentials: true

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { WorkItemReadModel } from "../api/core-flow-read.api";
+import JgBusinessRecordLink from "../components/JgBusinessRecordLink.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
 
 const props = defineProps<{ header?: boolean; pending: WorkItemReadModel[]; count: number; newest: WorkItemReadModel[]; newestCount: number; offset: number; pageSize: number }>();
@@ -35,13 +36,13 @@ function close() {
       >
         <div>
           <strong>有 {{ newestCount }} 项新待办</strong>
-          <router-link
+          <JgBusinessRecordLink
             v-if="newest.length === 1"
             :to="newest[0].targetPath"
             @click="emit('dismiss')"
           >
             {{ newest[0].title }} · {{ newest[0].businessCode }}
-          </router-link>
+          </JgBusinessRecordLink>
           <span v-else>打开待办查看详情</span>
         </div>
         <t-button
@@ -98,13 +99,13 @@ function close() {
       >
         <div>
           <strong>有 {{ newestCount }} 项新待办</strong>
-          <router-link
+          <JgBusinessRecordLink
             v-if="latestOutsidePage"
             :to="latestOutsidePage.targetPath"
             @click="open = false; emit('dismiss')"
           >
             {{ latestOutsidePage.title }} · {{ latestOutsidePage.businessCode }}
-          </router-link>
+          </JgBusinessRecordLink>
         </div>
         <t-button
           size="small"
@@ -122,12 +123,12 @@ function close() {
           v-for="item in pending"
           :key="item.id"
         >
-          <router-link
+          <JgBusinessRecordLink
             :to="item.targetPath"
             @click="open = false; emit('dismiss')"
           >
             {{ item.title }} · {{ item.businessCode }}
-          </router-link>
+          </JgBusinessRecordLink>
           <span>{{ item.projectName }} · {{ item.currentNode }}</span>
         </li>
       </ol>

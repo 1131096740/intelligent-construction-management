@@ -43,11 +43,55 @@ describe("independent review source eligibility", () => {
     const client = db({});
     for (const s of SOURCES) {
       await s.listIds(client);
+      expect(typeof s.listActiveIds).toBe("function");
+      await s.listActiveIds!(client);
       expect(await s.load(client, "missing")).toBeNull();
     }
     const models = new Set(Prisma.dmmf.datamodel.models.map(m => m.name));
     for (const name of INDEPENDENT_REVIEW_LOCK_TABLES)
       expect(models.has(name)).toBe(true);
+  });
+
+  it("filters out historical effective/superseded/terminated/closed/paid rows in listActiveIds and skips directory load when idle", async () => {
+    const client = db({});
+    const delegates = client as unknown as Record<string, { findMany: jest.Mock }>;
+
+    await source("contract_seal").listActiveIds!(client);
+    expect(delegates.contractVersion.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { status: "approved_pending_seal" }, select: { id: true } })
+    );
+
+    await source("contract_archive").listActiveIds!(client);
+    expect(delegates.contractVersion.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { status: "pending_archive_confirm" }, select: { id: true } })
+    );
+
+    await source("settlement_archive").listActiveIds!(client);
+    expect(delegates.settlement.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { status: "pending_archive_confirm" }, select: { id: true } })
+    );
+
+    // employeeLoanRepayment is never pending -> 0 DB queries
+    expect(await source("loan_repayment").listActiveIds!(client)).toEqual([]);
+    expect(delegates.employeeLoanRepayment.findMany).not.toHaveBeenCalled();
+
+    // When all 31 active queries return 0 IDs, listActiveOverdueCandidates skips loading User/Position/UserPosition/ProjectMember
+    const idleClient = db({});
+    const idleDelegates = idleClient as unknown as Record<string, { findMany: jest.Mock }>;
+    const service = new IndependentApprovalProgressService(
+      idleClient as unknown as PrismaService,
+      { available: () => true } as ApprovalSmsService
+    );
+    const candidates = await service.listActiveOverdueCandidates(
+      idleClient,
+      24 * 3_600_000,
+      new Date("2026-12-10T02:00:00.000Z")
+    );
+    expect(candidates).toEqual([]);
+    expect(idleDelegates.user.findMany).not.toHaveBeenCalled();
+    expect(idleDelegates.position.findMany).not.toHaveBeenCalled();
+    expect(idleDelegates.userPosition.findMany).not.toHaveBeenCalled();
+    expect(idleDelegates.projectMember.findMany).not.toHaveBeenCalled();
   });
   it.each([
     ["affiliate_contract", "projectAffiliateContractFact", "contract_director"],

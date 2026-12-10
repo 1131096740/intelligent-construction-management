@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 5
   },
   "evidence": {
-    "productionModuleCount": 443,
-    "reachableProductionModuleCount": 430
+    "productionModuleCount": 447,
+    "reachableProductionModuleCount": 433
   },
   "wrappers": [
     {
@@ -8280,7 +8280,8 @@
         "apps/web-admin/src/api/expense-claim.api.test.ts"
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+        "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+        "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
       ],
       "unreachableConsumers": []
     },
@@ -8310,7 +8311,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
-        "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+        "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
       ],
       "unreachableConsumers": []
     },
@@ -8440,7 +8441,7 @@
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
         "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimLoanFundsPanel.vue",
-        "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+        "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
       ],
       "unreachableConsumers": []
     },
@@ -8892,7 +8893,7 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimCreatePage.vue",
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
-        "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue"
+        "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
       ],
       "unreachableConsumers": []
     },
@@ -8975,7 +8976,8 @@
         }
       ],
       "productionConsumers": [
-        "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue"
+        "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
+        "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -11037,6 +11039,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/general-procurement/GeneralProcurementDetailPage.vue",
+        "apps/web-admin/src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue",
         "apps/web-admin/src/pages/general-procurement/components/LegacyProcurementDraftDrawer.vue",
         "apps/web-admin/src/pages/general-procurement/components/ProcurementDraftDrawer.vue"
       ],

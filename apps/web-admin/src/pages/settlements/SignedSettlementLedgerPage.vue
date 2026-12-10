@@ -20,6 +20,7 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import LedgerColumnSettings from "../../components/LedgerColumnSettings.vue";
 import LedgerExportDialog from "../../components/LedgerExportDialog.vue";
@@ -269,10 +270,20 @@ onMounted(async () => {
       <template v-else>
         <div class="jg-table-region jg-table-region--wide jg-desktop-record-list">
           <t-table row-key="id" size="small" hover table-layout="fixed" :columns="columns" :data="result?.rows ?? []" :loading="loading" horizontal-scroll-affixed-bottom>
-            <template #settlementNo="{ row }"><span class="jg-mono-code">{{ row.settlementNo }}</span></template>
+            <template #settlementNo="{ row }">
+              <JgBusinessRecordLink
+                :to="canOpenOriginal ? originalRoute(row) : null"
+                :label="row.settlementNo"
+                mono
+              />
+            </template>
             <template #amountYuan="{ row }"><span class="ledger-amount">{{ row.amount }}</span></template>
             <template #operation="{ row }">
-              <RouterLink :to="originalRoute(row)" class="ledger-original-link">查看原单</RouterLink>
+              <JgBusinessRecordLink
+                :to="originalRoute(row)"
+                class="ledger-original-link"
+                label="查看原单"
+              />
             </template>
             <template #empty>当前条件下暂无已复核结算</template>
           </t-table>
@@ -310,9 +321,12 @@ onMounted(async () => {
             <template #amountYuan="{ row }">
               <span class="ledger-amount">{{ row.amount }}</span>
               <span v-if="showStatus" class="ledger-compact__status">{{ row.statusLabel }}</span>
-              <RouterLink v-if="canOpenOriginal" :to="originalRoute(row)" class="ledger-original-link">
-                查看原单
-              </RouterLink>
+              <JgBusinessRecordLink
+                v-if="canOpenOriginal"
+                :to="originalRoute(row)"
+                class="ledger-original-link"
+                label="查看原单"
+              />
             </template>
           </t-table>
         </div>

@@ -12,6 +12,7 @@ import {
   type DetailActionReadModel
 } from "@jiangkong/shared-domain";
 import { PrismaService } from "../database/prisma.service";
+import { withSerializableRetry } from "../database/serializable-transaction";
 import type { AbandonSettlementDraftDto } from "./dto/abandon-settlement-draft.dto";
 import { AuditService } from "../audit/audit.service";
 import {
@@ -167,7 +168,7 @@ export class SettlementDraftService {
       throw new BadRequestException("放弃结算申请必须填写原因");
     }
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await withSerializableRetry(this.prisma, async (tx) => {
         const boundary = await lockSettlementDraftMutationBoundary(tx, draftId);
         if (!boundary) {
           throw new NotFoundException("未找到结算草稿，请刷新后重试");
@@ -328,7 +329,7 @@ export class SettlementDraftService {
           releasedFinalSettlementOccupancy: draft.isFinal,
           idempotent: false
         };
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      }, { timeout: 15_000, rethrowRawOnExhausted: true });
     } catch (error) {
       if (
         error instanceof BadRequestException ||

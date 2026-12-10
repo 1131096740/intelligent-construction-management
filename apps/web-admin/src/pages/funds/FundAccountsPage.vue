@@ -16,6 +16,7 @@ import FundPrincipalReturns from "./FundPrincipalReturns.vue";
 import FundAccountTransfers from "./FundAccountTransfers.vue";
 import PublicCashHandoverPanel from "./PublicCashHandoverPanel.vue";
 import FundAccountLedgerPanel from "./components/FundAccountLedgerPanel.vue";
+import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
@@ -267,10 +268,10 @@ function canBackfillAccount(account: FundAccount): boolean {
   return roles.has("finance_staff") || roles.has("finance_director");
 }
 function openOfflineBackfill(scopeKey: string) {
-  void router.push({ path: "/线下已付补录/新建", query: { account: scopeKey } });
+  openRouteInNewTab(router, { path: "/线下已付补录/新建", query: { account: scopeKey } });
 }
 function openOfflineBackfillDetail(id: string) {
-  void router.push(`/线下已付补录/${encodeURIComponent(id)}`);
+  openRouteInNewTab(router, `/线下已付补录/${encodeURIComponent(id)}`);
 }
 function openEvidenceById(registrationId: string) {
   const row = findHistoryRowById(registrationId);
@@ -293,7 +294,7 @@ function openLedgerDetail(detailPath: string) {
     }
     return;
   }
-  void router.push(detailPath);
+  openRouteInNewTab(router, detailPath);
 }
 function closeEvidence() { evidence.value = null; }
 async function refreshAfterReview() {
@@ -670,7 +671,7 @@ onMounted(load);
           @open-evidence="openEvidenceById"
           @open-review="openReviewById"
           @open-withdrawal="openWithdrawalById"
-          @open-delegations="router.push('/委托台账')"
+          @open-delegations="openRouteInNewTab(router, '/委托台账')"
           @open-detail="openLedgerDetail"
           @open-transfers="activeView = 'transfers'"
         />

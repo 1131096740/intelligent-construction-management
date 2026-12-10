@@ -5,6 +5,7 @@ import { buildApprovalSelfReviewPayload } from "../../components/approval-self-r
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin } from "tdesign-vue-next";
 
 import {
@@ -32,13 +33,19 @@ import {
   type FundExecutionReversalOption
 } from "../../api/fund-execution.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import FundExecutionSubmissionHistory from "./components/FundExecutionSubmissionHistory.vue";
+import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
 import { centsTextToYuanText } from "../../lib/money";
+import {
+  clearRouteQueryKeys,
+  readSingleRouteQuery
+} from "../../lib/new-tab-navigation";
 import {
   FUND_EXECUTION_AXIS_LABELS,
   caseAllowsClassification,
@@ -51,6 +58,9 @@ import {
 type CreateMode = "quarantine" | "reversal";
 type PendingAction = Exclude<FundExecutionCaseActionKey, "update_case">;
 
+const route = useRoute();
+const router = useRouter();
+const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 const loading = ref(false);
 const submitting = ref(false);
 const optionLoading = ref(false);
@@ -198,6 +208,7 @@ async function loadWorkbench() {
     reversalObservations.value = reversalBankOptions;
     reversalOptions.value = reversals;
     refreshSelectedCase(caseRows);
+    syncRecordIdFromRoute(caseRows);
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "加载资金执行工作台失败");
   } finally {
@@ -342,6 +353,21 @@ async function openCase(row: FundExecutionCaseListItem) {
   }
 }
 
+function syncRecordIdFromRoute(rows: FundExecutionCaseListItem[] = cases.value) {
+  const targetRecordId = routeRecordId.value;
+  if (!targetRecordId) return;
+  if (caseDrawerVisible.value && selectedCase.value?.caseRef === targetRecordId) return;
+  const matched = rows.find((item) => item.caseRef === targetRecordId);
+  if (matched) {
+    void openCase(matched);
+  }
+}
+
+watch(routeRecordId, (nextRecordId) => {
+  if (!nextRecordId) return;
+  syncRecordIdFromRoute();
+});
+
 function closeCaseDrawer() {
   caseDrawerVisible.value = false;
   selectedCase.value = null;
@@ -350,6 +376,7 @@ function closeCaseDrawer() {
   selectedPlanIndex.value = "";
   draftReason.value = "";
   approvalComment.value = "";
+  clearRouteQueryKeys(router, route, ["recordId"]);
 }
 
 async function saveClassification() {
@@ -642,7 +669,8 @@ const mobileCases = computed(() => cases.value.map((row) => ({
     { label: "发生时间", value: dateTime(row.occurredAt) },
     { label: "案件归类", value: row.executionKind === "reversal" ? "沿用原执行的逐轴分类" : row.classificationSummary ?? "待选择正式分类方案" }
   ],
-  nextAction: "查看案件"
+  nextAction: "查看案件",
+  to: resolveBusinessRecordRoute("fund_execution", row.caseRef)
 })));
 function openMobileCase(caseRef: string) {
   const row = cases.value.find((item) => item.caseRef === caseRef);
@@ -736,12 +764,11 @@ function statusTone(row: FundExecutionCaseListItem) {
             horizontal-scroll-affixed-bottom
           >
             <template #caseLabel="{ row }">
-              <t-link
-                theme="primary"
-                @click="openCase(row)"
-              >
-                {{ row.caseLabel }}
-              </t-link>
+              <JgBusinessRecordLink
+                business-type="fund_execution"
+                :record-id="row.caseRef"
+                :label="row.caseLabel"
+              />
             </template>
             <template #observationSummary="{ row }">
               <div class="fund-execution-workbench__observation">
@@ -766,12 +793,11 @@ function statusTone(row: FundExecutionCaseListItem) {
             </template>
             <template #actions="{ row }">
               <t-space size="small">
-                <t-link
-                  theme="primary"
-                  @click="openCase(row)"
-                >
-                  查看办理
-                </t-link>
+                <JgBusinessRecordLink
+                  business-type="fund_execution"
+                  :record-id="row.caseRef"
+                  label="查看办理"
+                />
                 <t-popconfirm
                   v-if="row.canDeleteDraft"
                   theme="danger"
