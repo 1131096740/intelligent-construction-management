@@ -98,6 +98,14 @@ describe("SystemHealthController & SystemHealthService", () => {
 
   describe("overview telemetry, receipt sanitization, and zero secret exposure", () => {
     it("returns structured health overview with allowlisted host receipts and strips secrets", async () => {
+      const memSpy = jest.spyOn(process, "memoryUsage").mockReturnValue({
+        rss: 180 * 1024 * 1024,
+        heapTotal: 128 * 1024 * 1024,
+        heapUsed: 92 * 1024 * 1024,
+        external: 12 * 1024 * 1024,
+        arrayBuffers: 4 * 1024 * 1024
+      });
+      try {
       const backupFile = join(tempDir, "backup-status.json");
       const drillFile = join(tempDir, "restore-drill-receipt.json");
       writeFileSync(
@@ -165,6 +173,9 @@ describe("SystemHealthController & SystemHealthService", () => {
       expect(serialized).not.toContain("local-env-dsn-marker");
       expect(serialized).not.toContain(backupFile);
       expect(serialized).not.toContain(drillFile);
+      } finally {
+        memSpy.mockRestore();
+      }
     });
 
     it("ignores symlinked receipt files and degrades cleanly on DB outage or security alerts", async () => {
