@@ -20,6 +20,8 @@ export interface RetentionCategory {
 }
 
 const DAY_MS = 86_400_000;
+const UNBOUND_FILE_SCAN_PAGE_SIZE = 500;
+const UNBOUND_FILE_SCAN_MAX_PAGES = 200;
 const TERMINAL_JOB_STATUSES = [
   "completed",
   "failed",
@@ -39,67 +41,43 @@ export class DraftRetentionService {
     const before = (days: number) =>
       new Date(now.getTime() - days * DAY_MS);
     const [
-      settlementImports,
-      settlementImportOldest,
-      settlementPreviewJobs,
-      settlementPreviewOldest,
-      layoutPreviewJobs,
-      layoutPreviewOldest,
-      billImports,
-      billImportOldest,
+      settlementImportStats,
+      settlementPreviewStats,
+      layoutPreviewStats,
+      billImportStats,
       generatedDocuments,
-      failedGeneratedDocuments,
-      failedGeneratedDocumentOldest,
-      saveReceipts,
-      saveReceiptOldest,
-      abandonedDrafts,
-      abandonedDraftOldest,
+      failedGeneratedDocumentStats,
+      saveReceiptStats,
+      abandonedDraftStats,
       unboundFiles
     ] = await Promise.all([
-      this.prisma.settlementImport.count({
-        where: {
-          status: { in: ["preview", "failed"] },
-          updatedAt: { lt: before(7) }
-        }
-      }),
       this.prisma.settlementImport.aggregate({
         where: {
           status: { in: ["preview", "failed"] },
           updatedAt: { lt: before(7) }
         },
+        _count: { _all: true },
         _min: { updatedAt: true }
-      }),
-      this.prisma.settlementTemplatePreviewJob.count({
-        where: {
-          status: { in: TERMINAL_JOB_STATUSES },
-          updatedAt: { lt: before(7) }
-        }
       }),
       this.prisma.settlementTemplatePreviewJob.aggregate({
         where: {
           status: { in: TERMINAL_JOB_STATUSES },
           updatedAt: { lt: before(7) }
         },
+        _count: { _all: true },
         _min: { updatedAt: true }
-      }),
-      this.prisma.contractLayoutPreviewJob.count({
-        where: { status: { in: TERMINAL_JOB_STATUSES } }
       }),
       this.prisma.contractLayoutPreviewJob.aggregate({
         where: { status: { in: TERMINAL_JOB_STATUSES } },
+        _count: { _all: true },
         _min: { updatedAt: true }
-      }),
-      this.prisma.contractBillImport.count({
-        where: {
-          status: { in: ["preview", "failed"] },
-          createdAt: { lt: before(7) }
-        }
       }),
       this.prisma.contractBillImport.aggregate({
         where: {
           status: { in: ["preview", "failed"] },
           createdAt: { lt: before(7) }
         },
+        _count: { _all: true },
         _min: { createdAt: true }
       }),
       this.prisma.contractGeneratedDocument.findMany({
@@ -115,31 +93,18 @@ export class DraftRetentionService {
         ],
         select: { id: true, contractVersionId: true, updatedAt: true }
       }),
-      this.prisma.contractGeneratedDocument.count({
+      this.prisma.contractGeneratedDocument.aggregate({
         where: {
           purpose: "draft",
           status: "failed"
-        }
-      }),
-      this.prisma.contractGeneratedDocument.aggregate({
-        where: { purpose: "draft", status: "failed" },
+        },
+        _count: { _all: true },
         _min: { updatedAt: true }
-      }),
-      this.prisma.contractDraftSaveRequest.count({
-        where: { createdAt: { lt: before(7) } }
       }),
       this.prisma.contractDraftSaveRequest.aggregate({
         where: { createdAt: { lt: before(7) } },
+        _count: { _all: true },
         _min: { createdAt: true }
-      }),
-      this.prisma.contractVersion.count({
-        where: {
-          status: "abandoned",
-          abandonedAt: { lt: before(7) },
-          abandonReason: null,
-          changeType: "original",
-          versionNo: 1
-        }
       }),
       this.prisma.contractVersion.aggregate({
         where: {
@@ -149,10 +114,18 @@ export class DraftRetentionService {
           changeType: "original",
           versionNo: 1
         },
+        _count: { _all: true },
         _min: { abandonedAt: true }
       }),
       this.unboundFilePreview(before(1))
     ]);
+    const settlementImports = settlementImportStats._count._all;
+    const settlementPreviewJobs = settlementPreviewStats._count._all;
+    const layoutPreviewJobs = layoutPreviewStats._count._all;
+    const billImports = billImportStats._count._all;
+    const failedGeneratedDocuments = failedGeneratedDocumentStats._count._all;
+    const saveReceipts = saveReceiptStats._count._all;
+    const abandonedDrafts = abandonedDraftStats._count._all;
     const seenGeneratedVersions = new Set<string>();
     const supersededGeneratedDocuments = generatedDocuments.filter(
       (document) => {
@@ -179,7 +152,7 @@ export class DraftRetentionService {
         label: "合同清单 Excel 导入预览和失败记录",
         retentionDays: 7,
         candidateCount: billImports,
-        oldestCandidateAt: iso(billImportOldest._min.createdAt),
+        oldestCandidateAt: iso(billImportStats._min.createdAt),
         applyScope: "temporary",
         rule: "仅 preview/failed 且超过 7 天；已应用导入永久保留"
       },
@@ -190,8 +163,8 @@ export class DraftRetentionService {
         candidateCount: settlementImports + settlementPreviewJobs,
         oldestCandidateAt:
           [
-            settlementImportOldest._min.updatedAt,
-            settlementPreviewOldest._min.updatedAt
+            settlementImportStats._min.updatedAt,
+            settlementPreviewStats._min.updatedAt
           ]
             .filter((value): value is Date => value instanceof Date)
             .sort((left, right) => left.getTime() - right.getTime())[0]
@@ -206,8 +179,8 @@ export class DraftRetentionService {
         candidateCount: layoutPreviewJobs + failedGeneratedDocuments,
         oldestCandidateAt:
           [
-            layoutPreviewOldest._min.updatedAt,
-            failedGeneratedDocumentOldest._min.updatedAt
+            layoutPreviewStats._min.updatedAt,
+            failedGeneratedDocumentStats._min.updatedAt
           ]
             .filter((value): value is Date => value instanceof Date)
             .sort((left, right) => left.getTime() - right.getTime())[0]
@@ -233,7 +206,7 @@ export class DraftRetentionService {
         label: "合同草稿自动保存技术收据",
         retentionDays: 7,
         candidateCount: saveReceipts,
-        oldestCandidateAt: iso(saveReceiptOldest._min.createdAt),
+        oldestCandidateAt: iso(saveReceiptStats._min.createdAt),
         applyScope: "temporary",
         rule: "仅 ContractDraftSaveRequest 超过 7 天；提交审批幂等记录和 AuditLog 永久保留"
       },
@@ -242,7 +215,7 @@ export class DraftRetentionService {
         label: "已逻辑删除的纯净合同草稿",
         retentionDays: 7,
         candidateCount: abandonedDrafts,
-        oldestCandidateAt: iso(abandonedDraftOldest._min.abandonedAt),
+        oldestCandidateAt: iso(abandonedDraftStats._min.abandonedAt),
         applyScope: "business_purge",
         rule: "至少 7 天宽限且执行前重新锁定证明全程纯净；仅 abandoned 原始草稿可候选，effective/superseded（含历史生效版本）永久排除；默认永远只预览"
       },
@@ -283,81 +256,116 @@ export class DraftRetentionService {
   }
 
   private async unboundFilePreview(cutoff: Date) {
-    const files = await this.prisma.fileObject.findMany({
+    const probe = await this.prisma.fileObject.findMany({
       where: {
         storageStatus: { in: ["active", "deleting"] },
         createdAt: { lt: cutoff }
       },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: 501,
-      select: {
-        id: true,
-        createdAt: true,
-        supersedesFileObjectId: true
-      }
+      take: 1,
+      select: { id: true }
     });
-    if (files.length > 500) {
-      return {
-        count: 0,
-        oldest: files[0]?.createdAt ?? null,
-        truncated: true
-      };
-    }
-    if (!files.length) {
+    if (!probe.length) {
       return { count: 0, oldest: null as Date | null, truncated: false };
     }
-    const chainBound = new Set(
-      files.flatMap((file) =>
-        file.supersedesFileObjectId
-          ? [file.id, file.supersedesFileObjectId]
-          : []
-      )
-    );
-    const pending = files.filter((file) => !chainBound.has(file.id));
-    if (!pending.length) {
-      return { count: 0, oldest: null as Date | null, truncated: false };
-    }
-    const pendingIds = pending.map((file) => file.id);
-    const boundIds = await this.prisma.$transaction(
+
+    let count = 0;
+    let oldest: Date | null = null;
+    let truncated = false;
+
+    await this.prisma.$transaction(
       async (tx) => {
-        const [nonReceipt, receiptPhotos, replacements] = await Promise.all([
-          nonReceiptBusinessFileBindingIds(tx, pendingIds),
-          tx.spotProcurementReceiptPhoto.findMany({
+        let cursor: { createdAt: Date; id: string } | null = null;
+        let pages = 0;
+
+        while (true) {
+          const files = await tx.fileObject.findMany({
             where: {
-              OR: [
-                { originalFileId: { in: pendingIds } },
-                { watermarkedFileId: { in: pendingIds } }
-              ]
+              storageStatus: { in: ["active", "deleting"] },
+              createdAt: { lt: cutoff },
+              ...(cursor
+                ? {
+                    OR: [
+                      { createdAt: { gt: cursor.createdAt } },
+                      { createdAt: cursor.createdAt, id: { gt: cursor.id } }
+                    ]
+                  }
+                : {})
             },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            take: UNBOUND_FILE_SCAN_PAGE_SIZE,
             select: {
-              originalFileId: true,
-              watermarkedFileId: true
+              id: true,
+              createdAt: true,
+              supersedesFileObjectId: true
             }
-          }),
-          tx.fileObject.findMany({
-            where: { supersedesFileObjectId: { in: pendingIds } },
-            select: { id: true, supersedesFileObjectId: true }
-          })
-        ]);
-        return new Set([
-          ...nonReceipt,
-          ...receiptPhotos.flatMap((photo) => [
-            photo.originalFileId,
-            photo.watermarkedFileId
-          ]),
-          ...replacements.flatMap((file) => [
-            file.id,
-            file.supersedesFileObjectId
-          ])
-        ]);
+          });
+          if (!files.length) break;
+
+          if (pages >= UNBOUND_FILE_SCAN_MAX_PAGES) {
+            truncated = true;
+            count = 0;
+            oldest = oldest ?? files[0]?.createdAt ?? null;
+            break;
+          }
+          pages += 1;
+
+          const chainBound = new Set(
+            files.flatMap((file) =>
+              file.supersedesFileObjectId
+                ? [file.id, file.supersedesFileObjectId]
+                : []
+            )
+          );
+          const pending = files.filter((file) => !chainBound.has(file.id));
+          if (pending.length) {
+            const pendingIds = pending.map((file) => file.id);
+            const [nonReceipt, receiptPhotos, replacements] = await Promise.all([
+              nonReceiptBusinessFileBindingIds(tx, pendingIds),
+              tx.spotProcurementReceiptPhoto.findMany({
+                where: {
+                  OR: [
+                    { originalFileId: { in: pendingIds } },
+                    { watermarkedFileId: { in: pendingIds } }
+                  ]
+                },
+                select: {
+                  originalFileId: true,
+                  watermarkedFileId: true
+                }
+              }),
+              tx.fileObject.findMany({
+                where: { supersedesFileObjectId: { in: pendingIds } },
+                select: { id: true, supersedesFileObjectId: true }
+              })
+            ]);
+            const boundIds = new Set([
+              ...nonReceipt,
+              ...receiptPhotos.flatMap((photo) => [
+                photo.originalFileId,
+                photo.watermarkedFileId
+              ]),
+              ...replacements.flatMap((file) => [
+                file.id,
+                file.supersedesFileObjectId
+              ])
+            ]);
+            for (const file of pending) {
+              if (!boundIds.has(file.id)) {
+                count += 1;
+                if (!oldest) oldest = file.createdAt;
+              }
+            }
+          }
+
+          if (files.length < UNBOUND_FILE_SCAN_PAGE_SIZE) break;
+          const last = files[files.length - 1]!;
+          cursor = { createdAt: last.createdAt, id: last.id };
+        }
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
     );
-    const candidates = pending.filter((file) => !boundIds.has(file.id));
-    return {
-      count: candidates.length,
-      oldest: candidates[0]?.createdAt ?? null,
-      truncated: false
-    };
+
+    return { count, oldest, truncated };
   }
 }
