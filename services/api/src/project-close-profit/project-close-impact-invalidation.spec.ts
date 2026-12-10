@@ -1,7 +1,9 @@
 import {
   createOperatingImpactInvalidator,
+  invalidateProjectCloseForNonOperatingIncome,
   invalidateProjectCloseForOperatingImpact,
-  invalidateProjectCloseForParticipationChange
+  invalidateProjectCloseForParticipationChange,
+  invalidateProjectCloseForProjectCashReturn
 } from "./project-close-impact-invalidation";
 
 describe("project close automatic impact invalidation", () => {
@@ -95,6 +97,77 @@ describe("project close automatic impact invalidation", () => {
     expect(tx.projectCloseAggregate.upsert).not.toHaveBeenCalled();
     expect(tx.projectCloseImpact.create).not.toHaveBeenCalled();
     expect(tx.projectCloseStageVersion.create).not.toHaveBeenCalled();
+  });
+
+  it("reopens final profit / distribution / funds cleared when non-operating income or project cash return is confirmed/reversed after cutoff (#689)", async () => {
+    const cutoff = new Date("2026-12-08T10:00:00.000Z");
+    const observedAt = new Date("2026-12-09T09:00:00.000Z");
+    const tx = {
+      ...transactionMock([
+        stage("downstream_cost_confirmed", cutoff),
+        stage("final_profit_confirmed", cutoff),
+        stage("profit_distribution_completed", cutoff),
+        stage("project_funds_cleared", cutoff)
+      ])
+    };
+    (tx.projectCloseStageVersion as Record<string, unknown>).findFirst = jest
+      .fn()
+      .mockResolvedValue({ id: "stage-final_profit_confirmed" });
+
+    await invalidateProjectCloseForNonOperatingIncome(tx as never, {
+      id: "noi-1",
+      projectId: "project-1",
+      openingTreatment: "post_opening_add",
+      accountKind: "company",
+      companyEntityId: "co-a",
+      amountCents: 500_000n,
+      event: "confirmed",
+      observedAt,
+      actorUserId: "finance-director"
+    });
+
+    expect(tx.projectCloseImpact.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        sourceType: "non_operating_income",
+        sourceId: "noi-1:confirmed",
+        affectedStages: [
+          "final_profit_confirmed",
+          "profit_distribution_completed",
+          "project_funds_cleared"
+        ]
+      })
+    });
+    expect(tx.projectCloseStageVersion.create).toHaveBeenCalledTimes(3);
+
+    tx.projectCloseImpact.create.mockClear();
+    tx.projectCloseStageVersion.create.mockClear();
+
+    await invalidateProjectCloseForProjectCashReturn(tx as never, {
+      id: "cr-1",
+      projectId: "project-1",
+      openingTreatment: "included_in_opening",
+      grossReturnedAmountCents: 1_000_000n,
+      handlingFeeAmountCents: 20_000n,
+      netCashReceivedCents: 980_000n,
+      reduceOriginalCost: true,
+      event: "reversed",
+      observedAt: new Date("2026-12-09T11:00:00.000Z"),
+      actorUserId: "finance-director"
+    });
+
+    expect(tx.projectCloseImpact.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        sourceType: "project_cash_return",
+        sourceId: "cr-1:reversed",
+        affectedStages: [
+          "downstream_cost_confirmed",
+          "final_profit_confirmed",
+          "profit_distribution_completed",
+          "project_funds_cleared"
+        ]
+      })
+    });
+    expect(tx.projectCloseStageVersion.create).toHaveBeenCalledTimes(4);
   });
 });
 

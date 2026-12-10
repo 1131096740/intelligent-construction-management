@@ -711,7 +711,7 @@ run("issue #418 operating dedup on real PostgreSQL", () => {
     expect(view.costAttribution.unattributedCostCents).toBe("8000");
     expect(view.costAttribution.byBearingCompany).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ id: "company-c-v1", name: "丙公司", costCents: "700" })
+        expect.objectContaining({ id: "company-c", name: "丙公司", costCents: "700" })
       ])
     );
     expect(view.operating.confirmedCostCents).toBe("12700");

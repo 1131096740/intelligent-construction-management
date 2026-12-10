@@ -74,6 +74,7 @@ interface WatermarkRow {
   expenseCostBearingWm?: string | null;
   cashReturnWm?: string | null;
   offlineBackfillWm?: string | null;
+  nonOperatingIncomeWm?: string | null;
 }
 
 interface FastWatermarkProjectEntry {
@@ -88,6 +89,37 @@ interface FastWatermarkRow {
   watermarkSchema?: string;
   globalVersion?: bigint | number | string | null;
   projectRows?: FastWatermarkProjectEntry[] | string | null;
+  nonOperatingIncomeWm?: string | null;
+}
+
+/**
+ * Atomically increments `ProjectLedgerWatermark.version` inside the caller's write
+ * transaction for source tables that pre-date Migration #386 triggers (such as
+ * `NonOperatingIncomeRegistration`). Safe no-op in unit-test mocks without
+ * `projectLedgerWatermark` or `$executeRaw`.
+ */
+export async function bumpProjectLedgerWatermarks(
+  tx: Prisma.TransactionClient,
+  projectIds: readonly (string | null | undefined)[]
+): Promise<void> {
+  const uniqueIds = [
+    ...new Set(
+      projectIds
+        .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
+        .map((id) => id.trim())
+    )
+  ].sort();
+  if (uniqueIds.length === 0) return;
+  if (!hasFastWatermarkDelegate(tx) || typeof tx.$executeRaw !== "function") return;
+  await tx.$executeRaw(Prisma.sql`
+    INSERT INTO public."ProjectLedgerWatermark" ("projectId", "version", "updatedAt")
+    SELECT pid, 1, CURRENT_TIMESTAMP
+    FROM unnest(${uniqueIds}::text[]) AS pid
+    ORDER BY pid
+    ON CONFLICT ("projectId") DO UPDATE
+    SET "version" = public."ProjectLedgerWatermark"."version" + 1,
+        "updatedAt" = CURRENT_TIMESTAMP
+  `);
 }
 
 export function isFastProjectionWatermarkEnabled(): boolean {
@@ -267,7 +299,11 @@ async function tryReadFastProjectionWatermark(
         WHERE p."id" IN (${Prisma.join(sortedProjectIds)})
           AND p."isActive" = TRUE),
         '[]'::jsonb
-      ) AS "projectRows"
+      ) AS "projectRows",
+      (SELECT COUNT(*)::text || ':' || COALESCE(COUNT(*) FILTER (WHERE status = 'confirmed')::text, '0') || ':' || COALESCE(MAX("createdAt")::text, '') || ':' || COALESCE(MAX("updatedAt")::text, '') || ':' || COALESCE(MAX("confirmedAt")::text, '') || ':' || COALESCE(MAX("reversedAt")::text, '')
+         FROM public."NonOperatingIncomeRegistration"
+         WHERE "projectId" IN (${Prisma.join(sortedProjectIds)})
+           AND "createdAt" <= ${readAt}) AS "nonOperatingIncomeWm"
   `);
 
   const row = Array.isArray(rows) ? rows[0] : undefined;
@@ -308,7 +344,14 @@ async function tryReadFastProjectionWatermark(
   }
 
   const projectMetadataDigest = createHash("sha256")
-    .update(JSON.stringify(metadataParts), "utf8")
+    .update(
+      JSON.stringify({
+        v: 2,
+        metadataParts,
+        nonOperatingIncomeWm: row.nonOperatingIncomeWm ?? ""
+      }),
+      "utf8"
+    )
     .digest("hex");
 
   const digest = createHash("sha256")
@@ -530,7 +573,7 @@ async function readLegacyProjectionLedgerWatermark(
           AND "costBearingCompanySpecified" = TRUE
           AND "costBearingCompanyEntityId" IS NULL
       ) AS "expenseCostBearingWm",
-      (SELECT COUNT(*)::text || ':' || COALESCE(MAX("createdAt")::text, '') || ':' || COALESCE(MAX("reversedAt")::text, '')
+      (SELECT COUNT(*)::text || ':' || COALESCE(COUNT(*) FILTER (WHERE status = 'confirmed')::text, '0') || ':' || COALESCE(MAX("createdAt")::text, '') || ':' || COALESCE(MAX("updatedAt")::text, '') || ':' || COALESCE(MAX("confirmedAt")::text, '') || ':' || COALESCE(MAX("reversedAt")::text, '')
         FROM "ProjectCashReturnRegistration"
         WHERE "projectId" IN (${Prisma.join(sortedProjectIds)})
           AND "createdAt" <= ${input.readAt}
@@ -539,7 +582,12 @@ async function readLegacyProjectionLedgerWatermark(
         FROM "OfflinePaidBackfillRecord"
         WHERE "projectId" IN (${Prisma.join(sortedProjectIds)})
           AND "createdAt" <= ${input.readAt}
-      ) AS "offlineBackfillWm"
+      ) AS "offlineBackfillWm",
+      (SELECT COUNT(*)::text || ':' || COALESCE(COUNT(*) FILTER (WHERE status = 'confirmed')::text, '0') || ':' || COALESCE(MAX("createdAt")::text, '') || ':' || COALESCE(MAX("updatedAt")::text, '') || ':' || COALESCE(MAX("confirmedAt")::text, '') || ':' || COALESCE(MAX("reversedAt")::text, '')
+        FROM "NonOperatingIncomeRegistration"
+        WHERE "projectId" IN (${Prisma.join(sortedProjectIds)})
+          AND "createdAt" <= ${input.readAt}
+      ) AS "nonOperatingIncomeWm"
   `);
 
   const row = Array.isArray(rows) ? rows[0] : undefined;
@@ -572,6 +620,7 @@ async function readLegacyProjectionLedgerWatermark(
         row.expenseCostBearingWm ?? "",
         row.cashReturnWm ?? "",
         row.offlineBackfillWm ?? "",
+        row.nonOperatingIncomeWm ?? "",
         correctionWm
       ]),
       "utf8"

@@ -29,7 +29,7 @@ export const OPERATING_SOURCE_TYPES = Object.freeze([
   "project_affiliate_contract_fact", "project_affiliate_settlement_fact",
   "project_affiliate_payment_fact", "project_proxy_payment", "contract_version", "contract_signed_change", "contract_economic_review", "contract_work_completion", "contract_proxy_execution", "company_transfer_event", "company_transfer_debt_correction", "upward_receipt_match",
   "fund_execution_counterparty",
-  "settlement", "signed_contract_settlement", "payment_execution", "payment_execution_refund", "payment_execution_correction", "project_cash_return", "expense_claim_approval",
+  "settlement", "signed_contract_settlement", "payment_execution", "payment_execution_refund", "payment_execution_correction", "project_cash_return", "offline_paid_backfill", "non_operating_income", "expense_claim_approval",
   "expense_claim_payment_execution", "employee_project_loan_entry",
   "spot_procurement_receipt_review", "spot_procurement_payment_approval", "spot_procurement_payment_execution",
   "spot_procurement_refund", "spot_procurement_invoice_record",
@@ -69,7 +69,7 @@ export const OPERATING_EXPORT_SOURCE_KINDS = Object.freeze({
   owner_settlement: none, project_upstream_settlement: none, project_owner_settlement_entry: none, project_upstream_fund_fact: none, construction_enterprise_fee: none,
   project_affiliate_contract_fact: none, project_affiliate_settlement_fact: none,
   project_affiliate_payment_fact: none, project_proxy_payment: none, contract_version: none, contract_signed_change: none, contract_economic_review: none, contract_work_completion: none, contract_proxy_execution: none, company_transfer_event:none, company_transfer_debt_correction:none, upward_receipt_match: none, fund_execution_counterparty:none,
-  settlement: none, signed_contract_settlement: none, payment_execution: none, payment_execution_refund: none, payment_execution_correction: none, project_cash_return: none, expense_claim_approval: none,
+  settlement: none, signed_contract_settlement: none, payment_execution: none, payment_execution_refund: none, payment_execution_correction: none, project_cash_return: none, offline_paid_backfill: none, non_operating_income: none, expense_claim_approval: none,
   expense_claim_payment_execution: none, employee_project_loan_entry: none,
   spot_procurement_receipt_review: none, spot_procurement_payment_approval: none, spot_procurement_payment_execution: none,
   spot_procurement_refund: none, spot_procurement_invoice_record: none,
@@ -84,10 +84,10 @@ export const OPERATING_EXPORT_FACT_KINDS = Object.freeze({
   downstream_settlement: none, downstream_payment: none, expense: none, employee_loan: none,
   project_wage: none, construction_enterprise_deduction: Object.freeze([enterprise]),
   invoice: none, fund_movement: none, company_transfer:none, profit_distribution: none, project_cash_restriction: none,
-  historical_gap: none, clearing_reconciliation_risk: none
+  historical_gap: none, non_operating_income: none, clearing_reconciliation_risk: none
 } satisfies Readonly<Record<ExportFactKind, readonly OperatingProjectionExportKind[]>>);
 export const OPERATING_EXPORT_IMPACT_KINDS = Object.freeze({
-  confirmed_income: all, confirmed_cost: all, contract_commitment_reference: all,
+  confirmed_income: all, non_operating_income: all, confirmed_cost: all, contract_commitment_reference: all,
   estimated_clearing_expense: ce, necessary_expense_reserve_increase: ce,
   necessary_expense_reserve_decrease: ce, project_disputed_funds_increase: ce,
   project_disputed_funds_decrease: ce, receivable_increase: flow, receivable_decrease: flow,

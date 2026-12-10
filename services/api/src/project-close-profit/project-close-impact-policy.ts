@@ -11,6 +11,7 @@ const POLICIES = {
     ["owner_settlement_completed", "final_profit_confirmed", "profit_distribution_completed", "project_funds_cleared"],
     "业主结算收入或应收事实发生变化"
   ),
+  non_operating_income: financialPolicy("项目营业外收入发生变化"),
   receivable_increase: policy(
     ["owner_settlement_completed", "final_profit_confirmed", "profit_distribution_completed", "project_funds_cleared"],
     "业主结算收入或应收事实发生变化"

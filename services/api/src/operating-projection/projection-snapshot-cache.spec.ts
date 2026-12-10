@@ -1,8 +1,10 @@
 import { Prisma } from "@prisma/client";
 import {
   buildProjectionCacheSlotKey,
+  bumpProjectLedgerWatermarks,
   ProjectionSnapshotCache,
-  readProjectionLedgerWatermark
+  readProjectionLedgerWatermark,
+  readProjectionWatermarkState
 } from "./projection-snapshot-cache";
 import { OperatingProjectionService } from "./operating-projection.service";
 
@@ -23,6 +25,8 @@ function makeWatermarkRow(overrides: Partial<Record<string, string>> = {}) {
     projectWm: "1:XM-1:测试项目",
     companyEntityVersionWm: "none",
     fundAccountWm: "none",
+    cashReturnWm: "0:0:::",
+    nonOperatingIncomeWm: "0:0:::",
     ...overrides
   };
 }
@@ -173,6 +177,107 @@ describe("ProjectionSnapshotCache & watermark validation (#558)", () => {
     expect(wmNone).not.toBeNull();
     expect(wmOne).not.toBe(wmNone);
     expect(wmTwo).not.toBe(wmOne);
+  });
+
+  it("changes watermark digest whenever cashReturnWm or nonOperatingIncomeWm updates (#689)", async () => {
+    const readAt = new Date("2026-12-10T10:00:00.000Z");
+    const makeTx = (rowOverrides: Partial<Record<string, string>> = {}) => ({
+      $queryRaw: jest.fn(async (query: Prisma.Sql) => {
+        const sql = query.strings.join(" ");
+        if (sql.includes('AS "watermarkSchema"')) {
+          return [makeWatermarkRow(rowOverrides)];
+        }
+        return [];
+      })
+    });
+
+    const base = await readProjectionLedgerWatermark(makeTx() as never, {
+      projectIds: ["p-1"],
+      cutoffAt: readAt,
+      readAt,
+      includeDetailTables: false
+    });
+    const afterCashReturnConfirm = await readProjectionLedgerWatermark(
+      makeTx({ cashReturnWm: "1:1:2026-12-10T09:00:00Z:2026-12-10T09:00:00Z:" }) as never,
+      { projectIds: ["p-1"], cutoffAt: readAt, readAt, includeDetailTables: false }
+    );
+    const afterCashReturnReverse = await readProjectionLedgerWatermark(
+      makeTx({ cashReturnWm: "1:0:2026-12-10T09:05:00Z:2026-12-10T09:00:00Z:2026-12-10T09:05:00Z" }) as never,
+      { projectIds: ["p-1"], cutoffAt: readAt, readAt, includeDetailTables: false }
+    );
+    const afterNonOperatingIncomeConfirm = await readProjectionLedgerWatermark(
+      makeTx({ nonOperatingIncomeWm: "1:1:2026-12-10T09:10:00Z:2026-12-10T09:10:00Z:" }) as never,
+      { projectIds: ["p-1"], cutoffAt: readAt, readAt, includeDetailTables: false }
+    );
+
+    expect(base).not.toBeNull();
+    expect(afterCashReturnConfirm).not.toBe(base);
+    expect(afterCashReturnReverse).not.toBe(afterCashReturnConfirm);
+    expect(afterNonOperatingIncomeConfirm).not.toBe(base);
+    expect(afterNonOperatingIncomeConfirm).not.toBe(afterCashReturnConfirm);
+  });
+
+  it("changes fast watermark digest and projectMetadataDigest when nonOperatingIncomeWm changes and bumps ProjectLedgerWatermark atomically (#689 + #663)", async () => {
+    const readAt = new Date("2026-12-10T10:00:00.000Z");
+    const makeFastTx = (nonOperatingIncomeWm: string) => ({
+      projectLedgerWatermark: { findUnique: jest.fn() },
+      $queryRaw: jest.fn(async () => [
+        {
+          watermarkSchema: "jg_proj_fast_wm_v2",
+          globalVersion: 5n,
+          projectRows: [
+            {
+              projectId: "p-1",
+              code: "XM-1",
+              name: "测试项目",
+              version: "10",
+              crossedBoundary: false
+            }
+          ],
+          nonOperatingIncomeWm
+        }
+      ])
+    });
+
+    const before = await readProjectionWatermarkState(makeFastTx("0:0::::") as never, {
+      projectIds: ["p-1"],
+      cutoffAt: readAt,
+      readAt,
+      includeDetailTables: false
+    });
+    const after = await readProjectionWatermarkState(
+      makeFastTx("1:1:2026-12-10T09:10:00Z:2026-12-10T09:10:00Z:2026-12-10T09:10:00Z:") as never,
+      {
+        projectIds: ["p-1"],
+        cutoffAt: readAt,
+        readAt,
+        includeDetailTables: false
+      }
+    );
+
+    expect(before?.source).toBe("fast_watermark");
+    expect(after?.source).toBe("fast_watermark");
+    expect(after?.digest).not.toBe(before?.digest);
+    expect(after?.projectMetadataDigest).not.toBe(before?.projectMetadataDigest);
+
+    const executeRaw = jest.fn().mockResolvedValue(2);
+    await bumpProjectLedgerWatermarks(
+      { projectLedgerWatermark: { findUnique: jest.fn() }, $executeRaw: executeRaw } as never,
+      ["p-2", null, "p-1", "p-2", undefined]
+    );
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+    const sqlArg = executeRaw.mock.calls[0]?.[0] as Prisma.Sql;
+    expect(sqlArg.strings.join(" ")).toContain('INSERT INTO public."ProjectLedgerWatermark"');
+    expect(sqlArg.values).toEqual([["p-1", "p-2"]]);
+
+    // Safe no-op when delegate is absent or projectIds empty
+    const noopExecuteRaw = jest.fn();
+    await bumpProjectLedgerWatermarks({ $executeRaw: noopExecuteRaw } as never, ["p-1"]);
+    await bumpProjectLedgerWatermarks(
+      { projectLedgerWatermark: { findUnique: jest.fn() }, $executeRaw: noopExecuteRaw } as never,
+      [null, undefined]
+    );
+    expect(noopExecuteRaw).not.toHaveBeenCalled();
   });
 
   it("serves warm OperatingProjectionService reads from verified watermark cache and immediately invalidates on ledger change", async () => {

@@ -40,6 +40,9 @@ describe("operating projection export contract", () => {
     expect(operatingProjectionExportMatches("project_operating_ledger_detail", "payment_execution_correction", "fund_movement", "payment_correction_opening_basis", "A")).toBe(true);
     expect(operatingProjectionExportMatches("receivable_payable_cashflow_detail", "payment_execution_correction", "fund_movement", "payment_correction_opening_basis", "A")).toBe(false);
     expect(operatingProjectionExportMatches("company_project_funds_subledger", "payment_execution_correction", "fund_movement", "payment_correction_opening_basis", "A")).toBe(false);
+    expect(operatingProjectionExportMatches("project_operating_ledger_detail", "non_operating_income", "non_operating_income", "non_operating_income", "A")).toBe(true);
+    expect(operatingProjectionExportMatches("company_project_funds_subledger", "non_operating_income", "non_operating_income", "company_project_funds_increase", "A")).toBe(true);
+    expect(operatingProjectionExportMatches("receivable_payable_cashflow_detail", "non_operating_income", "non_operating_income", "non_operating_income", "A")).toBe(false);
   });
   it("does not silently accept unknown values or inherited property names", () => {
     for (const value of ["new_kind", "constructor", "__proto__"]) {

@@ -8,6 +8,7 @@ export interface ActiveProjectCashReturnRow {
   id: string;
   code: string;
   projectId: string;
+  openingTreatment: string;
   sourceKind: string;
   linkedCompanyEntityId: string | null;
   linkedCompanyNameSnapshot: string | null;
@@ -18,12 +19,14 @@ export interface ActiveProjectCashReturnRow {
   netCashReceivedCents: bigint;
   receivedOn: string;
   reduceOriginalCost: boolean;
-  createdAt: Date;
+  confirmedAt: Date;
+  createdAt?: Date;
 }
 
 /**
- * Loads non-reversed project cash return registrations effective on or before cutoffAt
- * and recorded on or before readAt (point-in-time consistent with OperatingProjectionService).
+ * Loads confirmed (and not-yet-reversed at readAt) project cash return registrations
+ * effective on or before cutoffAt and confirmed on or before readAt (point-in-time
+ * consistent with OperatingProjectionService & loadActiveOfflinePaidBackfills).
  */
 export async function loadActiveProjectCashReturns(
   tx: Prisma.TransactionClient,
@@ -39,17 +42,19 @@ export async function loadActiveProjectCashReturns(
     return [];
   }
   const cutoffDate = chinaDateOnly(cutoffAt);
-  return client.projectCashReturnRegistration.findMany({
+  const rows = await client.projectCashReturnRegistration.findMany({
     where: {
       projectId: { in: [...projectIds] },
+      status: { in: ["confirmed", "reversed"] },
       receivedOn: { lte: cutoffDate },
-      createdAt: { lte: readAt },
+      confirmedAt: { lte: readAt },
       OR: [{ reversedAt: null }, { reversedAt: { gt: readAt } }]
     },
     select: {
       id: true,
       code: true,
       projectId: true,
+      openingTreatment: true,
       sourceKind: true,
       linkedCompanyEntityId: true,
       linkedCompanyNameSnapshot: true,
@@ -60,10 +65,15 @@ export async function loadActiveProjectCashReturns(
       netCashReceivedCents: true,
       receivedOn: true,
       reduceOriginalCost: true,
+      confirmedAt: true,
       createdAt: true
     },
-    orderBy: [{ receivedOn: "asc" }, { createdAt: "asc" }, { id: "asc" }]
+    orderBy: [{ receivedOn: "asc" }, { confirmedAt: "asc" }, { id: "asc" }]
   });
+  return rows.filter(
+    (row): row is (typeof rows)[number] & { confirmedAt: Date } =>
+      row.confirmedAt !== null
+  );
 }
 
 function relationshipForSourceKind(sourceKind: string): ContractRelationship {
@@ -92,7 +102,7 @@ export function projectCashReturnProjectionFacts(
 ): ProjectionFactInput[] {
   const facts: ProjectionFactInput[] = [];
   const occurredAt = occurredAtIso(row.receivedOn);
-  const confirmedAt = row.createdAt.toISOString();
+  const confirmedAt = row.confirmedAt.toISOString();
   const counterpartyTag = row.counterpartyName ? `·${row.counterpartyName}` : "";
 
   if (row.reduceOriginalCost && row.grossReturnedAmountCents > 0n) {
@@ -127,7 +137,8 @@ export function projectCashReturnProjectionFacts(
         contractRelationship: relationshipForSourceKind(row.sourceKind),
         cashReturnCode: row.code,
         cashReturnLeg: "cost_offset",
-        contractCode: row.contractCodeSnapshot
+        contractCode: row.contractCodeSnapshot,
+        openingTreatment: row.openingTreatment
       },
       debtorSubject: null,
       creditorSubject: null,
@@ -175,7 +186,8 @@ export function projectCashReturnProjectionFacts(
       sourceSnapshot: {
         contractRelationship: "non_contract",
         cashReturnCode: row.code,
-        cashReturnLeg: "handling_fee"
+        cashReturnLeg: "handling_fee",
+        openingTreatment: row.openingTreatment
       },
       debtorSubject: null,
       creditorSubject: null,
@@ -209,10 +221,18 @@ export function summarizeProjectCashReturnPublicCashInflow(
   rows: readonly ActiveProjectCashReturnRow[],
   filters: ProjectionFilters | undefined
 ): bigint {
-  if (filters?.companyEntityId || filters?.constructionEnterpriseId) return 0n;
+  if (
+    filters?.companyEntityId ||
+    filters?.constructionEnterpriseId ||
+    filters?.costCategoryCode ||
+    filters?.counterpartyId
+  ) {
+    return 0n;
+  }
   if (filters?.sourceType && filters.sourceType !== PROJECT_CASH_RETURN_SOURCE_TYPE) return 0n;
   let total = 0n;
   for (const row of rows) {
+    if (row.openingTreatment === "included_in_opening") continue;
     if (
       filters?.contractRelationship &&
       relationshipForSourceKind(row.sourceKind) !== filters.contractRelationship

@@ -317,6 +317,7 @@ export interface OperatingProjectionReadModel {
   relationshipTotals?: Array<{ relationship: ContractRelationship; label: string; contractCommitmentCents: string; confirmedCostCents: ApiMoney; receivableCents: ApiMoney; payableCents: ApiMoney; interSubjectBalanceCents: string; interSubjectReceivableCents: string; interSubjectPayableCents: string }>;
   operating: {
     confirmedIncomeCents: string;
+    nonOperatingIncomeCents: string;
     confirmedCostCents: ApiMoney;
     internalReceivableCents?: ApiMoney;
     receivableCents: ApiMoney;
@@ -719,25 +720,56 @@ export function toOperatingProjectionDetailedView(
 
 const CASH_ATTRIBUTION_REVIEW_NOTICE = "原公共现金费用已有归属确认，后续退款或更正影响承担关系的范围待核对。";
 
+function canonicalCostBearingCompanyId(
+  projectId: string,
+  kind: string,
+  id: string,
+  holderAliasByKey?: ReadonlyMap<string, string>
+): string {
+  if (kind !== "participating_company" || !holderAliasByKey) return id;
+  const canonicalKey = holderAliasByKey.get(holderAliasKey(projectId, kind, id));
+  if (!canonicalKey) return id;
+  const prefix = `${projectId}\u0000${kind}\u0000`;
+  return canonicalKey.startsWith(prefix) ? canonicalKey.slice(prefix.length) : id;
+}
+
 function foldCostBearing(
   byCompany: Map<string, { kind: string; id: string; name: string | null; costCents: bigint }>,
   fact: ProjectionFactInput,
   impact: ProjectionImpactInput,
   signed: bigint,
-  uncertainCompanies?: Set<string>
+  uncertainCompanies?: Set<string>,
+  holderAliasByKey?: ReadonlyMap<string, string>
 ) {
   const slices = impact.costBearingSlices ?? [];
   const assigned = slices.reduce((sum, slice) => sum + slice.amountCents, 0n);
   const portions = slices.map(slice => ({
-    kind: "participating_company", id: slice.companyEntityVersionId, name: slice.companyName, amount: slice.amountCents
+    kind: "participating_company",
+    id: canonicalCostBearingCompanyId(
+      fact.projectId,
+      "participating_company",
+      slice.companyEntityVersionId,
+      holderAliasByKey
+    ),
+    name: slice.companyName,
+    amount: slice.amountCents
   }));
   const bearing = fact.costBearingCompanySubject;
   if (bearing) portions.push({
-    kind: bearing.kind, id: bearing.id, name: bearing.name ?? "", amount: signed - assigned
+    kind: bearing.kind,
+    id: canonicalCostBearingCompanyId(
+      fact.projectId,
+      bearing.kind,
+      bearing.id,
+      holderAliasByKey
+    ),
+    name: bearing.name ?? "",
+    amount: signed - assigned
   });
   for (const { kind, id, name, amount } of portions) {
     const key = `${kind}\u0000${id}`;
     const row = byCompany.get(key) ?? { kind, id, name: name || null, costCents: 0n };
+    if (!row.name && name) row.name = name;
     row.costCents += amount;
     byCompany.set(key, row);
     uncertainCompanies?.add(key);
@@ -848,6 +880,7 @@ const SOURCE_TYPE_LABELS: Readonly<Record<string, string>> = {
   payment_execution_refund: "付款退款",
   project_cash_return: "项目现金回流",
   offline_paid_backfill: "线下已付补录",
+  non_operating_income: "营业外收入",
   owner_settlement: "业主结算",
   project_upstream_settlement: "对上结算",
   project_owner_settlement_entry: "业主结算登记",
@@ -1652,7 +1685,8 @@ export class OperatingProjectionStreamAccumulator {
       if (this.context.settlementDeduplication?.suppressedFactIds.has(fact.id) ||
         !matchesFilters(fact, impact, this.context.scope.filters, this.context.constructionEnterpriseSubjectIds, this.context.companyEntityVersionIds)) return;
       foldSignedSettlementImpact(this.decimalSeed.signedSettlement ??= newSignedSettlementTotals(), fact, impact, source, value,
-        this.context.settlementDeduplication?.uncertainFactIds.has(fact.id) ? this.settlementUncertainty : undefined);
+        this.context.settlementDeduplication?.uncertainFactIds.has(fact.id) ? this.settlementUncertainty : undefined,
+        this.holderAliasByKey);
       const group = this.decimalSeed.sourceGroups[SIGNED_SETTLEMENT_SOURCE] ?? { count: 0, impactCount: 0, amountYuan: "0.0000", knownSubtotalYuan: "0.0000", unknownCount: 0 };
       if (!state.selected) group.count += 1;
       state.selected = true;
@@ -1687,7 +1721,7 @@ export class OperatingProjectionStreamAccumulator {
       this.decimalSeed.sourceGroups[EXPENSE_CLAIM_APPROVAL_SOURCE_TYPE] = group;
       if ("costYuan" in value) {
         this.decimalSeed.confirmedCostYuan = sumProjectionYuan([this.decimalSeed.confirmedCostYuan ?? "0.0000", value.costYuan])!;
-        foldExactCostAttribution(this.decimalSeed.reimbursementAttribution ??= newExactCostAttribution(), fact, impact, value.costYuan);
+        foldExactCostAttribution(this.decimalSeed.reimbursementAttribution ??= newExactCostAttribution(), fact, impact, value.costYuan, this.holderAliasByKey);
       } else {
         this.decimalSeed.reimbursementPayableCents = (this.decimalSeed.reimbursementPayableCents ?? 0n) + value.payableCents;
       }
@@ -1935,7 +1969,8 @@ export class OperatingProjectionStreamAccumulator {
       }
       if (kind === "confirmed_cost") {
         const bearing = foldCostBearing(this.costByBearingCompany, fact, impact, projectionSigned,
-          uncertainSettlement ? this.settlementUncertainty.costCompanies : undefined);
+          uncertainSettlement ? this.settlementUncertainty.costCompanies : undefined,
+          this.holderAliasByKey);
         if (uncertainSettlement) this.settlementUncertainty.addCostBearing(bearing);
         this.unattributedCostCents += bearing.unassigned;
         this.publicCashCostCents += bearing.cash;
@@ -2264,6 +2299,7 @@ export type OperatingProjectionV2ReadModel = Omit<OperatingProjectionReadModel,
     confirmedIncomeCents: string | null;
     receivableCents: string | null;
     confirmedIncomeYuan: string;
+    nonOperatingIncomeYuan: string;
     confirmedCostCents: string | null;
     confirmedCostYuan: ApiMoney;
     receivableYuan: ApiMoney;
@@ -2382,7 +2418,8 @@ function foldExactCostAttribution(
   totals: ExactCostAttribution,
   fact: ProjectionV2FactInput,
   impact: ProjectionV2ImpactInput,
-  costYuan: string
+  costYuan: string,
+  holderAliasByKey?: ReadonlyMap<string, string>
 ) {
   const slices = impact.costBearingSlices ?? [];
   const assigned = slices.reduce((sum, slice) => sum + slice.amountCents, 0n);
@@ -2393,11 +2430,28 @@ function foldExactCostAttribution(
   }
   const unallocated = sumBusinessAmounts([costYuan, businessAmountFromLegacyCents(-assigned)])!;
   const portions = slices.map((slice) => ({
-    kind: "participating_company", id: slice.companyEntityVersionId, name: slice.companyName,
+    kind: "participating_company",
+    id: canonicalCostBearingCompanyId(
+      fact.projectId,
+      "participating_company",
+      slice.companyEntityVersionId,
+      holderAliasByKey
+    ),
+    name: slice.companyName,
     amountYuan: businessAmountFromLegacyCents(slice.amountCents)!
   }));
   const bearing = fact.costBearingCompanySubject;
-  if (bearing) portions.push({ kind: bearing.kind, id: bearing.id, name: bearing.name ?? "", amountYuan: unallocated });
+  if (bearing) portions.push({
+    kind: bearing.kind,
+    id: canonicalCostBearingCompanyId(
+      fact.projectId,
+      bearing.kind,
+      bearing.id,
+      holderAliasByKey
+    ),
+    name: bearing.name ?? "",
+    amountYuan: unallocated
+  });
   else totals.unassignedYuan = sumProjectionYuan([totals.unassignedYuan, unallocated])!;
   for (const portion of portions) {
     const key = `${portion.kind}\u0000${portion.id}`;
@@ -2562,7 +2616,8 @@ function foldSignedSettlementImpact(
   impact: ProjectionV2ImpactInput,
   source: SignedSettlementSource,
   value: SignedSettlementImpact,
-  uncertainty?: SettlementProjectionUncertainty
+  uncertainty?: SettlementProjectionUncertainty,
+  holderAliasByKey?: ReadonlyMap<string, string>
 ) {
   const { kind, signedAmountYuan } = value;
   uncertainty?.addImpact(fact, kind);
@@ -2576,11 +2631,20 @@ function foldSignedSettlementImpact(
     totals.costYuan = sumProjectionYuan([totals.costYuan ?? "0.0000", signedAmountYuan]);
     totals.costByRelationship.set(source.relationship,
       sumProjectionYuan([totals.costByRelationship.get(source.relationship) ?? "0.0000", signedAmountYuan])!);
-    foldExactCostAttribution(totals.attribution, fact, impact, signedAmountYuan);
+    foldExactCostAttribution(totals.attribution, fact, impact, signedAmountYuan, holderAliasByKey);
     if (uncertainty) {
       const bearing = fact.costBearingCompanySubject;
-      if (bearing) uncertainty.costCompanies.add(`${bearing.kind}\u0000${bearing.id}`);
-      else uncertainty.unattributedCost = true;
+      if (bearing) {
+        const canonicalId = canonicalCostBearingCompanyId(
+          fact.projectId,
+          bearing.kind,
+          bearing.id,
+          holderAliasByKey
+        );
+        uncertainty.costCompanies.add(`${bearing.kind}\u0000${canonicalId}`);
+      } else {
+        uncertainty.unattributedCost = true;
+      }
     }
     return;
   }
@@ -2607,6 +2671,7 @@ export function reduceOperatingProjection(input: ReduceOperatingProjectionInput 
     return reduceLegacyOperatingProjection({ ...input, facts: legacyFacts });
   }
   const decimalSeed = input.aggregateSeed?.decimalSummary;
+  const v2HolderAliasByKey = canonicalHolderAliasMap(input.holderAliases ?? []);
   let signedSettlement = decimalSeed?.signedSettlement;
   const settlementCandidates = new SettlementProjectionCandidates();
   const directSigned = decimalFacts.filter(fact => fact.sourceType === SIGNED_SETTLEMENT_SOURCE);
@@ -2626,7 +2691,8 @@ export function reduceOperatingProjection(input: ReduceOperatingProjectionInput 
       if (signedDeduplication!.suppressedFactIds.has(fact.id) ||
         !matchesFilters(fact, impact, input.scope.filters, input.constructionEnterpriseSubjectIds, input.companyEntityVersionIds)) continue;
       foldSignedSettlementImpact(signedSettlement ??= newSignedSettlementTotals(), fact, impact, source, value,
-        signedDeduplication!.uncertainFactIds.has(fact.id) ? signedUncertainty : undefined);
+        signedDeduplication!.uncertainFactIds.has(fact.id) ? signedUncertainty : undefined,
+        v2HolderAliasByKey);
       detail.impacts.push(impact);
       detail.signedAmounts.push(value.signedAmountYuan);
     }
@@ -2710,7 +2776,7 @@ export function reduceOperatingProjection(input: ReduceOperatingProjectionInput 
         if (!matchesFilters(fact, impact, input.scope.filters, input.constructionEnterpriseSubjectIds, input.companyEntityVersionIds)) return false;
         if ("costYuan" in value) {
           confirmedCostYuan = sumProjectionYuan([confirmedCostYuan ?? "0.0000", value.costYuan])!;
-          foldExactCostAttribution(reimbursementAttribution, fact, impact, value.costYuan);
+          foldExactCostAttribution(reimbursementAttribution, fact, impact, value.costYuan, v2HolderAliasByKey);
         } else reimbursementPayableCents += value.payableCents;
         return true;
       });
@@ -2813,6 +2879,8 @@ export function reduceOperatingProjection(input: ReduceOperatingProjectionInput 
     confirmedIncomeYuan: sumProjectionYuan([
       projectionYuanFromCents(result.operating.confirmedIncomeCents), ownerSettlement?.incomeYuan ?? "0.0000"
     ])!,
+    nonOperatingIncomeCents: result.operating.nonOperatingIncomeCents,
+    nonOperatingIncomeYuan: projectionYuanFromCents(result.operating.nonOperatingIncomeCents)!,
     receivableYuan: sumProjectionYuan([
       projectionYuanFromCents(result.operating.receivableCents), ownerSettlement?.receivableYuan ?? "0.0000",
       includeInternalReceivable ? exactInternalReceivable ?? "0.0000" : "0.0000"
@@ -2852,8 +2920,14 @@ export function reduceOperatingProjection(input: ReduceOperatingProjectionInput 
     contractDrilldown: [...contractDrilldown.values()].sort((left, right) => left.contractKey.localeCompare(right.contractKey)),
     costAttribution: versionedCostAttribution(result.costAttribution, signedUncertainty.costCompanies, reimbursementAttribution,
       ...(signedSettlement ? [signedSettlement.attribution] : [])),
-    distribution: reimbursementAttribution.totalYuan === null && reimbursementPayableCents === 0n && signedSettlement?.costYuan == null ? result.distribution
-      : distributionWithExactOperatingAmounts(result, operating.payableCents, profitAndLoss.currentEstimatedProfitYuan),
+    distribution:
+      !ownerSettlement &&
+      confirmedCostYuan === undefined &&
+      reimbursementAttribution.totalYuan === null &&
+      reimbursementPayableCents === 0n &&
+      signedSettlement?.costYuan == null
+        ? result.distribution
+        : distributionWithExactOperatingAmounts(result, operating.payableCents, profitAndLoss.currentEstimatedProfitYuan),
     commitments: { contractCommitmentCents: selectedDecimalCount ? null : result.commitments.contractCommitmentCents, contractCommitmentYuan: commitment.amountYuan, knownContractCommitmentYuan: commitment.knownSubtotalYuan, unknownContractCommitmentCount: commitment.unknownCount },
     relationshipTotals: [...relationships.values()].map(({ row, value, hasDecimal }) => {
       const expense = row.relationship === "non_contract" ? reimbursementAttribution.totalYuan : null;
@@ -2883,6 +2957,7 @@ function reduceLegacyOperatingProjection(
   signedPayableCents = 0n
 ): OperatingProjectionReadModel {
   const restrictionIntegrity = validateRestrictionIntegrity(input);
+  const holderAliasByKey = canonicalHolderAliasMap(input.holderAliases ?? []);
   const notices: string[] = [
     ...(input.aggregateSeed?.notices ?? []),
     ...restrictionIntegrity.notices
@@ -3023,7 +3098,8 @@ function reduceLegacyOperatingProjection(
         }
         if (kind === "confirmed_cost") {
           const bearing = foldCostBearing(costByBearingCompany, fact, impact, projectionSigned,
-            uncertainSettlement ? settlementUncertainty.costCompanies : undefined);
+            uncertainSettlement ? settlementUncertainty.costCompanies : undefined,
+            holderAliasByKey);
           if (uncertainSettlement) settlementUncertainty.addCostBearing(bearing);
           unattributedCostCents += bearing.unassigned;
           publicCashCostCents += bearing.cash;
@@ -3102,6 +3178,7 @@ function reduceLegacyOperatingProjection(
     kinds.reduce((sum, kind) => sum + total(kind), 0n);
   const contractCommitment = total("contract_commitment_reference");
   const confirmedIncome = total("confirmed_income");
+  const nonOperatingIncome = total("non_operating_income");
   const confirmedCost = total("confirmed_cost");
   const internalReceivable = (relationshipTotals.get("upward:receivable_increase") ?? 0n) + (relationshipTotals.get("upward:receivable_decrease") ?? 0n);
   const receivable = sumKinds("receivable_increase", "receivable_decrease") - (input.scope.kind === "company" || input.scope.filters?.companyEntityId ? 0n : internalReceivable);
@@ -3218,7 +3295,7 @@ function reduceLegacyOperatingProjection(
   const openCovered = sumRisk("openCoveredCents");
   const openUncovered = sumRisk("openUncoveredCents");
   const continuedRetained = sumRisk("continuedWithheldRetainedCents");
-  const currentOperatingProfit = confirmedIncome - confirmedCost;
+  const currentOperatingProfit = confirmedIncome + nonOperatingIncome - confirmedCost;
   const currentEstimatedProfit = currentOperatingProfit - estimatedClearing;
   const nonNegativeUsableCashStart = Array.from(
     selectedHolderCashBalances.values()
@@ -3405,6 +3482,7 @@ function reduceLegacyOperatingProjection(
     commitments: { contractCommitmentCents: apiMoney(contractCommitment) },
     operating: {
       confirmedIncomeCents: apiMoney(confirmedIncome),
+      nonOperatingIncomeCents: apiMoney(nonOperatingIncome),
       confirmedCostCents: costUncertain ? null : apiMoney(confirmedCost),
       internalReceivableCents: receivableUncertainFor("upward") ? null : apiMoney(internalReceivable),
       receivableCents: receivableUncertain ? null : apiMoney(receivable),
