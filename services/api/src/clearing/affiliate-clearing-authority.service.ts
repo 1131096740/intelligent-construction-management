@@ -17,7 +17,7 @@ import { withSerializableRetry } from "../database/serializable-transaction";
 import {
   computePol219AssignedWageExclusionSet,
   strictJcs
-} from "../operating-takeover/historical-wage-takeover-fingerprint";
+} from "./assigned-wage-exclusion-fingerprint";
 import {
   assertDateRange,
   assertMoneyWithinPostgresBigInt,

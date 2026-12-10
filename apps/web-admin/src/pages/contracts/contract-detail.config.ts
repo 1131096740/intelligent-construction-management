@@ -1,5 +1,6 @@
 import { canPerform, CONTRACT_RELATIONSHIP_LABELS, type RoleKey } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
+import { formatRmbUppercaseFromCents } from "../../lib/rmb-uppercase";
 import type { BusinessStatusSummaryItem } from "../../components/business-status-summary.config";
 import type { SimpleContractForm, SimpleContractParty } from "../../api/contract-detail.api";
 
@@ -239,29 +240,8 @@ export function formatContractDetailYuan(amount: number) {
 }
 
 function uppercaseContractAmount(cents: number) {
-  const digits = "零壹贰叁肆伍陆柒捌玖";
-  const placeUnits = ["", "拾", "佰", "仟"];
-  const groupUnits = ["", "万", "亿", "兆"];
-  const yuan = Math.floor(cents / 100);
-  const whole = String(yuan);
-  let chinese = "";
-  let needsZero = false;
-  for (const [index, character] of [...whole].entries()) {
-    const digit = Number(character);
-    const place = whole.length - index - 1;
-    if (digit) {
-      if (needsZero) chinese += digits[0];
-      chinese += `${digits[digit]}${placeUnits[place % 4]}`;
-    }
-    if (place % 4 === 0 && Number(whole.slice(Math.max(0, index - 3), index + 1))) {
-      chinese += groupUnits[Math.floor(place / 4)];
-    }
-    needsZero = digit === 0 && Boolean(chinese);
-  }
-  const jiao = Math.floor(cents / 10) % 10;
-  const fen = cents % 10;
-  const fraction = `${jiao ? `${digits[jiao]}角` : fen && yuan ? digits[0] : ""}${fen ? `${digits[fen]}分` : ""}`;
-  return `人民币${chinese || digits[0]}元${fraction || "整"}`;
+  const formatted = formatRmbUppercaseFromCents(cents);
+  return formatted ? `人民币${formatted}` : "—";
 }
 
 export function simpleContractSummary(form: SimpleContractForm) {

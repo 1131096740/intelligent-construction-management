@@ -19,13 +19,12 @@ describe("navigation entry access matrix", () => {
     }
   });
 
-  it("普通员工不获得管理、审计、档案、资金、工资与项目经营入口", () => {
+  it("普通员工不获得管理、审计、档案、资金与项目经营入口", () => {
     const employee = visible("employee");
     for (const denied of [
       "archives",
       "audit_logs",
       "employee_management",
-      "wage_assumption",
       "fund_account",
       "project_workbench",
       "signed_contract_record",
@@ -66,8 +65,6 @@ describe("navigation entry access matrix", () => {
     }
     for (const denied of [
       "fund_account",
-      "wage_assumption",
-      "payable_settlement_workbench",
       "audit_logs",
       "employee_management",
       "project_workbench"
@@ -76,7 +73,7 @@ describe("navigation entry access matrix", () => {
     }
   });
 
-  it("出纳看到资金账户、资金办理与台账，会计看到工资、清账与应付核销，均不获得审计与组织管理入口", () => {
+  it("出纳看到资金账户、资金办理与台账，会计看到清账与历史经营接管，均不获得审计与组织管理入口", () => {
     const cashier = visible("finance_staff");
     for (const allowed of [
       "fund_account",
@@ -91,8 +88,6 @@ describe("navigation entry access matrix", () => {
       expect(cashier.has(allowed)).toBe(true);
     }
     for (const denied of [
-      "wage_assumption",
-      "payable_settlement_workbench",
       "clearing_workbench",
       "necessary_expense_reserve",
       "audit_logs",
@@ -103,8 +98,6 @@ describe("navigation entry access matrix", () => {
 
     const accountant = visible("finance_accountant");
     for (const allowed of [
-      "wage_assumption",
-      "payable_settlement_workbench",
       "clearing_workbench",
       "global_invoice_allocation",
       "necessary_expense_reserve",
@@ -142,14 +135,14 @@ describe("navigation entry access matrix", () => {
     expect(superAdmin.has("audit_logs")).toBe(true);
     expect(superAdmin.has("employee_management")).toBe(true);
     for (const actionOnly of [
-      "wage_assumption",
-      "payable_settlement_workbench",
       "fund_handling_workbench",
       "signed_contract_record",
       "historical_contract_takeover"
     ] as NavigationEntryKey[]) {
       expect(superAdmin.has(actionOnly)).toBe(false);
     }
+    expect(Object.keys(NAVIGATION_ENTRY_ACCESS)).not.toContain("wage_assumption");
+    expect(Object.keys(NAVIGATION_ENTRY_ACCESS)).not.toContain("payable_settlement_workbench");
   });
 
   it("兼岗取并集，不重复，也不越过任一单岗的边界", () => {

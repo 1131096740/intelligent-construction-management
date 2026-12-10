@@ -251,8 +251,8 @@ test("each position sees the fixed entries derived from backend capabilities", (
       absent: ["audit_logs", "employee_management", "fund_account", "wage_assumption", "project_workbench"]
     },
     finance: {
-      present: ["fund_account", "fund_handling_workbench", "wage_assumption", "payable_settlement_workbench", "project_workbench"],
-      absent: ["audit_logs", "employee_management"]
+      present: ["fund_account", "fund_handling_workbench", "project_workbench"],
+      absent: ["audit_logs", "employee_management", "wage_assumption", "payable_settlement_workbench"]
     },
     comprehensive: {
       present: ["fund_account", "fund_handling_workbench", "company_transfer_ledger", "other_project_payment", "employee_management"],
@@ -267,8 +267,8 @@ test("each position sees the fixed entries derived from backend capabilities", (
       absent: ["wage_assumption", "payable_settlement_workbench", "fund_handling_workbench", "company_entity"]
     },
     financeDirector: {
-      present: ["audit_logs", "fund_account", "payable_settlement_workbench", "employee_management"],
-      absent: []
+      present: ["audit_logs", "fund_account", "employee_management"],
+      absent: ["wage_assumption", "payable_settlement_workbench"]
     }
   };
   for (const [actor, expectation] of Object.entries(expectations)) {

@@ -1444,6 +1444,7 @@ const ContractRelationshipLedger = defineAsyncComponent(() =>
   import("../../components/ContractRelationshipLedger.vue").then((m) => m.default)
 );
 import { useRoute, useRouter } from "vue-router";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import {
   confirmProjectUpstreamFundFact,
   createProject,
@@ -1682,6 +1683,18 @@ const projectMessageTone = ref<"success" | "danger">("success");
 const projectCreateRevision = ref(0);
 const projectMaintenanceMode = ref<"create" | "rename" | "status">("rename");
 const selectedProjectName = ref("");
+usePageTitle(
+  () => {
+    const projectName = overview.value?.project.name ?? selectedProjectName.value;
+    return projectName
+      ? buildRecordPageTitle({
+          name: projectName,
+          fallback: "项目经营"
+        })
+      : "项目经营";
+  },
+  { fallback: "项目经营" }
+);
 const receiptSubmitting = ref(false);
 const upstreamReceiptPassword = ref("");
 const receiptMessage = ref("");

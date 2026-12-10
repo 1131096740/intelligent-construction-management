@@ -1,5 +1,5 @@
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
 import type {
   BusinessEntrySceneDefinition,
   ContractClauseDefinition,
@@ -90,14 +90,22 @@ async function ensureOk(
       };
       invalidation = { status: conflictInvalidation.status };
     }
+    const requestId = extractResponseRequestId(response.headers?.get("x-request-id"), data);
     if (typeof data.message === "string") {
-      message = formatApiErrorMessage(data.message, response.status, fallback);
+      message = formatApiErrorMessage(data.message, response.status, fallback, requestId);
     } else if (Array.isArray(data.message)) {
-      message = formatApiErrorMessage(data.message.join("；"), response.status, fallback);
+      message = formatApiErrorMessage(data.message.join("；"), response.status, fallback, requestId);
+    } else {
+      message = formatApiErrorMessage("", response.status, fallback, requestId);
     }
   } catch {
     // 响应体非 JSON，沿用兜底文案。
-    message = formatApiErrorMessage(message, response.status, fallback);
+    message = formatApiErrorMessage(
+      message,
+      response.status,
+      fallback,
+      extractResponseRequestId(response.headers?.get("x-request-id"))
+    );
   }
 
   const error = new Error(message) as Error & {

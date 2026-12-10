@@ -6,6 +6,7 @@ import {
 import type { RouterScrollBehavior } from "vue-router";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { useAuthStore } from "../auth/auth.store";
+import { buildRouteDocumentTitle } from "../lib/document-title";
 import { hasAnyRole, webAdminRoutes } from "./route-records";
 
 type SavedScrollPosition = Parameters<RouterScrollBehavior>[2];
@@ -352,12 +353,7 @@ export function resolveRouteNavigation(
   return resolveRouteAccess(to, auth);
 }
 
-export function buildRouteDocumentTitle(to: { path?: string; meta: { title?: unknown } }) {
-  const titleFromMeta = typeof to.meta.title === "string" ? to.meta.title.trim() : "";
-  const titleFromPath = decodeURIComponent(to.path?.split("/").filter(Boolean).at(-1) ?? "首页");
-  const title = titleFromMeta || titleFromPath || "首页";
-  return `${title} - 建工智管`;
-}
+export { buildRouteDocumentTitle };
 
 export function focusMainContent(documentRef: Pick<Document, "querySelector">) {
   documentRef.querySelector<HTMLElement>("#main-content")?.focus({ preventScroll: true });

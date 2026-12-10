@@ -644,6 +644,7 @@ import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { formatUnknownApiError } from "../../api/error-message";
+import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import { useAuthStore } from "../../auth/auth.store";
 import {
   confirmSettlementArchive,
@@ -767,6 +768,17 @@ const settlementDetailHeaderView = computed(() => {
     settlementBaseInfoView.value
   );
 });
+usePageTitle(
+  () =>
+    settlementDetail.value
+      ? buildRecordPageTitle({
+          code: settlementDetailHeaderView.value.businessCode,
+          name: settlementDetailHeaderView.value.title,
+          fallback: "结算详情"
+        })
+      : "结算详情",
+  { fallback: "结算详情" }
+);
 const settlementEffectivenessStepsView = computed(() =>
   (settlementDetail.value?.effectivenessSteps ?? []).map((step) =>
     isGovernedSignatureFlow.value && step.label === "签字盖章归档上传"

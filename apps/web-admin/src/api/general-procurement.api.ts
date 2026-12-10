@@ -1,6 +1,6 @@
 import type { BusinessEntrySceneDefinition, GeneralProcurementCategory, GeneralProcurementRequestLine } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
-import { formatApiErrorMessage } from "./error-message";
+import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
 export interface ProcurementListItem {
   id: string; code: string; scope?: "project" | "company_daily"; projectId?: string | null; projectName: string; companyName?: string | null; applicantName: string; categoryLabel: string; reason: string;
   requestedAmountCents: string | null; estimatedAmount?: string | null; requestProtocolVersion?: number; status: string; statusLabel: string; updatedAt: string; createdAt?: string;
@@ -41,8 +41,17 @@ export class ProcurementPreflightError extends Error {}
 async function read<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await apiFetch(path, init);
   if (!response.ok) {
-    const body = await response.json().catch(() => ({})) as { message?: unknown };
-    throw new ProcurementHttpError(formatApiErrorMessage(typeof body.message === "string" ? body.message : "操作未完成", response.status, "综合采购操作未完成，请刷新后重试"), response.status);
+    const body = await response.json().catch(() => ({})) as { message?: unknown; requestId?: unknown };
+    const requestId = extractResponseRequestId(response.headers?.get("x-request-id"), body);
+    throw new ProcurementHttpError(
+      formatApiErrorMessage(
+        typeof body.message === "string" ? body.message : "操作未完成",
+        response.status,
+        "综合采购操作未完成，请刷新后重试",
+        requestId
+      ),
+      response.status
+    );
   }
   return response.json() as Promise<T>;
 }

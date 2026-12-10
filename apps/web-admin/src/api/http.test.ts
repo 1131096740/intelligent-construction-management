@@ -390,4 +390,27 @@ describe("createApiFetch", () => {
     expect(observedSignal?.aborted).toBe(false);
     expect(await response.text()).toBe("pdf-payload");
   });
+
+  it("captures X-Request-Id from failed responses onto both response and onRequestFailure (#673)", async () => {
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ statusCode: 500, message: "Internal server error" }), {
+          status: 500,
+          headers: { "X-Request-Id": "REQ-9F3A2C" }
+        })
+    );
+    const onRequestFailure = vi.fn();
+    const apiFetch = createApiFetch(bridge({ onRequestFailure }), fetchImpl, {
+      defaultGetMaxRetries: 0
+    });
+
+    const response = (await apiFetch("/contracts/1")) as Response & { requestId?: string };
+
+    expect(response.status).toBe(500);
+    expect(response.requestId).toBe("REQ-9F3A2C");
+    expect(onRequestFailure).toHaveBeenCalledWith(
+      "/contracts/1",
+      expect.objectContaining({ status: 500, requestId: "REQ-9F3A2C" })
+    );
+  });
 });

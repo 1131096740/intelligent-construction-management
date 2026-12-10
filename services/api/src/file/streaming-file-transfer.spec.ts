@@ -206,9 +206,6 @@ describe("Non-buffering file transfer, COS presigned GET, and hybrid diskStorage
     jest.spyOn(service as unknown as {
       assertCanDownloadFileObject: (...args: unknown[]) => Promise<undefined>;
     }, "assertCanDownloadFileObject").mockResolvedValue(undefined);
-    jest.spyOn(service as unknown as {
-      isWageEvidenceFile: () => Promise<boolean>;
-    }, "isWageEvidenceFile").mockResolvedValue(false);
 
     const result = await service.createPresignedDownload("file-cos-1", {
       actorUserId: "actor-1",
@@ -469,9 +466,6 @@ describe("Non-buffering file transfer, COS presigned GET, and hybrid diskStorage
       assertCanDownloadFileObject: () => Promise<undefined>;
     }, "assertCanDownloadFileObject").mockResolvedValue(undefined);
     jest.spyOn(service as unknown as {
-      isWageEvidenceFile: () => Promise<boolean>;
-    }, "isWageEvidenceFile").mockResolvedValue(false);
-    jest.spyOn(service as unknown as {
       openVerifiedFileReadStream: () => Promise<Readable>;
     }, "openVerifiedFileReadStream").mockResolvedValue(leakedStream);
 
@@ -484,5 +478,41 @@ describe("Non-buffering file transfer, COS presigned GET, and hybrid diskStorage
       })
     ).rejects.toThrow("audit_db_down");
     expect(leakedStream.destroyed).toBe(true);
+  });
+
+  it("signs Content-MD5 and x-cos-server-side-encryption AES256 on streaming COS PUT uploads (#673)", async () => {
+    process.env.FILE_STORAGE_DRIVER = "cos";
+    process.env.COS_BUCKET = "jiangkong-private-1250000000";
+    process.env.COS_REGION = "ap-chengdu";
+    process.env.COS_SECRET_ID = "AKIDTEST123456";
+    process.env.COS_SECRET_KEY = "SECRETKEYTEST123456";
+
+    const payload = Buffer.from("streaming-cos-sse-payload-".repeat(128), "utf8");
+    const tempUpload = join(tempRoot, "streaming-cos.tmp");
+    await writeFile(tempUpload, payload);
+
+    const fetchMock = jest.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: { cancel: jest.fn().mockResolvedValue(undefined) }
+    } as unknown as Response);
+
+    const storage = new PrivateFileStorage();
+    await storage.writeFromFile("uploads/2026/streamed.pdf", tempUpload, payload.length);
+
+    const putHeaders = (fetchMock.mock.calls[0]?.[1] as { headers?: Record<string, string> })?.headers;
+    expect(putHeaders?.["Content-Length"]).toBe(String(payload.length));
+    expect(putHeaders?.["Content-MD5"]).toBe(createHash("md5").update(payload).digest("base64"));
+    expect(putHeaders?.["x-cos-server-side-encryption"]).toBe("AES256");
+    expect(putHeaders?.Authorization).toContain(
+      "q-header-list=content-md5;host;x-cos-server-side-encryption&"
+    );
+
+    process.env.COS_SERVER_SIDE_ENCRYPTION = "none";
+    await storage.writeFromFile("uploads/2026/streamed-no-sse.pdf", tempUpload, payload.length);
+    const optOutHeaders = (fetchMock.mock.calls[1]?.[1] as { headers?: Record<string, string> })?.headers;
+    expect(optOutHeaders?.["Content-MD5"]).toBe(createHash("md5").update(payload).digest("base64"));
+    expect(optOutHeaders?.["x-cos-server-side-encryption"]).toBeUndefined();
+    expect(optOutHeaders?.Authorization).toContain("q-header-list=content-md5;host&");
   });
 });

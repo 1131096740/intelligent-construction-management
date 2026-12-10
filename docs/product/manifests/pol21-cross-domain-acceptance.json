@@ -20,10 +20,10 @@
       "testFile": "services/api/src/database/operating-takeover-constraints.spec.ts",
       "testName": "enforces unique source/target bridges and preserves append-only history"
     },
-    "historical_wage_identity": {
+    "historical_financial_takeover_isolation": {
       "groupId": "remaining_dynamic_postgresql16",
-      "testFile": "services/api/src/operating-takeover/historical-wage-takeover.pg.spec.ts",
-      "testName": "accepts legal B dual attestation, rejects identity reuse with zero writes, and creates reconciliation-only refs"
+      "testFile": "services/api/src/operating-takeover/historical-financial-takeover.pg.spec.ts",
+      "testName": "rejects canonical read-set drift and atomically blocks conflicting duplicate groups"
     },
     "clearing_public_v1": {
       "groupId": "clearing_reconciliation_pol275",
@@ -80,10 +80,10 @@
       "testFile": "services/api/src/database/project-close-profit-postgresql.spec.ts",
       "testName": "rejects cross-project immutable decision lineage"
     },
-    "wage_sensitive_authorization": {
+    "takeover_role_isolation": {
       "groupId": "remaining_dynamic_postgresql16",
-      "testFile": "services/api/src/database/wage-statement-constraints.spec.ts",
-      "testName": "rechecks a wage-evidence ticket after role revocation or account disable and persists reason-only deny audits"
+      "testFile": "services/api/src/database/operating-takeover-constraints.spec.ts",
+      "testName": "rejects a role summary snapshot that contains a person identity"
     },
     "file_binding_authority": {
       "groupId": "remaining_dynamic_postgresql16",
@@ -99,9 +99,9 @@
   "aspectEvidenceByMainline": {
     "POL21-MAINLINE-01": {
       "amount_integrity": ["source_replay_closed"],
-      "subject_isolation": ["historical_wage_identity"],
+      "subject_isolation": ["historical_financial_takeover_isolation"],
       "source_traceability": ["takeover_mapping_immutable"],
-      "authorization": ["historical_wage_identity"],
+      "authorization": ["historical_financial_takeover_isolation"],
       "external_reconciliation": ["source_replay_closed"]
     },
     "POL21-MAINLINE-02": {
@@ -162,9 +162,9 @@
     },
     "POL21-MAINLINE-10": {
       "amount_integrity": ["source_replay_closed"],
-      "subject_isolation": ["wage_sensitive_authorization"],
+      "subject_isolation": ["takeover_role_isolation"],
       "source_traceability": ["file_binding_authority"],
-      "authorization": ["wage_sensitive_authorization"],
+      "authorization": ["expense_definition_snapshot"],
       "external_reconciliation": ["source_replay_closed"]
     },
     "POL21-MAINLINE-11": {

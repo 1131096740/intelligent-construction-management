@@ -1,16 +1,133 @@
-export function formatApiErrorMessage(message: string, status: number, fallback: string): string {
+const SAFE_REQUEST_ID_PATTERN = /^[A-Za-z0-9._-]{4,64}$/;
+const REQUEST_ID_HINT_PATTERN =
+  /（排障编号：([A-Za-z0-9._-]{4,64})，可截图发给管理员快速定位）$/;
+const EMBEDDED_REQ_ID_PATTERN = /\bREQ-(?=[A-Z0-9-]*\d)[A-Z0-9-]{4,32}\b/g;
+
+const INTERNAL_LEAK_MARKER_PATTERN =
+  /(?:按分|整数分|正整数分|修订号|候选引用|幂等键|UUID|selectionRef|paymentExecutionId|payableRef|internalObjectId|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/iu;
+
+const TECHNICAL_JARGON_PATTERN =
+  /\b(?:Prisma|PrismaClient|TypeError|SyntaxError|ReferenceError|RangeError|EvalError|URIError|Exception|Forbidden|Unauthorized|BadRequest|NotFound|InternalServerError|ECONNREFUSED|ETIMEDOUT|ECONNRESET|SQLSTATE|SELECT|INSERT|UPDATE|DELETE|DROP|TABLE|CONSTRAINT|undefined|null|NaN|stack)\b/i;
+
+const TECHNICAL_ASSIGNMENT_OR_IDENTIFIER_PATTERN =
+  /[A-Za-z_][A-Za-z0-9_]*\s*=\s*\S+|\b[a-z]+[A-Z][A-Za-z0-9]*\b|\b[A-Za-z0-9]+_[A-Za-z0-9_]+\b/;
+
+const ALLOWED_BUSINESS_CODE_PATTERN =
+  /\b(?!(?:ERR|SQL|HTTP|HTTPS|SYS|API|DB|AUTH|JWT|NET|BAD|NOT|INVALID|INTERNAL)\b)[A-Z]{2,6}(?:-\d{2,8})+(?:-[A-Z0-9]{1,8})*\b/g;
+const ALLOWED_VERSION_TAG_PATTERN = /\bV\d{1,3}\b/g;
+const ALLOWED_UNIT_WITH_NUMBER_PATTERN = /\b\d+(?:\.\d+)?\s*(?:KB|MB|GB)\b/gi;
+const ALLOWED_BUSINESS_TOKEN_PATTERN =
+  /\b(?:PDF|JPG|JPEG|PNG|WEBP|GIF|DOC|DOCX|XLS|XLSX|CSV|ZIP|Word|Excel|RMB|CNY|KB|MB|GB|HTTPS|HTTP|SMS|APP|A4|A3)\b/gi;
+
+export interface RequestIdHintParts {
+  message: string;
+  requestId: string | null;
+}
+
+export function sanitizeRequestId(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return SAFE_REQUEST_ID_PATTERN.test(trimmed) ? trimmed : null;
+}
+
+export function extractResponseRequestId(
+  source:
+    | string
+    | Pick<Response, "headers">
+    | { headers?: { get?(name: string): string | null }; requestId?: string | null }
+    | null
+    | undefined,
+  body?: unknown
+): string | null {
+  if (body && typeof body === "object" && "requestId" in body) {
+    const fromBody = sanitizeRequestId((body as { requestId?: unknown }).requestId);
+    if (fromBody) return fromBody;
+  }
+  if (typeof source === "string") {
+    return sanitizeRequestId(source);
+  }
+  const direct = source && "requestId" in source ? sanitizeRequestId(source.requestId) : null;
+  if (direct) return direct;
+  const fromHeader =
+    typeof source?.headers?.get === "function"
+      ? sanitizeRequestId(source.headers.get("x-request-id"))
+      : null;
+  return fromHeader;
+}
+
+export function appendRequestIdHint(
+  message: string,
+  status: number,
+  requestId?: string | null
+): string {
+  const cleanId = sanitizeRequestId(requestId);
+  if (!cleanId) return message;
+  if (status > 0 && status < 500) return message;
+  if (message.includes("排障编号：")) return message;
+  return `${message}（排障编号：${cleanId}，可截图发给管理员快速定位）`;
+}
+
+export function splitRequestIdHint(message: string): RequestIdHintParts {
+  const match = REQUEST_ID_HINT_PATTERN.exec(message);
+  if (!match) {
+    return { message, requestId: null };
+  }
+  return {
+    message: message.slice(0, match.index).trim(),
+    requestId: match[1] ?? null
+  };
+}
+
+function containsDisallowedTechnicalText(text: string): boolean {
+  // Pure non-Chinese messages (raw English server/browser errors) never leak to end users.
+  if (!/[\u4e00-\u9fff]/.test(text)) {
+    return true;
+  }
+
+  if (INTERNAL_LEAK_MARKER_PATTERN.test(text)) {
+    return true;
+  }
+
+  // Strip the formatted request-id suffix before running identifier heuristics.
+  const withoutHint = splitRequestIdHint(text).message;
+
+  if (TECHNICAL_JARGON_PATTERN.test(withoutHint)) {
+    return true;
+  }
+
+  if (TECHNICAL_ASSIGNMENT_OR_IDENTIFIER_PATTERN.test(withoutHint)) {
+    return true;
+  }
+
+  const stripped = withoutHint
+    .replace(EMBEDDED_REQ_ID_PATTERN, " ")
+    .replace(ALLOWED_BUSINESS_CODE_PATTERN, " ")
+    .replace(ALLOWED_VERSION_TAG_PATTERN, " ")
+    .replace(ALLOWED_UNIT_WITH_NUMBER_PATTERN, " ")
+    .replace(ALLOWED_BUSINESS_TOKEN_PATTERN, " ");
+
+  return /[A-Za-z_][A-Za-z0-9_]*/.test(stripped);
+}
+
+export function formatApiErrorMessage(
+  message: string,
+  status: number,
+  fallback: string,
+  requestId?: string | null
+): string {
   const text = message.trim();
+  const withTrace = (resolved: string) => appendRequestIdHint(resolved, status, requestId);
 
   if (!text) {
-    return statusText(status, fallback);
+    return withTrace(statusText(status, fallback));
   }
 
   if (/Failed to fetch|fetch failed|failed for fetch|NetworkError|Load failed|ECONNREFUSED/i.test(text)) {
-    return "网络连接失败，请检查网络后重试。";
+    return withTrace("网络连接失败，请检查网络后重试。");
   }
 
   if (/TimeoutError|signal timed out|request timed out/i.test(text)) {
-    return "请求超时，请检查网络或稍后重试。";
+    return withTrace("请求超时，请检查网络或稍后重试。");
   }
 
   if (/Invalid phone or password/i.test(text)) {
@@ -54,7 +171,7 @@ export function formatApiErrorMessage(message: string, status: number, fallback:
   }
 
   if (/Internal server error/i.test(text)) {
-    return "系统暂时无法完成操作，请稍后重试或联系管理员。";
+    return withTrace("系统暂时无法完成操作，请稍后重试或联系管理员。");
   }
 
   if (/not found/i.test(text)) {
@@ -73,28 +190,24 @@ export function formatApiErrorMessage(message: string, status: number, fallback:
     return `项目可用资金不足（当前最多可实际支付 ¥${yuan}.${fraction}），请先录入项目收款/垫资额度，或在「资金账户」完成期初余额登记后勾选已登记账户付款。`;
   }
 
-  // Internal money units and coordination fields are API details, not
-  // business language.  Keep them out of any page-level error surface even
-  // when a backend message contains only Chinese text.
-  if (/(?:按分|整数分|正整数分|修订号|候选引用|幂等键|UUID|selectionRef|paymentExecutionId|payableRef)/iu.test(text)) {
-    return statusText(status, fallback);
-  }
-
   // This fixed business message contains familiar file format names, not server details.
   if (text === "文件格式不支持，请上传 PDF、Word、Excel 或图片资料") {
-    return text;
+    return withTrace(text);
   }
 
-  if (/[A-Za-z_][A-Za-z0-9_]*/.test(text)) {
-    return statusText(status, fallback);
+  if (containsDisallowedTechnicalText(text)) {
+    return withTrace(statusText(status, fallback));
   }
 
-  return text;
+  return withTrace(text);
 }
 
 export function formatUnknownApiError(error: unknown, fallback: string): string {
   if (error instanceof Error) {
-    return formatApiErrorMessage(error.message, 0, fallback);
+    const candidate = error as Error & { status?: unknown; requestId?: unknown };
+    const status = typeof candidate.status === "number" ? candidate.status : 0;
+    const requestId = sanitizeRequestId(candidate.requestId);
+    return formatApiErrorMessage(error.message, status, fallback, requestId);
   }
   return fallback;
 }

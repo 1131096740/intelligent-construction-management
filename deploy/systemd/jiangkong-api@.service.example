@@ -1,0 +1,110 @@
+# =============================================================================
+# JiangKong API Blue-Green Parameterized Systemd Unit Template (Issue #664 / Wave 3B)
+# Target path on jgzg-prod (OWNER-APPROVED PRODUCTION ROLLOUT ONLY):
+#   /etc/systemd/system/jiangkong-api@.service
+#
+# Instantiated slots:
+#   jiangkong-api@3000.service  (primary slot, steady-state resident process)
+#   jiangkong-api@3001.service  (standby bridge slot, transient ~20s during deploy/rollback)
+#
+# Single-host 3.6 GiB RAM & 60 PG connections safety budget:
+#   - Only ONE slot runs in steady state (BACKGROUND_WORKERS_ENABLED=true, pool=12).
+#   - Standby slot runs ONLY during the ~20s cutover window with BACKGROUND_WORKERS_ENABLED=false
+#     via /etc/jiangkong/slot-%i.env to guarantee ZERO duplicate background worker overlap.
+#   - MemoryHigh=1800M / MemoryMax=2200M leaves headroom inside the same cgroup for the
+#     shared Chromium pool (~220-320 MiB) and single-concurrency docx4j JVM (~1000 MiB)
+#     without prematurely OOM-killing API during formal contract PDF conversion.
+#   - OOMScoreAdjust=200 ensures kernel OOM killer never targets PostgreSQL (-900)
+#     or Nginx (-500) before the API process.
+#   - TimeoutStopSec=45 + KillSignal=SIGTERM pairs with Wave 1C (#660) graceful drain:
+#     upon SIGTERM, /health/readiness immediately returns HTTP 503 draining while
+#     in-flight requests finish cleanly before exit.
+#
+# IMPORTANT (systemd.exec(5) precedence):
+#   EnvironmentFile= ALWAYS overrides Environment= regardless of line order.
+#   Because /etc/jiangkong/api.env may contain PORT=3000, the final
+#   EnvironmentFile=-/etc/jiangkong/slot-%i.env MUST explicitly set BOTH
+#   PORT=%i and BACKGROUND_WORKERS_ENABLED=... so standby @3001 never collides
+#   on port 3000 (EADDRINUSE). deploy-blue-green.sh & rollback-blue-green.sh
+#   write both keys automatically.
+#
+# Example /etc/jiangkong/slot-3000.env (root:ubuntu 0640):
+#   PORT=3000
+#   BACKGROUND_WORKERS_ENABLED=true
+#
+# Example /etc/jiangkong/slot-3001.env (root:ubuntu 0640):
+#   PORT=3001
+#   BACKGROUND_WORKERS_ENABLED=false
+#
+# Sandboxing note (ProtectHome / ReadWritePaths):
+#   Verify PLAYWRIGHT_BROWSERS_PATH and CONTRACT_DOCX4J_RUNTIME_MANIFEST
+#   scratchDirectory on jgzg-prod before enabling ProtectHome=true. If either
+#   lives under /home/ubuntu/.cache or /var/lib/jiangkong, move Chromium cache
+#   to /opt/ms-playwright (read-only) and add the scratch path to ReadWritePaths.
+#
+# Rollback to legacy single unit:
+#   sudo systemctl stop jiangkong-api@3001 jiangkong-api@3000
+#   sudo systemctl start jiangkong-api.service
+# =============================================================================
+
+[Unit]
+Description=JiangKong API Service (Blue-Green Slot %i)
+Documentation=file:///opt/jiangkong/docs/runbooks/blue-green-and-pitr.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/srv/jiangkong/slots/%i/api
+
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=%i
+Environment=NODE_OPTIONS=--max-old-space-size=768
+Environment=UV_THREADPOOL_SIZE=8
+Environment=API_KEEP_ALIVE_TIMEOUT_MS=65000
+Environment=API_SHUTDOWN_DRAIN_DELAY_MS=2000
+
+# Base production secrets & DATABASE_URL (NEVER commit real values to Git)
+EnvironmentFile=/etc/jiangkong/api.env
+# Per-slot override (LAST EnvironmentFile=): sets PORT=%i and BACKGROUND_WORKERS_ENABLED=true|false
+EnvironmentFile=-/etc/jiangkong/slot-%i.env
+
+ExecStart=/usr/bin/node /srv/jiangkong/slots/%i/api/dist/main.js
+
+Restart=on-failure
+RestartSec=3s
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=45
+
+# Resource & OOM priority guardrails for 2 vCPU / 3.6 GiB host (co-hosted with PG16 + jxc-erp)
+OOMScoreAdjust=200
+MemoryAccounting=true
+MemoryHigh=1800M
+MemoryMax=2200M
+LimitNOFILE=65536
+UMask=0077
+
+# Process sandboxing
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadOnlyPaths=/srv/jiangkong
+ReadWritePaths=-/var/log/jiangkong -/var/lib/jiangkong
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=jiangkong-api-%i
+
+[Install]
+WantedBy=multi-user.target
