@@ -90,7 +90,7 @@ describe("PDF and Excel dynamic watermarks", () => {
     const watermarkText = applyExcelWorkbookWatermark(
       workbook,
       { name: "李财务", phone: "13688889999" },
-      { at: new Date("2026-12-10T02:15:00.000Z") }
+      { at: new Date("2026-12-10T02:15:00.000Z"), appendConfidentialityRow: true }
     );
 
     expect(watermarkText).toBe("导出人：李财务（尾号9999） | 导出时间：2026-12-10 10:15 | 内部经营机密，严禁外传");
@@ -123,6 +123,8 @@ describe("PDF and Excel dynamic watermarks", () => {
     expect(reloaded.description).toContain("陈出纳（尾号4321）");
     expect(reloaded.worksheets[0].headerFooter?.oddFooter).toContain("内部经营机密，严禁外传");
     expect(reloaded.worksheets[0].getRow(2).getCell(1).value).toBe("FK-2026-001");
+    // Default buffer watermark preserves data-sheet rowCount untouched
+    expect(reloaded.worksheets[0].rowCount).toBe(2);
   });
 
   it("neutralizes OWASP formula prefixes and strips control characters in Excel watermark metadata and footer cells without disturbing numeric totals", () => {
@@ -145,7 +147,7 @@ describe("PDF and Excel dynamic watermarks", () => {
       const text = applyExcelWorkbookWatermark(
         workbook,
         { name: rawName, phone: "13900008888" },
-        { at: new Date("2026-12-10T03:00:00.000Z"), documentCode: "=DOC\r\n001" }
+        { at: new Date("2026-12-10T03:00:00.000Z"), documentCode: "=DOC\r\n001", appendConfidentialityRow: true }
       );
 
       // Creator & lastModifiedBy must never start with formula prefixes or contain control chars

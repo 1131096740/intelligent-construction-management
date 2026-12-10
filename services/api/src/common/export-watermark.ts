@@ -69,7 +69,9 @@ export function applyExcelWorkbookWatermark(
     : "建工智管受控导出";
   workbook.description = watermarkText;
 
-  const appendRow = options.appendConfidentialityRow !== false;
+  // Keep data-sheet rowCount untouched by default so downstream Excel parsers & totals
+  // stay 100% compatible; print header/footer + workbook core metadata always carry the watermark.
+  const appendRow = options.appendConfidentialityRow === true;
 
   for (const sheet of workbook.worksheets) {
     sheet.headerFooter = {

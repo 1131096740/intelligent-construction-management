@@ -1121,7 +1121,7 @@ describe("registered payment execution public HTTP (synthetic persistence)", () 
     expect(payment.status).toBe(201);
     const audit = await get("admin","/audit-logs");
     expect(audit.status).toBe(200);
-    expect(audit.body.rows).toContainEqual(expect.objectContaining({action:"业务操作",businessType:"付款业务",actor:"合成人员"}));
+    expect(audit.body.rows).toContainEqual(expect.objectContaining({action:"登记实际付款",businessType:"付款申请",actor:"合成人员"}));
     const result = await get("keeper", `/payment-executions/results/${key}`);
     expect(result).toMatchObject({status:200,body:{status:"recorded",execution:{paymentId:"payment-a",amountCents:"4000",voucherPending:true}}});
     for (const actor of ["finance","keeper"]) {
