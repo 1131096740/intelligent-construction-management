@@ -7,23 +7,23 @@
     "nestRouteManifest": "docs/product/manifests/nest-business-routes.json"
   },
   "summary": {
-    "apiModuleCount": 74,
-    "exportedFunctionCount": 815,
-    "transportWrapperCount": 796,
+    "apiModuleCount": 77,
+    "exportedFunctionCount": 821,
+    "transportWrapperCount": 802,
     "pureExportCount": 19,
-    "mainRequestBindingCount": 881,
+    "mainRequestBindingCount": 887,
     "ticketFollowupCount": 4,
-    "requestEdgeCount": 822,
-    "productionConsumerCount": 671,
+    "requestEdgeCount": 828,
+    "productionConsumerCount": 677,
     "orphanWrapperCount": 0,
     "testOnlyWrapperCount": 0,
     "unreferencedWrapperCount": 0,
     "duplicateNormalizedRouteGroupCount": 19,
-    "authTransportExceptionCount": 5
+    "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 475,
-    "reachableProductionModuleCount": 459
+    "productionModuleCount": 483,
+    "reachableProductionModuleCount": 467
   },
   "wrappers": [
     {
@@ -887,6 +887,90 @@
       "productionConsumers": [
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
         "apps/web-admin/src/pages/contracts/ContractDetailPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchActiveSessions",
+      "apiFile": "apps/web-admin/src/api/auth-sessions.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 59,
+          "method": "GET",
+          "path": "/auth/sessions",
+          "normalizedPath": "/auth/sessions",
+          "normalizedKey": "GET /auth/sessions",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchActiveSessions",
+              "readJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settings/components/JgActiveSessionsPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "revokeActiveSession",
+      "apiFile": "apps/web-admin/src/api/auth-sessions.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 75,
+          "method": "DELETE",
+          "path": "/auth/sessions/:param",
+          "normalizedPath": "/auth/sessions/:param",
+          "normalizedKey": "DELETE /auth/sessions/:param",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "revokeActiveSession",
+              "deleteJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settings/components/JgActiveSessionsPanel.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "revokeOtherActiveSessions",
+      "apiFile": "apps/web-admin/src/api/auth-sessions.api.ts",
+      "kind": "transport",
+      "returnProvenance": "transparent_main_response",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 65,
+          "method": "POST",
+          "path": "/auth/sessions/revoke-others",
+          "normalizedPath": "/auth/sessions/revoke-others",
+          "normalizedKey": "POST /auth/sessions/revoke-others",
+          "bodyKind": "json",
+          "localCallChains": [
+            [
+              "revokeOtherActiveSessions",
+              "postJson"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/settings/components/JgActiveSessionsPanel.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -7254,6 +7338,60 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/projects/ProjectOperatingOverviewPage.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "downloadContractCounterpartyStatementPdf",
+      "apiFile": "apps/web-admin/src/api/counterparty-statement.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 130,
+          "method": "GET",
+          "path": "/contracts/:param/counterparty-statement/pdf",
+          "normalizedPath": "/contracts/:param/counterparty-statement/pdf",
+          "normalizedKey": "GET /contracts/:param/counterparty-statement/pdf",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "downloadContractCounterpartyStatementPdf"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/ContractCounterpartyStatementDialog.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
+      "name": "fetchContractCounterpartyStatement",
+      "apiFile": "apps/web-admin/src/api/counterparty-statement.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 115,
+          "method": "GET",
+          "path": "/contracts/:param/counterparty-statement",
+          "normalizedPath": "/contracts/:param/counterparty-statement",
+          "normalizedKey": "GET /contracts/:param/counterparty-statement",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchContractCounterpartyStatement"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/pages/contracts/components/ContractCounterpartyStatementDialog.vue"
       ],
       "testConsumers": [],
       "unreachableConsumers": []
@@ -23859,6 +23997,33 @@
       "unreachableConsumers": []
     },
     {
+      "name": "fetchSystemHealthOverview",
+      "apiFile": "apps/web-admin/src/api/system-health.api.ts",
+      "kind": "transport",
+      "returnProvenance": "unverified",
+      "requests": [
+        {
+          "kind": "main",
+          "sourceLine": 84,
+          "method": "GET",
+          "path": "/system-health/overview",
+          "normalizedPath": "/system-health/overview",
+          "normalizedKey": "GET /system-health/overview",
+          "bodyKind": "none",
+          "localCallChains": [
+            [
+              "fetchSystemHealthOverview"
+            ]
+          ]
+        }
+      ],
+      "productionConsumers": [
+        "apps/web-admin/src/components/JgSystemHealthCard.vue"
+      ],
+      "testConsumers": [],
+      "unreachableConsumers": []
+    },
+    {
       "name": "abandonTemporaryContractAdvance",
       "apiFile": "apps/web-admin/src/api/temporary-contract-advance.api.ts",
       "kind": "transport",
@@ -25487,6 +25652,20 @@
     },
     {
       "method": "POST",
+      "normalizedPath": "/auth/login/resend-2fa",
+      "normalizedKey": "POST /auth/login/resend-2fa",
+      "sourceFile": "apps/web-admin/src/auth/auth.store.ts",
+      "transport": "auth_store_exception"
+    },
+    {
+      "method": "POST",
+      "normalizedPath": "/auth/login/verify-2fa",
+      "normalizedKey": "POST /auth/login/verify-2fa",
+      "sourceFile": "apps/web-admin/src/auth/auth.store.ts",
+      "transport": "auth_store_exception"
+    },
+    {
+      "method": "POST",
       "normalizedPath": "/auth/logout",
       "normalizedKey": "POST /auth/logout",
       "sourceFile": "apps/web-admin/src/auth/auth.store.ts",
@@ -25496,6 +25675,13 @@
       "method": "POST",
       "normalizedPath": "/auth/refresh",
       "normalizedKey": "POST /auth/refresh",
+      "sourceFile": "apps/web-admin/src/auth/auth.store.ts",
+      "transport": "auth_store_exception"
+    },
+    {
+      "method": "POST",
+      "normalizedPath": "/auth/verify-password",
+      "normalizedKey": "POST /auth/verify-password",
       "sourceFile": "apps/web-admin/src/auth/auth.store.ts",
       "transport": "auth_store_exception"
     }

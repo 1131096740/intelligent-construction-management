@@ -41,6 +41,69 @@ async function routeCoreDetailMocks(page: Page, enableSettlementArchive = false,
   await mockRead(page, "/api/approval-forms/contract_version/contract-version-e2e/capability", { available: false });
   await mockRead(page, "/api/approval-forms/payment_request/FK-E2E-001/capability", { available: false });
   await mockRead(page, "/api/approval-forms/settlement/JS-E2E-001/capability", { available: false });
+  await page.route(url => url.pathname === "/api/approval-insights/risk-summary", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const businessType = params.get("businessType") ?? "contract";
+    const businessId = params.get("businessId") ?? "E2E-001";
+    return route.fulfill({
+      json: {
+        businessType,
+        businessId,
+        businessCode: businessId,
+        title: "E2E 风控摘要",
+        projectName: "E2E 项目",
+        amountCents: null,
+        amountLabel: "金额",
+        metrics: [],
+        progress: null,
+        completeness: {
+          archiveStatus: "pending",
+          archiveLabel: "待归档确认",
+          invoiceStatus: "not_required",
+          invoiceLabel: "暂无需发票"
+        },
+        counterparty: null,
+        riskFlags: [],
+        overallRiskLevel: "clear",
+        duplicateRadar: {
+          hasDuplicates: false,
+          fileHashMatches: [],
+          nearDuplicateMatches: []
+        }
+      }
+    });
+  });
+  await page.route(
+    url => /^\/api\/approval-insights\/contract-diff\/[^/]+$/u.test(url.pathname),
+    route => {
+      const contractId = decodeURIComponent(new URL(route.request().url()).pathname.split("/").at(-1) ?? "");
+      return route.fulfill({
+        json: {
+          contractId,
+          hasDiff: false,
+          sourceKind: "none",
+          baseLabel: "",
+          targetLabel: "",
+          changeReason: null,
+          amountDeltaCents: null,
+          amountDeltaPercent: null,
+          fieldDiffs: [],
+          milestoneDiffs: [],
+          signedChangeDiffs: []
+        }
+      });
+    }
+  );
+  await page.route(
+    url => /^\/api\/files\/[^/]+\/download-ticket-capability$/u.test(url.pathname),
+    route =>
+      route.fulfill({
+        json: {
+          availableActions: [],
+          action: { key: "create_private_file_download_ticket", enabled: false }
+        }
+      })
+  );
   await mockApprovalProgress(page, [
     { businessType: "contract_version", businessId: "contract-version-e2e" },
     { businessType: "settlement", businessId: "JS-E2E-001" },
@@ -462,6 +525,17 @@ test("opens the workbench shell and historical takeover entry", async ({ page })
     route.fulfill({ contentType: "application/json", body: JSON.stringify(takeoverSnapshot) })
   );
   await page.route(
+    (url) => url.pathname === "/api/contract-takeovers/simple/project-parties",
+    (route) =>
+      route.fulfill({
+        json: {
+          projectId: "project-1",
+          constructionEnterprise: null,
+          participatingCompanies: []
+        }
+      })
+  );
+  await page.route(
     (url) => url.pathname === "/api/contract-takeovers/simple",
     (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify([takeoverListItem]) })
   );
@@ -540,7 +614,8 @@ test("core detail pages expose flow summaries, actions, files, and timelines", a
   await page.locator(".detail-navigation").getByText("流程办理", { exact: true }).click();
   await expect(page.getByText("当前账号在此单据暂无可办理动作。")).toBeVisible();
   await page.locator(".detail-navigation").getByText("凭证资料", { exact: true }).click();
-  await expect(page.getByText("E2E-结算签认件.pdf")).toBeVisible();
+  await expect(page.locator(".evidence-main").getByText("E2E-结算签认件.pdf", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "内联文件画廊" }).getByText("E2E-结算签认件.pdf", { exact: true })).toBeVisible();
 
   await page.goto("/payments/FK-E2E-001");
   await expect(page.getByRole("heading", { name: "E2E 付款申请" })).toBeVisible();
@@ -550,7 +625,8 @@ test("core detail pages expose flow summaries, actions, files, and timelines", a
   await page.locator(".detail-navigation").getByText("流程", { exact: true }).click();
   await expect(page.getByText("需要出纳操作")).toBeVisible();
   await page.locator(".detail-navigation").getByText("凭证资料", { exact: true }).click();
-  await expect(page.getByText("E2E-付款审批单.pdf")).toBeVisible();
+  await expect(page.locator(".evidence-main").getByText("E2E-付款审批单.pdf", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "内联文件画廊" }).getByText("E2E-付款审批单.pdf", { exact: true })).toBeVisible();
   await page.locator(".detail-navigation").getByText("审计", { exact: true }).click();
   await expect(page.getByRole("heading", { name: "审批与办理时间线" })).toBeVisible();
 });

@@ -263,9 +263,9 @@ export const readonlyConfigGroups: ReadonlyConfigGroup[] = [
         description: "登录失败展示业务化错误，不暴露认证内部细节。"
       },
       {
-        name: "小程序登录",
-        value: "手机号 + 当前密码",
-        description: "移动端使用同一后端 API 和同一权限模型。"
+        name: "移动端访问",
+        value: "统一 Web 响应式登录",
+        description: "电脑、平板与手机共用同一套 Web 认证与权限模型，支持在线设备管理与空闲自动锁屏。"
       },
       {
         name: "临时密码",

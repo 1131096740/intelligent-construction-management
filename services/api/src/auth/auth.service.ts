@@ -1,5 +1,6 @@
 import {
   Injectable,
+  NotFoundException,
   UnauthorizedException,
   BadRequestException,
   ConflictException,
@@ -7,16 +8,28 @@ import {
   ServiceUnavailableException,
   type OnApplicationShutdown
 } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
 import { Prisma, type User } from "@prisma/client";
 import { AuditService } from "../audit/audit.service";
+import { formatUserAgentLabel, getCurrentRequestContext } from "../common/request-id";
 import { PrismaService } from "../database/prisma.service";
 import type { AuthenticatedUser, AuthTokens } from "./auth.types";
+import {
+  isTopRoleTwoFactorEnabled,
+  maskPhoneForTwoFactor,
+  requiresTopRoleTwoFactor,
+  signTrustedDeviceToken,
+  signTwoFactorChallengeToken,
+  verifyTrustedDeviceToken,
+  verifyTwoFactorChallengeToken
+} from "./auth-cookies";
 import type { ChangePasswordDto } from "./dto/change-password.dto";
 import type { LoginDto } from "./dto/login.dto";
 import type { LogoutDto } from "./dto/logout.dto";
 import type { RefreshTokenDto } from "./dto/refresh-token.dto";
 import type { UpdateMyProfileDto } from "./dto/update-my-profile.dto";
+import type { ResendTwoFactorLoginDto, VerifyTwoFactorLoginDto } from "./dto/verify-two-factor.dto";
 import { JwtTokenService } from "./jwt-token.service";
 import {
   bcryptCompareAsync,
@@ -25,6 +38,44 @@ import {
 } from "./password-crypto";
 import { SmsVerificationService } from "./sms-verification.service";
 import { recordPersonnelFact } from "../organization/personnel-fact";
+
+export interface LoginSecurityContext {
+  trustedDeviceToken?: string;
+  clientIp?: string;
+}
+
+export interface LoginSuccessResponse {
+  requiresTwoFactor?: false;
+  user: {
+    id: string;
+    name: string;
+    phone: string | null;
+    mustChangePassword: boolean;
+    roleKeys: RoleKey[];
+    globalRoleKeys: RoleKey[];
+  };
+  tokens: AuthTokens;
+  trustedDeviceToken?: string;
+}
+
+export interface LoginTwoFactorChallengeResponse {
+  requiresTwoFactor: true;
+  challengeToken: string;
+  maskedPhone: string;
+  retryAfterSeconds: number;
+}
+
+export type LoginSecurityResponse = LoginSuccessResponse | LoginTwoFactorChallengeResponse;
+
+export interface ActiveSessionView {
+  id: string;
+  deviceLabel: string;
+  ipAddress: string;
+  loginAt: string;
+  lastActiveAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
 
 const ROLE_KEY_SET = new Set<string>(ROLE_KEYS);
 
@@ -50,41 +101,231 @@ export class AuthService implements OnApplicationShutdown {
     await shutdownPasswordCryptoWorkers();
   }
 
-  async login(input: LoginDto) {
+  async login(input: LoginDto): Promise<LoginSuccessResponse> {
+    const { user, roleScopes } = await this.authenticatePasswordCredentials(input);
+    return this.completeAuthenticatedLogin(user, roleScopes, "auth.login");
+  }
+
+  async loginWithSecurity(
+    input: LoginDto,
+    context: LoginSecurityContext = {}
+  ): Promise<LoginSecurityResponse> {
+    const { user, roleScopes } = await this.authenticatePasswordCredentials(input);
+    const allRoles = Array.from(new Set([...roleScopes.roleKeys, ...roleScopes.globalRoleKeys]));
+
+    if (isTopRoleTwoFactorEnabled() && requiresTopRoleTwoFactor(allRoles)) {
+      const trusted = verifyTrustedDeviceToken(context.trustedDeviceToken, {
+        userId: user.id,
+        sessionVersion: user.sessionVersion ?? 0
+      });
+      if (!trusted) {
+        if (!user.phone?.trim()) {
+          throw new ServiceUnavailableException("当前高权限账号未绑定手机号，无法完成短信二次验证，请联系管理员");
+        }
+        if (!this.sms) {
+          throw new ServiceUnavailableException("短信二次验证服务暂未开通，请联系管理员");
+        }
+        const challenge = signTwoFactorChallengeToken({
+          userId: user.id,
+          sessionVersion: user.sessionVersion ?? 0,
+          phone: user.phone
+        });
+        const binding = this.twoFactorBinding(user.id, user.sessionVersion ?? 0, challenge.nonce);
+        const clientIp = context.clientIp ?? getCurrentRequestContext()?.ipAddress ?? "unknown";
+        const smsResult = await this.sms.send(user.phone, "login_2fa", clientIp, binding, true);
+        const maskedPhone = maskPhoneForTwoFactor(user.phone);
+        await this.audit.record(this.prisma, {
+          actorUserId: user.id,
+          action: "auth.login.2fa_challenged",
+          businessType: "user",
+          businessId: user.id,
+          metadata: { maskedPhone }
+        });
+        return {
+          requiresTwoFactor: true,
+          challengeToken: challenge.token,
+          maskedPhone,
+          retryAfterSeconds: smsResult.retryAfterSeconds
+        };
+      }
+    }
+
+    return this.completeAuthenticatedLogin(user, roleScopes, "auth.login");
+  }
+
+  async verifyTwoFactorLogin(input: VerifyTwoFactorLoginDto): Promise<LoginSuccessResponse> {
+    const challenge = verifyTwoFactorChallengeToken(input.challengeToken);
+    if (!challenge) {
+      throw new UnauthorizedException("二次验证会话已失效，请重新输入手机号和密码登录");
+    }
+    const user = await this.prisma.user.findUnique({ where: { id: challenge.sub } });
+    if (
+      !user?.isActive ||
+      !user.phone ||
+      user.phone !== challenge.phone ||
+      (user.sessionVersion ?? 0) !== challenge.ver ||
+      (user.temporaryPasswordExpiresAt && user.temporaryPasswordExpiresAt <= new Date())
+    ) {
+      throw new UnauthorizedException("二次验证会话已失效，请重新登录");
+    }
+    if (!this.sms) {
+      throw new ServiceUnavailableException("短信二次验证服务暂未开通，请联系管理员");
+    }
+    const binding = this.twoFactorBinding(user.id, user.sessionVersion ?? 0, challenge.nonce);
+    await this.sms.verify(user.phone, "login_2fa", input.code, binding);
+
+    const roleScopes = await this.loadUserRoleScopes(user.id);
+    const trustedDeviceToken = signTrustedDeviceToken({
+      userId: user.id,
+      sessionVersion: user.sessionVersion ?? 0
+    });
+    const result = await this.completeAuthenticatedLogin(user, roleScopes, "auth.login.2fa_verified", {
+      trustedDeviceIssued: true
+    });
+    return {
+      ...result,
+      trustedDeviceToken
+    };
+  }
+
+  async resendTwoFactorLogin(
+    input: ResendTwoFactorLoginDto,
+    clientIp?: string
+  ): Promise<{ ok: true; maskedPhone: string; retryAfterSeconds: number }> {
+    const challenge = verifyTwoFactorChallengeToken(input.challengeToken);
+    if (!challenge) {
+      throw new UnauthorizedException("二次验证会话已失效，请重新输入手机号和密码登录");
+    }
+    const user = await this.prisma.user.findUnique({ where: { id: challenge.sub } });
+    if (
+      !user?.isActive ||
+      !user.phone ||
+      user.phone !== challenge.phone ||
+      (user.sessionVersion ?? 0) !== challenge.ver
+    ) {
+      throw new UnauthorizedException("二次验证会话已失效，请重新登录");
+    }
+    if (!this.sms) {
+      throw new ServiceUnavailableException("短信二次验证服务暂未开通，请联系管理员");
+    }
+    const binding = this.twoFactorBinding(user.id, user.sessionVersion ?? 0, challenge.nonce);
+    const resolvedIp = clientIp ?? getCurrentRequestContext()?.ipAddress ?? "unknown";
+    const smsResult = await this.sms.send(user.phone, "login_2fa", resolvedIp, binding, true);
+    return {
+      ok: true,
+      maskedPhone: maskPhoneForTwoFactor(user.phone),
+      retryAfterSeconds: smsResult.retryAfterSeconds
+    };
+  }
+
+  private twoFactorBinding(userId: string, sessionVersion: number, nonce: string): string {
+    return `login2fa:${userId}:${sessionVersion}:${nonce}`;
+  }
+
+  private async recordFailedLoginAudit(
+    user: Pick<User, "id"> | null,
+    phone: string,
+    reason:
+      | "user_not_found"
+      | "user_inactive"
+      | "no_password"
+      | "temporary_password_expired"
+      | "invalid_password"
+  ): Promise<void> {
+    if (typeof this.prisma.auditLog?.create !== "function") {
+      return;
+    }
+    try {
+      await this.audit.record(this.prisma, {
+        actorUserId: user?.id ?? null,
+        action: "auth.login.failed",
+        businessType: "user",
+        businessId: user?.id ?? null,
+        metadata: {
+          maskedPhone: maskPhoneForTwoFactor(phone),
+          reason
+        }
+      });
+    } catch {
+      // 审计写入异常不得泄露内部细节或影响统一认证错误返回
+    }
+  }
+
+  private async authenticatePasswordCredentials(input: LoginDto) {
     const user = await this.prisma.user.findUnique({
       where: { phone: input.phone }
     });
 
-    if (!user?.isActive || !user.passwordHash ||
-      (user.temporaryPasswordExpiresAt && user.temporaryPasswordExpiresAt <= new Date())) {
+    if (!user) {
+      await this.recordFailedLoginAudit(null, input.phone, "user_not_found");
+      throw new UnauthorizedException("手机号或密码不正确");
+    }
+
+    if (!user.isActive) {
+      await this.recordFailedLoginAudit(user, input.phone, "user_inactive");
+      throw new UnauthorizedException("手机号或密码不正确");
+    }
+
+    if (!user.passwordHash) {
+      await this.recordFailedLoginAudit(user, input.phone, "no_password");
+      throw new UnauthorizedException("手机号或密码不正确");
+    }
+
+    if (user.temporaryPasswordExpiresAt && user.temporaryPasswordExpiresAt <= new Date()) {
+      await this.recordFailedLoginAudit(user, input.phone, "temporary_password_expired");
       throw new UnauthorizedException("手机号或密码不正确");
     }
 
     const passwordMatched = await bcryptCompareAsync(input.password, user.passwordHash);
 
     if (!passwordMatched) {
+      await this.recordFailedLoginAudit(user, input.phone, "invalid_password");
       throw new UnauthorizedException("手机号或密码不正确");
     }
 
+    const roleScopes = await this.loadUserRoleScopes(user.id);
+    return { user, roleScopes };
+  }
+
+  private async completeAuthenticatedLogin(
+    user: User,
+    roleScopes: { roleKeys: RoleKey[]; globalRoleKeys: RoleKey[] },
+    auditAction: "auth.login" | "auth.login.2fa_verified",
+    extraAuditMetadata: Record<string, unknown> = {}
+  ): Promise<LoginSuccessResponse> {
+    const now = new Date();
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { lastLoginAt: new Date() }
+      data: { lastLoginAt: now }
     });
+
+    const sessionId = randomUUID();
+    const requestContext = getCurrentRequestContext();
+    const deviceLabel = formatUserAgentLabel(requestContext?.userAgent);
+    const tokens = await this.issueTokens(
+      {
+        id: user.id,
+        name: user.name,
+        phone: user.phone,
+        sessionVersion: user.sessionVersion,
+        sessionId
+      },
+      this.prisma,
+      sessionId
+    );
 
     await this.audit.record(this.prisma, {
       actorUserId: user.id,
-      action: "auth.login",
+      action: auditAction,
       businessType: "user",
       businessId: user.id,
-      metadata: { phone: user.phone }
-    });
-
-    const roleScopes = await this.loadUserRoleScopes(user.id);
-    const tokens = await this.issueTokens({
-      id: user.id,
-      name: user.name,
-      phone: user.phone,
-      sessionVersion: user.sessionVersion
+      metadata: {
+        phone: user.phone,
+        sessionId,
+        loginAt: now.toISOString(),
+        deviceLabel,
+        ...extraAuditMetadata
+      }
     });
 
     return {
@@ -149,9 +390,15 @@ export class AuthService implements OnApplicationShutdown {
     };
   }
 
-  async refresh(input: RefreshTokenDto) {
-    const payload = this.tokens.verifyRefreshToken(input.refreshToken);
-    const tokenHash = this.tokens.hashToken(input.refreshToken);
+  async refresh(input: RefreshTokenDto, cookieRefreshToken?: string) {
+    const refreshToken = input.refreshToken?.trim() || cookieRefreshToken?.trim();
+    if (!refreshToken) {
+      throw new UnauthorizedException("刷新登录凭证无效，请重新登录");
+    }
+    const payload = this.tokens.verifyRefreshToken(refreshToken);
+    const tokenHash = this.tokens.hashToken(refreshToken);
+    const nextSessionId = randomUUID();
+    const requestContext = getCurrentRequestContext();
     const tokens = await this.prisma.$transaction(async (tx) => {
       const now = new Date();
       const stored = await tx.refreshToken.findUnique({
@@ -189,19 +436,44 @@ export class AuthService implements OnApplicationShutdown {
         throw new UnauthorizedException("刷新登录凭证无效，请重新登录");
       }
 
-      return this.issueTokens({
-        id: user.id,
-        name: user.name,
-        phone: user.phone,
-        sessionVersion: user.sessionVersion
-      }, tx);
+      const issued = await this.issueTokens(
+        {
+          id: user.id,
+          name: user.name,
+          phone: user.phone,
+          sessionVersion: user.sessionVersion,
+          sessionId: nextSessionId
+        },
+        tx,
+        nextSessionId
+      );
+
+      if (typeof tx.auditLog?.create === "function") {
+        await this.audit.record(tx, {
+          actorUserId: user.id,
+          action: "auth.session.refresh",
+          businessType: "user",
+          businessId: user.id,
+          metadata: {
+            sessionId: nextSessionId,
+            previousSessionId: stored.id,
+            deviceLabel: formatUserAgentLabel(requestContext?.userAgent)
+          }
+        });
+      }
+
+      return issued;
     });
 
     return { tokens };
   }
 
-  async logout(input: LogoutDto) {
-    const tokenHash = this.tokens.hashToken(input.refreshToken);
+  async logout(input: LogoutDto, cookieRefreshToken?: string) {
+    const refreshToken = input.refreshToken?.trim() || cookieRefreshToken?.trim();
+    if (!refreshToken) {
+      return { ok: true };
+    }
+    const tokenHash = this.tokens.hashToken(refreshToken);
     const stored = await this.prisma.refreshToken.findUnique({
       where: { tokenHash }
     });
@@ -215,11 +487,241 @@ export class AuthService implements OnApplicationShutdown {
         actorUserId: stored.userId,
         action: "auth.logout",
         businessType: "user",
-        businessId: stored.userId
+        businessId: stored.userId,
+        metadata: { sessionId: stored.id }
       });
     }
 
     return { ok: true };
+  }
+
+  async listActiveSessions(
+    user: AuthenticatedUser,
+    cookieRefreshToken?: string
+  ): Promise<{
+    sessions: ActiveSessionView[];
+    currentSessionId: string | null;
+    availableActions: Array<"revoke_session" | "revoke_other_sessions">;
+  }> {
+    const now = new Date();
+    const activeTokens = await this.prisma.refreshToken.findMany({
+      where: {
+        userId: user.id,
+        revokedAt: null,
+        expiresAt: { gt: now }
+      },
+      orderBy: { createdAt: "desc" }
+    });
+
+    const currentSessionId = await this.resolveCurrentSessionId(user, cookieRefreshToken, activeTokens);
+    const logs = typeof this.prisma.auditLog?.findMany === "function"
+      ? await this.prisma.auditLog.findMany({
+          where: {
+            actorUserId: user.id,
+            action: { in: ["auth.login", "auth.login.2fa_verified", "auth.session.refresh"] }
+          },
+          orderBy: { createdAt: "desc" },
+          take: 200
+        })
+      : [];
+
+    const metadataBySessionId = new Map<
+      string,
+      { deviceLabel: string; ipAddress: string; loginAt: string; previousSessionId?: string }
+    >();
+    for (const log of logs) {
+      const meta =
+        log.metadata && typeof log.metadata === "object" && !Array.isArray(log.metadata)
+          ? (log.metadata as Record<string, unknown>)
+          : {};
+      const sessionId = typeof meta.sessionId === "string" ? meta.sessionId : undefined;
+      if (!sessionId || metadataBySessionId.has(sessionId)) continue;
+      const uaLabel = formatUserAgentLabel(log.userAgent);
+      const deviceLabel =
+        uaLabel !== "—"
+          ? uaLabel
+          : typeof meta.deviceLabel === "string" && meta.deviceLabel.trim()
+            ? meta.deviceLabel.trim()
+            : "浏览器会话";
+      const ipAddress = log.ipAddress?.trim() || "—";
+      const loginAt =
+        typeof meta.loginAt === "string" && meta.loginAt.trim()
+          ? meta.loginAt.trim()
+          : log.createdAt.toISOString();
+      const previousSessionId =
+        typeof meta.previousSessionId === "string" ? meta.previousSessionId : undefined;
+      metadataBySessionId.set(sessionId, { deviceLabel, ipAddress, loginAt, previousSessionId });
+    }
+
+    const resolveLoginAt = (sessionId: string, fallbackIso: string): string => {
+      const visited = new Set<string>();
+      let cursor: string | undefined = sessionId;
+      let earliest = fallbackIso;
+      while (cursor && !visited.has(cursor)) {
+        visited.add(cursor);
+        const entry = metadataBySessionId.get(cursor);
+        if (!entry) break;
+        earliest = entry.loginAt;
+        cursor = entry.previousSessionId;
+      }
+      return earliest;
+    };
+
+    const sessions: ActiveSessionView[] = activeTokens.map((row) => {
+      const meta = metadataBySessionId.get(row.id);
+      const createdIso = row.createdAt.toISOString();
+      return {
+        id: row.id,
+        deviceLabel: meta?.deviceLabel ?? "浏览器会话",
+        ipAddress: meta?.ipAddress ?? "—",
+        loginAt: resolveLoginAt(row.id, createdIso),
+        lastActiveAt: createdIso,
+        expiresAt: row.expiresAt.toISOString(),
+        isCurrent: Boolean(currentSessionId && row.id === currentSessionId)
+      };
+    });
+
+    return {
+      sessions,
+      currentSessionId,
+      availableActions: ["revoke_session", "revoke_other_sessions"]
+    };
+  }
+
+  async revokeSession(
+    user: AuthenticatedUser,
+    sessionId: string,
+    cookieRefreshToken?: string
+  ): Promise<{ ok: true; revokedSessionId: string; revokedCurrent: boolean }> {
+    const currentSessionId = await this.resolveCurrentSessionId(user, cookieRefreshToken);
+    if (user.sessionId && !currentSessionId) {
+      throw new UnauthorizedException("当前登录会话已失效，请重新登录");
+    }
+
+    const existing = await this.prisma.refreshToken.findFirst({
+      where: {
+        id: sessionId,
+        userId: user.id
+      }
+    });
+    if (!existing) {
+      throw new NotFoundException("未找到对应的在线设备会话");
+    }
+
+    const revokedCurrent = Boolean(currentSessionId && currentSessionId === existing.id);
+
+    if (!existing.revokedAt) {
+      await this.prisma.refreshToken.update({
+        where: { id: existing.id },
+        data: { revokedAt: new Date() }
+      });
+      await this.audit.record(this.prisma, {
+        actorUserId: user.id,
+        action: "auth.session.revoke",
+        businessType: "user",
+        businessId: user.id,
+        metadata: {
+          sessionId: existing.id,
+          revokedCurrent
+        }
+      });
+    }
+
+    return {
+      ok: true,
+      revokedSessionId: existing.id,
+      revokedCurrent
+    };
+  }
+
+  async revokeOtherSessions(
+    user: AuthenticatedUser,
+    options: { bodyRefreshToken?: string; cookieRefreshToken?: string } = {}
+  ): Promise<{ ok: true; revokedCount: number; keptSessionId: string }> {
+    const refreshToken = options.bodyRefreshToken?.trim() || options.cookieRefreshToken?.trim();
+    const currentSessionId = await this.resolveCurrentSessionId(user, refreshToken);
+    if (!currentSessionId) {
+      if (user.sessionId || refreshToken) {
+        throw new UnauthorizedException("当前登录会话已失效，请重新登录");
+      }
+      throw new BadRequestException("无法识别当前设备会话，请重新登录后再执行下线其他设备");
+    }
+
+    const now = new Date();
+    const result = await this.prisma.refreshToken.updateMany({
+      where: {
+        userId: user.id,
+        revokedAt: null,
+        id: { not: currentSessionId }
+      },
+      data: { revokedAt: now }
+    });
+
+    await this.audit.record(this.prisma, {
+      actorUserId: user.id,
+      action: "auth.session.revoke_others",
+      businessType: "user",
+      businessId: user.id,
+      metadata: {
+        keptSessionId: currentSessionId,
+        revokedCount: result.count
+      }
+    });
+
+    return {
+      ok: true,
+      revokedCount: result.count,
+      keptSessionId: currentSessionId
+    };
+  }
+
+  async verifyScreenUnlockPassword(user: AuthenticatedUser, password: string): Promise<{ ok: true }> {
+    await this.confirmPassword(user.id, password);
+    await this.audit.record(this.prisma, {
+      actorUserId: user.id,
+      action: "auth.screen.unlock",
+      businessType: "user",
+      businessId: user.id,
+      metadata: { sessionId: user.sessionId ?? null }
+    });
+    return { ok: true };
+  }
+
+  private async resolveCurrentSessionId(
+    user: AuthenticatedUser,
+    refreshToken?: string,
+    activeTokens?: Array<{ id: string; tokenHash: string }>
+  ): Promise<string | null> {
+    const now = new Date();
+    if (user.sessionId) {
+      if (activeTokens) {
+        return activeTokens.some((row) => row.id === user.sessionId) ? user.sessionId : null;
+      }
+      if (typeof this.prisma.refreshToken?.findFirst === "function") {
+        const active = await this.prisma.refreshToken.findFirst({
+          where: {
+            id: user.sessionId,
+            userId: user.id,
+            revokedAt: null,
+            expiresAt: { gt: now }
+          },
+          select: { id: true }
+        });
+        return active?.id ?? null;
+      }
+      return null;
+    }
+    const candidate = refreshToken?.trim();
+    if (!candidate) return null;
+    const tokenHash = this.tokens.hashToken(candidate);
+    if (activeTokens) {
+      return activeTokens.find((row) => row.tokenHash === tokenHash)?.id ?? null;
+    }
+    const stored = await this.prisma.refreshToken.findUnique({ where: { tokenHash } });
+    if (!stored || stored.userId !== user.id || stored.revokedAt || stored.expiresAt <= now) {
+      return null;
+    }
+    return stored.id;
   }
 
   async changePassword(user: AuthenticatedUser, input: ChangePasswordDto) {
@@ -448,14 +950,20 @@ export class AuthService implements OnApplicationShutdown {
 
   async issueTokens(
     user: AuthenticatedUser,
-    persistence: RefreshTokenPersistence = this.prisma
+    persistence: RefreshTokenPersistence = this.prisma,
+    sessionId?: string
   ): Promise<AuthTokens> {
-    const accessToken = this.tokens.signAccessToken(user);
+    const resolvedSessionId = sessionId ?? user.sessionId ?? randomUUID();
+    const accessToken = this.tokens.signAccessToken({
+      ...user,
+      sessionId: resolvedSessionId
+    });
     const refreshToken = this.tokens.signRefreshToken(user);
     const expiresAt = new Date(Date.now() + this.tokens.refreshTokenTtlSeconds() * 1000);
 
     await persistence.refreshToken.create({
       data: {
+        id: resolvedSessionId,
         userId: user.id,
         tokenHash: this.tokens.hashToken(refreshToken),
         expiresAt

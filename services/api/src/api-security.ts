@@ -1,11 +1,25 @@
+interface SecurityResponseLike {
+  setHeader(name: string, value: string): unknown;
+}
+
 interface ExpressSecurityApplication {
   getHttpAdapter(): {
     getInstance(): {
       disable(setting: string): unknown;
+      use?: (handler: (req: unknown, res: SecurityResponseLike, next: () => void) => void) => unknown;
     };
   };
 }
 
 export function configureApiSecurity(app: ExpressSecurityApplication) {
-  app.getHttpAdapter().getInstance().disable("x-powered-by");
+  const instance = app.getHttpAdapter().getInstance();
+  instance.disable("x-powered-by");
+  if (typeof instance.use === "function") {
+    instance.use((_req, res, next) => {
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+      next();
+    });
+  }
 }

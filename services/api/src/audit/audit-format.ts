@@ -44,8 +44,17 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   "file.access.denied": "越权下载拦截",
   "security.mass_download_alert": "异常批量下载实时告警",
   "auth.login": "登录系统",
+  "auth.login.failed": "登录验证失败",
+  "auth.login.2fa_challenged": "触发高权限陌生设备短信二次验证",
+  "auth.login.2fa_verified": "通过高权限短信二次验证登录",
+  "auth.session.refresh": "刷新登录会话",
+  "auth.session.revoke": "下线指定登录设备",
+  "auth.session.revoke_others": "一键下线其他所有设备",
+  "auth.screen.unlock": "空闲锁屏密码解锁",
   "auth.application.login": "登录本人入职申请",
   "auth.logout": "退出登录",
+  "contract.counterparty_statement.view": "查阅工程款对账单",
+  "contract.counterparty_statement.pdf": "导出工程款对账单 PDF",
   "payment.capacity.recheck": "重校付款容量",
   "payment.capacity.blocked": "付款容量不足拦截",
   "payment.approval.approve": "批准付款申请",
@@ -232,8 +241,28 @@ export function formatAuditPlainChineseSummary(input: {
     return `${actor} ${actionLabel}${code ? `（${code}）` : ""}`;
   }
 
-  if (action === "auth.login") {
-    return `${actor} 登录系统${input.deviceLabel !== "—" ? `（${input.deviceLabel}）` : ""}`;
+  if (action === "auth.login" || action === "auth.login.2fa_verified") {
+    const suffix = action === "auth.login.2fa_verified" ? "（短信二次验证）" : "";
+    return `${actor} 登录系统${suffix}${input.deviceLabel !== "—" ? `（${input.deviceLabel}）` : ""}`;
+  }
+
+  if (action === "auth.session.revoke") {
+    return `${actor} 下线指定在线设备`;
+  }
+
+  if (action === "auth.session.revoke_others") {
+    const count = numberFromMetadata(metadata, "revokedCount");
+    return `${actor} 一键下线其他设备${count !== undefined ? `（共 ${count} 台）` : ""}`;
+  }
+
+  if (action === "auth.screen.unlock") {
+    return `${actor} 通过密码解锁空闲锁定屏幕`;
+  }
+
+  if (action === "contract.counterparty_statement.pdf" || action === "contract.counterparty_statement.view") {
+    const code = stringFromMetadata(metadata, "contractCode") ?? stringFromMetadata(metadata, "statementNo");
+    const verb = action === "contract.counterparty_statement.pdf" ? "导出" : "查阅";
+    return `${actor} ${verb}《工程款对账单》${code ? `（${code}）` : ""}`;
   }
 
   if (action === "auth.logout") {

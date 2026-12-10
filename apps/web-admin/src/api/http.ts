@@ -182,7 +182,11 @@ export function createApiFetch(
     const sendAttempt = async (token: string | null) => {
       const timed = buildTimedSignal(callerSignal, timeoutMs);
       try {
-        const finalInit = timed.signal ? { ...requestInit, signal: timed.signal } : requestInit;
+        const baseInit: RequestInit = {
+          credentials: requestInit.credentials ?? "same-origin",
+          ...requestInit
+        };
+        const finalInit = timed.signal ? { ...baseInit, signal: timed.signal } : baseInit;
         return await (fetchImpl ?? fetch)(`/api${path}`, withAuth(finalInit, token));
       } catch (error) {
         if (timed.didTimeout() && !callerSignal?.aborted) {

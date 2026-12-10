@@ -1,0 +1,678 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional
+} from "@nestjs/common";
+import {
+  CONTRACT_DRAFT_PRIVATE_READ_ROLES,
+  CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
+  CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
+  downstreamContractRelationship,
+  resolveEffectiveRoleKeys,
+  type RoleKey
+} from "@jiangkong/shared-domain";
+import { Prisma } from "@prisma/client";
+import { AuditService } from "../audit/audit.service";
+import type { AuthenticatedUser } from "../auth/auth.types";
+import { ProjectVisibilityService } from "../auth/project-visibility.service";
+import {
+  hasSensitiveLedgerReadRole,
+  sensitiveBusinessReadAllowedBatch
+} from "../auth/sensitive-business-read";
+import { resolveWatermarkActorSafely } from "../common/pdf-watermark";
+import { CONTRACT_BALANCE_SETTLED_STATUSES } from "../contract/contract-balance-warning";
+import { PrismaService } from "../database/prisma.service";
+import { formatMoneyCentsAsPlainYuan, formatMoneyCentsAsYuan } from "../money/decimal-money";
+import { renderCounterpartyStatementPdf } from "./counterparty-statement-pdf";
+import { formatRmbUppercaseFromCents } from "./rmb-uppercase";
+
+const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;
+const HUNDRED = new Prisma.Decimal(100);
+const FULL_CONTRACT_GLOBAL_ROLES = new Set<string>(CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS);
+const FULL_CONTRACT_PROJECT_ROLES = new Set<string>(CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS);
+
+export interface CounterpartyStatementSupplementalItem {
+  sequenceNo: number;
+  summary: string;
+  amountDeltaCents: string;
+  amountDeltaYuan: string;
+  amountDeltaDisplay: string;
+  confirmedAt: string | null;
+}
+
+export interface CounterpartyStatementSettlementItem {
+  id: string;
+  code: string;
+  periodLabel: string;
+  source: "system" | "signed_settlement" | "historical_takeover";
+  effectiveDate: string | null;
+  amountCents: string;
+  amountYuan: string;
+  amountDisplay: string;
+}
+
+export interface CounterpartyStatementPaymentItem {
+  id: string;
+  paidDate: string;
+  paymentRequestCode: string;
+  payerCompanyName: string;
+  amountCents: string;
+  amountYuan: string;
+  amountDisplay: string;
+  voucherStatus: "已上传凭证" | "待补凭证";
+  source: "payment_execution" | "project_proxy_payment" | "historical_takeover";
+}
+
+export interface CounterpartyStatementReadModel {
+  statementNo: string;
+  asOfDate: string;
+  generatedAt: string;
+  projectId: string;
+  projectName: string;
+  projectCode: string | null;
+  contractId: string;
+  contractCode: string;
+  contractName: string;
+  contractRelationship: "upward" | "downstream";
+  partyA: string;
+  partyB: string;
+  summary: {
+    baseContractAmountCents: string;
+    baseContractAmountYuan: string;
+    baseContractAmountDisplay: string;
+    supplementalTotalDeltaCents: string;
+    supplementalTotalDeltaYuan: string;
+    supplementalTotalDeltaDisplay: string;
+    effectiveContractAmountCents: string;
+    effectiveContractAmountYuan: string;
+    effectiveContractAmountDisplay: string;
+    cumulativeEffectiveSettlementCents: string;
+    cumulativeEffectiveSettlementYuan: string;
+    cumulativeEffectiveSettlementDisplay: string;
+    cumulativePaidCents: string;
+    cumulativePaidYuan: string;
+    cumulativePaidDisplay: string;
+    refundedCents: string;
+    receivedInvoiceCents: string;
+    receivedInvoiceYuan: string;
+    receivedInvoiceDisplay: string;
+    missingInvoiceCents: string;
+    missingInvoiceYuan: string;
+    missingInvoiceDisplay: string;
+    unbilledSettledCents: string;
+    unbilledSettledDisplay: string;
+    payableUnpaidCents: string;
+    payableUnpaidYuan: string;
+    payableUnpaidDisplay: string;
+    payableUnpaidUppercase: string;
+    remainingContractAmountCents: string;
+    remainingContractAmountYuan: string;
+    remainingContractAmountDisplay: string;
+  };
+  supplementalAgreements: CounterpartyStatementSupplementalItem[];
+  settlements: CounterpartyStatementSettlementItem[];
+  payments: CounterpartyStatementPaymentItem[];
+  basisNote: string;
+}
+
+function shanghaiDateOnly(date: Date): string {
+  const parts = new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(date);
+  const pick = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "00";
+  return `${pick("year")}-${pick("month")}-${pick("day")}`;
+}
+
+export function resolveAsOfDateRange(raw?: string): { asOfDate: string; cutoffEnd: Date } {
+  if (!raw || !raw.trim()) {
+    const today = shanghaiDateOnly(new Date());
+    return {
+      asOfDate: today,
+      cutoffEnd: new Date(`${today}T23:59:59.999+08:00`)
+    };
+  }
+  const trimmed = raw.trim();
+  const match = ISO_DATE_PATTERN.exec(trimmed);
+  if (!match) {
+    throw new BadRequestException("对账基准日格式不正确，请使用 YYYY-MM-DD 格式");
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const check = new Date(Date.UTC(year, month - 1, day));
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() + 1 !== month ||
+    check.getUTCDate() !== day
+  ) {
+    throw new BadRequestException("对账基准日不是有效日期，请检查后重试");
+  }
+  return {
+    asOfDate: trimmed,
+    cutoffEnd: new Date(`${trimmed}T23:59:59.999+08:00`)
+  };
+}
+
+function decimalYuanToCents(value: Prisma.Decimal | string | number | null | undefined): bigint {
+  if (value === null || value === undefined) return 0n;
+  const decimal = value instanceof Prisma.Decimal ? value : new Prisma.Decimal(value);
+  return BigInt(decimal.mul(HUNDRED).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toFixed(0));
+}
+
+function formatDisplayMoney(cents: bigint): string {
+  return formatMoneyCentsAsYuan(cents);
+}
+
+function formatSignedDisplayMoney(cents: bigint): string {
+  if (cents > 0n) return `+${formatMoneyCentsAsYuan(cents)}`;
+  return formatMoneyCentsAsYuan(cents);
+}
+
+@Injectable()
+export class CounterpartyStatementService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projectVisibility: ProjectVisibilityService,
+    @Optional() private readonly audit: AuditService = new AuditService()
+  ) {}
+
+  async getStatement(
+    contractKey: string,
+    actor: AuthenticatedUser,
+    options: { asOfDate?: string; auditAction?: "contract.counterparty_statement.view" | "contract.counterparty_statement.pdf" } = {}
+  ): Promise<CounterpartyStatementReadModel> {
+    const key = contractKey.trim();
+    if (!key) {
+      throw new BadRequestException("请提供有效的合同编号或合同标识");
+    }
+    const { asOfDate, cutoffEnd } = resolveAsOfDateRange(options.asOfDate);
+    const visibleProjectIds = await this.projectVisibility.visibleProjectIds(actor.id);
+    if (!visibleProjectIds.length) {
+      throw new NotFoundException("未找到有权查看的合同");
+    }
+
+    const contract = await this.prisma.contract.findFirst({
+      where: {
+        OR: [{ id: key }, { code: key }],
+        projectId: { in: visibleProjectIds },
+        voidedAt: null
+      }
+    });
+    if (!contract) {
+      throw new NotFoundException("未找到有权查看的合同");
+    }
+
+    const roleKeys = await this.loadEffectiveProjectRoles(actor.id, contract.projectId);
+    const effectiveVersion = await this.prisma.contractVersion.findFirst({
+      where: { contractId: contract.id, status: "effective" },
+      orderBy: { versionNo: "desc" }
+    });
+    if (!effectiveVersion) {
+      const canSeePrivateDraft =
+        contract.ownerUserId === actor.id ||
+        roleKeys.some((role) => CONTRACT_DRAFT_PRIVATE_READ_ROLES.has(role));
+      if (!canSeePrivateDraft) {
+        throw new NotFoundException("未找到有权查看的合同");
+      }
+      const canViewFullContract = roleKeys.some(
+        (role) => FULL_CONTRACT_GLOBAL_ROLES.has(role) || FULL_CONTRACT_PROJECT_ROLES.has(role)
+      );
+      const canReadSettlements = hasSensitiveLedgerReadRole("settlement", roleKeys);
+      const canReadPayments = hasSensitiveLedgerReadRole("payment_request", roleKeys);
+      if (!canViewFullContract || !canReadSettlements || !canReadPayments) {
+        throw new ForbiddenException("当前账号无权生成该合同的《工程款对账单》");
+      }
+      throw new BadRequestException("仅已生效合同支持生成《工程款对账单》");
+    }
+
+    const canViewFullContract = roleKeys.some(
+      (role) => FULL_CONTRACT_GLOBAL_ROLES.has(role) || FULL_CONTRACT_PROJECT_ROLES.has(role)
+    );
+    const canReadSettlements = hasSensitiveLedgerReadRole("settlement", roleKeys);
+    const canReadPayments = hasSensitiveLedgerReadRole("payment_request", roleKeys);
+    if (!canViewFullContract || !canReadSettlements || !canReadPayments) {
+      throw new ForbiddenException("当前账号无权生成该合同的《工程款对账单》");
+    }
+
+    const [
+      project,
+      signedChanges,
+      settlements,
+      signedSettlements,
+      paymentRequests,
+      takeover
+    ] = await Promise.all([
+      this.prisma.project.findUnique({
+        where: { id: contract.projectId },
+        select: { id: true, name: true, code: true }
+      }),
+      typeof this.prisma.contractSignedChange?.findMany === "function"
+        ? this.prisma.contractSignedChange.findMany({
+            where: {
+              contractId: contract.id,
+              baseVersionId: effectiveVersion.id,
+              status: "approved"
+            },
+            orderBy: { sequenceNo: "asc" }
+          })
+        : Promise.resolve([]),
+      this.prisma.settlement.findMany({
+        where: {
+          contractId: contract.id,
+          status: { in: [...CONTRACT_BALANCE_SETTLED_STATUSES] }
+        },
+        orderBy: { createdAt: "asc" }
+      }),
+      typeof this.prisma.signedContractSettlement?.findMany === "function"
+        ? this.prisma.signedContractSettlement.findMany({
+            where: { contractId: contract.id, state: "confirmed" },
+            orderBy: [{ reviewedAt: "asc" }, { createdAt: "asc" }]
+          })
+        : Promise.resolve([]),
+      this.prisma.paymentRequest.findMany({
+        where: {
+          contractId: contract.id,
+          status: { notIn: ["voided", "abandoned"] }
+        },
+        orderBy: { createdAt: "asc" }
+      }),
+      typeof this.prisma.contractTakeover?.findFirst === "function"
+        ? this.prisma.contractTakeover.findFirst({
+            where: {
+              contractId: contract.id,
+              takeoverStatus: "confirmed",
+              historicalBalanceConfirmedAt: { not: null }
+            },
+            select: {
+              id: true,
+              historicalSettledCents: true,
+              historicalPaidCents: true,
+              historicalProxyPaidCents: true,
+              historicalBalanceConfirmedAt: true
+            }
+          })
+        : Promise.resolve(null)
+    ]);
+
+    const [allowedSettlementIds, allowedPaymentIds] = await Promise.all([
+      sensitiveBusinessReadAllowedBatch(
+        this.prisma,
+        "settlement",
+        actor.id,
+        settlements.map((row) => ({
+          businessId: row.id,
+          roleKeys,
+          preparedByUserId: row.preparedByUserId
+        }))
+      ),
+      sensitiveBusinessReadAllowedBatch(
+        this.prisma,
+        "payment_request",
+        actor.id,
+        paymentRequests.map((row) => ({
+          businessId: row.id,
+          roleKeys
+        }))
+      )
+    ]);
+
+    if (
+      settlements.some((row) => !allowedSettlementIds.has(row.id)) ||
+      paymentRequests.some((row) => !allowedPaymentIds.has(row.id))
+    ) {
+      throw new ForbiddenException("当前账号缺少查看该合同全部结算或付款记录的权限");
+    }
+
+    const paymentRequestIds = paymentRequests.map((row) => row.id);
+    const paymentRequestCodeById = new Map(paymentRequests.map((row) => [row.id, row.code]));
+    const settlementIds = settlements.map((row) => row.id);
+
+    const [executions, proxyPayments] = await Promise.all([
+      paymentRequestIds.length
+        ? this.prisma.paymentExecution.findMany({
+            where: { paymentRequestId: { in: paymentRequestIds } },
+            orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }]
+          })
+        : Promise.resolve([]),
+      settlementIds.length && typeof this.prisma.projectProxyPayment?.findMany === "function"
+        ? this.prisma.projectProxyPayment.findMany({
+            where: { settlementId: { in: settlementIds }, voidedAt: null },
+            orderBy: { createdAt: "asc" }
+          })
+        : Promise.resolve([])
+    ]);
+
+    const executionIds = executions.map((row) => row.id);
+    const [refunds, invoices] = await Promise.all([
+      executionIds.length && typeof this.prisma.paymentExecutionRefund?.findMany === "function"
+        ? this.prisma.paymentExecutionRefund.findMany({
+            where: { paymentExecutionId: { in: executionIds } },
+            orderBy: { receivedAt: "asc" }
+          })
+        : Promise.resolve([]),
+      this.loadContractInvoices(contract.id, settlementIds, paymentRequestIds, executionIds, cutoffEnd)
+    ]);
+
+    const filteredChanges = signedChanges.filter((change) => {
+      const effectiveTime = change.reviewedAt ?? change.createdAt;
+      return effectiveTime <= cutoffEnd;
+    });
+    const baseContractAmountCents = effectiveVersion.amountCents;
+    let supplementalTotalDeltaCents = 0n;
+    const supplementalAgreements: CounterpartyStatementSupplementalItem[] = filteredChanges.map((change) => {
+      const deltaCents = decimalYuanToCents(change.amountDeltaYuan);
+      supplementalTotalDeltaCents += deltaCents;
+      return {
+        sequenceNo: change.sequenceNo,
+        summary: change.summary,
+        amountDeltaCents: deltaCents.toString(),
+        amountDeltaYuan: formatMoneyCentsAsPlainYuan(deltaCents),
+        amountDeltaDisplay: formatSignedDisplayMoney(deltaCents),
+        confirmedAt: change.reviewedAt ? shanghaiDateOnly(change.reviewedAt) : null
+      };
+    });
+    const effectiveContractAmountCents = baseContractAmountCents + supplementalTotalDeltaCents;
+
+    const settlementItems: CounterpartyStatementSettlementItem[] = [];
+    let cumulativeEffectiveSettlementCents = 0n;
+
+    if (takeover && takeover.historicalSettledCents > 0n) {
+      const takeoverAt = takeover.historicalBalanceConfirmedAt ?? cutoffEnd;
+      if (takeoverAt <= cutoffEnd) {
+        cumulativeEffectiveSettlementCents += takeover.historicalSettledCents;
+        settlementItems.push({
+          id: `takeover-settled-${takeover.id}`,
+          code: "历史接管期初",
+          periodLabel: "历史合同接管确认累计已结算",
+          source: "historical_takeover",
+          effectiveDate: takeover.historicalBalanceConfirmedAt
+            ? shanghaiDateOnly(takeover.historicalBalanceConfirmedAt)
+            : null,
+          amountCents: takeover.historicalSettledCents.toString(),
+          amountYuan: formatMoneyCentsAsPlainYuan(takeover.historicalSettledCents),
+          amountDisplay: formatDisplayMoney(takeover.historicalSettledCents)
+        });
+      }
+    }
+
+    for (const row of settlements) {
+      const refDate = row.periodEnd ?? row.updatedAt ?? row.createdAt;
+      if (refDate > cutoffEnd) continue;
+      cumulativeEffectiveSettlementCents += row.amountCents;
+      settlementItems.push({
+        id: row.id,
+        code: row.code,
+        periodLabel: row.periodLabel,
+        source: "system",
+        effectiveDate: shanghaiDateOnly(refDate),
+        amountCents: row.amountCents.toString(),
+        amountYuan: formatMoneyCentsAsPlainYuan(row.amountCents),
+        amountDisplay: formatDisplayMoney(row.amountCents)
+      });
+    }
+
+    const legacySettlementCodes = new Set(settlementItems.map((item) => item.code));
+    for (const row of signedSettlements) {
+      const refDate = row.reviewedAt ?? row.createdAt;
+      if (refDate > cutoffEnd) continue;
+      const code = row.number?.trim() || `YSJS-${row.confirmationNo?.toString() ?? row.id.slice(0, 6)}`;
+      if (legacySettlementCodes.has(code)) continue;
+      const amountCents = decimalYuanToCents(row.amountYuan);
+      cumulativeEffectiveSettlementCents += amountCents;
+      settlementItems.push({
+        id: row.id,
+        code,
+        periodLabel: "已签结算确认单",
+        source: "signed_settlement",
+        effectiveDate: shanghaiDateOnly(refDate),
+        amountCents: amountCents.toString(),
+        amountYuan: formatMoneyCentsAsPlainYuan(amountCents),
+        amountDisplay: formatDisplayMoney(amountCents)
+      });
+    }
+
+    const paymentItems: CounterpartyStatementPaymentItem[] = [];
+    let grossPaidCents = 0n;
+
+    if (takeover) {
+      const historicalPaidTotal = takeover.historicalPaidCents + takeover.historicalProxyPaidCents;
+      const takeoverAt = takeover.historicalBalanceConfirmedAt ?? cutoffEnd;
+      if (historicalPaidTotal > 0n && takeoverAt <= cutoffEnd) {
+        grossPaidCents += historicalPaidTotal;
+        paymentItems.push({
+          id: `takeover-paid-${takeover.id}`,
+          paidDate: takeover.historicalBalanceConfirmedAt
+            ? shanghaiDateOnly(takeover.historicalBalanceConfirmedAt)
+            : asOfDate,
+          paymentRequestCode: "历史接管期初已付",
+          payerCompanyName: contract.companyEntityName?.trim() || "历史期初确认",
+          amountCents: historicalPaidTotal.toString(),
+          amountYuan: formatMoneyCentsAsPlainYuan(historicalPaidTotal),
+          amountDisplay: formatDisplayMoney(historicalPaidTotal),
+          voucherStatus: "已上传凭证",
+          source: "historical_takeover"
+        });
+      }
+    }
+
+    for (const exec of executions) {
+      if (exec.paidAt > cutoffEnd) continue;
+      grossPaidCents += exec.amountCents;
+      paymentItems.push({
+        id: exec.id,
+        paidDate: shanghaiDateOnly(exec.paidAt),
+        paymentRequestCode: paymentRequestCodeById.get(exec.paymentRequestId) ?? exec.paymentRequestId.slice(0, 8),
+        payerCompanyName: exec.companyEntityNameSnapshot || contract.companyEntityName || "我方公司",
+        amountCents: exec.amountCents.toString(),
+        amountYuan: formatMoneyCentsAsPlainYuan(exec.amountCents),
+        amountDisplay: formatDisplayMoney(exec.amountCents),
+        voucherStatus: exec.voucherFileId ? "已上传凭证" : "待补凭证",
+        source: "payment_execution"
+      });
+    }
+
+    for (const proxy of proxyPayments) {
+      const paidAt = (proxy as { paidAt?: Date; createdAt: Date }).paidAt ?? proxy.createdAt;
+      if (paidAt > cutoffEnd) continue;
+      grossPaidCents += proxy.amountCents;
+      paymentItems.push({
+        id: proxy.id,
+        paidDate: shanghaiDateOnly(paidAt),
+        paymentRequestCode: "项目代付",
+        payerCompanyName: "项目代付主体",
+        amountCents: proxy.amountCents.toString(),
+        amountYuan: formatMoneyCentsAsPlainYuan(proxy.amountCents),
+        amountDisplay: formatDisplayMoney(proxy.amountCents),
+        voucherStatus: "已上传凭证",
+        source: "project_proxy_payment"
+      });
+    }
+
+    let refundedCents = 0n;
+    for (const refund of refunds) {
+      if (refund.receivedAt > cutoffEnd) continue;
+      refundedCents += refund.amountCents;
+    }
+
+    const cumulativePaidCents = grossPaidCents - refundedCents;
+    const receivedInvoiceCents = invoices.reduce((sum, row) => sum + row.totalAmountCents, 0n);
+    const missingInvoiceCents =
+      cumulativePaidCents > receivedInvoiceCents ? cumulativePaidCents - receivedInvoiceCents : 0n;
+    const unbilledSettledCents =
+      cumulativeEffectiveSettlementCents > receivedInvoiceCents
+        ? cumulativeEffectiveSettlementCents - receivedInvoiceCents
+        : 0n;
+    const payableUnpaidCents = cumulativeEffectiveSettlementCents - cumulativePaidCents;
+    const remainingContractAmountCents = effectiveContractAmountCents - cumulativePaidCents;
+
+    const resolvedRelationship = downstreamContractRelationship({
+      signingSubjectType: effectiveVersion.signingSubjectType,
+      companyEntityIdSnapshot: effectiveVersion.companyEntityIdSnapshot,
+      companyEntityVersionId: effectiveVersion.companyEntityVersionId,
+      affiliateAssignmentId: effectiveVersion.affiliateAssignmentId,
+      affiliateBusinessPartyVersionId: effectiveVersion.affiliateBusinessPartyVersionId,
+      draftData: effectiveVersion.draftData
+    });
+    const relationship: "upward" | "downstream" =
+      resolvedRelationship === "upward" ? "upward" : "downstream";
+    const ourCompanyName = contract.companyEntityName?.trim() || project?.name || "我方单位";
+    const partyA = relationship === "downstream" ? ourCompanyName : contract.counterparty;
+    const partyB = relationship === "downstream" ? contract.counterparty : ourCompanyName;
+
+    const contractCode = contract.code?.trim() || contract.temporaryCode?.trim() || contract.id.slice(0, 8);
+    const statementNo = `DZD-${contractCode}-${asOfDate.replaceAll("-", "")}`;
+
+    const statement: CounterpartyStatementReadModel = {
+      statementNo,
+      asOfDate,
+      generatedAt: new Date().toISOString(),
+      projectId: contract.projectId,
+      projectName: project?.name ?? "未命名项目",
+      projectCode: project?.code ?? null,
+      contractId: contract.id,
+      contractCode,
+      contractName: contract.name,
+      contractRelationship: relationship,
+      partyA,
+      partyB,
+      summary: {
+        baseContractAmountCents: baseContractAmountCents.toString(),
+        baseContractAmountYuan: formatMoneyCentsAsPlainYuan(baseContractAmountCents),
+        baseContractAmountDisplay: formatDisplayMoney(baseContractAmountCents),
+        supplementalTotalDeltaCents: supplementalTotalDeltaCents.toString(),
+        supplementalTotalDeltaYuan: formatMoneyCentsAsPlainYuan(supplementalTotalDeltaCents),
+        supplementalTotalDeltaDisplay: formatSignedDisplayMoney(supplementalTotalDeltaCents),
+        effectiveContractAmountCents: effectiveContractAmountCents.toString(),
+        effectiveContractAmountYuan: formatMoneyCentsAsPlainYuan(effectiveContractAmountCents),
+        effectiveContractAmountDisplay: formatDisplayMoney(effectiveContractAmountCents),
+        cumulativeEffectiveSettlementCents: cumulativeEffectiveSettlementCents.toString(),
+        cumulativeEffectiveSettlementYuan: formatMoneyCentsAsPlainYuan(cumulativeEffectiveSettlementCents),
+        cumulativeEffectiveSettlementDisplay: formatDisplayMoney(cumulativeEffectiveSettlementCents),
+        cumulativePaidCents: cumulativePaidCents.toString(),
+        cumulativePaidYuan: formatMoneyCentsAsPlainYuan(cumulativePaidCents),
+        cumulativePaidDisplay: formatDisplayMoney(cumulativePaidCents),
+        refundedCents: refundedCents.toString(),
+        receivedInvoiceCents: receivedInvoiceCents.toString(),
+        receivedInvoiceYuan: formatMoneyCentsAsPlainYuan(receivedInvoiceCents),
+        receivedInvoiceDisplay: formatDisplayMoney(receivedInvoiceCents),
+        missingInvoiceCents: missingInvoiceCents.toString(),
+        missingInvoiceYuan: formatMoneyCentsAsPlainYuan(missingInvoiceCents),
+        missingInvoiceDisplay: formatDisplayMoney(missingInvoiceCents),
+        unbilledSettledCents: unbilledSettledCents.toString(),
+        unbilledSettledDisplay: formatDisplayMoney(unbilledSettledCents),
+        payableUnpaidCents: payableUnpaidCents.toString(),
+        payableUnpaidYuan: formatMoneyCentsAsPlainYuan(payableUnpaidCents),
+        payableUnpaidDisplay: formatDisplayMoney(payableUnpaidCents),
+        payableUnpaidUppercase: formatRmbUppercaseFromCents(payableUnpaidCents),
+        remainingContractAmountCents: remainingContractAmountCents.toString(),
+        remainingContractAmountYuan: formatMoneyCentsAsPlainYuan(remainingContractAmountCents),
+        remainingContractAmountDisplay: formatDisplayMoney(remainingContractAmountCents)
+      },
+      supplementalAgreements,
+      settlements: settlementItems,
+      payments: paymentItems,
+      basisNote:
+        `本对账单基于系统截至 ${asOfDate} 已归档生效合同、已复核补充协议、已生效结算、已登记实付（已扣减实际退款）及已登记有效发票数据实时汇总生成；应付未付余额 = 累计已生效结算金额 - 累计已付工程款总额，欠票金额 = 累计已付工程款总额 - 累计已收发票金额（负值按 0.00 计）。`
+    };
+
+    await this.audit.record(this.prisma, {
+      actorUserId: actor.id,
+      action: options.auditAction ?? "contract.counterparty_statement.view",
+      businessType: "contract",
+      businessId: contract.id,
+      metadata: {
+        contractCode,
+        statementNo,
+        asOfDate,
+        payableUnpaidYuan: statement.summary.payableUnpaidYuan
+      }
+    });
+
+    return statement;
+  }
+
+  async generateStatementPdf(
+    contractKey: string,
+    actor: AuthenticatedUser,
+    options: {
+      asOfDate?: string;
+      renderHtmlToPdf?: (html: string) => Promise<Buffer>;
+    } = {}
+  ): Promise<{ buffer: Buffer; filename: string; statement: CounterpartyStatementReadModel }> {
+    const statement = await this.getStatement(contractKey, actor, {
+      asOfDate: options.asOfDate,
+      auditAction: "contract.counterparty_statement.pdf"
+    });
+    const watermarkActor = await resolveWatermarkActorSafely(this.prisma, actor.id, {
+      name: actor.name,
+      phone: actor.phone
+    });
+    const buffer = await renderCounterpartyStatementPdf(statement, watermarkActor, {
+      renderHtmlToPdf: options.renderHtmlToPdf
+    });
+    const safeCode = statement.contractCode.replace(/[^\w\u4e00-\u9fa5.-]+/gu, "_");
+    const filename = `工程款对账单_${safeCode}_${statement.asOfDate}.pdf`;
+    return { buffer, filename, statement };
+  }
+
+  private async loadEffectiveProjectRoles(actorUserId: string, projectId: string): Promise<RoleKey[]> {
+    const [userPositions, projectMembers] = await Promise.all([
+      this.prisma.userPosition.findMany({
+        where: {
+          userId: actorUserId,
+          OR: [{ projectId: null }, { projectId }]
+        }
+      }),
+      this.prisma.projectMember.findMany({
+        where: { userId: actorUserId, projectId }
+      })
+    ]);
+    const positionIds = Array.from(new Set(userPositions.map((row) => row.positionId)));
+    const positions = positionIds.length
+      ? await this.prisma.position.findMany({ where: { id: { in: positionIds } } })
+      : [];
+    const positionKeyById = new Map(positions.map((pos) => [pos.id, pos.key as RoleKey]));
+    const globalRoleKeys = userPositions
+      .filter((row) => row.projectId === null)
+      .map((row) => positionKeyById.get(row.positionId))
+      .filter((key): key is RoleKey => Boolean(key));
+    const projectRoleKeys = [
+      ...userPositions
+        .filter((row) => row.projectId === projectId)
+        .map((row) => positionKeyById.get(row.positionId))
+        .filter((key): key is RoleKey => Boolean(key)),
+      ...projectMembers.map((member) => member.positionKey as RoleKey)
+    ];
+    return resolveEffectiveRoleKeys(globalRoleKeys, projectRoleKeys);
+  }
+
+  private async loadContractInvoices(
+    contractId: string,
+    settlementIds: string[],
+    paymentRequestIds: string[],
+    executionIds: string[],
+    cutoffEnd: Date
+  ): Promise<Array<{ id: string; totalAmountCents: bigint }>> {
+    if (typeof this.prisma.invoiceRecord?.findMany !== "function") {
+      return [];
+    }
+    const sourceIds = Array.from(
+      new Set([contractId, ...settlementIds, ...paymentRequestIds, ...executionIds])
+    );
+    const rows = await this.prisma.invoiceRecord.findMany({
+      where: {
+        status: "active",
+        invalidatedAt: null,
+        sourceBusinessId: { in: sourceIds },
+        issueDate: { lte: cutoffEnd }
+      },
+      select: { id: true, totalAmountCents: true }
+    });
+    return rows;
+  }
+}

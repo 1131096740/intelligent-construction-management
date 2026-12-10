@@ -10,7 +10,7 @@ const DEFAULT_SECRET_MARKERS = new Set([
 const INVALID_TOKEN_MESSAGE = "登录凭证无效，请重新登录";
 const BASE64URL_SEGMENT = /^[A-Za-z0-9_-]+$/u;
 const JWT_HEADER_KEYS = new Set(["alg", "typ"]);
-const JWT_ACCESS_PAYLOAD_KEYS = new Set(["sub", "name", "phone", "type", "iat", "exp", "ver"]);
+const JWT_ACCESS_PAYLOAD_KEYS = new Set(["sub", "name", "phone", "type", "iat", "exp", "ver", "sid"]);
 const JWT_REFRESH_PAYLOAD_KEYS = new Set([
   "sub",
   "name",
@@ -67,6 +67,9 @@ function isJwtPayload(value: unknown, now: number): value is JwtPayload {
     value.sub.trim() === value.sub &&
     (value.name === undefined || typeof value.name === "string") &&
     (value.phone === undefined || value.phone === null || typeof value.phone === "string") &&
+    (value.type !== "access" ||
+      value.sid === undefined ||
+      (typeof value.sid === "string" && JWT_ID.test(value.sid))) &&
     (value.type !== "refresh" ||
       value.jti === undefined ||
       (typeof value.jti === "string" && JWT_ID.test(value.jti))) &&
@@ -108,6 +111,7 @@ export class JwtTokenService {
       phone: user.phone,
       type: "access",
       ...(user.sessionVersion === undefined ? {} : { ver: user.sessionVersion }),
+      ...(user.sessionId ? { sid: user.sessionId } : {}),
       iat: this.nowSeconds(),
       exp: this.nowSeconds() + this.accessTokenTtlSeconds()
     });

@@ -13,6 +13,7 @@
           <t-tab-panel value="signature" label="个人签名" />
           <t-tab-panel value="governance" label="审批流与字典" />
           <t-tab-panel value="policy" label="运行参数" />
+          <t-tab-panel v-if="canViewSystemHealth" value="health" label="系统健康" />
           <t-tab-panel v-if="isSuperAdmin" value="retention" label="临时数据保留" />
         </t-tabs>
 
@@ -185,6 +186,8 @@
               </div>
             </div>
           </t-card>
+
+          <JgActiveSessionsPanel />
         </div>
 
         <div v-show="activeTab === 'signature'" class="settings-pane">
@@ -290,6 +293,10 @@
           </t-card>
         </div>
 
+        <div v-if="canViewSystemHealth" v-show="activeTab === 'health'" class="settings-pane">
+          <JgSystemHealthCard v-if="healthTabLoaded" />
+        </div>
+
         <div v-if="isSuperAdmin" v-show="activeTab === 'retention'" class="settings-pane">
           <t-card
             title="技术临时数据保留预览"
@@ -360,7 +367,9 @@ import SmsCodeField from "../../components/SmsCodeField.vue";
 import AccountCredentialDialog from "../../components/AccountCredentialDialog.vue";
 import { fetchAccountOptions } from "../../api/employee-onboarding.api";
 import JgSignaturePanel from "../../components/JgSignaturePanel.vue";
+import JgSystemHealthCard from "../../components/JgSystemHealthCard.vue";
 const JgSignatureHandoff = defineAsyncComponent(() => import("../../components/JgSignatureHandoff.vue"));
+import JgActiveSessionsPanel from "./components/JgActiveSessionsPanel.vue";
 import ApprovalFlowReadonlyPanel from "./ApprovalFlowReadonlyPanel.vue";
 import { roleNames } from "./approval-flow-readonly.config";
 import {
@@ -370,14 +379,21 @@ import {
 
 const router = useRouter();
 const auth = useAuthStore();
-const activeTab = ref<"account" | "signature" | "governance" | "policy" | "retention">("account");
+const activeTab = ref<"account" | "signature" | "governance" | "policy" | "health" | "retention">("account");
+const SYSTEM_HEALTH_ROLES = new Set(["chairman", "general_manager", "super_admin"]);
+const canViewSystemHealth = computed(() => {
+  const roles = [...(auth.user?.roleKeys ?? []), ...(auth.user?.globalRoleKeys ?? [])];
+  return roles.some((role) => SYSTEM_HEALTH_ROLES.has(role));
+});
+const healthTabLoaded = ref(false);
 const navItems = computed(() => {
-  const base: Array<{ value: "account" | "signature" | "governance" | "policy" | "retention"; label: string }> = [
+  const base: Array<{ value: "account" | "signature" | "governance" | "policy" | "health" | "retention"; label: string }> = [
     { value: "account", label: "账号与安全" },
     { value: "signature", label: "个人签名" },
     { value: "governance", label: "审批流与业务字典" },
     { value: "policy", label: "系统运行参数" }
   ];
+  if (canViewSystemHealth.value) base.push({ value: "health", label: "系统健康体检" });
   if (isSuperAdmin.value) base.push({ value: "retention", label: "临时数据保留预览" });
   return base;
 });
@@ -483,6 +499,8 @@ watch(activeTab, (tab) => {
   if (tab === "signature" && !signatureTabLoaded) {
     signatureTabLoaded = true;
     void Promise.all([loadSignature(), loadSignatureCapabilities()]);
+  } else if (tab === "health" && !healthTabLoaded.value) {
+    healthTabLoaded.value = true;
   } else if (tab === "retention" && !retentionTabLoaded) {
     retentionTabLoaded = true;
     void loadRetentionPreview();

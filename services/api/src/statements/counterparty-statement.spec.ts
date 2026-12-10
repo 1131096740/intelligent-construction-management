@@ -1,0 +1,320 @@
+import { BadRequestException, ForbiddenException, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { PDFDocument } from "pdf-lib";
+import { buildCounterpartyStatementHtml, renderCounterpartyStatementPdf } from "./counterparty-statement-pdf";
+import { CounterpartyStatementService, resolveAsOfDateRange } from "./counterparty-statement.service";
+import { formatRmbUppercaseFromCents } from "./rmb-uppercase";
+
+async function createMinimalPdfBuffer(): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  doc.addPage([595, 842]);
+  return Buffer.from(await doc.save());
+}
+
+describe("CounterpartyStatementService & PDF rendering", () => {
+  const actor = {
+    id: "user-finance",
+    name: "财务总监 王芳",
+    phone: "13800138999"
+  };
+
+  function buildFixture(roleKey = "finance_director") {
+    const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ name: actor.name, phone: actor.phone })
+      },
+      contract: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "contract-1",
+          projectId: "proj-1",
+          ownerUserId: "user-contract-owner",
+          code: "HT-2026-018",
+          name: "成都项目钢筋采购合同",
+          counterparty: "四川华兴建材有限公司",
+          companyEntityName: "四川建工建设有限公司",
+          contractTypeKey: "material_purchase",
+          voidedAt: null
+        })
+      },
+      project: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "proj-1",
+          name: "成都高新示范项目",
+          code: "JGXM-001"
+        })
+      },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue([{ userId: actor.id, positionId: "pos-1", projectId: null }])
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue([{ id: "pos-1", key: roleKey }])
+      },
+      projectMember: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      contractVersion: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "ver-1",
+          contractId: "contract-1",
+          versionNo: 1,
+          status: "effective",
+          amountCents: 100_000_00n // ¥100,000.00
+        })
+      },
+      contractSignedChange: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "chg-1",
+            sequenceNo: 1,
+            status: "approved",
+            summary: "增加钢筋加工补充协议",
+            amountDeltaYuan: new Prisma.Decimal("25000.5000"),
+            reviewedAt: new Date("2026-06-15T04:00:00.000Z"),
+            createdAt: new Date("2026-06-14T04:00:00.000Z")
+          }
+        ])
+      },
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "set-1",
+            code: "JS-2026-001",
+            periodLabel: "第一期进度结算",
+            status: "partially_paid",
+            amountCents: 80_000_00n,
+            preparedByUserId: "user-other",
+            periodEnd: new Date("2026-08-01T00:00:00.000Z"),
+            createdAt: new Date("2026-08-01T00:00:00.000Z"),
+            updatedAt: new Date("2026-08-02T00:00:00.000Z")
+          }
+        ])
+      },
+      signedContractSettlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "sset-1",
+            number: "YSJS-2026-002",
+            amountYuan: new Prisma.Decimal("20000.2500"),
+            state: "confirmed",
+            confirmationNo: 1n,
+            reviewedAt: new Date("2026-09-10T00:00:00.000Z"),
+            createdAt: new Date("2026-09-09T00:00:00.000Z")
+          }
+        ])
+      },
+      paymentRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "pay-1", code: "FK-2026-001", status: "paid" }
+        ])
+      },
+      contractTakeover: {
+        findFirst: jest.fn().mockResolvedValue(null)
+      },
+      paymentExecution: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "exec-1",
+            paymentRequestId: "pay-1",
+            companyEntityNameSnapshot: "四川建工建设有限公司",
+            amountCents: 60_000_00n,
+            paidAt: new Date("2026-09-15T02:00:00.000Z"),
+            voucherFileId: "file-voucher-1",
+            createdAt: new Date("2026-09-15T02:00:00.000Z")
+          },
+          {
+            id: "exec-2",
+            paymentRequestId: "pay-1",
+            companyEntityNameSnapshot: "四川建工建设有限公司",
+            amountCents: 10_000_00n,
+            paidAt: new Date("2026-10-05T02:00:00.000Z"),
+            voucherFileId: null,
+            createdAt: new Date("2026-10-05T02:00:00.000Z")
+          }
+        ])
+      },
+      projectProxyPayment: {
+        findMany: jest.fn().mockResolvedValue([])
+      },
+      paymentExecutionRefund: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ref-1",
+            paymentExecutionId: "exec-2",
+            amountCents: 5_000_00n,
+            receivedAt: new Date("2026-10-08T00:00:00.000Z")
+          }
+        ])
+      },
+      invoiceRecord: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "inv-1", totalAmountCents: 50_000_00n }
+        ])
+      },
+      auditLog: {
+        create: jest.fn().mockResolvedValue({})
+      }
+    };
+    const projectVisibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["proj-1"])
+    };
+    const service = new CounterpartyStatementService(prisma as never, projectVisibility as never);
+    return { prisma, projectVisibility, service };
+  }
+
+  it("formats cent-exact RMB uppercase accurately", () => {
+    expect(formatRmbUppercaseFromCents(0n)).toBe("零元整");
+    expect(formatRmbUppercaseFromCents(35_000_25n)).toBe("叁万伍仟元贰角伍分");
+    expect(formatRmbUppercaseFromCents(125_000_00n)).toBe("壹拾贰万伍仟元整");
+    expect(formatRmbUppercaseFromCents(-10_05n)).toBe("负壹拾元零伍分");
+    expect(formatRmbUppercaseFromCents(50n)).toBe("伍角整");
+  });
+
+  it("computes cent-exact BigInt statement totals, invoices, unpaid balance, and records audit", async () => {
+    const { prisma, service } = buildFixture("finance_director");
+
+    const statement = await service.getStatement("HT-2026-018", actor, {
+      asOfDate: "2026-12-10"
+    });
+
+    expect(statement.statementNo).toBe("DZD-HT-2026-018-20261210");
+    expect(statement.partyA).toBe("四川建工建设有限公司");
+    expect(statement.partyB).toBe("四川华兴建材有限公司");
+    // Contract: 100,000.00 + 25,000.50 = 125,000.50
+    expect(statement.summary.baseContractAmountCents).toBe("10000000");
+    expect(statement.summary.supplementalTotalDeltaCents).toBe("2500050");
+    expect(statement.summary.effectiveContractAmountCents).toBe("12500050");
+    // Settlements: 80,000.00 + 20,000.25 = 100,000.25
+    expect(statement.summary.cumulativeEffectiveSettlementCents).toBe("10000025");
+    // Payments: 60,000 + 10,000 - 5,000 refund = 65,000.00
+    expect(statement.summary.cumulativePaidCents).toBe("6500000");
+    expect(statement.summary.refundedCents).toBe("500000");
+    // Invoices: received 50,000.00 -> missing (paid - received) = 15,000.00
+    expect(statement.summary.receivedInvoiceCents).toBe("5000000");
+    expect(statement.summary.missingInvoiceCents).toBe("1500000");
+    // Payable unpaid: 100,000.25 - 65,000.00 = 35,000.25
+    expect(statement.summary.payableUnpaidCents).toBe("3500025");
+    expect(statement.summary.payableUnpaidUppercase).toBe("叁万伍仟元贰角伍分");
+    // Remaining contract amount: 125,000.50 - 65,000.00 = 60,000.50
+    expect(statement.summary.remainingContractAmountCents).toBe("6000050");
+
+    expect(statement.payments).toHaveLength(2);
+    expect(statement.payments[0].voucherStatus).toBe("已上传凭证");
+    expect(statement.payments[1].voucherStatus).toBe("待补凭证");
+    expect(prisma.contractSignedChange.findMany).toHaveBeenCalledWith({
+      where: {
+        contractId: "contract-1",
+        baseVersionId: "ver-1",
+        status: "approved"
+      },
+      orderBy: { sequenceNo: "asc" }
+    });
+    expect(prisma.paymentRequest.findMany).toHaveBeenCalledWith({
+      where: {
+        contractId: "contract-1",
+        status: { notIn: ["voided", "abandoned"] }
+      },
+      orderBy: { createdAt: "asc" }
+    });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorUserId: actor.id,
+        action: "contract.counterparty_statement.view",
+        businessType: "contract",
+        businessId: "contract-1"
+      })
+    });
+  });
+
+  it("enforces project visibility, sensitive financial RBAC, effective contract rule, and valid asOfDate", async () => {
+    // Invisible project -> 404
+    const invisible = buildFixture("chairman");
+    invisible.projectVisibility.visibleProjectIds.mockResolvedValue([]);
+    await expect(invisible.service.getStatement("HT-2026-018", actor)).rejects.toBeInstanceOf(
+      NotFoundException
+    );
+
+    // Non-financial role (contract_staff) -> 403 Forbidden
+    const unauthorized = buildFixture("contract_staff");
+    await expect(unauthorized.service.getStatement("HT-2026-018", actor)).rejects.toBeInstanceOf(
+      ForbiddenException
+    );
+
+    // Private unsubmitted draft owned by another user -> 404 (no existence leak!)
+    const foreignDraft = buildFixture("chairman");
+    foreignDraft.prisma.contractVersion.findFirst.mockResolvedValue(null);
+    await expect(foreignDraft.service.getStatement("HT-2026-018", actor)).rejects.toBeInstanceOf(
+      NotFoundException
+    );
+
+    // Non-effective contract owned by caller with financial read authority -> 400 BadRequest
+    const ownNonEffective = buildFixture("chairman");
+    ownNonEffective.prisma.contract.findFirst.mockResolvedValue({
+      id: "contract-1",
+      projectId: "proj-1",
+      ownerUserId: actor.id,
+      code: "HT-2026-018",
+      name: "自有非生效合同",
+      counterparty: "四川华兴建材有限公司",
+      companyEntityName: "四川建工建设有限公司",
+      contractTypeKey: "material_purchase",
+      voidedAt: null
+    });
+    ownNonEffective.prisma.contractVersion.findFirst.mockResolvedValue(null);
+    await expect(ownNonEffective.service.getStatement("HT-2026-018", actor)).rejects.toBeInstanceOf(
+      BadRequestException
+    );
+
+    // Invalid date -> 400 BadRequest
+    expect(() => resolveAsOfDateRange("2026-02-30")).toThrow(BadRequestException);
+    expect(() => resolveAsOfDateRange("not-a-date")).toThrow(BadRequestException);
+  });
+
+  it("escapes HTML and produces a watermarked PDF with dual-seal block and audit record", async () => {
+    const { prisma, service } = buildFixture("chairman");
+    prisma.contract.findFirst.mockResolvedValue({
+      id: "contract-1",
+      projectId: "proj-1",
+      code: "HT-2026-018",
+      name: "钢筋合同 <script>alert(1)</script>",
+      counterparty: "华兴建材",
+      companyEntityName: "建工公司",
+      contractTypeKey: "material_purchase",
+      voidedAt: null
+    });
+
+    let capturedHtml = "";
+    const blankPdf = await createMinimalPdfBuffer();
+    const { buffer, filename, statement } = await service.generateStatementPdf("HT-2026-018", actor, {
+      asOfDate: "2026-12-10",
+      renderHtmlToPdf: async (html) => {
+        capturedHtml = html;
+        return blankPdf;
+      }
+    });
+
+    expect(filename).toBe("工程款对账单_HT-2026-018_2026-12-10.pdf");
+    expect(capturedHtml).not.toContain("<script>");
+    expect(capturedHtml).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(capturedHtml).toContain("甲方核对确认（盖章）");
+    expect(capturedHtml).toContain("乙方核对确认（盖章）");
+    expect(capturedHtml).toContain(statement.summary.payableUnpaidUppercase);
+    expect(buffer.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    // Watermark adds embedded overlay content -> strictly larger than blank input PDF
+    expect(buffer.length).toBeGreaterThan(blankPdf.length);
+
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorUserId: actor.id,
+        action: "contract.counterparty_statement.pdf"
+      })
+    });
+
+    const directHtml = buildCounterpartyStatementHtml(statement);
+    expect(directHtml).toContain("工 程 款 对 账 单");
+    const directPdf = await renderCounterpartyStatementPdf(statement, actor, {
+      renderHtmlToPdf: async () => blankPdf
+    });
+    expect(directPdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  });
+});

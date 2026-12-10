@@ -5,13 +5,14 @@
   >
     <a
       class="skip-link"
-      :inert="navigationOpen ? true : undefined"
+      :inert="navigationOpen || screenLocked ? true : undefined"
       href="#main-content"
     >跳到主内容</a>
     <t-aside
       v-if="!compactNavigation"
       class="aside"
       :class="{ 'aside--collapsed': sidebarCollapsed }"
+      :inert="navigationOpen || screenLocked ? true : undefined"
       :width="sidebarCollapsed ? 'var(--jg-layout-sidebar-collapsed-width)' : 'var(--jg-layout-sidebar-width)'"
     >
       <div class="brand">
@@ -91,7 +92,7 @@
     </t-drawer>
     <t-layout
       class="main-shell"
-      :inert="navigationOpen ? true : undefined"
+      :inert="navigationOpen || screenLocked ? true : undefined"
     >
       <t-header class="header">
         <div
@@ -239,7 +240,7 @@
             </div>
           </t-card>
           <router-view
-            v-else
+            v-else-if="auth.isAuthenticated"
             :key="routeRecoveryKey"
           />
         </div>
@@ -306,10 +307,19 @@
     </t-layout>
     <JgCommandPalette
       v-model:visible="commandPaletteOpen"
+      :disabled="screenLocked"
       :user-id="auth.user?.id"
       :role-keys="auth.user?.roleKeys"
       :global-role-keys="auth.user?.globalRoleKeys"
       @launch-external="handleExternalNavigation"
+    />
+    <JgIdleLockDialog
+      v-if="auth.user"
+      :visible="screenLocked"
+      :user-name="auth.user.name"
+      :user-phone="auth.user.phone"
+      @unlocked="handleScreenUnlocked"
+      @logout="logoutAndRedirect"
     />
     <div
       v-if="screenWatermarkContent"
@@ -346,9 +356,15 @@ import { useWorkItemsStore } from "../stores/work-items.store";
 import { attemptStaleChunkReload, isStaleChunkError } from "./chunk-reload-guard";
 import BusinessNavigation from "../components/BusinessNavigation.vue";
 import JgCommandPalette from "../components/JgCommandPalette.vue";
+import JgIdleLockDialog from "../components/JgIdleLockDialog.vue";
 import JgNavIcon from "../components/JgNavIcon.vue";
 import SiteFilingFooter from "../components/SiteFilingFooter.vue";
 import { canOpenJxcSystem, openJxcSystem } from "../integrations/jxc-sso";
+import {
+  createIdleLockController,
+  resolveConfiguredIdleLockMs,
+  type IdleLockController
+} from "../lib/idle-lock";
 import {
   classifyRecentRecordPath,
   clearRecentCommandRecords,
@@ -374,6 +390,20 @@ const homeChrome = computed(() => route.path === "/首页");
 const workbenchChrome = computed(() => true);
 const navigationOpen = ref(false);
 const commandPaletteOpen = ref(false);
+const screenLocked = ref(false);
+let explicitLogoutInFlight = false;
+const idleLockController: IdleLockController = createIdleLockController({
+  timeoutMs: resolveConfiguredIdleLockMs(
+    (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_IDLE_LOCK_MINUTES
+  ),
+  onLock: () => {
+    if (auth.isAuthenticated) {
+      commandPaletteOpen.value = false;
+      closeNavigation();
+      screenLocked.value = true;
+    }
+  }
+});
 function readSidebarCollapsed(userId: string | null | undefined): boolean {
   if (!userId || typeof window === "undefined") return false;
   try {
@@ -444,6 +474,7 @@ const screenWatermarkContent = computed(() =>
 const headerUserDropdownOptions = computed<DropdownOption[]>(() => [
   { content: currentUserText.value, value: "identity", disabled: true, divider: true },
   { content: "账号与安全", value: "settings" },
+  { content: "锁定屏幕", value: "lock" },
   { content: "退出登录", value: "logout", theme: "error" }
 ]);
 
@@ -453,8 +484,12 @@ onMounted(() => {
   notificationRefreshTimer = window.setInterval(refreshVisibleWorkItems, 30_000);
   try { clearLegacyRecentBusinessRoutes(window.localStorage); } catch { /* Storage may be unavailable. */ }
   sidebarCollapsed.value = readSidebarCollapsed(auth.user?.id);
+  if (auth.isAuthenticated) {
+    idleLockController.start();
+  }
 });
 onBeforeUnmount(() => {
+  idleLockController.stop();
   compactNavigationQuery.removeEventListener("change", updateNavigationLayout);
   document.removeEventListener("visibilitychange", refreshVisibleWorkItems);
   window.clearInterval(notificationRefreshTimer);
@@ -469,8 +504,22 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
   if (!userId) {
     clearRecentCommandRecords();
     commandPaletteOpen.value = false;
+    screenLocked.value = false;
+    idleLockController.stop();
+    if (previousUserId && !explicitLogoutInFlight && route.path !== "/login") {
+      void router.replace({
+        path: "/login",
+        ...(route.fullPath && route.fullPath !== "/" ? { query: { redirect: route.fullPath } } : {})
+      });
+    }
   } else {
+    if (previousUserId && previousUserId !== userId) {
+      commandPaletteOpen.value = false;
+      screenLocked.value = false;
+      idleLockController.stop();
+    }
     sidebarCollapsed.value = readSidebarCollapsed(userId);
+    idleLockController.start();
   }
   workItemBadgeRequestId += 1;
   workItemsStore.reset();
@@ -620,16 +669,29 @@ async function go(path: string) {
 async function handleHeaderUserAction(option: DropdownOption) {
   if (option.value === "settings") {
     await go("/系统配置");
+  } else if (option.value === "lock") {
+    idleLockController.lockNow();
   } else if (option.value === "logout") {
     await logoutAndRedirect();
   }
 }
+function handleScreenUnlocked() {
+  screenLocked.value = false;
+  idleLockController.unlock();
+}
 async function logoutAndRedirect() {
-  closeNavigation();
-  commandPaletteOpen.value = false;
-  clearRecentCommandRecords();
-  await auth.logout();
-  await router.replace("/login");
+  explicitLogoutInFlight = true;
+  try {
+    screenLocked.value = false;
+    idleLockController.stop();
+    closeNavigation();
+    commandPaletteOpen.value = false;
+    clearRecentCommandRecords();
+    await auth.logout();
+    await router.replace("/login");
+  } finally {
+    explicitLogoutInFlight = false;
+  }
 }
 function refreshVisibleWorkItems() {
   loadWorkItemPage(workItemNoticePage.value.offset);
