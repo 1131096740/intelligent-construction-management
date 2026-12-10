@@ -3,17 +3,23 @@
  * 建工智管 · PostgreSQL 16 WAL 私有 COS 传输器（Issue #664 / Wave 3B）
  *
  * 零外部依赖（仅用 Node 20 内置 crypto / fs / stream / fetch）：
- *   - 上传 (upload)：携带 Content-MD5、x-cos-meta-sha256 与 x-cos-server-side-encryption: AES256，
- *     上传后仅执行 HEAD 核对 Content-Length、ETag、x-cos-meta-sha256 与 AES256，避免整段回拉，
- *     并在超时（默认 30s）或任何校验不一致时以非零状态失败关闭。
- *   - 下载 (download)：流式落盘至临时文件并严格校验 x-cos-meta-sha256（防 WAL 损坏），
- *     对象不存在（HTTP 404）时以约定退出码 44 退出，供 restore-wal-from-cos.sh 按 PG PITR
- *     协议干净返回 exit 1。
+ *   - COS V5 规范签名：对 host / content-length / content-md5 / content-type /
+ *     x-cos-meta-sha256 / x-cos-server-side-encryption 执行严格 ASCII 码点排序
+ *     （禁用 localeCompare）+ RFC 3986 值编码 + 原始 ';' 分隔符，确保线上零 403/400。
+ *   - 幂等防覆盖上传 (upload)：
+ *       1) 先发预检 HEAD（404 正常继续）：若远程段已存在且 length/ETag/SHA256/AES256
+ *          与本地完全一致则幂等返回成功；若存在任何差异则立即失败关闭（绝不覆盖已有差异段）。
+ *       2) PUT 携带 Content-MD5、x-cos-meta-sha256 与 x-cos-server-side-encryption: AES256，
+ *          上传后复核本地文件未变更，再执行轻量 HEAD 严格核对 length、必选 ETag (MD5)、
+ *          x-cos-meta-sha256 与 AES256（缺 ETag 或不一致即失败关闭）。
+ *   - 原子防覆盖下载 (download)：流式落盘至临时文件并严格校验 x-cos-meta-sha256，
+ *     使用 link()+unlink() 原子落位绝不覆盖已有目标；HTTP 404 时以约定退出码 44 返回，
+ *     供 restore-wal-from-cos.sh 按 PG PITR 协议干净退出 exit 1。
  */
 
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { lstat, readFile, rename, stat, unlink } from "node:fs/promises";
+import { link, lstat, readFile, stat, unlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -27,6 +33,17 @@ const REGION_PATTERN = /^[a-z]{2,}-[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 const OBJECT_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,1023}$/u;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_WAL_SEGMENT_BYTES = 128 * 1024 * 1024;
+
+function asciiCompare(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+export function encodeCosUriPart(value) {
+  return encodeURIComponent(String(value)).replace(
+    /[!'()*]/gu,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+}
 
 export function validateWalCosConfig(input) {
   const config = {
@@ -121,17 +138,45 @@ export function createCosAuthorization({
   method,
   canonicalPath,
   host,
+  headers = {},
+  queryParams = {},
   secretId,
   secretKey,
   nowSeconds = Math.floor(Date.now() / 1000)
 }) {
   const keyTime = `${nowSeconds};${nowSeconds + 600}`;
-  const headerList = "host";
+
+  const normalizedHeaders = new Map();
+  normalizedHeaders.set("host", String(host).trim());
+  for (const [rawKey, rawValue] of Object.entries(headers)) {
+    if (rawValue === undefined || rawValue === null) continue;
+    const key = rawKey.toLowerCase().trim();
+    if (!key) continue;
+    normalizedHeaders.set(key, String(rawValue).trim());
+  }
+  const sortedHeaderKeys = [...normalizedHeaders.keys()].sort(asciiCompare);
+  const headerList = sortedHeaderKeys.join(";");
+  const httpHeaders = sortedHeaderKeys
+    .map((key) => `${encodeCosUriPart(key)}=${encodeCosUriPart(normalizedHeaders.get(key))}`)
+    .join("&");
+
+  const normalizedParams = new Map();
+  for (const [rawKey, rawValue] of Object.entries(queryParams)) {
+    if (rawValue === undefined || rawValue === null) continue;
+    const key = rawKey.toLowerCase();
+    normalizedParams.set(key, String(rawValue));
+  }
+  const sortedParamKeys = [...normalizedParams.keys()].sort(asciiCompare);
+  const urlParamList = sortedParamKeys.join(";");
+  const httpParameters = sortedParamKeys
+    .map((key) => `${encodeCosUriPart(key)}=${encodeCosUriPart(normalizedParams.get(key))}`)
+    .join("&");
+
   const httpString = [
     method.toLowerCase(),
     canonicalPath,
-    "",
-    `host=${encodeURIComponent(host)}`,
+    httpParameters,
+    httpHeaders,
     ""
   ].join("\n");
   const stringToSign = [
@@ -149,7 +194,7 @@ export function createCosAuthorization({
     `q-sign-time=${keyTime}`,
     `q-key-time=${keyTime}`,
     `q-header-list=${headerList}`,
-    "q-url-param-list=",
+    `q-url-param-list=${urlParamList}`,
     `q-signature=${signature}`
   ].join("&");
 }
@@ -174,12 +219,21 @@ function requestTarget(config, objectKey) {
   const safeObjectKey = validateObjectKey(objectKey);
   const host = `${validated.bucket}.cos.${validated.region}.myqcloud.com`;
   const canonicalPath = `/${safeObjectKey}`;
+  const encodedPath = `/${safeObjectKey.split("/").map(encodeCosUriPart).join("/")}`;
   return {
     config: validated,
     host,
     canonicalPath,
-    url: `https://${host}${encodeURI(canonicalPath)}`
+    url: `https://${host}${encodedPath}`
   };
+}
+
+async function drainOrCancelBody(response) {
+  try {
+    await response?.body?.cancel();
+  } catch {
+    // ignore cancel errors on already-closed streams
+  }
 }
 
 async function cosFetch({
@@ -192,6 +246,13 @@ async function cosFetch({
   nowSeconds,
   allowNotFound = false
 }) {
+  const signedHeaders = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (value !== undefined && value !== null) {
+      signedHeaders[key.toLowerCase()] = String(value);
+    }
+  }
+
   let response;
   try {
     response = await fetchImpl(target.url, {
@@ -203,28 +264,59 @@ async function cosFetch({
           method,
           canonicalPath: target.canonicalPath,
           host: target.host,
+          headers: signedHeaders,
           secretId: target.config.secretId,
           secretKey: target.config.secretKey,
           nowSeconds
         }),
         Host: target.host,
-        ...headers
+        ...signedHeaders
       },
       body,
       ...(body ? { duplex: "half" } : {})
     });
   } catch {
+    if (body && typeof body.destroy === "function") {
+      body.destroy();
+    }
     throw new Error(`COS ${method} transport error or timeout (${timeoutMs}ms)`);
   }
 
   if (allowNotFound && response.status === 404) {
+    await drainOrCancelBody(response);
     return response;
   }
   if (!response.ok) {
     const requestId = response.headers.get("x-cos-request-id") || "unavailable";
+    await drainOrCancelBody(response);
     throw new Error(`COS ${method} failed with HTTP ${response.status} (request ${requestId})`);
   }
   return response;
+}
+
+function inspectRemoteWalHead(head, { expectedSize, expectedSha256, expectedMd5Hex }) {
+  const remoteLength = Number(head.headers.get("content-length"));
+  const remoteSha256 = head.headers.get("x-cos-meta-sha256");
+  const remoteEncryption = head.headers.get("x-cos-server-side-encryption");
+  const rawEtag = head.headers.get("etag");
+  const normalizedEtag = rawEtag ? rawEtag.replaceAll('"', "").trim().toLowerCase() : "";
+
+  const lengthMatches = remoteLength === expectedSize;
+  const sha256Matches = remoteSha256 === expectedSha256;
+  const encryptionMatches = remoteEncryption === "AES256";
+  const etagMatches = Boolean(normalizedEtag) && normalizedEtag === expectedMd5Hex;
+
+  return {
+    ok: lengthMatches && sha256Matches && encryptionMatches && etagMatches,
+    remoteLength,
+    remoteSha256,
+    remoteEncryption,
+    normalizedEtag,
+    lengthMatches,
+    sha256Matches,
+    encryptionMatches,
+    etagMatches
+  };
 }
 
 export async function uploadWalSegment({
@@ -253,23 +345,71 @@ export async function uploadWalSegment({
     throw new Error("local WAL SHA-256 does not match expected digest");
   }
 
-  await cosFetch({
+  // Pre-upload HEAD: idempotent re-archive if identical, fail closed if differing segment already exists
+  const preHead = await cosFetch({
     target,
-    method: "PUT",
+    method: "HEAD",
     timeoutMs,
-    headers: {
-      "content-length": String(before.size),
-      "content-md5": digests.md5Base64,
-      "content-type": "application/octet-stream",
-      "x-cos-meta-sha256": expectedSha256,
-      "x-cos-server-side-encryption": "AES256"
-    },
-    body: createReadStream(file),
     fetchImpl,
-    nowSeconds
+    nowSeconds,
+    allowNotFound: true
   });
+  await drainOrCancelBody(preHead);
 
-  // Verify via lightweight HEAD (ETag + length + SHA-256 metadata + AES256 SSE)
+  if (preHead.status === 200) {
+    const check = inspectRemoteWalHead(preHead, {
+      expectedSize: before.size,
+      expectedSha256,
+      expectedMd5Hex: digests.md5Hex
+    });
+    if (check.ok) {
+      return {
+        bucket: target.config.bucket,
+        region: target.config.region,
+        objectKey: validateObjectKey(objectKey),
+        size: before.size,
+        sha256: expectedSha256,
+        encryption: check.remoteEncryption,
+        etag: check.normalizedEtag,
+        idempotentHit: true,
+        requestId: preHead.headers.get("x-cos-request-id") || "unavailable"
+      };
+    }
+    throw new Error(
+      "existing remote WAL segment conflicts with local segment (size, ETag, SHA-256, or AES256 mismatch); refusing to overwrite"
+    );
+  }
+
+  const uploadStream = createReadStream(file);
+  let putResponse;
+  try {
+    putResponse = await cosFetch({
+      target,
+      method: "PUT",
+      timeoutMs,
+      headers: {
+        "content-length": String(before.size),
+        "content-md5": digests.md5Base64,
+        "content-type": "application/octet-stream",
+        "x-cos-meta-sha256": expectedSha256,
+        "x-cos-server-side-encryption": "AES256"
+      },
+      body: uploadStream,
+      fetchImpl,
+      nowSeconds
+    });
+    await drainOrCancelBody(putResponse);
+  } catch (error) {
+    uploadStream.destroy();
+    throw error;
+  }
+
+  const after = await stat(file);
+  if (after.size !== before.size || after.mtimeMs !== before.mtimeMs) {
+    throw new Error("local WAL file changed while it was being uploaded");
+  }
+
+  // Post-upload HEAD verification: mandatory length, ETag (MD5), x-cos-meta-sha256, and AES256
   const head = await cosFetch({
     target,
     method: "HEAD",
@@ -277,21 +417,20 @@ export async function uploadWalSegment({
     fetchImpl,
     nowSeconds
   });
-  const remoteLength = Number(head.headers.get("content-length"));
-  const remoteSha256 = head.headers.get("x-cos-meta-sha256");
-  const remoteEncryption = head.headers.get("x-cos-server-side-encryption");
-  const rawEtag = head.headers.get("etag");
-  const normalizedEtag = rawEtag ? rawEtag.replaceAll('"', "").trim().toLowerCase() : null;
+  await drainOrCancelBody(head);
 
-  if (
-    remoteLength !== before.size ||
-    remoteSha256 !== expectedSha256 ||
-    remoteEncryption !== "AES256"
-  ) {
-    throw new Error("remote WAL HEAD verification failed: size, SHA-256 metadata, or AES256 mismatch");
+  const verified = inspectRemoteWalHead(head, {
+    expectedSize: before.size,
+    expectedSha256,
+    expectedMd5Hex: digests.md5Hex
+  });
+  if (!verified.lengthMatches || !verified.sha256Matches || !verified.encryptionMatches) {
+    throw new Error(
+      "remote WAL HEAD verification failed: size, SHA-256 metadata, or AES256 mismatch"
+    );
   }
-  if (normalizedEtag && normalizedEtag !== digests.md5Hex) {
-    throw new Error("remote WAL HEAD verification failed: ETag MD5 mismatch");
+  if (!verified.etagMatches) {
+    throw new Error("remote WAL HEAD verification failed: missing or mismatched ETag MD5");
   }
 
   return {
@@ -300,8 +439,9 @@ export async function uploadWalSegment({
     objectKey: validateObjectKey(objectKey),
     size: before.size,
     sha256: expectedSha256,
-    encryption: remoteEncryption,
-    etag: normalizedEtag || digests.md5Hex,
+    encryption: verified.remoteEncryption,
+    etag: verified.normalizedEtag,
+    idempotentHit: false,
     requestId: head.headers.get("x-cos-request-id") || "unavailable"
   };
 }
@@ -341,6 +481,7 @@ export async function downloadWalSegment({
 
   const expectedSha256 = response.headers.get("x-cos-meta-sha256");
   if (!expectedSha256 || !SHA256_PATTERN.test(expectedSha256)) {
+    await drainOrCancelBody(response);
     throw new Error("remote WAL object is missing valid x-cos-meta-sha256 header");
   }
   if (!response.body) {
@@ -358,7 +499,9 @@ export async function downloadWalSegment({
     if (info.size <= 0 || digests.sha256 !== expectedSha256) {
       throw new Error("downloaded WAL segment SHA-256 mismatch");
     }
-    await rename(tempPath, destination);
+    // Atomic non-overwriting placement (EEXIST if target appeared concurrently)
+    await link(tempPath, destination);
+    await unlink(tempPath);
     return {
       found: true,
       bucket: target.config.bucket,
@@ -369,6 +512,7 @@ export async function downloadWalSegment({
       sha256: digests.sha256
     };
   } catch (error) {
+    await drainOrCancelBody(response);
     await unlink(tempPath).catch(() => undefined);
     throw error;
   }
@@ -423,7 +567,8 @@ function parseArgs(argv) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const fileEnv = args.envFile ? await loadWalEnvFile(args.envFile) : {};
-  const env = { ...process.env, ...fileEnv };
+  // Process env overrides env file for explicit runtime overrides
+  const env = { ...fileEnv, ...process.env };
   const config = validateWalCosConfig({
     bucket: env.WAL_ARCHIVE_COS_BUCKET || env.DB_BACKUP_COS_BUCKET,
     region: env.WAL_ARCHIVE_COS_REGION || env.DB_BACKUP_COS_REGION,

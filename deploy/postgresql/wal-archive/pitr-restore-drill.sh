@@ -126,13 +126,35 @@ fi
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/jiangkong-pitr-drill.XXXXXX")"
 primary_ctr="${DRILL_ID}-primary"
 recovery_ctr="${DRILL_ID}-recovery"
+cleanup_done=false
 
 cleanup() {
+  if [[ "$cleanup_done" == true ]]; then
+    return 0
+  fi
+  cleanup_done=true
+  local cleanup_rc=0
   set +e
-  docker rm -f "$primary_ctr" "$recovery_ctr" >/dev/null 2>&1 || true
-  rm -rf "$work_dir"
+  local ctr
+  for ctr in "$primary_ctr" "$recovery_ctr"; do
+    if [[ -n "$(docker ps -aq -f "name=^/${ctr}$" 2>/dev/null || true)" ]]; then
+      if ! docker rm --force --volumes "$ctr" >/dev/null; then
+        err "未能清理一次性演练容器及其匿名卷: ${ctr}（请手工执行 docker rm --force --volumes ${ctr}）"
+        cleanup_rc=1
+      fi
+    fi
+  done
+  if [[ -d "$work_dir" ]]; then
+    if ! rm -rf "$work_dir"; then
+      err "未能清理演练临时目录: ${work_dir}"
+      cleanup_rc=1
+    fi
+  fi
+  if (( cleanup_rc != 0 )); then
+    return "$cleanup_rc"
+  fi
 }
-trap cleanup EXIT
+trap cleanup EXIT INT TERM
 
 mkdir -p "$work_dir/wal-archive" "$work_dir/basebackup" "$work_dir/recovery-data"
 chmod 0777 "$work_dir/wal-archive" "$work_dir/basebackup" "$work_dir/recovery-data"
@@ -140,6 +162,7 @@ chmod 0777 "$work_dir/wal-archive" "$work_dir/basebackup" "$work_dir/recovery-da
 log "1/6 启动一次性 PG16 源库容器 (${primary_ctr})..."
 docker run -d \
   --name "$primary_ctr" \
+  --network none \
   -e POSTGRES_PASSWORD=pitr_drill_only \
   -e POSTGRES_DB=jiangkong_pitr_drill \
   -v "$work_dir/wal-archive:/wal-archive" \
@@ -229,6 +252,7 @@ EOF
 
 docker run -d \
   --name "$recovery_ctr" \
+  --network none \
   -v "$work_dir/recovery-data:/var/lib/postgresql/data" \
   -v "$work_dir/wal-archive:/wal-archive:ro" \
   -v "$RESTORE_SCRIPT:/drill/restore-wal-from-cos.sh:ro" \

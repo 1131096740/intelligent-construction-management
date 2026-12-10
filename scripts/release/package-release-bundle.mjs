@@ -50,12 +50,25 @@ const RUNTIME_GRANT_SQL_FILES = [
   "operating-ledger-v2-runtime-grants.sql"
 ];
 
+const RUNTIME_PRISMA_CJS_FILES = [
+  "task12-document-context.cjs",
+  "task12-official-document-child.cjs",
+  "task12-official-document-fidelity.cjs",
+  "task12-official-document-profile.cjs",
+  "task12-official-document-profiles.cjs",
+  "task12-official-document-registry.cjs"
+];
+
 const OPS_HELPER_FILES = [
   "grant-project-participating-company-fence-runtime-role.sh",
   "operating-ledger-owner-psql.sh",
   "private-libpq-service.mjs",
   "verify-operating-ledger-runtime-role.sh"
 ];
+
+function asciiCompare(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
 
 const HELP_TEXT = `建工智管 · 脱机构建发布包打包器 (Issue #664)
 
@@ -208,7 +221,7 @@ export function countMigrations(repoRoot) {
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .filter((name) => existsSync(join(migrationsDir, name, "migration.sql")))
-    .sort();
+    .sort(asciiCompare);
   return {
     count: entries.length,
     latestMigration: entries.at(-1) ?? null
@@ -221,7 +234,7 @@ export function collectFilesRecursively(rootDir, { filter = null } = {}) {
 
   function walk(currentDir) {
     const entries = readdirSync(currentDir, { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name)
+      asciiCompare(a.name, b.name)
     );
     for (const entry of entries) {
       const fullPath = join(currentDir, entry.name);
@@ -270,7 +283,7 @@ function copyFilteredTree(sourceDir, targetDir, excludePredicate) {
   function walk(currentSource, currentTarget) {
     mkdirSync(currentTarget, { recursive: true });
     const entries = readdirSync(currentSource, { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name)
+      asciiCompare(a.name, b.name)
     );
     for (const entry of entries) {
       const sourcePath = join(currentSource, entry.name);
@@ -407,6 +420,8 @@ export function buildReleasePlan(options) {
     shortSha: git.shortSha,
     branch: git.branch,
     workingTreeClean: git.workingTreeClean,
+    platform: process.platform,
+    arch: process.arch,
     nodeVersion: process.versions.node,
     pnpmVersion: detectPnpmVersion(repoRoot),
     migrationCount: migrations.count,
@@ -468,21 +483,27 @@ function stagePrunedApiProductionDeps(repoRoot, releaseApiDir, releaseSharedDist
     // Ensure generated Prisma Client engine & bindings are present in pruned node_modules
     // (both at node_modules/.prisma and sibling to the resolved @prisma/client package inside .pnpm/)
     const generatedPrismaSource = resolveGeneratedPrismaDir(join(repoRoot, "services", "api"));
-    if (generatedPrismaSource) {
-      cpSync(generatedPrismaSource, join(targetNodeModules, ".prisma"), {
-        recursive: true,
-        preserveTimestamps: true
-      });
-      const deployedPrismaClient = join(targetNodeModules, "@prisma", "client");
-      if (existsSync(deployedPrismaClient)) {
-        const realClientDir = realpathSync(deployedPrismaClient);
-        const siblingPrismaDir = resolve(realClientDir, "..", "..", ".prisma");
-        if (siblingPrismaDir !== join(targetNodeModules, ".prisma")) {
-          cpSync(generatedPrismaSource, siblingPrismaDir, {
-            recursive: true,
-            preserveTimestamps: true
-          });
-        }
+    if (!generatedPrismaSource) {
+      throw new Error(
+        "未找到已生成的 .prisma/client（请先执行 pnpm --filter @jiangkong/api exec prisma generate）"
+      );
+    }
+    const rootPrismaTarget = join(targetNodeModules, ".prisma");
+    rmSync(rootPrismaTarget, { recursive: true, force: true });
+    cpSync(generatedPrismaSource, rootPrismaTarget, {
+      recursive: true,
+      preserveTimestamps: true
+    });
+    const deployedPrismaClient = join(targetNodeModules, "@prisma", "client");
+    if (existsSync(deployedPrismaClient)) {
+      const realClientDir = realpathSync(deployedPrismaClient);
+      const siblingPrismaDir = resolve(realClientDir, "..", "..", ".prisma");
+      if (siblingPrismaDir !== rootPrismaTarget) {
+        rmSync(siblingPrismaDir, { recursive: true, force: true });
+        cpSync(generatedPrismaSource, siblingPrismaDir, {
+          recursive: true,
+          preserveTimestamps: true
+        });
       }
     }
 
@@ -605,6 +626,30 @@ export async function packageReleaseBundle(options) {
         cpSync(sourceSql, join(releasePrismaDir, sqlFile), { preserveTimestamps: true });
       }
     }
+    for (const cjsFile of RUNTIME_PRISMA_CJS_FILES) {
+      const sourceCjs = join(repoRoot, "services", "api", "prisma", cjsFile);
+      if (existsSync(sourceCjs)) {
+        cpSync(sourceCjs, join(releasePrismaDir, cjsFile), { preserveTimestamps: true });
+      }
+    }
+    // Fail closed if any compiled JS in release/api/dist requires a prisma/*.cjs file not bundled
+    const prismaRequireRegex = /["']\.\.\/\.\.\/prisma\/([A-Za-z0-9._-]+\.cjs)["']/gu;
+    const missingPrismaRuntimeFiles = new Set();
+    for (const relDistFile of collectFilesRecursively(join(releaseApiDir, "dist"))) {
+      if (!relDistFile.endsWith(".js") && !relDistFile.endsWith(".cjs")) continue;
+      const content = readFileSync(join(releaseApiDir, "dist", relDistFile), "utf8");
+      for (const match of content.matchAll(prismaRequireRegex)) {
+        const requiredCjs = match[1];
+        if (!existsSync(join(releasePrismaDir, requiredCjs))) {
+          missingPrismaRuntimeFiles.add(requiredCjs);
+        }
+      }
+    }
+    if (missingPrismaRuntimeFiles.size > 0) {
+      throw new Error(
+        `发布包缺少运行时依赖的 prisma/*.cjs 文件: ${[...missingPrismaRuntimeFiles].sort(asciiCompare).join(", ")}`
+      );
+    }
 
     // 4. @jiangkong/api operational scripts & assets
     const apiScriptsSource = join(repoRoot, "services", "api", "scripts");
@@ -668,6 +713,8 @@ export async function packageReleaseBundle(options) {
       shortSha: plan.shortSha,
       branch: plan.branch,
       workingTreeClean: plan.workingTreeClean,
+      platform: plan.platform,
+      arch: plan.arch,
       builtAt: plan.builtAt,
       nodeVersion: plan.nodeVersion,
       pnpmVersion: plan.pnpmVersion,

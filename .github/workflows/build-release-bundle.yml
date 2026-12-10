@@ -139,10 +139,29 @@ jobs:
           if (String(manifest.migrationCount) !== expectedMigrations) {
             throw new Error(`Manifest migrationCount mismatch: ${manifest.migrationCount} !== ${expectedMigrations}`);
           }
-          if (!manifest.api?.prodDepsPruned) {
-            throw new Error("Expected pruned production dependencies in release bundle");
+          if (manifest.platform !== "linux" || manifest.arch !== "x64") {
+            throw new Error(`Unexpected release platform/arch: ${manifest.platform}/${manifest.arch}`);
+          }
+          if (!manifest.api?.prodDepsPruned || !manifest.api?.hasPrismaClient) {
+            throw new Error("Expected pruned production dependencies and generated .prisma/client in release bundle");
           }
           NODE
+
+          # Extracted-bundle runtime require smoke test (verifies @prisma/client,
+          # @jiangkong/shared-domain, prisma/task12-*.cjs, and Nest AppModule load cleanly)
+          (
+            cd "$verify_dir/release"
+            NODE_ENV=production node -e '
+              const { PrismaClient } = require("./api/node_modules/@prisma/client");
+              if (typeof PrismaClient !== "function") throw new Error("PrismaClient constructor missing");
+              new PrismaClient({ datasources: { db: { url: "postgresql://smoke:smoke@127.0.0.1:5432/smoke" } } });
+              require("./api/dist/contract-document/contract-body-pdf-converter.js");
+              require("./api/dist/contract-document/libreoffice-converter.js");
+              const appMod = require("./api/dist/app.module.js");
+              if (!appMod.AppModule) throw new Error("AppModule export missing");
+              console.log("Extracted release bundle runtime require smoke test PASS");
+            '
+          )
 
       - name: Upload checksummed release bundle artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

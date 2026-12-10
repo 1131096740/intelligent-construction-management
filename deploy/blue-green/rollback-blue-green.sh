@@ -8,8 +8,10 @@
 #   - Checks whether the current release applied forward-only Prisma migrations:
 #     prints a clear warning and requires --allow-post-migration-rollback if
 #     crossing a migration boundary (never modifies _prisma_migrations).
-#   - Uses the exact same zero-downtime Blue-Green standby bridge to cut traffic
-#     back cleanly with 0ms HTTP interruption and 0ms duplicate background workers.
+#   - Uses the exact same zero-downtime Blue-Green standby bridge (setting BOTH
+#     PORT=<slot> and BACKGROUND_WORKERS_ENABLED=<bool> in slot-%i.env) to cut
+#     traffic back cleanly with 0ms HTTP interruption and 0ms duplicate workers,
+#     with atomic revert on any nginx -t or reload failure.
 # =============================================================================
 set -euo pipefail
 
@@ -97,6 +99,16 @@ atomic_symlink() {
   fi
 }
 
+restore_file_atomic() {
+  local src_file=$1
+  local target_file=$2
+  local mode=${3:-0644}
+  local tmp_file="${target_file}.restore.$$"
+  run_priv tee "$tmp_file" >/dev/null < "$src_file"
+  run_priv chmod "$mode" "$tmp_file"
+  run_priv mv -f "$tmp_file" "$target_file"
+}
+
 write_upstream_conf_atomic() {
   local port=$1
   local target_file=$2
@@ -125,6 +137,7 @@ write_slot_env() {
   local tmp_file="${env_file}.tmp.$$"
   run_priv tee "$tmp_file" >/dev/null <<EOF
 # Managed by deploy/blue-green/rollback-blue-green.sh (slot ${slot_port})
+PORT=${slot_port}
 BACKGROUND_WORKERS_ENABLED=${workers_enabled}
 EOF
   run_priv chmod 0640 "$tmp_file"
@@ -140,15 +153,26 @@ detect_active_slot() {
     err "未找到 Nginx 蓝绿上游配置文件: $NGINX_UPSTREAM_CONF"
     return 1
   fi
+
+  local has_primary=false
+  local has_secondary=false
   if grep -Eq "127\.0\.0\.1:${SLOT_PRIMARY}([^0-9]|$)" "$NGINX_UPSTREAM_CONF"; then
+    has_primary=true
+  fi
+  if grep -Eq "127\.0\.0\.1:${SLOT_SECONDARY}([^0-9]|$)" "$NGINX_UPSTREAM_CONF"; then
+    has_secondary=true
+  fi
+
+  if [[ "$has_primary" == true && "$has_secondary" == false ]]; then
     printf '%s' "$SLOT_PRIMARY"
     return 0
   fi
-  if grep -Eq "127\.0\.0\.1:${SLOT_SECONDARY}([^0-9]|$)" "$NGINX_UPSTREAM_CONF"; then
+  if [[ "$has_secondary" == true && "$has_primary" == false ]]; then
     printf '%s' "$SLOT_SECONDARY"
     return 0
   fi
-  err "无法从 $NGINX_UPSTREAM_CONF 识别当前活跃槽位"
+
+  err "无法从 $NGINX_UPSTREAM_CONF 唯一识别当前活跃槽位 (${SLOT_PRIMARY} vs ${SLOT_SECONDARY})"
   return 1
 }
 
@@ -204,6 +228,32 @@ service_start() {
 
 service_stop() {
   run_priv systemctl stop "${SERVICE_PREFIX}@${1}.service"
+}
+
+write_rollback_state() {
+  local final_slot=$1
+  run_priv mkdir -p "$STATE_DIR"
+  local rolled_back_at
+  rolled_back_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  local tmp_state="$STATE_DIR/current-release.json.tmp.$$"
+  run_priv tee "$tmp_state" >/dev/null <<EOF
+{
+  "schemaVersion": 1,
+  "releaseId": "${target_release_id}",
+  "gitSha": "${target_git_sha}",
+  "migrationCount": ${target_migration_count},
+  "migrationsApplied": false,
+  "activeSlot": ${final_slot},
+  "releaseDir": "${target_release_dir}",
+  "rolledBackFrom": "${current_release_id}",
+  "deployedAt": "${rolled_back_at}"
+}
+EOF
+  run_priv chmod 0644 "$tmp_state"
+  run_priv mv -f "$tmp_state" "$STATE_DIR/current-release.json"
+  printf '{"event":"rollback","fromReleaseId":"%s","toReleaseId":"%s","activeSlot":%s,"rolledBackAt":"%s"}\n' \
+    "$current_release_id" "$target_release_id" "$final_slot" "$rolled_back_at" \
+    | run_priv tee -a "$STATE_DIR/deploy-history.jsonl" >/dev/null
 }
 
 while (( $# > 0 )); do
@@ -313,10 +363,10 @@ if [[ "$DRY_RUN" == true ]]; then
   1. 当前线上版本    : ${current_release_id} (migrationsApplied=${current_migrations_applied})
   2. 目标回滚版本    : ${target_release_id} (${target_release_dir}, sha=${target_git_sha})
   3. 共存安全检查    : PASS (jxc-erp 127.0.0.1:18732 保留)
-  4. 备用槽回滚预热  : ${SERVICE_PREFIX}@${standby_slot}.service -> ${target_release_dir} (BACKGROUND_WORKERS_ENABLED=false)
+  4. 备用槽回滚预热  : ${SERVICE_PREFIX}@${standby_slot}.service -> ${target_release_dir} (PORT=${standby_slot}, BACKGROUND_WORKERS_ENABLED=false)
   5. 0ms 原子回切    : ${NGINX_UPSTREAM_CONF} -> 127.0.0.1:${standby_slot} + ${CURRENT_WEB_LINK} -> ${target_release_dir}/web-admin -> nginx -t -> reload
   6. 停止异常旧槽    : 停止 ${SERVICE_PREFIX}@${active_slot}.service
-  7. 主槽恢复接力    : 启动 ${SERVICE_PREFIX}@${active_slot}.service -> ${target_release_dir} (BACKGROUND_WORKERS_ENABLED=true) -> 0ms 回切 -> 停止备用槽
+  7. 主槽恢复接力    : 启动 ${SERVICE_PREFIX}@${active_slot}.service -> ${target_release_dir} (PORT=${active_slot}, BACKGROUND_WORKERS_ENABLED=true) -> 0ms 回切 -> 停止备用槽
 EOF
   exit 0
 fi
@@ -325,12 +375,26 @@ rollback_tmp="$(mktemp -d "${TMPDIR:-/tmp}/jiangkong-bg-rollback.XXXXXX")"
 trap 'rm -rf "$rollback_tmp"' EXIT
 
 # --- Phase 1: Warm up standby slot on target release -------------------------
+prev_standby_target=""
+if [[ -L "$SLOTS_DIR/$standby_slot" ]]; then
+  prev_standby_target="$(readlink "$SLOTS_DIR/$standby_slot")"
+fi
+
+restore_standby_slot_link() {
+  if [[ -n "$prev_standby_target" ]]; then
+    atomic_symlink "$prev_standby_target" "$SLOTS_DIR/$standby_slot" || true
+  else
+    run_priv rm -f "$SLOTS_DIR/$standby_slot" || true
+  fi
+}
+
 atomic_symlink "$target_release_dir" "$SLOTS_DIR/$standby_slot"
 write_slot_env "$standby_slot" "false"
 service_start "$standby_slot"
 if ! poll_readiness "$standby_slot"; then
   err "回滚备用槽 ${standby_slot} 就绪失败，停止备用槽并保持当前配置不变"
   service_stop "$standby_slot" || true
+  restore_standby_slot_link
   exit 1
 fi
 
@@ -343,16 +407,17 @@ fi
 
 write_upstream_conf_atomic "$standby_slot" "$NGINX_UPSTREAM_CONF"
 atomic_symlink "$target_release_dir/web-admin" "$CURRENT_WEB_LINK"
-if ! verify_jxc_erp_preserved || ! run_nginx_test; then
-  err "回滚切流 nginx -t 失败，正在还原原上游与静态软链"
-  run_priv cp -f "$rollback_tmp/upstream.prev.conf" "$NGINX_UPSTREAM_CONF"
+if ! verify_jxc_erp_preserved || ! run_nginx_test || ! reload_nginx; then
+  err "回滚切流 nginx -t 或 reload 失败，正在原子还原原上游、静态软链与备用槽软链"
+  restore_file_atomic "$rollback_tmp/upstream.prev.conf" "$NGINX_UPSTREAM_CONF" 0644 || true
   if [[ -n "$prev_web_target" ]]; then
-    atomic_symlink "$prev_web_target" "$CURRENT_WEB_LINK"
+    atomic_symlink "$prev_web_target" "$CURRENT_WEB_LINK" || true
   fi
   service_stop "$standby_slot" || true
+  restore_standby_slot_link
+  run_nginx_test || true
   exit 1
 fi
-reload_nginx
 log "回滚阶段一 0ms 切流完成 -> 127.0.0.1:${standby_slot}"
 
 # --- Phase 3: Stop faulty active slot, promote target on primary slot --------
@@ -364,40 +429,20 @@ service_start "$active_slot"
 if ! poll_readiness "$active_slot"; then
   err "回滚主槽 ${active_slot} 恢复失败！流量仍由备用槽 ${standby_slot} 正常承载（后台 worker 暂关闭）"
   service_stop "$active_slot" || true
+  write_rollback_state "$standby_slot"
   exit 1
 fi
 
 cp -f "$NGINX_UPSTREAM_CONF" "$rollback_tmp/upstream.standby.conf"
 write_upstream_conf_atomic "$active_slot" "$NGINX_UPSTREAM_CONF"
-if ! verify_jxc_erp_preserved || ! run_nginx_test; then
-  run_priv cp -f "$rollback_tmp/upstream.standby.conf" "$NGINX_UPSTREAM_CONF"
+if ! verify_jxc_erp_preserved || ! run_nginx_test || ! reload_nginx; then
+  err "回滚主槽回切 nginx -t 或 reload 失败，原子还原上游至备用槽 ${standby_slot} 并更新状态文件"
+  restore_file_atomic "$rollback_tmp/upstream.standby.conf" "$NGINX_UPSTREAM_CONF" 0644 || true
   service_stop "$active_slot" || true
+  write_rollback_state "$standby_slot"
   exit 1
 fi
-reload_nginx
 service_stop "$standby_slot"
 
-# --- Update state files ------------------------------------------------------
-run_priv mkdir -p "$STATE_DIR"
-rolled_back_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-tmp_state="$STATE_DIR/current-release.json.tmp.$$"
-run_priv tee "$tmp_state" >/dev/null <<EOF
-{
-  "schemaVersion": 1,
-  "releaseId": "${target_release_id}",
-  "gitSha": "${target_git_sha}",
-  "migrationCount": ${target_migration_count},
-  "migrationsApplied": false,
-  "activeSlot": ${active_slot},
-  "releaseDir": "${target_release_dir}",
-  "rolledBackFrom": "${current_release_id}",
-  "deployedAt": "${rolled_back_at}"
-}
-EOF
-run_priv chmod 0644 "$tmp_state"
-run_priv mv -f "$tmp_state" "$STATE_DIR/current-release.json"
-printf '{"event":"rollback","fromReleaseId":"%s","toReleaseId":"%s","activeSlot":%s,"rolledBackAt":"%s"}\n' \
-  "$current_release_id" "$target_release_id" "$active_slot" "$rolled_back_at" \
-  | run_priv tee -a "$STATE_DIR/deploy-history.jsonl" >/dev/null
-
+write_rollback_state "$active_slot"
 log "秒级蓝绿回滚完成: ${current_release_id} -> ${target_release_id} (activeSlot=${active_slot})"

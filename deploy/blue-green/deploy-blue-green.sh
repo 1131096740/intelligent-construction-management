@@ -3,22 +3,28 @@
 # JiangKong True 0ms Blue-Green Deployment Script (Issue #664 / Wave 3B)
 #
 # Key guarantees on single-host jgzg-prod (2 vCPU / 3.6 GiB RAM / 60 PG conns):
-#   1. Zero on-host builds: deploys pre-built, SHA256SUMS-verified release bundles.
+#   1. Zero on-host builds: deploys pre-built, SHA256SUMS-verified, OS/arch-matched
+#      release bundles (linux/x64 for jgzg-prod).
 #   2. Co-hosted safety: refuses to touch Nginx if jxc-erp (/jxc/ -> 127.0.0.1:18732
 #      and /jxc/api/v1/sso/callback) is missing from the Nginx site config.
 #   3. True 0ms HTTP cutover + 0ms duplicate background worker overlap:
-#      - Phase A: starts standby slot (@3001 or @3000) with BACKGROUND_WORKERS_ENABLED=false,
-#        polls /health/readiness == 200 (45s timeout; auto-aborts untouched if unhealthy).
+#      - Phase A: writes PORT=<standby> & BACKGROUND_WORKERS_ENABLED=false into
+#        /etc/jiangkong/slot-<standby>.env (overriding api.env per systemd.exec(5)),
+#        starts standby slot, polls /health/readiness == 200 (45s timeout; auto-aborts
+#        untouched if unhealthy).
 #      - Phase B: atomically swaps Nginx upstream include + current-web symlink,
-#        runs nginx -t (reverts both on syntax failure!), reloads Nginx (0ms cutover).
+#        runs nginx -t AND reloads Nginx (atomically reverts upstream, current-web,
+#        and standby slot symlink on ANY nginx -t or reload failure!).
 #      - Phase C: gracefully stops old active slot (#660 enters 503 draining & finishes
 #        in-flight requests cleanly, stopping old background workers completely).
 #      - Phase D (default zero-downtime-promote): boots primary slot on the new release
-#        with BACKGROUND_WORKERS_ENABLED=true while standby serves 100% of live traffic,
-#        polls readiness == 200, atomically swaps Nginx back (0ms cutover), and stops
-#        standby slot so steady state remains 1 resident Node process.
-#   4. Safe migrations: runs pre-deploy pg_dump snapshot before prisma migrate deploy,
-#      records migrationsApplied=true for rollback-blue-green.sh boundary warnings.
+#        with PORT=<active> & BACKGROUND_WORKERS_ENABLED=true while standby serves 100%
+#        of live traffic, polls readiness == 200, atomically swaps Nginx back (0ms cutover),
+#        and stops standby slot so steady state remains 1 resident Node process.
+#   4. Safe migrations: reads root:root 0600 db-migration.env inside privileged context,
+#      passes libpq creds via private PGSERVICEFILE/pgpass (NEVER in ps argv!), takes
+#      pre-deploy pg_dump snapshot before prisma migrate deploy + ordered runtime-role
+#      grants, and records migrationsApplied=true for rollback-blue-green.sh warnings.
 # =============================================================================
 set -euo pipefail
 
@@ -49,6 +55,8 @@ USE_SUDO="${USE_SUDO:-auto}"
 PRE_DEPLOY_BACKUP_CMD="${PRE_DEPLOY_BACKUP_CMD:-}"
 PRISMA_MIGRATE_CMD="${PRISMA_MIGRATE_CMD:-}"
 FORCE_PENDING_MIGRATIONS="${FORCE_PENDING_MIGRATIONS:-auto}"
+HOST_PLATFORM_OVERRIDE="${HOST_PLATFORM_OVERRIDE:-}"
+HOST_ARCH_OVERRIDE="${HOST_ARCH_OVERRIDE:-}"
 
 usage() {
   cat <<'EOF'
@@ -118,15 +126,23 @@ atomic_symlink() {
   run_priv mkdir -p "$parent_dir"
 
   if mv --version >/dev/null 2>&1; then
-    # GNU coreutils mv supports atomic rename replacement with -T
     local tmp_link="${link_path}.tmp.$$"
     run_priv rm -f "$tmp_link"
     run_priv ln -s "$target" "$tmp_link"
     run_priv mv -Tf "$tmp_link" "$link_path"
   else
-    # Portable fallback (e.g., macOS BSD userland during local testing)
     run_priv ln -sfn "$target" "$link_path"
   fi
+}
+
+restore_file_atomic() {
+  local src_file=$1
+  local target_file=$2
+  local mode=${3:-0644}
+  local tmp_file="${target_file}.restore.$$"
+  run_priv tee "$tmp_file" >/dev/null < "$src_file"
+  run_priv chmod "$mode" "$tmp_file"
+  run_priv mv -f "$tmp_file" "$target_file"
 }
 
 write_upstream_conf_atomic() {
@@ -155,8 +171,11 @@ write_slot_env() {
   local env_file="$SLOT_ENV_DIR/slot-${slot_port}.env"
   run_priv mkdir -p "$SLOT_ENV_DIR"
   local tmp_file="${env_file}.tmp.$$"
+  # systemd.exec(5): EnvironmentFile= overrides Environment=, so slot-%i.env MUST set PORT=%i
+  # explicitly to prevent /etc/jiangkong/api.env's PORT=3000 from colliding with standby @3001.
   run_priv tee "$tmp_file" >/dev/null <<EOF
 # Managed by deploy/blue-green/deploy-blue-green.sh (slot ${slot_port})
+PORT=${slot_port}
 BACKGROUND_WORKERS_ENABLED=${workers_enabled}
 EOF
   run_priv chmod 0640 "$tmp_file"
@@ -297,8 +316,9 @@ detect_pending_migrations() {
     printf 'false'
     return 0
   fi
-  if [[ ! -r "$DATABASE_MIGRATION_ENV_FILE" ]]; then
-    # Without migration env (e.g., dry-run on non-prod), compare release vs recorded migration count
+
+  # In dry-run without root-readable db-migration.env, fall back to manifest comparison
+  if ! run_priv test -f "$DATABASE_MIGRATION_ENV_FILE" 2>/dev/null; then
     if [[ -f "$STATE_DIR/current-release.json" ]]; then
       local current_count target_count
       current_count="$(node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));console.log(j.migrationCount??"");' "$STATE_DIR/current-release.json" 2>/dev/null || true)"
@@ -312,16 +332,54 @@ detect_pending_migrations() {
     return 0
   fi
 
-  local db_url
-  db_url="$(grep -E '^(export[[:space:]]+)?DATABASE_MIGRATION_URL=' "$DATABASE_MIGRATION_ENV_FILE" | head -n 1 | sed -E 's/^(export[[:space:]]+)?DATABASE_MIGRATION_URL=//; s/^"//; s/"$//; s/^'\''//; s/'\''$//')"
-  if [[ -z "$db_url" ]]; then
-    err "DATABASE_MIGRATION_ENV_FILE 缺少 DATABASE_MIGRATION_URL"
+  local libpq_helper="$release_dir/scripts/ops/private-libpq-service.mjs"
+  if [[ ! -f "$libpq_helper" ]]; then
+    err "发布包缺少 private-libpq-service.mjs，无法安全连接数据库核对迁移状态"
     return 1
   fi
+
+  # Query applied migration count inside privileged context using private PGSERVICEFILE (never ps argv!)
   local applied_count target_count
-  applied_count="$(DATABASE_URL="$db_url" psql "$db_url" --no-password --tuples-only --no-align --command 'SELECT COUNT(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;' 2>/dev/null | tr -d '[:space:]' || true)"
+  applied_count="$(
+    run_priv bash -s -- "$DATABASE_MIGRATION_ENV_FILE" "$libpq_helper" <<'PRIV_CHECK'
+set -euo pipefail
+env_file=$1
+libpq_helper=$2
+db_url="$(node - "$env_file" <<'NODE'
+const { readFileSync } = require("node:fs");
+const lines = readFileSync(process.argv[2], "utf8").split(/\r?\n/u);
+let found = "";
+for (const raw of lines) {
+  const m = /^\s*(?:export\s+)?DATABASE_MIGRATION_URL\s*=\s*(.+)$/u.exec(raw);
+  if (!m) continue;
+  let val = m[1].trim();
+  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+    val = val.slice(1, -1);
+  }
+  found = val;
+}
+if (!found) process.exit(1);
+const u = new URL(found);
+for (const k of ["schema","connection_limit","pool_timeout","socket_timeout","pgbouncer","statement_cache_size","sslaccept"]) {
+  u.searchParams.delete(k);
+}
+process.stdout.write(u.toString());
+NODE
+)"
+conn_dir="$(printf '%s' "$db_url" | env -u PGPASSWORD -u PGDATABASE node "$libpq_helper")"
+trap 'rm -rf -- "$conn_dir"' EXIT
+env -u PGPASSWORD -u PGDATABASE PGSERVICEFILE="$conn_dir/service.conf" \
+  psql --no-password --tuples-only --no-align --dbname=service=jgzg_backup \
+  --command 'SELECT COUNT(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;' \
+  | tr -d '[:space:]'
+PRIV_CHECK
+  )"
   target_count="$(find "$release_dir/api/prisma/migrations" -mindepth 2 -maxdepth 2 -type f -name migration.sql | wc -l | tr -d '[:space:]')"
-  if [[ "$applied_count" =~ ^[0-9]+$ && "$target_count" =~ ^[0-9]+$ ]] && (( target_count > applied_count )); then
+  if [[ ! "$applied_count" =~ ^[0-9]+$ || ! "$target_count" =~ ^[0-9]+$ ]]; then
+    err "无法比较线上已执行迁移数 (${applied_count}) 与发布包迁移数 (${target_count})"
+    return 1
+  fi
+  if (( target_count > applied_count )); then
     printf 'true'
   else
     printf 'false'
@@ -330,27 +388,67 @@ detect_pending_migrations() {
 
 run_pre_deploy_snapshot() {
   local release_id=$1
+  local release_dir=$2
   if [[ -n "$PRE_DEPLOY_BACKUP_CMD" ]]; then
     log "执行自定义部署前备份钩子: $PRE_DEPLOY_BACKUP_CMD"
     "$PRE_DEPLOY_BACKUP_CMD" "$release_id" "$PRE_DEPLOY_BACKUP_DIR"
     return 0
   fi
-  run_priv mkdir -p "$PRE_DEPLOY_BACKUP_DIR"
-  run_priv chmod 0700 "$PRE_DEPLOY_BACKUP_DIR"
-  local dump_file="$PRE_DEPLOY_BACKUP_DIR/pre-deploy-${release_id}-$(date -u +%Y%m%dT%H%M%SZ).dump"
-  local db_url
-  db_url="$(grep -E '^(export[[:space:]]+)?DATABASE_MIGRATION_URL=' "$DATABASE_MIGRATION_ENV_FILE" | head -n 1 | sed -E 's/^(export[[:space:]]+)?DATABASE_MIGRATION_URL=//; s/^"//; s/"$//; s/^'\''//; s/'\''$//')"
-  if [[ -z "$db_url" ]]; then
-    err "无法获取 DATABASE_MIGRATION_URL，中止部署前 pg_dump 安全快照"
+  local libpq_helper="$release_dir/scripts/ops/private-libpq-service.mjs"
+  if [[ ! -f "$libpq_helper" ]]; then
+    err "发布包缺少 private-libpq-service.mjs，中止部署前 pg_dump 安全快照"
     return 1
   fi
-  log "正在生成迁移前 pg_dump 安全快照: $dump_file"
-  run_priv pg_dump --format=custom --no-owner --no-privileges --file="$dump_file" "$db_url"
-  local digest
-  digest="$(sha256_file "$dump_file")"
-  printf '%s  %s\n' "$digest" "$(basename "$dump_file")" | run_priv tee "${dump_file}.sha256" >/dev/null
-  run_priv chmod 0600 "$dump_file" "${dump_file}.sha256"
-  log "部署前快照完成 (SHA-256: ${digest})"
+  log "正在生成迁移前 pg_dump 安全快照 (目录: $PRE_DEPLOY_BACKUP_DIR)"
+  run_priv bash -s -- "$DATABASE_MIGRATION_ENV_FILE" "$libpq_helper" "$PRE_DEPLOY_BACKUP_DIR" "$release_id" <<'PRIV_DUMP'
+set -euo pipefail
+umask 077
+env_file=$1
+libpq_helper=$2
+backup_dir=$3
+release_id=$4
+if [[ ! -r "$env_file" ]]; then
+  echo "DATABASE_MIGRATION_ENV_FILE is not readable: $env_file" >&2
+  exit 1
+fi
+mkdir -p "$backup_dir"
+chmod 0700 "$backup_dir"
+dump_file="$backup_dir/pre-deploy-${release_id}-$(date -u +%Y%m%dT%H%M%SZ).dump"
+db_url="$(node - "$env_file" <<'NODE'
+const { readFileSync } = require("node:fs");
+const lines = readFileSync(process.argv[2], "utf8").split(/\r?\n/u);
+let found = "";
+for (const raw of lines) {
+  const m = /^\s*(?:export\s+)?DATABASE_MIGRATION_URL\s*=\s*(.+)$/u.exec(raw);
+  if (!m) continue;
+  let val = m[1].trim();
+  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+    val = val.slice(1, -1);
+  }
+  found = val;
+}
+if (!found) process.exit(1);
+const u = new URL(found);
+for (const k of ["schema","connection_limit","pool_timeout","socket_timeout","pgbouncer","statement_cache_size","sslaccept"]) {
+  u.searchParams.delete(k);
+}
+process.stdout.write(u.toString());
+NODE
+)"
+conn_dir="$(printf '%s' "$db_url" | env -u PGPASSWORD -u PGDATABASE node "$libpq_helper")"
+trap 'rm -rf -- "$conn_dir"' EXIT
+env -u PGPASSWORD -u PGDATABASE PGSERVICEFILE="$conn_dir/service.conf" \
+  pg_dump --no-password --format=custom --no-owner --no-privileges \
+  --dbname=service=jgzg_backup --file="$dump_file"
+if command -v sha256sum >/dev/null 2>&1; then
+  digest="$(sha256sum "$dump_file" | awk '{print $1}')"
+else
+  digest="$(shasum -a 256 "$dump_file" | awk '{print $1}')"
+fi
+printf '%s  %s\n' "$digest" "$(basename "$dump_file")" > "${dump_file}.sha256"
+chmod 0600 "$dump_file" "${dump_file}.sha256"
+printf '[deploy-blue-green] 部署前快照完成: %s (SHA-256: %s)\n' "$dump_file" "$digest"
+PRIV_DUMP
 }
 
 run_release_migrations() {
@@ -360,12 +458,6 @@ run_release_migrations() {
     "$PRISMA_MIGRATE_CMD" "$release_dir"
     return 0
   fi
-  if [[ ! -r "$DATABASE_MIGRATION_ENV_FILE" ]]; then
-    err "存在待执行迁移但缺少可读的 DATABASE_MIGRATION_ENV_FILE: $DATABASE_MIGRATION_ENV_FILE"
-    return 1
-  fi
-  local db_url
-  db_url="$(grep -E '^(export[[:space:]]+)?DATABASE_MIGRATION_URL=' "$DATABASE_MIGRATION_ENV_FILE" | head -n 1 | sed -E 's/^(export[[:space:]]+)?DATABASE_MIGRATION_URL=//; s/^"//; s/"$//; s/^'\''//; s/'\''$//')"
   local prisma_bin="${PRISMA_CLI_BIN:-}"
   if [[ -z "$prisma_bin" ]]; then
     if [[ -x "$release_dir/api/node_modules/.bin/prisma" ]]; then
@@ -379,36 +471,79 @@ run_release_migrations() {
       return 1
     fi
   fi
-  log "执行 prisma migrate deploy (schema=$release_dir/api/prisma/schema.prisma)"
-  DATABASE_URL="$db_url" "$prisma_bin" migrate deploy --schema="$release_dir/api/prisma/schema.prisma"
 
-  if [[ -r "$API_ENV_FILE" && -x "$release_dir/scripts/ops/operating-ledger-owner-psql.sh" ]]; then
-    local runtime_role
-    runtime_role="$(grep -E '^(export[[:space:]]+)?OPERATING_LEDGER_RUNTIME_ROLE=' "$API_ENV_FILE" | head -n 1 | sed -E 's/^(export[[:space:]]+)?OPERATING_LEDGER_RUNTIME_ROLE=//; s/^"//; s/"$//; s/^'\''//; s/'\''$//')"
-    if [[ -n "$runtime_role" ]]; then
-      local grant_sql
-      for grant_sql in \
-        employee-onboarding-runtime-grants.sql \
-        general-procurement-runtime-grants.sql \
-        contract-bank-verification-runtime-grants.sql \
-        operating-ledger-v2-runtime-grants.sql; do
-        if [[ -f "$release_dir/api/prisma/$grant_sql" ]]; then
-          DATABASE_OWNER_URL="$db_url" OPERATING_LEDGER_RUNTIME_ROLE="$runtime_role" \
-            "$release_dir/scripts/ops/operating-ledger-owner-psql.sh" --set=ON_ERROR_STOP=1 \
-            --file="$release_dir/api/prisma/$grant_sql"
-        fi
-      done
-      if [[ -x "$release_dir/scripts/ops/grant-project-participating-company-fence-runtime-role.sh" ]]; then
+  log "执行 prisma migrate deploy 与顺序运行角色授权 (schema=$release_dir/api/prisma/schema.prisma)"
+  run_priv bash -s -- "$DATABASE_MIGRATION_ENV_FILE" "$API_ENV_FILE" "$release_dir" "$prisma_bin" <<'PRIV_MIGRATE'
+set -euo pipefail
+migration_env_file=$1
+api_env_file=$2
+release_dir=$3
+prisma_bin=$4
+
+read_env_key() {
+  node - "$1" "$2" <<'NODE'
+const { readFileSync } = require("node:fs");
+const [file, key] = process.argv.slice(2);
+const lines = readFileSync(file, "utf8").split(/\r?\n/u);
+let value = "";
+let count = 0;
+const re = new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=\\s*(.+)$`, "u");
+for (const raw of lines) {
+  const m = re.exec(raw);
+  if (!m) continue;
+  count += 1;
+  let val = m[1].trim();
+  if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+    val = val.slice(1, -1);
+  }
+  value = val;
+}
+if (count !== 1 || !value) process.exit(1);
+process.stdout.write(value);
+NODE
+}
+
+if [[ ! -r "$migration_env_file" ]]; then
+  echo "DATABASE_MIGRATION_ENV_FILE is not readable: $migration_env_file" >&2
+  exit 1
+fi
+db_url="$(read_env_key "$migration_env_file" "DATABASE_MIGRATION_URL")"
+DATABASE_URL="$db_url" "$prisma_bin" migrate deploy --schema="$release_dir/api/prisma/schema.prisma"
+
+if [[ -r "$api_env_file" && -x "$release_dir/scripts/ops/operating-ledger-owner-psql.sh" ]]; then
+  runtime_role="$(read_env_key "$api_env_file" "OPERATING_LEDGER_RUNTIME_ROLE" || true)"
+  if [[ -n "$runtime_role" ]]; then
+    # Exact grant order matching scripts/ops/deploy-production-server.sh:247-264:
+    # 1) employee-onboarding, 2) general-procurement, 3) contract-bank-verification,
+    # 4) grant-project-participating-company-fence-runtime-role.sh,
+    # 5) operating-ledger-v2-runtime-grants.sql, 6) verify-operating-ledger-runtime-role.sh
+    for grant_sql in \
+      employee-onboarding-runtime-grants.sql \
+      general-procurement-runtime-grants.sql \
+      contract-bank-verification-runtime-grants.sql; do
+      if [[ -f "$release_dir/api/prisma/$grant_sql" ]]; then
         DATABASE_OWNER_URL="$db_url" OPERATING_LEDGER_RUNTIME_ROLE="$runtime_role" \
-          ALLOW_PROJECT_PARTICIPANT_FENCE_ROLE_GRANT=true \
-          "$release_dir/scripts/ops/grant-project-participating-company-fence-runtime-role.sh"
+          "$release_dir/scripts/ops/operating-ledger-owner-psql.sh" --set=ON_ERROR_STOP=1 \
+          --file="$release_dir/api/prisma/$grant_sql"
       fi
-      if [[ -x "$release_dir/scripts/ops/verify-operating-ledger-runtime-role.sh" ]]; then
-        DATABASE_OWNER_URL="$db_url" OPERATING_LEDGER_RUNTIME_ROLE="$runtime_role" \
-          "$release_dir/scripts/ops/verify-operating-ledger-runtime-role.sh"
-      fi
+    done
+    if [[ -x "$release_dir/scripts/ops/grant-project-participating-company-fence-runtime-role.sh" ]]; then
+      DATABASE_OWNER_URL="$db_url" OPERATING_LEDGER_RUNTIME_ROLE="$runtime_role" \
+        ALLOW_PROJECT_PARTICIPANT_FENCE_ROLE_GRANT=true \
+        "$release_dir/scripts/ops/grant-project-participating-company-fence-runtime-role.sh"
+    fi
+    if [[ -f "$release_dir/api/prisma/operating-ledger-v2-runtime-grants.sql" ]]; then
+      DATABASE_OWNER_URL="$db_url" OPERATING_LEDGER_RUNTIME_ROLE="$runtime_role" \
+        "$release_dir/scripts/ops/operating-ledger-owner-psql.sh" --set=ON_ERROR_STOP=1 \
+        --file="$release_dir/api/prisma/operating-ledger-v2-runtime-grants.sql"
+    fi
+    if [[ -x "$release_dir/scripts/ops/verify-operating-ledger-runtime-role.sh" ]]; then
+      DATABASE_OWNER_URL="$db_url" OPERATING_LEDGER_RUNTIME_ROLE="$runtime_role" \
+        "$release_dir/scripts/ops/verify-operating-ledger-runtime-role.sh"
     fi
   fi
+fi
+PRIV_MIGRATE
 }
 
 write_release_state() {
@@ -551,33 +686,48 @@ const m = JSON.parse(readFileSync(process.argv[2], "utf8"));
 if (!m.releaseId || !m.gitSha || typeof m.migrationCount !== "number") {
   process.exit(1);
 }
-process.stdout.write([m.releaseId, m.gitSha, String(m.migrationCount)].join("\t"));
+process.stdout.write([
+  m.releaseId,
+  m.gitSha,
+  String(m.migrationCount),
+  m.platform || "",
+  m.arch || ""
+].join("\t"));
 NODE
 )" || {
   err "release-manifest.json 缺少 releaseId / gitSha / migrationCount"
   exit 1
 }
-IFS=$'\t' read -r release_id git_sha migration_count <<< "$manifest_meta"
+IFS=$'\t' read -r release_id git_sha migration_count manifest_platform manifest_arch <<< "$manifest_meta"
 if [[ ! "$release_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$ ]]; then
   err "release-manifest.json 中的 releaseId 非法: $release_id"
   exit 1
 fi
 
+# Verify target platform/arch match (native sharp & Prisma Query Engine are OS/arch-specific)
+host_platform="${HOST_PLATFORM_OVERRIDE:-$(node -e 'process.stdout.write(process.platform)')}"
+host_arch="${HOST_ARCH_OVERRIDE:-$(node -e 'process.stdout.write(process.arch)')}"
+if [[ -n "$manifest_platform" && "$manifest_platform" != "$host_platform" ]] ||
+   [[ -n "$manifest_arch" && "$manifest_arch" != "$host_arch" ]]; then
+  err "发布包平台 (${manifest_platform}/${manifest_arch}) 与当前主机 (${host_platform}/${host_arch}) 不匹配；生产包须在同构 Linux x64 脱机构建"
+  exit 1
+fi
+
 target_release_dir="$RELEASES_DIR/$release_id"
 pending_migrations="$(detect_pending_migrations "$staging_dir/release")"
-log "发布元数据: releaseId=${release_id}, gitSha=${git_sha}, migrations=${migration_count}, pendingMigrations=${pending_migrations}"
+log "发布元数据: releaseId=${release_id}, gitSha=${git_sha}, platform=${manifest_platform:-unspecified}/${manifest_arch:-unspecified}, migrations=${migration_count}, pendingMigrations=${pending_migrations}"
 
 if [[ "$DRY_RUN" == true ]]; then
   cat <<EOF
 [deploy-blue-green] DRY-RUN 预演通过（未修改任何生产状态）:
-  1. 发布包校验      : PASS (${BUNDLE_PATH}, releaseId=${release_id}, sha=${git_sha})
+  1. 发布包校验      : PASS (${BUNDLE_PATH}, releaseId=${release_id}, sha=${git_sha}, host=${host_platform}/${host_arch})
   2. 磁盘与共存检查  : PASS (可用 ${free_disk_mib} MiB >= ${MIN_FREE_DISK_MIB} MiB; jxc-erp 127.0.0.1:18732 保留)
   3. 不可变落盘路径  : ${target_release_dir} (chmod -R a-w)
   4. 数据库迁移计划  : pendingMigrations=${pending_migrations} (如有迁移，先 pg_dump 快照再 prisma migrate deploy)
-  5. 备用槽冷启动    : ${SERVICE_PREFIX}@${standby_slot}.service (BACKGROUND_WORKERS_ENABLED=false, 轮询 /health/readiness <= ${READINESS_TIMEOUT_SEC}s)
+  5. 备用槽冷启动    : ${SERVICE_PREFIX}@${standby_slot}.service (PORT=${standby_slot}, BACKGROUND_WORKERS_ENABLED=false, 轮询 /health/readiness <= ${READINESS_TIMEOUT_SEC}s)
   6. 0ms 原子切流    : 更新 ${NGINX_UPSTREAM_CONF} -> 127.0.0.1:${standby_slot} + 切换 ${CURRENT_WEB_LINK} -> ${target_release_dir}/web-admin -> nginx -t -> reload
   7. 旧槽优雅排空    : 停止 ${SERVICE_PREFIX}@${active_slot}.service (触发 #660 503 draining 并等待在途请求完成)
-  8. 后台任务接力    : mode=${WORKER_HANDOFF_MODE} (零重叠：先确认旧槽退出，再以 BACKGROUND_WORKERS_ENABLED=true 启动 ${SERVICE_PREFIX}@${active_slot}.service 并 0ms 回切)
+  8. 后台任务接力    : mode=${WORKER_HANDOFF_MODE} (零重叠：先确认旧槽退出，再以 PORT=${active_slot} & BACKGROUND_WORKERS_ENABLED=true 启动 ${SERVICE_PREFIX}@${active_slot}.service 并 0ms 回切)
 EOF
   exit 0
 fi
@@ -595,7 +745,7 @@ log "已落盘不可变发布目录: $target_release_dir"
 # --- Step 3: Pre-deploy backup & migrations if pending -----------------------
 migrations_applied=false
 if [[ "$pending_migrations" == true ]]; then
-  run_pre_deploy_snapshot "$release_id"
+  run_pre_deploy_snapshot "$release_id" "$target_release_dir"
   run_release_migrations "$target_release_dir"
   migrations_applied=true
   log "数据库迁移执行完成 (migrationsApplied=true)"
@@ -603,23 +753,30 @@ else
   log "无待执行 Prisma 迁移，跳过迁移步骤"
 fi
 
-# --- Step 4: Start standby slot with BACKGROUND_WORKERS_ENABLED=false --------
+# --- Step 4: Start standby slot with PORT=<standby> & WORKERS=false ----------
 prev_standby_target=""
 if [[ -L "$SLOTS_DIR/$standby_slot" ]]; then
   prev_standby_target="$(readlink "$SLOTS_DIR/$standby_slot")"
 fi
+
+restore_standby_slot_link() {
+  if [[ -n "$prev_standby_target" ]]; then
+    atomic_symlink "$prev_standby_target" "$SLOTS_DIR/$standby_slot" || true
+  else
+    run_priv rm -f "$SLOTS_DIR/$standby_slot" || true
+  fi
+}
+
 atomic_symlink "$target_release_dir" "$SLOTS_DIR/$standby_slot"
 write_slot_env "$standby_slot" "false"
 
-log "启动备用槽 ${SERVICE_PREFIX}@${standby_slot}.service (BACKGROUND_WORKERS_ENABLED=false)"
+log "启动备用槽 ${SERVICE_PREFIX}@${standby_slot}.service (PORT=${standby_slot}, BACKGROUND_WORKERS_ENABLED=false)"
 service_start "$standby_slot"
 
 if ! poll_readiness "$standby_slot"; then
   err "备用槽 ${standby_slot} 未通过就绪检查，立即停止备用槽并保持线上流量零受影响"
   service_stop "$standby_slot" || true
-  if [[ -n "$prev_standby_target" ]]; then
-    atomic_symlink "$prev_standby_target" "$SLOTS_DIR/$standby_slot" || true
-  fi
+  restore_standby_slot_link
   exit 1
 fi
 
@@ -632,24 +789,24 @@ if [[ -L "$CURRENT_WEB_LINK" ]]; then
 fi
 
 revert_cutover() {
-  err "切流校验失败，正在原子回退 Nginx 上游与静态资源软链..."
-  run_priv cp -f "$upstream_backup" "$NGINX_UPSTREAM_CONF"
+  err "切流校验或重载失败，正在原子回退 Nginx 上游、静态资源软链与备用槽软链..."
+  restore_file_atomic "$upstream_backup" "$NGINX_UPSTREAM_CONF" 0644 || true
   if [[ -n "$prev_web_target" ]]; then
-    atomic_symlink "$prev_web_target" "$CURRENT_WEB_LINK"
+    atomic_symlink "$prev_web_target" "$CURRENT_WEB_LINK" || true
   fi
   service_stop "$standby_slot" || true
+  restore_standby_slot_link
 }
 
 write_upstream_conf_atomic "$standby_slot" "$NGINX_UPSTREAM_CONF"
 atomic_symlink "$target_release_dir/web-admin" "$CURRENT_WEB_LINK"
 
-if ! verify_jxc_erp_preserved || ! run_nginx_test; then
+if ! verify_jxc_erp_preserved || ! run_nginx_test || ! reload_nginx; then
   revert_cutover
   run_nginx_test || true
   exit 1
 fi
 
-reload_nginx
 log "阶段一 0ms 切流完成: Nginx -> 127.0.0.1:${standby_slot} + ${CURRENT_WEB_LINK} -> ${target_release_dir}/web-admin"
 
 # --- Step 6: Gracefully drain old slot, then zero-downtime worker promotion --
@@ -659,7 +816,7 @@ log "旧活跃槽 ${active_slot} 已完全退出，旧后台任务归零"
 
 final_active_slot="$standby_slot"
 if [[ "$WORKER_HANDOFF_MODE" == "zero-downtime-promote" ]]; then
-  log "启动后台任务接力：指向 ${active_slot} -> ${target_release_dir} (BACKGROUND_WORKERS_ENABLED=true)"
+  log "启动后台任务接力：指向 ${active_slot} -> ${target_release_dir} (PORT=${active_slot}, BACKGROUND_WORKERS_ENABLED=true)"
   atomic_symlink "$target_release_dir" "$SLOTS_DIR/$active_slot"
   write_slot_env "$active_slot" "true"
   service_start "$active_slot"
@@ -674,15 +831,15 @@ if [[ "$WORKER_HANDOFF_MODE" == "zero-downtime-promote" ]]; then
   standby_upstream_backup="$staging_dir/upstream.standby.conf"
   cp -f "$NGINX_UPSTREAM_CONF" "$standby_upstream_backup"
   write_upstream_conf_atomic "$active_slot" "$NGINX_UPSTREAM_CONF"
-  if ! verify_jxc_erp_preserved || ! run_nginx_test; then
-    err "主槽回切 nginx -t 失败，保持流量在备用槽 ${standby_slot}"
-    run_priv cp -f "$standby_upstream_backup" "$NGINX_UPSTREAM_CONF"
+  if ! verify_jxc_erp_preserved || ! run_nginx_test || ! reload_nginx; then
+    err "主槽回切 nginx -t 或 reload 失败，原子还原上游至备用槽 ${standby_slot} 并更新真实状态文件"
+    restore_file_atomic "$standby_upstream_backup" "$NGINX_UPSTREAM_CONF" 0644 || true
     service_stop "$active_slot" || true
+    write_release_state "$release_id" "$git_sha" "$migration_count" "$migrations_applied" "$standby_slot" "$target_release_dir"
     exit 1
   fi
 
-  reload_nginx
-  log "阶段二 0ms 回切完成: Nginx -> 127.0.0.1:${active_slot} (BACKGROUND_WORKERS_ENABLED=true)"
+  log "阶段二 0ms 回切完成: Nginx -> 127.0.0.1:${active_slot} (PORT=${active_slot}, BACKGROUND_WORKERS_ENABLED=true)"
   service_stop "$standby_slot"
   log "备用槽 ${standby_slot} 已平滑停止，稳态恢复为单槽常驻"
   final_active_slot="$active_slot"

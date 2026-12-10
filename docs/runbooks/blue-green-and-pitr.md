@@ -48,10 +48,11 @@ flowchart LR
    - 先备份现有 `/etc/nginx/sites-available/jiangkong` 与 `/etc/nginx/conf.d/`。
    - 落盘 [jiangkong-upstream-active.conf.example](../../deploy/nginx/jiangkong-upstream-active.conf.example) 至 `/etc/nginx/conf.d/jiangkong-upstream-active.conf`（初始指向 `127.0.0.1:3000`）。
    - 对照线上现有配置合并 [jiangkong-site.conf.example](../../deploy/nginx/jiangkong-site.conf.example)（重点核对 `jxc-sso-log-format.conf`、`/jxc/`、`127.0.0.1:18732`、`/jxc/api/v1/sso/callback` 与证书路径）。
-   - 执行 `sudo nginx -t && sudo systemctl reload nginx`，立刻抽查 `https://jgzg.site/health` 与 `https://jgzg.site/jxc/` 均正常。
+   - 执行 `sudo nginx -t && sudo systemctl reload nginx`，立刻抽查 `https://jgzg.site/api/health` 与 `https://jgzg.site/jxc/` 均正常。
 3. **Systemd 双槽模板（切换约 3～5 秒，仅首次从旧单单元迁到 `@3000` 时发生一次）**：
    - 安装 [jiangkong-api@.service.example](../../deploy/systemd/jiangkong-api@.service.example) 至 `/etc/systemd/system/jiangkong-api@.service` 并 `systemctl daemon-reload`。
-   - 写入 `/etc/jiangkong/slot-3000.env`（`BACKGROUND_WORKERS_ENABLED=true`，`0640`）与 `/etc/jiangkong/slot-3001.env`（`BACKGROUND_WORKERS_ENABLED=false`，`0640`）。
+   - 写入 `/etc/jiangkong/slot-3000.env`（`PORT=3000` 与 `BACKGROUND_WORKERS_ENABLED=true`，`0640`）与 `/etc/jiangkong/slot-3001.env`（`PORT=3001` 与 `BACKGROUND_WORKERS_ENABLED=false`，`0640`）——因为 systemd 的 `EnvironmentFile=` 优先级高于 `Environment=`，把 `PORT` 放在最后一个 `slot-%i.env` 可确保即使 `/etc/jiangkong/api.env` 写了 `PORT=3000` 也不会把备用槽 `3001` 顶回 `3000` 冲突。
+   - 启用 `ProtectHome=true` / `ProtectSystem=strict` 前，先核对线上 `PLAYWRIGHT_BROWSERS_PATH` 与 `CONTRACT_DOCX4J_RUNTIME_MANIFEST` 的 `scratchDirectory` 是否位于 `/home/ubuntu` 或 `/var/lib/jiangkong`（如在 `/home` 下，先迁至 `/opt/ms-playwright` 并确认可写目录已加入 `ReadWritePaths`）。
    - 首次初始化 `/srv/jiangkong/slots/3000` 与 `/srv/jiangkong/current-web` 指向当前活跃版本后，停旧 `jiangkong-api.service` 并启 `jiangkong-api@3000.service`。之后所有发版均走 **0ms 蓝绿切流**。
 4. **PG16 连续 WAL 归档（需要一次约 5 秒计划内 PG 重启）**：
    - 安装 [cos-wal-transfer.mjs](../../deploy/postgresql/wal-archive/cos-wal-transfer.mjs) 至 `/usr/local/lib/jiangkong-wal-archive/cos-wal-transfer.mjs`（`0644`）。
@@ -65,11 +66,11 @@ flowchart LR
 ## 4. 日常发版流程（脱机构建 + 0ms 蓝绿发版）
 
 ### 第一步：脱机构建发布包（不碰生产服务器）
-- **推荐方式（GitHub Actions）**：在 GitHub Actions 手动运行 **`Build Release Bundle`**（`.github/workflows/build-release-bundle.yml`），或打 `v*` 标签自动触发。完成后下载生成的 3 个文件：
+- **推荐方式（GitHub Actions，生产唯一推荐）**：在 GitHub Actions（`ubuntu-latest` / `linux/x64`）手动运行 **`Build Release Bundle`**（`.github/workflows/build-release-bundle.yml`），或打 `v*` 标签自动触发。因 `sharp` 与 Prisma Query Engine 为原生二进制，`jgzg-prod`（`linux/x64`）生产发布包**必须在 Linux x64 环境构建**（不能用 macOS 本机打包直接发生产，`deploy-blue-green.sh` 也会拦截平台不匹配的包）。完成后下载生成的 3 个文件：
   - `jiangkong-release-<releaseId>.tar.gz`
   - `jiangkong-release-<releaseId>.tar.gz.sha256`
   - `jiangkong-release-<releaseId>.manifest.json`
-- **本机构建方式（可选）**：在干净的 `main` 目录运行：
+- **本机构建/预演方式（仅限本地验证或在同构 Linux x64 构建机使用）**：在干净的 `main` 目录运行：
   ```bash
   node scripts/release/package-release-bundle.mjs --out-dir dist/release-bundles
   ```
