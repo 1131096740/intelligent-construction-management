@@ -374,7 +374,16 @@ const homeChrome = computed(() => route.path === "/首页");
 const workbenchChrome = computed(() => true);
 const navigationOpen = ref(false);
 const commandPaletteOpen = ref(false);
-const sidebarCollapsed = ref(false);
+function readSidebarCollapsed(userId: string | null | undefined): boolean {
+  if (!userId || typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(`jg:sidebar-collapsed:${userId}`) === "1";
+  } catch {
+    return false;
+  }
+}
+
+const sidebarCollapsed = ref(readSidebarCollapsed(auth.user?.id));
 const commandShortcutHint = computed(() =>
   typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent)
     ? "⌘K"
@@ -443,6 +452,7 @@ onMounted(() => {
   document.addEventListener("visibilitychange", refreshVisibleWorkItems);
   notificationRefreshTimer = window.setInterval(refreshVisibleWorkItems, 30_000);
   try { clearLegacyRecentBusinessRoutes(window.localStorage); } catch { /* Storage may be unavailable. */ }
+  sidebarCollapsed.value = readSidebarCollapsed(auth.user?.id);
 });
 onBeforeUnmount(() => {
   compactNavigationQuery.removeEventListener("change", updateNavigationLayout);
@@ -460,9 +470,7 @@ watch(() => auth.user?.id, (userId, previousUserId) => {
     clearRecentCommandRecords();
     commandPaletteOpen.value = false;
   } else {
-    try {
-      sidebarCollapsed.value = window.localStorage.getItem(`jg:sidebar-collapsed:${userId}`) === "1";
-    } catch { /* Storage may be unavailable. */ }
+    sidebarCollapsed.value = readSidebarCollapsed(userId);
   }
   workItemBadgeRequestId += 1;
   workItemsStore.reset();
@@ -898,10 +906,13 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
   .admin-shell--home .content { padding-inline: var(--jg-layout-content-padding); }
   .header-user__text { max-width: 200px; }
   .mobile-bottom {
+    box-sizing: border-box;
     position: sticky;
     bottom: 0;
     z-index: 5;
     display: flex;
+    align-items: center;
+    min-height: var(--jg-layout-mobile-bottom-nav-height);
     gap: var(--jg-space-sm);
     padding: var(--jg-space-xs) var(--jg-space-sm);
     background: var(--jg-color-bg-surface);
@@ -933,7 +944,7 @@ async function loadNavigationBadges(requestId: number, userId: string, offset: n
     clip-path: inset(50%);
   }
   .content { flex: 1 1 0%; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding: var(--jg-space-section) var(--jg-layout-content-padding-compact); }
-  .mobile-bottom { flex: 0 0 auto; display: flex; gap: var(--jg-space-xs); padding: var(--jg-space-xs) var(--jg-space-sm) max(var(--jg-space-xs), env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); }
+  .mobile-bottom { box-sizing: border-box; flex: 0 0 auto; display: flex; align-items: center; min-height: calc(var(--jg-layout-mobile-bottom-nav-height) + env(safe-area-inset-bottom)); gap: var(--jg-space-xs); padding: var(--jg-space-xs) var(--jg-space-sm) calc(var(--jg-space-xs) + env(safe-area-inset-bottom)); border-top: var(--jg-border-width-base) solid var(--jg-color-border); background: var(--jg-color-bg-surface); }
   .mobile-bottom .t-button { flex: 1; padding: var(--jg-space-sm) var(--jg-space-xs); min-height: var(--jg-layout-table-row-height); color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
   .mobile-bottom .is-active { color: var(--jg-color-brand); font-weight: var(--jg-font-weight-semibold); background: var(--jg-color-bg-brand-soft); }
   html[data-keyboard="open"] .mobile-bottom { display: none; }

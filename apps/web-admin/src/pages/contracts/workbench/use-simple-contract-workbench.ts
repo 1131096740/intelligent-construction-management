@@ -205,6 +205,13 @@ export function useSimpleContractWorkbench() {
   const status = computed(() => snapshot.value?.version.status ?? "draft");
   const signature = computed(() => JSON.stringify([projectId.value, form.value, notionBill.value]));
   const savedSignature = ref("");
+  const submitted = ref(false);
+  const hasUnsavedChanges = computed(() => {
+    if (submitted.value || !editable.value || loading.value) return false;
+    if (wordDirty.value) return true;
+    if (!savedSignature.value) return false;
+    return signature.value !== savedSignature.value;
+  });
   const staleDismissed = ref("");
   const bodyStale = computed(() => Boolean(richBody.value && (serverStale.value || signature.value !== savedSignature.value) &&
     staleDismissed.value !== signature.value));
@@ -275,6 +282,8 @@ export function useSimpleContractWorkbench() {
     const sequence = ++loadSequence;
     const original = originalContractId.value;
     loading.value = true;
+    submitted.value = false;
+    savedSignature.value = "";
     step.value = 1;
     error.value = "";
     snapshot.value = undefined;
@@ -349,6 +358,7 @@ export function useSimpleContractWorkbench() {
             currentEffectiveAmountYuan
           };
         }
+        savedSignature.value = signature.value;
       }
     } catch (failure) {
       if (sequence === loadSequence) error.value = formatUnknownApiError(failure, "读取合同资料失败，请重试");
@@ -399,7 +409,11 @@ export function useSimpleContractWorkbench() {
     if (!editable.value || projectId.value !== project || (form.value.contractRelationship ?? "in_ledger") !== relationship) return;
     if (originalContractId.value && !forceResetDefault) return;
     if (party && (forceResetDefault || !form.value.partyA.name.trim())) {
+      const wasClean = !forceResetDefault && Boolean(savedSignature.value) && signature.value === savedSignature.value;
       form.value.partyA = { ...form.value.partyA, ...party };
+      if (wasClean) {
+        savedSignature.value = signature.value;
+      }
     }
   }
 
@@ -544,6 +558,7 @@ export function useSimpleContractWorkbench() {
         return submission.key;
       });
       MessagePlugin.success("合同审批已发起，系统将向审批人发送短信提醒");
+      submitted.value = true;
       if (details.value) await router.push(details.value);
     });
   }
@@ -551,7 +566,7 @@ export function useSimpleContractWorkbench() {
   return {
     step, id, projectId, form, notionBill, projects, partyAOptions, snapshot, originalContractInfo, richBody, wordDirty, savedAt, previousStatus, loading,
     error, projectError, operation, qualificationFiles, counterpartyScans, pendingFiles, editable, canSave, hasCore, hasSavedBody,
-    status, bodyStale, details, load, loadProjects, changeCreationScope, saveDraft, advanceToBody, bodySaved, keepBody,
+    status, bodyStale, details, hasUnsavedChanges, load, loadProjects, changeCreationScope, saveDraft, advanceToBody, bodySaved, keepBody,
     queueFiles, removeFile, importBill, exportBill, submit
   };
 }

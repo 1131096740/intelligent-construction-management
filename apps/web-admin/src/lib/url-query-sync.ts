@@ -17,6 +17,10 @@ export interface UrlEnumFieldConfig<T extends string = string> {
   defaultValue: T;
   queryKey?: string;
   debounceMs?: number;
+  /** 可选自定义解析器（用于兼容历史旧值映射与权限回退） */
+  parse?: (raw: string) => T;
+  /** 为 true 时即使为默认值也保留在 URL 中 */
+  keepDefault?: boolean;
 }
 
 export interface UrlPageFieldConfig {
@@ -58,6 +62,10 @@ export function parseFieldFromQuery(
     return raw || (config.defaultValue ?? "");
   }
   if (config.type === "enum") {
+    if (config.parse) {
+      const normalized = config.parse(raw);
+      return config.allowed.includes(normalized) ? normalized : config.defaultValue;
+    }
     return config.allowed.includes(raw) ? raw : config.defaultValue;
   }
   const defaultPage = config.defaultValue ?? 1;
@@ -74,7 +82,10 @@ export function serializeFieldToQueryValue(config: UrlQueryFieldConfig): string 
   }
   if (config.type === "enum") {
     const current = config.state.value;
-    if (!config.allowed.includes(current) || current === config.defaultValue) {
+    if (!config.allowed.includes(current)) {
+      return undefined;
+    }
+    if (!config.keepDefault && current === config.defaultValue) {
       return undefined;
     }
     return current;
@@ -141,9 +152,26 @@ export function isSameRouteQuery(
 export function useUrlQuerySync(options: UseUrlQuerySyncOptions) {
   const { route, router, fields, onExternalSync } = options;
   let syncingFromRoute = false;
+  let disposed = false;
   let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+  let microtaskScheduled = false;
+  const pendingSelfQueries: LocationQueryRaw[] = [];
+  const pendingDebouncedFields = new Set<string>();
 
-  function applyFromRoute(query: LocationQuery, onlyPresentKeys = false) {
+  function cancelPendingWrites() {
+    if (debounceTimer !== undefined) {
+      clearTimeout(debounceTimer);
+      debounceTimer = undefined;
+    }
+    microtaskScheduled = false;
+    pendingDebouncedFields.clear();
+  }
+
+  function applyFromRoute(
+    query: LocationQuery,
+    opts: { onlyPresentKeys?: boolean; preservePendingDebounced?: boolean } = {}
+  ) {
+    const { onlyPresentKeys = false, preservePendingDebounced = false } = opts;
     let changed = false;
     syncingFromRoute = true;
     try {
@@ -152,10 +180,18 @@ export function useUrlQuerySync(options: UseUrlQuerySyncOptions) {
         if (onlyPresentKeys && !Object.prototype.hasOwnProperty.call(query, key)) {
           continue;
         }
+        if (preservePendingDebounced && pendingDebouncedFields.has(name)) {
+          continue;
+        }
         const parsed = parseFieldFromQuery(query, name, config);
         if (config.type === "page") {
           if (config.state.value !== parsed) {
             config.state.value = parsed as number;
+            changed = true;
+          }
+        } else if (config.type === "string") {
+          if (config.state.value.trim() !== parsed) {
+            config.state.value = parsed as string;
             changed = true;
           }
         } else if (config.state.value !== parsed) {
@@ -170,30 +206,49 @@ export function useUrlQuerySync(options: UseUrlQuerySyncOptions) {
   }
 
   function flushToRoute() {
-    if (debounceTimer !== undefined) {
-      clearTimeout(debounceTimer);
-      debounceTimer = undefined;
-    }
+    if (disposed) return false;
+    cancelPendingWrites();
     if (syncingFromRoute) return false;
     const nextQuery = buildSyncedRouteQuery(route.query, fields);
     if (isSameRouteQuery(route.query, nextQuery)) return false;
-    void router.replace({
-      path: route.path,
-      query: nextQuery,
-      hash: route.hash
+    pendingSelfQueries.push(nextQuery);
+    if (pendingSelfQueries.length > 8) {
+      pendingSelfQueries.shift();
+    }
+    void Promise.resolve(
+      router.replace({
+        path: route.path,
+        query: nextQuery,
+        hash: route.hash
+      })
+    ).catch(() => {
+      const idx = pendingSelfQueries.indexOf(nextQuery);
+      if (idx !== -1) pendingSelfQueries.splice(idx, 1);
     });
     return true;
   }
 
-  function scheduleWrite(debounceMs: number) {
-    if (syncingFromRoute) return;
+  function scheduleWrite(fieldName: string, debounceMs: number) {
+    if (disposed || syncingFromRoute) return;
+    if (debounceMs <= 0) {
+      if (debounceTimer !== undefined) {
+        clearTimeout(debounceTimer);
+        debounceTimer = undefined;
+      }
+      pendingDebouncedFields.delete(fieldName);
+      if (microtaskScheduled) return;
+      microtaskScheduled = true;
+      queueMicrotask(() => {
+        if (!microtaskScheduled) return;
+        microtaskScheduled = false;
+        flushToRoute();
+      });
+      return;
+    }
+    pendingDebouncedFields.add(fieldName);
     if (debounceTimer !== undefined) {
       clearTimeout(debounceTimer);
       debounceTimer = undefined;
-    }
-    if (debounceMs <= 0) {
-      flushToRoute();
-      return;
     }
     debounceTimer = setTimeout(() => {
       debounceTimer = undefined;
@@ -202,25 +257,35 @@ export function useUrlQuerySync(options: UseUrlQuerySyncOptions) {
   }
 
   // Hydrate initial values synchronously from query keys explicitly present in current URL
-  applyFromRoute(route.query, true);
+  applyFromRoute(route.query, { onlyPresentKeys: true });
 
-  // Watch each managed field ref
-  for (const [, config] of Object.entries(fields)) {
+  // Watch each managed field ref synchronously so syncingFromRoute suppresses echo deterministically
+  for (const [name, config] of Object.entries(fields)) {
     const defaultDebounce = config.type === "string" ? 250 : 0;
     const delay = config.debounceMs ?? defaultDebounce;
     watch(
       () => config.state.value,
       () => {
         if (syncingFromRoute) return;
-        scheduleWrite(delay);
-      }
+        scheduleWrite(name, delay);
+      },
+      { flush: "sync" }
     );
   }
 
-  // Watch external URL query updates (e.g. browser back/forward)
+  // Watch external URL query updates (e.g. browser back/forward) while ignoring our own router.replace echo
   watch(
     () => route.query,
     (nextQuery) => {
+      const matchedIdx = pendingSelfQueries.findIndex((candidate) =>
+        isSameRouteQuery(nextQuery, candidate)
+      );
+      if (matchedIdx !== -1) {
+        pendingSelfQueries.splice(0, matchedIdx + 1);
+        return;
+      }
+      pendingSelfQueries.length = 0;
+      cancelPendingWrites();
       const changed = applyFromRoute(nextQuery);
       if (changed) {
         onExternalSync?.();
@@ -229,10 +294,9 @@ export function useUrlQuerySync(options: UseUrlQuerySyncOptions) {
   );
 
   const cleanup = () => {
-    if (debounceTimer !== undefined) {
-      clearTimeout(debounceTimer);
-      debounceTimer = undefined;
-    }
+    disposed = true;
+    pendingSelfQueries.length = 0;
+    cancelPendingWrites();
   };
   if (getCurrentScope()) {
     onScopeDispose(cleanup);

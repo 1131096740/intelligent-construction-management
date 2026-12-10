@@ -427,6 +427,52 @@ export function scoreCommandMatch(item: CommandPaletteItem, rawQuery: string): n
   return 0;
 }
 
+export interface CommandPaletteSection {
+  kind: CommandPaletteItemKind;
+  label: string;
+  entries: Array<{ item: CommandPaletteItem; flatIndex: number }>;
+}
+
+const SECTION_LABELS: Record<CommandPaletteItemKind, string> = {
+  recent: "最近访问单据",
+  quick_create: "快捷新建单据",
+  navigation: "业务导航",
+  global_search: "全局搜索"
+};
+
+const SECTION_ORDER: readonly CommandPaletteItemKind[] = [
+  "recent",
+  "quick_create",
+  "navigation",
+  "global_search"
+];
+
+/**
+ * 将候选命令按固定视觉分区顺序分组，并赋予连续视觉索引 0..N-1，
+ * 保证键盘上下移动顺序与界面展示顺序完全一致。
+ */
+export function groupCommandPaletteItems(
+  items: readonly CommandPaletteItem[]
+): { sections: CommandPaletteSection[]; visualItems: CommandPaletteItem[] } {
+  const sections: CommandPaletteSection[] = [];
+  const visualItems: CommandPaletteItem[] = [];
+
+  for (const kind of SECTION_ORDER) {
+    const entries: Array<{ item: CommandPaletteItem; flatIndex: number }> = [];
+    for (const item of items) {
+      if (item.kind === kind) {
+        entries.push({ item, flatIndex: visualItems.length });
+        visualItems.push(item);
+      }
+    }
+    if (entries.length) {
+      sections.push({ kind, label: SECTION_LABELS[kind], entries });
+    }
+  }
+
+  return { sections, visualItems };
+}
+
 export function isCommandPaletteShortcut(event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "isComposing">): boolean {
   if (event.isComposing || event.altKey || event.shiftKey) return false;
   if (!(event.metaKey || event.ctrlKey)) return false;

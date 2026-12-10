@@ -72,4 +72,26 @@ describe("unsaved-changes-guard enhancements and 13+ form coverage (#675 M3)", (
       );
     }
   });
+
+  it("clears ContractWorkbench dirty state synchronously before draft save router.replace and approval submit router.push", () => {
+    const workbenchComposable = fs.readFileSync(
+      path.join(srcRoot, "pages/contracts/workbench/use-simple-contract-workbench.ts"),
+      "utf8"
+    );
+    const workbenchPage = fs.readFileSync(
+      path.join(srcRoot, "pages/contracts/ContractWorkbenchPage.vue"),
+      "utf8"
+    );
+    expect(workbenchPage).toContain("isDirty: hasUnsavedChanges");
+    expect(workbenchComposable).toContain("const hasUnsavedChanges = computed(");
+    const applyIdx = workbenchComposable.indexOf("applySnapshot(next);");
+    const replaceIdx = workbenchComposable.indexOf("await router.replace(`/合同工作台/");
+    expect(applyIdx).toBeGreaterThan(-1);
+    expect(replaceIdx).toBeGreaterThan(applyIdx);
+
+    const submittedIdx = workbenchComposable.indexOf("submitted.value = true;");
+    const pushIdx = workbenchComposable.indexOf("if (details.value) await router.push(details.value);");
+    expect(submittedIdx).toBeGreaterThan(-1);
+    expect(pushIdx).toBeGreaterThan(submittedIdx);
+  });
 });

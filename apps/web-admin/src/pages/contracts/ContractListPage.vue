@@ -711,18 +711,36 @@ const syncedPage = computed({
     lifecycleMeta.value.page = value;
   }
 });
-useUrlQuerySync({
+let syncingExternalContractQuery = false;
+const contractUrlSync = useUrlQuerySync({
   route,
   router,
   fields: {
+    ...(props.formalLedgerOnly
+      ? {}
+      : {
+          view: {
+            type: "enum",
+            state: activeTab,
+            allowed: ["formal_ledger", "my_drafts", "returned_for_revision", "ended"],
+            defaultValue: "formal_ledger",
+            parse: routeLifecycleView,
+            keepDefault: true,
+            debounceMs: 0
+          }
+        }),
     q: { type: "string", state: syncedKeyword },
     status: { type: "string", state: syncedStatus, debounceMs: 0 },
     page: { type: "page", state: syncedPage }
   },
   onExternalSync: () => {
+    syncingExternalContractQuery = true;
     if (!showFullFormalLedger.value) {
       void loadContractLifecycleLedger();
     }
+    queueMicrotask(() => {
+      syncingExternalContractQuery = false;
+    });
   }
 });
 
@@ -1088,23 +1106,21 @@ async function loadFormalProjects() {
 }
 
 watch(() => route.query.project, applyRouteProjectFilter, { immediate: true });
-watch([() => props.formalLedgerOnly, () => route.query.view], ([formal, value], [previousFormal]) => {
-  const next = routeLifecycleView(value);
-  if (activeTab.value !== next) {
-    activeTab.value = next;
-  } else if (formal !== previousFormal) {
+watch(() => props.formalLedgerOnly, (formal, previousFormal) => {
+  if (formal) {
+    activeTab.value = "formal_ledger";
+  }
+  if (formal !== previousFormal) {
     lifecycleMeta.value.page = 1;
     void loadContractLedger();
   }
   if (formal && !previousFormal) void loadFormalProjects();
 });
 watch(contractPreferenceStorageKey, loadContractColumnPreferences, { immediate: true });
-watch(activeTab, (tab) => {
+watch(activeTab, () => {
+  if (syncingExternalContractQuery) return;
   lifecycleMeta.value.page = 1;
   void loadContractLifecycleLedger();
-  if (!props.formalLedgerOnly && route.query.view !== tab) {
-    void router.replace({ query: { ...route.query, view: tab } });
-  }
 });
 watch(canManageContracts, (allowed) => {
   if (allowed || activeTab.value !== "my_drafts") return;
@@ -1119,7 +1135,7 @@ let relationshipLedgerObserver: IntersectionObserver | null = null;
 
 onMounted(() => {
   if (!props.formalLedgerOnly && route.query.view !== activeTab.value) {
-    void router.replace({ query: { ...route.query, view: activeTab.value } });
+    contractUrlSync.flush();
   }
   if (!showFullFormalLedger.value) {
     void loadContractLedger();

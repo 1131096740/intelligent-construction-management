@@ -450,16 +450,30 @@ const syncedSettlementPage = computed({
     lifecycleMeta.value.page = value;
   }
 });
-useUrlQuerySync({
+let syncingExternalSettlementQuery = false;
+const settlementUrlSync = useUrlQuerySync({
   route,
   router,
   fields: {
+    view: {
+      type: "enum",
+      state: activeView,
+      allowed: Array.from(lifecycleViewValues),
+      defaultValue: "all",
+      parse: routeLifecycleView,
+      keepDefault: true,
+      debounceMs: 0
+    },
     q: { type: "string", state: toRef(settlementFilters, "keyword") },
     status: { type: "string", state: toRef(settlementFilters, "settlementStatus"), debounceMs: 0 },
     page: { type: "page", state: syncedSettlementPage }
   },
   onExternalSync: () => {
+    syncingExternalSettlementQuery = true;
     void loadSettlementLedger();
+    queueMicrotask(() => {
+      syncingExternalSettlementQuery = false;
+    });
   }
 });
 const signedLedgerText = computed(() => {
@@ -663,24 +677,15 @@ function statusTagTheme(tone: SettlementTone) {
 
 watch(() => route.query.project, applyRouteProjectFilter, { immediate: true });
 watch(settlementPreferenceStorageKey, loadSettlementColumnPreferences, { immediate: true });
-watch(
-  () => route.query.view,
-  (value) => {
-    const next = routeLifecycleView(value);
-    if (next !== activeView.value) activeView.value = next;
-  }
-);
-watch(activeView, (view) => {
+watch(activeView, () => {
+  if (syncingExternalSettlementQuery) return;
   lifecycleMeta.value.page = 1;
-  if (route.query.view !== view) {
-    void router.replace({ query: { ...route.query, view } });
-  }
   void loadSettlementLedger();
 });
 
 onMounted(() => {
   if (route.query.view !== activeView.value) {
-    void router.replace({ query: { ...route.query, view: activeView.value } });
+    settlementUrlSync.flush();
   }
   void loadSettlementLedger();
   void loadSignedSettlementSummary();

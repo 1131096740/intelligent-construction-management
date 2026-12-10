@@ -2525,6 +2525,26 @@ watch(
   { immediate: true }
 );
 
+watch(
+  () => [route.query.projectId, route.query.tab] as const,
+  ([rawProjectId, rawTab]) => {
+    if (loadingProjects.value || projectSwitching.value) return;
+    const requestedTab = typeof rawTab === "string" ? rawTab.trim() : "";
+    const resolvedTab = requestedTab && VALID_OPERATING_TABS.has(requestedTab) ? requestedTab : "overview";
+    if (resolvedTab !== activeTab.value) {
+      activeTab.value = resolvedTab;
+    }
+    const requestedProject = typeof rawProjectId === "string" ? rawProjectId.trim() : "";
+    if (
+      requestedProject &&
+      requestedProject !== selectedProjectId.value &&
+      projects.value.some((project) => project.id === requestedProject)
+    ) {
+      void requestProjectChange(requestedProject);
+    }
+  }
+);
+
 onMounted(() => {
   void loadProjects();
   if (!relationshipLedgerMounted.value && relationshipLedgerAnchor.value && typeof IntersectionObserver !== "undefined") {

@@ -86,5 +86,10 @@ describe("business-glossary and JgBusinessHelp (#675 M3)", () => {
 
     const summary = fs.readFileSync(path.join(srcRoot, "components/BusinessStatusSummary.vue"), "utf8");
     expect(summary).toContain("<JgBusinessHelp");
+
+    const helpSource = fs.readFileSync(path.join(srcRoot, "components/JgBusinessHelp.vue"), "utf8");
+    expect(helpSource).toContain("@media (pointer: coarse)");
+    expect(helpSource).toContain("min-width: 44px");
+    expect(helpSource).toContain("height: 44px");
   });
 });

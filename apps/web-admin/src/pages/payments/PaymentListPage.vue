@@ -575,16 +575,30 @@ const syncedPaymentPage = computed({
     lifecycleMeta.value.page = value;
   }
 });
-useUrlQuerySync({
+let syncingExternalPaymentQuery = false;
+const paymentUrlSync = useUrlQuerySync({
   route,
   router,
   fields: {
+    view: {
+      type: "enum",
+      state: activeView,
+      allowed: ["formal_ledger", "my_drafts", "returned_for_revision", "ended"],
+      defaultValue: "formal_ledger",
+      parse: routeLifecycleView,
+      keepDefault: true,
+      debounceMs: 0
+    },
     q: { type: "string", state: toRef(paymentFilters, "keyword") },
     status: { type: "string", state: toRef(paymentFilters, "status"), debounceMs: 0 },
     page: { type: "page", state: syncedPaymentPage }
   },
   onExternalSync: () => {
+    syncingExternalPaymentQuery = true;
     void loadPaymentLedger();
+    queueMicrotask(() => {
+      syncingExternalPaymentQuery = false;
+    });
   }
 });
 const filterOptions = computed(() => paymentLedgerFilterOptions(paymentLedgerRows.value));
@@ -864,22 +878,15 @@ function statusTagTheme(tone: PaymentTone) {
 
 watch(() => route.query.project, applyRouteProjectFilter, { immediate: true });
 watch(paymentPreferenceStorageKey, loadPaymentColumnPreferences, { immediate: true });
-watch(
-  () => route.query.view,
-  (value) => {
-    const next = routeLifecycleView(value);
-    if (next !== activeView.value) activeView.value = next;
-  }
-);
-watch(activeView, (view) => {
+watch(activeView, () => {
+  if (syncingExternalPaymentQuery) return;
   lifecycleMeta.value.page = 1;
-  if (route.query.view !== view) void router.replace({ query: { ...route.query, view } });
   void loadPaymentLedger();
 });
 
 onMounted(async () => {
   if (route.query.view !== activeView.value) {
-    void router.replace({ query: { ...route.query, view: activeView.value } });
+    paymentUrlSync.flush();
   }
   try {
     const projects = await fetchProjects();

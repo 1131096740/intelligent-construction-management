@@ -39,6 +39,7 @@ const dateTo = ref("");
 const type = ref<FundFlowType | "">("");
 const page = ref(1);
 const pageSize = 100;
+let syncingExternalFundFlowQuery = false;
 useUrlQuerySync({
   route,
   router,
@@ -51,6 +52,13 @@ useUrlQuerySync({
       debounceMs: 0
     },
     page: { type: "page", state: page }
+  },
+  onExternalSync: () => {
+    syncingExternalFundFlowQuery = true;
+    void load();
+    queueMicrotask(() => {
+      syncingExternalFundFlowQuery = false;
+    });
   }
 });
 const fundFlowPageTotals = computed(() => {
@@ -274,6 +282,7 @@ watch([projectId], async () => {
   await Promise.all([loadCompanies(), load()]);
 });
 watch([companyEntityId, dateFrom, dateTo, type], () => {
+  if (syncingExternalFundFlowQuery) return;
   if (suppressCompanyFilterWatch) {
     suppressCompanyFilterWatch = false;
     return;

@@ -103,6 +103,7 @@
   --jg-layout-sidebar-width: 220px;
   --jg-layout-sidebar-collapsed-width: 56px;
   --jg-layout-header-height: 52px;
+  --jg-layout-mobile-bottom-nav-height: 56px;
   --jg-layout-content-padding: clamp(var(--jg-space-lg), 1.2vw, var(--jg-space-lg-plus));
   --jg-layout-content-padding-compact: 12px;
   --jg-layout-readable-line: 52ic;

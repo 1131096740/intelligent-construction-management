@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearAllApiReadCaches, createReadCacheFetch } from "../api/read-cache";
 import {
   COUNTERPARTY_BANK_AUTOFILL_HINT,
   applyCounterpartyBankAutoFill,
@@ -127,6 +128,43 @@ describe("counterparty-bank-autofill (#675 M3)", () => {
     const fallback = await fetchCounterpartyBankInfo("party-2", failing);
     expect(fallback.bankName).toBe("");
     expect(fallback.bankAccount).toBe("");
+  });
+
+  it("clears partyBankCache automatically on clearAllApiReadCaches (logout/switch) and /business-parties mutations, and guards in-flight logout races", async () => {
+    const fetcherA = vi.fn(async () => ({
+      versions: [{ snapshot: { bankName: "中国银行", bankAccountNo: "62220001" } }]
+    }));
+    await fetchCounterpartyBankInfo("party-sec-1", fetcherA);
+    expect(fetcherA).toHaveBeenCalledTimes(1);
+
+    // Logout / session clear wipes partyBankCache so the next account cannot read stale data
+    clearAllApiReadCaches();
+    await fetchCounterpartyBankInfo("party-sec-1", fetcherA);
+    expect(fetcherA).toHaveBeenCalledTimes(2);
+
+    // Mutating /business-parties invalidates partyBankCache automatically
+    const cachedFetch = createReadCacheFetch(
+      async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      () => "session-1"
+    );
+    await cachedFetch("/business-parties/party-sec-1", { method: "PATCH", body: "{}" });
+    await fetchCounterpartyBankInfo("party-sec-1", fetcherA);
+    expect(fetcherA).toHaveBeenCalledTimes(3);
+
+    // In-flight fetch started before clearAllApiReadCaches must not repopulate cache after logout
+    let resolveInFlight!: (value: unknown) => void;
+    const slowFetcher = vi.fn(() => new Promise((resolve) => { resolveInFlight = resolve; }));
+    const pending = fetchCounterpartyBankInfo("party-race", slowFetcher);
+    clearAllApiReadCaches();
+    resolveInFlight({ versions: [{ snapshot: { bankName: "旧账号银行", bankAccountNo: "9999" } }] });
+    await pending;
+
+    const nextAccountFetcher = vi.fn(async () => ({
+      versions: [{ snapshot: { bankName: "新账号银行", bankAccountNo: "8888" } }]
+    }));
+    const afterLogout = await fetchCounterpartyBankInfo("party-race", nextAccountFetcher);
+    expect(nextAccountFetcher).toHaveBeenCalledTimes(1);
+    expect(afterLogout.bankName).toBe("新账号银行");
   });
 
   it("is integrated on major counterparty forms with the quiet auto-fill hint", () => {

@@ -47,9 +47,10 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
     expect(hiddenHtml).not.toContain("jg-mobile-sticky-bar");
   });
 
-  it("enforces < 768px mobile display, safe-area inset, >= 44px tap targets, and print hiding", () => {
+  it("enforces < 768px mobile display, non-overlapping bottom nav offset, safe-area inset, >= 44px tap targets, and print hiding", () => {
     const source = readSrc("components/JgMobileStickyActionBar.vue");
     expect(source).toContain("@media (max-width: 767px)");
+    expect(source).toContain("var(--jg-layout-mobile-bottom-nav-height");
     expect(source).toContain("env(safe-area-inset-bottom)");
     expect(source).toContain("min-height: 44px");
     expect(source).toContain("var(--jg-bg-panel)");
@@ -75,10 +76,12 @@ describe("JgMobileStickyActionBar and live todo badge (#675 M3)", () => {
     }
   });
 
-  it("exposes live ApprovalCenter todo badge on both desktop and mobile navigation from useWorkItemsStore", () => {
+  it("exposes live ApprovalCenter todo badge and immediately restores persisted sidebarCollapsed state on reload", () => {
     const layout = readSrc("app/AdminLayout.vue");
     expect(layout).toContain('navigationBadgeCounts.value["/审批中心"]');
     expect(layout).toContain(':count="approvalTodoCount"');
     expect(layout).not.toContain('!["/首页", "/审批中心"].includes(path)');
+    expect(layout).toContain("const sidebarCollapsed = ref(readSidebarCollapsed(auth.user?.id));");
+    expect(layout).toContain("sidebarCollapsed.value = readSidebarCollapsed(auth.user?.id);");
   });
 });

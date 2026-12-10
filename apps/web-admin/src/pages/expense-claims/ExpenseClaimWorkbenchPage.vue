@@ -199,6 +199,7 @@ function normalizeClaimTypeParam(value: unknown): "" | "reimbursement" | "incide
 const claimType = ref<"" | "reimbursement" | "incidental_expense" | "loan">(
   normalizeClaimTypeParam(route.query.type) || (returnQuery?.claimType ?? "")
 );
+let syncingExternalExpenseQuery = false;
 useUrlQuerySync({
   route,
   router,
@@ -222,7 +223,11 @@ useUrlQuerySync({
     page: { type: "page", state: currentPage }
   },
   onExternalSync: () => {
+    syncingExternalExpenseQuery = true;
     void loadWorkbench(currentPage.value);
+    queueMicrotask(() => {
+      syncingExternalExpenseQuery = false;
+    });
   }
 });
 const expensePageFootData = computed(() => {
@@ -628,17 +633,12 @@ async function confirmExport() {
   }
 }
 
-watch(view, () => void loadWorkbench(1));
-watch(claimType, () => void loadWorkbench(1));
-watch(
-  () => route.query.type,
-  (nextType) => {
-    const normalized = normalizeClaimTypeParam(nextType);
-    if (normalized !== claimType.value && nextType !== undefined) {
-      claimType.value = normalized;
-    }
-  }
-);
+watch(view, () => {
+  if (!syncingExternalExpenseQuery) void loadWorkbench(1);
+});
+watch(claimType, () => {
+  if (!syncingExternalExpenseQuery) void loadWorkbench(1);
+});
 watch(preferenceKey, loadPreferences, { immediate: true });
 onMounted(async () => {
   void loadWorkbench(currentPage.value);

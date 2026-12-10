@@ -90,7 +90,7 @@ const emit = defineEmits<{
 @media (max-width: 767px) {
   .jg-mobile-sticky-bar__spacer {
     display: block;
-    height: calc(88px + env(safe-area-inset-bottom));
+    height: calc(96px + var(--jg-layout-mobile-bottom-nav-height, 56px));
     flex-shrink: 0;
   }
 
@@ -98,12 +98,12 @@ const emit = defineEmits<{
     position: fixed;
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: var(--jg-layout-mobile-bottom-nav-height, 56px);
     z-index: 40;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--jg-space-xs);
-    padding: var(--jg-space-sm) var(--jg-space-md) calc(var(--jg-space-sm) + env(safe-area-inset-bottom));
+    padding: var(--jg-space-sm) var(--jg-space-md);
     background: var(--jg-bg-panel);
     border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   }
@@ -134,6 +134,16 @@ const emit = defineEmits<{
 
   :global(html[data-keyboard="open"]) .jg-mobile-sticky-bar {
     display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .jg-mobile-sticky-bar__spacer {
+    height: calc(96px + var(--jg-layout-mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom));
+  }
+
+  .jg-mobile-sticky-bar {
+    bottom: calc(var(--jg-layout-mobile-bottom-nav-height, 56px) + env(safe-area-inset-bottom));
   }
 }
 

@@ -39,5 +39,10 @@ describe("executive @media print stylesheet (#675 M3)", () => {
     expect(printCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(printCss).not.toMatch(/\brgba?\s*\(/i);
     expect(printCss).not.toMatch(/box-shadow\s*:/i);
+    // Multi-page ledger wrappers must NOT be forced into break-inside: avoid
+    const breakAvoidBlocks = printCss.match(/[^{}]+\{[^}]*break-inside:\s*avoid[^}]*\}/gu) ?? [];
+    for (const block of breakAvoidBlocks) {
+      expect(block).not.toContain(".jg-ledger-card");
+    }
   });
 });

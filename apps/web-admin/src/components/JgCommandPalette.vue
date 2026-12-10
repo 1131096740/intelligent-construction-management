@@ -4,10 +4,10 @@ import type { RoleKey } from "@jiangkong/shared-domain";
 import { useRouter } from "vue-router";
 import {
   buildAuthorizedCommandItems,
+  groupCommandPaletteItems,
   isCommandPaletteShortcut,
   readRecentCommandRecords,
-  type CommandPaletteItem,
-  type CommandPaletteItemKind
+  type CommandPaletteItem
 } from "../lib/command-palette";
 import { openRouteInNewTab } from "../lib/new-tab-navigation";
 import type { AdminNavigationItem } from "../routes/route-records";
@@ -47,40 +47,16 @@ const items = computed(() =>
   })
 );
 
-const groupedSections = computed(() => {
-  const labels: Record<CommandPaletteItemKind, string> = {
-    recent: "最近访问单据",
-    quick_create: "快捷新建单据",
-    navigation: "业务导航",
-    global_search: "全局搜索"
-  };
-  const order: CommandPaletteItemKind[] = ["recent", "quick_create", "navigation", "global_search"];
-  const sections: Array<{
-    kind: CommandPaletteItemKind;
-    label: string;
-    entries: Array<{ item: CommandPaletteItem; flatIndex: number }>;
-  }> = [];
-
-  for (const kind of order) {
-    const entries: Array<{ item: CommandPaletteItem; flatIndex: number }> = [];
-    items.value.forEach((item, flatIndex) => {
-      if (item.kind === kind) {
-        entries.push({ item, flatIndex });
-      }
-    });
-    if (entries.length) {
-      sections.push({ kind, label: labels[kind], entries });
-    }
-  }
-  return sections;
-});
+const groupedPalette = computed(() => groupCommandPaletteItems(items.value));
+const groupedSections = computed(() => groupedPalette.value.sections);
+const visualItems = computed<CommandPaletteItem[]>(() => groupedPalette.value.visualItems);
 
 const activeOptionId = computed(() => {
-  const current = items.value[activeIndex.value];
+  const current = visualItems.value[activeIndex.value];
   return current ? `jg-cmd-opt-${activeIndex.value}` : undefined;
 });
 
-watch(items, (nextItems) => {
+watch(visualItems, (nextItems) => {
   if (!nextItems.length) {
     activeIndex.value = 0;
     return;
@@ -132,22 +108,22 @@ function handlePaletteKeydown(event: KeyboardEvent) {
     close();
     return;
   }
-  if (!items.value.length) return;
+  if (!visualItems.value.length) return;
   if (event.key === "ArrowDown") {
     event.preventDefault();
-    activeIndex.value = (activeIndex.value + 1) % items.value.length;
+    activeIndex.value = (activeIndex.value + 1) % visualItems.value.length;
     scrollActiveIntoView();
     return;
   }
   if (event.key === "ArrowUp") {
     event.preventDefault();
-    activeIndex.value = (activeIndex.value - 1 + items.value.length) % items.value.length;
+    activeIndex.value = (activeIndex.value - 1 + visualItems.value.length) % visualItems.value.length;
     scrollActiveIntoView();
     return;
   }
   if (event.key === "Enter") {
     event.preventDefault();
-    const target = items.value[activeIndex.value];
+    const target = visualItems.value[activeIndex.value];
     if (target) {
       selectItem(target);
     }
@@ -191,7 +167,7 @@ onBeforeUnmount(() => {
     :header="false"
     :footer="false"
     :close-btn="false"
-    width="min(620px, calc(100vw - 24px))"
+    width="min(620px, calc(100dvw - 24px))"
     placement="top"
     @close="close"
     @update:visible="(val: boolean) => emit('update:visible', val)"

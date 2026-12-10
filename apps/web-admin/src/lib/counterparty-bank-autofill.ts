@@ -1,3 +1,5 @@
+import { onApiMutation, onApiReadCacheClear } from "../api/read-cache";
+
 export const COUNTERPARTY_BANK_AUTOFILL_HINT = "已自动带出往来单位默认账户信息";
 
 export interface CounterpartyBankInfo {
@@ -205,10 +207,19 @@ export function isPayeeAccountNameMismatch(
 }
 
 const partyBankCache = new Map<string, CounterpartyBankInfo>();
+let partyBankCacheEpoch = 0;
 
 export function clearCounterpartyBankCache() {
+  partyBankCacheEpoch += 1;
   partyBankCache.clear();
 }
+
+onApiReadCacheClear(clearCounterpartyBankCache);
+onApiMutation((pathname) => {
+  if (pathname.startsWith("/business-parties")) {
+    clearCounterpartyBankCache();
+  }
+});
 
 export async function fetchCounterpartyBankInfo(
   partyId: string,
@@ -222,6 +233,7 @@ export async function fetchCounterpartyBankInfo(
   if (cached) {
     return { ...cached };
   }
+  const requestEpoch = partyBankCacheEpoch;
   try {
     const load =
       fetcher ??
@@ -231,7 +243,9 @@ export async function fetchCounterpartyBankInfo(
       });
     const detail = await load(normalizedId);
     const info = extractCounterpartyBankInfo(detail);
-    partyBankCache.set(normalizedId, info);
+    if (requestEpoch === partyBankCacheEpoch) {
+      partyBankCache.set(normalizedId, info);
+    }
     return { ...info };
   } catch {
     return extractCounterpartyBankInfo(null);

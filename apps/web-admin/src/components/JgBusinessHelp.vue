@@ -131,9 +131,9 @@ function handleClick(event: MouseEvent) {
 
 @media (pointer: coarse) {
   .jg-business-help {
-    width: 36px;
-    min-width: 36px;
-    height: 36px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
   }
 }
 </style>

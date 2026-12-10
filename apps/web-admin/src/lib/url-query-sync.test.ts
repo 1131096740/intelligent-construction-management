@@ -174,6 +174,74 @@ describe("url-query-sync (#675 M3)", () => {
     scope.stop();
   });
 
+  it("suppresses self-echo without clobbering trailing whitespace or concurrent typing, and coalesces simultaneous view+page updates into one router.replace", async () => {
+    vi.useFakeTimers();
+    const route = reactive({
+      path: "/合同工作台",
+      query: { view: "formal_ledger", page: "2" } as LocationQuery,
+      hash: ""
+    });
+    const pendingReplaces: Array<() => void> = [];
+    const replace = vi.fn((target: { query?: LocationQuery }) => {
+      const next = { ...(target.query ?? {}) };
+      return new Promise<void>((resolve) => {
+        pendingReplaces.push(() => {
+          route.query = next;
+          resolve();
+        });
+      });
+    });
+
+    const view = ref<"formal_ledger" | "my_drafts">("formal_ledger");
+    const keyword = ref("");
+    const page = ref(1);
+    const onExternalSync = vi.fn();
+
+    const scope = effectScope();
+    scope.run(() => {
+      useUrlQuerySync({
+        route,
+        router: { replace } as unknown as Parameters<typeof useUrlQuerySync>[0]["router"],
+        fields: {
+          view: {
+            type: "enum",
+            state: view,
+            allowed: ["formal_ledger", "my_drafts"],
+            defaultValue: "formal_ledger",
+            keepDefault: true,
+            debounceMs: 0
+          },
+          q: { type: "string", state: keyword, debounceMs: 200 },
+          page: { type: "page", state: page, debounceMs: 0 }
+        },
+        onExternalSync
+      });
+    });
+
+    // Simultaneous tab switch + page reset coalesces into ONE router.replace
+    view.value = "my_drafts";
+    page.value = 1;
+    await nextTick();
+    expect(replace).toHaveBeenCalledTimes(1);
+    pendingReplaces.shift()?.();
+    await nextTick();
+    expect(route.query).toEqual({ view: "my_drafts" });
+    expect(onExternalSync).not.toHaveBeenCalled();
+
+    // Typing with trailing whitespace + continuing to type while async router.replace resolves must not clobber input
+    keyword.value = "钢材 ";
+    vi.advanceTimersByTime(210);
+    expect(replace).toHaveBeenCalledTimes(2);
+    // User continues typing before async router.replace lands
+    keyword.value = "钢材 螺纹";
+    pendingReplaces.shift()?.();
+    await nextTick();
+    expect(keyword.value).toBe("钢材 螺纹");
+    expect(onExternalSync).not.toHaveBeenCalled();
+
+    scope.stop();
+  });
+
   it("is wired across all 7 core ledgers", () => {
     const ledgers = [
       "pages/contracts/ContractListPage.vue",

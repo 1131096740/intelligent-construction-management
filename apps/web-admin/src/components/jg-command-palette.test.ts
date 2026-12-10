@@ -8,6 +8,7 @@ import {
   buildAuthorizedCommandItems,
   classifyRecentRecordPath,
   clearRecentCommandRecords,
+  groupCommandPaletteItems,
   isCommandPaletteShortcut,
   readRecentCommandRecords,
   recordRecentCommandRecord,
@@ -156,5 +157,40 @@ describe("command palette logic and component (#675 M3)", () => {
     expect(layoutSource).toContain("<JgCommandPalette");
     expect(layoutSource).toContain("clearRecentCommandRecords()");
     expect(layoutSource).toContain("recordRecentCommandRecord");
+  });
+
+  it("keeps ArrowDown/ArrowUp visual order strictly sequential across multi-section search queries and uses 100dvw dialog width", () => {
+    const rawItems = buildAuthorizedCommandItems({
+      roleKeys: ["contract_director"],
+      globalRoleKeys: ["contract_director"],
+      recentRecords: [
+        {
+          path: "/合同管理/c-101",
+          title: "一期钢筋合同",
+          subtitle: "合同详情",
+          visitedAt: Date.now()
+        }
+      ],
+      query: "合同"
+    });
+    const { sections, visualItems } = groupCommandPaletteItems(rawItems);
+    expect(sections.map((section) => section.kind)).toEqual([
+      "recent",
+      "quick_create",
+      "navigation",
+      "global_search"
+    ]);
+    const flattened = sections.flatMap((section) => section.entries);
+    expect(flattened.map((entry) => entry.flatIndex)).toEqual(
+      Array.from({ length: visualItems.length }, (_, idx) => idx)
+    );
+    expect(flattened.map((entry) => entry.item.id)).toEqual(
+      visualItems.map((item) => item.id)
+    );
+
+    const paletteSource = fs.readFileSync(path.join(srcRoot, "components/JgCommandPalette.vue"), "utf8");
+    expect(paletteSource).toContain("100dvw");
+    expect(paletteSource).not.toContain("100vw");
+    expect(paletteSource).toContain("visualItems.value[activeIndex.value]");
   });
 });

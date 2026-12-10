@@ -72,10 +72,9 @@
     display: block !important;
   }
 
-  /* Prevent card/summary/approval blocks from splitting awkwardly across pages */
+  /* Prevent compact summary/approval cards from splitting awkwardly across pages (keep ledger containers multi-page) */
   .t-card,
   .jg-surface-panel,
-  .jg-ledger-card,
   .jg-ledger-summary-bar,
   .content-panel,
   .approval-progress-panel,
