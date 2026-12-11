@@ -5,6 +5,12 @@
       description="查看业务场景及其已发布模板映射。"
     >
       <template #actions>
+        <t-tag
+          size="small"
+          variant="light"
+        >
+          只读查阅
+        </t-tag>
         <t-button
           variant="outline"
           size="small"
@@ -14,11 +20,6 @@
         </t-button>
       </template>
     </BusinessPageHeader>
-    <t-alert
-      theme="info"
-      title="上线准备期间暂为只读"
-      message="场景与映射只读；新增、编辑、启停和映射调整入口暂不开放，合同仅使用已发布模板。"
-    />
     <t-alert
       v-if="message"
       theme="error"

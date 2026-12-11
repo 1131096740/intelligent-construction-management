@@ -201,6 +201,7 @@ watch(() => [props.instanceId, props.businessType, props.businessId, props.refre
   >
     <div class="approval-progress__head">
       <h2>完整审批进度</h2>
+      <!-- ui-rules-ignore: async-status-poll; 审批并发状态核对与 e2e/approval-progress.e2e.ts 强依赖手动拉取最新进度 -->
       <t-button
         variant="text"
         :loading="loading"

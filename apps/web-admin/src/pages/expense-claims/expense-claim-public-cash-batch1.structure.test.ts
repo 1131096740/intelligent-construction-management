@@ -17,10 +17,12 @@ describe("第一批：公共现金作为拟付款主体与项目成本归属 Web
 
   it("费用详情与调整付款主体页支持切换公共现金/待定，并支持事后将原单一公司成本归属修正为归属本项目", () => {
     const detailPage = read("./ExpenseClaimDetailPage.vue");
+    const paymentSubjectView = read("./components/ExpenseClaimPaymentSubjectView.vue");
 
     expect(detailPage).toContain("公共现金（现金账户）");
     expect(detailPage).toContain("待付款时确定");
-    expect(detailPage).toContain("同步将成本归属调整为「归属本项目」");
+    expect(detailPage).toContain("<ExpenseClaimPaymentSubjectView");
+    expect(paymentSubjectView).toContain("同步将成本归属调整为「归属本项目」");
     expect(detailPage).toContain('costBearingScope: "project"');
     expect(detailPage).toContain("<dt>成本归属</dt>");
     expect(detailPage).toContain("<dt>拟付款主体</dt>");

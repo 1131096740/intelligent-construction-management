@@ -3,7 +3,6 @@ import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
-import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin } from "tdesign-vue-next";
@@ -35,7 +34,9 @@ import {
 import { formatUnknownApiError } from "../../api/error-message";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
@@ -110,13 +111,26 @@ const fundExecutionLeaveGuard = useUnsavedChangesGuard({
 });
 
 const columns = [
-  { colKey: "caseLabel", title: "业务案件", width: 240, fixed: "left" as const },
-  { colKey: "observationSummary", title: "已核验银行流水", minWidth: 280 },
+  { colKey: "caseLabel", title: "业务案件", width: 220 },
+  { colKey: "observationSummary", title: "已核验银行流水", minWidth: 260 },
+  { colKey: "amountCents", title: "金额（元）", width: 150, align: "right" as const },
   { colKey: "reason", title: "办理原因", minWidth: 180 },
   { colKey: "classificationSummary", title: "正式分类", minWidth: 220 },
   { colKey: "status", title: "状态", width: 110 },
   { colKey: "updatedAt", title: "更新时间", width: 165 },
-  { colKey: "actions", title: "操作", width: 100, fixed: "right" as const }
+  { colKey: "actions", title: "操作", width: 120, fixed: "right" as const }
+];
+
+type ExecutionStatusTab = "all" | "draft" | "submitted" | "confirmed";
+const activeStatusTab = ref<ExecutionStatusTab>("all");
+const keyword = ref("");
+const directionFilter = ref<"" | "流入" | "流出">("");
+const dateFrom = ref("");
+const dateTo = ref("");
+const directionOptions = [
+  { label: "全部方向", value: "" },
+  { label: "流入", value: "流入" },
+  { label: "流出", value: "流出" }
 ];
 
 const createModeOptions = [
@@ -147,6 +161,86 @@ const caseSummary = computed(() => ({
   submitted: cases.value.filter(({ status }) => status === "submitted").length,
   confirmed: cases.value.filter(({ status }) => status === "confirmed").length
 }));
+const statusTabs = computed(() => [
+  { value: "all", label: "全部", count: caseSummary.value.total },
+  { value: "draft", label: "可修改草稿", count: caseSummary.value.draft },
+  { value: "submitted", label: "审批中", count: caseSummary.value.submitted },
+  { value: "confirmed", label: "已确认", count: caseSummary.value.confirmed }
+]);
+const filteredCases = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  return cases.value.filter((row) => {
+    if (activeStatusTab.value !== "all" && row.status !== activeStatusTab.value) {
+      return false;
+    }
+    if (directionFilter.value && row.directionLabel !== directionFilter.value) {
+      return false;
+    }
+    const occurredDate = row.occurredAt ? row.occurredAt.slice(0, 10) : "";
+    if (dateFrom.value && occurredDate && occurredDate < dateFrom.value) {
+      return false;
+    }
+    if (dateTo.value && occurredDate && occurredDate > dateTo.value) {
+      return false;
+    }
+    if (!kw) return true;
+    const haystack = [
+      row.caseLabel,
+      row.observationSummary,
+      row.reason ?? "",
+      row.classificationSummary ?? "",
+      row.directionLabel,
+      row.statusLabel
+    ]
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(kw);
+  });
+});
+const hasActiveFilters = computed(
+  () =>
+    Boolean(keyword.value.trim()) ||
+    Boolean(directionFilter.value) ||
+    Boolean(dateFrom.value) ||
+    Boolean(dateTo.value)
+);
+const activeFilterChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (directionFilter.value) {
+    chips.push({ key: "direction", label: "方向", valueLabel: directionFilter.value });
+  }
+  if (dateFrom.value) {
+    chips.push({ key: "dateFrom", label: "开始日期", valueLabel: dateFrom.value });
+  }
+  if (dateTo.value) {
+    chips.push({ key: "dateTo", label: "结束日期", valueLabel: dateTo.value });
+  }
+  return chips;
+});
+const ledgerCountText = computed(() =>
+  hasActiveFilters.value || activeStatusTab.value !== "all"
+    ? `匹配 ${filteredCases.value.length} / ${cases.value.length} 条案件`
+    : `共 ${cases.value.length} 条案件`
+);
+function resetFilters() {
+  keyword.value = "";
+  directionFilter.value = "";
+  dateFrom.value = "";
+  dateTo.value = "";
+}
+function removeFilterChip(key: string) {
+  if (key === "direction") directionFilter.value = "";
+  if (key === "dateFrom") dateFrom.value = "";
+  if (key === "dateTo") dateTo.value = "";
+}
+const primaryDetailAction = computed<PendingAction | null>(() => {
+  const row = selectedCase.value;
+  if (!row) return null;
+  if (actionEnabled(row, "confirm_case")) return "confirm_case";
+  if (actionEnabled(row, "approve")) return "approve";
+  if (actionEnabled(row, "submit_case")) return "submit_case";
+  return null;
+});
 const selectedCaseCanClassify = computed(() =>
   selectedCase.value ? caseAllowsClassification(selectedCase.value) : false
 );
@@ -671,7 +765,7 @@ function dateTime(value: string) {
 }
 
 const createPurpose = ref<HTMLElement | null>(null);
-const mobileCases = computed(() => cases.value.map((row) => ({
+const mobileCases = computed(() => filteredCases.value.map((row) => ({
   id: row.caseRef,
   title: row.caseLabel,
   meta: row.observationSummary,
@@ -718,6 +812,7 @@ function statusTone(row: FundExecutionCaseListItem) {
   <JgWorkbenchShell
     class="fund-execution-workbench"
     title="银行流水认领"
+    skeleton="ledger"
   >
     <template #actions>
       <ApprovalDocumentDownload
@@ -728,7 +823,7 @@ function statusTone(row: FundExecutionCaseListItem) {
       />
       <t-button
         theme="primary"
-        size="small"
+        size="medium"
         @click="openCreateDrawer"
       >
         新建流水认领单
@@ -742,37 +837,78 @@ function statusTone(row: FundExecutionCaseListItem) {
       :message="errorMessage"
     />
 
-    <section class="jg-ledger-card fund-execution-ledger">
-      <div class="jg-ledger-card__tabs fund-execution-ledger__head">
-        <div class="fund-execution-tabs">
-          <span class="fund-execution-tab fund-execution-tab--active">流水认领台账</span>
-        </div>
-        <div class="fund-execution-metrics">
-          <span>全部 <strong>{{ caseSummary.total }}</strong></span>
-          <span>可修改草稿 <strong>{{ caseSummary.draft }}</strong></span>
-          <span>审批中 <strong class="tone-warning">{{ caseSummary.submitted }}</strong></span>
-          <span>已确认 <strong class="tone-success">{{ caseSummary.confirmed }}</strong></span>
-        </div>
-      </div>
+    <JgLedgerCard
+      v-model:active-tab="activeStatusTab"
+      class="fund-execution-ledger"
+      :tabs="statusTabs"
+      title="流水认领台账"
+      :count-text="ledgerCountText"
+      table-width-mode="wide"
+      aria-label="银行流水认领台账"
+    >
+      <template #toolbar>
+        <JgFilterBar
+          v-model:keyword="keyword"
+          filter-mode="client-all"
+          embedded
+          keyword-placeholder="搜索案件名称 / 银行流水 / 办理原因 / 分类"
+          keyword-aria-label="搜索银行流水认领案件"
+          :active-chips="activeFilterChips"
+          :has-active-filters="hasActiveFilters"
+          :show-reset="true"
+          :loading="loading"
+          @reset="resetFilters"
+          @remove-chip="removeFilterChip"
+        >
+          <template #primary>
+            <div class="fund-execution-filter-field">
+              <t-select
+                v-model="directionFilter"
+                :options="directionOptions"
+                size="medium"
+                aria-label="按流水方向筛选"
+              />
+            </div>
+            <div class="fund-execution-filter-field">
+              <t-date-picker
+                v-model="dateFrom"
+                clearable
+                size="medium"
+                placeholder="开始日期"
+                aria-label="发生开始日期"
+              />
+            </div>
+            <div class="fund-execution-filter-field">
+              <t-date-picker
+                v-model="dateTo"
+                clearable
+                size="medium"
+                placeholder="结束日期"
+                aria-label="发生结束日期"
+              />
+            </div>
+          </template>
+        </JgFilterBar>
+      </template>
 
       <JgResultState
         :loading="loading"
-        :has-results="cases.length > 0"
+        :has-results="filteredCases.length > 0"
         :error="''"
         empty-title="暂无资金执行案件"
-        empty-description="请从已核验且尚未认领的银行流水候选创建案件。"
+        empty-description="请从已核验且尚未认领的银行流水候选创建案件，或调整筛选条件。"
         @retry="loadWorkbench"
       >
         <div
           v-if="!isMobile"
-          class="jg-table-region jg-table-region--wide jg-desktop-record-list"
+          class="jg-desktop-record-list"
         >
           <t-table
             row-key="caseRef"
             size="small"
             table-layout="fixed"
             :columns="columns"
-            :data="cases"
+            :data="filteredCases"
             :loading="loading"
             :scroll="{ x: 1460 }"
             horizontal-scroll-affixed-bottom
@@ -788,8 +924,16 @@ function statusTone(row: FundExecutionCaseListItem) {
             <template #observationSummary="{ row }">
               <div class="fund-execution-workbench__observation">
                 <span>{{ row.observationSummary }}</span>
-                <small>{{ row.directionLabel }} · {{ amountText(row.amountCents) }} · {{ dateTime(row.occurredAt) }}</small>
+                <small>{{ row.directionLabel }} · {{ dateTime(row.occurredAt) }}</small>
               </div>
+            </template>
+            <template #amountCents="{ row }">
+              <span
+                :class="[
+                  'jg-money',
+                  row.directionLabel === '流入' ? 'jg-money--inflow' : 'jg-money--outflow'
+                ]"
+              >{{ row.directionLabel === "流入" ? "+" : "-" }}{{ amountText(row.amountCents) }}</span>
             </template>
             <template #reason="{ row }">
               {{ row.reason || "—" }}
@@ -812,7 +956,7 @@ function statusTone(row: FundExecutionCaseListItem) {
                   :new-tab="true"
                   business-type="fund_execution"
                   :record-id="row.caseRef"
-                  label="查看办理"
+                  label="查看详情"
                 />
                 <t-popconfirm
                   v-if="row.canDeleteDraft"
@@ -839,9 +983,7 @@ function statusTone(row: FundExecutionCaseListItem) {
           />
         </div>
       </JgResultState>
-    </section>
-
-    <ContractRelationshipLedger initial-section="payments" />
+    </JgLedgerCard>
 
     <JgFullscreenActionPage
       v-model:visible="createDrawerVisible"
@@ -1074,14 +1216,16 @@ function statusTone(row: FundExecutionCaseListItem) {
           <t-space break-line>
             <t-button
               v-if="actionEnabled(selectedCase, 'submit_case')"
-              theme="primary"
+              :theme="primaryDetailAction === 'submit_case' ? 'primary' : 'default'"
+              :variant="primaryDetailAction === 'submit_case' ? 'base' : 'outline'"
               @click="requestAction('submit_case', selectedCase)"
             >
               提交审批
             </t-button>
             <t-button
               v-if="actionEnabled(selectedCase, 'approve')"
-              theme="primary"
+              :theme="primaryDetailAction === 'approve' ? 'primary' : 'default'"
+              :variant="primaryDetailAction === 'approve' ? 'base' : 'outline'"
               @click="requestAction('approve', selectedCase)"
             >
               审批通过
@@ -1104,7 +1248,8 @@ function statusTone(row: FundExecutionCaseListItem) {
             </t-button>
             <t-button
               v-if="actionEnabled(selectedCase, 'confirm_case')"
-              theme="primary"
+              :theme="primaryDetailAction === 'confirm_case' ? 'primary' : 'default'"
+              :variant="primaryDetailAction === 'confirm_case' ? 'base' : 'outline'"
               @click="requestAction('confirm_case', selectedCase)"
             >
               确认进入正式账
@@ -1253,46 +1398,9 @@ function statusTone(row: FundExecutionCaseListItem) {
   list-style: none;
 }
 
-.fund-execution-ledger__head {
-  justify-content: space-between;
-  flex-wrap: wrap;
-  min-height: 44px;
-  gap: var(--jg-space-sm) var(--jg-space-md);
-}
-
-.fund-execution-tabs {
-  display: flex;
-  align-items: stretch;
-  gap: var(--jg-space-xs);
-}
-
-.fund-execution-tab {
-  position: relative;
-  height: 44px;
-  padding-inline: var(--jg-space-sm);
-  border-radius: 0;
-  color: var(--jg-color-text-secondary);
-  font-size: var(--jg-font-size-body);
-  font-weight: var(--jg-font-weight-medium);
-}
-
-.fund-execution-tab--active {
-  color: var(--jg-color-brand);
-  font-weight: var(--jg-font-weight-semibold);
-}
-
-.fund-execution-tab--active::after {
-  content: "";
-  position: absolute;
-  left: var(--jg-space-sm);
-  right: var(--jg-space-sm);
-  bottom: 0;
-  height: 2px;
-  background: var(--jg-color-brand);
-}
-
-.fund-execution-relationship {
-  padding: var(--jg-space-md);
+.fund-execution-filter-field {
+  flex: 0 1 160px;
+  min-width: 140px;
 }
 
 .fund-execution-workbench__create {
@@ -1303,30 +1411,6 @@ function statusTone(row: FundExecutionCaseListItem) {
   display: flex;
   justify-content: flex-start;
   margin-top: var(--jg-space-sm);
-}
-
-.fund-execution-metrics {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--jg-space-md);
-  color: var(--jg-color-text-tertiary);
-  font-size: var(--jg-font-size-meta);
-}
-
-.fund-execution-metrics strong {
-  margin-left: 4px;
-  color: var(--jg-color-text-primary);
-  font-size: var(--jg-font-size-body);
-  font-variant-numeric: tabular-nums;
-}
-
-.fund-execution-metrics strong.tone-warning {
-  color: var(--jg-color-warning);
-}
-
-.fund-execution-metrics strong.tone-success {
-  color: var(--jg-color-success);
 }
 
 .fund-execution-ledger :deep(.t-table th) {

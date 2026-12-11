@@ -607,20 +607,24 @@ onMounted(async () => {
   >
     <header class="registered-payment__header">
       <div><h2>共享实付待办</h2><p>财务与综合部主管共同办理，部分付款后继续保留剩余待付。</p></div>
-      <t-button
-        variant="outline"
-        :loading="loading"
-        :disabled="saving"
-        @click="load"
-      >
-        刷新共享待办
-      </t-button>
     </header>
     <t-alert
       v-if="error"
       theme="error"
       :message="error"
-    />
+    >
+      <template #operation>
+        <t-button
+          size="small"
+          variant="outline"
+          :loading="loading"
+          :disabled="saving"
+          @click="load"
+        >
+          重试
+        </t-button>
+      </template>
+    </t-alert>
     <t-alert
       v-if="storageNotice"
       theme="warning"
@@ -628,6 +632,7 @@ onMounted(async () => {
     />
     <t-button
       v-if="storageReadBlocked"
+      variant="outline"
       :loading="saving"
       @click="retryStorageRecovery"
     >
@@ -707,6 +712,8 @@ onMounted(async () => {
     />
     <t-button
       v-if="uncertain && frozenCommand"
+      theme="primary"
+      variant="outline"
       :loading="saving"
       @click="queryOriginal"
     >
@@ -723,6 +730,7 @@ onMounted(async () => {
       <strong>{{ item.code }}</strong>
       <span>已付 ¥{{ centsTextToYuanText(item.paidAmountCents) }} · 剩余待付 ¥{{ centsTextToYuanText(item.remainingAmountCents) }}</span>
       <t-button
+        theme="primary"
         :disabled="loading || saving || uncertain"
         @click="open(item)"
       >
@@ -982,6 +990,7 @@ onMounted(async () => {
           {{ item.voucherPending ? '电子凭证待补充' : '电子凭证已补充' }}
         </t-tag>
         <t-button
+          theme="primary"
           variant="text"
           @click="viewResult(item.resultKey, item.code)"
         >
@@ -989,6 +998,7 @@ onMounted(async () => {
         </t-button>
         <t-button
           v-if="item.voucherPending"
+          variant="outline"
           :disabled="voucherBusy"
           @click="openVoucher(item)"
         >
@@ -996,6 +1006,7 @@ onMounted(async () => {
         </t-button>
         <t-button
           v-else
+          variant="outline"
           :loading="downloadBusyId === item.executionId"
           @click="downloadVoucher(item)"
         >

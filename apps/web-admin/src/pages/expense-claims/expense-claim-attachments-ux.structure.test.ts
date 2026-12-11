@@ -5,6 +5,7 @@ const read = (relativePath: string) =>
   readFileSync(new URL(relativePath, import.meta.url), "utf8");
 
 const detailPage = read("./ExpenseClaimDetailPage.vue");
+const reviewView = read("./components/ExpenseClaimReviewView.vue");
 const uploader = read("./components/ExpenseClaimAttachmentUploader.vue");
 const gallery = read("./components/ExpenseClaimAttachmentGallery.vue");
 
@@ -24,10 +25,12 @@ describe("费用报销附件自动上传与全屏直显体验约束", () => {
   });
 
   it("在费用详情主屏和办理费用审批页面均直接展示费用明细与附件直显画廊", () => {
-    const galleryMatches = detailPage.match(/<ExpenseClaimAttachmentGallery/gu) ?? [];
-    expect(galleryMatches.length).toBeGreaterThanOrEqual(3);
+    const detailGalleryMatches = detailPage.match(/<ExpenseClaimAttachmentGallery/gu) ?? [];
+    const reviewGalleryMatches = reviewView.match(/<ExpenseClaimAttachmentGallery/gu) ?? [];
+    expect(detailGalleryMatches.length + reviewGalleryMatches.length).toBeGreaterThanOrEqual(3);
     expect(detailPage).toContain('v-if="actionPage === \'review\'"');
-    expect(detailPage).toContain('aria-label="审批核对资料"');
+    expect(detailPage).toContain("<ExpenseClaimReviewView");
+    expect(reviewView).toContain('aria-label="审批核对资料"');
     expect(detailPage).toContain(':wide="actionPage === \'edit-draft\' || actionPage === \'review\'"');
     expect(gallery).toContain('mode="full-screen"');
   });

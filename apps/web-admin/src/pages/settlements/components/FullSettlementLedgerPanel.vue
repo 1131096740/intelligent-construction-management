@@ -16,7 +16,6 @@
         v-for="card in subtotalCards"
         :key="card.key"
         :bordered="true"
-        hover-shadow
         class="subtotal-card"
         :class="{ 'is-active': filters.relationship === card.key }"
         @click="toggleCategoryCard(card.key)"
@@ -649,7 +648,7 @@ onMounted(() => {
   cursor: pointer;
   border-color: var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
-  transition: border-color 0.15s ease;
+  transition: border-color var(--jg-duration-fast) var(--jg-ease-standard);
 }
 
 .subtotal-card.is-active {

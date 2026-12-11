@@ -1,35 +1,31 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from "vue";
 import { useRouter } from "vue-router";
-import { formatUnknownApiError } from "../../api/error-message";
-import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
-import { useCompactViewport } from "../../composables/useCompactViewport";
-import ProcurementBusinessNav from "./components/ProcurementBusinessNav.vue";
+import type { SpotProcurementPaymentStatus } from "@jiangkong/shared-domain";
+import { fetchProjects, type ProjectOptionReadModel } from "../../../api/core-flow-read.api";
+import { formatUnknownApiError } from "../../../api/error-message";
 import {
   fetchSpotProcurementPayments,
   type SpotPaymentListAmountSummary,
   type SpotPaymentWorkbenchView,
   type SpotProcurementPaymentListItemReadModel
-} from "../../api/spot-procurement.api";
-import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
-import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import BusinessStatusText from "../../components/BusinessStatusText.vue";
-import BusinessTableToolbar from "../../components/BusinessTableToolbar.vue";
-import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
-import { centsTextToYuanText } from "../../lib/money";
-import { openRouteInNewTab } from "../../lib/new-tab-navigation";
-import type { SpotProcurementPaymentStatus } from "@jiangkong/shared-domain";
-import PaymentTaskQueue from "./components/PaymentTaskQueue.vue";
-import { spotPaymentTaskPresentation } from "./spot-payment-workbench.config";
+} from "../../../api/spot-procurement.api";
+import BusinessFeedback from "../../../components/BusinessFeedback.vue";
+import BusinessMobileCards from "../../../components/BusinessMobileCards.vue";
+import BusinessStatusText from "../../../components/BusinessStatusText.vue";
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
+import JgFilterBar from "../../../components/JgFilterBar.vue";
+import { useCompactViewport } from "../../../composables/useCompactViewport";
+import { centsTextToYuanText } from "../../../lib/money";
+import { openRouteInNewTab } from "../../../lib/new-tab-navigation";
+import { spotPaymentTaskPresentation } from "../spot-payment-workbench.config";
+import PaymentTaskQueue from "./PaymentTaskQueue.vue";
 
-const props = defineProps<{ embedded?: boolean }>();
 const router = useRouter();
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport(767);
 const loading = ref(false);
 const loadError = ref("");
 const projectError = ref("");
-const mobileFiltersOpen = ref(false);
 const rows = ref<SpotProcurementPaymentListItemReadModel[]>([]);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const activeView = ref<SpotPaymentWorkbenchView>("mine");
@@ -39,8 +35,11 @@ const viewCounts = ref<Record<SpotPaymentWorkbenchView, number>>({
   closed: 0
 });
 const amountSummary = ref<SpotPaymentListAmountSummary | null>(null);
-const listMeta = ref({ limit: 0, truncated: false });
+const listMeta = ref({ maxCount: 0, truncated: false });
+const currentPage = ref(1);
+const pageSize = ref(20);
 let latestPaymentRequestId = 0;
+
 const filters = reactive({
   projectId: "",
   status: "" as SpotProcurementPaymentStatus | "",
@@ -59,6 +58,7 @@ const statusOptions = [
   { label: "草稿已放弃", value: "invalidated" },
   { label: "已作废", value: "voided" }
 ];
+
 const columns = [
   { colKey: "code", title: "付款编号", width: 150, fixed: "left" as const },
   { colKey: "procurementCode", title: "采购编号", width: 150 },
@@ -81,6 +81,15 @@ const projectOptions = computed(() => [
     value: project.id
   }))
 ]);
+
+const hasActiveFilters = computed(() =>
+  Boolean(filters.projectId || filters.status || filters.keyword.trim())
+);
+
+const pagedRows = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value;
+  return rows.value.slice(start, start + pageSize.value);
+});
 
 function money(cents: string | null | undefined) {
   if (cents === null || cents === undefined) return "待确定";
@@ -131,12 +140,13 @@ async function loadPayments() {
     if (requestId !== latestPaymentRequestId) return;
     activeView.value = result.view;
     rows.value = result.items;
+    currentPage.value = 1;
     viewCounts.value = result.viewCounts;
     amountSummary.value = result.amountSummary;
-    listMeta.value = { limit: result.limit, truncated: result.truncated };
+    listMeta.value = { maxCount: result.limit, truncated: result.truncated };
   } catch (error) {
     if (requestId !== latestPaymentRequestId) return;
-    loadError.value = formatUnknownApiError(error, "零星材料付款工作台读取失败");
+    loadError.value = formatUnknownApiError(error, "零星材料付款台账读取失败");
   } finally {
     if (requestId === latestPaymentRequestId) loading.value = false;
   }
@@ -146,8 +156,9 @@ function changeView(view: SpotPaymentWorkbenchView) {
   if (view === activeView.value) return;
   activeView.value = view;
   rows.value = [];
+  currentPage.value = 1;
   amountSummary.value = null;
-  listMeta.value = { limit: 0, truncated: false };
+  listMeta.value = { maxCount: 0, truncated: false };
   void loadPayments();
 }
 
@@ -164,45 +175,41 @@ function resetFilters() {
   filters.projectId = "";
   filters.status = "";
   filters.keyword = "";
+  currentPage.value = 1;
   void loadPayments();
 }
 
-const mobileRows = computed(() => rows.value.map((row) => ({
-  id: row.id, title: row.merchantName ?? row.payee?.name ?? row.payeeName ?? "材料付款", code: row.code,
-  meta: `${row.project.code} · ${row.project.name}`, status: row.statusLabel,
-  amount: `审批金额 ${money(row.approvalAmountCents)}`,
-  facts: [
-    { label: "采购编号", value: row.procurement.code },
-    ...(row.payerCompanyName ? [{ label: "付款主体", value: row.payerCompanyName }] : []),
-    ...(row.handler?.name ? [{ label: "经办人", value: row.handler.name }] : []),
-    { label: "付款进度", value: paymentProgress(row) },
-    { label: "发票资料", value: receiptInvoice(row) },
-    { label: "当前办理", value: row.currentTask.label }
-  ],
-  nextAction: taskPresentation(row).actionLabel,
-  to: `/零星材料付款/${encodeURIComponent(row.id)}`
-})));
+function handlePageChange(pageInfo: { current: number; pageSize: number }) {
+  currentPage.value = pageInfo.current;
+  pageSize.value = pageInfo.pageSize;
+}
+
+const mobileRows = computed(() =>
+  pagedRows.value.map((row) => ({
+    id: row.id,
+    title: row.merchantName ?? row.payee?.name ?? row.payeeName ?? "材料付款",
+    code: row.code,
+    meta: `${row.project.code} · ${row.project.name}`,
+    status: row.statusLabel,
+    amount: `审批金额 ${money(row.approvalAmountCents)}`,
+    facts: [
+      { label: "采购编号", value: row.procurement.code },
+      ...(row.payerCompanyName ? [{ label: "付款主体", value: row.payerCompanyName }] : []),
+      ...(row.handler?.name ? [{ label: "经办人", value: row.handler.name }] : []),
+      { label: "付款进度", value: paymentProgress(row) },
+      { label: "发票资料", value: receiptInvoice(row) },
+      { label: "当前办理", value: row.currentTask.label }
+    ],
+    nextAction: taskPresentation(row).actionLabel,
+    to: `/零星材料付款/${encodeURIComponent(row.id)}`
+  }))
+);
+
 onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
 </script>
 
 <template>
-  <section class="spot-payment-workbench jg-responsive-ledger">
-    <BusinessPageHeader
-      v-if="!props.embedded"
-      title="零星材料付款工作台"
-    >
-      <template #actions>
-        <t-button
-          variant="outline"
-          :loading="loading"
-          @click="loadPayments"
-        >
-          刷新数据
-        </t-button>
-      </template>
-    </BusinessPageHeader>
-    <ProcurementBusinessNav v-if="!props.embedded" />
-
+  <section class="spot-payment-tab-panel">
     <PaymentTaskQueue
       :rows="rows"
       :counts="viewCounts"
@@ -212,54 +219,39 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
       @open-detail="openDetail"
     />
 
-    <t-button
-      class="mobile-filters-toggle"
-      variant="outline"
-      :aria-expanded="mobileFiltersOpen"
-      aria-controls="spot-payment-filters"
-      @click="mobileFiltersOpen = !mobileFiltersOpen"
+    <JgFilterBar
+      v-model:keyword="filters.keyword"
+      filter-mode="server"
+      keyword-placeholder="付款编号、采购编号、付款主体或商户"
+      keyword-aria-label="付款申请关键词搜索"
+      :show-search-button="true"
+      :has-active-filters="hasActiveFilters"
+      :loading="loading"
+      @search="loadPayments"
+      @reset="resetFilters"
     >
-      {{ mobileFiltersOpen ? "收起筛选" : "筛选" }}
-    </t-button>
-    <BusinessTableToolbar
-      id="spot-payment-filters"
-      :class="{ 'payment-filters--collapsed': !mobileFiltersOpen }"
-      title="付款申请筛选"
-      appearance="plain"
-    >
-      <template #actions>
-        <t-button
-          size="small"
-          variant="text"
-          @click="resetFilters"
-        >
-          重置筛选
-        </t-button>
-        <t-button
-          size="small"
-          variant="outline"
-          :loading="loading"
-          @click="loadPayments"
-        >
-          查询
-        </t-button>
+      <template #primary>
+        <t-select
+          v-model="filters.projectId"
+          class="payment-filter-select"
+          size="medium"
+          clearable
+          :options="projectOptions"
+          placeholder="全部项目"
+          aria-label="按项目筛选"
+          @change="loadPayments"
+        />
+        <t-select
+          v-model="filters.status"
+          class="payment-filter-select"
+          size="medium"
+          :options="statusOptions"
+          placeholder="全部状态"
+          aria-label="按付款状态筛选"
+          @change="loadPayments"
+        />
       </template>
-      <label class="filter-field"><span>项目</span><t-select
-        v-model="filters.projectId"
-        :options="projectOptions"
-        placeholder="全部项目"
-      /></label>
-      <label class="filter-field"><span>付款状态</span><t-select
-        v-model="filters.status"
-        :options="statusOptions"
-      /></label>
-      <label class="filter-field filter-field--keyword"><span>关键词</span><t-input
-        v-model="filters.keyword"
-        clearable
-        placeholder="付款编号、采购编号、付款主体或商户"
-        @enter="loadPayments"
-      /></label>
-    </BusinessTableToolbar>
+    </JgFilterBar>
 
     <BusinessFeedback
       v-if="projectError"
@@ -294,23 +286,35 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
         class="amount-summary"
         aria-label="当前真实付款金额摘要"
       >
-        <div><span>审批金额</span><strong>{{ money(amountSummary.approvalAmountCents) }}</strong></div>
-        <div><span>累计实付</span><strong>{{ money(amountSummary.actualPaidAmountCents) }}</strong></div>
-        <div><span>累计退款</span><strong>{{ money(amountSummary.refundAmountCents) }}</strong></div>
-        <div><span>净付金额</span><strong>{{ money(amountSummary.netPaidAmountCents) }}</strong></div>
+        <div>
+          <span>审批金额</span>
+          <strong>{{ money(amountSummary.approvalAmountCents) }}</strong>
+        </div>
+        <div>
+          <span>累计实付</span>
+          <strong>{{ money(amountSummary.actualPaidAmountCents) }}</strong>
+        </div>
+        <div>
+          <span>累计退款</span>
+          <strong>{{ money(amountSummary.refundAmountCents) }}</strong>
+        </div>
+        <div>
+          <span>净付金额</span>
+          <strong>{{ money(amountSummary.netPaidAmountCents) }}</strong>
+        </div>
       </section>
       <t-alert
         v-if="amountSummary !== null && !amountSummary.complete"
         theme="warning"
         title="汇总未覆盖全部可见记录"
-        message="当前金额摘要仅使用服务端确认可汇总的付款事实，请以各付款详情为准。"
+        message="当前金额摘要仅涵盖系统已确认可汇总的付款记录，请以各付款详情为准。"
       />
 
       <header class="section-heading">
         <h2 id="spot-payment-table-title">
           付款申请
         </h2>
-        <span>当前返回 {{ rows.length }} / {{ listMeta.limit || "—" }} 条</span>
+        <span>共 {{ rows.length }} 条（单次上限 {{ listMeta.maxCount || "—" }} 条）</span>
       </header>
       <t-alert
         v-if="listMeta.truncated"
@@ -319,13 +323,13 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
         message="为保护查询性能，当前只返回可访问结果的前一部分；请缩小项目、状态或关键词范围。"
       />
       <BusinessMobileCards
-        v-if="isCompact && rows.length"
+        v-if="isCompact && pagedRows.length"
         :items="mobileRows"
         :loading="loading"
         @open="openDetail"
       />
       <div
-        v-else-if="rows.length"
+        v-else-if="pagedRows.length"
         class="jg-table-region jg-table-region--wide jg-desktop-record-list"
       >
         <t-table
@@ -334,7 +338,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
           table-layout="fixed"
           table-content-width="1864px"
           :columns="columns"
-          :data="rows"
+          :data="pagedRows"
           :loading="loading"
           horizontal-scroll-affixed-bottom
         >
@@ -400,6 +404,19 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
         v-else
         description="当前视图暂无可查看的零星材料付款申请"
       />
+      <div
+        v-if="rows.length > pageSize"
+        class="payment-pagination"
+      >
+        <t-pagination
+          :current="currentPage"
+          :page-size="pageSize"
+          :total="rows.length"
+          size="small"
+          :show-page-size="false"
+          @change="handlePageChange"
+        />
+      </div>
       <t-alert
         v-if="rows.some((row) => row.voucherStatus === 'anomaly')"
         theme="error"
@@ -411,7 +428,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
 </template>
 
 <style scoped>
-.spot-payment-workbench,
+.spot-payment-tab-panel,
 .data-panel {
   display: grid;
   gap: var(--jg-space-lg);
@@ -419,7 +436,9 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
   color: var(--jg-color-text-primary);
 }
 
-.mobile-filters-toggle { display: none; }
+.payment-filter-select {
+  width: 180px;
+}
 
 .amount-summary {
   display: grid;
@@ -438,10 +457,7 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
 }
 
 .amount-summary span,
-.section-heading p,
-.section-heading > span,
-.filter-field > span,
-.two-line-cell span {
+.section-heading > span {
   color: var(--jg-color-text-tertiary);
   font-size: var(--jg-font-size-meta);
 }
@@ -459,43 +475,22 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
   justify-content: space-between;
 }
 
-.section-heading h2,
-.section-heading p {
+.section-heading h2 {
   margin: 0;
-}
-
-.section-heading p {
-  margin-top: var(--jg-space-xs);
-}
-
-.filter-field {
-  display: grid;
-  gap: var(--jg-space-xs);
-  min-width: var(--jg-layout-list-filter-field-min-width);
-}
-
-.filter-field--keyword {
-  min-width: min(var(--jg-layout-list-filter-keyword-min-width), 100%);
-}
-
-.two-line-cell {
-  display: grid;
-  gap: var(--jg-space-xs);
-  min-width: 0;
-}
-
-.two-line-cell strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .amount-cell {
   display: block;
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 900px) {
+.payment-pagination {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 767px) {
   .amount-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -504,11 +499,9 @@ onMounted(() => void Promise.all([loadProjects(), loadPayments()]));
     align-items: flex-start;
     flex-direction: column;
   }
-}
 
-@media (max-width: 720px) {
-  .mobile-filters-toggle { display: inline-flex; justify-self: start; }
-  .payment-filters--collapsed { display: none; }
-  .filter-field { flex: 1 1 100%; min-width: 0; }
+  .payment-filter-select {
+    width: 100%;
+  }
 }
 </style>

@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
+import type { UploadFile } from "tdesign-vue-next";
+import { useAuthStore } from "../../../auth/auth.store";
+import DurableFilePicker from "../../../components/DurableFilePicker.vue";
 import {
   confirmConstructionPaymentCorrection,
   confirmProjectUpstreamFundFact,
@@ -35,6 +38,11 @@ const visible = computed({
   get: () => props.modelValue,
   set: (value: boolean) => emit("update:modelValue", value)
 });
+const auth = useAuthStore();
+const registrationEvidenceFiles = ref<UploadFile[]>([]);
+const correctionEvidenceFiles = ref<UploadFile[]>([]);
+const deductionScopePrefix = `construction-deduction:${crypto.randomUUID()}`;
+const runAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 
 const loading = ref(false);
 const error = ref("");
@@ -256,14 +264,16 @@ async function submitRegistration() {
   }
 }
 
-function selectRegistrationEvidence(event: Event) {
-  registration.evidenceFile =
-    (event.target as HTMLInputElement).files?.[0] ?? null;
+function onRegistrationEvidenceFilesChange(files: UploadFile[]) {
+  registrationEvidenceFiles.value = files;
+  const latest = files[files.length - 1]?.raw;
+  registration.evidenceFile = latest instanceof File ? latest : null;
 }
 
-function selectCorrectionEvidence(event: Event) {
-  correctionEvidenceFile.value =
-    (event.target as HTMLInputElement).files?.[0] ?? null;
+function onCorrectionEvidenceFilesChange(files: UploadFile[]) {
+  correctionEvidenceFiles.value = files;
+  const latest = files[files.length - 1]?.raw;
+  correctionEvidenceFile.value = latest instanceof File ? latest : null;
 }
 
 function retryRegistration() {
@@ -453,16 +463,19 @@ async function submitCorrectionConfirmation() {
             :disabled="registrationSubmitting || registrationAttempt !== null"
           />
         </label>
-        <label>
-          依据文件（选填）
-          <!-- ui-rules-ignore: native-file-input; private deduction evidence picker. -->
-          <input
-            type="file"
+        <div class="construction-deduction-drawer__upload">
+          <span>依据文件（选填）</span>
+          <DurableFilePicker
+            :model-value="registrationEvidenceFiles"
+            :owner="auth.user?.id || 'construction-deduction'"
+            :scope="`${deductionScopePrefix}:register:${projectId}`"
             accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
+            :limit-bytes="20 * 1024 * 1024"
             :disabled="registrationSubmitting || registrationAttempt !== null"
-            @change="selectRegistrationEvidence"
-          >
-        </label>
+            :run-mutation="runAttachmentMutation"
+            @update:model-value="onRegistrationEvidenceFilesChange"
+          />
+        </div>
         <t-alert
           v-if="registrationAttempt"
           theme="warning"
@@ -634,16 +647,19 @@ async function submitCorrectionConfirmation() {
             :disabled="correctionStage === 'confirm'"
           />
         </label>
-        <label>
-          新依据文件（选填，不选保留原依据）
-          <!-- ui-rules-ignore: native-file-input; private deduction correction evidence picker. -->
-          <input
-            type="file"
+        <div class="construction-deduction-drawer__upload">
+          <span>新依据文件（选填，不选保留原依据）</span>
+          <DurableFilePicker
+            :model-value="correctionEvidenceFiles"
+            :owner="auth.user?.id || 'construction-deduction'"
+            :scope="`${deductionScopePrefix}:correction:${projectId}`"
             accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
+            :limit-bytes="20 * 1024 * 1024"
             :disabled="correctionStage === 'confirm'"
-            @change="selectCorrectionEvidence"
-          >
-        </label>
+            :run-mutation="runAttachmentMutation"
+            @update:model-value="onCorrectionEvidenceFilesChange"
+          />
+        </div>
         <label>
           更正原因
           <t-input

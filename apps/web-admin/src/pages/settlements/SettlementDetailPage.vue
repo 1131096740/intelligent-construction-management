@@ -31,13 +31,6 @@
           {{ settlementDetail?.availableActions.find(action => action.key === "download_approval_form")?.label ?? "下载审批单 PDF" }}
         </t-button>
         <t-button
-          variant="outline"
-          :disabled="detailLoading"
-          @click="reloadSettlementDetail"
-        >
-          刷新
-        </t-button>
-        <t-button
           variant="text"
           :disabled="detailLoading || !settlementDetail"
           @click="openChainLink('/audit')"
@@ -538,6 +531,7 @@
           <SettlementRecoveryLedgerPanel
             :settlement-id="settlementDetail.id"
             :can-record="canRecordSettlementRecovery"
+            :download-busy="archiveActionBusy === 'download'"
             @download="requestGovernedSettlementFileDownload"
           />
         </section>

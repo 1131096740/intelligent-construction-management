@@ -7,6 +7,7 @@ import { formatUnknownApiError } from "../../api/error-message";
 const props = defineProps<{ projectId: string; contractId: string }>();
 const basis = ref<Awaited<ReturnType<typeof fetchSignedSettlementPaymentBasis>>>();
 const busy = ref(false);
+const downloadingFileId = ref<string | null>(null);
 const error = ref("");
 const expanded = ref(false);
 let generation = 0;
@@ -15,6 +16,7 @@ watch(() => [props.projectId, props.contractId], () => {
   generation += 1;
   basis.value = undefined;
   busy.value = false;
+  downloadingFileId.value = null;
   expanded.value = false;
   error.value = "";
 });
@@ -35,7 +37,7 @@ async function load() {
 }
 
 async function openDownload(fileId: string, settlement?: ConfirmedPaymentSettlement | null) {
-  if (busy.value) return;
+  if (busy.value || downloadingFileId.value !== null) return;
   const target =
     settlement?.source === "signed_registration"
       ? { fileId, settlementId: settlement.id }
@@ -43,6 +45,7 @@ async function openDownload(fileId: string, settlement?: ConfirmedPaymentSettlem
   if (target.settlementId && !basis.value?.canReadSignedAttachments) return;
   const request = generation;
   busy.value = true;
+  downloadingFileId.value = fileId;
   error.value = "";
   try {
     const input = { downloadReason: "查阅合同结算付款依据" };
@@ -60,7 +63,10 @@ async function openDownload(fileId: string, settlement?: ConfirmedPaymentSettlem
   } catch (cause) {
     if (request === generation) error.value = formatUnknownApiError(cause, "结算依据下载失败");
   } finally {
-    if (request === generation) busy.value = false;
+    if (request === generation) {
+      busy.value = false;
+      downloadingFileId.value = null;
+    }
   }
 }
 </script>
@@ -133,8 +139,11 @@ async function openDownload(fileId: string, settlement?: ConfirmedPaymentSettlem
           <t-button
             v-for="(fileId, index) in basis.contractAttachmentIds"
             :key="fileId"
+            theme="primary"
             variant="text"
-            :disabled="busy"
+            size="small"
+            :loading="downloadingFileId === fileId"
+            :disabled="busy && downloadingFileId !== fileId"
             @click="openDownload(fileId)"
           >
             合同原件 {{ index + 1 }}
@@ -147,8 +156,11 @@ async function openDownload(fileId: string, settlement?: ConfirmedPaymentSettlem
           <t-button
             v-for="(fileId, index) in basis.latestConfirmed.attachmentFileIds"
             :key="fileId"
+            theme="primary"
             variant="text"
-            :disabled="busy"
+            size="small"
+            :loading="downloadingFileId === fileId"
+            :disabled="busy && downloadingFileId !== fileId"
             @click="openDownload(fileId, basis.latestConfirmed)"
           >
             最新结算附件 {{ index + 1 }}
@@ -170,8 +182,11 @@ async function openDownload(fileId: string, settlement?: ConfirmedPaymentSettlem
             <t-button
               v-for="(fileId, index) in record.attachmentFileIds"
               :key="fileId"
+              theme="primary"
               variant="text"
-              :disabled="busy"
+              size="small"
+              :loading="downloadingFileId === fileId"
+              :disabled="busy && downloadingFileId !== fileId"
               @click="openDownload(fileId, record)"
             >
               附件 {{ index + 1 }}

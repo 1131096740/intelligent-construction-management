@@ -1,6 +1,15 @@
 <template>
   <section class="signed-settlements jg-responsive-flow">
-    <BusinessPageHeader title="已签结算登记" />
+    <BusinessPageHeader title="已签结算登记">
+      <template #actions>
+        <JgBusinessRecordLink
+          to="/结算工作台"
+          appearance="button-outline"
+          size="medium"
+          label="返回结算工作台"
+        />
+      </template>
+    </BusinessPageHeader>
     <t-alert
       v-if="error"
       theme="error"
@@ -109,11 +118,12 @@
         <t-form-item v-if="overview?.canRegister">
           <t-space break-line>
             <t-button
+              variant="outline"
               :disabled="!contractKey"
               :loading="busy"
               @click="save(false)"
             >
-              存草稿
+              保存草稿
             </t-button>
             <t-button
               theme="primary"
@@ -181,11 +191,13 @@
         >
           <span>{{ row.number || "未填写编号" }} · {{ row.amountYuan ?? "金额待填" }} · {{ statusLabel[row.state] }}</span>
           <t-button
+            theme="primary"
             variant="text"
+            size="small"
             :disabled="busy"
             @click="open(row)"
           >
-            {{ row.canReview ? "复核" : row.canUpdate ? "继续填写" : "查看" }}
+            {{ row.canReview ? "复核" : row.canUpdate ? "继续填写" : "查看详情" }}
           </t-button>
         </li>
       </ul>
@@ -227,6 +239,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";

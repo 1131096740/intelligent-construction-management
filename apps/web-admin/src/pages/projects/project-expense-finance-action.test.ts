@@ -540,6 +540,13 @@ describe("project expense finance action", () => {
       ),
       "utf8"
     );
+    const operationsTabSource = fs.readFileSync(
+      path.resolve(
+        __dirname,
+        "components/ProjectUpstreamAndExpenseTab.vue"
+      ),
+      "utf8"
+    );
 
     expect(detailSource).toContain(
       'action.key === "record_finance"'
@@ -569,7 +576,13 @@ describe("project expense finance action", () => {
     expect(overviewSource).not.toContain(
       "submitExpenseFinance"
     );
-    expect(overviewSource).toContain(
+    expect(operationsTabSource).not.toContain(
+      "canRecordExpenseFinance"
+    );
+    expect(operationsTabSource).not.toContain(
+      "submitExpenseFinance"
+    );
+    expect(operationsTabSource).toContain(
       "['approval_pending', 'approved_pending_payment', 'partially_paid', 'paid', 'payment_blocked'].includes"
     );
   });

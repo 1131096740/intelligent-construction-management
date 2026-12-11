@@ -77,7 +77,8 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
       { label: "首页", path: "/首页", access: "home" },
       { label: "全局搜索", path: "/全局搜索", access: "global_search" },
       { label: "审批中心", path: "/审批中心", access: "approval_center" },
-      { label: "审批单留存", path: "/审批单留存", access: "approval_archive" }
+      { label: "审批单留存", path: "/审批单留存", access: "approval_archive" },
+      { label: "审批委托", path: "/委托台账", access: "approval_delegation" }
     ]
   },
   {
@@ -145,10 +146,7 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
     items: [
       { label: "合同台账", path: "/合同台账", access: "ledger_contract" },
       { label: "结算台账", path: "/结算台账", access: "ledger_settlement" },
-      { label: "付款台账", path: "/付款管理", access: "ledger_payment" },
-      { label: "零星采购台账", path: "/零星采购工作台", access: "ledger_spot_procurement" },
-      { label: "综合采购台账", path: "/综合采购申请", access: "ledger_general_procurement" },
-      { label: "费用与报销台账", path: "/费用与报销工作台", access: "ledger_expense_claim" }
+      { label: "付款台账", path: "/付款管理", access: "ledger_payment" }
     ]
   },
   {
@@ -162,7 +160,7 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
     label: "系统管理",
     items: [
       { label: "我方公司主体", path: "/我方公司主体", access: "company_entity" },
-      { label: "合作单位档案", path: "/business-parties", access: "business_parties" },
+      { label: "合作单位档案", path: "/合作单位档案", access: "business_parties" },
       { label: "员工管理", path: "/员工管理", access: "employee_management" },
       { label: "系统配置", path: "/系统配置", access: "system_settings" }
     ]
@@ -216,20 +214,22 @@ const spotProcurementRedirect = (to: RedirectTarget) =>
   `/零星采购/${String(to.params.procurementId)}`;
 const spotProcurementPaymentRedirect = (to: RedirectTarget) =>
   `/零星材料付款/${String(to.params.paymentId)}`;
+const businessPartyDetailRedirect = (to: RedirectTarget) =>
+  `/合作单位档案/${String(to.params.partyId)}`;
 
 export const webAdminRoutes: RouteRecordRaw[] = [
-  { path: "/register", component: () => import("../pages/login/EmployeeRegisterPage.vue"), meta: { public: true } },
-  { path: "/registration-status", component: () => import("../pages/login/EmployeeApplicationPage.vue"), meta: { public: true } },
-  { path: "/forgot-password", component: () => import("../pages/login/ForgotPasswordPage.vue"), meta: { public: true } },
+  { path: "/register", component: () => import("../pages/login/EmployeeRegisterPage.vue"), meta: { public: true, title: "员工注册" } },
+  { path: "/registration-status", component: () => import("../pages/login/EmployeeApplicationPage.vue"), meta: { public: true, title: "注册进度查询" } },
+  { path: "/forgot-password", component: () => import("../pages/login/ForgotPasswordPage.vue"), meta: { public: true, title: "找回密码" } },
   {
     path: "/login",
     component: () => import("../pages/login/LoginPage.vue"),
-    meta: { public: true }
+    meta: { public: true, title: "登录" }
   },
   {
     path: "/change-password",
     component: () => import("../pages/login/ChangePasswordPage.vue"),
-    meta: { passwordChange: true }
+    meta: { passwordChange: true, title: "修改密码" }
   },
   {
     path: "/手写签名",
@@ -314,7 +314,8 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "合同模板库",
-        component: () => import("../pages/contract-templates/ContractTemplateReadonlyListPage.vue")
+        component: () => import("../pages/contract-templates/ContractTemplateReadonlyListPage.vue"),
+        meta: { title: "合同模板库" }
       },
       {
         path: "合同业务场景",
@@ -336,36 +337,43 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "合同模板库/:templateId",
-        component: () => import("../pages/contract-templates/ContractTemplateReadonlyDetailPage.vue")
+        component: () => import("../pages/contract-templates/ContractTemplateReadonlyDetailPage.vue"),
+        meta: { title: "合同模板版本", activeNavigationPath: "/合同模板库" }
       },
       {
         path: "合同模板库/版式/:layoutTemplateId",
-        component: () => import("../pages/contract-templates/LayoutTemplateReadonlyPage.vue")
+        component: () => import("../pages/contract-templates/LayoutTemplateReadonlyPage.vue"),
+        meta: { title: "合同版式模板", activeNavigationPath: "/合同模板库" }
       },
       {
         path: "合同模板库/标准条款",
-        component: () => import("../pages/contract-templates/StandardClauseReadonlyPage.vue")
+        component: () => import("../pages/contract-templates/StandardClauseReadonlyPage.vue"),
+        meta: { title: "标准条款库", activeNavigationPath: "/合同模板库" }
       },
       {
         path: "合同模板库/编号规则",
-        component: () => import("../pages/contract-templates/ContractNumberRuleReadonlyPage.vue")
+        component: () => import("../pages/contract-templates/ContractNumberRuleReadonlyPage.vue"),
+        meta: { title: "合同编号规则", activeNavigationPath: "/合同模板库" }
       },
       {
         path: "合作单位档案",
-        component: () => import("../pages/business-parties/BusinessPartyListPage.vue")
+        component: () => import("../pages/business-parties/BusinessPartyListPage.vue"),
+        meta: { title: "合作单位档案" }
       },
       {
-        path: "合作单位档案/:partyId",
-        component: () => import("../pages/business-parties/BusinessPartyEditorPage.vue")
-      },
-      {
-        path: "business-parties/new",
+        path: "合作单位档案/新建",
         component: () => import("../pages/business-parties/BusinessPartyCreatePage.vue"),
         meta: {
           requiredServerAction: "business_party.create",
           requiredGlobalRoleKeys: businessPartyCreateRoleKeys,
-          title: "新建合作单位"
+          title: "新建合作单位",
+          activeNavigationPath: "/合作单位档案"
         }
+      },
+      {
+        path: "合作单位档案/:partyId",
+        component: () => import("../pages/business-parties/BusinessPartyEditorPage.vue"),
+        meta: { title: "合作单位详情", activeNavigationPath: "/合作单位档案" }
       },
       {
         path: "项目经营",
@@ -446,8 +454,7 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "结算模板库/新建",
-        component: () => import("../pages/settlement-templates/SettlementTemplateReadonlyPage.vue"),
-        meta: { requiredGlobalRoleKeys: settlementTemplateAdminRoleKeys, title: "新建结算模板" }
+        redirect: "/结算模板工作台/新建"
       },
       {
         path: "结算模板库/:templateId",
@@ -456,7 +463,8 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "结算工作台",
-        component: () => import("../pages/settlements/SettlementListPage.vue")
+        component: () => import("../pages/settlements/SettlementListPage.vue"),
+        meta: { title: "结算工作台" }
       },
       {
         path: "结算台账",
@@ -486,7 +494,8 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "结算管理/:settlementId",
-        component: () => import("../pages/settlements/SettlementDetailPage.vue")
+        component: () => import("../pages/settlements/SettlementDetailPage.vue"),
+        meta: { title: "结算详情", activeNavigationPath: "/结算工作台" }
       },
       {
         path: "资金余额复核/:registrationId",
@@ -658,7 +667,8 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "付款管理/:paymentId",
-        component: () => import("../pages/payments/PaymentDetailPage.vue")
+        component: () => import("../pages/payments/PaymentDetailPage.vue"),
+        meta: { title: "付款详情", activeNavigationPath: "/付款工作台" }
       },
       {
         path: "待补合同暂付款",
@@ -810,23 +820,28 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "资料库",
-        component: () => import("../pages/archives/ArchiveListPage.vue")
+        component: () => import("../pages/archives/ArchiveListPage.vue"),
+        meta: { title: "资料库" }
       },
       {
         path: "审批中心",
-        component: () => import("../pages/approval-center/ApprovalCenterPage.vue")
+        component: () => import("../pages/approval-center/ApprovalCenterPage.vue"),
+        meta: { title: "审批中心" }
       },
       {
         path: "审批单留存",
-        component: () => import("../pages/approval-center/ApprovalDocumentsPage.vue")
+        component: () => import("../pages/approval-center/ApprovalDocumentsPage.vue"),
+        meta: { title: "审批单留存" }
       },
       {
         path: "委托台账",
-        component: () => import("../pages/delegations/DelegationListPage.vue")
+        component: () => import("../pages/delegations/DelegationListPage.vue"),
+        meta: { title: "审批委托台账", activeNavigationPath: "/委托台账" }
       },
       {
         path: "审计日志",
-        component: () => import("../pages/audit/AuditLogPage.vue")
+        component: () => import("../pages/audit/AuditLogPage.vue"),
+        meta: { title: "审计日志" }
       },
       {
         path: "我方公司主体",
@@ -848,7 +863,8 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       },
       {
         path: "系统配置",
-        component: () => import("../pages/settings/SettingsPage.vue")
+        component: () => import("../pages/settings/SettingsPage.vue"),
+        meta: { title: "系统配置" }
       },
       { path: "contracts", redirect: "/合同工作台" },
       { path: "contracts/new", redirect: "/合同工作台/新建" },
@@ -861,18 +877,11 @@ export const webAdminRoutes: RouteRecordRaw[] = [
       { path: "contract-layout-templates/:layoutTemplateId", redirect: layoutTemplateRedirect },
       { path: "standard-clauses", redirect: "/合同模板库/标准条款" },
       { path: "contract-number-rules", redirect: "/合同模板库/编号规则" },
-      {
-        path: "business-parties",
-        component: () => import("../pages/business-parties/BusinessPartyListPage.vue"),
-        meta: { title: "合作单位档案" }
-      },
-      {
-        path: "business-parties/:partyId",
-        component: () => import("../pages/business-parties/BusinessPartyEditorPage.vue"),
-        meta: { title: "合作单位详情" }
-      },
+      { path: "business-parties", redirect: "/合作单位档案" },
+      { path: "business-parties/new", redirect: "/合作单位档案/新建" },
+      { path: "business-parties/:partyId", redirect: businessPartyDetailRedirect },
       { path: "settlement-templates", redirect: "/结算模板库" },
-      { path: "settlement-templates/new", redirect: "/结算模板库/新建" },
+      { path: "settlement-templates/new", redirect: "/结算模板工作台/新建" },
       { path: "settlement-templates/:templateId", redirect: settlementTemplateRedirect },
       { path: "settlements", redirect: "/结算工作台" },
       { path: "settlements/new", redirect: "/结算工作台/新建" },

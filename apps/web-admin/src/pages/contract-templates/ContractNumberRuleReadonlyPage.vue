@@ -5,6 +5,12 @@
       description="查看启用中的编号规则。"
     >
       <template #actions>
+        <t-tag
+          size="small"
+          variant="light"
+        >
+          只读查阅
+        </t-tag>
         <t-button
           variant="outline"
           size="small"
@@ -14,11 +20,6 @@
         </t-button>
       </template>
     </BusinessPageHeader>
-    <t-alert
-      theme="info"
-      title="上线准备期间暂为只读"
-      message="仅展示启用中的规则；创建、编辑和停用入口暂不开放。"
-    />
     <t-alert
       v-if="message"
       theme="error"

@@ -5,11 +5,12 @@ import { describe, expect, it } from "vitest";
 const fundsDir = path.resolve(import.meta.dirname);
 
 describe("Project Cash Return UI structure", () => {
-  it("mounts FundProjectCashReturns toolbar + tab and renders cash_return history labels in FundAccountsPage", () => {
+  it("mounts FundProjectCashReturns toolbar + sub-tab and renders cash_return history labels in FundAccountsPage", () => {
     const source = readFileSync(path.join(fundsDir, "FundAccountsPage.vue"), "utf8");
     expect(source).toContain("FundProjectCashReturns");
-    expect(source).toContain('value="cash-returns"');
-    expect(source).toContain('label="项目现金回流"');
+    expect(source).toContain('"cash-returns"');
+    expect(source).toContain("activeView === 'cash-returns'");
+    expect(source).toContain("项目现金回流");
     expect(source).toContain("cash_return_receipt: '项目现金回流登记'");
     expect(source).toContain("cash_return_reversal: '项目现金回流冲销'");
   });

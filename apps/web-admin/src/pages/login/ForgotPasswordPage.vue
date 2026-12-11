@@ -69,6 +69,7 @@
         <div class="account-actions">
           <t-button
             v-if="options?.smsEnabled || recovery"
+            theme="primary"
             type="submit"
             :loading="busy"
           >

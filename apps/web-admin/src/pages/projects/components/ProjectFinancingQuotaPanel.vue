@@ -563,20 +563,20 @@ watch(
 
 const quotaColumns = [
   { colKey: "reason", title: "申请事由 / 申请人", minWidth: 240 },
-  { colKey: "amountCents", title: "额度金额", width: 130 },
-  { colKey: "netUsedAmountCents", title: "已使用净额", width: 130 },
-  { colKey: "availableAmountCents", title: "当前可用", width: 130 },
+  { colKey: "amountCents", title: "额度金额", width: 130, align: "right" as const, className: "jg-money" },
+  { colKey: "netUsedAmountCents", title: "已使用净额", width: 130, align: "right" as const, className: "jg-money" },
+  { colKey: "availableAmountCents", title: "当前可用", width: 130, align: "right" as const, className: "jg-money" },
   { colKey: "status", title: "状态 / 当前节点", minWidth: 190 },
   { colKey: "validUntil", title: "有效期", width: 130 },
-  { colKey: "operation", title: "审批 / 终止", width: 188, fixed: "right" }
+  { colKey: "operation", title: "审批 / 终止", width: 188, fixed: "right" as const }
 ];
 
 const usageColumns = [
   { colKey: "quota", title: "所属额度", minWidth: 210 },
   { colKey: "business", title: "业务对象", minWidth: 170 },
-  { colKey: "projectCashNetAmountCents", title: "自有资金净额", width: 145 },
-  { colKey: "financingQuotaNetAmountCents", title: "全部垫资净额", width: 145 },
-  { colKey: "currentQuotaNetAmountCents", title: "本额度借 / 贷 / 净额", width: 180 },
+  { colKey: "projectCashNetAmountCents", title: "自有资金净额", width: 145, align: "right" as const, className: "jg-money" },
+  { colKey: "financingQuotaNetAmountCents", title: "全部垫资净额", width: 145, align: "right" as const, className: "jg-money" },
+  { colKey: "currentQuotaNetAmountCents", title: "本额度借 / 贷 / 净额", width: 180, align: "right" as const, className: "jg-money" },
   { colKey: "occurredAt", title: "发生时间", width: 170 }
 ];
 

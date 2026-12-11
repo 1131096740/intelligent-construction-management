@@ -68,7 +68,7 @@
             :theme="preview.canApply ? 'success' : 'danger'"
             variant="light"
           >
-            {{ preview.canApply ? "服务端判定可新增" : "服务端判定不可新增" }}
+            {{ preview.canApply ? "校验通过，可新增" : "当前不可新增" }}
           </t-tag>
           <span>受影响节点 {{ preview.summary.affectedNodes }} 项</span>
           <span>阻断节点 {{ preview.summary.blockingNodes }} 项</span>
@@ -159,7 +159,7 @@
         <t-alert
           v-else
           theme="error"
-          title="服务端判定当前不能安全新增，不会开放密码确认。"
+          title="当前存在阻断项，不能安全新增，暂不开放密码确认。"
           :close="false"
         />
       </section>

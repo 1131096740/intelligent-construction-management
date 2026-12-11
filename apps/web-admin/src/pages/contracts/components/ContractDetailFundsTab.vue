@@ -80,7 +80,8 @@
           <JgBusinessRecordLink
             :new-tab="true"
             :to="row.detailPath || `/结算管理/${encodeURIComponent(row.settlementNo)}`"
-            label="查看"
+            size="small"
+            label="查看详情"
           />
         </template>
       </t-table>
@@ -110,7 +111,8 @@
           <JgBusinessRecordLink
             :new-tab="true"
             :to="row.detailPath || `/付款管理/${encodeURIComponent(row.paymentNo)}`"
-            label="查看"
+            size="small"
+            label="查看详情"
           />
         </template>
       </t-table>
@@ -177,6 +179,7 @@ defineEmits<{
 .money-summary-item strong {
   font-size: var(--jg-font-size-stat);
   font-weight: var(--jg-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
 }
 
 .calculation-note {
@@ -215,6 +218,7 @@ defineEmits<{
 
 .fund-timeline-item b {
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .fund-dot {

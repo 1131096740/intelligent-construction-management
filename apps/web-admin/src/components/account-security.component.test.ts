@@ -43,7 +43,7 @@ const credential = compile("./AccountCredentialDialog.vue", {
 const cleanup: Array<() => void> = [];
 function mount(component: Vue.Component, props: Record<string, unknown> = {}) {
   const root = node("root"); const app = renderer.createApp(component, props);
-  for (const [name, tag] of [["TDialog", "dialog"], ["TInput", "input"], ["TCheckbox", "checkbox"], ["TButton", "button"], ["TAlert", "alert"]]) {
+  for (const [name, tag] of [["TDialog", "dialog"], ["TInput", "input"], ["TCheckbox", "checkbox"], ["TButton", "button"], ["TAlert", "alert"], ["TDropdown", "dropdown"]]) {
     app.component(name, defineComponent({ inheritAttrs: false, setup: (_props, { attrs, slots }) => () => h(tag, attrs, slots.default?.()) }));
   }
   app.mount(root); cleanup.push(() => app.unmount()); return root;
@@ -80,9 +80,13 @@ describe("账号设置公开交互", () => {
     let requested = false;
     const root = mount(actions, { user: { id: "employee", status: "active" }, canManage: true, canManageRoles: false,
       canManagePersonnel: false, onPhone: () => { requested = true; } });
-    const button = all(root).find(value => value.tag === "button" && text(value).includes("更换手机号"));
-    expect(button).toBeDefined();
-    (button!.props.onClick as () => void)(); await flush();
+    const dropdown = all(root).find(value => value.tag === "dropdown");
+    expect(dropdown).toBeDefined();
+    const options = (dropdown!.props.options as Array<{ content?: string; value?: string }> | undefined) ?? [];
+    const phoneOption = options.find(option => option.content === "更换手机号");
+    expect(phoneOption).toBeDefined();
+    (dropdown!.props.onClick as (option: { content?: string; value?: string }) => void)(phoneOption!);
+    await flush();
     expect(requested).toBe(true);
   });
 

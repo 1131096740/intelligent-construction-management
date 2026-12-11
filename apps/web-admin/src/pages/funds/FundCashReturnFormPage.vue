@@ -2,7 +2,9 @@
 import { chinaDateOnly } from "@jiangkong/shared-domain";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import { useAuthStore } from "../../auth/auth.store";
+import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import { fetchFundAccounts } from "../../api/fund-account.api";
 import type {
   FundReceiptEvidenceFile,
@@ -30,6 +32,11 @@ import {
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
+const evidencePickerRef = ref<InstanceType<typeof DurableFilePicker>>();
+const stagedEvidenceFiles = ref<UploadFile[]>([]);
+const evidencePickerScope = `fund-cash-return:${crypto.randomUUID()}`;
+const runAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 
 const editId = computed(() => (typeof route.params.id === "string" ? route.params.id : null));
 const isResubmit = computed(() => Boolean(editId.value));
@@ -305,13 +312,15 @@ async function resubmitCashReturnWithCapability(
   return resubmitProjectCashReturn(id, payload);
 }
 
-async function onEvidenceFileChange(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (!file) return;
+async function onEvidenceFilesChange(files: UploadFile[]) {
+  stagedEvidenceFiles.value = files;
+  const latest = files[files.length - 1];
+  const raw = latest?.raw as (File & { uploadRequestKey?: string }) | undefined;
+  if (!(raw instanceof File)) return;
+  const requestKey = raw.uploadRequestKey;
   if (!form.projectId) {
     submitError.value = "请先选择所属项目后再上传凭证附件";
+    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
     return;
   }
   uploading.value = true;
@@ -319,13 +328,14 @@ async function onEvidenceFileChange(event: Event) {
   try {
     evidenceFile.value = await uploadCashReturnEvidenceWithCapability(
       form.projectId,
-      file,
+      raw,
       crypto.randomUUID()
     );
     MessagePlugin.success(`已上传凭证：${evidenceFile.value.originalName}`);
   } catch (failure) {
     submitError.value = formatUnknownApiError(failure, "凭证上传失败，请重新选择");
   } finally {
+    if (requestKey) await evidencePickerRef.value?.removeConfirmed([requestKey]);
     uploading.value = false;
   }
 }
@@ -770,25 +780,25 @@ onMounted(initPage);
 
         <div class="fund-receipt-form__field">
           <label>凭证附件（可选，图片或 PDF）</label>
-          <div class="fund-receipt-form__upload-row">
-            <label class="fund-receipt-form__file-picker">
-              <!-- ui-rules-ignore: native-file-input -->
-              <input
-                type="file"
-                accept=".pdf,image/*"
-                :disabled="uploading || submitting"
-                @change="onEvidenceFileChange"
-              >
-              <span>{{ uploading ? '正在上传...' : (evidenceFile ? '更换凭证附件' : '选择并上传凭证附件') }}</span>
-            </label>
-            <span
-              v-if="evidenceFile"
-              class="fund-receipt-form__file-name"
-            >
+          <DurableFilePicker
+            ref="evidencePickerRef"
+            :model-value="stagedEvidenceFiles"
+            :owner="auth.user?.id || 'fund-cash-return'"
+            :scope="evidencePickerScope"
+            accept=".pdf,.png,.jpg,.jpeg,.webp"
+            :limit-bytes="20 * 1024 * 1024"
+            :disabled="uploading || submitting"
+            :run-mutation="runAttachmentMutation"
+            @update:model-value="onEvidenceFilesChange"
+          />
+          <div
+            v-if="evidenceFile"
+            class="fund-receipt-form__upload-row"
+          >
+            <span class="fund-receipt-form__file-name">
               已上传：{{ evidenceFile.originalName }}
             </span>
             <t-button
-              v-if="evidenceFile"
               variant="text"
               size="small"
               :disabled="submitting"

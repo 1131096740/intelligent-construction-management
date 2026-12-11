@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
+import type { UploadFile } from "tdesign-vue-next";
+import { useAuthStore } from "../../../auth/auth.store";
+import DurableFilePicker from "../../../components/DurableFilePicker.vue";
 import {
   fetchProjectAffiliateBusinessFacts,
   fetchProjectAffiliateRecordCapability,
@@ -38,7 +41,11 @@ const contracts = ref<ProjectAffiliateContractFactReadModel[]>([]);
 const settlements = ref<ProjectAffiliateSettlementFactReadModel[]>([]);
 const reference = ref<ProjectUpstreamFundReferenceOptionsReadModel | null>(null);
 const paymentRequestOptions = ref<ProjectAffiliatePaymentRequestOptionReadModel[]>([]);
+const auth = useAuthStore();
 const evidenceFile = ref<File | null>(null);
+const stagedEvidenceFiles = ref<UploadFile[]>([]);
+const paymentScopePrefix = `construction-payment:${crypto.randomUUID()}`;
+const runAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 const idempotencyKey = ref(crypto.randomUUID());
 const paymentCapability = ref<string[]>([]);
 const remittanceCapability = ref<string[]>([]);
@@ -194,9 +201,10 @@ watch(
   }
 );
 
-function selectEvidence(event: Event) {
-  const input = event.target as HTMLInputElement;
-  evidenceFile.value = input.files?.[0] ?? null;
+function onEvidenceFilesChange(files: UploadFile[]) {
+  stagedEvidenceFiles.value = files;
+  const latest = files[files.length - 1]?.raw;
+  evidenceFile.value = latest instanceof File ? latest : null;
 }
 
 async function uploadDownstreamEvidenceWithCapability(
@@ -457,15 +465,19 @@ async function submit() {
             <t-radio value="oral">口头通知</t-radio>
           </t-radio-group>
         </label>
-        <label>
-          付款依据文件
-          <!-- ui-rules-ignore: native-file-input; private payment evidence picker. -->
-          <input
-            type="file"
+        <div class="construction-payment-dialog__upload">
+          <span>付款依据文件</span>
+          <DurableFilePicker
+            :model-value="stagedEvidenceFiles"
+            :owner="auth.user?.id || 'construction-payment'"
+            :scope="`${paymentScopePrefix}:downstream:${projectId}`"
             accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-            @change="selectEvidence"
-          >
-        </label>
+            :limit-bytes="20 * 1024 * 1024"
+            :disabled="submitting"
+            :run-mutation="runAttachmentMutation"
+            @update:model-value="onEvidenceFilesChange"
+          />
+        </div>
         <label>
           说明
           <t-input
@@ -540,15 +552,19 @@ async function submit() {
             <t-radio value="oral">口头通知</t-radio>
           </t-radio-group>
         </label>
-        <label>
-          到账依据文件
-          <!-- ui-rules-ignore: native-file-input; private remittance evidence picker. -->
-          <input
-            type="file"
+        <div class="construction-payment-dialog__upload">
+          <span>到账依据文件</span>
+          <DurableFilePicker
+            :model-value="stagedEvidenceFiles"
+            :owner="auth.user?.id || 'construction-payment'"
+            :scope="`${paymentScopePrefix}:remittance:${projectId}`"
             accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-            @change="selectEvidence"
-          >
-        </label>
+            :limit-bytes="20 * 1024 * 1024"
+            :disabled="submitting"
+            :run-mutation="runAttachmentMutation"
+            @update:model-value="onEvidenceFilesChange"
+          />
+        </div>
         <label>
           说明
           <t-input

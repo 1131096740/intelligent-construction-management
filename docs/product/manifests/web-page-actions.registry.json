@@ -229,7 +229,7 @@
       "id": "business-party.create",
       "usage": "page_action",
       "routePaths": [
-        "/business-parties/new"
+        "/合作单位档案/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/business-parties/BusinessPartyCreatePage.vue",
       "trigger": {
@@ -271,7 +271,7 @@
       "id": "business-party.create.prepare",
       "usage": "page_action",
       "routePaths": [
-        "/business-parties/new"
+        "/合作单位档案/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/business-parties/BusinessPartyCreatePage.vue",
       "trigger": {
@@ -6030,7 +6030,7 @@
       "id": "business-party.update",
       "usage": "background",
       "routePaths": [
-        "/business-parties/:partyId"
+        "/合作单位档案/:partyId"
       ],
       "sourceFile": "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue",
       "trigger": {
@@ -6055,7 +6055,7 @@
       "id": "business-party.status",
       "usage": "background",
       "routePaths": [
-        "/business-parties/:partyId"
+        "/合作单位档案/:partyId"
       ],
       "sourceFile": "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue",
       "trigger": {
@@ -6595,7 +6595,7 @@
       "id": "contract-bank-verification.prepareBankVerification",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
       "trigger": {
@@ -6619,7 +6619,7 @@
       "id": "contract-bank-verification.decideBankVerification",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
       "trigger": {
@@ -6643,7 +6643,7 @@
       "id": "contract-bank-verification.uploadPrivateFile",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
       "trigger": {
@@ -6667,7 +6667,7 @@
       "id": "contract-bank-verification.downloadPrivateFileByTicket",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
       "trigger": {
@@ -6763,7 +6763,7 @@
       "id": "contract-proxy-execution.prepareContractProxyExecution",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
       "trigger": {
@@ -6787,7 +6787,7 @@
       "id": "contract-proxy-execution.decideContractProxyExecution",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
       "trigger": {
@@ -6811,7 +6811,7 @@
       "id": "contract-proxy-execution.uploadPrivateFile",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
       "trigger": {
@@ -6907,7 +6907,7 @@
       "id": "upward-receipt-match.prepareReceiptMatch",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
       "trigger": {
@@ -6931,7 +6931,7 @@
       "id": "upward-receipt-match.decideReceiptMatch",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
       "trigger": {
@@ -7255,7 +7255,6 @@
         "/资金账户",
         "/资金余额复核/:registrationId",
         "/公司互转台账",
-        "/统一资金办理工作台",
         "/垫资本金归还/:applicationId"
       ],
       "sourceFile": "apps/web-admin/src/components/DutySmsStatusPanel.vue",

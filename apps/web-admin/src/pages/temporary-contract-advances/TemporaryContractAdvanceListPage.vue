@@ -374,13 +374,6 @@ onMounted(async () => {
       </div>
       <div class="temp-advance-header__actions">
         <t-button
-          variant="outline"
-          :loading="loading"
-          @click="loadList"
-        >
-          刷新台账
-        </t-button>
-        <t-button
           v-if="canCreateAny"
           theme="primary"
           @click="openCreateDrawer"

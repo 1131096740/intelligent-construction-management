@@ -2,7 +2,7 @@
   <section class="historical-settlement-draft">
     <BusinessPageHeader title="历史结算草稿">
       <template #actions>
-        <t-button variant="outline" @click="router.push('/结算工作台')">返回结算台账</t-button>
+        <t-button variant="outline" @click="router.push('/结算工作台')">返回结算工作台</t-button>
       </template>
     </BusinessPageHeader>
     <BusinessFeedback v-if="error" state="error" title="历史草稿暂时无法读取" :description="error" />
@@ -41,7 +41,11 @@
             <h2 id="settlement-history-lines">历史结算明细</h2>
           </div>
           <div class="jg-table-region">
-            <t-table row-key="key" :columns="lineColumns" :data="lines" size="small" hover />
+            <t-table row-key="key" :columns="lineColumns" :data="lines" size="small" hover>
+              <template #amount="{ row }">
+                <span class="jg-money">{{ row.amount }}</span>
+              </template>
+            </t-table>
           </div>
         </section>
 
@@ -103,8 +107,8 @@ const downloadError = ref("");
 const statusLabels = { draft: "历史草稿", submitted: "已提交", abandoned: "已放弃" };
 const lineColumns = [
   { colKey: "name", title: "明细", minWidth: 180 },
-  { colKey: "quantity", title: "数量", width: 110 },
-  { colKey: "amount", title: "金额（元）", width: 130 },
+  { colKey: "quantity", title: "数量", width: 110, align: "right" as const },
+  { colKey: "amount", title: "金额（元）", width: 130, align: "right" as const },
   { colKey: "reason", title: "说明", minWidth: 180 }
 ];
 const lines = computed(() => (draft.value?.lines ?? []).map((line, index) => ({

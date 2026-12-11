@@ -38,6 +38,7 @@ describe("navigation entry access matrix", () => {
     for (const allowed of [
       "home",
       "approval_center",
+      "approval_delegation",
       "spot_procurement_workbench",
       "receipt_confirmation_workbench",
       "expense_claim_workbench",

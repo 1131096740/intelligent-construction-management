@@ -83,13 +83,13 @@ describe("web admin routes", () => {
 
   it("allows the business-party create route only when its server action is present", async () => {
     const route = {
-      fullPath: "/business-parties/new",
+      fullPath: "/合作单位档案/新建",
       meta: { requiredServerAction: "business_party.create" as const }
     };
 
     await expect(resolveServerRouteAccess(route, async () => true)).resolves.toBe(true);
     await expect(resolveServerRouteAccess(route, async () => false)).resolves.toEqual({
-      path: "/business-parties",
+      path: "/合作单位档案",
       query: { notice: "create-forbidden" }
     });
   });
@@ -98,7 +98,7 @@ describe("web admin routes", () => {
     await expect(
       resolveServerRouteAccess(
         {
-          fullPath: "/business-parties/new",
+          fullPath: "/合作单位档案/新建",
           meta: { requiredServerAction: "business_party.create" }
         },
         async () => {
@@ -106,7 +106,7 @@ describe("web admin routes", () => {
         }
       )
     ).resolves.toEqual({
-      path: "/business-parties",
+      path: "/合作单位档案",
       query: { notice: "create-forbidden" }
     });
   });
@@ -689,8 +689,13 @@ describe("web admin routes", () => {
     expect(redirectOf("approval-center")).toBe("/审批中心");
     expect(redirectOf("audit")).toBe("/审计日志");
     expect(redirectOf("contract-templates")).toBe("/合同模板库");
-    expect(childRoute("business-parties")?.component).toBeDefined();
-    expect(childRoute("business-parties")?.meta?.requiredGlobalRoleKeys).toBeUndefined();
+    expect(redirectOf("business-parties")).toBe("/合作单位档案");
+    expect(redirectOf("business-parties/new")).toBe("/合作单位档案/新建");
+    expect(redirectOf("business-parties/:partyId", { partyId: "BP-1" })).toBe("/合作单位档案/BP-1");
+    expect(childRoute("合作单位档案")?.component).toBeDefined();
+    expect(childRoute("合作单位档案")?.meta?.requiredGlobalRoleKeys).toBeUndefined();
+    expect(redirectOf("结算模板库/新建")).toBe("/结算模板工作台/新建");
+    expect(redirectOf("settlement-templates/new")).toBe("/结算模板工作台/新建");
     expect(redirectOf("delegations")).toBe("/委托台账");
     expect(redirectOf("settings")).toBe("/系统配置");
     expect(redirectOf("organization")).toBe("/组织权限");
@@ -723,6 +728,7 @@ describe("web admin routes", () => {
       { label: "全局搜索", path: "/全局搜索" },
       { label: "审批中心", path: "/审批中心" },
       { label: "审批单留存", path: "/审批单留存" },
+      { label: "审批委托", path: "/委托台账" },
       { label: "项目工作台", path: "/项目经营" },
       { label: "历史经营接管", path: "/历史经营接管" },
       { label: "历史费用核实入账", path: "/历史费用核实入账" },
@@ -751,16 +757,27 @@ describe("web admin routes", () => {
       { label: "合同台账", path: "/合同台账" },
       { label: "结算台账", path: "/结算台账" },
       { label: "付款台账", path: "/付款管理" },
-      { label: "零星采购台账", path: "/零星采购工作台" },
-      { label: "综合采购台账", path: "/综合采购申请" },
-      { label: "费用与报销台账", path: "/费用与报销工作台" },
       { label: "资料库", path: "/资料库" },
       { label: "审计日志", path: "/审计日志" },
       { label: "我方公司主体", path: "/我方公司主体" },
-      { label: "合作单位档案", path: "/business-parties" },
+      { label: "合作单位档案", path: "/合作单位档案" },
       { label: "员工管理", path: "/员工管理" },
       { label: "系统配置", path: "/系统配置" }
     ]);
+    const uniquePaths = new Set(adminNavigationItems.map((item) => item.path));
+    expect(uniquePaths.size).toBe(adminNavigationItems.length);
+  });
+
+  it("ensures every non-redirect route defines a non-empty meta.title", () => {
+    const shellChildren = webAdminRoutes.find((route) => route.path === "/")?.children ?? [];
+    const topLevelPages = webAdminRoutes.filter((route) => route.path !== "/" && !route.redirect);
+    const childPages = shellChildren.filter((route) => !route.redirect);
+    for (const route of [...topLevelPages, ...childPages]) {
+      expect(
+        typeof route.meta?.title === "string" && route.meta.title.trim().length > 0,
+        `路由 ${route.path} 缺少 meta.title`
+      ).toBe(true);
+    }
   });
 
   it("keeps every sidebar entry backed by a reload-safe route with matching access rules", () => {
@@ -777,11 +794,7 @@ describe("web admin routes", () => {
       expect(route?.component, `${item.path} 缺少可渲染路由`).toBeDefined();
       expect(route?.redirect, `${item.path} 不应仅指向兼容重定向`).toBeUndefined();
       const redirect = buildEncodedRouteRedirect({ path: encodeURI(item.path), query: {}, hash: "" });
-      if (item.path === "/business-parties") {
-        expect(redirect, `${item.path} 已是规范英文路由`).toBeNull();
-      } else {
-        expect(redirect?.path, `${item.path} 硬刷新后必须回到规范路由`).toBe(item.path);
-      }
+      expect(redirect?.path, `${item.path} 硬刷新后必须回到规范路由`).toBe(item.path);
     }
   });
 
@@ -811,7 +824,6 @@ describe("web admin routes", () => {
       "工作入口",
       "物资岗",
       "综合岗",
-      "独立台账",
       "系统管理"
     ]);
     expect(visibleAdminNavigationGroups(["finance_staff"]).map((group) => group.label)).toEqual([

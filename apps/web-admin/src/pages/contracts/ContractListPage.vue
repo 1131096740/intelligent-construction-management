@@ -1,9 +1,12 @@
 <template>
   <section class="contract-list-page jg-responsive-ledger">
     <BusinessPageHeader :title="formalLedgerOnly ? '合同台账' : '合同工作台'">
-      <template #actions>
+      <template
+        v-if="!formalLedgerOnly"
+        #actions
+      >
         <div
-          v-if="!formalLedgerOnly && canManageContracts"
+          v-if="canManageContracts"
           class="contract-header-actions"
         >
           <t-dropdown
@@ -13,7 +16,7 @@
           >
             <t-button
               theme="primary"
-              size="small"
+              size="medium"
             >
               新建合同（送审）
             </t-button>
@@ -25,7 +28,7 @@
           >
             <t-button
               variant="outline"
-              size="small"
+              size="medium"
             >
               已签合同补录
             </t-button>
@@ -37,7 +40,7 @@
           >
             <t-button
               variant="outline"
-              size="small"
+              size="medium"
             >
               历史合同接管
             </t-button>
@@ -59,269 +62,179 @@
       @quick-record="openQuickRecordPicker"
     />
 
-    <section
+    <JgLedgerCard
       v-if="!showFullFormalLedger && (formalLedgerOnly || selectedCategory === 'all' || selectedCategory === 'inside')"
-      class="data-section jg-ledger-card"
-      aria-labelledby="contract-ledger-title"
+      :active-tab="activeTab"
+      class="data-section"
+      :tabs="formalLedgerOnly ? undefined : workbenchTabs"
+      :title="formalLedgerOnly ? '合同记录' : activeLifecycleTitle"
+      :count-text="contractCountText"
+      table-width-mode="wide"
+      :aria-label="formalLedgerOnly ? '合同台账' : activeLifecycleTitle"
       :aria-description="activeLifecycleDescription || undefined"
+      @update:active-tab="(value) => { activeTab = routeLifecycleView(value); }"
     >
-      <div class="jg-ledger-card__tabs contract-card-tabs">
-        <t-tabs
-          v-if="!formalLedgerOnly"
-          v-model="activeTab"
-          class="contract-tabs"
+      <template #tabs-extra>
+        <t-popup
+          v-model:visible="showColumnSettings"
+          trigger="click"
+          placement="bottom-right"
+          destroy-on-close
         >
-          <t-tab-panel
-            value="formal_ledger"
-            :label="`正式台账 ${lifecycleSummary.formal_ledger}`"
-          />
-          <t-tab-panel
-            v-if="canManageContracts"
-            value="my_drafts"
-            :label="`我的草稿 ${lifecycleSummary.my_drafts}`"
-          />
-          <t-tab-panel
-            value="returned_for_revision"
-            :label="`退回待修改 ${lifecycleSummary.returned_for_revision}`"
-          />
-          <t-tab-panel
-            value="ended"
-            :label="`已结束 ${lifecycleSummary.ended}`"
-          />
-        </t-tabs>
-        <h2
-          id="contract-ledger-title"
-          :class="{ 'sr-only': !formalLedgerOnly }"
-        >
-          {{ formalLedgerOnly ? "合同记录" : activeLifecycleTitle }}
-        </h2>
-        <span class="contract-card-count">
-          {{ noticeMessage ? "当前记录暂不可用" : `当前显示 ${displayedRows.length} 条` }}
-        </span>
-      </div>
-
-      <template v-if="isLedgerView">
-        <div
-          v-if="noticeMessage"
-          class="contract-inline-banner"
-        >
-          <BusinessStatusSummary
-            :items="summaryValues"
-            appearance="metrics"
-          />
-        </div>
-
-        <div
-          v-if="activeTab === 'ended' && canManageEndedRetention"
-          class="contract-inline-banner"
-        >
-          <ContractEndedRetentionPanel />
-        </div>
-
-        <JgFilterBar
-          v-if="formalLedgerOnly"
-          title="合同台账筛选"
-          filter-mode="server"
-          embedded
-        >
-          <template #actions>
-            <t-button
-              variant="outline"
-              size="small"
-              :aria-expanded="showFilters"
-              @click="showFilters = !showFilters"
+          <t-button
+            class="jg-desktop-record-list"
+            variant="text"
+            size="medium"
+          >
+            列设置
+          </t-button>
+          <template #content>
+            <div
+              class="contract-column-popup"
+              aria-label="合同台账列设置"
             >
-              {{ showFilters ? "收起筛选" : "更多筛选" }}
-            </t-button>
-            <t-button
-              v-if="canExportLedger"
-              variant="outline"
-              size="small"
-              :disabled="ledgerLoading || Boolean(noticeMessage)"
-              :loading="exportLoading"
-              @click="exportContractLedger"
-            >
-              导出当前筛选
-            </t-button>
-            <t-button
-              class="jg-desktop-record-list"
-              variant="text"
-              size="small"
-              @click="showColumnSettings = !showColumnSettings"
-            >
-              {{ showColumnSettings ? "收起列设置" : "列设置" }}
-            </t-button>
-            <t-button
-              theme="primary"
-              variant="outline"
-              size="small"
-              :loading="ledgerLoading"
-              @click="applyFormalFilters"
-            >
-              查询
-            </t-button>
+              <div class="contract-column-popup__bar">
+                <strong>显示列</strong>
+                <t-button
+                  variant="text"
+                  size="small"
+                  @click="resetContractColumns"
+                >
+                  恢复默认列
+                </t-button>
+              </div>
+              <div class="contract-column-popup__list">
+                <t-checkbox
+                  v-for="option in contractColumnOptions"
+                  :key="option.key"
+                  :checked="visibleContractColumnKeys.includes(option.key)"
+                  @change="toggleContractColumn(option.key)"
+                >
+                  {{ option.title }}
+                </t-checkbox>
+              </div>
+            </div>
           </template>
-
-          <label class="filter-field filter-field--keyword">
-            <span class="sr-only">关键词</span>
-            <t-input
-              v-model="formalFilters.keyword"
-              placeholder="搜索合同编号、名称或业务双方"
-              clearable
-              @enter="applyFormalFilters"
-            />
-          </label>
-          <label :class="['filter-field', { 'jg-desktop-record-list': !showFilters }]">
-            <span class="sr-only">项目</span>
-            <t-select
-              v-model="formalFilters.projectId"
-              :options="formalProjectOptions"
-              placeholder="全部项目"
-              clearable
-            />
-          </label>
-          <label
-            v-show="showFilters"
-            class="filter-field"
-          >
-            <span>开始日期</span>
-            <t-date-picker
-              v-model="formalFilters.dateFrom"
-              value-type="YYYY-MM-DD"
-              clearable
-            />
-          </label>
-          <label
-            v-show="showFilters"
-            class="filter-field"
-          >
-            <span>结束日期</span>
-            <t-date-picker
-              v-model="formalFilters.dateTo"
-              value-type="YYYY-MM-DD"
-              clearable
-            />
-          </label>
-          <label
-            v-show="showFilters"
-            class="filter-field"
-          >
-            <span>状态</span>
-            <t-input
-              v-model="formalFilters.status"
-              placeholder="输入合同状态"
-              clearable
-              @enter="applyFormalFilters"
-            />
-          </label>
-          <label
-            v-show="showFilters"
-            class="filter-field"
-          >
-            <span>排序</span>
-            <t-select
-              v-model="formalFilters.sort"
-              :options="formalSortOptions"
-            />
-          </label>
-        </JgFilterBar>
-
-        <JgFilterBar
-          v-else
-          title="合同台账筛选"
-          filter-mode="client-all"
-          embedded
+        </t-popup>
+        <t-button
+          v-if="canExportLedger"
+          variant="outline"
+          size="medium"
+          :disabled="ledgerLoading || Boolean(noticeMessage)"
+          :loading="exportLoading"
+          @click="exportContractLedger"
         >
-          <template #actions>
-            <t-button
-              variant="outline"
-              size="small"
-              :aria-expanded="showFilters"
-              @click="showFilters = !showFilters"
-            >
-              {{ showFilters ? "收起筛选" : "更多筛选" }}
-            </t-button>
-            <t-button
-              v-if="canExportLedger"
-              size="small"
-              variant="outline"
-              :loading="exportLoading"
-              @click="exportContractLedger"
-            >
-              导出可见台账
-            </t-button>
-            <t-button
-              class="jg-desktop-record-list"
-              size="small"
-              variant="text"
-              @click="showColumnSettings = !showColumnSettings"
-            >
-              {{ showColumnSettings ? "收起列设置" : "列设置" }}
-            </t-button>
-            <t-button
-              v-show="showFilters"
-              size="small"
-              variant="text"
-              @click="resetContractFilters"
-            >
-              重置筛选
-            </t-button>
-          </template>
-
-          <label
-            v-for="field in contractFilterFields"
-            v-show="showFilters || field.key === 'project' || field.type === 'keyword'"
-            :key="field.key"
-            :class="['filter-field', {
-              'filter-field--keyword': field.type === 'keyword',
-              'jg-desktop-record-list': field.key === 'project' && !showFilters
-            }]"
-          >
-            <span :class="{ 'sr-only': !showFilters }">{{ field.label }}</span>
-            <t-input
-              v-if="field.type === 'keyword'"
-              v-model="contractFilters[field.key]"
-              :placeholder="field.placeholder"
-              clearable
-            />
-            <t-select
-              v-else
-              v-model="contractFilters[field.key]"
-              :options="optionsForFilter(field.key)"
-            />
-          </label>
-        </JgFilterBar>
-
-        <section
-          v-if="showColumnSettings"
-          class="column-settings"
-          aria-label="合同台账列设置"
-        >
-          <strong>显示列</strong>
-          <t-checkbox
-            v-for="option in contractColumnOptions"
-            :key="option.key"
-            :checked="visibleContractColumnKeys.includes(option.key)"
-            @change="toggleContractColumn(option.key)"
-          >
-            {{ option.title }}
-          </t-checkbox>
-        </section>
+          导出当前筛选
+        </t-button>
       </template>
 
-      <BusinessFeedback
-        v-if="noticeMessage"
-        class="data-feedback"
-        state="error"
-        :title="isLedgerView ? '合同记录暂时无法读取' : '合同草稿暂时无法读取'"
-        :description="noticeMessage"
-        action-label="重新加载"
-        @action="loadContractLifecycleLedger"
-      />
+      <template #toolbar>
+        <JgFilterBar
+          v-model:keyword="serverFilters.keyword"
+          v-model:expanded="showFilters"
+          filter-mode="server"
+          embedded
+          keyword-placeholder="搜索合同编号、名称、项目或甲乙方"
+          keyword-aria-label="搜索合同编号、名称、项目或甲乙方"
+          :active-filter-count="activeAdvancedFilterCount"
+          :active-chips="activeFilterChips"
+          :has-active-filters="hasActiveFilters"
+          :show-search-button="true"
+          :show-reset="true"
+          :loading="ledgerLoading"
+          @search="applyServerFilters"
+          @reset="resetContractFilters"
+          @remove-chip="removeFilterChip"
+        >
+          <template #primary>
+            <div class="contract-filter-select contract-filter-select--project">
+              <t-select
+                v-model="serverFilters.projectId"
+                :options="projectSelectOptions"
+                size="medium"
+                filterable
+                clearable
+                placeholder="全部项目"
+                aria-label="按所属项目筛选"
+                @change="applyServerFilters"
+              />
+            </div>
+            <div class="contract-filter-select contract-filter-select--status">
+              <t-select
+                v-model="serverFilters.status"
+                :options="statusSelectOptions"
+                size="medium"
+                clearable
+                placeholder="全部状态"
+                aria-label="按合同状态筛选"
+                @change="applyServerFilters"
+              />
+            </div>
+          </template>
 
-      <div v-if="!compactRecords" class="jg-table-region jg-table-region--wide jg-ledger-card__table">
+          <template #advanced>
+            <div class="contract-advanced-field">
+              <span class="contract-advanced-field__label">开始日期</span>
+              <t-date-picker
+                v-model="serverFilters.dateFrom"
+                value-type="YYYY-MM-DD"
+                size="medium"
+                clearable
+                placeholder="选择开始日期"
+                @change="applyServerFilters"
+              />
+            </div>
+            <div class="contract-advanced-field">
+              <span class="contract-advanced-field__label">结束日期</span>
+              <t-date-picker
+                v-model="serverFilters.dateTo"
+                value-type="YYYY-MM-DD"
+                size="medium"
+                clearable
+                placeholder="选择结束日期"
+                @change="applyServerFilters"
+              />
+            </div>
+            <div class="contract-advanced-field">
+              <span class="contract-advanced-field__label">排序</span>
+              <t-select
+                v-model="serverFilters.sort"
+                :options="formalSortOptions"
+                size="medium"
+                @change="applyServerFilters"
+              />
+            </div>
+          </template>
+        </JgFilterBar>
+      </template>
+
+      <template
+        v-if="noticeMessage || (activeTab === 'ended' && canManageEndedRetention)"
+        #banners
+      >
+        <BusinessStatusSummary
+          v-if="noticeMessage"
+          :items="summaryValues"
+          appearance="metrics"
+        />
+        <ContractEndedRetentionPanel v-if="activeTab === 'ended' && canManageEndedRetention" />
+        <BusinessFeedback
+          v-if="noticeMessage"
+          class="data-feedback"
+          state="error"
+          :title="isLedgerView ? '合同记录暂时无法读取' : '合同草稿暂时无法读取'"
+          :description="noticeMessage"
+          action-label="重新加载"
+          @action="loadContractLifecycleLedger"
+        />
+      </template>
+
+      <div
+        v-if="!compactRecords && !noticeMessage"
+        class="jg-desktop-record-list"
+      >
         <t-table
-          v-if="!noticeMessage && (ledgerLoading || displayedRows.length)"
+          v-if="ledgerLoading || displayedRows.length"
           row-key="id"
           size="small"
           table-layout="fixed"
@@ -330,6 +243,7 @@
           :foot-data="contractPageFootData"
           :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
+          horizontal-scroll-affixed-bottom
         >
           <template #contractNo="{ row }">
             <JgBusinessRecordLink
@@ -367,12 +281,14 @@
               <JgBusinessRecordLink
                 v-if="recordRouteLocation(row)"
                 :to="recordRouteLocation(row)"
+                size="small"
                 :label="recordActionLabel(row)"
                 :new-tab="true"
               />
               <t-link
                 v-else
                 theme="primary"
+                size="small"
                 @click="openRecord(row)"
               >
                 {{ recordActionLabel(row) }}
@@ -380,6 +296,7 @@
               <JgBusinessRecordLink
                 v-if="canInitiatePayment(row)"
                 :to="paymentWorkbenchRouteLocation(row)"
+                size="small"
                 label="发起付款"
               />
               <JgBusinessRecordLink
@@ -387,111 +304,135 @@
                 business-type="contract"
                 :record-id="row.id"
                 :route-context="{ signedChange: true }"
+                size="small"
                 label="补充/变更"
                 :new-tab="true"
               />
             </div>
           </template>
         </t-table>
+
+        <EmptyBusinessState
+          v-else
+          :title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
+          description="可调整筛选条件后再次查看。"
+        />
       </div>
 
-      <ul
-        v-if="compactRecords && !noticeMessage && displayedRows.length"
-        class="record-list"
-        :aria-busy="ledgerLoading"
-        aria-label="合同记录"
-        role="list"
+      <template #mobile>
+        <div
+          v-if="compactRecords && !noticeMessage"
+          :aria-busy="ledgerLoading"
+        >
+          <t-loading
+            v-if="ledgerLoading && !displayedRows.length"
+            class="data-feedback"
+            text="正在读取合同记录"
+          />
+          <ul
+            v-else-if="displayedRows.length"
+            class="record-list"
+            aria-label="合同记录"
+            role="list"
+          >
+            <li v-for="row in displayedRows" :key="row.id" class="contract-record">
+              <div class="record-summary">
+                <div>
+                  <strong>{{ formalLedgerOnly ? row.contractNo : row.name }}</strong>
+                  <span class="record-secondary">{{ formalLedgerOnly ? row.name : row.contractNo }}</span>
+                  <span v-if="visibleContractColumnKeys.includes('project') && row.project" class="record-secondary">
+                    项目 {{ row.project }}
+                  </span>
+                  <span v-if="visibleContractColumnKeys.includes('partyA') && (row.partyA || row.signingParty)" class="record-secondary">
+                    甲方 {{ row.partyA || row.signingParty }}
+                  </span>
+                  <span v-if="visibleContractColumnKeys.includes('partyB') && (row.partyB || row.counterparty)" class="record-secondary">
+                    乙方 {{ row.partyB || row.counterparty }}
+                  </span>
+                  <span v-if="visibleContractColumnKeys.includes('initiatorName') && row.initiatorName" class="record-secondary">
+                    经办人 {{ row.initiatorName }}
+                  </span>
+                </div>
+                <dl class="record-amount-status">
+                  <div v-if="isLedgerView && visibleContractColumnKeys.includes('amount')">
+                    <dt>金额/控制金额</dt>
+                    <dd>{{ row.amount }}</dd>
+                  </div>
+                  <div v-if="visibleContractColumnKeys.includes('currentNode')">
+                    <dt>当前节点</dt>
+                    <dd><t-tag size="small" :theme="statusTagTheme(row.nodeTone)" variant="light">{{ row.currentNode }}</t-tag></dd>
+                  </div>
+                </dl>
+              </div>
+              <details v-if="mobileDetailColumns.length" class="record-details">
+                <summary>更多合同字段</summary>
+                <dl>
+                  <div v-for="column in mobileDetailColumns" :key="column.key">
+                    <dt>{{ column.title }}</dt>
+                    <dd>{{ (column.key === 'returnReason' ? row.abandonReason || row.returnReason : row[column.key]) || "—" }}</dd>
+                  </div>
+                </dl>
+              </details>
+              <div class="record-actions">
+                <JgBusinessRecordLink
+                  v-if="recordRouteLocation(row)"
+                  :to="recordRouteLocation(row)"
+                  size="small"
+                  :label="recordActionLabel(row)"
+                  :new-tab="true"
+                />
+                <t-button
+                  v-else
+                  size="small"
+                  variant="text"
+                  theme="primary"
+                  @click="openRecord(row)"
+                >
+                  {{ recordActionLabel(row) }}
+                </t-button>
+                <JgBusinessRecordLink
+                  v-if="canInitiatePayment(row)"
+                  :to="paymentWorkbenchRouteLocation(row)"
+                  size="small"
+                  label="发起付款"
+                />
+                <JgBusinessRecordLink
+                  v-if="canOpenSignedChange(row)"
+                  business-type="contract"
+                  :record-id="row.id"
+                  :route-context="{ signedChange: true }"
+                  size="small"
+                  label="补充/变更"
+                  :new-tab="true"
+                />
+              </div>
+            </li>
+          </ul>
+          <EmptyBusinessState
+            v-else
+            :title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
+            description="可调整筛选条件后再次查看。"
+          />
+        </div>
+      </template>
+
+      <template
+        v-if="!noticeMessage && hasLifecycleRecords"
+        #footer
       >
-        <li v-for="row in displayedRows" :key="row.id" class="contract-record">
-          <div class="record-summary">
-            <div>
-              <strong>{{ formalLedgerOnly ? row.contractNo : row.name }}</strong>
-              <span class="record-secondary">{{ formalLedgerOnly ? row.name : row.contractNo }}</span>
-              <span v-if="visibleContractColumnKeys.includes('project') && row.project" class="record-secondary">
-                项目 {{ row.project }}
-              </span>
-              <span v-if="visibleContractColumnKeys.includes('partyA') && (row.partyA || row.signingParty)" class="record-secondary">
-                甲方 {{ row.partyA || row.signingParty }}
-              </span>
-              <span v-if="visibleContractColumnKeys.includes('partyB') && (row.partyB || row.counterparty)" class="record-secondary">
-                乙方 {{ row.partyB || row.counterparty }}
-              </span>
-              <span v-if="visibleContractColumnKeys.includes('initiatorName') && row.initiatorName" class="record-secondary">
-                经办人 {{ row.initiatorName }}
-              </span>
-            </div>
-            <dl class="record-amount-status">
-              <div v-if="isLedgerView && visibleContractColumnKeys.includes('amount')">
-                <dt>金额/控制金额</dt>
-                <dd>{{ row.amount }}</dd>
-              </div>
-              <div v-if="visibleContractColumnKeys.includes('currentNode')">
-                <dt>当前节点</dt>
-                <dd><t-tag size="small" :theme="statusTagTheme(row.nodeTone)" variant="light">{{ row.currentNode }}</t-tag></dd>
-              </div>
-            </dl>
-          </div>
-          <details v-if="mobileDetailColumns.length" class="record-details">
-            <summary>更多合同字段</summary>
-            <dl>
-              <div v-for="column in mobileDetailColumns" :key="column.key">
-                <dt>{{ column.title }}</dt>
-                <dd>{{ (column.key === 'returnReason' ? row.abandonReason || row.returnReason : row[column.key]) || "—" }}</dd>
-              </div>
-            </dl>
-          </details>
-          <div class="record-actions">
-            <JgBusinessRecordLink
-              v-if="recordRouteLocation(row)"
-              :to="recordRouteLocation(row)"
-              size="small"
-              :label="recordActionLabel(row)"
-              :new-tab="true"
-            />
-            <t-button
-              v-else
-              size="small"
-              variant="text"
-              theme="primary"
-              @click="openRecord(row)"
-            >
-              {{ recordActionLabel(row) }}
-            </t-button>
-            <JgBusinessRecordLink
-              v-if="canInitiatePayment(row)"
-              :to="paymentWorkbenchRouteLocation(row)"
-              size="small"
-              label="发起付款"
-            />
-            <JgBusinessRecordLink
-              v-if="canOpenSignedChange(row)"
-              business-type="contract"
-              :record-id="row.id"
-              :route-context="{ signedChange: true }"
-              size="small"
-              label="补充/变更"
-              :new-tab="true"
-            />
-          </div>
-        </li>
-      </ul>
-
-      <t-loading v-if="compactRecords && ledgerLoading && !displayedRows.length" class="data-feedback" text="正在读取合同记录" />
-
-      <t-pagination
-        v-if="!noticeMessage && lifecycleMeta.total > lifecycleMeta.pageSize"
-        :current="lifecycleMeta.page"
-        :page-size="lifecycleMeta.pageSize"
-        :total="lifecycleMeta.total"
-        @current-change="changeLifecyclePage"
-      />
-
-      <EmptyBusinessState
-        v-if="!noticeMessage && !ledgerLoading && !displayedRows.length"
-        :title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
-        description="可调整筛选条件后再次查看。"
-      />
-    </section>
+        <span class="contract-footer-range">
+          {{ contractFooterRangeText }}
+        </span>
+        <t-pagination
+          v-if="hasMultipleLifecyclePages"
+          :current="lifecycleMeta.page"
+          :page-size="lifecycleMeta.pageSize"
+          :total="lifecycleMeta.total"
+          :show-page-size="false"
+          @current-change="changeLifecyclePage"
+        />
+      </template>
+    </JgLedgerCard>
 
     <div
       v-if="!formalLedgerOnly"
@@ -535,7 +476,9 @@ import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
-import JgFilterBar from "../../components/JgFilterBar.vue";
+import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
@@ -556,21 +499,17 @@ import {
   canReadHistoricalContractTakeovers
 } from "../business-readonly-access";
 import type {
-  ContractFilterKey,
   ContractLedgerRow,
   ContractStatusTone
 } from "./contract-list.config";
 import {
-  contractFilterFields,
   contractLedgerColumns,
-  contractLedgerFilterOptions,
+  contractStatusFilterOptions,
   contractWorkbenchRouteContractId,
   historicalTakeoverOperationLabel,
   historicalTakeoverRouteForContractLedgerRow,
   isHistoricalTakeoverLedgerRow,
-  contractSummaryItems,
-  emptyContractLedgerFilters,
-  filterContractLedgerRows
+  contractSummaryItems
 } from "./contract-list.config";
 const props = defineProps<{ formalLedgerOnly?: boolean }>();
 const router = useRouter();
@@ -634,8 +573,7 @@ const takeoverDropdownOptions: DropdownOption[] = [
   { content: "对上历史合同接管（施工企业 ↔ 我方公司）", value: "upward" }
 ];
 const contractLedgerRows = ref<Array<ContractLedgerRow & ContractLifecycleLedgerRow>>([]);
-const contractFilters = reactive(emptyContractLedgerFilters());
-const formalFilters = reactive({ projectId: "", dateFrom: "", dateTo: "", status: "", keyword: "", sort: "" });
+const serverFilters = reactive({ projectId: "", dateFrom: "", dateTo: "", status: "", keyword: "", sort: "" });
 const formalSortOptions = [
   { label: "最近更新优先", value: "" },
   { label: "合同编号顺序", value: "contractNo:asc" },
@@ -643,8 +581,20 @@ const formalSortOptions = [
   { label: "金额从高到低", value: "amountYuan:desc" },
   { label: "金额从低到高", value: "amountYuan:asc" }
 ];
-const formalApplied = ref({ ...formalFilters });
+const appliedServerFilters = ref({ ...serverFilters });
 const formalProjectOptions = ref<Array<{ label: string; value: string }>>([]);
+const projectSelectOptions = computed(() => [
+  { label: "全部项目", value: "" },
+  ...formalProjectOptions.value
+]);
+const statusSelectOptions = computed(() => {
+  const base = contractStatusFilterOptions.map((item) => ({ label: item.label, value: item.value as string }));
+  const current = serverFilters.status.trim();
+  if (current && !base.some((option) => option.value === current)) {
+    return [...base, { label: current, value: current }];
+  }
+  return base;
+});
 const ledgerLoading = ref(false);
 const exportLoading = ref(false);
 const showColumnSettings = ref(false);
@@ -691,25 +641,17 @@ const contractPageFootData = computed(() => {
   ];
 });
 const syncedKeyword = computed({
-  get: () => (props.formalLedgerOnly ? formalFilters.keyword : contractFilters.keyword),
+  get: () => serverFilters.keyword,
   set: (value: string) => {
-    if (props.formalLedgerOnly) {
-      formalFilters.keyword = value;
-      formalApplied.value = { ...formalFilters };
-    } else {
-      contractFilters.keyword = value;
-    }
+    serverFilters.keyword = value;
+    appliedServerFilters.value = { ...serverFilters };
   }
 });
 const syncedStatus = computed({
-  get: () => (props.formalLedgerOnly ? formalFilters.status : contractFilters.contractStatus),
+  get: () => serverFilters.status,
   set: (value: string) => {
-    if (props.formalLedgerOnly) {
-      formalFilters.status = value;
-      formalApplied.value = { ...formalFilters };
-    } else {
-      contractFilters.contractStatus = value;
-    }
+    serverFilters.status = value;
+    appliedServerFilters.value = { ...serverFilters };
   }
 });
 const syncedPage = computed({
@@ -764,11 +706,74 @@ const summaryValues = computed(() => {
     value: noticeMessage.value ? "—" : String(values[index] ?? 0)
   }));
 });
-const filteredContractLedgerRows = computed(() => props.formalLedgerOnly
-  ? contractLedgerRows.value
-  : filterContractLedgerRows(contractLedgerRows.value, contractFilters)
+const workbenchTabs = computed<JgLedgerCardTab[]>(() => {
+  const tabs: JgLedgerCardTab[] = [
+    { value: "formal_ledger", label: "正式台账", count: lifecycleSummary.value.formal_ledger }
+  ];
+  if (canManageContracts.value) {
+    tabs.push({ value: "my_drafts", label: "我的草稿", count: lifecycleSummary.value.my_drafts });
+  }
+  tabs.push(
+    { value: "returned_for_revision", label: "退回待修改", count: lifecycleSummary.value.returned_for_revision },
+    { value: "ended", label: "已结束", count: lifecycleSummary.value.ended }
+  );
+  return tabs;
+});
+const activeAdvancedFilterCount = computed(() =>
+  [serverFilters.dateFrom, serverFilters.dateTo, serverFilters.sort].filter((value) => Boolean(value.trim())).length
 );
-const filterOptions = computed(() => contractLedgerFilterOptions(contractLedgerRows.value));
+const hasActiveFilters = computed(() =>
+  Boolean(
+    serverFilters.keyword.trim() ||
+    serverFilters.projectId ||
+    serverFilters.status ||
+    activeAdvancedFilterCount.value > 0
+  )
+);
+const activeFilterChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (appliedServerFilters.value.keyword.trim()) {
+    chips.push({ key: "keyword", label: "关键词", valueLabel: appliedServerFilters.value.keyword.trim() });
+  }
+  if (appliedServerFilters.value.projectId) {
+    const projectLabel =
+      formalProjectOptions.value.find((item) => item.value === appliedServerFilters.value.projectId)?.label ??
+      appliedServerFilters.value.projectId;
+    chips.push({ key: "projectId", label: "项目", valueLabel: projectLabel });
+  }
+  if (appliedServerFilters.value.status) {
+    const statusLabel =
+      statusSelectOptions.value.find((item) => item.value === appliedServerFilters.value.status)?.label ??
+      appliedServerFilters.value.status;
+    chips.push({ key: "status", label: "状态", valueLabel: statusLabel });
+  }
+  if (appliedServerFilters.value.dateFrom) {
+    chips.push({ key: "dateFrom", label: "开始日期", valueLabel: appliedServerFilters.value.dateFrom });
+  }
+  if (appliedServerFilters.value.dateTo) {
+    chips.push({ key: "dateTo", label: "结束日期", valueLabel: appliedServerFilters.value.dateTo });
+  }
+  if (appliedServerFilters.value.sort) {
+    const sortLabel =
+      formalSortOptions.find((item) => item.value === appliedServerFilters.value.sort)?.label ??
+      appliedServerFilters.value.sort;
+    chips.push({ key: "sort", label: "排序", valueLabel: sortLabel });
+  }
+  return chips;
+});
+const hasLifecycleRecords = computed(() => lifecycleMeta.value.total > 0);
+const hasMultipleLifecyclePages = computed(() => lifecycleMeta.value.total > lifecycleMeta.value.pageSize);
+const contractFooterRangeText = computed(() => {
+  const count = lifecycleMeta.value.total;
+  const page = lifecycleMeta.value.page;
+  const pages = Math.max(1, lifecycleMeta.value.totalPages);
+  return `共 ${count} 条（第 ${page} / ${pages} 页）`;
+});
+const contractCountText = computed(() => {
+  if (noticeMessage.value) return "当前记录暂不可用";
+  const count = lifecycleMeta.value.total;
+  return hasActiveFilters.value ? `筛选命中 ${count} 条` : "";
+});
 const contractPreferenceStorageKey = computed(() =>
   auth.user?.id ? `jiangkong:web-admin:contract-ledger:${auth.user.id}` : ""
 );
@@ -778,7 +783,7 @@ const contractColumnOptions = computed(() =>
     .map((column) => ({ key: String(column.colKey), title: String(column.title) }))
 );
 const isLedgerView = computed(() => activeTab.value === "formal_ledger" || activeTab.value === "ended");
-const displayedRows = computed(() => isLedgerView.value ? filteredContractLedgerRows.value : contractLedgerRows.value);
+const displayedRows = computed(() => contractLedgerRows.value);
 const visibleContractLedgerColumns = computed(() => {
   const visible = new Set(visibleContractColumnKeys.value);
   const priority = props.formalLedgerOnly
@@ -814,15 +819,13 @@ const activeLifecycleDescription = computed(() => ({
   ended: "展示已放弃或最终驳回的合同申请记录；仅保留查看详情能力。"
 })[activeTab.value]);
 
-function optionsForFilter(key: ContractFilterKey) {
-  if (key === "keyword") return [];
-  return filterOptions.value[key];
-}
-
 let ledgerRequestId = 0;
 async function loadContractLifecycleLedger() {
   const requestId = ++ledgerRequestId;
-  const formal = props.formalLedgerOnly ? formalApplied.value : undefined;
+  const filters = {
+    ...appliedServerFilters.value,
+    ...(props.formalLedgerOnly ? { scope: "formal_ledger" as const } : {})
+  };
   ledgerLoading.value = true;
   noticeMessage.value = "";
   try {
@@ -830,7 +833,7 @@ async function loadContractLifecycleLedger() {
       activeTab.value,
       lifecycleMeta.value.page,
       lifecycleMeta.value.pageSize,
-      formal
+      filters
     );
     if (requestId !== ledgerRequestId) return;
     contractLedgerRows.value = result.rows;
@@ -845,10 +848,27 @@ async function loadContractLifecycleLedger() {
   }
 }
 
-function applyFormalFilters() {
-  formalApplied.value = { ...formalFilters, keyword: formalFilters.keyword.trim(), status: formalFilters.status.trim() };
+function applyServerFilters() {
+  appliedServerFilters.value = {
+    projectId: serverFilters.projectId.trim(),
+    dateFrom: serverFilters.dateFrom.trim(),
+    dateTo: serverFilters.dateTo.trim(),
+    status: serverFilters.status.trim(),
+    keyword: serverFilters.keyword.trim(),
+    sort: serverFilters.sort.trim()
+  };
   lifecycleMeta.value.page = 1;
   void loadContractLifecycleLedger();
+}
+
+function removeFilterChip(key: string) {
+  if (key === "keyword") serverFilters.keyword = "";
+  else if (key === "projectId") serverFilters.projectId = "";
+  else if (key === "status") serverFilters.status = "";
+  else if (key === "dateFrom") serverFilters.dateFrom = "";
+  else if (key === "dateTo") serverFilters.dateTo = "";
+  else if (key === "sort") serverFilters.sort = "";
+  applyServerFilters();
 }
 
 const loadContractLedger = loadContractLifecycleLedger;
@@ -861,17 +881,9 @@ function changeLifecyclePage(page: number) {
 async function exportContractLedger() {
   exportLoading.value = true;
   try {
-    const projectId = contractLedgerRows.value.find(
-      (row) => row.project === contractFilters.project
-    )?.projectId;
     await downloadContractLedgerExport({
-      ...(props.formalLedgerOnly
-        ? { ...formalApplied.value, scope: "formal_ledger" as const }
-        : {
-            ...(projectId ? { projectId } : {}),
-            ...(contractFilters.keyword ? { keyword: contractFilters.keyword } : {}),
-            ...(contractFilters.contractStatus ? { status: contractFilters.contractStatus } : {})
-          }),
+      ...appliedServerFilters.value,
+      ...(props.formalLedgerOnly ? { scope: "formal_ledger" as const } : {}),
       columns: visibleContractColumnKeys.value.filter((key) => key !== "operation")
     });
     await MessagePlugin.success(
@@ -888,7 +900,12 @@ async function exportContractLedger() {
 
 function applyRouteProjectFilter(value: unknown) {
   if (typeof value !== "string" || !value.trim()) return;
-  contractFilters.project = value.trim();
+  const trimmed = value.trim();
+  const matched = formalProjectOptions.value.find(
+    (option) => option.value === trimmed || option.label === trimmed
+  );
+  serverFilters.projectId = matched ? matched.value : trimmed;
+  appliedServerFilters.value = { ...serverFilters };
   activeTab.value = "formal_ledger";
 }
 
@@ -1058,7 +1075,18 @@ function canDeleteDraftFromLedger(row: ContractLedgerRow & ContractLifecycleLedg
 }
 
 function resetContractFilters() {
-  Object.assign(contractFilters, emptyContractLedgerFilters());
+  serverFilters.projectId = "";
+  serverFilters.dateFrom = "";
+  serverFilters.dateTo = "";
+  serverFilters.status = "";
+  serverFilters.keyword = "";
+  serverFilters.sort = "";
+  applyServerFilters();
+}
+
+function resetContractColumns() {
+  visibleContractColumnKeys.value = [...defaultContractColumnKeys];
+  saveContractColumnPreferences();
 }
 
 function toggleContractColumn(key: string) {
@@ -1107,6 +1135,9 @@ function statusTagTheme(tone: ContractStatusTone) {
 async function loadFormalProjects() {
   try {
     formalProjectOptions.value = (await fetchProjects()).map((project) => ({ label: project.name, value: project.id }));
+    if (route.query.project) {
+      applyRouteProjectFilter(route.query.project);
+    }
   } catch (error) {
     if (props.formalLedgerOnly) MessagePlugin.error(formatUnknownApiError(error, "读取授权项目失败"));
   }
@@ -1146,7 +1177,7 @@ onMounted(() => {
   }
   if (!showFullFormalLedger.value) {
     void loadContractLedger();
-    if (props.formalLedgerOnly) void loadFormalProjects();
+    void loadFormalProjects();
   }
   if (!props.formalLedgerOnly && !relationshipLedgerMounted.value && relationshipLedgerAnchor.value && typeof IntersectionObserver !== "undefined") {
     relationshipLedgerObserver = new IntersectionObserver(
@@ -1302,6 +1333,62 @@ onBeforeUnmount(() => {
 .column-settings strong {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
+}
+
+.contract-column-popup {
+  display: grid;
+  gap: var(--jg-space-sm);
+  min-width: 240px;
+  max-width: 320px;
+  padding: var(--jg-space-sm);
+}
+
+.contract-column-popup__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+}
+
+.contract-column-popup__bar strong {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.contract-column-popup__list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-xs) var(--jg-space-md);
+}
+
+.contract-filter-select {
+  min-width: 150px;
+}
+
+.contract-filter-select--project {
+  flex: 0 1 196px;
+}
+
+.contract-filter-select--status {
+  flex: 0 1 164px;
+}
+
+.contract-advanced-field {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 170px;
+}
+
+.contract-advanced-field__label {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
+}
+
+.contract-footer-range {
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
 }
 
 .data-section {

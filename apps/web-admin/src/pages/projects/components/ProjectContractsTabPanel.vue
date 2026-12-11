@@ -105,14 +105,6 @@
           <h2>本项目新签表外与对上合同审批</h2>
           <p>盖章前直接上传草稿正文发起我方审批，审批通过并归档后自动进入对应台账。</p>
         </div>
-        <t-button
-          variant="text"
-          size="small"
-          :loading="loadingApps"
-          @click="loadApplications"
-        >
-          刷新
-        </t-button>
       </div>
 
       <t-alert

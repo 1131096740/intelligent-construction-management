@@ -215,7 +215,7 @@ function setInnerInputLabel(
         v-if="lockedAttempt"
         theme="warning"
         title="本次重试参数已锁定"
-        :message="`将沿用同一幂等键和已上传的 ${lockedAttempt.voucherCount} 份${voucherLabel}，不会重复记账。`"
+        :message="`将沿用本次已锁定的提交记录及已上传的 ${lockedAttempt.voucherCount} 份${voucherLabel}，不会重复记账。`"
       />
       <section
         v-if="activeExecutions.length"
@@ -281,7 +281,7 @@ function setInnerInputLabel(
         <t-alert
           theme="warning"
           title="提交后将写入真实实付"
-          message="请再次核对金额、付款时间和冻结渠道。登记成功后会根据服务端事实更新累计实付与剩余待付。"
+          message="请再次核对金额、付款时间和冻结渠道。登记成功后将自动更新累计实付与剩余待付。"
         />
         <dl class="payment-execution-drawer__facts payment-execution-drawer__facts--confirm">
           <div><dt>本次实付</dt><dd>¥{{ form.amountYuan }}</dd></div>

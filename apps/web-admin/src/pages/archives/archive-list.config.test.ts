@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  ARCHIVE_DEFAULT_DOCUMENT_TYPES,
+  ARCHIVE_DEFAULT_STATUSES,
   archiveFileCanPreview,
   archiveFilterFields,
   archiveLedgerColumns,
@@ -11,6 +13,7 @@ import {
   archiveRules,
   archiveSummaryItems,
   archiveDownloadActionDisabledReason,
+  buildArchiveSelectOptions,
   emptyArchiveLedgerFilters,
   filterArchiveLedgerRows,
   type ArchiveLedgerRow
@@ -178,6 +181,31 @@ describe("archive ledger page configuration", () => {
         dateFrom: "2026-07-15"
       }).map((row) => row.id)
     ).toEqual(["voucher"]);
+  });
+
+  it("keeps full project, type and status options available even after filtering narrows rows", () => {
+    const projectOptions = buildArchiveSelectOptions(
+      ["一号项目", "二号项目"],
+      ["一号项目"],
+      "一号项目"
+    );
+    expect(projectOptions.map((item) => item.value)).toEqual(["一号项目", "二号项目"]);
+
+    const typeOptions = buildArchiveSelectOptions(
+      ARCHIVE_DEFAULT_DOCUMENT_TYPES,
+      ["零星材料付款审批单"],
+      "合同归档件"
+    );
+    expect(typeOptions.map((item) => item.value)).toContain("结算归档件");
+    expect(typeOptions.map((item) => item.value)).toContain("零星材料付款审批单");
+
+    const statusOptions = buildArchiveSelectOptions(
+      ARCHIVE_DEFAULT_STATUSES,
+      ["已确认"],
+      "已确认"
+    );
+    expect(statusOptions.map((item) => item.value)).toContain("待确认");
+    expect(statusOptions.map((item) => item.value)).toContain("已入账");
   });
 });
 

@@ -5,8 +5,12 @@ import { MessagePlugin } from "tdesign-vue-next";
 
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import { resolveBusinessRecordRoute } from "../../lib/business-record-route";
 import {
@@ -59,6 +63,8 @@ const submitting = ref(false);
 const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
 const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
+const keyword = ref("");
+const statusFilter = ref("");
 const profile = ref<ProjectOperatingProfileReadModel | null>(null);
 const reserves = ref<NecessaryExpenseReserveReadModel[]>([]);
 const capabilities = ref<NecessaryExpenseReserveCapabilities>({ ...emptyCapabilities });
@@ -142,7 +148,7 @@ const holderName = computed(() => {
   return profile.value?.participatingCompanies.find((company) => company.companyEntityId === subject.fundHolderId)?.companyName ??
     "参与公司（原档案）";
 });
-const mobileCards = computed(() => rows.value.map((row) => ({
+const mobileCards = computed(() => filteredRows.value.map((row) => ({
   id: row.id,
   title: row.title,
   code: row.businessCode,
@@ -566,6 +572,55 @@ async function handleDeleteDraft(row: NecessaryExpenseReserveEntryReadModel) {
   }
 }
 
+const reserveStatusOptions = [
+  { label: "全部状态", value: "" },
+  ...Object.entries(necessaryExpenseReserveStatusLabels).map(([value, label]) => ({ value, label }))
+];
+const filteredRows = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  return rows.value.filter((row) => {
+    if (statusFilter.value && row.status !== statusFilter.value) return false;
+    if (!kw) return true;
+    const entryKindLabel =
+      necessaryExpenseReserveEntryKindLabels[
+        row.entryKind as keyof typeof necessaryExpenseReserveEntryKindLabels
+      ] ?? "";
+    const statusLabel =
+      necessaryExpenseReserveStatusLabels[
+        row.status as keyof typeof necessaryExpenseReserveStatusLabels
+      ] ?? "";
+    return [row.businessCode, row.title ?? "", row.reason ?? "", entryKindLabel, statusLabel]
+      .join(" ")
+      .toLowerCase()
+      .includes(kw);
+  });
+});
+const hasActiveFilters = computed(
+  () => Boolean(keyword.value.trim()) || Boolean(statusFilter.value)
+);
+const activeFilterChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (statusFilter.value) {
+    const label =
+      reserveStatusOptions.find((option) => option.value === statusFilter.value)?.label ??
+      statusFilter.value;
+    chips.push({ key: "status", label: "状态", valueLabel: label });
+  }
+  return chips;
+});
+const ledgerCountText = computed(() =>
+  hasActiveFilters.value
+    ? `匹配 ${filteredRows.value.length} / ${rows.value.length} 笔预留金分录`
+    : `共 ${rows.value.length} 笔预留金分录`
+);
+function resetFilters() {
+  keyword.value = "";
+  statusFilter.value = "";
+}
+function removeFilterChip(key: string) {
+  if (key === "status") statusFilter.value = "";
+}
+
 async function sha256File(file: File) {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return Array.from(new Uint8Array(digest))
@@ -578,14 +633,19 @@ async function sha256File(file: File) {
   <section class="reserve-workbench jg-responsive-ledger">
     <BusinessPageHeader title="收尾与质保预留金">
       <template #actions>
-        <details class="restriction-rules-toggle">
-          <summary>办理与附件说明</summary>
-          <div class="restriction-rules-body">
-            <p>按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。</p>
-            <p>须提供真实有效业务依据方可登记金额；财务准备、项目经理独立见证、财务总监确认。</p>
-          </div>
-        </details>
-        <t-button v-if="capabilities.prepare" theme="primary" @click="openCreate">建立必要准备</t-button>
+        <JgBusinessHelp
+          title="办理与附件说明"
+          placement="bottom-right"
+          text="按项目核对现金限制及追加分录，现金限制仅影响可分配金额，不形成成本、应付或资金移动。须提供真实有效业务依据方可登记金额；财务准备、项目经理独立见证、财务总监确认。"
+        />
+        <t-button
+          v-if="capabilities.prepare"
+          theme="primary"
+          size="medium"
+          @click="openCreate"
+        >
+          建立收尾与质保预留金
+        </t-button>
       </template>
     </BusinessPageHeader>
 
@@ -597,26 +657,68 @@ async function sha256File(file: File) {
       :close="false"
     />
 
-    <section class="jg-ledger-card restriction-ledger-card">
-      <div class="jg-ledger-card__toolbar restriction-toolbar">
-        <div class="restriction-filters">
-          <label class="project-filter">
-            <span class="sr-only">项目</span>
-            <t-select
-              v-model="selectedProjectId"
-              :options="projectOptions"
-              :loading="loading"
-              :disabled="loading || submitting"
-              placeholder="选择授权项目"
-              @change="changeProject"
-            />
-          </label>
-          <span class="restriction-summary">共 {{ rows.length }} 笔准备分录</span>
-        </div>
-      </div>
+    <JgLedgerCard
+      class="restriction-ledger-card"
+      title="收尾与质保预留金分录"
+      :count-text="ledgerCountText"
+      aria-label="收尾与质保预留金台账"
+    >
+      <template #toolbar>
+        <JgFilterBar
+          v-model:keyword="keyword"
+          filter-mode="client-all"
+          embedded
+          keyword-placeholder="搜索业务编号 / 事项名称 / 原因"
+          keyword-aria-label="搜索收尾与质保预留金分录"
+          :active-chips="activeFilterChips"
+          :has-active-filters="hasActiveFilters"
+          :show-reset="true"
+          :loading="loading"
+          @reset="resetFilters"
+          @remove-chip="removeFilterChip"
+        >
+          <template #primary>
+            <div class="project-filter">
+              <t-select
+                v-model="selectedProjectId"
+                :options="projectOptions"
+                size="medium"
+                filterable
+                :loading="loading"
+                :disabled="loading || submitting"
+                placeholder="选择授权项目"
+                aria-label="按项目筛选"
+                @change="changeProject"
+              />
+            </div>
+            <div class="status-filter">
+              <t-select
+                v-model="statusFilter"
+                :options="reserveStatusOptions"
+                size="medium"
+                clearable
+                placeholder="全部状态"
+                aria-label="按状态筛选"
+                :disabled="loading"
+              />
+            </div>
+          </template>
+        </JgFilterBar>
+      </template>
 
-      <div v-if="!isCompact" class="jg-table-region desktop-table">
-        <t-table :data="rows" :columns="columns" row-key="id" size="small" hover :loading="loading" empty="暂无准备分录">
+      <div
+        v-if="!isCompact"
+        class="desktop-table"
+      >
+        <t-table
+          :data="filteredRows"
+          :columns="columns"
+          row-key="id"
+          size="small"
+          hover
+          :loading="loading"
+          empty="暂无收尾与质保预留金记录"
+        >
           <template #businessCode="{ row }">
             <JgBusinessRecordLink
               :new-tab="true"
@@ -631,7 +733,7 @@ async function sha256File(file: File) {
             {{ necessaryExpenseReserveEntryKindLabels[row.entryKind as keyof typeof necessaryExpenseReserveEntryKindLabels] }}
           </template>
           <template #amountCents="{ row }">
-            <span class="jg-amount">¥{{ centsTextToYuanText(row.amountCents) }}</span>
+            <span class="jg-amount jg-money">¥{{ centsTextToYuanText(row.amountCents) }}</span>
           </template>
           <template #status="{ row }">
             <t-tag
@@ -654,11 +756,14 @@ async function sha256File(file: File) {
           </template>
         </t-table>
       </div>
-      <div v-else class="restriction-mobile-wrap">
+      <div
+        v-else
+        class="restriction-mobile-wrap"
+      >
         <BusinessMobileCards
           :items="mobileCards"
           :loading="loading"
-          empty-text="暂无准备分录"
+          empty-text="暂无收尾与质保预留金记录"
           @open="selectEntry"
         />
         <section
@@ -671,7 +776,7 @@ async function sha256File(file: File) {
           <h2>本次变化</h2>
           <p>{{ selectedRow.businessCode }} · 第 {{ selectedRow.sequenceNo }} 笔</p>
           <dl>
-            <div><dt>分录金额（元）</dt><dd>¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
+            <div><dt>分录金额（元）</dt><dd class="jg-money">¥{{ centsTextToYuanText(selectedRow.amountCents) }}</dd></div>
             <div><dt>资金当前持有主体</dt><dd>{{ holderName }}</dd></div>
             <div><dt>变化类型</dt><dd>{{ necessaryExpenseReserveEntryKindLabels[selectedRow.entryKind] }}</dd></div>
             <div><dt>业务发生日</dt><dd>{{ selectedRow.occurredAt }}</dd></div>
@@ -689,15 +794,15 @@ async function sha256File(file: File) {
           />
         </section>
       </div>
-    </section>
+    </JgLedgerCard>
 
     <JgFullscreenActionPage
       v-model:visible="detailVisible"
-      :title="selectedRow ? `必要费用准备：${selectedRow.title || selectedRow.businessCode}` : '必要费用准备详情'"
+      :title="selectedRow ? `收尾与质保预留金：${selectedRow.title || selectedRow.businessCode}` : '收尾与质保预留金详情'"
       :business-code="selectedRow?.businessCode"
       :status-label="selectedRow ? necessaryExpenseReserveStatusLabels[selectedRow.status] : ''"
       :status-tone="selectedRow?.status === 'confirmed' ? 'success' : selectedRow?.status === 'returned' ? 'danger' : 'warning'"
-      back-label="返回必要费用准备台账"
+      back-label="返回收尾与质保预留金台账"
       @close="closeEntryDetail"
     >
       <section
@@ -732,7 +837,7 @@ async function sha256File(file: File) {
 
     <t-dialog
       v-model:visible="draftVisible"
-      :header="editingEntry ? '修改必要准备草稿' : '登记必要费用准备'"
+      :header="editingEntry ? '修改收尾与质保预留金草稿' : '登记收尾与质保预留金'"
       :confirm-btn="{ loading: submitting }"
       width="720px"
       @confirm="saveDraft"
@@ -767,8 +872,9 @@ async function sha256File(file: File) {
           <t-select v-model="draft.adjustsEntryId" :options="confirmedIncreaseOptions" />
         </t-form-item>
         <t-form-item label="金额（元）">
-          <t-input
+          <JgMoneyInput
             v-model="draft.amountYuan"
+            unit="yuan"
             placeholder="0.00"
           />
         </t-form-item>

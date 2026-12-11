@@ -210,14 +210,6 @@ onMounted(() => {
           待复核 {{ pendingCount }}
         </t-tag>
         <t-button
-          variant="outline"
-          size="small"
-          :loading="loadingList"
-          @click="loadList"
-        >
-          刷新
-        </t-button>
-        <t-button
           v-if="canRegister"
           theme="primary"
           size="small"

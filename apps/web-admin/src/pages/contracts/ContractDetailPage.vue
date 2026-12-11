@@ -39,7 +39,8 @@
         </t-button>
         <t-button
           v-if="canInitiateContractPayment"
-          theme="primary"
+          :theme="contractHeaderPrimaryActionLabel ? 'default' : 'primary'"
+          :variant="contractHeaderPrimaryActionLabel ? 'outline' : 'base'"
           @click="openPaymentWorkbench"
         >
           发起付款
@@ -68,7 +69,6 @@
         </t-button>
         <t-button
           variant="text"
-          size="small"
           :disabled="detailLoading || !contractDetail"
           @click="openAuditTab"
         >

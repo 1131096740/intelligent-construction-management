@@ -15,7 +15,7 @@ import { useCompactViewport } from "../../composables/useCompactViewport";
 import { centsTextToYuanText } from "../../lib/money";
 import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
-import SpotProcurementPaymentWorkbenchPage from "./SpotProcurementPaymentWorkbenchPage.vue";
+import SpotProcurementPaymentTabPanel from "./components/SpotProcurementPaymentTabPanel.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { downloadSpotProcurementLedger } from "../../api/spot-procurement.api";
 import { fetchProjects } from "../../api/core-flow-read.api";
@@ -1036,7 +1036,10 @@ onMounted(() => {
 <template>
   <section class="spot-procurement-workbench jg-responsive-ledger">
     <BusinessPageHeader title="零星采购工作台">
-      <template #actions>
+      <template
+        v-if="activeWorkbenchTab === 'requests'"
+        #actions
+      >
         <t-button
           variant="outline"
           size="small"
@@ -1091,7 +1094,7 @@ onMounted(() => {
         v-if="activeWorkbenchTab === 'payments'"
         class="spot-procurement-embedded-payments"
       >
-        <SpotProcurementPaymentWorkbenchPage embedded />
+        <SpotProcurementPaymentTabPanel />
       </div>
 
       <template v-else>
@@ -1698,7 +1701,8 @@ onMounted(() => {
 }
 
 .filter-field--keyword {
-  flex: 1 1 280px;
+  flex: 0 1 var(--jg-layout-filter-keyword-width);
+  max-width: 320px;
 }
 
 .filter-field > span,
@@ -1784,6 +1788,7 @@ onMounted(() => {
   .filter-field--project,
   .filter-field--keyword {
     flex-basis: 100%;
+    max-width: 100%;
   }
   .form-grid {
     grid-template-columns: 1fr;

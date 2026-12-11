@@ -63,6 +63,7 @@ describe("ledger sticky headers and exact BigInt totals (#675 M3)", () => {
     expect(fundFlow).toContain("resolveStickyHeaderAffix(displayRows.length, true)");
     expect(fundFlow).toContain("jg-money--inflow");
     expect(fundFlow).toContain("jg-money--outflow");
-    expect(fundFlow).toContain("jg-ledger-summary-bar");
+    expect(fundFlow).toContain("flow-summary-inline");
+    expect(fundFlow).toContain("fundFlowPageFootData");
   });
 });

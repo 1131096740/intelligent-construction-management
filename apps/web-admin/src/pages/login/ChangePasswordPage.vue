@@ -109,13 +109,11 @@ async function submitChangePassword() {
 
   if (!name) {
     errorMessage.value = "请输入真实姓名";
-    clearPasswordFields();
     return;
   }
 
   if (form.newPassword !== form.confirmPassword) {
     errorMessage.value = "两次输入的新密码不一致";
-    clearPasswordFields();
     return;
   }
 
@@ -123,11 +121,11 @@ async function submitChangePassword() {
 
   try {
     await auth.changePassword(form.oldPassword, form.newPassword, name);
+    clearPasswordFields();
     await router.replace(redirectPath());
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "修改密码失败");
   } finally {
-    clearPasswordFields();
     submitting.value = false;
   }
 }

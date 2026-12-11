@@ -29,20 +29,22 @@
           <div class="search-actions">
             <t-button
               theme="primary"
-              size="small"
+              size="medium"
+              :loading="loading"
               @click="applySearch"
             >
-              搜索
+              查询
             </t-button>
             <t-button
-              variant="outline"
-              size="small"
+              v-if="query.trim() || activeType !== 'all'"
+              variant="text"
+              size="medium"
               @click="resetSearch"
             >
               重置
             </t-button>
             <details class="column-settings">
-              <summary>显示列</summary>
+              <summary>列设置</summary>
               <div class="column-strip">
                 <t-checkbox
                   v-for="option in columnOptions"
@@ -100,7 +102,7 @@
                 :new-tab="true"
                 :to="row.targetPath"
                 appearance="mobile-primary"
-                label="打开"
+                label="查看详情"
               />
             </template>
           </BusinessRecordCard>
@@ -138,7 +140,8 @@
               <JgBusinessRecordLink
                 :new-tab="true"
                 :to="row.targetPath"
-                label="打开"
+                size="small"
+                label="查看详情"
               />
             </template>
           </t-table>
