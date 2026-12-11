@@ -10,6 +10,7 @@ import {
   clearRecentCommandRecords,
   groupCommandPaletteItems,
   isCommandPaletteShortcut,
+  isRichTextEditableTarget,
   readRecentCommandRecords,
   recordRecentCommandRecord,
   scoreCommandMatch
@@ -116,7 +117,7 @@ describe("command palette logic and component (#675 M3)", () => {
     expect(readRecentCommandRecords("user-1", storage)).toEqual([]);
   });
 
-  it("detects Cmd+K / Ctrl+K while ignoring IME composing events", () => {
+  it("detects Cmd+K / Ctrl+K while ignoring IME composing events and rich-text/contenteditable targets", () => {
     expect(
       isCommandPaletteShortcut({ key: "k", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false })
     ).toBe(true);
@@ -129,6 +130,58 @@ describe("command palette logic and component (#675 M3)", () => {
     expect(
       isCommandPaletteShortcut({ key: "k", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false })
     ).toBe(false);
+
+    const proseMirrorTarget = {
+      closest: (selector: string) => (selector.includes(".ProseMirror") ? {} : null)
+    } as unknown as EventTarget;
+    const tiptapTarget = {
+      closest: (selector: string) => (selector.includes(".tiptap") ? {} : null)
+    } as unknown as EventTarget;
+    const contentEditableTarget = {
+      isContentEditable: true,
+      closest: () => null
+    } as unknown as EventTarget;
+    const textNodeInsideEditor = {
+      parentElement: {
+        closest: (selector: string) => (selector.includes('[contenteditable="true"]') ? {} : null)
+      }
+    } as unknown as EventTarget;
+    const regularInputTarget = {
+      isContentEditable: false,
+      closest: () => null
+    } as unknown as EventTarget;
+
+    expect(isRichTextEditableTarget(proseMirrorTarget)).toBe(true);
+    expect(isRichTextEditableTarget(tiptapTarget)).toBe(true);
+    expect(isRichTextEditableTarget(contentEditableTarget)).toBe(true);
+    expect(isRichTextEditableTarget(textNodeInsideEditor)).toBe(true);
+    expect(isRichTextEditableTarget(regularInputTarget)).toBe(false);
+
+    for (const editorTarget of [proseMirrorTarget, tiptapTarget, contentEditableTarget, textNodeInsideEditor]) {
+      expect(
+        isCommandPaletteShortcut({
+          key: "k",
+          metaKey: true,
+          ctrlKey: false,
+          altKey: false,
+          shiftKey: false,
+          isComposing: false,
+          target: editorTarget
+        })
+      ).toBe(false);
+    }
+
+    expect(
+      isCommandPaletteShortcut({
+        key: "k",
+        metaKey: true,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+        isComposing: false,
+        target: regularInputTarget
+      })
+    ).toBe(true);
   });
 
   it("renders TDesign dialog palette cleanly and integrates with AdminLayout logout cleanup", async () => {

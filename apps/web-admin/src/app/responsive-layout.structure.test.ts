@@ -29,11 +29,25 @@ describe("responsive layout foundation", () => {
     expect(tokens).toContain("--jg-table-col-money: 164px");
   });
 
-  it("enforces WCAG AA light-tag ink tokens, dialog top spacing, and Dropdown registration", () => {
+  it("enforces WCAG AA contrast tokens, restrained motion tokens, reduced-motion fallback, and Dropdown registration", () => {
     const businessLayout = source("./business-layout.css");
     expect(tokens).toContain("--jg-color-text-tertiary: #646e7b");
+    expect(tokens).toContain("--jg-color-border-strong: #86909c");
+    expect(tokens).toContain("--jg-color-success: #008026");
+    expect(tokens).toContain("--jg-color-warning: #b85000");
     expect(tokens).toContain("--jg-status-success-ink: #00701e");
     expect(tokens).toContain("--jg-status-warning-ink: #954700");
+    expect(tokens).toContain("--td-success-color: var(--jg-color-success)");
+    expect(tokens).toContain("--td-warning-color: var(--jg-color-warning)");
+    expect(tokens).toContain("--jg-duration-fast: 120ms");
+    expect(tokens).toContain("--jg-duration-base: 180ms");
+    expect(tokens).toContain("--jg-duration-slow: 240ms");
+    expect(tokens).toContain("--jg-ease-standard: cubic-bezier(0.2, 0, 0, 1)");
+    expect(tokens).toContain("--jg-ease-exit: cubic-bezier(0.4, 0, 1, 1)");
+    expect(tokens).toContain("--jg-shadow-scroll-left:");
+    expect(tokens).toContain("--jg-shadow-scroll-right:");
+    expect(tokens).toContain("@media (prefers-reduced-motion: reduce)");
+    expect(tokens).toContain("transition-duration: 0.01ms !important");
     expect(tokens).toContain(".t-tag--light.t-tag--success");
     expect(tokens).toContain(".t-tag--light.t-tag--warning");
     expect(businessLayout).not.toContain(".t-dialog--top { padding-top: 0; }");
@@ -45,12 +59,17 @@ describe("responsive layout foundation", () => {
     });
   });
 
-  it("assigns horizontal scrolling to explicit table or workspace regions", () => {
+  it("assigns horizontal scrolling, fixed-column gradient shadows, and mono-code ellipsis to table regions", () => {
     expect(layout).toContain(".jg-table-region .t-table__content");
     expect(layout).toContain(".jg-workspace-scroll");
     expect(layout).toContain("overscroll-behavior-inline: contain");
     expect(layout).not.toMatch(/(?<!-)width:\s*100vw/u);
     expect(layout).toContain("max-height: calc(100dvh - var(--jg-space-xxl))");
+    expect(layout).toContain(".t-table__content--scrollable-to-right .t-table__cell--fixed-right-first::after");
+    expect(layout).toContain("background: var(--jg-shadow-scroll-right)");
+    expect(layout).toContain(".t-table__content--scrollable-to-left .t-table__cell--fixed-left-last::after");
+    expect(layout).toContain("background: var(--jg-shadow-scroll-left)");
+    expect(layout).toContain("text-overflow: ellipsis");
   });
 
   it("uses container-responsive shared business components", () => {

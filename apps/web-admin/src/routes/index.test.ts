@@ -2,14 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, START_LOCATION } from "vue-router";
 import {
   BrowserHistoryScrollPositionRegistry,
+  ROUTE_FORBIDDEN_WARNING_MESSAGE,
   buildEncodedRouteRedirect,
   buildRouteDocumentTitle,
   createBrowserHistoryScrollPositionRegistryInstaller,
+  createRouteForbiddenNotifier,
   focusMainContent,
+  isRouteRoleForbidden,
   resolveRouteAccess,
   resolveRouteNavigation,
   resolveServerRouteAccess,
-  resolveRouteScrollPosition
+  resolveRouteScrollPosition,
+  shouldFocusMainContentAfterNavigation
 } from "./index";
 import {
   adminNavigationItems,
@@ -517,6 +521,77 @@ describe("web admin routes", () => {
 
     expect(() => focusMainContent(documentRef as never)).not.toThrow();
     expect(documentRef.querySelector).toHaveBeenCalledWith("#main-content");
+  });
+
+  it("focuses main content only on successful path changes and skips same-path query sync", () => {
+    expect(
+      shouldFocusMainContentAfterNavigation({ path: "/结算工作台" }, { path: "/首页" })
+    ).toBe(true);
+    expect(
+      shouldFocusMainContentAfterNavigation({ path: "/结算工作台" }, { path: "/结算工作台" })
+    ).toBe(false);
+    expect(
+      shouldFocusMainContentAfterNavigation(
+        { path: "/结算工作台" },
+        { path: "/首页" },
+        new Error("navigation aborted")
+      )
+    ).toBe(false);
+  });
+
+  it("detects role-forbidden routes and throttles warning toasts without spamming", () => {
+    const projectRoute = {
+      meta: childRoute("项目经营")?.meta ?? {},
+      fullPath: "/项目经营"
+    };
+    const orgRoute = {
+      meta: childRoute("组织权限")?.meta ?? {},
+      fullPath: "/组织权限"
+    };
+
+    expect(
+      isRouteRoleForbidden(projectRoute, { isAuthenticated: true, roleKeys: ["contract_staff"] })
+    ).toBe(true);
+    expect(
+      isRouteRoleForbidden(orgRoute, {
+        isAuthenticated: true,
+        roleKeys: ["super_admin"],
+        globalRoleKeys: []
+      })
+    ).toBe(true);
+    expect(
+      isRouteRoleForbidden(projectRoute, { isAuthenticated: false, roleKeys: [] })
+    ).toBe(false);
+    expect(
+      isRouteRoleForbidden(projectRoute, { isAuthenticated: true, roleKeys: ["finance_director"] })
+    ).toBe(false);
+    expect(
+      isRouteRoleForbidden(projectRoute, {
+        isAuthenticated: true,
+        mustChangePassword: true,
+        roleKeys: ["contract_staff"]
+      })
+    ).toBe(false);
+
+    let currentTime = 10_000;
+    const notify = vi.fn();
+    const notifier = createRouteForbiddenNotifier({
+      notify,
+      cooldownMs: 2000,
+      now: () => currentTime
+    });
+
+    expect(notifier.notifyForbidden()).toBe(true);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenLastCalledWith(ROUTE_FORBIDDEN_WARNING_MESSAGE);
+
+    currentTime += 500;
+    expect(notifier.notifyForbidden()).toBe(false);
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    currentTime += 1500;
+    expect(notifier.notifyForbidden()).toBe(true);
+    expect(notify).toHaveBeenCalledTimes(2);
   });
 
   it("redirects the root path to the contract ledger", () => {

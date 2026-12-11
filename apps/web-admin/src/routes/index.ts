@@ -3,7 +3,8 @@ import {
   createRouter,
   createWebHistory
 } from "vue-router";
-import type { RouterScrollBehavior } from "vue-router";
+import type { RouteLocationNormalized, RouterScrollBehavior } from "vue-router";
+import { MessagePlugin } from "tdesign-vue-next";
 import type { RoleKey } from "@jiangkong/shared-domain";
 import { configureApiFetchNavigation } from "../api/api-fetch";
 import { useAuthStore } from "../auth/auth.store";
@@ -361,6 +362,75 @@ export function resolveRouteNavigation(
 
 export { buildRouteDocumentTitle };
 
+export const ROUTE_FORBIDDEN_WARNING_MESSAGE = "当前账号岗位暂无权访问该页面，已返回首页";
+
+export function isRouteRoleForbidden(to: RouteAccessTarget, auth: RouteAccessAuth): boolean {
+  if (to.meta.public || !auth.isAuthenticated) {
+    return false;
+  }
+
+  if (auth.mustChangePassword && !to.meta.passwordChange) {
+    return false;
+  }
+
+  if (!auth.mustChangePassword && to.meta.passwordChange) {
+    return false;
+  }
+
+  return (
+    !hasAnyRole(auth.roleKeys, to.meta.requiredRoleKeys) ||
+    !hasAnyRole(auth.globalRoleKeys ?? [], to.meta.requiredGlobalRoleKeys)
+  );
+}
+
+export function createRouteForbiddenNotifier(options?: {
+  notify?: (message: string) => void;
+  cooldownMs?: number;
+  now?: () => number;
+}) {
+  const cooldownMs = options?.cooldownMs ?? 2000;
+  const now = options?.now ?? (() => Date.now());
+  const notify =
+    options?.notify ??
+    ((message: string) => {
+      if (typeof window === "undefined") {
+        return;
+      }
+      void MessagePlugin.warning({
+        content: message,
+        duration: 4500,
+        closeBtn: true
+      });
+    });
+
+  let lastNotifiedAt: number | null = null;
+
+  return {
+    notifyForbidden(): boolean {
+      const current = now();
+      if (lastNotifiedAt !== null && current - lastNotifiedAt < cooldownMs) {
+        return false;
+      }
+      lastNotifiedAt = current;
+      notify(ROUTE_FORBIDDEN_WARNING_MESSAGE);
+      return true;
+    },
+    reset() {
+      lastNotifiedAt = null;
+    }
+  };
+}
+
+const routeForbiddenNotifier = createRouteForbiddenNotifier();
+
+export function shouldFocusMainContentAfterNavigation(
+  to: Pick<RouteLocationNormalized, "path">,
+  from: Pick<RouteLocationNormalized, "path">,
+  failure?: unknown
+): boolean {
+  return !failure && to.path !== from.path;
+}
+
 export function focusMainContent(documentRef: Pick<Document, "querySelector">) {
   documentRef.querySelector<HTMLElement>("#main-content")?.focus({ preventScroll: true });
 }
@@ -374,11 +444,17 @@ router.beforeEach(async (to, from) => {
     globalRoleKeys: auth.user?.globalRoleKeys
   };
   if (to.meta.requiredServerAction) {
-    const authentication = resolveRouteAccess(
-      { ...to, meta: { ...to.meta, requiredGlobalRoleKeys: undefined } },
-      routeAuth
-    );
-    if (authentication !== true) return authentication;
+    const serverActionTarget = {
+      ...to,
+      meta: { ...to.meta, requiredGlobalRoleKeys: undefined }
+    };
+    const authentication = resolveRouteAccess(serverActionTarget, routeAuth);
+    if (authentication !== true) {
+      if (isRouteRoleForbidden(serverActionTarget, routeAuth)) {
+        routeForbiddenNotifier.notifyForbidden();
+      }
+      return authentication;
+    }
     const serverAccess = await resolveServerRouteAccess(to, async (action) => {
       const { getBusinessPartyCreateCapability } = await import(
         "../api/contract-workbench.api"
@@ -388,19 +464,27 @@ router.beforeEach(async (to, from) => {
     });
     if (serverAccess !== true) return serverAccess;
   }
-  return resolveRouteNavigation(to, from, routeAuth);
+  const navigation = resolveRouteNavigation(to, from, routeAuth);
+  if (navigation !== true && to.matched.length > 0 && isRouteRoleForbidden(to, routeAuth)) {
+    routeForbiddenNotifier.notifyForbidden();
+  }
+  return navigation;
 });
 
-router.afterEach((to, _from, failure) => {
+router.afterEach((to, from, failure) => {
   if (typeof document === "undefined" || typeof window === "undefined") {
     return;
   }
-
-  if (!failure) {
-    browserHistoryScrollRegistry?.syncCurrentPosition(window.history.state);
+  if (failure) {
+    return;
   }
+
+  browserHistoryScrollRegistry?.syncCurrentPosition(window.history.state);
   document.title = buildRouteDocumentTitle(to);
-  window.setTimeout(() => focusMainContent(document), 0);
+  // 仅在真实切换路径（而非同页 query 同步）时转移焦点，避免打断搜索/筛选输入
+  if (shouldFocusMainContentAfterNavigation(to, from, failure)) {
+    window.setTimeout(() => focusMainContent(document), 0);
+  }
 });
 
 configureApiFetchNavigation({
