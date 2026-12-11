@@ -1,13 +1,12 @@
 [Unit]
 Description=JiangKong Daily Read-Only Operating Reconciliation and Health Watchdog
-Documentation=file:///srv/jiangkong/current/docs/runbooks/solo-maintenance.md
 Wants=network-online.target
 After=network-online.target postgresql.service jiangkong-api.service
 
 [Service]
 Type=oneshot
-User=jiangkong
-Group=jiangkong
+User=root
+Group=root
 WorkingDirectory=/srv/jiangkong/apps/api
 Environment=NODE_ENV=production
 Environment=API_DIST_DIR=/srv/jiangkong/apps/api
@@ -17,7 +16,7 @@ EnvironmentFile=/etc/jiangkong/api.env
 EnvironmentFile=-/etc/jiangkong/healthcheck.env
 EnvironmentFile=-/etc/jiangkong/reconciliation-alert.env
 ExecStart=/usr/bin/bash /usr/local/bin/jiangkong-daily-reconciliation --execute
-UMask=0027
+UMask=0077
 Nice=10
 NoNewPrivileges=true
 PrivateTmp=true

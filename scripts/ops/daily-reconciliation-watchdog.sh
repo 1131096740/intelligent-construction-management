@@ -6,7 +6,7 @@ set -euo pipefail
 # 职责：
 #   1. 核验运行态健康（API liveness / readiness、systemd 服务状态、磁盘占用）；
 #   2. 调用后端只读核账脚本（compareProject + 5 项只读资金红线，数据库强制 SET TRANSACTION READ ONLY）；
-#   3. 原子写入汇总回执（供 /系统配置 -> 系统健康 体检卡展示）；
+#   3. 原子写入汇总回执（显式 chmod 0644，确保 ubuntu 用户的 API 在 /系统配置 -> 系统健康 稳定可读）；
 #   4. 一旦发现任意项目对账差异、红线告警或运行异常，立即通过 Webhook / SMTP 邮件主动提醒；
 #      支持故障指纹去重冷却，差异清零并恢复正常后自动发恢复通知。
 #
@@ -288,7 +288,7 @@ EVAL_RESULT_FILE="$EVAL_RESULT_FILE" \
 "$NODE_BIN" -e '
 const fs = require("node:fs");
 const path = require("node:path");
-const { createHash } = require("node:crypto");
+const { createHash, randomBytes } = require("node:crypto");
 
 const healthFailures = (process.env.HEALTH_FAILURES_JOINED || "")
   .split("\n")
@@ -377,10 +377,36 @@ const receipt = {
 const receiptFile = process.env.RECEIPT_FILE;
 if (receiptFile) {
   const target = path.resolve(receiptFile);
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  const tempPath = `${target}.tmp.${process.pid}`;
-  fs.writeFileSync(tempPath, `${JSON.stringify(receipt, null, 2)}\n`, { mode: 0o644 });
-  fs.renameSync(tempPath, target);
+  const targetDir = path.dirname(target);
+  const missingDirs = [];
+  let cursor = targetDir;
+  while (!fs.existsSync(cursor)) {
+    missingDirs.push(cursor);
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    cursor = parent;
+  }
+  if (missingDirs.length > 0) {
+    fs.mkdirSync(targetDir, { recursive: true, mode: 0o755 });
+    for (const createdDir of missingDirs.reverse()) {
+      fs.chmodSync(createdDir, 0o755);
+    }
+  }
+  const tempPath = path.join(
+    targetDir,
+    `.${path.basename(target)}.tmp.${process.pid}.${randomBytes(6).toString("hex")}`
+  );
+  try {
+    fs.writeFileSync(tempPath, `${JSON.stringify(receipt, null, 2)}\n`, {
+      mode: 0o600,
+      flag: "wx"
+    });
+    fs.chmodSync(tempPath, 0o644);
+    fs.renameSync(tempPath, target);
+  } catch (err) {
+    fs.rmSync(tempPath, { force: true });
+    throw err;
+  }
 }
 
 const fpParts = [];

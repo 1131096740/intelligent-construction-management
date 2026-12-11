@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -105,17 +114,119 @@ test("daily-reconciliation-watchdog.sh passes bash -n and systemd units enforce 
   const sh = readFileSync(WATCHDOG_SCRIPT, "utf8");
   assert.match(sh, /trap cleanup_sensitive_temp_files EXIT/u);
   assert.match(sh, /chmod 600/u);
+  assert.match(sh, /fs\.chmodSync\(tempPath,\s*0o644\)/u);
   assert.doesNotMatch(sh, /\bcurl\s+[^#\n]*SMTP_PASSWORD/u);
 
   const service = readFileSync(SERVICE_UNIT, "utf8");
-  assert.match(service, /Type=oneshot/u);
-  assert.match(service, /ReadOnlyPaths=\/srv\/jiangkong/u);
-  assert.match(service, /ProtectSystem=strict/u);
+  assert.match(service, /^Type=oneshot$/mu);
+  assert.match(service, /^User=root$/mu);
+  assert.match(service, /^Group=root$/mu);
+  assert.doesNotMatch(service, /^User=jiangkong$/mu);
+  assert.doesNotMatch(service, /^Group=jiangkong$/mu);
+  assert.match(service, /^UMask=0077$/mu);
+  assert.match(service, /^WorkingDirectory=\/srv\/jiangkong\/apps\/api$/mu);
+  assert.match(service, /^EnvironmentFile=\/etc\/jiangkong\/api\.env$/mu);
+  assert.match(service, /^EnvironmentFile=-\/etc\/jiangkong\/healthcheck\.env$/mu);
+  assert.match(service, /^ReadOnlyPaths=\/srv\/jiangkong$/mu);
+  assert.match(service, /^ReadWritePaths=\/var\/lib\/jiangkong$/mu);
+  assert.match(service, /^ProtectSystem=strict$/mu);
   assert.match(service, /--execute/u);
+  assert.doesNotMatch(service, /\/srv\/jiangkong\/current/u);
 
   const timer = readFileSync(TIMER_UNIT, "utf8");
-  assert.match(timer, /OnCalendar=\*-\*-\* 07:30:00/u);
-  assert.match(timer, /Persistent=true/u);
+  assert.match(timer, /^OnCalendar=\*-\*-\* 07:30:00$/mu);
+  assert.match(timer, /^Persistent=true$/mu);
+  assert.match(timer, /^Unit=jiangkong-daily-reconciliation\.service$/mu);
+});
+
+test("writes 0644 receipt and 0755 newly created status dir under restrictive umask (0077/0027) while keeping state private", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jg-rec-watchdog-mode-"));
+  try {
+    const initialDirMode = statSync(dir).mode & 0o777;
+    const binDir = join(dir, "bin");
+    mkdirSync(binDir, { recursive: true });
+    const curlLog = join(dir, "curl.jsonl");
+    createFakeCurlBin(binDir, curlLog);
+
+    const diffFile = join(dir, "diff.json");
+    writeFileSync(
+      diffFile,
+      makeReconciliationJson({
+        overallStatus: "critical",
+        summary: "发现 1 个项目存在经营账差异（共 1 处：JGXM-001(1处)）",
+        totals: {
+          projectsScanned: 6,
+          projectsConsistent: 5,
+          projectsWithDifferences: 1,
+          projectsWithErrors: 0,
+          totalFacts: 29,
+          totalImpacts: 54,
+          totalDifferenceCount: 1,
+          criticalSqlViolations: 0,
+          warningSqlViolations: 0
+        }
+      })
+    );
+
+    const statusDir = join(dir, "nested", "status");
+    const receiptFile = join(statusDir, "daily-reconciliation.json");
+    const stateDir = join(dir, "state");
+
+    // 1. Run under UMask=0077 (matching systemd service unit): newly created status dirs must be 0755
+    //    and receipt must be 0644 (readable by ubuntu API user), while state dir/file stay 0700/0600.
+    const r077 = spawnSync(
+      "bash",
+      ["-c", 'umask 0077 && exec bash "$@"', "_", WATCHDOG_SCRIPT, "--execute", "--receipt-file", receiptFile],
+      {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${binDir}:${process.env.PATH}`,
+          SKIP_SYSTEMCTL: "true",
+          RECONCILIATION_STATE_DIR: stateDir,
+          RECONCILIATION_NOW_EPOCH: "1000",
+          RECONCILIATION_RUNNER_CMD: `cat ${JSON.stringify(diffFile)}; exit 1`,
+          ALERT_WEBHOOK_URL: "https://example.invalid/webhook-secret"
+        }
+      }
+    );
+    assert.equal(r077.status, 1);
+    assert.equal(statSync(join(dir, "nested")).mode & 0o777, 0o755);
+    assert.equal(statSync(statusDir).mode & 0o777, 0o755);
+    assert.equal(statSync(receiptFile).mode & 0o777, 0o644);
+    assert.deepEqual(readdirSync(statusDir), ["daily-reconciliation.json"]);
+    assert.equal(statSync(stateDir).mode & 0o777, 0o700);
+    assert.equal(statSync(join(stateDir, "active-alert.state")).mode & 0o777, 0o600);
+    assert.equal(statSync(dir).mode & 0o777, initialDirMode);
+
+    // 2. Overwriting a restrictive pre-existing 0600 receipt under UMask=0027 must atomically restore 0644.
+    chmodSync(receiptFile, 0o600);
+    assert.equal(statSync(receiptFile).mode & 0o777, 0o600);
+    const okFile = join(dir, "ok.json");
+    writeFileSync(okFile, makeReconciliationJson());
+
+    const r027 = spawnSync(
+      "bash",
+      ["-c", 'umask 0027 && exec bash "$@"', "_", WATCHDOG_SCRIPT, "--dry-run", "--receipt-file", receiptFile],
+      {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${binDir}:${process.env.PATH}`,
+          SKIP_SYSTEMCTL: "true",
+          RECONCILIATION_STATE_DIR: stateDir,
+          RECONCILIATION_RUNNER_CMD: `cat ${JSON.stringify(okFile)}; exit 0`
+        }
+      }
+    );
+    assert.equal(r027.status, 0, r027.stderr);
+    assert.equal(statSync(receiptFile).mode & 0o777, 0o644);
+    assert.deepEqual(readdirSync(statusDir), ["daily-reconciliation.json"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("dry-run writes atomic receipt and never fires alerts even when critical differences are detected", () => {
