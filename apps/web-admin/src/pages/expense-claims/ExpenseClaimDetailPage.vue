@@ -40,6 +40,7 @@ import {
   attachExpenseClaimAttachment,
   fetchExpenseClaimActionCapability,
   fetchExpenseClaimDetail,
+  fetchExpenseClaimSelectableProcurements,
   generateExpenseClaimFinalPaymentPdf,
   recordExpenseClaimPayment,
   removeExpenseClaimAttachment,
@@ -55,7 +56,8 @@ import {
   type ExpenseClaimDetailReadModel,
   type ExpenseClaimPaymentInput,
   type ExpensePaymentSubjectKind,
-  type ExpenseRegisteredFundingInput
+  type ExpenseRegisteredFundingInput,
+  type SelectableAdvanceProcurement
 } from "../../api/expense-claim.api";
 import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
@@ -63,6 +65,8 @@ import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import LinkedProcurementMultiSelect from "./components/LinkedProcurementMultiSelect.vue";
+import LinkedProcurementsSummaryCard from "./components/LinkedProcurementsSummaryCard.vue";
 import { displayExpenseAmount, parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
 import ExpenseClaimSubmissionHistory from "./components/ExpenseClaimSubmissionHistory.vue";
 import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.vue";
@@ -127,7 +131,10 @@ const abandonTarget = ref<{ claimId: string; actorId: string; expectedUpdatedAt:
 const draftEditorVisible = ref(false);
 const draftWriteError = ref("");
 const withdrawalTarget = ref<{ claimId: string; actorId: string; approvalInstanceId: string } | null>(null);
-const draftEditTarget = ref<{ claimId: string; actorId: string; expectedUpdatedAt: string; originalLines: string } | null>(null);
+const draftEditTarget = ref<{ claimId: string; actorId: string; expectedUpdatedAt: string; originalLines: string; originalLinkedKeys: string[] } | null>(null);
+const draftSelectableProcurements = ref<SelectableAdvanceProcurement[]>([]);
+const draftSelectableProcurementsLoading = ref(false);
+const draftSelectableProcurementsError = ref("");
 const draftForm = ref<{
   reason: string;
   paymentSubjectChoice: string;
@@ -141,6 +148,7 @@ const draftForm = ref<{
   payeeAccountName: string;
   payeeBankName: string;
   payeeBankAccount: string;
+  linkedProcurementKeys: string[];
   lines: ExpenseClaimLineDraft[];
 }>({
   reason: "",
@@ -155,6 +163,7 @@ const draftForm = ref<{
   payeeAccountName: "",
   payeeBankName: "",
   payeeBankAccount: "",
+  linkedProcurementKeys: [],
   lines: []
 });
 const standaloneIncidentalCategoryOptions = [
@@ -275,6 +284,8 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
   draftEditorVisible.value = false;
   withdrawalTarget.value = null;
   draftEditTarget.value = null;
+  draftSelectableProcurements.value = [];
+  draftSelectableProcurementsError.value = "";
   draftForm.value = {
     reason: "",
     paymentSubjectChoice: "",
@@ -288,6 +299,7 @@ watch([() => route.params.claimId, () => auth.user?.id], () => {
     payeeAccountName: "",
     payeeBankName: "",
     payeeBankAccount: "",
+    linkedProcurementKeys: [],
     lines: []
   };
   draftWriteError.value = "";
@@ -347,9 +359,18 @@ const workbenchPaymentRecords = computed(() => {
   const claim = detail.value;
   if (!claim || !props.workbenchAction) return [];
   if (claim.claimType === "loan") {
-    return claim.loanDisbursements.map(row => ({ ...row, paidAt: row.occurredAt, payerName: null }));
+    return claim.loanDisbursements.map(row => ({
+      ...row,
+      paidAt: row.occurredAt,
+      payerName: null as string | null,
+      paymentBatch: undefined as ExpenseClaimDetailReadModel["paymentExecutions"][number]["paymentBatch"]
+    }));
   }
-  return claim.paymentExecutions.map(row => ({ ...row, payerName: row.registeredFunding?.actualPayerName ?? null }));
+  return claim.paymentExecutions.map(row => ({
+    ...row,
+    voucherFileId: row.effectiveVoucherFileId ?? row.voucherFileId ?? row.paymentBatch?.voucherFileId ?? null,
+    payerName: row.registeredFunding?.actualPayerName ?? null
+  }));
 });
 function eligibleFundingSources(account: FundAccount) {
   return eligibleOperationalFundingSources(account, {
@@ -461,11 +482,11 @@ const tabs = computed(() => [
   { value: "funds", label: "资金结果" }
 ]);
 const title = computed(() =>
-  detail.value?.generalProcurement
+  detail.value?.linkedProcurementKind === "general" || detail.value?.generalProcurement
     ? detail.value.claimType === "reimbursement"
       ? "综合采购垫付报销"
       : "综合采购付款"
-    : detail.value?.spotProcurement
+    : detail.value?.linkedProcurementKind === "spot_material" || detail.value?.spotProcurement
       ? "零星材料垫付报销"
       : detail.value
         ? ({ reimbursement: "费用报销", loan: "暂支备用金", incidental_expense: "零星费用" } as const)[detail.value.claimType]
@@ -878,6 +899,66 @@ async function withdrawApproval() {
     if (withdrawalTarget.value === target) draftWriteError.value = formatUnknownApiError(error, "撤回费用审批失败");
   } finally { submitting.value = false; }
 }
+const draftProcurementLinksChanged = computed(() => {
+  const original = draftEditTarget.value?.originalLinkedKeys ?? [];
+  const current = draftForm.value.linkedProcurementKeys;
+  if (original.length !== current.length) return true;
+  return original.some((key, index) => current[index] !== key);
+});
+const showDraftCostBearingField = computed(() => Boolean(
+  detail.value &&
+  detail.value.claimType !== "loan" &&
+  detail.value.projectId &&
+  !detail.value.actualPurchaseBatchId &&
+  (detail.value.claimType === "reimbursement"
+    ? draftForm.value.linkedProcurementKeys.length === 0
+    : !detail.value.generalProcurement && !detail.value.spotProcurement)
+));
+
+async function loadDraftSelectableProcurements(row: ExpenseClaimDetailReadModel) {
+  draftSelectableProcurementsLoading.value = true;
+  draftSelectableProcurementsError.value = "";
+  try {
+    const result = await fetchExpenseClaimSelectableProcurements({
+      excludeClaimId: row.id,
+      ...(row.linkedProcurementKind ? { kind: row.linkedProcurementKind } : {}),
+      ...(row.projectId ? { projectId: row.projectId } : { scope: "company_daily" })
+    });
+    if (detail.value?.id !== row.id) return;
+    const merged = [...result.items];
+    const seenKeys = new Set(merged.map((item) => `${item.kind}:${item.id}`));
+    for (const linked of row.linkedProcurements ?? []) {
+      const key = `${linked.procurementKind}:${linked.procurementId}`;
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        merged.unshift({
+          kind: linked.procurementKind,
+          id: linked.procurementId,
+          code: linked.code,
+          scope: linked.scope === "company_daily" ? "company_daily" : "project",
+          projectId: linked.projectId,
+          projectName: row.project ? row.project.name : "公司日常",
+          category: linked.category ?? "",
+          categoryLabel: linked.categoryLabel ?? "采购申请",
+          reason: linked.reason,
+          estimatedAmount: linked.estimatedAmount,
+          applicantName: linked.applicantName,
+          updatedAt: row.updatedAt
+        });
+      }
+    }
+    draftSelectableProcurements.value = merged;
+  } catch (cause) {
+    if (detail.value?.id === row.id) {
+      draftSelectableProcurementsError.value = formatUnknownApiError(cause, "读取可关联采购单失败");
+    }
+  } finally {
+    if (detail.value?.id === row.id) {
+      draftSelectableProcurementsLoading.value = false;
+    }
+  }
+}
+
 function initReturnedDraftEditor() {
   const row = detail.value;
   const actorId = auth.user?.id;
@@ -893,7 +974,20 @@ function initReturnedDraftEditor() {
     noEvidenceReason: line.noEvidenceReason ?? "",
     remark: line.remark ?? ""
   }));
-  draftEditTarget.value = { claimId: row.id, actorId, expectedUpdatedAt: row.updatedAt, originalLines: JSON.stringify(lines) };
+  const initialLinkedKeys = (row.linkedProcurements ?? []).length > 0
+    ? (row.linkedProcurements ?? []).map((item) => `${item.procurementKind}:${item.procurementId}`)
+    : row.generalProcurement
+      ? [`general:${row.generalProcurement.id}`]
+      : row.spotProcurement
+        ? [`spot_material:${row.spotProcurement.id}`]
+        : [];
+  draftEditTarget.value = {
+    claimId: row.id,
+    actorId,
+    expectedUpdatedAt: row.updatedAt,
+    originalLines: JSON.stringify(lines),
+    originalLinkedKeys: [...initialLinkedKeys]
+  };
   draftForm.value = {
     reason: row.reason,
     paymentSubjectChoice: paymentSubjectChoiceFromDetail(row),
@@ -907,10 +1001,14 @@ function initReturnedDraftEditor() {
     payeeAccountName: row.payeeAccountNameSnapshot ?? "",
     payeeBankName: row.payeeBankNameSnapshot ?? "",
     payeeBankAccount: row.payeeBankAccountSnapshot ?? "",
+    linkedProcurementKeys: [...initialLinkedKeys],
     lines
   };
   draftWriteError.value = "";
   draftEditorVisible.value = true;
+  if (row.claimType === "reimbursement" && !row.actualPurchaseBatchId) {
+    void loadDraftSelectableProcurements(row);
+  }
   return true;
 }
 function openReturnedDraftEditor() {
@@ -968,8 +1066,29 @@ async function saveReturnedDraft() {
         payload.companyEntityId = parsedSubject.companyEntityId;
       }
     }
-    if (row.claimType !== "loan" && row.projectId && !row.actualPurchaseBatchId && !row.generalProcurement && !row.spotProcurement && costBearingCompany !== "organization") {
-      payload.costBearingCompanyEntityId = costBearingCompany === "pending" ? null : costBearingCompany;
+    if (row.claimType !== "loan" && row.projectId && !row.actualPurchaseBatchId) {
+      if (row.claimType === "reimbursement") {
+        if (draftForm.value.linkedProcurementKeys.length > 0) {
+          payload.costBearingCompanyEntityId = null;
+        } else if (costBearingCompany !== "organization") {
+          payload.costBearingCompanyEntityId = costBearingCompany === "pending" ? null : costBearingCompany;
+        }
+      } else if (!row.generalProcurement && !row.spotProcurement && costBearingCompany !== "organization") {
+        payload.costBearingCompanyEntityId = costBearingCompany === "pending" ? null : costBearingCompany;
+      }
+    }
+    if (row.claimType === "reimbursement" && !row.actualPurchaseBatchId && draftProcurementLinksChanged.value) {
+      const keys = draftForm.value.linkedProcurementKeys;
+      if (keys.length > 0) {
+        const firstKind = keys[0]!.startsWith("spot_material:") ? "spot_material" : "general";
+        const ids = keys.map((key) => key.slice(key.indexOf(":") + 1)).filter(Boolean);
+        if (firstKind === "general") payload.generalProcurementIds = ids;
+        else payload.spotProcurementIds = ids;
+      } else if (row.linkedProcurementKind === "spot_material" || row.spotProcurement) {
+        payload.spotProcurementIds = [];
+      } else {
+        payload.generalProcurementIds = [];
+      }
     }
     if (row.claimType === "incidental_expense" || row.claimType === "loan") {
       const amountCents = yuanTextToCentsText(amountYuan.trim());
@@ -1904,11 +2023,33 @@ watch(
                             size="small"
                             theme="primary"
                             variant="text"
-                            @click="downloadExpenseFile(record.voucherFileId, '下载费用付款凭证')"
+                            @click="downloadExpenseFile(record.voucherFileId, record.paymentBatch ? '下载合并实付共同回单' : '下载费用付款凭证')"
                           >
-                            下载凭证
+                            {{ record.paymentBatch ? "下载共同回单" : "下载凭证" }}
                           </t-button>
                           <span v-else>凭证待核对</span>
+                        </dd>
+                      </div>
+                      <div v-if="record.paymentBatch">
+                        <dt>合并实付批次</dt>
+                        <dd>
+                          {{
+                            record.paymentBatch.totalAmountCents != null
+                              ? `合并实付（${record.paymentBatch.code}，共 ${record.paymentBatch.claimCount} 张合计 ${amount(record.paymentBatch.totalAmountCents)}）`
+                              : `合并实付（${record.paymentBatch.code}，共 ${record.paymentBatch.claimCount} 张）`
+                          }}
+                        </dd>
+                      </div>
+                      <div v-if="record.paymentBatch?.siblingClaims?.some((s) => s.id !== detail?.id)">
+                        <dt>同批合并报销单</dt>
+                        <dd class="expense-claim-detail__bank-row">
+                          <JgBusinessRecordLink
+                            v-for="sibling in record.paymentBatch.siblingClaims.filter((s) => s.id !== detail?.id)"
+                            :key="sibling.id"
+                            :to="`/费用与报销/${encodeURIComponent(sibling.id)}`"
+                            :label="`${sibling.code}（${amount(sibling.amountCents)}）`"
+                            mono
+                          />
                         </dd>
                       </div>
                       <div><dt>付款方式</dt><dd>{{ formatPaymentMethodLabel(record.paymentMethod) }}</dd></div>
@@ -1997,6 +2138,13 @@ watch(
             </div>
 
             <div
+              v-if="detail.linkedProcurements?.length"
+              class="expense-review-evidence__block"
+            >
+              <LinkedProcurementsSummaryCard :items="detail.linkedProcurements" />
+            </div>
+
+            <div
               v-if="detail.claimType === 'reimbursement' && detail.lines.length"
               class="expense-review-evidence__block"
             >
@@ -2057,6 +2205,31 @@ watch(
                     :disabled="submitting"
                   />
                 </t-form-item>
+                <t-form-item
+                  v-if="detail.claimType === 'reimbursement' && !detail.actualPurchaseBatchId"
+                  label="关联原采购申请（同项目同类型内增删）"
+                >
+                  <LinkedProcurementMultiSelect
+                    v-model="draftForm.linkedProcurementKeys"
+                    :options="draftSelectableProcurements"
+                    :loading="draftSelectableProcurementsLoading"
+                    :disabled="submitting"
+                    :locked-kind="detail.linkedProcurementKind ?? null"
+                    :locked-scope="detail.projectId ? 'project' : 'company_daily'"
+                    :locked-project-id="detail.projectId ?? null"
+                    placeholder="可在本项目同类型范围内增删关联采购单；移除后该采购单将立即可供其他报销单关联"
+                  />
+                  <t-alert
+                    v-if="draftSelectableProcurementsError"
+                    theme="warning"
+                    :message="draftSelectableProcurementsError"
+                  />
+                  <t-alert
+                    v-else-if="draftProcurementLinksChanged"
+                    theme="info"
+                    message="关联采购单已变更：移除的采购单将在保存后自动释放；重新提交审批时将按变更后的关联范围确认审批流。"
+                  />
+                </t-form-item>
                 <div class="jg-form-grid--2">
                   <t-form-item
                     v-if="detail.claimType !== 'loan'"
@@ -2069,7 +2242,7 @@ watch(
                     />
                   </t-form-item>
                   <t-form-item
-                    v-if="detail.claimType !== 'loan' && detail.projectId && !detail.actualPurchaseBatchId && !detail.generalProcurement && !detail.spotProcurement"
+                    v-if="showDraftCostBearingField"
                     label="成本归属"
                   >
                     <t-select
@@ -2979,6 +3152,11 @@ watch(
               </div>
             </dl>
           </t-card>
+
+          <LinkedProcurementsSummaryCard
+            v-if="detail.linkedProcurements?.length"
+            :items="detail.linkedProcurements"
+          />
 
           <t-card
             v-if="detail.claimType === 'reimbursement' && detail.lines.length"

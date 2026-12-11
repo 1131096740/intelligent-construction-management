@@ -21,6 +21,7 @@ import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
+import MergedReimbursementNoticeCard from "../../components/MergedReimbursementNoticeCard.vue";
 import GeneralProcurementRequestGrid from "./components/GeneralProcurementRequestGrid.vue";
 import ProcurementDraftDrawer from "./components/ProcurementDraftDrawer.vue";
 import GeneralProcurementPaymentDialog from "./components/GeneralProcurementPaymentDialog.vue";
@@ -707,6 +708,12 @@ onMounted(load);
             download-reason="核对综合采购归档资料"
           />
         </t-card>
+        <MergedReimbursementNoticeCard
+          v-if="detail.mergedReimbursement || (detail.invoiceAttachments?.length ?? 0) > 0"
+          :merged-reimbursement="detail.mergedReimbursement"
+          :invoice-attachments="detail.invoiceAttachments"
+          :busy="busy"
+        />
         <t-card
           v-if="canShowPaymentsCard"
           class="procurement-panel"
@@ -727,7 +734,7 @@ onMounted(load);
             :key="item.id"
             class="procurement-payment-row"
           >
-            <span>{{ item.code }} · {{ item.claimType === 'reimbursement' ? '员工垫付报销' : '综合采购付款' }}{{ item.payeeName || item.applicantName ? ` · ${item.payeeName || item.applicantName}` : '' }} · {{ paymentStatus(item.status) }}</span>
+            <span>{{ item.code }} · {{ item.claimType === 'reimbursement' ? '员工垫付报销' : '综合采购付款' }}{{ item.isMergedReimbursement ? `（合并 ${item.linkedProcurementCount} 单）` : '' }}{{ item.payeeName || item.applicantName ? ` · ${item.payeeName || item.applicantName}` : '' }} · {{ paymentStatus(item.status) }}</span>
             <span>申请 {{ money(item.requestedAmountCents) }} · 已付 {{ money(item.fundedAmountCents) }}</span>
             <JgBusinessRecordLink
               v-if="item.canOpen"

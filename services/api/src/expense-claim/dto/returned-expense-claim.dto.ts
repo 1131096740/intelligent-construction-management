@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsISO8601, IsOptional, IsString, MaxLength, ValidateIf, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsISO8601, IsOptional, IsString, IsUUID, MaxLength, ValidateIf, ValidateNested } from "class-validator";
 import { IsCanonicalMoneyText, IsOptionalNonBlankText, IsRequiredText, IsStrictDateOnly } from "../../validation/static-field-validation";
 import { ExpenseClaimLineDto } from "./create-expense-claim.dto";
 
@@ -65,6 +65,26 @@ export class EditReturnedExpenseClaimDto {
   @ValidateIf((_input, value) => value !== undefined && value !== null)
   @IsOptionalNonBlankText({ typeMessage: "费用分类必须是文字", blankMessage: "费用分类不能为空白" })
   incidentalExpenseCategory?: string | null;
+
+  @ValidateIf((_input, value) => value !== undefined && value !== null)
+  @IsUUID("4", { message: "采购申请编号不正确" })
+  generalProcurementId?: string | null;
+
+  @ValidateIf((_input, value) => value !== undefined && value !== null)
+  @IsUUID("4", { message: "零星材料采购申请编号不正确" })
+  spotProcurementId?: string | null;
+
+  @IsOptional()
+  @IsArray({ message: "综合采购单列表格式不正确" })
+  @ArrayMaxSize(20, { message: "单张报销单最多只能合并关联 20 笔综合采购单" })
+  @IsUUID("4", { each: true, message: "综合采购申请编号不正确" })
+  generalProcurementIds?: string[];
+
+  @IsOptional()
+  @IsArray({ message: "零星材料采购单列表格式不正确" })
+  @ArrayMaxSize(20, { message: "单张报销单最多只能合并关联 20 笔零星材料采购单" })
+  @IsUUID("4", { each: true, message: "零星材料采购申请编号不正确" })
+  spotProcurementIds?: string[];
 
   @ValidateIf((_input, value) => value !== undefined)
   @IsArray({ message: "费用明细必须是数组" })

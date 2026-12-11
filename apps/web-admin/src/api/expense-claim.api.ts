@@ -50,6 +50,37 @@ export interface ExpenseClaimListItemReadModel {
   returnReason?: string;
 }
 
+export interface LinkedProcurementAttachmentReadModel {
+  fileId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: string;
+  category: string;
+}
+
+export interface LinkedProcurementSummaryReadModel {
+  linkId: string;
+  procurementId: string;
+  procurementKind: "general" | "spot_material";
+  sortOrder: number;
+  code: string;
+  scope: string;
+  projectId: string | null;
+  companyEntityId: string | null;
+  companyName: string | null;
+  category: string | null;
+  categoryLabel: string | null;
+  reason: string;
+  estimatedAmount: string | null;
+  applicantUserId: string;
+  applicantName: string;
+  handlerUserId: string | null;
+  handlerName: string | null;
+  status: string;
+  requestProtocolVersion: number;
+  attachments: LinkedProcurementAttachmentReadModel[];
+}
+
 export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemReadModel, "handledByNameSnapshot"> {
   costBearingCompanySpecified?: boolean;
   costBearingCompanyEntityId?: string | null;
@@ -58,6 +89,9 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
   actualPurchaseBatchId?: string | null;
   generalProcurementId?: string | null;
   spotProcurementId?: string | null;
+  linkedProcurementKind?: "general" | "spot_material" | null;
+  linkedProcurementCount?: number;
+  linkedProcurements?: LinkedProcurementSummaryReadModel[];
   cashCostAllocationOptions?: Array<{ costImpactId: string; lineNumber?: string; description: string | null; availableAmountCents: string }>;
   canDeleteDraft?: boolean;
   canAbandonReturnedDraft?: boolean;
@@ -136,15 +170,35 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
     amountCents: string;
     paidAt: string;
     paymentMethod: string;
-    voucherFileId: string;
+    voucherFileId: string | null;
+    paymentBatchId?: string | null;
+    effectiveVoucherFileId?: string | null;
     recordedByUserId: string;
     note: string | null;
     createdAt: string;
+    paymentBatch?: {
+      id: string;
+      code: string;
+      voucherFileId: string | null;
+      paymentChannel: "public_cash" | "company_account";
+      totalAmountCents: string | null;
+      claimCount: number;
+      paidAt: string;
+      siblingClaims: Array<{
+        id: string;
+        code: string;
+        projectId: string | null;
+        amountCents: string;
+      }>;
+    };
     registeredFunding?: {
       actualPayerCompanyId: string | null;
       actualPayerKind?: "public_cash";
       actualPayerName: string;
       originalDebtorCompanyId: string | null;
+      openingTreatment?: OperationalOpeningTreatment;
+      openingReason?: string | null;
+      openingEvidence?: string | null;
       relationshipEntryId: string | null;
     };
   }>;
@@ -229,6 +283,7 @@ export interface ExpenseClaimCreateOptions {
   bearingCompanyOptions?: ExpenseBearingCompanyOption[];
   selfApplicantUserId: string;
   canProxy: boolean;
+  canProxyProcurementReimbursement?: boolean;
   applicantUsers: Array<{ id: string; name: string }>;
   factWitnessUsers: Array<{ id: string; name: string }>;
   expenseCategories: ExpenseCategoryOption[];
@@ -254,6 +309,8 @@ export type CreateExpenseClaimPayload = {
   actualPurchaseBatchId?: string;
   generalProcurementId?: string;
   spotProcurementId?: string;
+  generalProcurementIds?: string[];
+  spotProcurementIds?: string[];
   generalProcurementRequestKey?: string;
   claimType: "reimbursement" | "loan" | "incidental_expense";
   incidentalExpenseCategory?:
@@ -484,9 +541,14 @@ export interface SelectableAdvanceProcurement {
   updatedAt: string;
 }
 
-export async function fetchExpenseClaimSelectableProcurements(params: { projectId?: string } = {}) {
+export async function fetchExpenseClaimSelectableProcurements(
+  params: { projectId?: string; excludeClaimId?: string; kind?: string; scope?: string } = {}
+) {
   const query = new URLSearchParams();
   if (params.projectId) query.set("projectId", params.projectId);
+  if (params.excludeClaimId) query.set("excludeClaimId", params.excludeClaimId);
+  if (params.kind) query.set("kind", params.kind);
+  if (params.scope) query.set("scope", params.scope);
   const suffix = query.toString() ? `?${query.toString()}` : "";
   const response = await apiFetch(`/expense-claims/selectable-procurements${suffix}`);
   await ensureOk(response);
@@ -520,6 +582,8 @@ export interface EditReturnedExpenseClaimDraftInput {
   loanFundingChannel?: "public_cash" | "company";
   loanExpectedClearanceOn?: string | null;
   incidentalExpenseCategory?: string | null;
+  generalProcurementIds?: string[];
+  spotProcurementIds?: string[];
   paymentMethod?: string | null;
   payeeName?: string | null;
   payeeAccountName?: string | null;
@@ -921,4 +985,171 @@ export async function reverseExpenseClaimLoanRepayment(
     status: string;
     balanceAmountCents: string;
   }>;
+}
+
+export interface PreviewExpenseClaimPaymentBatchInput {
+  claimIds: string[];
+  scopeKey?: string;
+  expectedRegistrationId?: string;
+  idempotencyKey?: string;
+}
+
+export interface ExpenseClaimPaymentBatchPreviewClaim {
+  id: string;
+  code: string;
+  projectId: string | null;
+  project: { id: string; code: string; name: string } | null;
+  reason: string;
+  companyEntityId: string | null;
+  companyEntityNameSnapshot: string | null;
+  originalDebtorCompanyId: string | null;
+  applicantUserId: string | null;
+  applicantNameSnapshot: string;
+  applicantPhoneSnapshot: string | null;
+  payeeNameSnapshot: string | null;
+  payeeAccountNameSnapshot: string | null;
+  payeeBankNameSnapshot: string | null;
+  payeeBankAccountSnapshot: string | null;
+  requestedAmountCents: string;
+  loanOffsetAmountCents: string;
+  companyPayableAmountCents: string;
+  fundedAmountCents: string;
+  refundedCents: string;
+  remainingPayableCents: string;
+  status: string;
+  cashCostAllocationOptions: Array<{
+    costImpactId: string;
+    lineNumber?: string;
+    description: string;
+    availableAmountCents: string;
+  }>;
+}
+
+export interface ExpenseClaimPaymentBatchPreviewResult {
+  alreadyRecorded?: boolean;
+  recordedBatch?: {
+    id: string;
+    code: string;
+    paidAt: string;
+    totalAmountCents: string;
+    claimCount: number;
+    scopeKey: string;
+    accountId: string;
+    executions: Array<{
+      id: string;
+      expenseClaimId: string;
+      amountCents: string;
+    }>;
+  };
+  claimCount: number;
+  totalAmountCents: string;
+  payeeCompatibility: {
+    payeeIdentityKey: string;
+    effectivePayeeName: string;
+    matchedAccountName: string | null;
+    matchedBankName: string | null;
+    matchedBankAccount: string | null;
+    missingBankAccountCount: number;
+  };
+  claims: ExpenseClaimPaymentBatchPreviewClaim[];
+}
+
+export async function previewExpenseClaimPaymentBatch(
+  body: PreviewExpenseClaimPaymentBatchInput
+) {
+  const response = await apiFetch("/expense-claims/payment-batches/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  await ensureOk(response);
+  return response.json() as Promise<ExpenseClaimPaymentBatchPreviewResult>;
+}
+
+export function uploadExpenseClaimPaymentBatchVoucherFile(
+  file: Blob,
+  fileName: string,
+  idempotencyKey?: string,
+  scopeKey?: string
+) {
+  const form = new FormData();
+  form.append("file", file, fileName);
+  if (idempotencyKey !== undefined) {
+    form.append("idempotencyKey", idempotencyKey);
+  }
+  if (scopeKey !== undefined) {
+    form.append("scopeKey", scopeKey);
+  }
+  const query = scopeKey === "public_cash" ? "?scopeKey=public_cash" : "";
+  return apiFetch(`/expense-claims/payment-batches/voucher-file-uploads${query}`, {
+    method: "POST",
+    body: form
+  }).then(async (response) => {
+    await ensureOk(response);
+    return response.json() as Promise<{ id: string }>;
+  });
+}
+
+export interface RecordExpenseClaimPaymentBatchItemInput {
+  expenseClaimId: string;
+  amountCents: string;
+  expectedRemainingCents?: string;
+  sourceAllocations: Array<{ sourceBatchId: string; amountCents: string }>;
+  costAllocations?: Array<{ costImpactId: string; amountCents: string }>;
+}
+
+export interface RecordExpenseClaimPaymentBatchInput {
+  idempotencyKey: string;
+  paidAt: string;
+  paymentMethod: string;
+  voucherFileId: string;
+  confirmationPassword: string;
+  note?: string;
+  registeredFunding: {
+    scopeKey: string;
+    expectedRegistrationId: string;
+    openingTreatment?: OperationalOpeningTreatment;
+    openingReason?: string;
+    openingEvidence?: string;
+  };
+  items: RecordExpenseClaimPaymentBatchItemInput[];
+}
+
+export interface RecordExpenseClaimPaymentBatchResult {
+  id: string;
+  code: string;
+  totalAmountCents: string;
+  claimCount: number;
+  voucherFileId: string;
+  scopeKey: string;
+  actualPayerCompanyId: string | null;
+  actualPayerName: string;
+  payeeIdentityKey: string;
+  payeeDisplayName: string;
+  paidAt: string;
+  replayed: boolean;
+  executions: Array<{
+    id: string;
+    expenseClaimId: string;
+    amountCents: string;
+    registeredFunding?: {
+      actualPayerCompanyId: string | null;
+      actualPayerKind?: "public_cash";
+      actualPayerName: string;
+      originalDebtorCompanyId: string | null;
+      relationshipEntryId: string | null;
+    };
+  }>;
+}
+
+export async function recordExpenseClaimPaymentBatch(
+  body: RecordExpenseClaimPaymentBatchInput
+) {
+  const response = await apiFetch("/expense-claims/payment-batches", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  await ensureOk(response);
+  return response.json() as Promise<RecordExpenseClaimPaymentBatchResult>;
 }

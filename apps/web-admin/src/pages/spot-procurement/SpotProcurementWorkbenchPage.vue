@@ -40,6 +40,7 @@ import {
 } from "../../api/spot-procurement.api";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import BatchSelectionActionBar from "../../components/BatchSelectionActionBar.vue";
 import BusinessHelp from "../../components/BusinessHelp.vue";
 import ProcurementBusinessNav from "./components/ProcurementBusinessNav.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
@@ -203,6 +204,74 @@ useUrlQuerySync({
     void loadWorkbench(listMeta.value.page);
   }
 });
+const selectedMap = ref<Map<string, SpotProcurementListItemReadModel>>(new Map());
+const selectedRows = computed(() => [...selectedMap.value.values()]);
+const selectedCount = computed(() => selectedRows.value.length);
+
+function rowSelectionDisabledReason(row: SpotProcurementListItemReadModel): string | null {
+  if (selectedMap.value.has(row.id)) return null;
+  if (row.canAdvanceReimburse === false) {
+    return row.advanceReimburseBlockedReason || "当前零星采购不可合并报销";
+  }
+  if (row.canAdvanceReimburse === undefined && row.status !== "approved_in_progress") {
+    return "仅办理中的零星采购可发起垫付报销";
+  }
+  if (selectedMap.value.size >= 20) {
+    return "单次最多合并 20 张采购单";
+  }
+  const anchor = selectedRows.value[0];
+  if (anchor && anchor.project.id !== row.project.id) {
+    return "不同项目不可合并";
+  }
+  return null;
+}
+
+function toggleRowSelection(row: SpotProcurementListItemReadModel, checked: boolean) {
+  const next = new Map(selectedMap.value);
+  if (!checked) {
+    next.delete(row.id);
+    selectedMap.value = next;
+    return;
+  }
+  if (rowSelectionDisabledReason(row)) return;
+  next.set(row.id, row);
+  selectedMap.value = next;
+}
+
+function clearSelection() {
+  if (selectedMap.value.size === 0) return;
+  selectedMap.value = new Map();
+}
+
+const selectionSummaryText = computed(() => {
+  if (selectedRows.value.length === 0) return "";
+  const anchor = selectedRows.value[0]!;
+  return `${anchor.project.code} · ${anchor.project.name}`;
+});
+
+function startMergedReimbursement() {
+  if (selectedRows.value.length === 0) return;
+  const anchor = selectedRows.value[0]!;
+  const ids = selectedRows.value.map((row) => row.id);
+  void router.push({
+    path: "/费用与报销工作台/新建",
+    query: {
+      spotProcurementIds: ids.join(","),
+      projectId: anchor.project.id
+    }
+  });
+}
+
+watch(activeWorkbenchTab, (tab) => {
+  if (tab !== "requests") clearSelection();
+});
+watch(
+  [() => filters.projectId, () => filters.status, () => filters.view, () => filters.dateFrom, () => filters.dateTo],
+  () => {
+    clearSelection();
+  }
+);
+
 const spotPageFootData = computed(() => {
   if (!rows.value.length) return [];
   const amounts = rows.value.map((row) =>
@@ -215,7 +284,9 @@ const spotPageFootData = computed(() => {
         : null
   );
   const { totalCents, count } = sumDisplayAmounts(amounts);
-  const firstColKey = String(columns.value[0]?.colKey ?? "code");
+  const firstColKey = String(
+    columns.value.find((col) => col.colKey !== "selection")?.colKey ?? "code"
+  );
   return [
     {
       [firstColKey]: `本页合计（${rows.value.length} 笔）`,
@@ -306,6 +377,7 @@ const columns = computed(() => {
       sorter: colKey === "updatedAt"
     }));
   return [
+    { colKey: "selection", title: "选单", width: 56, align: "center" as const, fixed: "left" as const },
     ...ordered,
     { colKey: "operation", title: "操作", width: 80, fixed: "right" as const }
   ];
@@ -522,6 +594,12 @@ function resetFilters() {
   filters.dateTo = "";
   filters.view = "active";
   tableSort.value = null;
+  clearSelection();
+  void loadWorkbench(1);
+}
+
+function searchByKeyword() {
+  clearSelection();
   void loadWorkbench(1);
 }
 
@@ -613,6 +691,7 @@ function changePage(page: number) {
 
 function changeLifecycleView() {
   filters.status = "";
+  clearSelection();
   void loadWorkbench(1);
 }
 
@@ -1025,7 +1104,7 @@ onMounted(() => {
             size="small"
             variant="outline"
             :loading="loading"
-            @click="loadWorkbench(1)"
+            @click="searchByKeyword"
           >
             查询
           </t-button>
@@ -1069,7 +1148,7 @@ onMounted(() => {
             v-model="filters.keyword"
             clearable
             placeholder="申请编号、申请人、材料或采购原因"
-            @enter="loadWorkbench(1)"
+            @enter="searchByKeyword"
           />
         </label>
         <div
@@ -1126,6 +1205,14 @@ onMounted(() => {
         />
       </div>
 
+      <BatchSelectionActionBar
+        :selected-count="selectedCount"
+        :summary-text="selectionSummaryText"
+        primary-label="合并发起报销"
+        @clear="clearSelection"
+        @primary="startMergedReimbursement"
+      />
+
       <div
         v-if="loading && !rows.length"
         class="spot-procurement-feedback"
@@ -1159,6 +1246,15 @@ onMounted(() => {
             :loading="loading"
             @open="openMobileRow"
           >
+            <template #selection="{ item }">
+              <t-checkbox
+                v-if="rows.find((r) => r.id === item.id)"
+                :checked="selectedMap.has(item.id)"
+                :disabled="Boolean(rowSelectionDisabledReason(rows.find((r) => r.id === item.id)!))"
+                :title="rowSelectionDisabledReason(rows.find((r) => r.id === item.id)!) || '选择加入合并报销'"
+                @change="(checked: boolean) => toggleRowSelection(rows.find((r) => r.id === item.id)!, checked)"
+              />
+            </template>
             <template #actions="{ item }">
               <JgBusinessRecordLink
                 v-if="mobilePaymentShortcutIds.has(item.id)"
@@ -1188,6 +1284,14 @@ onMounted(() => {
             horizontal-scroll-affixed-bottom
             @sort-change="onSortChange"
           >
+            <template #selection="{ row }">
+              <t-checkbox
+                :checked="selectedMap.has(row.id)"
+                :disabled="Boolean(rowSelectionDisabledReason(row))"
+                :title="rowSelectionDisabledReason(row) || '选择加入合并报销'"
+                @change="(checked: boolean) => toggleRowSelection(row, checked)"
+              />
+            </template>
             <template #code="{ row }">
               <JgBusinessRecordLink
                 business-type="spot_procurement"
@@ -1219,7 +1323,13 @@ onMounted(() => {
             </template>
             <template #fulfillment="{ row }">
               <div class="two-line-cell">
-                <span v-if="row.requestProtocolVersion === 2 && row.status === 'approved_in_progress'">
+                <span v-if="row.mergedReimbursement && (row.mergedReimbursement.isMergedReimbursement || row.mergedReimbursement.linkedProcurementCount > 1)">
+                  合并整单 ¥{{ centsTextToYuanText(row.mergedReimbursement.totalAmountCents) }}（{{ row.mergedReimbursement.linkedProcurementCount }}张）
+                </span>
+                <span v-else-if="row.mergedReimbursement">
+                  已关联报销 {{ row.mergedReimbursement.claimCode }}
+                </span>
+                <span v-else-if="row.requestProtocolVersion === 2 && row.status === 'approved_in_progress'">
                   {{ row.purchaseTask?.canHandle ? "已批待付款/办理" : "审批已通过，办理中" }}
                 </span>
                 <span v-else-if="row.requestProtocolVersion === 2 && row.status === 'closed'">

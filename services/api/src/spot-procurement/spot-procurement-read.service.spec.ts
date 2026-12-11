@@ -3795,3 +3795,117 @@ it("PUR-01 purchase task comes from the approved v2 fact and current materials r
   fixture.visibility.effectiveRoleKeys.mockResolvedValue(["employee"]);
   expect(await service.getProcurement("procurement-1", "project-materials-1")).toMatchObject({purchaseTask: {pending: true, canHandle: false}});
 });
+
+describe("SpotProcurementReadService advance-reimburse blocking alignment", () => {
+  it("blocks canAdvanceReimburse in detail when a revision version is approval_pending or receipt has confirmed cost", async () => {
+    const fixture = buildFixture();
+    fixture.prisma.spotProcurement.findUnique.mockResolvedValue(procurementRow());
+    fixture.prisma.spotProcurementPayment.findMany.mockResolvedValue([]);
+    fixture.prisma.spotProcurementVersion.findMany.mockResolvedValue([
+      versionRow({ id: "version-2", versionNo: 2, status: "approval_pending", approvedAt: null }),
+      versionRow({ id: "version-1", versionNo: 1, status: "approved" })
+    ]);
+    const service = new SpotProcurementReadService(
+      fixture.prisma as never,
+      fixture.visibility as never,
+      fixture.access as never,
+      fixture.pilot as never
+    );
+
+    const pendingDetail = await service.getProcurement("procurement-1", "handler-1");
+    expect(pendingDetail.canAdvanceReimburse).toBe(false);
+    expect(pendingDetail.advanceReimburseBlockedReason).toBe(
+      "存在审批中的修订版本，不能发起垫付报销"
+    );
+
+    fixture.prisma.spotProcurementVersion.findMany.mockResolvedValue([versionRow()]);
+    fixture.prisma.spotProcurementReceipt.findUnique.mockResolvedValue({
+      id: "receipt-1",
+      status: "submitted",
+      currentRevisionNo: 1,
+      handlerUserId: "handler-1",
+      firstSubmittedAt: now,
+      submittedAt: now,
+      lockedAt: null,
+      invalidatedAt: null,
+      actualCostCents: 0n
+    });
+    const submittedReceiptDetail = await service.getProcurement("procurement-1", "handler-1");
+    expect(submittedReceiptDetail.canAdvanceReimburse).toBe(false);
+    expect(submittedReceiptDetail.advanceReimburseBlockedReason).toBe(
+      "已确认收货成本，不能发起垫付报销"
+    );
+
+    fixture.prisma.spotProcurementReceipt.findUnique.mockResolvedValue({
+      id: "receipt-1",
+      status: "draft",
+      currentRevisionNo: 1,
+      handlerUserId: "handler-1",
+      firstSubmittedAt: null,
+      submittedAt: null,
+      lockedAt: null,
+      invalidatedAt: null,
+      actualCostCents: 500n
+    });
+    const costConfirmedDetail = await service.getProcurement("procurement-1", "handler-1");
+    expect(costConfirmedDetail.canAdvanceReimburse).toBe(false);
+    expect(costConfirmedDetail.advanceReimburseBlockedReason).toBe(
+      "已确认收货成本，不能发起垫付报销"
+    );
+  });
+
+  it("blocks canAdvanceReimburse in list when a revision version is approval_pending or receipt has confirmed cost", async () => {
+    const fixture = buildFixture();
+    fixture.access.accessibleProcurementIds.mockImplementation((ids: string[]) =>
+      Promise.resolve(new Set(ids))
+    );
+    fixture.prisma.spotProcurement.findMany.mockResolvedValue([
+      procurementRow({ id: "sp-pending", code: "LXCG-2026-011", currentVersionId: "v-11" }),
+      procurementRow({ id: "sp-receipt", code: "LXCG-2026-012", currentVersionId: "v-12" }),
+      procurementRow({ id: "sp-ok", code: "LXCG-2026-013", currentVersionId: "v-13" })
+    ]);
+    fixture.prisma.spotProcurementVersion.findMany.mockResolvedValue([
+      versionRow({ id: "v-11", procurementId: "sp-pending", versionNo: 1, status: "approved" }),
+      versionRow({ id: "v-11-rev", procurementId: "sp-pending", versionNo: 2, status: "approval_pending", approvedAt: null }),
+      versionRow({ id: "v-12", procurementId: "sp-receipt", versionNo: 1, status: "approved" }),
+      versionRow({ id: "v-13", procurementId: "sp-ok", versionNo: 1, status: "approved" })
+    ]);
+    fixture.prisma.spotProcurementPayment.findMany.mockResolvedValue([]);
+    fixture.prisma.spotProcurementReceipt.findMany.mockResolvedValue([
+      {
+        id: "r-12",
+        procurementId: "sp-receipt",
+        status: "draft",
+        currentRevisionNo: 1,
+        handlerUserId: "handler-1",
+        firstSubmittedAt: null,
+        submittedAt: null,
+        lockedAt: null,
+        invalidatedAt: null,
+        actualCostCents: 800n,
+        updatedAt: now
+      }
+    ]);
+    const service = new SpotProcurementReadService(
+      fixture.prisma as never,
+      fixture.visibility as never,
+      fixture.access as never,
+      fixture.pilot as never
+    );
+
+    const list = await service.listProcurements("handler-1", {});
+    const byId = new Map(list.items.map((item) => [item.id, item]));
+    expect(byId.get("sp-pending")).toMatchObject({
+      canAdvanceReimburse: false,
+      advanceReimburseBlockedReason: "存在审批中的修订版本，不能发起垫付报销"
+    });
+    expect(byId.get("sp-receipt")).toMatchObject({
+      canAdvanceReimburse: false,
+      advanceReimburseBlockedReason: "已确认收货成本，不能发起垫付报销"
+    });
+    expect(byId.get("sp-ok")).toMatchObject({
+      canAdvanceReimburse: true,
+      advanceReimburseBlockedReason: null
+    });
+  });
+});

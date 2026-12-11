@@ -1916,9 +1916,13 @@ export class ApprovalFormService implements OnModuleDestroy {
       businessType: instance.businessType,
       businessId: instance.businessId,
       title: facts?.title ?? (expenseClaim
-        ? expenseClaim.generalProcurementId ? "综合采购付款申请单"
-          : expenseClaim.claimType === "reimbursement" ? "费用报销单"
-            : expenseClaim.claimType === "incidental_expense" ? "零星费用支付申请单" : "借款申请单"
+        ? expenseClaim.claimType === "reimbursement"
+          ? "费用报销单"
+          : expenseClaim.generalProcurementId
+            ? "综合采购付款申请单"
+            : expenseClaim.claimType === "incidental_expense"
+              ? "零星费用支付申请单"
+              : "借款申请单"
         : instance.businessType === "payment_request" &&
           summary.some((item) => item.label === "付款执行方式" && item.value.includes("施工企业直接付款需求"))
           ? "施工企业付款需求审批单"
@@ -2506,6 +2510,7 @@ export class ApprovalFormService implements OnModuleDestroy {
       select: {
         claimType: true,
         generalProcurementId: true,
+        linkedProcurementKind: true,
         incidentalExpenseCategory: true,
         projectId: true,
         handledByNameSnapshot: true,
@@ -2531,13 +2536,24 @@ export class ApprovalFormService implements OnModuleDestroy {
     ) {
       return null;
     }
-    const [project, generalProcurement, lines] = await Promise.all([
+    const [project, generalProcurement, procurementLinks, lines] = await Promise.all([
       claim.projectId
         ? prisma.project.findUnique({ where: { id: claim.projectId }, select: { name: true } })
         : Promise.resolve(null),
       claim.generalProcurementId && typeof (prisma as { generalProcurement?: { findUnique?: unknown } }).generalProcurement?.findUnique === "function"
         ? prisma.generalProcurement.findUnique({ where: { id: claim.generalProcurementId }, select: { code: true } })
         : Promise.resolve(null),
+      typeof (prisma as { expenseClaimProcurementLink?: { findMany?: unknown } }).expenseClaimProcurementLink?.findMany === "function"
+        ? prisma.expenseClaimProcurementLink.findMany({
+            where: { expenseClaimId: businessId, isActive: true },
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+            select: {
+              procurementKind: true,
+              generalProcurement: { select: { code: true } },
+              spotProcurement: { select: { code: true } }
+            }
+          })
+        : Promise.resolve([]),
       claim.claimType === "reimbursement"
         ? prisma.expenseClaimLine.findMany({
           where: { expenseClaimId: businessId },
@@ -2562,6 +2578,10 @@ export class ApprovalFormService implements OnModuleDestroy {
       handlerName: claim.handledByNameSnapshot,
       generalProcurementId: claim.generalProcurementId,
       generalProcurementCode: generalProcurement?.code ?? null,
+      linkedProcurementKind: claim.linkedProcurementKind ?? null,
+      linkedProcurementCodes: procurementLinks
+        .map((link) => link.generalProcurement?.code ?? link.spotProcurement?.code ?? null)
+        .filter((value): value is string => Boolean(value)),
       submittedAt: claim.submittedAt,
       reason: claim.reason,
       requestedAmountCents: dbMoneyToBigInt(claim.requestedAmountCents, "费用申请金额"),

@@ -309,9 +309,11 @@ async function main() {
         `CREATE TABLE IF NOT EXISTS public."OperatingLedgerWriteSecret" ("id" INTEGER PRIMARY KEY, "secretHash" TEXT NOT NULL);`,
         `CREATE TABLE IF NOT EXISTS public."OperatingLedgerWriteContext" ("id" TEXT PRIMARY KEY);`,
         `CREATE TABLE IF NOT EXISTS public.jg_expense_public_cash_voucher_witness (singleton boolean PRIMARY KEY DEFAULT true);`,
+        `CREATE TABLE IF NOT EXISTS public.jg_expense_public_cash_batch_witness (singleton boolean PRIMARY KEY DEFAULT true);`,
         `CREATE TABLE IF NOT EXISTS public.jg_fund_balance_correction_witness_key (singleton boolean PRIMARY KEY DEFAULT true, "key" bytea NOT NULL);`,
         `REVOKE ALL ON TABLE public."OperatingLedgerWriteSecret", public."OperatingLedgerWriteContext",
-          public.jg_expense_public_cash_voucher_witness, public.jg_fund_balance_correction_witness_key FROM PUBLIC;`,
+          public.jg_expense_public_cash_voucher_witness, public.jg_expense_public_cash_batch_witness,
+          public.jg_fund_balance_correction_witness_key FROM PUBLIC;`,
         // Helper used by HMAC verification in 20261119* functions (verbatim from 20261119003500)
         `CREATE OR REPLACE FUNCTION public.jg_fund_balance_correction_fields(fields text[])
          RETURNS text LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
@@ -395,6 +397,7 @@ async function main() {
           public."OperatingLedgerWriteSecret",
           public."OperatingLedgerWriteContext",
           public.jg_expense_public_cash_voucher_witness,
+          public.jg_expense_public_cash_batch_witness,
           public.jg_fund_balance_correction_witness_key,
           public.jg_contract_signed_change_submit_witness,
           public.jg_contract_work_completion_witness,

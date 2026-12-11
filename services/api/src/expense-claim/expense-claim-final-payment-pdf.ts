@@ -23,7 +23,15 @@ export type ExpenseClaimFinalPaymentPdfInput = {
   loanOffsetAmountCents: bigint;
   companyPayableAmountCents: bigint;
   paidAmountCents: bigint;
-  payments: Array<{ paidAt: Date; paymentMethod: string; amountCents: bigint; note: string | null; actualPayerName?: string }>;
+  linkedProcurementSummary?: string;
+  payments: Array<{
+    paidAt: Date;
+    paymentMethod: string;
+    amountCents: bigint;
+    note: string | null;
+    actualPayerName?: string;
+    paymentBatch?: { code: string; claimCount: number; totalAmountCents: bigint } | null;
+  }>;
 };
 
 /** 最终付讫版独立于审批完成版，冻结实际公司补付事实，不覆盖审批 PDF。 */
@@ -48,7 +56,10 @@ export async function renderExpenseClaimFinalPaymentPdf(input: ExpenseClaimFinal
     hasRegisteredPayers ? "详见下方付款明细" : input.paymentSubjectName
   ]);
   y = row(doc, margin, y, [64, 210, 64, width - 338], 24, ["单据编号", input.code, "项目", input.projectName || "非项目费用"]);
-  y = row(doc, margin, y, [64, width - 64], 32, ["报销人 / 事由", `${input.applicantName}；${input.reason}`]);
+  const reasonText = input.linkedProcurementSummary
+    ? `${input.applicantName}；${input.reason}（关联采购：${input.linkedProcurementSummary}）`
+    : `${input.applicantName}；${input.reason}`;
+  y = row(doc, margin, y, [64, width - 64], 32, ["报销人 / 事由", reasonText]);
   y = row(doc, margin, y, [64, 112, 64, 112, 64, width - 416], 24, [
     "申请金额", `￥${input.requestedAmountYuan ?? formatMoneyCentsAsYuan(input.requestedAmountCents)}`,
     input.offsetLabel ?? "借款冲销", input.offsetValueText ?? `￥${formatMoneyCentsAsYuan(input.loanOffsetAmountCents)}`,
@@ -64,12 +75,16 @@ export async function renderExpenseClaimFinalPaymentPdf(input: ExpenseClaimFinal
     "付款日期", "付款方式", "实际金额", ...(hasRegisteredPayers ? ["实际付款主体"] : []), "备注"
   ], true);
   for (const payment of input.payments) {
+    const batchText = payment.paymentBatch
+      ? `合并实付（${payment.paymentBatch.code}，共${payment.paymentBatch.claimCount}张合计￥${formatMoneyCentsAsYuan(payment.paymentBatch.totalAmountCents)}，本单￥${formatMoneyCentsAsYuan(payment.amountCents)}；共用共同回单）`
+      : "";
+    const noteText = [batchText, payment.note].filter(Boolean).join("；");
     y = row(doc, margin, y, paymentWidths, 24, [
       formatDate(payment.paidAt),
       formatPaymentMethodLabel(payment.paymentMethod),
       `￥${formatMoneyCentsAsYuan(payment.amountCents)}`,
       ...(hasRegisteredPayers ? [payment.actualPayerName ?? input.paymentSubjectName] : []),
-      payment.note ?? ""
+      noteText
     ]);
   }
   doc.fontSize(7.5).text(input.footerText ?? "付讫归档版：仅在公司补付已全部登记后生成；付款事实、凭证与审批完成版均独立冻结，不得覆盖。", margin, Math.min(y + 5, doc.page.height - 18), { width });

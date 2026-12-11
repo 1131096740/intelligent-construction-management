@@ -2860,8 +2860,18 @@ export class FileService {
       temporaryContractAdvanceAttachment?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceAttachment"]["findFirst"] };
       temporaryContractAdvanceExecution?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceExecution"]["findFirst"] };
       temporaryContractAdvanceRefund?: { findFirst?: Prisma.TransactionClient["temporaryContractAdvanceRefund"]["findFirst"] };
+      expenseClaimPaymentExecution?: { findFirst?: Prisma.TransactionClient["expenseClaimPaymentExecution"]["findFirst"] };
+      expenseClaimPaymentBatch?: { findFirst?: Prisma.TransactionClient["expenseClaimPaymentBatch"]["findFirst"] };
     };
     try {
+      if (typeof tempClient.expenseClaimPaymentExecution?.findFirst === "function") {
+        const hit = await tempClient.expenseClaimPaymentExecution.findFirst({ where: { voucherFileId: fileId }, select: { id: true } });
+        if (hit) return true;
+      }
+      if (typeof tempClient.expenseClaimPaymentBatch?.findFirst === "function") {
+        const hit = await tempClient.expenseClaimPaymentBatch.findFirst({ where: { voucherFileId: fileId }, select: { id: true } });
+        if (hit) return true;
+      }
       if (typeof tempClient.temporaryContractAdvanceAttachment?.findFirst === "function") {
         const hit = await tempClient.temporaryContractAdvanceAttachment.findFirst({ where: { fileId }, select: { id: true } });
         if (hit) return true;
@@ -4900,12 +4910,18 @@ export class FileService {
         findUnique?: (args: {
           where: { id: string };
           select: {
+            id?: true;
+            status?: true;
+            linkedProcurementKind?: true;
             projectId: true;
             applicantUserId: true;
             handledByUserId: true;
             approvalInstanceId: true;
           };
         }) => Promise<{
+          id?: string;
+          status?: string;
+          linkedProcurementKind?: string | null;
           projectId: string | null;
           applicantUserId: string | null;
           handledByUserId: string;
@@ -4917,6 +4933,9 @@ export class FileService {
       ? await claimClient.findUnique({
           where: { id: attachment.expenseClaimId },
           select: {
+            id: true,
+            status: true,
+            linkedProcurementKind: true,
             projectId: true,
             applicantUserId: true,
             handledByUserId: true,
@@ -4925,7 +4944,13 @@ export class FileService {
         })
       : null;
     if (!claim) return false;
-    return this.canActorReadExpenseClaimFile(tx, claim, actorUserId, attachment.attachedByUserId);
+    return this.canActorReadExpenseClaimFile(
+      tx,
+      { ...claim, id: claim.id ?? attachment.expenseClaimId },
+      actorUserId,
+      attachment.attachedByUserId,
+      fileId
+    );
   }
 
   private async resolveExpenseClaimBusinessFileAccess(
@@ -4939,6 +4964,20 @@ export class FileService {
           where: { voucherFileId: string };
           select: { expenseClaimId: true; recordedByUserId: true };
         }) => Promise<{ expenseClaimId: string; recordedByUserId: string } | null>;
+      };
+      expenseClaimPaymentBatch?: {
+        findFirst?: (args: {
+          where: { voucherFileId: string };
+          select: {
+            id: true;
+            recordedByUserId: true;
+            executions: { select: { expenseClaimId: true } };
+          };
+        }) => Promise<{
+          id: string;
+          recordedByUserId: string;
+          executions: Array<{ expenseClaimId: string }>;
+        } | null>;
       };
       employeeProjectLoanEntry?: {
         findFirst?: (args: {
@@ -4993,6 +5032,20 @@ export class FileService {
       return this.canActorReadExpenseClaimFile(tx, claim, actorUserId, paymentExecution.recordedByUserId);
     }
 
+    const paymentBatch = typeof typedTx.expenseClaimPaymentBatch?.findFirst === "function"
+      ? await typedTx.expenseClaimPaymentBatch.findFirst({
+          where: { voucherFileId: fileId },
+          select: {
+            id: true,
+            recordedByUserId: true,
+            executions: { select: { expenseClaimId: true } }
+          }
+        })
+      : null;
+    if (paymentBatch) {
+      return this.canActorReadExpenseClaimPaymentBatchVoucher(tx, paymentBatch, actorUserId);
+    }
+
     const loanEntry = typeof typedTx.employeeProjectLoanEntry?.findFirst === "function"
       ? await typedTx.employeeProjectLoanEntry.findFirst({
           where: { voucherFileId: fileId },
@@ -5037,6 +5090,131 @@ export class FileService {
     return null;
   }
 
+  private async canActorReadExpenseClaimPaymentBatchVoucher(
+    tx: Prisma.TransactionClient,
+    batch: {
+      id: string;
+      recordedByUserId: string;
+      executions: Array<{ expenseClaimId: string }>;
+    },
+    actorUserId: string
+  ): Promise<boolean> {
+    if (batch.recordedByUserId === actorUserId) {
+      return true;
+    }
+    const claimIds = [...new Set(batch.executions.map((exec) => exec.expenseClaimId))];
+    if (!claimIds.length) {
+      return false;
+    }
+    const claimClient = (tx as unknown as {
+      expenseClaim?: {
+        findMany?: (args: {
+          where: { id: { in: string[] } };
+          select: {
+            id: true;
+            projectId: true;
+            applicantUserId: true;
+            handledByUserId: true;
+            approvalInstanceId: true;
+          };
+        }) => Promise<
+          Array<{
+            id: string;
+            projectId: string | null;
+            applicantUserId: string | null;
+            handledByUserId: string;
+            approvalInstanceId: string | null;
+          }>
+        >;
+      };
+    }).expenseClaim;
+    const claims =
+      typeof claimClient?.findMany === "function"
+        ? await claimClient.findMany({
+            where: { id: { in: claimIds } },
+            select: {
+              id: true,
+              projectId: true,
+              applicantUserId: true,
+              handledByUserId: true,
+              approvalInstanceId: true
+            }
+          })
+        : [];
+
+    for (const claim of claims) {
+      if (claim.applicantUserId === actorUserId) {
+        return true;
+      }
+    }
+
+    const approvalInstanceIds = [
+      ...new Set(claims.map((claim) => claim.approvalInstanceId).filter((id): id is string => Boolean(id)))
+    ];
+    if (approvalInstanceIds.length > 0 && typeof tx.approvalActionLog?.findFirst === "function") {
+      const participated = await tx.approvalActionLog.findFirst({
+        where: {
+          approvalInstanceId: { in: approvalInstanceIds },
+          actorUserId,
+          action: { in: ["approve", "reject_previous", "return_to_applicant"] }
+        },
+        select: { id: true }
+      });
+      if (participated) {
+        return true;
+      }
+    }
+
+    const globalBatchReaderRoles: readonly RoleKey[] = [
+      "finance_staff",
+      "finance_director",
+      "finance_accountant",
+      "comprehensive_director",
+      "chairman",
+      "general_manager",
+      "deputy_general_manager"
+    ];
+    const companyRoles = await this.loadActorRoleKeys(tx, actorUserId, "__company_scope__");
+    if (companyRoles.some((role) => globalBatchReaderRoles.includes(role))) {
+      return true;
+    }
+
+    if (
+      approvalInstanceIds.length > 0 &&
+      !companyRoles.includes("super_admin") &&
+      typeof tx.approvalInstance?.findMany === "function"
+    ) {
+      const instances = await tx.approvalInstance.findMany({
+        where: { id: { in: approvalInstanceIds } },
+        select: { frozenNodes: true }
+      });
+      for (const instance of instances) {
+        const nodes = Array.isArray(instance.frozenNodes)
+          ? (instance.frozenNodes as FrozenApprovalNode[])
+          : [];
+        if (nodes.some((node) => frozenCandidateUserIds(node).includes(actorUserId))) {
+          return true;
+        }
+      }
+    }
+
+    const projectIds = [
+      ...new Set(claims.map((claim) => claim.projectId).filter((id): id is string => Boolean(id)))
+    ];
+    for (const projectId of projectIds) {
+      const projectRoles = await this.loadActorRoleKeys(tx, actorUserId, projectId);
+      if (
+        projectRoles.some(
+          (role) => role === "project_manager" || globalBatchReaderRoles.includes(role)
+        )
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   private async canActorReadLoanAccountFile(
     tx: Prisma.TransactionClient,
     account: { userId: string; projectId: string | null } | null,
@@ -5065,13 +5243,17 @@ export class FileService {
   private async canActorReadExpenseClaimFile(
     tx: Prisma.TransactionClient,
     claim: {
+      id?: string;
+      status?: string;
+      linkedProcurementKind?: string | null;
       projectId: string | null;
       applicantUserId: string | null;
       handledByUserId: string;
       approvalInstanceId: string | null;
     },
     actorUserId: string,
-    uploaderUserId?: string
+    uploaderUserId?: string,
+    attachmentFileId?: string
   ): Promise<boolean> {
     if (
       claim.applicantUserId === actorUserId ||
@@ -5106,6 +5288,117 @@ export class FileService {
       : await this.loadActorRoleKeys(tx, actorUserId, "__company_scope__");
     if (roles.some((role) => readerRoles.includes(role))) {
       return true;
+    }
+    if (
+      claim.id &&
+      claim.status &&
+      claim.status !== "draft" &&
+      claim.linkedProcurementKind &&
+      attachmentFileId
+    ) {
+      const attClient = (tx as unknown as {
+        expenseClaimAttachment?: {
+          findFirst?: (args: unknown) => Promise<{ category: string } | null>;
+        };
+      }).expenseClaimAttachment;
+      const att =
+        typeof attClient?.findFirst === "function"
+          ? await attClient.findFirst({
+              where: {
+                expenseClaimId: claim.id,
+                fileId: attachmentFileId,
+                removedAt: null
+              },
+              select: { category: true }
+            })
+          : null;
+      if (att?.category === "invoice") {
+        const linkClient = (tx as unknown as {
+          expenseClaimProcurementLink?: {
+            findMany?: (args: unknown) => Promise<
+              Array<{
+                generalProcurementId: string | null;
+                spotProcurementId: string | null;
+              }>
+            >;
+          };
+        }).expenseClaimProcurementLink;
+        const links =
+          typeof linkClient?.findMany === "function"
+            ? await linkClient.findMany({
+                where: { expenseClaimId: claim.id, isActive: true },
+                select: { generalProcurementId: true, spotProcurementId: true }
+              })
+            : [];
+        if (claim.linkedProcurementKind === "general" && links.length > 0) {
+          const gpIds = links
+            .map((l) => l.generalProcurementId)
+            .filter((v): v is string => Boolean(v));
+          const gps =
+            gpIds.length > 0 &&
+            typeof (tx as { generalProcurement?: { findMany?: unknown } }).generalProcurement?.findMany === "function"
+              ? await tx.generalProcurement.findMany({
+                  where: { id: { in: gpIds } }
+                })
+              : [];
+          const visibility = new ProjectVisibilityService(this.prisma);
+          for (const gp of gps) {
+            if (gp.applicantUserId === actorUserId) return true;
+            if (gp.requestProtocolVersion === 1 && gp.projectId) {
+              const actor = await generalProcurementActor(tx, visibility, actorUserId, gp.projectId);
+              if (canReadGeneralProcurement(gp, actor)) return true;
+            } else {
+              const actor = await generalRequestActor(tx, visibility, actorUserId, gp.projectId);
+              if (generalRequestCanRead(gp, actor)) return true;
+            }
+          }
+        } else if (claim.linkedProcurementKind === "spot_material" && links.length > 0) {
+          const spIds = links
+            .map((l) => l.spotProcurementId)
+            .filter((v): v is string => Boolean(v));
+          const sps =
+            spIds.length > 0 &&
+            typeof (tx as { spotProcurement?: { findMany?: unknown } }).spotProcurement?.findMany === "function"
+              ? await tx.spotProcurement.findMany({
+                  where: { id: { in: spIds } },
+                  select: {
+                    id: true,
+                    projectId: true,
+                    status: true,
+                    applicantUserId: true,
+                    handlerUserId: true
+                  }
+                })
+              : [];
+          for (const sp of sps) {
+            if (sp.applicantUserId === actorUserId || sp.handlerUserId === actorUserId) {
+              return true;
+            }
+            if (sp.status !== "draft") {
+              const spRoles = await this.loadActorRoleKeys(tx, actorUserId, sp.projectId);
+              if (
+                spRoles.some((role) =>
+                  [
+                    "comprehensive_staff",
+                    "comprehensive_director",
+                    "material_staff",
+                    "material_director",
+                    "project_manager",
+                    "finance_director",
+                    "finance_accountant",
+                    "finance_staff",
+                    "deputy_general_manager",
+                    "general_manager",
+                    "chairman"
+                  ].includes(role)
+                )
+              ) {
+                return true;
+              }
+            }
+          }
+        }
+      }
     }
     const approvalClient = (tx as unknown as {
       approvalInstance?: {

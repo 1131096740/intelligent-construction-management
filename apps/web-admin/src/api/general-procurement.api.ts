@@ -1,10 +1,37 @@
 import type { BusinessEntrySceneDefinition, GeneralProcurementCategory, GeneralProcurementRequestLine } from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { extractResponseRequestId, formatApiErrorMessage } from "./error-message";
+export interface ProcurementLinkedInvoiceAttachment {
+  attachmentId: string;
+  fileId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: string;
+  expenseClaimId: string;
+  expenseClaimCode: string;
+}
+
+export interface ProcurementMergedReimbursementSummary {
+  claimId: string;
+  claimCode: string;
+  claimStatus: string;
+  applicantName: string;
+  payeeName: string;
+  totalAmountCents: string;
+  linkedProcurementCount: number;
+  linkedProcurementCodes?: string[];
+  isMergedReimbursement: boolean;
+  canOpen?: boolean;
+}
+
 export interface ProcurementListItem {
   id: string; code: string; scope?: "project" | "company_daily"; projectId?: string | null; projectName: string; companyName?: string | null; applicantName: string; categoryLabel: string; reason: string;
   requestedAmountCents: string | null; estimatedAmount?: string | null; requestProtocolVersion?: number; status: string; statusLabel: string; updatedAt: string; createdAt?: string;
   supplierName?: string; actualAmountCents?: string | null; linkedPaymentCount?: number;
+  linkedProcurementCount?: number | null;
+  canAdvanceReimburse?: boolean;
+  advanceReimburseBlockedReason?: string | null;
+  mergedReimbursement?: ProcurementMergedReimbursementSummary | null;
   currentNodeName?: string | null; pendingApproverNames?: string | null; returnReason?: string | null;
 }
 export interface ProcurementLedgerColumn { key: string; header: string; required: boolean }
@@ -17,12 +44,15 @@ export interface ProcurementDetail extends ProcurementListItem {
   canDeleteDraft?: boolean;
   canAbandon?: boolean;
   canAdvanceReimburse?: boolean;
+  advanceReimburseBlockedReason?: string | null;
   canClose?: boolean;
   canCancelPayment: boolean; canEdit: boolean; canSubmit: boolean; canReview: boolean; canWithdraw: boolean; canArchive: boolean;
   archive: { fileId: string; fileName: string; note: string; archivedAt: string } | null;
+  mergedReimbursement?: ProcurementMergedReimbursementSummary | null;
+  invoiceAttachments?: ProcurementLinkedInvoiceAttachment[];
   approvals: Array<{ id: string; status: string; nodes: Array<{ name: string; approved: boolean }>; actions: Array<{ action: string; actorName: string; comment: string | null; createdAt: string }> }>;
   submissions: Array<{ approvalInstanceId: string; submittedAt: string; reason: string; category: string; requestProtocolVersion?: number; estimatedAmount?: string | null; requestedAmountCents: string | null; companyName?: string | null; companyNameSnapshot?: string | null }>;
-  payments: Array<{ canOpen: boolean; canCancel: boolean; id: string; code: string; claimType?: string; payeeName?: string | null; applicantName?: string | null; status: string; requestedAmountCents: string; fundedAmountCents: string; createdAt?: string }>;
+  payments: Array<{ canOpen: boolean; canCancel: boolean; id: string; code: string; claimType?: string; payeeName?: string | null; applicantName?: string | null; status: string; requestedAmountCents: string; fundedAmountCents: string; linkedProcurementCount?: number; linkedProcurementCodes?: string[]; isMergedReimbursement?: boolean; createdAt?: string }>;
   paymentSummary: { paymentCount?: number; totalRequestedAmountCents?: string | null; totalPaidAmountCents?: string | null; reservedAmountCents: string | null; availableAmountCents: string | null }; canRequestPayment: boolean;
 }
 export interface ProcurementOptions {

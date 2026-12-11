@@ -61,6 +61,7 @@ import BusinessDetailHeader from "../../components/BusinessDetailHeader.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
+import MergedReimbursementNoticeCard from "../../components/MergedReimbursementNoticeCard.vue";
 import {
   SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY,
   SPOT_PROCUREMENT_REFERENCE_PHOTO_UPLOAD_POLICY,
@@ -2038,6 +2039,7 @@ onBeforeUnmount(() => {
             发起零星材料付款审批
           </t-button>
           <t-button
+            v-if="detail.canAdvanceReimburse !== false"
             variant="outline"
             @click="openEmployeeAdvanceReimbursement"
           >
@@ -2051,6 +2053,17 @@ onBeforeUnmount(() => {
             标记采购办结
           </t-button>
         </div>
+        <t-alert
+          v-if="detail.procurement.status === 'approved_in_progress' && detail.canAdvanceReimburse === false && detail.advanceReimburseBlockedReason && !detail.mergedReimbursement"
+          theme="info"
+          :message="detail.advanceReimburseBlockedReason"
+        />
+        <MergedReimbursementNoticeCard
+          v-if="detail.mergedReimbursement || (detail.invoiceAttachments?.length ?? 0) > 0"
+          :merged-reimbursement="detail.mergedReimbursement"
+          :invoice-attachments="detail.invoiceAttachments"
+          :busy="actionBusy"
+        />
         <t-alert
           v-if="detail.procurement.status === 'closed'"
           theme="success"
@@ -2283,6 +2296,7 @@ onBeforeUnmount(() => {
             发起零星材料付款审批
           </t-button>
           <t-button
+            v-if="detail.canAdvanceReimburse !== false"
             variant="outline"
             @click="openEmployeeAdvanceReimbursement"
           >
@@ -2347,6 +2361,12 @@ onBeforeUnmount(() => {
             description="暂无零星材料直接付款申请；采购审批通过后可点击上方「发起零星材料付款审批」直接创建。"
           />
         </section>
+        <MergedReimbursementNoticeCard
+          v-if="detail.mergedReimbursement || (detail.invoiceAttachments?.length ?? 0) > 0"
+          :merged-reimbursement="detail.mergedReimbursement"
+          :invoice-attachments="detail.invoiceAttachments"
+          :busy="actionBusy"
+        />
         <section v-if="detail.advanceReimbursements?.length">
           <h3>关联的员工垫付报销（{{ detail.advanceReimbursements.length }} 笔）</h3>
           <t-table
@@ -2361,6 +2381,7 @@ onBeforeUnmount(() => {
             ]"
             :data="detail.advanceReimbursements.map((claim) => ({
               ...claim,
+              code: claim.isMergedReimbursement ? `${claim.code}（合并 ${claim.linkedProcurementCount} 单）` : claim.code,
               createdAt: dateTime(claim.createdAt)
             }))"
           >

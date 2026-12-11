@@ -86,7 +86,8 @@ const EXPECTED_PRISMA_MODELS: Record<string, PrismaModelExpectation> = {
       "abandonedByUserId String?",
       "abandonReason String?",
       "createdAt DateTime @default(now())",
-      "updatedAt DateTime @updatedAt"
+      "updatedAt DateTime @updatedAt",
+      "expenseClaimLinks ExpenseClaimProcurementLink[]"
     ],
     [
       "@@unique([projectId, id])",
@@ -410,7 +411,8 @@ const CORE_MIGRATION_FORWARD_FIELDS = new Set([
   "SpotProcurementPayment.sourcePayment",
   "SpotProcurementPayment.derivedPayments",
   "SpotProcurementPaymentExecution.paymentChannelId",
-  "SupplierBalanceReservation.releasedAmountCents"
+  "SupplierBalanceReservation.releasedAmountCents",
+  "SpotProcurement.expenseClaimLinks"
 ]);
 
 const REAL_FORM_FILE_BINDING_TABLES = new Set([
@@ -483,7 +485,9 @@ const POST_INVOICE_EVIDENCE_FILE_BINDINGS = new Set([
   "WageApprovedSourceVersion.evidenceFileId",
   // POL-13B is later than the invoice-evidence guard; relationship evidence is
   // registered by its own additive binding migration.
-  "InterEntityRelationshipEntry.evidenceFileId"
+  "InterEntityRelationshipEntry.evidenceFileId",
+  // Dedicated physical retention guard installed in its own migration after #386.
+  "ExpenseClaimPaymentBatch.voucherFileId"
 ]);
 
 const existedAtInvoiceEvidenceGuard = (table: string, column: string) =>

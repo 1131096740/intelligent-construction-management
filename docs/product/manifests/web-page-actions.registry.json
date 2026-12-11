@@ -11948,6 +11948,81 @@
           "name": "downloadPrivateFileByTicket"
         }
       ]
+    },
+    {
+      "id": "expense-claim.payment-batch.preview",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/合并登记实付"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/ExpenseClaimBatchPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "previewExpenseClaimPaymentBatchWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "record_expense_claim_payment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "previewExpenseClaimPaymentBatch"
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.payment-batch.voucher.upload",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/合并登记实付"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/ExpenseClaimBatchPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "uploadExpenseClaimPaymentBatchVoucherWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "record_expense_claim_payment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "uploadExpenseClaimPaymentBatchVoucherFile"
+        }
+      ]
+    },
+    {
+      "id": "expense-claim.payment-batch.record",
+      "usage": "background",
+      "routePaths": [
+        "/费用与报销/合并登记实付"
+      ],
+      "sourceFile": "apps/web-admin/src/pages/funds/ExpenseClaimBatchPaymentPage.vue",
+      "trigger": {
+        "element": "module",
+        "event": "call",
+        "handler": "recordExpenseClaimPaymentBatchWithCapability"
+      },
+      "semantic": "business_write",
+      "capability": {
+        "kind": "available_action_string",
+        "source": "capability.availableActions",
+        "key": "record_expense_claim_payment"
+      },
+      "wrappers": [
+        {
+          "apiFile": "apps/web-admin/src/api/expense-claim.api.ts",
+          "name": "recordExpenseClaimPaymentBatch"
+        }
+      ]
     }
   ]
 }

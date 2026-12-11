@@ -461,7 +461,7 @@ export class ApprovalProgressService {
       case "project_expense_request": return db.projectExpenseRequest.findUnique({ where: { id }, select: { projectId: true, code: true, expenseType: true, expenseSubtype: true, status: true } });
       case "expense_claim": return db.expenseClaim.findUnique({ where: { id }, select: {
         projectId: true, code: true, applicantUserId: true, handledByUserId: true, status: true,
-        approvalInstanceId: true, claimType: true, generalProcurementId: true, actualPurchaseBatchId: true
+        approvalInstanceId: true, claimType: true, generalProcurementId: true, linkedProcurementKind: true, actualPurchaseBatchId: true
       } });
       case "spot_procurement_version": {
         const version = await db.spotProcurementVersion.findUnique({ where: { id }, select: { procurementId: true } });

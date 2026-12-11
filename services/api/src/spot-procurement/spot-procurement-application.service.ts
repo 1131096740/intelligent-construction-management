@@ -831,6 +831,7 @@ export class SpotProcurementApplicationService {
         if (execution) {
           throw new ConflictException("采购已发生真实付款，不能通过普通版本变更覆盖既有事实");
         }
+        await this.assertNoPendingLinkedReimbursement(tx, procurement.id, "创建新版本");
         this.requirePreparedProtocol(previous, prepared);
         const now = new Date();
         const draftPayments = payments.filter((payment) => payment.status === "draft").map((payment) => payment.id);
@@ -916,6 +917,7 @@ export class SpotProcurementApplicationService {
         }
         const facts = await this.lockTerminationFacts(tx, procurement);
         this.assertNoFormalTerminationFacts(facts);
+        await this.assertNoPendingLinkedReimbursement(tx, procurement.id, "撤销采购");
 
         const hasApprovalHistory =
           facts.versions.some((version) => version.submittedAt !== null) ||
@@ -1056,7 +1058,17 @@ export class SpotProcurementApplicationService {
                 where: { spotProcurementId: procurement.id, status: "approval_pending" }
               })
             : 0;
-        if (pendingApprovalPayments > 0 || pendingApprovalReimbursements > 0) {
+        const pendingLinkedReimbursements =
+          typeof (tx as { expenseClaimProcurementLink?: { count?: unknown } }).expenseClaimProcurementLink?.count === "function"
+            ? await tx.expenseClaimProcurementLink.count({
+                where: {
+                  spotProcurementId: procurement.id,
+                  isActive: true,
+                  expenseClaim: { status: "approval_pending" }
+                }
+              })
+            : 0;
+        if (pendingApprovalPayments > 0 || pendingApprovalReimbursements > 0 || pendingLinkedReimbursements > 0) {
           throw new ConflictException("当前仍有审批中的零星材料付款或垫付报销，请等待审批结束后再标记办结");
         }
         const now = new Date();
@@ -1097,6 +1109,7 @@ export class SpotProcurementApplicationService {
         const reason = requiredText(reasonInput, "请填写采购撤销原因");
         const facts = await this.lockTerminationFacts(tx, procurement);
         this.assertNoFormalTerminationFacts(facts);
+        await this.assertNoPendingLinkedReimbursement(tx, procurement.id, "撤销采购");
         const now = new Date();
         await this.releaseResidualReservations(
           tx,
@@ -2019,6 +2032,55 @@ export class SpotProcurementApplicationService {
       refundCount: refunds.length,
       archiveCount: paymentArchives.length + archiveRecords.length
     };
+  }
+
+  private async assertNoPendingLinkedReimbursement(
+    tx: Prisma.TransactionClient,
+    procurementId: string,
+    actionLabel: string
+  ): Promise<void> {
+    const pendingLegacyCount =
+      typeof tx.expenseClaim?.count === "function"
+        ? await tx.expenseClaim.count({
+            where: {
+              spotProcurementId: procurementId,
+              status: {
+                in: [
+                  "approval_pending",
+                  "approved_pending_payment",
+                  "partially_paid",
+                  "paid",
+                  "offset_completed"
+                ]
+              }
+            }
+          })
+        : 0;
+    const pendingLinkedCount =
+      typeof (tx as { expenseClaimProcurementLink?: { count?: unknown } }).expenseClaimProcurementLink?.count === "function"
+        ? await tx.expenseClaimProcurementLink.count({
+            where: {
+              spotProcurementId: procurementId,
+              isActive: true,
+              expenseClaim: {
+                status: {
+                  in: [
+                    "approval_pending",
+                    "approved_pending_payment",
+                    "partially_paid",
+                    "paid",
+                    "offset_completed"
+                  ]
+                }
+              }
+            }
+          })
+        : 0;
+    if (pendingLegacyCount > 0 || pendingLinkedCount > 0) {
+      throw new ConflictException(
+        `当前仍有审批中或已生效的零星材料垫付报销，不能${actionLabel}`
+      );
+    }
   }
 
   private assertNoFormalTerminationFacts(facts: TerminationFacts) {

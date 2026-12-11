@@ -327,6 +327,28 @@ export interface SpotProcurementReceiptWorkbenchReadModel {
 
 export interface SpotProcurementPurchaseTask {pending: boolean; canHandle: boolean; label: string; requiresReceipt: false; note: string | null}
 
+export interface SpotProcurementLinkedInvoiceAttachment {
+  attachmentId: string;
+  fileId: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: string;
+  expenseClaimId: string;
+  expenseClaimCode: string;
+}
+
+export interface SpotProcurementMergedReimbursementSummary {
+  claimId: string;
+  claimCode: string;
+  claimStatus: string;
+  applicantName: string;
+  payeeName: string;
+  totalAmountCents: string;
+  linkedProcurementCount: number;
+  linkedProcurementCodes?: string[];
+  isMergedReimbursement: boolean;
+}
+
 export interface SpotProcurementListItemReadModel {
   purchaseTask?: SpotProcurementPurchaseTask;
   id: string;
@@ -349,6 +371,9 @@ export interface SpotProcurementListItemReadModel {
   statusLabel: string;
   approval: SpotProcurementApprovalSummary;
   receiptWorkbench: SpotProcurementReceiptWorkbenchReadModel;
+  canAdvanceReimburse?: boolean;
+  advanceReimburseBlockedReason?: string | null;
+  mergedReimbursement?: SpotProcurementMergedReimbursementSummary | null;
   createdAt: string;
   updatedAt: string;
   form?: "real_application" | "legacy";
@@ -596,6 +621,13 @@ export interface SpotProcurementDetailReadModel {
   approval: SpotProcurementApprovalSummary;
   approvalTimeline: ApprovalTimelineItemReadModel[];
   payments: SpotProcurementPaymentListItemReadModel[];
+  canAdvanceReimburse?: boolean;
+  advanceReimburseBlockedReason?: string | null;
+  isMergedReimbursement?: boolean;
+  mergedProcurementCount?: number | null;
+  mergedProcurementCodes?: string[];
+  mergedReimbursement?: SpotProcurementMergedReimbursementSummary | null;
+  invoiceAttachments?: SpotProcurementLinkedInvoiceAttachment[];
   advanceReimbursements?: Array<{
     id: string;
     code: string;
@@ -604,6 +636,9 @@ export interface SpotProcurementDetailReadModel {
     payeeName: string;
     requestedAmountCents: string;
     fundedAmountCents: string;
+    linkedProcurementCount?: number;
+    linkedProcurementCodes?: string[];
+    isMergedReimbursement?: boolean;
     createdAt: string;
   }>;
   paymentSummary: SpotProcurementPaymentSummaryReadModel | SpotProcurementRealPaymentSummaryReadModel;

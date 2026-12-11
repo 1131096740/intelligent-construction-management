@@ -39,6 +39,7 @@ const PROCUREMENT_GLOBAL_OVERSIGHT_ROLES = new Set<RoleKey>([
   "finance_accountant",
   "finance_staff",
   "comprehensive_director",
+  "comprehensive_staff",
   "material_director"
 ]);
 const PAYMENT_GLOBAL_OVERSIGHT_ROLES = new Set<RoleKey>([
@@ -271,6 +272,8 @@ export class SpotProcurementAccessService {
         isNonDraft &&
         (projectScopedRoles.includes("project_manager") ||
           projectScopedRoles.includes("material_staff") ||
+          projectScopedRoles.includes("comprehensive_staff") ||
+          projectScopedRoles.includes("comprehensive_director") ||
           effectiveRoles.includes("material_director"))
       ) {
         allowedIds.add(procurement.id);
@@ -1645,7 +1648,9 @@ export class SpotProcurementAccessService {
         payments.length === 0 &&
         allProcurementsNonDraft &&
         (projectRoleKeys.includes("material_staff") ||
-          projectRoleKeys.includes("project_manager"))
+          projectRoleKeys.includes("project_manager") ||
+          projectRoleKeys.includes("comprehensive_staff") ||
+          projectRoleKeys.includes("comprehensive_director"))
       ) {
         return "allowed";
       }

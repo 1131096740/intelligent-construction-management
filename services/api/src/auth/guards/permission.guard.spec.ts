@@ -2951,4 +2951,40 @@ describe("PermissionGuard", () => {
       )
     ).rejects.toThrow("系统管理员账号不可办理业务审批，请使用纯业务岗位账号办理");
   });
+
+  it("does not allow query scopeKey=public_cash to bypass finance_staff requirement on company-account recordPaymentBatch", async () => {
+    const prisma = {
+      userPosition: { findMany: jest.fn().mockResolvedValue([{ positionId: "pos-cd", projectId: null }]) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      position: { findMany: jest.fn().mockResolvedValue([{ id: "pos-cd", key: "comprehensive_director" }]) },
+      approvalDelegation: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) }
+    };
+    const guard = new PermissionGuard(
+      {
+        getAllAndOverride: jest
+          .fn()
+          .mockReturnValueOnce(undefined)
+          .mockReturnValueOnce("expense_claim.payment.execute")
+      } as never,
+      prisma as never
+    );
+
+    const ctx = {
+      getHandler: () => ({ name: "recordPaymentBatch" }),
+      getClass: () => class ExpenseClaimController {},
+      switchToHttp: () => ({
+        getRequest: () => ({
+          user: { id: "comp-dir-1" },
+          params: {},
+          query: { scopeKey: "public_cash" },
+          body: {
+            registeredFunding: { scopeKey: "company:comp-1" }
+          }
+        })
+      })
+    };
+
+    await expect(guard.canActivate(ctx as never)).rejects.toThrow(ForbiddenException);
+  });
 });

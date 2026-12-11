@@ -104,6 +104,12 @@ export interface FundAccountLedgerEntry {
   canConfirm: boolean;
   canWithdraw: boolean;
   pendingConfiguration: boolean;
+  paymentBatch?: {
+    id: string;
+    code: string;
+    claimCount: number;
+    totalAmountYuan: string;
+  } | null;
 }
 
 type PersistedRegistration = Prisma.FundAccountBalanceRegistrationGetPayload<{ include: { sources: true } }>;
@@ -640,10 +646,10 @@ export async function buildFundAccountHistoryDetails(
   ] = await Promise.all([
     expenseExecutionIds.length
       ? safeFindMany<{
-        id: string; expenseClaimId: string; amountCents: bigint; paidAt: Date; note: string | null; recordedByUserId: string;
+        id: string; expenseClaimId: string; paymentBatchId: string | null; amountCents: bigint; paidAt: Date; note: string | null; recordedByUserId: string;
       }>(tx.expenseClaimPaymentExecution as never, {
         where: { id: { in: expenseExecutionIds } },
-        select: { id: true, expenseClaimId: true, amountCents: true, paidAt: true, note: true, recordedByUserId: true }
+        select: { id: true, expenseClaimId: true, paymentBatchId: true, amountCents: true, paidAt: true, note: true, recordedByUserId: true }
       })
       : Promise.resolve([]),
     spotExecutionIds.length
@@ -709,7 +715,8 @@ export async function buildFundAccountHistoryDetails(
     ...paymentCorrections.map(row => row.paymentRequestId)
   ]);
 
-  const [expenseClaims, spotPayments, paymentRequests] = await Promise.all([
+  const expenseBatchIds = uniq(expenseExecutions.map(row => row.paymentBatchId));
+  const [expenseClaims, expenseBatches, spotPayments, paymentRequests] = await Promise.all([
     expenseClaimIds.length
       ? safeFindMany<{
         id: string; code: string; claimType: string; projectId: string | null;
@@ -722,6 +729,14 @@ export async function buildFundAccountHistoryDetails(
           applicantNameSnapshot: true, payeeNameSnapshot: true,
           reason: true, companyEntityId: true, companyEntityNameSnapshot: true
         }
+      })
+      : Promise.resolve([]),
+    expenseBatchIds.length
+      ? safeFindMany<{
+        id: string; code: string; claimCount: number; totalAmountCents: bigint;
+      }>((tx as unknown as { expenseClaimPaymentBatch?: unknown }).expenseClaimPaymentBatch as never, {
+        where: { id: { in: expenseBatchIds } },
+        select: { id: true, code: true, claimCount: true, totalAmountCents: true }
       })
       : Promise.resolve([]),
     spotPaymentIds.length
@@ -826,6 +841,7 @@ export async function buildFundAccountHistoryDetails(
   );
   const expExecById = new Map(expenseExecutions.map(row => [row.id, row]));
   const expClaimById = new Map(expenseClaims.map(row => [row.id, row]));
+  const expBatchById = new Map(expenseBatches.map(row => [row.id, row]));
   const spotExecById = new Map(spotExecutions.map(row => [row.id, row]));
   const spotPaymentById = new Map(spotPayments.map(row => [row.id, row]));
   const spotProcById = new Map(spotProcurements.map(row => [row.id, row]));
@@ -918,6 +934,12 @@ export async function buildFundAccountHistoryDetails(
     evidenceReference: string | null;
     detailPath: string | null;
     detailActionLabel: string | null;
+    paymentBatch?: {
+      id: string;
+      code: string;
+      claimCount: number;
+      totalAmountYuan: string;
+    } | null;
   } => {
     const accountName = scope.name;
     const defaultDate = row.asOfDate;
@@ -961,6 +983,7 @@ export async function buildFundAccountHistoryDetails(
       if (op?.expenseExecutionId) {
         const exec = expExecById.get(op.expenseExecutionId);
         const claim = exec ? expClaimById.get(exec.expenseClaimId) : undefined;
+        const batch = exec?.paymentBatchId ? expBatchById.get(exec.paymentBatchId) : undefined;
         const isIncidental = claim?.claimType === "incidental_expense";
         const businessKind: FundAccountLedgerBusinessKind = isIncidental ? "incidental_expense" : "expense_reimbursement";
         const projectId = claim?.projectId ?? op.projectId ?? null;
@@ -968,7 +991,8 @@ export async function buildFundAccountHistoryDetails(
         const code = claim?.code ?? null;
         const payee = claim?.payeeNameSnapshot?.trim() || claim?.applicantNameSnapshot?.trim() || "收款人";
         const payer = formatPayerWithDebtor(accountName, op.actualPayerCompanyId, op.originalDebtorCompanyId, companyNameById);
-        const reasonParts = [claim?.reason?.trim(), exec?.note?.trim()].filter((item): item is string => Boolean(item));
+        const batchSummary = batch ? `批量合付 ${batch.code}（共${batch.claimCount}笔，合计${centsToDecimal(batch.totalAmountCents).toFixed(2)}元）` : null;
+        const reasonParts = [claim?.reason?.trim(), exec?.note?.trim(), batchSummary].filter((item): item is string => Boolean(item));
         const reason = [...new Set(reasonParts)].join("；") || row.reason;
         return {
           businessKind,
@@ -976,13 +1000,21 @@ export async function buildFundAccountHistoryDetails(
           businessCode: code,
           projectId,
           projectName,
-          summary: `${BUSINESS_KIND_LABELS[businessKind]}${code ? ` · ${code}` : ""}`,
+          summary: `${BUSINESS_KIND_LABELS[businessKind]}${code ? ` · ${code}` : ""}${batch ? ` · 批次 ${batch.code}` : ""}`,
           payerName: payer,
           payeeName: payee,
           reason,
           evidenceReference: cleanEvidenceReference(row.evidenceReference, code),
           detailPath: claim ? `/费用与报销/${encodeURIComponent(claim.id)}` : null,
-          detailActionLabel: claim ? "查看原单" : null
+          detailActionLabel: claim ? "查看原单" : null,
+          ...(batch ? {
+            paymentBatch: {
+              id: batch.id,
+              code: batch.code,
+              claimCount: batch.claimCount,
+              totalAmountYuan: centsToDecimal(batch.totalAmountCents).toFixed(4)
+            }
+          } : {})
         };
       }
       if (op?.spotExecutionId) {
@@ -1556,6 +1588,7 @@ export async function buildFundAccountHistoryDetails(
         closedByName: reg.closedByUserId ? actorName(reg.closedByUserId) : null,
         detailPath: meta.detailPath,
         detailActionLabel: meta.detailActionLabel,
+        ...(meta.paymentBatch ? { paymentBatch: meta.paymentBatch } : {}),
         sourceChanges: computeRegistrationSourceChanges(reg, prevConfirmedReg, projectNameById),
         coveredPaymentCount: (reg.coveredExecutionIds ?? []).length,
         approvalEvidence: reg.approvalInstanceId ? (approvalLogsByInstanceId.get(reg.approvalInstanceId) ?? []) : [],
@@ -1676,6 +1709,7 @@ export async function buildFundAccountHistoryDetails(
       if (op.expenseExecutionId) {
         const exec = expExecById.get(op.expenseExecutionId);
         const claim = exec ? expClaimById.get(exec.expenseClaimId) : undefined;
+        const batch = exec?.paymentBatchId ? expBatchById.get(exec.paymentBatchId) : undefined;
         const isIncidental = claim?.claimType === "incidental_expense";
         const businessKind: FundAccountLedgerBusinessKind = isIncidental ? "incidental_expense" : "expense_reimbursement";
         const projectId = claim?.projectId ?? op.projectId ?? null;
@@ -1683,7 +1717,8 @@ export async function buildFundAccountHistoryDetails(
         const code = claim?.code ?? null;
         const payee = claim?.payeeNameSnapshot?.trim() || claim?.applicantNameSnapshot?.trim() || "收款人";
         const payer = formatPayerWithDebtor(scope.name, op.actualPayerCompanyId, op.originalDebtorCompanyId, companyNameById);
-        const reasonParts = [claim?.reason?.trim(), exec?.note?.trim(), op.openingReason?.trim()].filter((item): item is string => Boolean(item));
+        const batchSummary = batch ? `批量合付 ${batch.code}（共${batch.claimCount}笔，合计${centsToDecimal(batch.totalAmountCents).toFixed(2)}元）` : null;
+        const reasonParts = [claim?.reason?.trim(), exec?.note?.trim(), op.openingReason?.trim(), batchSummary].filter((item): item is string => Boolean(item));
         entriesAsc.push({
           id: `op-opening:${op.id}`,
           entrySource: "operational_payment",
@@ -1709,7 +1744,7 @@ export async function buildFundAccountHistoryDetails(
           businessCode: code,
           projectId,
           projectName,
-          summary: `${BUSINESS_KIND_LABELS[businessKind]}${code ? ` · ${code}` : ""}`,
+          summary: `${BUSINESS_KIND_LABELS[businessKind]}${code ? ` · ${code}` : ""}${batch ? ` · 批次 ${batch.code}` : ""}`,
           payerName: payer,
           payeeName: payee,
           reason: [...new Set(reasonParts)].join("；") || "历史已付核销",
@@ -1723,6 +1758,14 @@ export async function buildFundAccountHistoryDetails(
           closedByName: null,
           detailPath: claim ? `/费用与报销/${encodeURIComponent(claim.id)}` : null,
           detailActionLabel: claim ? "查看原单" : null,
+          ...(batch ? {
+            paymentBatch: {
+              id: batch.id,
+              code: batch.code,
+              claimCount: batch.claimCount,
+              totalAmountYuan: centsToDecimal(batch.totalAmountCents).toFixed(4)
+            }
+          } : {}),
           sourceChanges: [],
           coveredPaymentCount: 0,
           approvalEvidence: [],

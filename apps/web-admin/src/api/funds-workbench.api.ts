@@ -23,6 +23,14 @@ export interface FundsWorkbenchItem {
   pendingMyAction: boolean;
   canRecordPayment?: boolean;
   updatedAt: string;
+  paymentSubject?: string | null;
+  originalDebtorCompanyId?: string | null;
+  payeeIdentityKey?: string | null;
+  effectivePayeeName?: string | null;
+  applicantPhoneSnapshot?: string | null;
+  payeeAccountNameSnapshot?: string | null;
+  payeeBankNameSnapshot?: string | null;
+  payeeBankAccountSnapshot?: string | null;
 }
 
 export interface FundsWorkbenchReadModel {

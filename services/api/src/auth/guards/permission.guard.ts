@@ -450,7 +450,7 @@ export class PermissionGuard implements CanActivate {
       const [claim, actor] = await Promise.all([
         this.prisma.expenseClaim.findUnique({
           where: { id: target.businessId },
-          select: { claimType: true, status: true, projectId: true, approvalInstanceId: true, generalProcurementId: true, actualPurchaseBatchId: true }
+          select: { claimType: true, status: true, projectId: true, approvalInstanceId: true, generalProcurementId: true, linkedProcurementKind: true, actualPurchaseBatchId: true }
         }),
         this.prisma.user.findUnique({ where: { id: userId }, select: { isActive: true } })
       ]);
@@ -607,18 +607,85 @@ export class PermissionGuard implements CanActivate {
     return canPerform(action, roleKeys);
   }
 
+  private async isActivePublicCashCustodian(userId: string): Promise<boolean> {
+    const account = await this.prisma.registeredFundAccount?.findUnique?.({
+      where: { scopeKey: "public_cash" },
+      select: { publicCashCustody: { select: { currentCustodianId: true } } }
+    });
+    return account?.publicCashCustody?.currentCustodianId === userId;
+  }
+
   private async resolveRequiredAction(
     request: AuthenticatedRequest,
     declaredAction?: BusinessAction,
     handler?: string
   ): Promise<BusinessAction | undefined> {
     const funding = request.body?.registeredFunding;
+    const directScopeKey = typeof request.body?.scopeKey === "string"
+      ? request.body.scopeKey.trim()
+      : typeof request.query?.scopeKey === "string"
+        ? request.query.scopeKey.trim()
+        : "";
+    const fundingScopeKey =
+      funding !== null && typeof funding === "object" && "scopeKey" in funding && typeof funding.scopeKey === "string"
+        ? funding.scopeKey.trim()
+        : "";
     if (declaredAction === "expense_claim.payment.execute" && (
-      (handler === "recordReimbursementPayment" && funding !== null && typeof funding === "object" &&
-        "scopeKey" in funding && funding.scopeKey === "public_cash") ||
-      (handler === "uploadPaymentVoucherFile" && request.query?.scopeKey === "public_cash")
+      (handler === "recordReimbursementPayment" && fundingScopeKey === "public_cash") ||
+      (handler === "uploadPaymentVoucherFile" && directScopeKey === "public_cash") ||
+      (handler === "recordPaymentBatch" && fundingScopeKey === "public_cash") ||
+      (handler === "uploadPaymentBatchVoucherFile" && directScopeKey === "public_cash") ||
+      (handler === "previewPaymentBatch" && directScopeKey === "public_cash")
     )) {
       return "expense_claim.public_cash_payment.execute";
+    }
+    if (
+      declaredAction === "expense_claim.payment.execute" &&
+      handler === "previewPaymentBatch" &&
+      !directScopeKey &&
+      request.user?.id
+    ) {
+      if (await this.isActivePublicCashCustodian(request.user.id)) {
+        const roleScopes = await this.loadRoleScopes(request.user.id, undefined, false, false);
+        const effectiveRoles = resolveEffectiveRoleKeys(roleScopes.globalRoleKeys, roleScopes.projectRoleKeys);
+        if (!effectiveRoles.includes("finance_staff")) {
+          return "expense_claim.public_cash_payment.execute";
+        }
+      }
+    }
+    if (
+      declaredAction === "expense_claim.payment.execute" &&
+      handler === "generateFinalPaymentPdf" &&
+      request.user?.id
+    ) {
+      const claimId = request.params?.claimId;
+      if (typeof claimId === "string" && claimId.trim()) {
+        const [claim, publicCashPayment] = await Promise.all([
+          this.prisma.expenseClaim?.findUnique?.({
+            where: { id: claimId.trim() },
+            select: { projectId: true }
+          }),
+          this.prisma.registeredOperationalPayment?.findFirst?.({
+            where: {
+              expenseExecution: { is: { expenseClaimId: claimId.trim() } },
+              actualPayerCompanyId: null
+            },
+            select: { id: true }
+          })
+        ]);
+        if (publicCashPayment && (await this.isActivePublicCashCustodian(request.user.id))) {
+          const roleScopes = await this.loadRoleScopes(
+            request.user.id,
+            claim?.projectId ?? undefined,
+            false,
+            false
+          );
+          const effectiveRoles = resolveEffectiveRoleKeys(roleScopes.globalRoleKeys, roleScopes.projectRoleKeys);
+          if (!effectiveRoles.includes("finance_staff")) {
+            return "expense_claim.public_cash_payment.execute";
+          }
+        }
+      }
     }
     if (
       (declaredAction === "expense_claim.payment.execute" &&

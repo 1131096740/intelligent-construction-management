@@ -98,7 +98,7 @@ describe("ExpenseClaimCreatePage 关联旧版 V1 采购单跳转预选", () => {
       form: {
         projectId: string;
         paymentSubjectChoice: string;
-        linkedProcurementKey: string;
+        linkedProcurementKeys: string[];
         reason: string;
         lines: Array<{ expenseCategory: string; purpose: string }>;
       };
@@ -135,7 +135,7 @@ describe("ExpenseClaimCreatePage 关联旧版 V1 采购单跳转预选", () => {
 
     expect(setupResult.form.projectId).toBe("proj-1");
     expect(setupResult.form.paymentSubjectChoice).toBe("pending");
-    expect(setupResult.form.linkedProcurementKey).toBe("general:gp-v1-1");
+    expect(setupResult.form.linkedProcurementKeys).toEqual(["general:gp-v1-1"]);
     expect(setupResult.form.reason).toBe("ZHCG-20261124-001 员工垫付报销：旧版零星工具采购");
     expect(setupResult.form.lines[0]?.expenseCategory).toBe("工器具采购");
     scope.stop();
@@ -172,7 +172,7 @@ describe("ExpenseClaimCreatePage 关联旧版 V1 采购单跳转预选", () => {
       form: {
         projectId: string;
         paymentSubjectChoice: string;
-        linkedProcurementKey: string;
+        linkedProcurementKeys: string[];
         reason: string;
         lines: Array<{ expenseCategory: string; purpose: string }>;
       };
@@ -186,7 +186,7 @@ describe("ExpenseClaimCreatePage 关联旧版 V1 采购单跳转预选", () => {
     expect(runtime.fetchSelectableProcurements).toHaveBeenCalledWith({ projectId: "proj-1" });
     expect(setupResult.form.projectId).toBe("proj-1");
     expect(setupResult.form.paymentSubjectChoice).toBe("pending");
-    expect(setupResult.form.linkedProcurementKey).toBe("spot_material:sp-v1-1");
+    expect(setupResult.form.linkedProcurementKeys).toEqual(["spot_material:sp-v1-1"]);
     expect(setupResult.form.reason).toBe("LXCG-20261120-001 员工垫付报销：旧版零星五金材料");
     expect(setupResult.form.lines[0]?.expenseCategory).toBe("零星材料");
     scope.stop();

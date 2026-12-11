@@ -41,6 +41,15 @@ const emit = defineEmits<{ open: [id: string] }>();
       class="business-mobile-card"
     >
       <div class="business-mobile-card__heading">
+        <div
+          v-if="$slots.selection"
+          class="business-mobile-card__selection"
+        >
+          <slot
+            name="selection"
+            :item="item"
+          />
+        </div>
         <h3
           v-if="item.to"
           class="business-mobile-card__title"
@@ -119,6 +128,8 @@ const emit = defineEmits<{ open: [id: string] }>();
   .business-mobile-cards { display: grid; gap: var(--jg-space-md); }
   .business-mobile-card { min-width: 0; padding: var(--jg-space-lg); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-surface); }
   .business-mobile-card__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--jg-space-sm); }
+  .business-mobile-card__selection { flex: 0 0 auto; padding-top: 2px; }
+  .business-mobile-card__title { flex: 1 1 auto; }
   h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--jg-font-size-section-title); line-height: var(--jg-line-height-body); cursor: pointer; }
   p { margin: var(--jg-space-xs) 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
   dl { margin: var(--jg-space-md) 0; display: grid; gap: var(--jg-space-sm); }
