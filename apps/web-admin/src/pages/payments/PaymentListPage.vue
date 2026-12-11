@@ -25,7 +25,7 @@
     <t-alert
       class="payment-ledger-guide"
       theme="info"
-      message="本页仅展示合同付款申请；费用报销、综合采购付款、零星材料付款与暂支放款（含公共现金实付）请在「资金办理工作台」统一办理。"
+      message="本页展示合同付款申请及历史合同接管确认的期初已付（标明「历史接管期初」，仅用于台账展示与应付核销、不重复扣减当前可用资金）；费用报销、综合采购付款、零星材料付款与暂支放款请在「资金办理工作台」统一办理。"
     >
       <template
         v-if="canOpenFundsWorkbench"
@@ -220,12 +220,23 @@
           @sort-change="onSortChange"
         >
           <template #paymentNo="{ row }">
-            <JgBusinessRecordLink
-              business-type="payment"
-              :record-id="row.id"
-              :label="row.paymentNo"
-              mono
-            />
+            <div class="payment-no-cell">
+              <JgBusinessRecordLink
+                :to="row.detailPath"
+                :business-type="row.detailPath ? undefined : 'payment'"
+                :record-id="row.detailPath ? undefined : row.id"
+                :label="row.paymentNo"
+                mono
+              />
+              <t-tag
+                v-if="row.sourceLabel"
+                size="small"
+                variant="outline"
+                theme="warning"
+              >
+                {{ row.sourceLabel }}
+              </t-tag>
+            </div>
           </template>
           <template #requestedAmount="{ row }">
             <span class="jg-money">{{ row.requestedAmount }}</span>
@@ -253,12 +264,13 @@
           </template>
           <template #operation="{ row }">
             <JgBusinessRecordLink
-              business-type="payment"
-              :record-id="row.id"
+              :to="row.detailPath"
+              :business-type="row.detailPath ? undefined : 'payment'"
+              :record-id="row.detailPath ? undefined : row.id"
               size="small"
               :disabled="ledgerLoading"
               :data-payment-detail-id="row.id"
-              label="查看详情"
+              :label="row.detailPath ? '查看原单' : '查看详情'"
             />
           </template>
         </t-table>
@@ -293,6 +305,14 @@
           <div class="payment-record__actions">
             <div class="payment-record__statuses">
               <t-tag
+                v-if="row.sourceLabel"
+                size="small"
+                variant="outline"
+                theme="warning"
+              >
+                {{ row.sourceLabel }}
+              </t-tag>
+              <t-tag
                 size="small"
                 :theme="statusTagTheme(row.approvalTone)"
                 variant="light"
@@ -308,12 +328,13 @@
               </t-tag>
             </div>
             <JgBusinessRecordLink
-              business-type="payment"
-              :record-id="row.id"
+              :to="row.detailPath"
+              :business-type="row.detailPath ? undefined : 'payment'"
+              :record-id="row.detailPath ? undefined : row.id"
               appearance="mobile-primary"
               :disabled="ledgerLoading"
               :data-payment-detail-id="row.id"
-              label="查看详情"
+              :label="row.detailPath ? '查看原单' : '查看详情'"
             />
           </div>
         </article>
@@ -1190,6 +1211,13 @@ onMounted(async () => {
 
 .payment-ledger-card :deep(.t-table td) {
   font-size: var(--jg-font-size-body);
+}
+
+.payment-no-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jg-space-xs);
 }
 
 @media (max-width: 720px) {
