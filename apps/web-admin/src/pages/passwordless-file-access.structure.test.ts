@@ -55,10 +55,6 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
     const spotDetail = readSrc("pages/spot-procurement/SpotProcurementDetailPage.vue");
     expect(spotDetail).not.toContain('reasonLabel: "下载原因"');
 
-    const receiptUploader = readSrc("pages/spot-procurement/components/ReceiptPhotoUploader.vue");
-    expect(receiptUploader).toContain("originalFile");
-    expect(receiptUploader).toContain("watch(keepOriginal");
-
     const companyTransfer = readSrc("pages/fund-movements/CompanyTransferPage.vue");
     expect(companyTransfer).not.toContain("请填写当前密码后查看申请依据");
 
@@ -102,8 +98,6 @@ describe("Issue #671 passwordless file access & high-risk write password preserv
     expect(readSrc("components/DurableFilePicker.vue")).toContain("<JgImageCompressToggle");
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentUploader.vue")).toContain("<JgImageCompressToggle");
     expect(readSrc("pages/expense-claims/components/ExpenseClaimAttachmentUploader.vue")).toContain("<JgInlineFileGallery");
-    expect(readSrc("pages/spot-procurement/components/ReceiptPhotoUploader.vue")).toContain("<JgImageCompressToggle");
-    expect(readSrc("pages/spot-procurement/components/ReceiptPhotoUploader.vue")).toContain("<JgInlineFileGallery");
     expect(readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue")).toContain("<JgInlineFileGallery");
     expect(readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue")).toContain("<JgImageCompressToggle");
     expect(readSrc("pages/payments/RegisteredPaymentExecutionPanel.vue")).toContain("<JgInlineFileGallery");

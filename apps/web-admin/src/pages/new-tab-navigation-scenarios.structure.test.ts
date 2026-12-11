@@ -42,7 +42,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       "pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
       "pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
       "pages/spot-procurement/SpotProcurementPaymentWorkbenchPage.vue",
-      "pages/spot-procurement/SpotProcurementReceiptWorkbenchPage.vue",
       "pages/general-procurement/GeneralProcurementWorkbenchPage.vue",
       "pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue",
       "pages/funds/FundsWorkbenchPage.vue",
@@ -101,7 +100,6 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
       "pages/general-procurement/GeneralProcurementDetailPage.vue",
       "pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue",
       "pages/funds/OfflinePaidBackfillDetailPage.vue",
-      "components/ActualPurchaseBatchPanel.vue",
       "components/ContractFinancialBalances.vue",
       "components/UpwardReceiptMatchPanel.vue",
       "components/CompanyBankEventSelect.vue"

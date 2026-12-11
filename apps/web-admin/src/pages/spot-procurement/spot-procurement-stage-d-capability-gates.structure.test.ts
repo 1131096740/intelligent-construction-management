@@ -7,7 +7,6 @@ const read = (relativePath: string) =>
 const workbenchPage = read("./SpotProcurementWorkbenchPage.vue");
 const detailPage = read("./SpotProcurementDetailPage.vue");
 const paymentPage = read("./SpotProcurementPaymentDetailPage.vue");
-const receiptPage = read("./SpotProcurementReceiptPage.vue");
 const spotApi = read("../../api/spot-procurement.api.ts");
 
 describe("spot procurement stage D capability gates", () => {
@@ -61,27 +60,16 @@ describe("spot procurement stage D capability gates", () => {
   });
 
   it.each([
-    ["confirm_discrepancy", "confirmSpotProcurementDiscrepancyWithCapability"],
-    ["record_refund", "recordSpotProcurementRefundWithCapability"]
-  ])("rechecks the fresh receipt %s action before mutation", (action, helper) => {
-    expect(receiptPage).toContain(`async function ${helper}(`);
-    expect(receiptPage).toContain(`"${action}"`);
-    expect(receiptPage).toContain("fetchSpotProcurementReceipt");
-  });
-
-  it.each([
     [workbenchPage, "create_spot_procurement", "uploadSpotProcurementCreateFileWithCapability"],
     [detailPage, "edit_draft", "uploadSpotProcurementDraftFileWithCapability"],
     [paymentPage, "edit_draft", "uploadSpotProcurementPaymentDraftFileWithCapability"],
-    [paymentPage, "record_execution", "uploadSpotProcurementExecutionVoucherWithCapability"],
-    [receiptPage, "record_refund", "uploadSpotProcurementRefundVoucherWithCapability"],
-    [receiptPage, "append_invoice", "uploadSpotProcurementInvoiceFileWithCapability"]
+    [paymentPage, "record_execution", "uploadSpotProcurementExecutionVoucherWithCapability"]
   ])("authorizes %s before storing its business file", (page, action, helper) => {
     expect(page).toContain(`async function ${helper}(`);
     expect(page).toContain(`"${action}"`);
   });
 
-  it.each([workbenchPage, detailPage, paymentPage, receiptPage])(
+  it.each([workbenchPage, detailPage, paymentPage])(
     "does not use the generic authenticated-only upload wrapper",
     (page) => {
       expect(page).not.toContain("uploadPrivateFile");
