@@ -73,17 +73,14 @@
       </div>
 
       <div v-show="activeSection === 'users'" class="org-tab-pane">
-        <div
+        <EmployeeApplicationsCard
           v-if="capabilities?.canReviewApplications"
           class="org-applications-inline"
-        >
-          <EmployeeApplicationsCard
-            :directory="directory"
-            :capabilities="capabilities"
-            :refresh-key="applicationRefreshKey"
-            @approved="loadDirectory"
-          />
-        </div>
+          :directory="directory"
+          :capabilities="capabilities"
+          :refresh-key="applicationRefreshKey"
+          @approved="loadDirectory"
+        />
         <div class="jg-ledger-card__toolbar filter-bar">
           <t-input
             v-model="filters.keyword"
