@@ -25,8 +25,21 @@ export class ApprovalFormController {
   constructor(private readonly approvalForms: ApprovalFormService) {}
 
   @Get()
-  list(@CurrentUser() user: AuthenticatedUser, @Query("cursor") cursor?: string) {
-    return this.approvalForms.listForDownload(user.id, cursor);
+  list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query("cursor") cursor?: string,
+    @Query("keyword") keyword?: string,
+    @Query("docType") docType?: string,
+    @Query("projectId") projectId?: string,
+    @Query("applicant") applicant?: string,
+    @Query("dateFrom") dateFrom?: string,
+    @Query("dateTo") dateTo?: string
+  ) {
+    const filters = { keyword, docType, projectId, applicant, dateFrom, dateTo };
+    const hasRawFilters = Object.values(filters).some((value) => value !== undefined);
+    return hasRawFilters
+      ? this.approvalForms.listForDownload(user.id, cursor, filters)
+      : this.approvalForms.listForDownload(user.id, cursor);
   }
 
   @Get(":businessType/:businessId/capability")

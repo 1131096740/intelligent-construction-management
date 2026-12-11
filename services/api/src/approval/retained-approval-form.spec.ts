@@ -338,4 +338,347 @@ describe("ApprovalFormService.readRetainedForm & retainedApprovalSummary", () =>
       metadata: { count: 3, approvalInstanceIds: ["inst-1", "inst-2", "inst-3"] }
     }));
   });
+
+  describe("ApprovalFormService.listForDownload server-side filters (6 params + cursor scan)", () => {
+    function buildListFixture(instances: Array<{
+      id: string;
+      businessType: "expense_claim" | "settlement";
+      businessId: string;
+      applicantUserId: string;
+      projectId: string;
+      projectName: string;
+      code: string;
+      subject: string;
+      payeeOrCounterparty: string;
+      approvedAt: Date;
+      allowed?: boolean;
+    }>) {
+      const byId = new Map(instances.map((item) => [item.id, item]));
+      const byBusinessId = new Map(instances.map((item) => [item.businessId, item]));
+      const prisma = {
+        user: {
+          findUnique: jest.fn(({ where }: { where: { id: string } }) =>
+            Promise.resolve(
+              where.id === "inactive-user"
+                ? { isActive: false }
+                : { isActive: true }
+            )
+          ),
+          findMany: jest.fn().mockResolvedValue([
+            { id: "u-zhang", name: "张三" },
+            { id: "u-li", name: "李四" }
+          ])
+        },
+        approvalInstance: {
+          findMany: jest.fn(
+            ({
+              where,
+              take,
+              cursor,
+              skip
+            }: {
+              where: { businessType: { in: string[] } };
+              take: number;
+              cursor?: { id: string };
+              skip?: number;
+            }) => {
+              const filtered = instances.filter((item) =>
+                where.businessType.in.includes(item.businessType)
+              );
+              let startIndex = 0;
+              if (cursor?.id) {
+                const foundIndex = filtered.findIndex((item) => item.id === cursor.id);
+                startIndex = foundIndex >= 0 ? foundIndex + (skip ?? 0) : filtered.length;
+              }
+              return Promise.resolve(
+                filtered.slice(startIndex, startIndex + take).map((item) => ({
+                  id: item.id,
+                  businessType: item.businessType,
+                  businessId: item.businessId,
+                  status: "approved",
+                  applicantUserId: item.applicantUserId,
+                  createdAt: new Date(item.approvedAt.getTime() - 3_600_000),
+                  updatedAt: item.approvedAt,
+                  frozenNodes: [{ name: "董事长", mode: "any", roleKeys: ["chairman"] }]
+                }))
+              );
+            }
+          ),
+          findFirst: jest.fn(({ where }: { where: { businessId: string } }) => {
+            const found = byBusinessId.get(where.businessId);
+            return Promise.resolve(found ? { id: found.id } : null);
+          })
+        },
+        approvalActionLog: {
+          findMany: jest.fn(({ where }: { where: { approvalInstanceId: { in: string[] } } }) =>
+            Promise.resolve(
+              where.approvalInstanceId.in.map((instId) => ({
+                id: `log-${instId}`,
+                approvalInstanceId: instId,
+                action: "approve",
+                approvedRoleKey: "chairman",
+                actorUserId: "u-chair",
+                signatureFileIdSnapshot: "sig-file-1",
+                signatureVersionIdSnapshot: "sig-ver-1",
+                signatureSha256Snapshot: "a".repeat(64),
+                createdAt: byId.get(instId)?.approvedAt ?? new Date("2026-07-10T02:00:00Z"),
+                metadata: { approverName: "董事长乙" }
+              }))
+            )
+          )
+        },
+        expenseClaim: {
+          findUnique: jest.fn(({ where }: { where: { id: string } }) => {
+            const item = byBusinessId.get(where.id);
+            if (!item || item.businessType !== "expense_claim") return Promise.resolve(null);
+            return Promise.resolve({
+              id: item.businessId,
+              code: item.code,
+              projectId: item.projectId,
+              claimType: "reimbursement",
+              reason: item.subject,
+              requestedAmountCents: 120_00n,
+              companyEntityNameSnapshot: "云南建工",
+              payeeNameSnapshot: item.payeeOrCounterparty,
+              handledByNameSnapshot: "王经办"
+            });
+          })
+        },
+        settlement: {
+          findUnique: jest.fn(({ where }: { where: { id: string } }) => {
+            const item = byBusinessId.get(where.id);
+            if (!item || item.businessType !== "settlement") return Promise.resolve(null);
+            return Promise.resolve({
+              id: item.businessId,
+              code: item.code,
+              projectId: item.projectId,
+              contractId: `ct-${item.businessId}`,
+              contractVersionId: `cv-${item.businessId}`,
+              periodLabel: item.subject,
+              amountCents: 500_00n
+            });
+          })
+        },
+        contractVersion: {
+          findUnique: jest.fn().mockResolvedValue({ draftData: {} })
+        },
+        contract: {
+          findUnique: jest.fn(({ where }: { where: { id: string } }) => {
+            const businessId = where.id.replace(/^ct-/u, "");
+            const item = byBusinessId.get(businessId);
+            return Promise.resolve(
+              item
+                ? { name: "钢筋分包合同", companyEntityName: "云南建工", counterparty: item.payeeOrCounterparty }
+                : null
+            );
+          })
+        },
+        project: {
+          findUnique: jest.fn(({ where }: { where: { id: string } }) => {
+            const match = instances.find((item) => item.projectId === where.id);
+            return Promise.resolve(match ? { name: match.projectName } : null);
+          })
+        },
+        pdfDocument: { findFirst: jest.fn().mockResolvedValue(null) }
+      };
+      const files = {
+        assertCanDownloadApprovalFormByBusiness: jest.fn(
+          async (_type: string, businessId: string) => {
+            const item = byBusinessId.get(businessId);
+            if (item && item.allowed === false) {
+              throw new ForbiddenException("无权下载该审批单");
+            }
+          }
+        )
+      };
+      const service = new ApprovalFormService(prisma as never, files as never, { record: jest.fn() } as never);
+      return { prisma, files, service };
+    }
+
+    it("filters by keyword, docType (key & display title), projectId, applicant (id & name), and Shanghai dateFrom/dateTo", async () => {
+      const { prisma, service } = buildListFixture([
+        {
+          id: "inst-1",
+          businessType: "expense_claim",
+          businessId: "exp-1",
+          applicantUserId: "u-zhang",
+          projectId: "proj-a",
+          projectName: "西山项目",
+          code: "BX-2026-001",
+          subject: "钢筋现场零星报销",
+          payeeOrCounterparty: "德和建材",
+          approvedAt: new Date("2026-07-10T16:30:00.000Z") // 2026-07-11 in Asia/Shanghai
+        },
+        {
+          id: "inst-2",
+          businessType: "settlement",
+          businessId: "set-2",
+          applicantUserId: "u-li",
+          projectId: "proj-b",
+          projectName: "草海项目",
+          code: "JS-2026-002",
+          subject: "2026年7月进度结算",
+          payeeOrCounterparty: "檀筑经贸",
+          approvedAt: new Date("2026-07-20T02:00:00.000Z") // 2026-07-20 in Asia/Shanghai
+        },
+        {
+          id: "inst-secret",
+          businessType: "expense_claim",
+          businessId: "exp-secret",
+          applicantUserId: "u-zhang",
+          projectId: "proj-a",
+          projectName: "西山项目",
+          code: "BX-2026-SECRET",
+          subject: "钢筋机密报销",
+          payeeOrCounterparty: "德和建材",
+          approvedAt: new Date("2026-07-11T02:00:00.000Z"),
+          allowed: false
+        }
+      ]);
+
+      // Blank/whitespace filters behave identically to unfiltered call (still hiding unauthorized item)
+      const blank = await service.listForDownload("actor-1", "   ", {
+        keyword: "   ",
+        docType: "",
+        projectId: " ",
+        applicant: "",
+        dateFrom: "",
+        dateTo: "  "
+      });
+      expect(blank.items.map((i) => i.id)).toEqual(["inst-1", "inst-2"]);
+      expect(blank.items[0].projectId).toBe("proj-a");
+
+      // docType by canonical businessType key pushes into Prisma where
+      const byDocKey = await service.listForDownload("actor-1", undefined, { docType: "expense_claim" });
+      expect(byDocKey.items.map((i) => i.id)).toEqual(["inst-1"]);
+      expect(prisma.approvalInstance.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: { status: "approved", businessType: { in: ["expense_claim"] } }
+        })
+      );
+
+      // docType by display title ("历史结算单" and "结算单")
+      const byTitle = await service.listForDownload("actor-1", undefined, { docType: "历史结算单" });
+      expect(byTitle.items.map((i) => i.id)).toEqual(["inst-2"]);
+
+      // projectId filter
+      const byProject = await service.listForDownload("actor-1", undefined, { projectId: "proj-b" });
+      expect(byProject.items.map((i) => i.id)).toEqual(["inst-2"]);
+
+      // applicant filter by userId and by display name
+      const byApplicantId = await service.listForDownload("actor-1", undefined, { applicant: "u-li" });
+      expect(byApplicantId.items.map((i) => i.id)).toEqual(["inst-2"]);
+      const byApplicantName = await service.listForDownload("actor-1", undefined, { applicant: "张三" });
+      expect(byApplicantName.items.map((i) => i.id)).toEqual(["inst-1"]);
+
+      // Shanghai date boundary: 2026-07-10T16:30:00Z is 2026-07-11 in Asia/Shanghai
+      const byDate = await service.listForDownload("actor-1", undefined, {
+        dateFrom: "2026-07-11",
+        dateTo: "2026-07-11"
+      });
+      expect(byDate.items.map((i) => i.id)).toEqual(["inst-1"]);
+
+      // Combined 6-param filter + case-insensitive keyword (also verifies unauthorized inst-secret is never returned)
+      const combined = await service.listForDownload("actor-1", undefined, {
+        keyword: "bx-2026",
+        docType: "费用申请审批单",
+        projectId: "proj-a",
+        applicant: "张三",
+        dateFrom: "2026-07-11",
+        dateTo: "2026-07-15"
+      });
+      expect(combined.items.map((i) => i.id)).toEqual(["inst-1"]);
+      expect(combined.nextCursor).toBeNull();
+
+      // Unauthorized record cannot be extracted by targeting its exact code
+      const unauthorizedProbe = await service.listForDownload("actor-1", undefined, {
+        keyword: "BX-2026-SECRET",
+        projectId: "proj-a"
+      });
+      expect(unauthorizedProbe.items).toEqual([]);
+    });
+
+    it("scans past the first 50-row cursor batch when filters match older approval forms", async () => {
+      const items = Array.from({ length: 65 }, (_, index) => ({
+        id: `inst-${index + 1}`,
+        businessType: "expense_claim" as const,
+        businessId: `exp-${index + 1}`,
+        applicantUserId: index >= 55 ? "u-li" : "u-zhang",
+        projectId: index >= 55 ? "proj-target" : "proj-other",
+        projectName: index >= 55 ? "目标项目" : "其他项目",
+        code: `BX-${String(index + 1).padStart(3, "0")}`,
+        subject: index >= 55 ? "深层目标报销" : "普通报销",
+        payeeOrCounterparty: "测试收款方",
+        approvedAt: new Date(Date.UTC(2026, 6, 30) - index * 3_600_000)
+      }));
+      const { prisma, service } = buildListFixture(items);
+
+      const result = await service.listForDownload("actor-1", undefined, {
+        projectId: "proj-target",
+        keyword: "深层目标"
+      });
+
+      expect(result.items).toHaveLength(10);
+      expect(result.items[0].id).toBe("inst-56");
+      expect(result.items.at(-1)?.id).toBe("inst-65");
+      expect(result.nextCursor).toBeNull();
+      expect(prisma.approvalInstance.findMany).toHaveBeenCalledTimes(2);
+    });
+
+    it("stops cleanly at 50 matching items mid-batch and resumes without skipping or duplicating rows", async () => {
+      // 70 records: indices 0..9 non-matching, indices 10..69 matching (60 matching total)
+      const items = Array.from({ length: 70 }, (_, index) => ({
+        id: `inst-${index + 1}`,
+        businessType: "expense_claim" as const,
+        businessId: `exp-${index + 1}`,
+        applicantUserId: "u-zhang",
+        projectId: index >= 10 ? "proj-hit" : "proj-miss",
+        projectName: index >= 10 ? "命中项目" : "跳过项目",
+        code: `BX-${String(index + 1).padStart(3, "0")}`,
+        subject: "分批命中报销",
+        payeeOrCounterparty: "测试收款方",
+        approvedAt: new Date(Date.UTC(2026, 6, 30) - index * 3_600_000)
+      }));
+      const { service } = buildListFixture(items);
+
+      const page1 = await service.listForDownload("actor-1", undefined, {
+        projectId: "proj-hit"
+      });
+      expect(page1.items).toHaveLength(50);
+      expect(page1.items[0].id).toBe("inst-11");
+      expect(page1.items.at(-1)?.id).toBe("inst-60");
+      expect(page1.nextCursor).toBe("inst-60");
+
+      const page2 = await service.listForDownload("actor-1", page1.nextCursor ?? undefined, {
+        projectId: "proj-hit"
+      });
+      expect(page2.items).toHaveLength(10);
+      expect(page2.items[0].id).toBe("inst-61");
+      expect(page2.items.at(-1)?.id).toBe("inst-70");
+      expect(page2.nextCursor).toBeNull();
+    });
+
+    it("rejects invalid docType, malformed/reversed dates, and inactive actors", async () => {
+      const { service } = buildListFixture([]);
+
+      await expect(
+        service.listForDownload("inactive-user", undefined, { keyword: "test" })
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        service.listForDownload("actor-1", undefined, { docType: "unknown_doc_type" })
+      ).rejects.toThrow("不支持的单据类型筛选值");
+      await expect(
+        service.listForDownload("actor-1", undefined, { dateFrom: "2026-02-30" })
+      ).rejects.toThrow("开始日期须为 YYYY-MM-DD 日期");
+      await expect(
+        service.listForDownload("actor-1", undefined, { dateTo: "not-a-date" })
+      ).rejects.toThrow("结束日期须为 YYYY-MM-DD 日期");
+      await expect(
+        service.listForDownload("actor-1", undefined, {
+          dateFrom: "2026-07-20",
+          dateTo: "2026-07-10"
+        })
+      ).rejects.toThrow("开始日期不能晚于结束日期");
+    });
+  });
 });

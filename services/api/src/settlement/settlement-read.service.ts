@@ -4,9 +4,10 @@ import {
 } from "../auth/sensitive-business-read";
 import { downstreamContractRelationship, CONTRACT_RELATIONSHIP_LABELS } from "@jiangkong/shared-domain";
 import { contractClassifications } from "../contract-ledger/contract-classification-read";
-import { Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
+  SETTLEMENT_STATUSES,
   contractInvoiceTypeLabel,
   contractTaxModeLabel,
   type ContractInvoiceType,
@@ -47,6 +48,98 @@ import {
 } from "../money/decimal-money";
 import { SettlementService } from "./settlement.service";
 import { loadSettlementDraftLifecycles } from "./settlement-draft-lifecycle";
+
+export const SETTLEMENT_WORKBENCH_STATUS_FILTERS = [
+  ...SETTLEMENT_STATUSES,
+  "rejected",
+  "abandoned"
+] as const;
+
+export type SettlementWorkbenchStatusFilter =
+  (typeof SETTLEMENT_WORKBENCH_STATUS_FILTERS)[number];
+
+export const SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_FILTERS = [
+  "not_started",
+  "pending_archive",
+  "archived"
+] as const;
+
+export type SettlementWorkbenchArchiveStatusFilter =
+  (typeof SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_FILTERS)[number];
+
+export interface SettlementWorkbenchQueryInput {
+  keyword?: unknown;
+  projectId?: unknown;
+  status?: unknown;
+  archiveStatus?: unknown;
+}
+
+export interface NormalizedSettlementWorkbenchQuery {
+  keyword?: string;
+  projectId?: string;
+  status?: SettlementWorkbenchStatusFilter;
+  archiveStatus?: SettlementWorkbenchArchiveStatusFilter;
+}
+
+const SETTLEMENT_WORKBENCH_STATUS_SET = new Set<string>(SETTLEMENT_WORKBENCH_STATUS_FILTERS);
+const SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_SET = new Set<string>(
+  SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_FILTERS
+);
+const SETTLEMENT_PENDING_ARCHIVE_STATUSES = new Set<string>([
+  "pending_generation",
+  "approved_pending_archive",
+  "archive_pending",
+  "pending_archive_confirm"
+]);
+const SETTLEMENT_ARCHIVED_STATUSES = new Set<string>([
+  "effective",
+  "partially_paid",
+  "paid"
+]);
+
+function normalizeOptionalQueryString(value: unknown, errorMessage: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") {
+    throw new BadRequestException(errorMessage);
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function normalizeSettlementWorkbenchQuery(
+  raw?: SettlementWorkbenchQueryInput
+): NormalizedSettlementWorkbenchQuery {
+  if (!raw) return {};
+  const keyword = normalizeOptionalQueryString(raw.keyword, "关键词参数格式不正确");
+  const projectId = normalizeOptionalQueryString(raw.projectId, "项目参数格式不正确");
+  const status = normalizeOptionalQueryString(raw.status, "不支持的结算状态筛选值");
+  if (status && !SETTLEMENT_WORKBENCH_STATUS_SET.has(status)) {
+    throw new BadRequestException("不支持的结算状态筛选值");
+  }
+  const archiveStatus = normalizeOptionalQueryString(
+    raw.archiveStatus,
+    "不支持的归档状态筛选值"
+  );
+  if (archiveStatus && !SETTLEMENT_WORKBENCH_ARCHIVE_STATUS_SET.has(archiveStatus)) {
+    throw new BadRequestException("不支持的归档状态筛选值");
+  }
+  return {
+    ...(keyword ? { keyword } : {}),
+    ...(projectId ? { projectId } : {}),
+    ...(status ? { status: status as SettlementWorkbenchStatusFilter } : {}),
+    ...(archiveStatus
+      ? { archiveStatus: archiveStatus as SettlementWorkbenchArchiveStatusFilter }
+      : {})
+  };
+}
+
+export function settlementWorkbenchArchiveStatus(
+  status: string
+): SettlementWorkbenchArchiveStatusFilter {
+  if (SETTLEMENT_ARCHIVED_STATUSES.has(status)) return "archived";
+  if (SETTLEMENT_PENDING_ARCHIVE_STATUSES.has(status)) return "pending_archive";
+  return "not_started";
+}
 
 interface SettlementLineStore {
   settlementLine?: {
@@ -678,6 +771,7 @@ export class SettlementReadService {
       return {
       id: draft.id,
       projectId: draft.projectId,
+      status: draft.status,
       settlementNo: draft.code,
       contractNo: contract?.code ?? contract?.temporaryCode ?? draft.contractId,
       contractName: contract?.name ?? "-",
@@ -727,8 +821,10 @@ export class SettlementReadService {
     rawPage: string | number | undefined,
     rawPageSize: string | number | undefined,
     visibleProjectIds: string[],
-    actorUserId: string
+    actorUserId: string,
+    rawFilters?: SettlementWorkbenchQueryInput
   ): Promise<SettlementWorkbenchLedgerPage<Record<string, unknown>>> {
+    const filters = normalizeSettlementWorkbenchQuery(rawFilters);
     const page = this.page(rawPage);
     const pageSize = this.pageSize(rawPageSize);
     const [allSettlements, drafts, projects, pendingWorkItems] = await Promise.all([
@@ -804,6 +900,7 @@ export class SettlementReadService {
       return {
       id: draft.id,
       projectId: draft.projectId,
+      status: draft.status,
       settlementNo: draft.code,
       contractNo: contract?.code ??
         contract?.temporaryCode ?? draft.contractId,
@@ -831,10 +928,11 @@ export class SettlementReadService {
       copyAvailable: false
     };
     });
-    const rows = [...formalRows, ...draftRows].sort((a, b) =>
+    const sortedRows = [...formalRows, ...draftRows].sort((a, b) =>
       String("lifecycleUpdatedAt" in b ? b.lifecycleUpdatedAt : "")
         .localeCompare(String("lifecycleUpdatedAt" in a ? a.lifecycleUpdatedAt : ""))
     );
+    const rows = this.filterWorkbenchRows(sortedRows, filters);
     const count = (targetView: SettlementWorkbenchView) =>
       settlements.filter((settlement) =>
         this.matchesWorkbenchView(targetView, settlement, pendingSettlementIds)
@@ -853,6 +951,54 @@ export class SettlementReadService {
         all: count("all")
       }
     };
+  }
+
+  private filterWorkbenchRows(
+    rows: Array<Record<string, unknown>>,
+    filters: NormalizedSettlementWorkbenchQuery
+  ): Array<Record<string, unknown>> {
+    if (!filters.projectId && !filters.status && !filters.archiveStatus && !filters.keyword) {
+      return rows;
+    }
+    const normalizedKeyword = filters.keyword?.toLocaleLowerCase();
+    return rows.filter((row) => {
+      if (filters.projectId && row.projectId !== filters.projectId) {
+        return false;
+      }
+      const rowStatus = typeof row.status === "string" ? row.status : "";
+      if (filters.status && rowStatus !== filters.status) {
+        return false;
+      }
+      if (
+        filters.archiveStatus &&
+        settlementWorkbenchArchiveStatus(rowStatus) !== filters.archiveStatus
+      ) {
+        return false;
+      }
+      if (normalizedKeyword) {
+        const haystack = [
+          row.settlementNo,
+          row.contractNo,
+          row.contractName,
+          row.counterparty,
+          row.initiatorName,
+          row.project,
+          row.period,
+          row.currentNode,
+          row.pendingOwner,
+          row.nextAction,
+          row.returnReason,
+          row.contractRelationshipLabel
+        ]
+          .filter((part): part is string => typeof part === "string" && part.length > 0)
+          .join(" ")
+          .toLocaleLowerCase();
+        if (!haystack.includes(normalizedKeyword)) {
+          return false;
+        }
+      }
+      return true;
+    });
   }
 
   async exportLedger(visibleProjectIds: string[], actorUserId: string) {

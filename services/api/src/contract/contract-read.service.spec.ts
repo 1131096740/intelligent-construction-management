@@ -4799,4 +4799,325 @@ describe("ContractReadService", () => {
       }
     });
   });
+
+  describe("lifecycleLedger 4-view server-side filtering", () => {
+    function buildFourViewFixture() {
+      const contracts = [
+        {
+          id: "c-formal-p1",
+          code: "HT-2026-F1",
+          temporaryCode: null,
+          name: "钢材正式合同",
+          projectId: "p1",
+          counterparty: "晋宁德和建材",
+          contractTypeKey: "material_purchase",
+          ownerUserId: "u-owner",
+          voidedAt: null,
+          updatedAt: new Date("2026-07-10T02:00:00.000Z")
+        },
+        {
+          id: "c-formal-p2",
+          code: "HT-2026-F2",
+          temporaryCode: null,
+          name: "商混正式合同",
+          projectId: "p2",
+          counterparty: "云南檀筑经贸",
+          contractTypeKey: "material_purchase",
+          ownerUserId: "u-owner",
+          voidedAt: null,
+          updatedAt: new Date("2026-07-20T02:00:00.000Z")
+        },
+        {
+          id: "c-draft-p1",
+          code: null,
+          temporaryCode: "DRAFT-P1",
+          name: "模板草稿合同",
+          projectId: "p1",
+          counterparty: "顺达模板",
+          contractTypeKey: "material_purchase",
+          ownerUserId: "u-owner",
+          voidedAt: null,
+          updatedAt: new Date("2026-07-11T02:00:00.000Z")
+        },
+        {
+          id: "c-draft-p2",
+          code: null,
+          temporaryCode: "DRAFT-P2",
+          name: "劳务草稿合同",
+          projectId: "p2",
+          counterparty: "建安劳务",
+          contractTypeKey: "labor_subcontract",
+          ownerUserId: "u-owner",
+          voidedAt: null,
+          updatedAt: new Date("2026-07-21T02:00:00.000Z")
+        },
+        {
+          id: "c-draft-other",
+          code: null,
+          temporaryCode: "DRAFT-OTHER",
+          name: "他人草稿合同",
+          projectId: "p1",
+          counterparty: "隐私相对方",
+          contractTypeKey: "material_purchase",
+          ownerUserId: "u-other",
+          voidedAt: null,
+          updatedAt: new Date("2026-07-12T02:00:00.000Z")
+        },
+        {
+          id: "c-returned-p1",
+          code: null,
+          temporaryCode: "RET-P1",
+          name: "退回重改幕墙合同",
+          projectId: "p1",
+          counterparty: "鑫达幕墙",
+          contractTypeKey: "professional_subcontract",
+          ownerUserId: "u-owner",
+          voidedAt: null,
+          updatedAt: new Date("2026-07-15T02:00:00.000Z")
+        },
+        {
+          id: "c-ended-p1",
+          code: null,
+          temporaryCode: "END-P1",
+          name: "已放弃钢构合同",
+          projectId: "p1",
+          counterparty: "宏盛钢构",
+          contractTypeKey: "professional_subcontract",
+          ownerUserId: "u-owner",
+          voidedAt: null,
+          updatedAt: new Date("2026-07-18T02:00:00.000Z")
+        },
+        {
+          id: "c-ended-p2",
+          code: null,
+          temporaryCode: "END-P2",
+          name: "已放弃租赁合同",
+          projectId: "p2",
+          counterparty: "恒通租赁",
+          contractTypeKey: "equipment_lease",
+          ownerUserId: "u-owner",
+          voidedAt: null,
+          updatedAt: new Date("2026-07-25T02:00:00.000Z")
+        }
+      ];
+      const baseVersion = (
+        id: string,
+        contractId: string,
+        status: string,
+        updatedAt: Date,
+        extra: Record<string, unknown> = {}
+      ) => ({
+        id,
+        contractId,
+        versionNo: 1,
+        changeType: "original",
+        status,
+        amountCents: 100_000n,
+        amountYuan: new Prisma.Decimal("1000.0000"),
+        numericProtocolVersion: 2,
+        signingSubjectType: "our_company",
+        companyEntityNameSnapshot: "云南建工",
+        affiliateNameSnapshot: null,
+        draftRevision: 1,
+        firstSubmittedAt: status === "draft" ? null : updatedAt,
+        effectiveAt: status === "effective" ? updatedAt : null,
+        abandonedAt: status === "abandoned" ? updatedAt : null,
+        abandonedByUserId: status === "abandoned" ? "u-owner" : null,
+        abandonReason: status === "abandoned" ? "业主取消" : null,
+        updatedAt,
+        draftData: {},
+        ...extra
+      });
+      const versions = [
+        baseVersion("v-formal-p1", "c-formal-p1", "effective", contracts[0].updatedAt),
+        baseVersion("v-formal-p2", "c-formal-p2", "effective", contracts[1].updatedAt),
+        baseVersion("v-draft-p1", "c-draft-p1", "draft", contracts[2].updatedAt),
+        baseVersion("v-draft-p2", "c-draft-p2", "draft", contracts[3].updatedAt),
+        baseVersion("v-draft-other", "c-draft-other", "draft", contracts[4].updatedAt),
+        baseVersion("v-returned-p1", "c-returned-p1", "draft", contracts[5].updatedAt, {
+          firstSubmittedAt: new Date("2026-07-14T02:00:00.000Z")
+        }),
+        baseVersion("v-ended-p1", "c-ended-p1", "abandoned", contracts[6].updatedAt),
+        baseVersion("v-ended-p2", "c-ended-p2", "abandoned", contracts[7].updatedAt)
+      ];
+      const prisma = {
+        contract: {
+          findMany: jest.fn(({ where }: { where: { projectId: { in: string[] } } }) =>
+            Promise.resolve(contracts.filter((c) => where.projectId.in.includes(c.projectId)))
+          )
+        },
+        contractVersion: {
+          findMany: jest.fn(({ where }: { where: { contractId: { in: string[] } } }) =>
+            Promise.resolve(versions.filter((v) => where.contractId.in.includes(v.contractId)))
+          )
+        },
+        paymentTermsVersion: { findMany: jest.fn().mockResolvedValue([]) },
+        project: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "p1", name: "西山项目" },
+            { id: "p2", name: "草海项目" }
+          ])
+        },
+        user: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "u-owner", name: "王经办" },
+            { id: "u-other", name: "赵他人" }
+          ])
+        },
+        approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+        approvalActionLog: { findMany: jest.fn().mockResolvedValue([]) },
+        contractSealTask: { findMany: jest.fn().mockResolvedValue([]) },
+        contractArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        contractTakeoverRecord: { findMany: jest.fn().mockResolvedValue([]) },
+        contractSignedChange: { findMany: jest.fn().mockResolvedValue([]) },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      return { prisma };
+    }
+
+    it("filters formal_ledger, my_drafts, returned_for_revision, and ended on the server while keeping full summary counts and visibility boundaries", async () => {
+      const { prisma } = buildFourViewFixture();
+      const visibility = {
+        effectiveRoleKeysByProject: jest.fn().mockResolvedValue(
+          new Map([
+            ["p1", ["contract_staff"]],
+            ["p2", ["contract_staff"]]
+          ])
+        )
+      };
+      const service = new ContractReadService(prisma as never, visibility as never);
+
+      // 1. my_drafts: filter by projectId + keyword (case-insensitive) + exact status enum
+      const draftsFiltered = await service.lifecycleLedger(
+        "my_drafts",
+        1,
+        20,
+        ["p1", "p2"],
+        "u-owner",
+        "2",
+        {
+          query: {
+            projectId: "p2",
+            keyword: "draft-p2",
+            status: "draft",
+            sortDirection: "desc"
+          }
+        }
+      );
+      expect(draftsFiltered.rows.map((r) => r.contractNo)).toEqual(["DRAFT-P2"]);
+      expect(draftsFiltered.meta).toEqual({ page: 1, pageSize: 20, total: 1, totalPages: 1 });
+      expect(draftsFiltered.summary.my_drafts).toBe(2);
+
+      // Other user's private draft is never leaked even when targeted by keyword
+      const privateDraftProbe = await service.lifecycleLedger(
+        "my_drafts",
+        1,
+        20,
+        ["p1", "p2"],
+        "u-owner",
+        "2",
+        { query: { keyword: "DRAFT-OTHER", sortDirection: "desc" } }
+      );
+      expect(privateDraftProbe.rows).toEqual([]);
+
+      // 2. returned_for_revision: filter by exact status enum & initiatorName keyword
+      const returnedFiltered = await service.lifecycleLedger(
+        "returned_for_revision",
+        1,
+        20,
+        ["p1", "p2"],
+        "u-owner",
+        "2",
+        {
+          query: {
+            status: "draft",
+            keyword: "王经办",
+            sortDirection: "desc"
+          }
+        }
+      );
+      expect(returnedFiltered.rows.map((r) => r.contractNo)).toEqual(["RET-P1"]);
+      expect(returnedFiltered.meta.total).toBe(1);
+      expect(returnedFiltered.summary.returned_for_revision).toBe(1);
+
+      // 3. ended: filter by dateFrom/dateTo + sort + pagination
+      const endedDateFiltered = await service.lifecycleLedger(
+        "ended",
+        1,
+        20,
+        ["p1", "p2"],
+        "u-owner",
+        "2",
+        {
+          query: {
+            dateFrom: "2026-07-20",
+            dateTo: "2026-07-31",
+            status: "abandoned",
+            sortDirection: "desc"
+          }
+        }
+      );
+      expect(endedDateFiltered.rows.map((r) => r.contractNo)).toEqual(["END-P2"]);
+      expect(endedDateFiltered.summary.ended).toBe(2);
+
+      // 4. formal_ledger: filter by legacy Chinese status label AND exact status code, plus invisible projectId fails closed
+      const formalByCode = await service.lifecycleLedger(
+        "formal_ledger",
+        1,
+        20,
+        ["p1", "p2"],
+        "u-owner",
+        "2",
+        { query: { status: "effective", sortField: "contractNo", sortDirection: "asc" } }
+      );
+      expect(formalByCode.rows.map((r) => r.contractNo)).toEqual(["HT-2026-F1", "HT-2026-F2"]);
+
+      const invisibleProject = await service.lifecycleLedger(
+        "formal_ledger",
+        1,
+        20,
+        ["p1"],
+        "u-owner",
+        "2",
+        { query: { projectId: "p2", sortDirection: "desc" } }
+      );
+      expect(invisibleProject.rows).toEqual([]);
+      expect(invisibleProject.meta.total).toBe(0);
+    });
+
+    it("filters employee summary rows on formal_ledger by projectId and keyword without leaking internal fields", async () => {
+      const { prisma } = buildFourViewFixture();
+      const visibility = {
+        effectiveRoleKeysByProject: jest.fn().mockResolvedValue(
+          new Map([
+            ["p1", ["employee"]],
+            ["p2", ["employee"]]
+          ])
+        )
+      };
+      const service = new ContractReadService(prisma as never, visibility as never);
+
+      const filtered = await service.lifecycleLedger(
+        "formal_ledger",
+        1,
+        20,
+        ["p1", "p2"],
+        "u-emp",
+        "2",
+        { query: { projectId: "p2", keyword: "商混", sortDirection: "desc" } }
+      );
+
+      expect(filtered.rows).toHaveLength(1);
+      expect(filtered.rows[0]).toMatchObject({
+        contractNo: "HT-2026-F2",
+        name: "商混正式合同",
+        visibility: "summary"
+      });
+      // Must NOT expose internal projectId, occurredAt, or amount on summary rows
+      expect(filtered.rows[0]).not.toHaveProperty("projectId");
+      expect(filtered.rows[0]).not.toHaveProperty("occurredAt");
+      expect(filtered.rows[0]).not.toHaveProperty("amount");
+    });
+  });
 });

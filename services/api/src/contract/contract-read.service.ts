@@ -38,6 +38,7 @@ import {
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
   CONTRACT_INVOICE_TYPES,
   CONTRACT_SUMMARY_VIEW_ROLE_KEYS,
+  CONTRACT_VERSION_STATUSES,
   HISTORICAL_CONTRACT_TAKEOVER_READ_ROLE_KEYS,
   canCreatePaymentFromSettlementStatus,
   canUseCurrentContractApprovalForm,
@@ -928,6 +929,10 @@ export class ContractReadService {
     const takeoverByVersion = new Map(
       takeovers.map((takeover) => [takeover.contractVersionId, takeover])
     );
+    const filterMetaByRow = new WeakMap<
+      Record<string, unknown>,
+      { projectId: string; occurredAt: string | null }
+    >();
     const classified = contracts.flatMap<Record<string, unknown>>((contract) => {
       const projectRoleKeys = roleKeysByProject.get(contract.projectId) ?? [];
       const visibility = this.resolveLedgerVisibility(projectRoleKeys, contract, actorUserId, participantIds);
@@ -948,14 +953,22 @@ export class ContractReadService {
       if (visibility === "summary") {
         // Employee summary never leaves the protected formal ledger; the
         // lifecycle view matcher already prevents drafts from appearing.
-        return draftLifecycle.contractLifecycleStage !== "protected_formal" ||
+        if (
+          draftLifecycle.contractLifecycleStage !== "protected_formal" ||
           contract.voidedAt != null
-          ? []
-          : [this.contractEmployeeSummaryRow(
-              contract,
-              rowVersion,
-              projectById.get(contract.projectId)
-            )];
+        ) {
+          return [];
+        }
+        const summaryRow = this.contractEmployeeSummaryRow(
+          contract,
+          rowVersion,
+          projectById.get(contract.projectId)
+        );
+        filterMetaByRow.set(summaryRow, {
+          projectId: contract.projectId,
+          occurredAt: contract.updatedAt.toISOString()
+        });
+        return [summaryRow];
       }
       const initiatorName = contract.ownerUserId
         ? initiatorNamesById.get(contract.ownerUserId)
@@ -1036,8 +1049,10 @@ export class ContractReadService {
         participantIds
       )
     };
-    const options = view === "formal_ledger" ? formalOptions : undefined;
-    const matching = options ? this.filterAndSortLedgerRows(classified, options.query) : classified;
+    const options = formalOptions;
+    const matching = options
+      ? this.filterAndSortLedgerRows(classified, options.query, filterMetaByRow)
+      : classified;
     const start = (page - 1) * pageSize;
     const pageRows = options?.unpaged ? matching : matching.slice(start, start + pageSize);
     if (!options?.unpaged) await this.projectDirectPendingRows(pageRows, versions);
@@ -1217,20 +1232,38 @@ export class ContractReadService {
 
   private filterAndSortLedgerRows<Row extends Record<string, unknown>>(
     rows: Row[],
-    query: NormalizedLedgerExportQuery
+    query: NormalizedLedgerExportQuery,
+    filterMetaByRow?: WeakMap<Record<string, unknown>, { projectId: string; occurredAt: string | null }>
   ) {
-    const filtered = rows.filter((row) =>
-      matchesLedgerExportQuery(
+    const exactStatusFilter =
+      query.status &&
+      (CONTRACT_VERSION_STATUSES as readonly string[]).includes(query.status)
+        ? query.status
+        : undefined;
+    const queryForMatcher: NormalizedLedgerExportQuery = exactStatusFilter
+      ? { ...query, status: undefined }
+      : query;
+    const filtered = rows.filter((row) => {
+      if (exactStatusFilter && row.status !== exactStatusFilter) {
+        return false;
+      }
+      const meta = filterMetaByRow?.get(row);
+      const projectId =
+        typeof row.projectId === "string" ? row.projectId : (meta?.projectId ?? "");
+      const occurredAt =
+        typeof row.occurredAt === "string" ? row.occurredAt : (meta?.occurredAt ?? null);
+      return matchesLedgerExportQuery(
         {
-          projectId: String(row.projectId ?? ""),
-          occurredAt: typeof row.occurredAt === "string" ? row.occurredAt : null,
-          status: `${row.currentNode ?? ""} ${row.nextAction ?? ""} ${row.returnReason ?? ""}`,
+          projectId,
+          occurredAt,
+          status: `${row.status ?? ""} ${row.currentNode ?? ""} ${row.nextAction ?? ""} ${row.returnReason ?? ""}`,
           keywordParts: [
             row.contractNo,
             row.name,
             row.project,
             row.signingParty,
             row.counterparty,
+            row.initiatorName,
             row.contractRelationshipLabel,
             row.currentNode,
             row.pendingOwner,
@@ -1238,16 +1271,21 @@ export class ContractReadService {
             row.returnReason
           ].map((part) => (typeof part === "string" ? part : undefined))
         },
-        query
-      )
-    );
+        queryForMatcher
+      );
+    });
     return sortLedgerRows(
       hasLedgerExportFilters(query) || query.sortField ? filtered : rows,
       query.sortField,
       query.sortDirection,
       {
-        updatedAt: (row) =>
-          typeof row.occurredAt === "string" ? new Date(row.occurredAt) : null,
+        updatedAt: (row) => {
+          const occurredAt =
+            typeof row.occurredAt === "string"
+              ? row.occurredAt
+              : (filterMetaByRow?.get(row)?.occurredAt ?? null);
+          return occurredAt ? new Date(occurredAt) : null;
+        },
         amountYuan: (row) => ledgerNumericCellValue(row.amountYuan ?? row.amount),
         project: (row) => (typeof row.project === "string" ? row.project : ""),
         contractNo: (row) => (typeof row.contractNo === "string" ? row.contractNo : "")

@@ -858,4 +858,101 @@ describe("ContractController authorization wiring", () => {
       "2"
     );
   });
+
+  it.each(["formal_ledger", "my_drafts", "returned_for_revision", "ended"] as const)(
+    "unlocks server-side filtering on lifecycleLedger for view=%s without requiring scope=formal_ledger",
+    async (view) => {
+      const contractRead = {
+        lifecycleLedger: jest.fn().mockResolvedValue({
+          rows: [],
+          meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
+          summary: { formal_ledger: 0, my_drafts: 0, returned_for_revision: 0, ended: 0 }
+        })
+      };
+      const projectVisibility = {
+        visibleProjectIds: jest.fn().mockResolvedValue(["project-1", "project-2"])
+      };
+      const controller = new ContractController(
+        {} as never,
+        contractRead as never,
+        {} as never,
+        projectVisibility as never
+      );
+
+      await controller.lifecycleLedger(
+        { id: "user-1" } as never,
+        view,
+        "1",
+        "20",
+        "2",
+        {
+          view,
+          page: "1",
+          pageSize: "20",
+          keyword: " 钢材 ",
+          projectId: " project-1 ",
+          status: "draft",
+          dateFrom: "2026-07-01",
+          dateTo: "2026-07-31",
+          sort: "updatedAt:asc"
+        }
+      );
+
+      expect(contractRead.lifecycleLedger).toHaveBeenCalledWith(
+        view,
+        "1",
+        "20",
+        ["project-1", "project-2"],
+        "user-1",
+        "2",
+        {
+          query: {
+            projectId: "project-1",
+            dateFrom: "2026-07-01",
+            dateTo: "2026-07-31",
+            status: "draft",
+            keyword: "钢材",
+            sortField: "updatedAt",
+            sortDirection: "asc"
+          }
+        }
+      );
+    }
+  );
+
+  it("rejects invalid date filters on non-formal lifecycleLedger views and preserves default unfiltered calls", async () => {
+    const contractRead = {
+      lifecycleLedger: jest.fn().mockResolvedValue({ rows: [], meta: {}, summary: {} })
+    };
+    const projectVisibility = {
+      visibleProjectIds: jest.fn().mockResolvedValue(["project-1"])
+    };
+    const controller = new ContractController(
+      {} as never,
+      contractRead as never,
+      {} as never,
+      projectVisibility as never
+    );
+
+    await expect(
+      controller.lifecycleLedger({ id: "user-1" } as never, "my_drafts", "1", "20", "2", {
+        view: "my_drafts",
+        dateFrom: "2026-13-01"
+      })
+    ).rejects.toThrow("开始日期须为 YYYY-MM-DD 日期");
+    expect(contractRead.lifecycleLedger).not.toHaveBeenCalled();
+
+    await controller.lifecycleLedger({ id: "user-1" } as never, "ended", "1", "20", "2", {
+      view: "ended",
+      keyword: "   "
+    });
+    expect(contractRead.lifecycleLedger).toHaveBeenCalledWith(
+      "ended",
+      "1",
+      "20",
+      ["project-1"],
+      "user-1",
+      "2"
+    );
+  });
 });

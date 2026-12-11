@@ -144,8 +144,9 @@ export function matchesLedgerExportQuery(
   if (query.keyword) {
     const haystack = row.keywordParts
       .filter((part): part is string => typeof part === "string" && part.length > 0)
-      .join(" ");
-    if (!haystack.includes(query.keyword)) return false;
+      .join(" ")
+      .toLocaleLowerCase();
+    if (!haystack.includes(query.keyword.toLocaleLowerCase())) return false;
   }
   return true;
 }

@@ -76,6 +76,9 @@ describe("ledger-export-query", () => {
     expect(
       matchesLedgerExportQuery(row, normalizeLedgerExportQuery({ keyword: "乙方" }))
     ).toBe(true);
+    expect(
+      matchesLedgerExportQuery(row, normalizeLedgerExportQuery({ keyword: "js-001" }))
+    ).toBe(true);
     expect(hasLedgerExportFilters(normalizeLedgerExportQuery({ keyword: "乙方" }))).toBe(true);
     expect(hasLedgerExportFilters(normalizeLedgerExportQuery({}))).toBe(false);
   });
