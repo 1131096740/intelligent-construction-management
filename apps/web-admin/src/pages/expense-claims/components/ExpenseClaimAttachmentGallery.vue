@@ -416,6 +416,7 @@ onBeforeUnmount(() => {
             >
               <t-loading
                 size="small"
+                :delay="200"
                 text="正在加载附件高清内容..."
               />
             </div>
@@ -616,6 +617,7 @@ onBeforeUnmount(() => {
           >
             <t-loading
               size="medium"
+              :delay="200"
               text="正在加载高清原件..."
             />
           </div>
@@ -894,7 +896,7 @@ onBeforeUnmount(() => {
   padding: var(--jg-space-sm);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .expense-gallery__card-header {
     padding: var(--jg-space-sm) var(--jg-space-md);
   }

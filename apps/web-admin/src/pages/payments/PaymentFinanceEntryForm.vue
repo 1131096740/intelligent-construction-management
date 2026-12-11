@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 
 const props = defineProps<{
   definition: BusinessEntrySceneDefinition;
@@ -13,6 +14,31 @@ const emit = defineEmits<{
   "update:amountYuan": [value: string];
   "update:occurredAt": [value: string];
 }>();
+
+const userEdited = ref(false);
+const baseline = ref({ amountYuan: props.amountYuan, occurredAt: props.occurredAt });
+
+watch(
+  () => [props.amountYuan, props.occurredAt] as const,
+  ([nextAmount, nextOccurredAt]) => {
+    if (!userEdited.value) {
+      baseline.value = { amountYuan: nextAmount, occurredAt: nextOccurredAt };
+    }
+  }
+);
+
+const hasUnsavedChanges = computed(
+  () =>
+    !props.disabled &&
+    userEdited.value &&
+    (props.amountYuan !== baseline.value.amountYuan || props.occurredAt !== baseline.value.occurredAt)
+);
+
+useUnsavedChangesGuard({
+  isDirty: hasUnsavedChanges,
+  message: "财务入账表单有未提交的填写内容，离开后将丢失，确定要离开吗？"
+});
+
 const amountDefinition = computed(() => ({
   ...props.definition,
   fields: props.definition.fields.filter((field) => field.key === "amountYuan")
@@ -25,11 +51,15 @@ const amountEntry = computed<BusinessEntryDraftPayload>(() => ({
 }));
 function updateAmount(entry: BusinessEntryDraftPayload) {
   if (!props.disabled && typeof entry.values.amountYuan === "string") {
+    userEdited.value = true;
     emit("update:amountYuan", entry.values.amountYuan);
   }
 }
 function updateOccurredAt(value: unknown) {
-  if (!props.disabled && !occurredAtField.value?.readOnly) emit("update:occurredAt", String(value ?? ""));
+  if (!props.disabled && !occurredAtField.value?.readOnly) {
+    userEdited.value = true;
+    emit("update:occurredAt", String(value ?? ""));
+  }
 }
 </script>
 

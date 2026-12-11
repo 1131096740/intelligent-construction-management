@@ -1,6 +1,6 @@
 <template>
   <section class="template-reading-page jg-responsive-ledger">
-    <BusinessPageHeader
+    <JgPageHeader
       :title="detail?.template.name ?? '合同版式模板'"
       :description="detail ? contractTypeLabel(detail.template.contractTypeKey) : '查看已发布版式版本。'"
     >
@@ -19,7 +19,7 @@
           返回模板库
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="message"
@@ -109,7 +109,7 @@
 
 <script setup lang="ts">
 import TemplateReadingResults from "./TemplateReadingResults.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";

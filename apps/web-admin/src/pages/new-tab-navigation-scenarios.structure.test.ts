@@ -159,7 +159,7 @@ describe("Issue #670 — 6-scenario default new-tab navigation & brand-unity inv
 
   it("Scenario 6: full-page create entry triggers open in new tab across launchers, empty states, and toolbars", () => {
     expect(readSrc("components/BusinessLauncher.vue")).toContain("<JgBusinessRecordLink");
-    expect(readSrc("components/EmptyBusinessState.vue")).toContain("<JgBusinessRecordLink");
+    expect(readSrc("components/JgResultState.vue")).toContain("<JgBusinessRecordLink");
     expect(readSrc("pages/contracts/ContractListPage.vue")).toContain('openRouteInNewTab(router, "/合同工作台/新建")');
     expect(readSrc("pages/payments/PaymentListPage.vue")).toContain(":to=\"createWorkbenchLocation\"");
     expect(readSrc("pages/expense-claims/ExpenseClaimWorkbenchPage.vue")).toContain(":to=\"createClaimLocation\"");

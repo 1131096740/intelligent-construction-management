@@ -557,6 +557,7 @@ onBeforeUnmount(() => {
               <div class="jg-inline-gallery__placeholder">
                 <t-loading
                   size="small"
+                  :delay="200"
                   text="正在加载图片…"
                 />
               </div>
@@ -844,6 +845,7 @@ onBeforeUnmount(() => {
             >
               <t-loading
                 size="small"
+                :delay="200"
                 text="正在加载 PDF 原件…"
               />
             </div>
@@ -1066,7 +1068,7 @@ onBeforeUnmount(() => {
   font-size: var(--jg-font-size-meta);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .jg-inline-gallery__actions :deep(.t-button) {
     min-height: 44px;
   }

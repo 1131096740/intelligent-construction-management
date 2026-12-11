@@ -3,7 +3,7 @@
     <div class="account-center">
       <section class="account-panel">
         <div class="account-area">
-          <span class="account-brand">建工智管</span>
+          <JgBrandMark size="sm" />
           <span class="account-sep" aria-hidden="true">/</span>
           <span>{{ area }}</span>
         </div>
@@ -22,6 +22,7 @@
 </template>
 
 <script setup lang="ts">
+import JgBrandMark from "../../components/JgBrandMark.vue";
 import SiteFilingFooter from "../../components/SiteFilingFooter.vue";
 
 withDefaults(defineProps<{
@@ -40,7 +41,7 @@ withDefaults(defineProps<{
   flex-direction: column;
   min-height: 100vh;
   min-height: 100dvh;
-  background-color: var(--jg-bg-page);
+  background-color: var(--jg-color-bg-page);
   background-image: url("/images/auth-background.jpg");
   background-image: image-set(
     url("/images/auth-background.webp") type("image/webp"),
@@ -49,7 +50,7 @@ withDefaults(defineProps<{
   background-position: center;
   background-size: cover;
   background-repeat: no-repeat;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
 .account-page--plain {
@@ -60,25 +61,25 @@ withDefaults(defineProps<{
   flex: 1 0 auto;
   display: grid;
   place-items: center;
-  padding: 24px 16px;
+  padding: var(--jg-space-xl) var(--jg-space-lg);
 }
 
 .account-panel {
   width: min(100%, 420px);
-  padding: 32px 32px 28px;
+  padding: var(--jg-space-xxl) var(--jg-space-xxl) var(--jg-space-xl);
   box-sizing: border-box;
-  background: color-mix(in srgb, var(--jg-bg-panel) 92%, transparent);
-  border: 1px solid var(--jg-border);
-  border-radius: var(--jg-radius-lg);
+  background: color-mix(in srgb, var(--jg-color-bg-panel) 92%, transparent);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
   backdrop-filter: blur(10px);
 }
 
 .account-page :deep(.site-filing-footer) {
-  background: color-mix(in srgb, var(--jg-bg-panel) 82%, transparent);
+  background: color-mix(in srgb, var(--jg-color-bg-panel) 82%, transparent);
   backdrop-filter: blur(8px);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .account-page {
     background-image: url("/images/auth-background-mobile.jpg");
     background-image: image-set(
@@ -92,12 +93,12 @@ withDefaults(defineProps<{
   }
 
   .account-panel {
-    background: var(--jg-bg-panel);
+    background: var(--jg-color-bg-panel);
     backdrop-filter: none;
   }
 
   .account-page :deep(.site-filing-footer) {
-    background: var(--jg-bg-panel);
+    background: var(--jg-color-bg-panel);
     backdrop-filter: none;
   }
 }
@@ -106,49 +107,44 @@ withDefaults(defineProps<{
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--jg-border);
+  gap: var(--jg-space-sm);
+  padding-bottom: var(--jg-space-md-plus);
+  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
   color: var(--jg-color-text-secondary);
-  font-size: 13px;
-}
-
-.account-brand {
-  color: var(--jg-brand);
-  font-weight: 600;
+  font-size: var(--jg-font-size-meta);
 }
 
 .account-sep {
-  color: var(--jg-border);
+  color: var(--jg-color-border);
 }
 
 .account-heading {
-  margin: 18px 0 20px;
+  margin: var(--jg-space-lg) 0 var(--jg-space-lg-plus);
 }
 
 .account-heading h1 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--jg-text-strong);
+  font-size: var(--jg-font-size-page-title);
+  font-weight: var(--jg-font-weight-semibold);
+  line-height: var(--jg-line-height-title);
+  color: var(--jg-color-text-primary);
 }
 
 .account-heading p {
-  margin: 6px 0 0;
+  margin: var(--jg-space-xs) 0 0;
   color: var(--jg-color-text-secondary);
-  font-size: 13px;
+  font-size: var(--jg-font-size-meta);
 }
 
 :deep(.account-form) {
   display: grid;
   min-width: 0;
-  gap: 14px;
+  gap: var(--jg-space-md-plus);
 }
 
 :deep(.account-form p) {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
   overflow-wrap: anywhere;
 }
@@ -156,10 +152,10 @@ withDefaults(defineProps<{
 :deep(.account-field) {
   display: grid;
   min-width: 0;
-  gap: 6px;
-  color: var(--jg-text-strong);
-  font-size: 13px;
-  font-weight: 500;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-medium);
 }
 
 .account-actions,
@@ -167,14 +163,14 @@ withDefaults(defineProps<{
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--jg-space-sm-plus);
 }
 
 .account-back,
 :deep(.account-back) {
-  margin-top: 16px;
-  padding-top: 14px;
-  border-top: 1px solid var(--jg-border);
+  margin-top: var(--jg-space-lg);
+  padding-top: var(--jg-space-md-plus);
+  border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   justify-content: space-between;
 }
 
@@ -183,10 +179,10 @@ withDefaults(defineProps<{
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
-  padding: 0 4px;
-  color: var(--jg-brand);
-  font-size: 13px;
+  min-height: var(--jg-layout-control-height);
+  padding: 0 var(--jg-space-xs);
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-meta);
   text-decoration: none;
 }
 

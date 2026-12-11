@@ -156,8 +156,8 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
 }
 
 .overview-section + .overview-section {
-  border-left: var(--jg-border-width-base) solid var(--jg-border);
-  background: var(--jg-bg-muted);
+  border-left: var(--jg-border-width-base) solid var(--jg-color-border);
+  background: var(--jg-color-bg-muted);
 }
 
 .execution-boundary {
@@ -166,10 +166,10 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
   align-items: center;
   gap: var(--jg-space-sm-plus);
   padding: var(--jg-space-md) var(--jg-space-lg);
-  border: var(--jg-border-width-base) solid var(--jg-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-warning-soft);
-  color: var(--jg-text-main);
+  background: var(--jg-color-bg-warning-soft);
+  color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
 }
 
@@ -200,14 +200,14 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
 }
 
 .info-list dt {
-  color: var(--jg-text-muted);
+  color: var(--jg-color-text-muted);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-regular);
 }
 
 .info-list dd {
   margin: 0;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-medium);
   overflow-wrap: anywhere;
@@ -227,7 +227,7 @@ function frozenSnapshotDraft(snapshot: BusinessEntryFrozenSnapshot): BusinessEnt
   line-height: var(--jg-line-height-body);
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1023px) {
   .overview-grid {
     grid-template-columns: 1fr;
   }

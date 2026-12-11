@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin } from "tdesign-vue-next";
 
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -58,7 +58,7 @@ const route = useRoute();
 const router = useRouter();
 const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 const loading = ref(false);
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 const submitting = ref(false);
 const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
@@ -631,7 +631,7 @@ async function sha256File(file: File) {
 
 <template>
   <section class="reserve-workbench jg-responsive-ledger">
-    <BusinessPageHeader title="收尾与质保预留金">
+    <JgPageHeader title="收尾与质保预留金">
       <template #actions>
         <JgBusinessHelp
           title="办理与附件说明"
@@ -647,7 +647,7 @@ async function sha256File(file: File) {
           建立收尾与质保预留金
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="errorMessage"
@@ -1038,7 +1038,7 @@ async function sha256File(file: File) {
   gap: var(--jg-space-sm);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .project-filter { width: 100%; }
   .desktop-table { display: none; }
   .restriction-mobile-wrap { display: block; padding: var(--jg-space-sm); }

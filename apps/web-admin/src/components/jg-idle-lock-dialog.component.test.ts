@@ -1,0 +1,272 @@
+/* eslint-disable vue/one-component-per-file */
+import * as Vue from "vue";
+import { createRenderer, defineComponent, h, nextTick } from "vue";
+import { compileScript, parse } from "vue/compiler-sfc";
+import { readFileSync } from "node:fs";
+import ts from "typescript";
+import { createPinia, setActivePinia } from "pinia";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as authStoreModule from "../auth/auth.store";
+import * as errorMessageModule from "../api/error-message";
+
+const { AuthRequestError, TwoFactorChallengeError, useAuthStore } = authStoreModule;
+
+type StubNode = {
+  tag: string;
+  text: string;
+  props: Record<string, unknown>;
+  children: StubNode[];
+  parent: StubNode | null;
+};
+
+const createNode = (tag: string, text = ""): StubNode => ({
+  tag,
+  text,
+  props: {},
+  children: [],
+  parent: null
+});
+
+const renderer = createRenderer<StubNode, StubNode>({
+  createElement: createNode,
+  createText: (text) => createNode("text", text),
+  createComment: (text) => createNode("comment", text),
+  insert: (child, parent) => {
+    child.parent = parent;
+    parent.children.push(child);
+  },
+  remove: (child) => {
+    if (child.parent) {
+      child.parent.children = child.parent.children.filter((item) => item !== child);
+    }
+  },
+  setText: (target, text) => {
+    target.text = text;
+  },
+  setElementText: (target, text) => {
+    target.text = text;
+  },
+  parentNode: (target) => target.parent,
+  nextSibling: () => null,
+  patchProp: (target, key, _old, value) => {
+    target.props[key] = value;
+  }
+});
+
+function compileClientSfc(file: string, dependencies: Record<string, unknown>): Vue.Component {
+  const { descriptor } = parse(readFileSync(new URL(file, import.meta.url), "utf8"));
+  const client = compileScript(descriptor, { id: file, inlineTemplate: true });
+  const compiled = ts.transpileModule(client.content, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+  }).outputText;
+  const exports = {} as { default: Vue.Component };
+  new Function("require", "exports", compiled)((name: string) => {
+    if (name === "vue") return Vue;
+    if (Object.hasOwn(dependencies, name)) return dependencies[name];
+    throw new Error(`Unexpected component dependency: ${name}`);
+  }, exports);
+  return exports.default;
+}
+
+const JgIdleLockDialog = compileClientSfc("./JgIdleLockDialog.vue", {
+  "../auth/auth.store": authStoreModule,
+  "../api/error-message": errorMessageModule
+});
+
+const cleanup: Array<() => void> = [];
+
+function mountDialog(props: Record<string, unknown>) {
+  const root = createNode("root");
+  const app = renderer.createApp(JgIdleLockDialog, props);
+  for (const [name, tag] of [
+    ["TDialog", "dialog"],
+    ["TInput", "input"],
+    ["TButton", "button"],
+    ["TAlert", "alert"]
+  ]) {
+    app.component(
+      name,
+      defineComponent({
+        inheritAttrs: false,
+        setup: (_p, { attrs, slots }) => () => h(tag, attrs, slots.default?.())
+      })
+    );
+  }
+  app.mount(root);
+  cleanup.push(() => app.unmount());
+  return root;
+}
+
+function walk(root: StubNode): StubNode[] {
+  return [root, ...root.children.flatMap(walk)];
+}
+
+function allText(root: StubNode): string {
+  return walk(root)
+    .map((node) => `${node.text}${String(node.props.header ?? "")}${String(node.props.message ?? "")}`)
+    .join(" ");
+}
+
+function findInput(root: StubNode, placeholder: string): StubNode {
+  const target = walk(root).find(
+    (node) => node.tag === "input" && node.props.placeholder === placeholder
+  );
+  if (!target) {
+    throw new Error(`Input with placeholder "${placeholder}" not found`);
+  }
+  return target;
+}
+
+function setInput(target: StubNode, value: string) {
+  (target.props["onUpdate:modelValue"] as (val: string) => void)(value);
+}
+
+async function flush() {
+  await nextTick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+}
+
+async function submitForm(root: StubNode) {
+  const form = walk(root).find((node) => node.tag === "form");
+  if (!form) throw new Error("Form not found");
+  (form.props.onSubmit as (event: { preventDefault(): void }) => void)({ preventDefault() {} });
+  await flush();
+}
+
+describe("JgIdleLockDialog", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    const auth = useAuthStore();
+    auth.$patch({
+      accessToken: null,
+      refreshToken: null,
+      cookieMode: false,
+      sessionExpired: true,
+      user: {
+        id: "u-1",
+        name: "张会计",
+        phone: "13800138000",
+        mustChangePassword: false,
+        roleKeys: ["finance_accountant"],
+        globalRoleKeys: ["finance_accountant"]
+      }
+    });
+  });
+
+  afterEach(() => {
+    cleanup.splice(0).forEach((fn) => fn());
+    vi.restoreAllMocks();
+  });
+
+  it("recovers session in place via auth.login in session_expired mode without clearing form", async () => {
+    const auth = useAuthStore();
+    const loginSpy = vi.spyOn(auth, "login").mockImplementation(async () => {
+      auth.accessToken = "new-token";
+      auth.sessionExpired = false;
+      return auth.user!;
+    });
+
+    const onUnlocked = vi.fn();
+    const onLogout = vi.fn();
+    const root = mountDialog({
+      visible: true,
+      mode: "session_expired",
+      userName: "张会计",
+      userPhone: "13800138000",
+      onUnlocked,
+      onLogout
+    });
+
+    const content = allText(root);
+    expect(content).toContain("登录状态已过期，请验证密码继续");
+    expect(content).toContain("当前页面已填写内容已为您保留");
+    expect(content).toContain("切换账号 / 退出登录");
+
+    setInput(findInput(root, "请输入当前账号密码"), "ValidPass@123");
+    await submitForm(root);
+
+    expect(loginSpy).toHaveBeenCalledWith("13800138000", "ValidPass@123");
+    expect(onUnlocked).toHaveBeenCalledTimes(1);
+    expect(onLogout).not.toHaveBeenCalled();
+  });
+
+  it("shows inline error on wrong password in session_expired mode instead of logging out", async () => {
+    const auth = useAuthStore();
+    vi.spyOn(auth, "login").mockRejectedValue(new AuthRequestError("手机号或密码错误", 401));
+
+    const onUnlocked = vi.fn();
+    const onLogout = vi.fn();
+    const root = mountDialog({
+      visible: true,
+      mode: "session_expired",
+      userName: "张会计",
+      userPhone: "13800138000",
+      onUnlocked,
+      onLogout
+    });
+
+    setInput(findInput(root, "请输入当前账号密码"), "WrongPass");
+    await submitForm(root);
+
+    expect(allText(root)).toContain("手机号或密码错误");
+    expect(onUnlocked).not.toHaveBeenCalled();
+    expect(onLogout).not.toHaveBeenCalled();
+  });
+
+  it("seamlessly switches to inline 2FA verification when login requires two-factor auth", async () => {
+    const auth = useAuthStore();
+    vi.spyOn(auth, "login").mockRejectedValue(
+      new TwoFactorChallengeError("challenge-abc", "138****8000", 60)
+    );
+    const verify2faSpy = vi.spyOn(auth, "verifyTwoFactorLogin").mockImplementation(async () => {
+      auth.accessToken = "recovered-2fa-token";
+      auth.sessionExpired = false;
+      return auth.user!;
+    });
+
+    const onUnlocked = vi.fn();
+    const onLogout = vi.fn();
+    const root = mountDialog({
+      visible: true,
+      mode: "session_expired",
+      userName: "张会计",
+      userPhone: "13800138000",
+      onUnlocked,
+      onLogout
+    });
+
+    setInput(findInput(root, "请输入当前账号密码"), "ValidPass@123");
+    await submitForm(root);
+
+    expect(allText(root)).toContain("138****8000");
+    expect(allText(root)).toContain("短信验证码");
+
+    setInput(findInput(root, "请输入 6 位数字验证码"), "654321");
+    await submitForm(root);
+
+    expect(verify2faSpy).toHaveBeenCalledWith("challenge-abc", "654321");
+    expect(onUnlocked).toHaveBeenCalledTimes(1);
+    expect(onLogout).not.toHaveBeenCalled();
+  });
+
+  it("emits logout when user chooses to switch account / log out", async () => {
+    const onLogout = vi.fn();
+    const root = mountDialog({
+      visible: true,
+      mode: "session_expired",
+      userName: "张会计",
+      userPhone: "13800138000",
+      onLogout
+    });
+
+    const logoutBtn = walk(root).find(
+      (node) => node.tag === "button" && allText(node).includes("切换账号 / 退出登录")
+    );
+    expect(logoutBtn).toBeDefined();
+    (logoutBtn!.props.onClick as () => void)();
+    await flush();
+
+    expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+});

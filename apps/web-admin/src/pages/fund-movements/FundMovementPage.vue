@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from "vue";
 
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
 import { useCompactViewport } from "../../composables/useCompactViewport";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
@@ -18,7 +18,7 @@ import { centsTextToYuanText } from "../../lib/money";
 const rows = ref<FundMovementListItem[]>([]);
 const selectedMovement = ref<FundMovementListItem | null>(null);
 const loading = ref(false);
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 const errorMessage = ref("");
 
 const kindLabels: Record<FundMovementKind, string> = {
@@ -94,7 +94,7 @@ onMounted(() => void load());
 
 <template>
   <section class="fund-movement-page jg-responsive-ledger">
-    <BusinessPageHeader title="跨项目挪用与垫资" />
+    <JgPageHeader title="跨项目挪用与垫资" />
 
     <section class="jg-ledger-card movement-ledger">
       <div class="jg-ledger-card__tabs movement-ledger__head">
@@ -207,5 +207,5 @@ onMounted(() => void load());
 .fund-movement-page__facts div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--jg-space-sm); }
 .fund-movement-page__facts dt { color: var(--jg-color-text-tertiary); }
 .fund-movement-page__facts dd { margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 720px) { .movement-mobile-wrap { display: block; padding: var(--jg-space-sm); } }
+@media (max-width: 767px) { .movement-mobile-wrap { display: block; padding: var(--jg-space-sm); } }
 </style>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useSlots } from "vue";
+import { useCompactViewport } from "../composables/useCompactViewport";
 import {
   nextLedgerCardHeadingId,
   type JgLedgerCardProps,
@@ -20,9 +21,23 @@ const emit = defineEmits<{
   "tab-change": [value: string];
 }>();
 
+const slots = useSlots();
+const isBrowserViewport =
+  typeof window !== "undefined" && typeof window.matchMedia === "function";
+const isCompact = useCompactViewport();
 const headingId = nextLedgerCardHeadingId();
 const hasTabs = computed(() => Boolean(props.tabs && props.tabs.length > 0));
 const showHeaderRow = computed(() => Boolean(hasTabs.value || props.title || props.countText));
+const showDesktopTable = computed(() => {
+  if (!slots.default) return false;
+  if (!slots.mobile || !isBrowserViewport) return true;
+  return !isCompact.value;
+});
+const showMobileCards = computed(() => {
+  if (!slots.mobile) return false;
+  if (!slots.default || !isBrowserViewport) return true;
+  return isCompact.value;
+});
 const tableRegionClasses = computed(() => [
   "jg-table-region",
   "jg-ledger-card__table",
@@ -99,14 +114,14 @@ function handleTabChange(next: string | number) {
     </div>
 
     <div
-      v-if="$slots.default"
+      v-if="showDesktopTable"
       :class="tableRegionClasses"
     >
       <slot />
     </div>
 
     <div
-      v-if="$slots.mobile"
+      v-if="showMobileCards"
       class="jg-mobile-record-list jg-ledger-card-v3__mobile"
     >
       <slot name="mobile" />

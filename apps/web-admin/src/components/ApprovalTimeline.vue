@@ -82,7 +82,7 @@ function formatTime(value: string) {
   height: 10px;
   margin-top: 6px;
   border-radius: 50%;
-  background: var(--jg-brand);
+  background: var(--jg-color-brand);
 }
 
 .approval-timeline__body {
@@ -100,27 +100,27 @@ function formatTime(value: string) {
 }
 
 .approval-timeline__main strong {
-  color: var(--jg-text-strong);
-  font-size: var(--jg-font-body);
+  color: var(--jg-color-text-primary);
+  font-size: var(--jg-font-size-body);
 }
 
 .approval-timeline__main span,
 .approval-timeline__main em,
 .approval-timeline__meta {
-  color: var(--jg-text-subtle);
-  font-size: var(--jg-font-meta);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
   font-style: normal;
 }
 
 .approval-timeline__body p {
   margin: 0;
-  color: var(--jg-text-main);
+  color: var(--jg-color-text-secondary);
   line-height: 1.6;
 }
 
 .approval-timeline__self-review-reason {
   padding: var(--jg-space-sm);
-  border-radius: var(--jg-radius-sm);
-  background: var(--jg-bg-warning-soft);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-warning-soft);
 }
 </style>

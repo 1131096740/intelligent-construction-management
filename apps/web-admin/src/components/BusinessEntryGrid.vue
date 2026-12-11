@@ -3,7 +3,8 @@ import type {
   BusinessEntryDraftPayload,
   BusinessEntrySceneDefinition
 } from "@jiangkong/shared-domain";
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, defineAsyncComponent } from "vue";
+import { useCompactViewport } from "../composables/useCompactViewport";
 import {
   assertBusinessEntryBulkRowCount,
   businessEntryDraftFromForm,
@@ -33,13 +34,7 @@ const props = withDefaults(defineProps<{
   optionsByField: () => ({})
 });
 const emit = defineEmits<{ "update:modelValue": [value: BusinessEntryDraftPayload[]] }>();
-const mobileMedia = "(max-width: 767px)";
-const isMobile = ref(
-  typeof window !== "undefined" &&
-  typeof window.matchMedia === "function" &&
-  window.matchMedia(mobileMedia).matches
-);
-let mobileQuery: MediaQueryList | null = null;
+const isMobile = useCompactViewport();
 const errorLookup = computed(() => new Map(
   props.errors.map((error) => [`${error.rowIndex}:${error.fieldKey}`, error])
 ));
@@ -106,18 +101,6 @@ const columns = computed<JgBusinessGridColumn[]>(() => visibleFields.value.map((
     }
   };
 }));
-
-onMounted(() => {
-  if (typeof window.matchMedia !== "function") return;
-  mobileQuery = window.matchMedia(mobileMedia);
-  isMobile.value = mobileQuery.matches;
-  mobileQuery.addEventListener("change", updateMobileMode);
-});
-onBeforeUnmount(() => mobileQuery?.removeEventListener("change", updateMobileMode));
-
-function updateMobileMode(event: MediaQueryListEvent) {
-  isMobile.value = event.matches;
-}
 
 function updateRows(nextRows: JgBusinessGridRow[]) {
   if (hasStaleDraft.value) return;

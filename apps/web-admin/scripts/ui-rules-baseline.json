@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "description": "建工智管 UI/设计系统存量棘轮基线：只许减、不许增。任何未登记违例或计数超限立即阻断 CI；清理存量后运行 node scripts/check-ui-rules.mjs --update-baseline 收紧基线。",
   "summary": {
-    "hardcodedFontSize": 91,
-    "hardcodedSpacing": 291,
-    "legacyTokenAlias": 294,
+    "hardcodedFontSize": 80,
+    "hardcodedSpacing": 271,
+    "legacyTokenAlias": 0,
     "directTdVar": 9,
-    "nonstandardBreakpoints": 78,
-    "deprecatedComponentImports": 59,
+    "nonstandardBreakpoints": 0,
+    "deprecatedComponentImports": 0,
     "pagesMissingResponsiveSkeleton": 6
   },
   "ratchets": {
@@ -15,7 +15,6 @@
       "src/app/approval-detail-layout.css": 1,
       "src/app/business-layout.css": 1,
       "src/components/ApprovalProgressPanel.vue": 1,
-      "src/components/BusinessDetailHeader.vue": 5,
       "src/components/ContractFinancialBalances.vue": 1,
       "src/components/JgSignaturePanel.vue": 2,
       "src/pages/archives/ArchiveListPage.vue": 7,
@@ -29,7 +28,6 @@
       "src/pages/delegations/DelegationListPage.vue": 2,
       "src/pages/funds/FundAccountsPage.vue": 1,
       "src/pages/general-procurement/GeneralProcurementDetailPage.vue": 5,
-      "src/pages/login/AuthPageShell.vue": 6,
       "src/pages/organization/OrganizationManagementPage.vue": 7,
       "src/pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue": 4,
       "src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue": 3,
@@ -41,14 +39,12 @@
       "src/pages/settlements/HistoricalSettlementDraftPage.vue": 3
     },
     "hardcodedSpacing": {
-      "src/app/AdminLayout.vue": 3,
-      "src/app/WorkItemNotifications.vue": 1,
+      "src/app/AdminLayout.vue": 2,
       "src/app/approval-detail-layout.css": 1,
       "src/app/responsive-layout.css": 1,
       "src/components/ApprovalProgressPanel.vue": 4,
       "src/components/ApprovalTimeline.vue": 3,
       "src/components/BusinessActionPanel.vue": 3,
-      "src/components/BusinessDetailHeader.vue": 5,
       "src/components/BusinessMobileCards.vue": 1,
       "src/components/BusinessNavigation.vue": 3,
       "src/components/BusinessStatusSummary.vue": 1,
@@ -58,7 +54,7 @@
       "src/components/JgApprovalRiskSummaryCard.vue": 1,
       "src/components/JgCommandPalette.vue": 1,
       "src/components/JgContractDiffView.vue": 2,
-      "src/components/JgCopyText.vue": 2,
+      "src/components/JgCopyText.vue": 1,
       "src/components/JgLedgerCard.vue": 1,
       "src/components/MergedReimbursementNoticeCard.vue": 1,
       "src/components/approval/ApprovalDocumentDownload.vue": 1,
@@ -89,7 +85,6 @@
       "src/pages/general-procurement/GeneralProcurementDetailPage.vue": 11,
       "src/pages/general-procurement/GeneralProcurementWorkbenchPage.vue": 1,
       "src/pages/home/HomeActionGroups.vue": 1,
-      "src/pages/login/AuthPageShell.vue": 12,
       "src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue": 1,
       "src/pages/organization/EmployeeManagementPage.vue": 1,
       "src/pages/organization/OrganizationManagementPage.vue": 15,
@@ -109,317 +104,15 @@
       "src/pages/settlements/HistoricalSettlementDraftPage.vue": 3,
       "src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue": 2
     },
-    "legacyTokenAlias": {
-      "src/app/approval-detail-layout.css": 12,
-      "src/components/ApprovalProgressPanel.vue": 5,
-      "src/components/ApprovalTimeline.vue": 8,
-      "src/components/BusinessActionPanel.vue": 10,
-      "src/components/BusinessDetailHeader.vue": 9,
-      "src/components/ContractEconomicReviewPanel.vue": 2,
-      "src/components/ContractProxyExecutionPanel.vue": 1,
-      "src/components/JgMobileStickyActionBar.vue": 1,
-      "src/components/JgSignatureHandoff.vue": 1,
-      "src/components/JgSignaturePanel.vue": 2,
-      "src/components/SensitiveActionDialog.vue": 1,
-      "src/components/SiteFilingFooter.vue": 1,
-      "src/pages/archives/ArchiveListPage.vue": 7,
-      "src/pages/audit/AuditLogPage.vue": 8,
-      "src/pages/business-parties/BusinessPartyCreatePage.vue": 1,
-      "src/pages/business-parties/BusinessPartyEditorPage.vue": 1,
-      "src/pages/business-parties/BusinessPartyListPage.vue": 2,
-      "src/pages/company-entities/CompanyEntityListPage.vue": 8,
-      "src/pages/company-entities/components/CompanyEntityHistoryDrawer.vue": 1,
-      "src/pages/contract-templates/LayoutTemplateEditorPage.vue": 12,
-      "src/pages/contract-templates/TemplateReadingResults.vue": 1,
-      "src/pages/contracts/ContractSignedArchiveDualReviewSection.vue": 6,
-      "src/pages/contracts/ContractSignedArchiveSection.vue": 6,
-      "src/pages/contracts/ContractWorkCompletionSection.vue": 1,
-      "src/pages/contracts/ExternalContractCreatePage.vue": 3,
-      "src/pages/contracts/ExternalContractDetailPage.vue": 2,
-      "src/pages/contracts/components/ContractDetailFundsTab.vue": 1,
-      "src/pages/contracts/components/ContractDetailOverviewSection.vue": 1,
-      "src/pages/contracts/workbench/ContractWordEditor.vue": 9,
-      "src/pages/delegations/DelegationListPage.vue": 5,
-      "src/pages/expense-claims/ExpenseClaimCreatePage.vue": 3,
-      "src/pages/expense-claims/components/ExpenseClaimLineEditor.vue": 1,
-      "src/pages/expense-claims/components/ExpenseClaimPaymentExecutionForm.vue": 1,
-      "src/pages/fund-executions/components/FundExecutionSubmissionHistory.vue": 1,
-      "src/pages/funds/FundAdvanceFormPage.vue": 2,
-      "src/pages/funds/FundAdvanceReceiptsPanel.vue": 1,
-      "src/pages/funds/FundCashReturnFormPage.vue": 2,
-      "src/pages/funds/FundPrincipalReturns.vue": 1,
-      "src/pages/funds/FundProjectCashReturns.vue": 1,
-      "src/pages/funds/NonOperatingIncomeFormPage.vue": 2,
-      "src/pages/funds/NonOperatingIncomesPanel.vue": 1,
-      "src/pages/general-procurement/GeneralProcurementDetailPage.vue": 7,
-      "src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue": 2,
-      "src/pages/login/AuthPageShell.vue": 15,
-      "src/pages/login/EmployeeApplicationPage.vue": 1,
-      "src/pages/organization/OrganizationManagementPage.vue": 14,
-      "src/pages/organization/components/EmployeeApplicationsCard.vue": 4,
-      "src/pages/organization/components/OrganizationRoleAdditionDrawer.vue": 1,
-      "src/pages/organization/components/OrganizationRoleRemovalDrawer.vue": 1,
-      "src/pages/organization/components/PersonnelDetailsDrawer.vue": 2,
-      "src/pages/payments/RegisteredPaymentExecutionPanel.vue": 8,
-      "src/pages/payments/components/PaymentDetailOverviewTab.vue": 7,
-      "src/pages/projects/ProjectExpenseApprovalDetailPage.vue": 2,
-      "src/pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue": 4,
-      "src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue": 2,
-      "src/pages/projects/components/OwnerContractPanel.vue": 5,
-      "src/pages/projects/components/ProjectCloseProfitPanel.vue": 8,
-      "src/pages/projects/components/ProjectFinancingQuotaPanel.vue": 12,
-      "src/pages/search/GlobalSearchPage.vue": 4,
-      "src/pages/settings/HandwrittenSignaturePage.vue": 2,
-      "src/pages/settings/SettingsPage.vue": 27,
-      "src/pages/settlement-templates/SettlementTemplateEditorPage.vue": 5,
-      "src/pages/settlement-templates/SettlementTemplateListPage.vue": 1,
-      "src/pages/settlement-templates/SettlementTemplateReadonlyPage.vue": 1,
-      "src/pages/settlements/HistoricalSettlementDraftPage.vue": 2,
-      "src/pages/settlements/SettlementDetailPage.vue": 9,
-      "src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue": 1,
-      "src/pages/spot-procurement/components/DirectSpotPaymentDialog.vue": 2,
-      "src/pages/spot-procurement/components/SpotProcurementSubmissionHistory.vue": 1
-    },
+    "legacyTokenAlias": {},
     "directTdVar": {
       "src/pages/contracts/ContractWorkCompletionSection.vue": 1,
       "src/pages/contracts/ExternalContractCreatePage.vue": 3,
       "src/pages/contracts/ExternalContractDetailPage.vue": 2,
       "src/pages/contracts/workbench/ContractWordEditor.vue": 3
     },
-    "nonstandardBreakpoints": {
-      "src/app/AdminLayout.vue": 1,
-      "src/app/WorkItemNotifications.vue": 4,
-      "src/app/approval-detail-layout.css": 2,
-      "src/app/business-layout.css": 1,
-      "src/app/responsive-layout.css": 1,
-      "src/components/BatchSelectionActionBar.vue": 1,
-      "src/components/BusinessActionPanel.vue": 1,
-      "src/components/BusinessMobileCards.vue": 1,
-      "src/components/BusinessNavigation.vue": 1,
-      "src/components/ContractFinancialBalances.vue": 1,
-      "src/components/ContractRelationshipLedger.vue": 1,
-      "src/components/JgActionBar.vue": 1,
-      "src/components/JgActionPageShell.vue": 1,
-      "src/components/JgContinuousApprovalBar.vue": 1,
-      "src/components/JgFullscreenActionPage.vue": 1,
-      "src/components/JgIdleLockDialog.vue": 1,
-      "src/components/JgInlineFileGallery.vue": 1,
-      "src/components/JgMobileStickyActionBar.vue": 1,
-      "src/components/LedgerExportDialog.vue": 1,
-      "src/components/PaymentConfirmationSummary.vue": 1,
-      "src/components/files/ContinuousPdfPreview.vue": 1,
-      "src/pages/business-parties/BusinessPartyCreatePage.vue": 1,
-      "src/pages/clearing/ClearingWorkbenchPage.vue": 1,
-      "src/pages/company-entities/CompanyEntityListPage.vue": 1,
-      "src/pages/contract-templates/LayoutSourceMappingPanel.vue": 1,
-      "src/pages/contracts/ContractListPage.vue": 1,
-      "src/pages/contracts/ContractTakeoverPage.vue": 1,
-      "src/pages/contracts/ContractWorkbenchPage.vue": 1,
-      "src/pages/contracts/components/ContractCounterpartyStatementDialog.vue": 1,
-      "src/pages/contracts/components/ContractWorkbenchClassificationHub.vue": 2,
-      "src/pages/contracts/components/FullContractLedgerPanel.vue": 2,
-      "src/pages/contracts/workbench/SimpleContractStep1Form.vue": 2,
-      "src/pages/corrections/FinancialCorrectionEntryPage.vue": 2,
-      "src/pages/expense-claims/ExpenseClaimWorkbenchPage.vue": 1,
-      "src/pages/fund-executions/FundExecutionWorkbenchPage.vue": 1,
-      "src/pages/fund-movements/CompanyTransferPage.vue": 1,
-      "src/pages/fund-movements/FundMovementPage.vue": 1,
-      "src/pages/funds/ExpenseClaimBatchPaymentPage.vue": 1,
-      "src/pages/general-procurement/GeneralProcurementWorkbenchPage.vue": 1,
-      "src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue": 1,
-      "src/pages/home/HomeActionGroups.vue": 1,
-      "src/pages/login/LoginPage.vue": 1,
-      "src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue": 1,
-      "src/pages/payments/PaymentDetailPage.vue": 1,
-      "src/pages/payments/PaymentListPage.vue": 2,
-      "src/pages/payments/RegisteredPaymentExecutionPanel.vue": 1,
-      "src/pages/payments/components/PaymentDetailOverviewTab.vue": 1,
-      "src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue": 1,
-      "src/pages/projects/ProjectOperatingTakeoverPage.vue": 1,
-      "src/pages/projects/components/AffiliateCompanyContractPanel.vue": 1,
-      "src/pages/projects/components/ConstructionEnterpriseDeductionDrawer.vue": 1,
-      "src/pages/projects/components/ConstructionEnterprisePaidDrawer.vue": 1,
-      "src/pages/projects/components/ConstructionEnterprisePaymentDialog.vue": 1,
-      "src/pages/settings/components/JgActiveSessionsPanel.vue": 1,
-      "src/pages/settlements/SettlementDetailPage.vue": 1,
-      "src/pages/settlements/components/FullSettlementLedgerPanel.vue": 2,
-      "src/pages/settlements/components/SettlementRecoveryLedgerPanel.vue": 1,
-      "src/pages/settlements/components/SettlementSignatureEvidencePanel.vue": 1,
-      "src/pages/spot-procurement/SpotProcurementDetailPage.vue": 1,
-      "src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue": 1,
-      "src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue": 1,
-      "src/pages/spot-procurement/components/PaymentApplicationStepper.vue": 1,
-      "src/pages/spot-procurement/components/PaymentApprovalDrawer.vue": 1,
-      "src/pages/spot-procurement/components/PaymentCompositionCard.vue": 2,
-      "src/pages/spot-procurement/components/PaymentCurrentTaskPanel.vue": 1,
-      "src/pages/spot-procurement/components/PaymentExecutionDrawer.vue": 1,
-      "src/pages/spot-procurement/components/PaymentTaskQueue.vue": 1
-    },
-    "deprecatedComponentImports": {
-      "src/pages/approval-center/ApprovalCenterPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/approval-center/ApprovalDocumentsPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/archives/ArchiveListPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/audit/AuditLogPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/business-parties/BusinessPartyCreatePage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/business-parties/BusinessPartyEditorPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/business-parties/BusinessPartyListPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/clearing/ClearingWorkbenchPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/clearing/GlobalInvoiceWorkbenchPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/company-entities/CompanyEntityListPage.vue": [
-        "BusinessPageHeader",
-        "BusinessTableToolbar"
-      ],
-      "src/pages/contract-templates/ContractNumberRuleReadonlyPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/contract-templates/ContractScenarioReadonlyPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/contract-templates/ContractTemplateReadonlyDetailPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/contract-templates/ContractTemplateReadonlyListPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/contract-templates/LayoutTemplateEditorPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/contract-templates/LayoutTemplateReadonlyPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/contract-templates/StandardClauseReadonlyPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/contracts/ContractDetailPage.vue": [
-        "JgActionBar",
-        "JgApprovalTimeline"
-      ],
-      "src/pages/contracts/ContractListPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/corrections/FinancialCorrectionEntryPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/delegations/DelegationListPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/fund-flow/FundFlowPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/fund-movements/CompanyTransferPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/fund-movements/FundMovementPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/funds/ExpenseClaimBatchPaymentPage.vue": [
-        "YuanMoneyInput"
-      ],
-      "src/pages/general-procurement/components/GeneralProcurementPaymentDialog.vue": [
-        "YuanMoneyInput"
-      ],
-      "src/pages/home/HomePage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/organization/EmployeeManagementPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/payments/PaymentDetailPage.vue": [
-        "BusinessDetailHeader",
-        "MoneyInput"
-      ],
-      "src/pages/payments/PaymentListPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/payments/PaymentWorkbenchPage.vue": [
-        "BusinessPageHeader",
-        "MoneyInput"
-      ],
-      "src/pages/project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/projects/HistoryExpensePage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/projects/ProjectExpenseApprovalDetailPage.vue": [
-        "BusinessPageHeader",
-        "MoneyInput"
-      ],
-      "src/pages/projects/ProjectOperatingTakeoverPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/projects/ProjectRosterPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/settings/SettingsPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/settlement-templates/SettlementTemplateEditorPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/settlement-templates/SettlementTemplateListPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/settlement-templates/SettlementTemplateReadonlyPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/settlements/HistoricalSettlementDraftPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/settlements/SettlementDetailPage.vue": [
-        "BusinessDetailHeader"
-      ],
-      "src/pages/settlements/SignedContractSettlementPage.vue": [
-        "BusinessPageHeader"
-      ],
-      "src/pages/spot-procurement/SpotProcurementDetailPage.vue": [
-        "BusinessDetailHeader"
-      ],
-      "src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue": [
-        "BusinessStatusText"
-      ],
-      "src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue": [
-        "BusinessHelp",
-        "BusinessPageHeader",
-        "BusinessTableToolbar"
-      ],
-      "src/pages/spot-procurement/components/PaymentCurrentTaskPanel.vue": [
-        "BusinessStatusText"
-      ],
-      "src/pages/spot-procurement/components/PaymentTaskQueue.vue": [
-        "BusinessStatusText"
-      ],
-      "src/pages/spot-procurement/components/SpotProcurementPaymentTabPanel.vue": [
-        "BusinessStatusText"
-      ],
-      "src/pages/temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue": [
-        "MoneyInput"
-      ],
-      "src/pages/temporary-contract-advances/TemporaryContractAdvanceListPage.vue": [
-        "MoneyInput"
-      ]
-    },
+    "nonstandardBreakpoints": {},
+    "deprecatedComponentImports": {},
     "pagesMissingResponsiveSkeleton": [
       "src/pages/contract-templates/ContractTemplateReadonlyListPage.vue",
       "src/pages/contracts/ExternalContractCreatePage.vue",

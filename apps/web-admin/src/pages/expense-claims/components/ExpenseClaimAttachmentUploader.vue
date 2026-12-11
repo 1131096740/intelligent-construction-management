@@ -216,7 +216,7 @@ async function handleUploadChange(files: UploadFile[]) {
   gap: var(--jg-space-sm);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .expense-uploader__controls {
     grid-template-columns: minmax(0, 1fr);
   }

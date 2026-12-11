@@ -370,6 +370,7 @@
 
       <t-loading
         v-if="detailLoading"
+        :delay="200"
         text="正在读取历史合同接管资料"
       />
 
@@ -1784,7 +1785,7 @@ onMounted(async () => {
 .finance-badge { margin-inline-start: var(--jg-space-xs); color: var(--jg-color-success); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-regular); }
 .bottom-actions { justify-content: flex-end; padding: var(--jg-space-md) var(--jg-space-lg);
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .opening-fields, .summary-grid { grid-template-columns: minmax(0, 1fr); }
   .takeover-header { padding: var(--jg-space-sm); }
 }

@@ -1,6 +1,6 @@
 <template>
   <section class="approval-documents jg-responsive-ledger">
-    <BusinessPageHeader title="审批单留存" />
+    <JgPageHeader title="审批单留存" />
     <JgLedgerCard
       class="document-records"
       title="已审批单据"
@@ -434,7 +434,7 @@ import {
 } from "../../api/approval-forms.api";
 import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";

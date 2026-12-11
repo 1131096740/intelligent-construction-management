@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess } from "../../../lib/feedback-toast";
+import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 import { fetchActiveCompanyEntities } from "../../../api/company-entity.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import {
@@ -113,6 +114,39 @@ function prefillLineFromProcurement(line: SpotProcurementLineReadModel): Editabl
   };
 }
 
+const initialFormSnapshot = ref("");
+function serializeDialogForm(): string {
+  return JSON.stringify({
+    paymentType: form.paymentType,
+    merchantName: form.merchantName,
+    payeeName: form.payeeName,
+    merchantPayeeMismatchNote: form.merchantPayeeMismatchNote,
+    requestedAmountYuan: form.requestedAmountYuan,
+    payerAccountKind: form.payerAccountKind,
+    payerCompanyEntityId: form.payerCompanyEntityId,
+    paymentMethod: form.paymentMethod,
+    accountName: form.accountName,
+    bankName: form.bankName,
+    accountNumber: form.accountNumber,
+    channelNote: form.channelNote,
+    paymentNote: form.paymentNote,
+    actualLines: form.actualLines,
+    attachmentIds: uploadedAttachments.value.map((item) => item.fileId)
+  });
+}
+const hasUnsavedChanges = computed(
+  () =>
+    props.visible &&
+    !busy.value &&
+    !uploading.value &&
+    Boolean(initialFormSnapshot.value) &&
+    serializeDialogForm() !== initialFormSnapshot.value
+);
+const unsavedGuard = useUnsavedChangesGuard({
+  isDirty: hasUnsavedChanges,
+  message: "零星材料付款弹窗中有未保存的填写内容，关闭后将丢失，确定要离开吗？"
+});
+
 function initFromProps() {
   errorMessage.value = "";
   uploadedAttachments.value = [];
@@ -133,6 +167,8 @@ function initFromProps() {
   form.paymentNote = "";
   form.actualLines = props.lines.map(prefillLineFromProcurement);
   recomputeTotalFromLines();
+  unsavedGuard.resetSubmitted();
+  initialFormSnapshot.value = serializeDialogForm();
 }
 
 watch(
@@ -263,7 +299,7 @@ async function onUploadChange(files: UploadFile[]) {
       category: "merchant_quote"
     });
     uploadFiles.value = [];
-    MessagePlugin.success(`已上传附件：${raw.name}`);
+    toastSuccess(`已上传附件：${raw.name}`);
   } catch (error) {
     errorMessage.value = formatUnknownApiError(error, "上传付款附件失败");
     uploadFiles.value = [];
@@ -276,8 +312,10 @@ function removeUploadedAttachment(index: number) {
   uploadedAttachments.value.splice(index, 1);
 }
 
-function close() {
+async function close() {
   if (busy.value || uploading.value) return;
+  const allow = await unsavedGuard.requestClose();
+  if (!allow) return;
   emit("update:visible", false);
 }
 
@@ -374,7 +412,8 @@ async function submit(submitImmediately: boolean) {
       actualLines,
       submitImmediately
     });
-    MessagePlugin.success(
+    unsavedGuard.markSubmitted();
+    toastSuccess(
       submitImmediately ? "零星材料付款已直接提交 4 岗并联审批" : "零星材料付款草稿已保存"
     );
     emit("update:visible", false);
@@ -680,7 +719,7 @@ async function submit(submitImmediately: boolean) {
   gap: var(--jg-space-xs);
   padding: var(--jg-space-sm);
   border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
 }
 .lines-section__head {
   display: flex;
@@ -711,7 +750,7 @@ async function submit(submitImmediately: boolean) {
   justify-content: space-between;
   padding: var(--jg-space-xs) var(--jg-space-sm);
   border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-sm);
+  border-radius: var(--jg-radius-control);
 }
 .dialog-actions {
   display: flex;

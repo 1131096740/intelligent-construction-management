@@ -1,6 +1,6 @@
 <template>
   <section class="party-detail-page jg-responsive-flow">
-    <BusinessPageHeader :title="partyName">
+    <JgPageHeader :title="partyName">
       <template #actions>
         <t-button
           v-if="canMaintain"
@@ -15,7 +15,7 @@
         </t-button>
         <t-button variant="text" size="small" @click="returnToPartyList">返回档案</t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <BusinessFeedback v-if="message && !editVisible && !statusVisible" state="error" title="合作单位操作失败" :description="message" />
     <BusinessFeedback v-if="loading && !party" state="loading" title="正在读取合作单位" description="正在加载企业资料和版本历史。" />
@@ -115,7 +115,7 @@
 import { computed, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgCopyText from "../../components/JgCopyText.vue";
 import { formatUnknownApiError } from "../../api/error-message";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
@@ -329,7 +329,7 @@ async function savePartyStatusWithCapability(partyId: string, isActive: boolean,
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
 .party-facts {

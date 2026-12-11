@@ -137,6 +137,7 @@
     </t-alert>
     <t-loading
       v-if="loading"
+      :delay="200"
       text="正在读取合同资料"
     />
     <template v-else-if="editable">
@@ -347,7 +348,7 @@ function confirmImport() {
 .workbench-step { display: grid; gap: var(--jg-space-md); min-width: 0; }
 .bottom-actions { justify-content: flex-end; padding: var(--jg-space-md) var(--jg-space-lg);
   background: var(--jg-color-bg-panel); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .workbench-header { padding: var(--jg-space-sm); }
   .workbench-title { flex-basis: 100%; }
   .workbench-title h1 { font-size: var(--jg-font-size-section-title); }

@@ -1,7 +1,7 @@
 import { chinaDateTimeInput } from "@jiangkong/shared-domain";
 import type { SpotProcurementPaymentDetailReadModel } from "../../api/spot-procurement.api";
 import type { DetailActionReadModel } from "@jiangkong/shared-domain";
-import type { BusinessStatusSemantic } from "../../components/business-status-text.config";
+import type { BusinessStatusSemantic } from "../../components/jg-status-tag.config";
 import type { SpotPaymentCurrentTask } from "../../api/spot-procurement.api";
 import type {
   SpotProcurementPaymentChannelReadModel,

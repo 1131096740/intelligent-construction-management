@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DetailActionReadModel } from "@jiangkong/shared-domain";
 import { computed, ref } from "vue";
+import JgActionButton from "./JgActionButton.vue";
 import SensitiveActionDialog from "./SensitiveActionDialog.vue";
 import {
   toBusinessDraftActionItems,
@@ -98,14 +99,15 @@ async function executeAction(values: { reason: string; password: string }) {
       :key="action.key"
       class="business-draft-action__item"
     >
-      <t-button
+      <JgActionButton
         theme="danger"
         :disabled="!action.enabled || loading"
+        :disabled-reason="loading ? '正在提交操作，请稍候' : !action.enabled ? (action.disabledReason || '当前状态暂不可执行此操作') : ''"
         :loading="loading && selectedAction?.key === action.key"
         @click="selectAction(action)"
       >
         {{ action.label }}
-      </t-button>
+      </JgActionButton>
     </div>
   </section>
 

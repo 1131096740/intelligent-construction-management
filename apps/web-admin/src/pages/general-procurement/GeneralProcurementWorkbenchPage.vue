@@ -42,7 +42,7 @@ import ProcurementDraftDrawer from "./components/ProcurementDraftDrawer.vue";
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 const loading = ref(true);
 const error = ref("");
 const rows = ref<ProcurementListItem[]>([]);
@@ -1025,7 +1025,7 @@ onMounted(() => void load(currentPage.value));
   font-size: var(--jg-font-size-meta);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .procurement-filters .procurement-filters__project,
   .procurement-filters .procurement-filters__keyword,
   .procurement-filters label {

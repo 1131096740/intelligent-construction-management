@@ -1,6 +1,6 @@
 <template>
   <section class="template-reading-page jg-responsive-ledger">
-    <BusinessPageHeader
+    <JgPageHeader
       title="标准条款库"
       description="查看合同可使用的已发布标准条款。"
     >
@@ -19,7 +19,7 @@
           返回模板库
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
     <t-alert
       v-if="message"
       theme="error"
@@ -83,7 +83,7 @@
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
 import TemplateReadingResults from "./TemplateReadingResults.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import { useRouter } from "vue-router";
 import { onMounted, ref } from "vue";
 import {

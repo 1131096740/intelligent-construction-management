@@ -27,12 +27,15 @@ import {
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
-import MoneyInput from "../../components/MoneyInput.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 
 const route = useRoute();
 const router = useRouter();
@@ -763,6 +766,22 @@ type PendingExpenseConversionReview = {
 const pendingExpenseReview = ref<PendingExpenseConversionReview | null>(null);
 const expenseReviewDialogError = ref("");
 
+useUnsavedChangesGuard({
+  isDirty: computed(() =>
+    Boolean(
+      approveComment.value.trim() ||
+      approveSelfReason.value.trim() ||
+      execNote.value.trim() ||
+      bindContractId.value ||
+      bindNote.value.trim() ||
+      refundExecutionId.value ||
+      refundReason.value.trim() ||
+      expenseReason.value.trim()
+    )
+  ),
+  message: "当前待补合同暂付款办理表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
+});
+
 const execDialogFacts = computed<SensitiveActionFact[]>(() => {
   if (!item.value) return [];
   return [
@@ -1202,11 +1221,15 @@ onMounted(() => {
                 value-type="YYYY-MM-DD"
               />
             </div>
-            <MoneyInput
-              v-model="reviseAmountYuan"
-              label="修订后申请金额"
-              required
-            />
+            <div class="field-group">
+              <span class="jg-field-label">修订后申请金额<span class="jg-required-mark" aria-hidden="true">*</span></span>
+              <JgMoneyInput
+                v-model="reviseAmountYuan"
+                unit="yuan"
+                aria-label="修订后申请金额"
+                required
+              />
+            </div>
           </div>
           <div class="field-group">
             <span class="field-label">急付依据附件</span>
@@ -1295,10 +1318,14 @@ onMounted(() => {
               v-if="isFinalApprovalNode"
               class="two-col"
             >
-              <MoneyInput
-                v-model="approveAmountYuan"
-                label="最终批准金额（可调减，不可高于申请额）"
-              />
+              <div class="field-group">
+                <span class="jg-field-label">最终批准金额（可调减，不可高于申请额）</span>
+                <JgMoneyInput
+                  v-model="approveAmountYuan"
+                  unit="yuan"
+                  aria-label="最终批准金额（可调减，不可高于申请额）"
+                />
+              </div>
             </div>
             <div class="field-group">
               <span class="field-label">审批意见（同意可选，退回或驳回必填）</span>
@@ -1427,11 +1454,15 @@ onMounted(() => {
                 value-type="YYYY-MM-DD"
               />
             </div>
-            <MoneyInput
-              v-model="execAmountYuan"
-              label="本次实际付款金额"
-              required
-            />
+            <div class="field-group">
+              <span class="jg-field-label">本次实际付款金额<span class="jg-required-mark" aria-hidden="true">*</span></span>
+              <JgMoneyInput
+                v-model="execAmountYuan"
+                unit="yuan"
+                aria-label="本次实际付款金额"
+                required
+              />
+            </div>
           </div>
           <div class="field-group">
             <span class="field-label">银行打款回单凭证 *</span>
@@ -1553,11 +1584,15 @@ onMounted(() => {
                   title="合同预付款 30% 红警提示"
                   :message="`本次转挂后该合同累计预付款将达 ${bindWarningPreview.projectedAdvanceText}（占合同总额 ${bindWarningPreview.ratioText}，高于 30% 红警线 ${bindWarningPreview.thresholdText}）。系统允许在合同总额内继续转挂，但会留痕标记红警。`"
                 />
-                <MoneyInput
-                  v-model="bindAmountYuan"
-                  label="本次转挂金额（可全额或分批转挂）"
-                  required
-                />
+                <div class="field-group">
+                  <span class="jg-field-label">本次转挂金额（可全额或分批转挂）<span class="jg-required-mark" aria-hidden="true">*</span></span>
+                  <JgMoneyInput
+                    v-model="bindAmountYuan"
+                    unit="yuan"
+                    aria-label="本次转挂金额（可全额或分批转挂）"
+                    required
+                  />
+                </div>
                 <div class="field-group">
                   <span class="field-label">转挂核销说明 *</span>
                   <t-textarea
@@ -1568,14 +1603,15 @@ onMounted(() => {
                   />
                 </div>
                 <div class="action-row">
-                  <t-button
+                  <JgActionButton
                     theme="primary"
                     :loading="bindSubmitting"
                     :disabled="!selectedBindContract"
+                    :disabled-reason="!selectedBindContract ? (detail.bindableContracts.length ? '请先在上方选择目标已生效正式合同' : '当前项目下尚无同付款主体公司的已生效正式合同，暂不可转挂') : ''"
                     @click="openBindConfirmDialog"
                   >
                     确认转挂为合同预付款
-                  </t-button>
+                  </JgActionButton>
                 </div>
               </div>
               <t-alert
@@ -1619,11 +1655,15 @@ onMounted(() => {
                       value-type="YYYY-MM-DD"
                     />
                   </div>
-                  <MoneyInput
-                    v-model="refundAmountYuan"
-                    label="本次退款金额"
-                    required
-                  />
+                  <div class="field-group">
+                    <span class="jg-field-label">本次退款金额<span class="jg-required-mark" aria-hidden="true">*</span></span>
+                    <JgMoneyInput
+                      v-model="refundAmountYuan"
+                      unit="yuan"
+                      aria-label="本次退款金额"
+                      required
+                    />
+                  </div>
                 </div>
                 <div class="field-group">
                   <span class="field-label">银行退款回单凭证 *</span>
@@ -1697,11 +1737,15 @@ onMounted(() => {
                       :options="TEMPORARY_ADVANCE_EXPENSE_CATEGORY_OPTIONS.map((o) => ({ label: o.label, value: o.value }))"
                     />
                   </div>
-                  <MoneyInput
-                    v-model="expenseAmountYuan"
-                    label="转无合同费用金额"
-                    required
-                  />
+                  <div class="field-group">
+                    <span class="jg-field-label">转无合同费用金额<span class="jg-required-mark" aria-hidden="true">*</span></span>
+                    <JgMoneyInput
+                      v-model="expenseAmountYuan"
+                      unit="yuan"
+                      aria-label="转无合同费用金额"
+                      required
+                    />
+                  </div>
                 </div>
                 <div class="field-group">
                   <span class="field-label">不再补签合同原因 *</span>
@@ -2030,6 +2074,17 @@ onMounted(() => {
       :loading="refundSubmitting"
       :error="refundDialogError"
       @confirm="confirmRecordRefund"
+    />
+    <JgMobileStickyActionBar
+      :visible="Boolean(item && approval?.canApprove)"
+      :summary-label="`暂付款审批 · ${approval?.currentNodeName ?? ''}`"
+      primary-label="同意通过"
+      :secondary-label="approval?.canReturn ? '退回修订' : '驳回申请'"
+      :show-secondary="Boolean(approval?.canReturn || approval?.canReject)"
+      :primary-loading="approveSubmitting"
+      :secondary-loading="approveSubmitting"
+      @primary="openMainApprovalConfirm('approve')"
+      @secondary="openMainApprovalConfirm(approval?.canReturn ? 'return_to_applicant' : 'reject')"
     />
   </div>
 </template>

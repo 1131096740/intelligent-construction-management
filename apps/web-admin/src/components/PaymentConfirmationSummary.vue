@@ -146,7 +146,7 @@ const missingItems = computed(() => normalizedItems.value.filter((item) => item.
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1023px) {
   .payment-confirmation-summary dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

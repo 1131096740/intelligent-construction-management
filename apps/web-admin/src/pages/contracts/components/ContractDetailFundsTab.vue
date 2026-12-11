@@ -54,10 +54,10 @@
           <b>{{ item.amount }}</b>
         </div>
       </div>
-      <EmptyBusinessState
+      <JgResultState
         v-else
-        title="暂无资金记录"
-        description="结算生效或发生实付后，将在此按时间展示资金链记录。"
+        empty-title="暂无资金记录"
+        empty-description="结算生效或发生实付后，将在此按时间展示资金链记录。"
       />
     </section>
 
@@ -85,10 +85,10 @@
           />
         </template>
       </t-table>
-      <EmptyBusinessState
+      <JgResultState
         v-else
-        title="暂无结算记录"
-        description="基于当前合同版本创建结算后，将在此显示关联记录。"
+        empty-title="暂无结算记录"
+        empty-description="基于当前合同版本创建结算后，将在此显示关联记录。"
       />
     </section>
 
@@ -116,17 +116,17 @@
           />
         </template>
       </t-table>
-      <EmptyBusinessState
+      <JgResultState
         v-else
-        title="暂无付款记录"
-        description="基于生效结算创建付款申请后，将在此显示关联记录。"
+        empty-title="暂无付款记录"
+        empty-description="基于生效结算创建付款申请后，将在此显示关联记录。"
       />
     </section>
   </section>
 </template>
 
 <script setup lang="ts">
-import EmptyBusinessState from "../../../components/EmptyBusinessState.vue";
+import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import {
   contractPaymentLedgerColumns,
@@ -171,7 +171,7 @@ defineEmits<{
 }
 
 .money-summary-item span {
-  color: var(--jg-text-muted);
+  color: var(--jg-color-text-muted);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-regular);
 }

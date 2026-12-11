@@ -1,7 +1,7 @@
 import { hasBillPrice, normalizeNotionBill, notionBillTaxRates } from "@jiangkong/shared-domain";
 import { computed, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import {
   createSimpleContractDraft, deleteSimpleContractFile, exportSimpleBillXlsx, fetchSimpleContractWorkbench, generateRichBody,
   getRichBody, importSimpleBillXlsx, listSimpleContractProjects, saveSimpleContractWorkbench, SimpleWorkbenchApiError,
@@ -513,7 +513,7 @@ export function useSimpleContractWorkbench() {
     const allowed = files.filter(file => /\.(pdf|jpe?g|png|webp)$/iu.test(file.name));
     pendingFiles.value = [...pendingFiles.value, ...allowed.map(file => ({ id: crypto.randomUUID(), purpose, file }))];
     if (allowed.length && id.value) void run("file", uploadPending);
-    if (allowed.length !== files.length) MessagePlugin.error("请选择 PDF、JPG、PNG 或 WebP 附件");
+    if (allowed.length !== files.length) toastError("请选择 PDF、JPG、PNG 或 WebP 附件");
   }
 
   function removeFile(fileId: string) {
@@ -558,7 +558,7 @@ export function useSimpleContractWorkbench() {
         if (submission?.coordinates !== coordinates) submission = { coordinates, key: crypto.randomUUID() };
         return submission.key;
       });
-      MessagePlugin.success(`合同审批已发起，${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
+      toastSuccess(`合同审批已发起，${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
       submitted.value = true;
       if (details.value) await router.push(details.value);
     });

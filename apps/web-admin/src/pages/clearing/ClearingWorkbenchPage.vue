@@ -4,7 +4,7 @@ import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@j
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { MessagePlugin } from "tdesign-vue-next";
 
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import ContractRelationshipLedger from "../../components/ContractRelationshipLedger.vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -70,7 +70,7 @@ const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
 const route = useRoute();
 const router = useRouter();
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
 const keyword = ref("");
 const statusFilter = ref("");
@@ -788,7 +788,7 @@ function formatDate(value: string | null) {
 
 <template>
   <section class="clearing-workbench jg-responsive-detail">
-    <BusinessPageHeader title="施工企业扣款对账">
+    <JgPageHeader title="施工企业扣款对账">
       <template #actions>
         <t-button
           v-if="capabilities.prepare"
@@ -799,7 +799,7 @@ function formatDate(value: string | null) {
           新建扣款对账事项
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="errorMessage"
@@ -1319,7 +1319,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .card-fields { display: grid; gap: var(--jg-space-xs); margin: var(--jg-space-sm) 0; }
 .card-fields > div { display: flex; justify-content: space-between; gap: var(--jg-space-sm); }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .desktop-tables { display: none; }
   .clearing-filter-project,
   .clearing-mobile-case-picker { width: 100%; }

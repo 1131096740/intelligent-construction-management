@@ -94,6 +94,7 @@ function handleClick(event: MouseEvent) {
 
 <style scoped>
 .jg-business-help {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -127,6 +128,17 @@ function handleClick(event: MouseEvent) {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
   line-height: var(--jg-line-height-body);
+}
+
+@media (max-width: 767px) {
+  .jg-business-help::before {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
 }
 
 @media (pointer: coarse) {

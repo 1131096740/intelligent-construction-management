@@ -285,9 +285,25 @@ function handleClick(event: MouseEvent) {
 
 @media (max-width: 767px), (pointer: coarse) {
   .jg-business-link--button-primary,
-  .jg-business-link--button-outline {
+  .jg-business-link--button-outline,
+  .jg-business-link--button-text {
     min-height: 44px;
+    min-width: 44px;
     height: auto;
+  }
+
+  .jg-business-link--link:not(.jg-business-link--mono) {
+    position: relative;
+  }
+
+  .jg-business-link--link:not(.jg-business-link--mono)::before {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    min-width: 44px;
+    width: 100%;
+    min-height: 44px;
+    transform: translate(-50%, -50%);
   }
 }
 </style>

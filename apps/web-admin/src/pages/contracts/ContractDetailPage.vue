@@ -67,13 +67,14 @@
         >
           前往合同台账查看
         </t-button>
-        <t-button
+        <JgActionButton
           variant="text"
           :disabled="detailLoading || !contractDetail"
+          :disabled-reason="detailLoading ? '正在读取合同详情，请稍候' : !contractDetail ? '合同详情尚未加载' : ''"
           @click="openAuditTab"
         >
           审计记录
-        </t-button>
+        </JgActionButton>
       </template>
       </JgDetailHeader>
     </template>
@@ -219,9 +220,11 @@
           <header class="section-heading">
             <h2>合同变更与完工</h2>
           </header>
-          <JgActionBar
+          <div
             v-if="canDraftSupplement"
-            label="合同变更与补充协议"
+            class="jg-responsive-actions"
+            role="group"
+            aria-label="合同变更与补充协议"
           >
             <t-button
               variant="outline"
@@ -236,7 +239,7 @@
               :open-requested="route.query.signedChange === '1'"
             />
             <EffectiveContractTaxFacts :version-id="contractDetail.contractVersionId" />
-          </JgActionBar>
+          </div>
           <ContractWorkCompletionSection
             :key="contractDetail.contractVersionId"
             :version-id="contractDetail.contractVersionId"
@@ -338,7 +341,11 @@
                   />
                 </label>
               </div>
-              <JgActionBar label="合同审批操作">
+              <div
+                class="jg-responsive-actions"
+                role="group"
+                aria-label="合同审批操作"
+              >
                 <t-button
                   v-if="isContractActionEnabled('submit_approval') && !contractDetail.canEditInSimpleWorkbench"
                   theme="primary"
@@ -364,7 +371,7 @@
                 >
                   驳回
                 </t-button>
-              </JgActionBar>
+              </div>
             </div>
 
             <div
@@ -461,11 +468,16 @@
           <header class="section-heading">
             <h2>审批进度</h2>
           </header>
-          <JgApprovalTimeline :items="contractApprovalTimelineView" />
-          <EmptyBusinessState
+          <section
+            class="jg-approval-timeline"
+            aria-label="审批历程"
+          >
+            <ApprovalTimeline :items="contractApprovalTimelineView" />
+          </section>
+          <JgResultState
             v-if="!contractApprovalTimelineView.length"
-            title="暂无审批记录"
-            description="审批流程开始后，将在此显示节点处理记录。"
+            empty-title="暂无审批记录"
+            empty-description="审批流程开始后，将在此显示节点处理记录。"
           />
         </section>
         <MultiDutySmsStatusPanel
@@ -701,10 +713,10 @@
             </div>
           </header>
           <JgAttachmentPanel :files="contractEvidenceFilesView" />
-          <EmptyBusinessState
+          <JgResultState
             v-if="!contractEvidenceFilesView.length"
-            title="暂无归档资料"
-            description="盖章合同上传并关联后，将在此显示文件状态和下载能力。"
+            empty-title="暂无归档资料"
+            empty-description="盖章合同上传并关联后，将在此显示文件状态和下载能力。"
           />
         </section>
       </section>
@@ -749,11 +761,16 @@
               <p>按发生顺序保留审批节点、处理人和意见。</p>
             </div>
           </header>
-          <JgApprovalTimeline :items="contractApprovalTimelineView" />
-          <EmptyBusinessState
+          <section
+            class="jg-approval-timeline"
+            aria-label="审批历程"
+          >
+            <ApprovalTimeline :items="contractApprovalTimelineView" />
+          </section>
+          <JgResultState
             v-if="!contractApprovalTimelineView.length"
-            title="暂无审批记录"
-            description="审批流程开始后，将在此显示节点处理记录。"
+            empty-title="暂无审批记录"
+            empty-description="审批流程开始后，将在此显示节点处理记录。"
           />
         </section>
       </section>
@@ -891,16 +908,18 @@
       :business-id="contractDetail?.contractVersionId"
       :refresh-key="JSON.stringify(contractDetail)"
     />
-    <JgMobileStickyActionBar
-      :visible="Boolean(contractDetail && contractReviewActionEnabled())"
-      summary-label="合同审批办理"
-      primary-label="通过"
-      secondary-label="驳回"
-      :primary-loading="archiveActionBusy === 'reviewApproval'"
-      :secondary-loading="archiveActionBusy === 'reviewApproval'"
-      @primary="requestContractReview('approve')"
-      @secondary="requestContractReview('reject')"
-    />
+    <template #mobile-sticky>
+      <JgMobileStickyActionBar
+        :visible="Boolean(contractDetail && contractReviewActionEnabled())"
+        summary-label="合同审批办理"
+        primary-label="通过"
+        secondary-label="驳回"
+        :primary-loading="archiveActionBusy === 'reviewApproval'"
+        :secondary-loading="archiveActionBusy === 'reviewApproval'"
+        @primary="requestContractReview('approve')"
+        @secondary="requestContractReview('reject')"
+      />
+    </template>
   </JgApprovalDetailShell>
 </template>
 
@@ -921,6 +940,7 @@ import ApprovalDocumentDownload from "../../components/approval/ApprovalDocument
 import type { BusinessEntryDraftPayload, BusinessEntryFrozenSnapshot, ContractDetailReadModel } from "@jiangkong/shared-domain";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContractDiffView from "../../components/JgContractDiffView.vue";
@@ -935,6 +955,7 @@ import { downloadContractArchiveBundle, getArchiveBundleCapability } from "../..
 import { fetchSimpleContractFile, type ContractDetailResponse } from "../../api/contract-detail.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { fetchContractCounterpartyScan, fetchContractRichBodyPdfBlob } from "../../api/contract-workbench.api";
 import {
   confirmContractArchive,
@@ -977,10 +998,9 @@ import { useAuthStore } from "../../auth/auth.store";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessEntryGrid from "../../components/BusinessEntryGrid.vue";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
-import JgApprovalTimeline from "../../components/JgApprovalTimeline.vue";
+import JgResultState from "../../components/JgResultState.vue";
+import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
-import JgActionBar from "../../components/JgActionBar.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import JgTaskCard from "../../components/JgTaskCard.vue";
@@ -3589,6 +3609,21 @@ onBeforeUnmount(() => {
   closeDocumentPreview();
   detailRequestId += 1;
   clearContractActionTransientState();
+});
+
+useUnsavedChangesGuard({
+  isDirty: computed(() =>
+    Boolean(
+      contractArchiveForm.approvalComment.trim() ||
+      contractArchiveForm.selfReviewReason.trim() ||
+      contractArchiveForm.ownerContractRiskConfirmed ||
+      contractArchiveUploadFiles.value.length ||
+      contractFinalUploadFiles.value.length ||
+      finalUploadConfirmations.value.length ||
+      finalArchiveConfirmations.value.length
+    )
+  ),
+  message: "当前合同审批或归档表单有尚未提交的内容，离开后已填写的信息将丢失，确定要离开吗？"
 });
 </script>
 

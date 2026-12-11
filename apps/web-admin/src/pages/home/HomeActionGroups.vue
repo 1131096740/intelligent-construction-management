@@ -94,7 +94,7 @@ const emit = defineEmits<{ open: [path: string]; viewAll: [key: string] }>();
 .home-action-group__item:hover span { color: var(--jg-color-brand); text-decoration: underline; }
 .home-action-group__empty { margin: 0; color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .home-action-group__footer { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-sm); border-top: var(--jg-border-width-base) solid var(--jg-color-border); padding-top: var(--jg-space-xs); }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .home-action-groups__grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

@@ -53,6 +53,7 @@ interface AuthState {
   refreshToken: string | null;
   cookieMode: boolean;
   user: AuthUser | null;
+  sessionExpired: boolean;
 }
 
 export class AuthRequestError extends Error {
@@ -201,7 +202,8 @@ export const useAuthStore = defineStore("auth", {
     accessToken: null,
     refreshToken: null,
     cookieMode: false,
-    user: null
+    user: null,
+    sessionExpired: false
   }),
   getters: {
     isAuthenticated: (state) => Boolean(state.accessToken && state.user)
@@ -245,6 +247,7 @@ export const useAuthStore = defineStore("auth", {
       this.refreshToken = session.cookieMode ? null : (session.refreshToken ?? null);
       this.cookieMode = Boolean(session.cookieMode);
       this.user = session.user;
+      this.sessionExpired = false;
     },
     syncFromStorageEvent(newValue: string | null) {
       const previousUserId = this.user?.id ?? null;
@@ -253,6 +256,7 @@ export const useAuthStore = defineStore("auth", {
         this.refreshToken = null;
         this.cookieMode = false;
         this.user = null;
+        this.sessionExpired = false;
         clearAllApiReadCaches();
         clearApprovalQueueEntries();
         return;
@@ -265,6 +269,7 @@ export const useAuthStore = defineStore("auth", {
       this.refreshToken = session.cookieMode ? null : (session.refreshToken ?? null);
       this.cookieMode = Boolean(session.cookieMode);
       this.user = session.user;
+      this.sessionExpired = false;
       if (previousUserId && previousUserId !== session.user.id) {
         clearAllApiReadCaches();
         clearApprovalQueueEntries();
@@ -297,11 +302,20 @@ export const useAuthStore = defineStore("auth", {
       crossTabSyncCleanupByWindow.set(win, cleanup);
       return cleanup;
     },
+    markSessionExpired() {
+      this.accessToken = null;
+      this.refreshToken = null;
+      this.cookieMode = false;
+      this.sessionExpired = true;
+      clearAllApiReadCaches();
+      this.persist();
+    },
     clearSession() {
       this.accessToken = null;
       this.refreshToken = null;
       this.cookieMode = false;
       this.user = null;
+      this.sessionExpired = false;
       clearAllApiReadCaches();
       clearApprovalQueueEntries();
       this.persist();
@@ -314,6 +328,7 @@ export const useAuthStore = defineStore("auth", {
       this.refreshToken = useCookieOnly ? null : result.tokens.refreshToken;
       const user = normalizeUser(result.user);
       this.user = user;
+      this.sessionExpired = false;
       clearAllApiReadCaches();
       if (!previousUserId || previousUserId !== user.id) {
         clearApprovalQueueEntries();
@@ -409,6 +424,7 @@ export const useAuthStore = defineStore("auth", {
           this.accessToken = result.tokens.accessToken;
           this.cookieMode = nextCookieOnly;
           this.refreshToken = nextCookieOnly ? null : result.tokens.refreshToken;
+          this.sessionExpired = false;
           this.persist();
           return true;
         } catch {

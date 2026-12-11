@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import BusinessMobileCards from "../../components/BusinessMobileCards.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
 import ApprovalSelfReviewFields from "../../components/ApprovalSelfReviewFields.vue";
 import { buildApprovalSelfReviewPayload } from "../../components/approval-self-review.config";
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useRoute, useRouter } from "vue-router";
 import { MessagePlugin } from "tdesign-vue-next";
 
@@ -785,16 +787,7 @@ function openMobileCase(caseRef: string) {
   if (row) void openCase(row);
 }
 
-const mobileMedia =
-  typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? window.matchMedia("(max-width: 720px)")
-    : undefined;
-const isMobile = ref(mobileMedia?.matches ?? false);
-const updateIsMobile = (event: MediaQueryListEvent) => {
-  isMobile.value = event.matches;
-};
-mobileMedia?.addEventListener("change", updateIsMobile);
-onBeforeUnmount(() => mobileMedia?.removeEventListener("change", updateIsMobile));
+const isMobile = useCompactViewport();
 
 const createDrawerVisible = ref(false);
 function openCreateDrawer() {
@@ -1054,14 +1047,15 @@ function statusTone(row: FundExecutionCaseListItem) {
             message="反向执行只选择原业务事项和相反方向的银行流水，不提供重新分类入口。"
           />
           <div class="fund-execution-workbench__submit-row">
-            <t-button
+            <JgActionButton
               variant="outline"
               size="small"
               :disabled="submitting"
+              :disabled-reason="submitting ? '正在提交案件，请稍候' : ''"
               @click="createDrawerVisible = false"
             >
               取消
-            </t-button>
+            </JgActionButton>
             <t-button
               theme="primary"
               size="small"
@@ -1188,14 +1182,15 @@ function statusTone(row: FundExecutionCaseListItem) {
                 :autosize="{ minRows: 2, maxRows: 4 }"
               />
             </t-form-item>
-            <t-button
+            <JgActionButton
               theme="primary"
               :disabled="!selectedPlan"
+              :disabled-reason="!selectedPlan ? '请先在上方选择一套有效的逐轴分类方案' : ''"
               :loading="submitting"
               @click="saveClassification"
             >
               保存逐轴分类修改稿
-            </t-button>
+            </JgActionButton>
           </t-form>
         </t-card>
 
@@ -1428,7 +1423,7 @@ function statusTone(row: FundExecutionCaseListItem) {
   display: none;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .fund-execution-mobile-wrap {
     display: block;
     padding: var(--jg-space-sm);

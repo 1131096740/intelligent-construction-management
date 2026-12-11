@@ -258,7 +258,7 @@ function iconForPath(path: string): JgNavIconName {
   justify-content: center;
   padding: 8px 0;
 }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .business-navigation__item { min-height: 44px; }
 }
 </style>

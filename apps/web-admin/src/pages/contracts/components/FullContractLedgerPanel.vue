@@ -193,6 +193,7 @@
           :columns="columns"
           :data="displayedRows"
           :loading="loading"
+          :loading-props="{ delay: 200 }"
         >
           <template #relationship="{ row }">
             <t-tag
@@ -244,10 +245,10 @@
           </template>
         </t-table>
 
-        <EmptyBusinessState
+        <JgResultState
           v-else
-          title="当前筛选条件下暂无已入账合同"
-          description="可切换合同分类、入账来源或清空关键词后重试；草稿与审批中合同请前往「合同工作台」查看。"
+          empty-title="当前筛选条件下暂无已入账合同"
+          empty-description="可切换合同分类、入账来源或清空关键词后重试；草稿与审批中合同请前往「合同工作台」查看。"
         />
       </div>
     </section>
@@ -256,7 +257,8 @@
 
 <script setup lang="ts">
 import type { ContractRelationship, ContractRelationshipLedger, ContractRelationshipLedgerRow } from "@jiangkong/shared-domain";
-import { MessagePlugin, type PrimaryTableCol } from "tdesign-vue-next";
+import type { PrimaryTableCol } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { computed, onMounted, reactive, ref } from "vue";
 import {
   exportContractRelationshipLedger,
@@ -266,7 +268,7 @@ import {
 import { fetchProjects, saveBlob } from "../../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../../api/error-message";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
-import EmptyBusinessState from "../../../components/EmptyBusinessState.vue";
+import JgResultState from "../../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
 import JgFilterBar from "../../../components/JgFilterBar.vue";
 import { centsTextToYuanText } from "../../../lib/money";
@@ -487,9 +489,9 @@ async function exportFilteredLedger() {
       ...(filters.sort ? { sort: filters.sort } : {})
     });
     saveBlob(blob, "全口径合同总台账.xlsx");
-    await MessagePlugin.success("全口径合同总台账已按当前筛选导出，内容仅包含当前账号可见范围。");
+    toastSuccess("全口径合同总台账已按当前筛选导出，内容仅包含当前账号可见范围。");
   } catch (failure) {
-    await MessagePlugin.error(formatUnknownApiError(failure, "导出全口径合同总台账失败，请检查权限后重试"));
+    toastError(formatUnknownApiError(failure, "导出全口径合同总台账失败，请检查权限后重试"));
   } finally {
     exporting.value = false;
   }
@@ -537,13 +539,13 @@ onMounted(() => {
   gap: var(--jg-space-sm);
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1023px) {
   .full-contract-ledger__subtotals {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .full-contract-ledger__subtotals {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -7,7 +7,7 @@
     :skeleton-tab-count="settlementDetailTabs.length"
   >
     <template #header>
-      <BusinessDetailHeader
+      <JgDetailHeader
       :business-code="settlementDetailHeaderView.businessCode"
       :title="settlementDetailHeaderView.title"
       :status="settlementDetailHeaderView.status"
@@ -30,15 +30,16 @@
         >
           {{ settlementDetail?.availableActions.find(action => action.key === "download_approval_form")?.label ?? "下载审批单 PDF" }}
         </t-button>
-        <t-button
+        <JgActionButton
           variant="text"
           :disabled="detailLoading || !settlementDetail"
+          :disabled-reason="detailLoading ? '正在读取结算详情，请稍候' : !settlementDetail ? '结算详情尚未加载' : ''"
           @click="openChainLink('/audit')"
         >
           审计记录
-        </t-button>
+        </JgActionButton>
       </template>
-      </BusinessDetailHeader>
+      </JgDetailHeader>
     </template>
 
     <BusinessFeedback
@@ -322,10 +323,10 @@
             :columns="settlementLineColumns"
             :data="settlementLinesView"
           />
-          <EmptyBusinessState
+          <JgResultState
             v-else
-            title="暂无结算明细"
-            description="当前结算详情没有可展示的明细记录，请返回台账确认单据来源。"
+            empty-title="暂无结算明细"
+            empty-description="当前结算详情没有可展示的明细记录，请返回台账确认单据来源。"
           />
         </section>
       </section>
@@ -514,10 +515,10 @@
             </div>
           </header>
           <JgAttachmentPanel :files="settlementArchiveFilesView" />
-          <EmptyBusinessState
+          <JgResultState
             v-if="!settlementArchiveFilesView.length"
-            title="暂无归档资料"
-            description="归档文件上传并关联后，将在此显示文件状态和下载能力。"
+            empty-title="暂无归档资料"
+            empty-description="归档文件上传并关联后，将在此显示文件状态和下载能力。"
           />
         </section>
       </section>
@@ -557,10 +558,10 @@
             :columns="settlementPaymentRuleColumns"
             :data="settlementPaymentRulesView"
           />
-          <EmptyBusinessState
+          <JgResultState
             v-else
-            title="暂无付款规则"
-            description="当前结算没有可展示的付款阶段记录。"
+            empty-title="暂无付款规则"
+            empty-description="当前结算没有可展示的付款阶段记录。"
           />
         </section>
 
@@ -593,10 +594,10 @@
             </div>
           </header>
           <ApprovalTimeline :items="settlementApprovalTimelineView" />
-          <EmptyBusinessState
+          <JgResultState
             v-if="!settlementApprovalTimelineView.length"
-            title="暂无审批记录"
-            description="审批流程开始后，将在此显示节点处理记录。"
+            empty-title="暂无审批记录"
+            empty-description="审批流程开始后，将在此显示节点处理记录。"
           />
         </section>
       </section>
@@ -626,14 +627,16 @@
       :business-id="settlementDetail?.id"
       :refresh-key="JSON.stringify(settlementDetail)"
     />
-    <JgMobileStickyActionBar
-      :visible="Boolean(settlementDetail && isSettlementActionEnabled('confirm_archive'))"
-      summary-label="结算归档生效确认"
-      primary-label="确认结算归档"
-      :show-secondary="false"
-      :primary-loading="archiveActionBusy === 'confirm'"
-      @primary="requestSettlementArchiveConfirmation"
-    />
+    <template #mobile-sticky>
+      <JgMobileStickyActionBar
+        :visible="Boolean(settlementDetail && isSettlementActionEnabled('confirm_archive'))"
+        summary-label="结算归档生效确认"
+        primary-label="确认结算归档"
+        :show-secondary="false"
+        :primary-loading="archiveActionBusy === 'confirm'"
+        @primary="requestSettlementArchiveConfirmation"
+      />
+    </template>
   </JgApprovalDetailShell>
 </template>
 
@@ -647,6 +650,7 @@ import type {
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
@@ -676,10 +680,10 @@ import {
 } from "../../api/core-flow-read.api";
 import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
-import BusinessDetailHeader from "../../components/BusinessDetailHeader.vue";
+import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessEntryGrid from "../../components/BusinessEntryGrid.vue";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgResultState from "../../components/JgResultState.vue";
 import JgAttachmentPanel from "../../components/JgAttachmentPanel.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
@@ -1347,9 +1351,9 @@ onBeforeUnmount(() => {
 .rule-section {
   min-width: 0;
   padding: var(--jg-space-lg-plus) var(--jg-space-xl);
-  border: var(--jg-border-width-base) solid var(--jg-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
 }
 
 .overview-grid {
@@ -1383,8 +1387,8 @@ onBeforeUnmount(() => {
 }
 
 .overview-section + .overview-section {
-  border-inline-start: var(--jg-border-width-base) solid var(--jg-border);
-  background: var(--jg-bg-muted);
+  border-inline-start: var(--jg-border-width-base) solid var(--jg-color-border);
+  background: var(--jg-color-bg-muted);
 }
 
 .info-list {
@@ -1401,14 +1405,14 @@ onBeforeUnmount(() => {
 }
 
 .info-list dt {
-  color: var(--jg-text-muted);
+  color: var(--jg-color-text-muted);
   font-size: var(--jg-font-size-meta);
   font-weight: var(--jg-font-weight-regular);
 }
 
 .info-list dd {
   margin: 0;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
   font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-medium);
   line-height: 1.45;
@@ -1418,9 +1422,9 @@ onBeforeUnmount(() => {
 .payable-calculation {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  border: var(--jg-border-width-base) solid var(--jg-border);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-muted);
+  background: var(--jg-color-bg-muted);
   overflow: hidden;
   font-variant-numeric: tabular-nums;
 }
@@ -1517,7 +1521,7 @@ onBeforeUnmount(() => {
 
   .overview-section + .overview-section {
     border-inline-start: 0;
-    border-top: var(--jg-border-width-base) solid var(--jg-border);
+    border-top: var(--jg-border-width-base) solid var(--jg-color-border);
   }
 }
 
@@ -1528,7 +1532,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1023px) {
   .payable-calculation,
   .rule-list {
     grid-template-columns: 1fr;

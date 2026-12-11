@@ -1,6 +1,6 @@
 <template>
   <section class="template-list-page jg-responsive-ledger">
-    <BusinessPageHeader :title="isWorkbench ? '结算模板工作台' : '结算模板库'">
+    <JgPageHeader :title="isWorkbench ? '结算模板工作台' : '结算模板库'">
       <template #actions>
         <JgBusinessRecordLink
           v-if="isWorkbench"
@@ -19,7 +19,7 @@
           进入模板工作台
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="message"
@@ -124,7 +124,8 @@
 
 <script setup lang="ts">
 import type { PrimaryTableCol } from "tdesign-vue-next";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { useRoute, useRouter } from "vue-router";
 import { listSettlementTemplates as listWorkbenchTemplates } from "../../api/settlement-template-workbench.api";
 import {
@@ -134,7 +135,7 @@ import {
 } from "../../api/settlement-template.api";
 import { settlementTemplateStatusLabel } from "./settlement-template.state";
 import { formatUnknownApiError } from "../../api/error-message";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 
 const router = useRouter();
@@ -143,24 +144,7 @@ const isWorkbench = computed(() => route.path.startsWith("/结算模板工作台
 const rows = ref<SettlementTemplateReadModel[]>([]);
 const loading = ref(false);
 const message = ref("");
-const isMobile = ref(
-  typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? window.matchMedia("(max-width: 640px)").matches
-    : false
-);
-let mobileMediaQuery: MediaQueryList | null = null;
-function handleMobileMediaChange(event: MediaQueryListEvent) {
-  isMobile.value = event.matches;
-}
-onMounted(() => {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-  mobileMediaQuery = window.matchMedia("(max-width: 640px)");
-  isMobile.value = mobileMediaQuery.matches;
-  mobileMediaQuery.addEventListener("change", handleMobileMediaChange);
-});
-onBeforeUnmount(() => {
-  mobileMediaQuery?.removeEventListener("change", handleMobileMediaChange);
-});
+const isMobile = useCompactViewport();
 const columns: PrimaryTableCol<SettlementTemplateReadModel>[] = [
   { colKey: "templateName", title: "模板", minWidth: 220 },
   { colKey: "latestVersion", title: "最新版本", width: 110 },
@@ -229,7 +213,7 @@ watch(isWorkbench, async (workbench, _previous, onCleanup) => {
   justify-content: space-between;
   padding: 12px 16px;
 }
-.template-ledger-head__title { font-size: 14px; font-weight: 600; color: var(--jg-text-strong); }
+.template-ledger-head__title { font-size: 14px; font-weight: 600; color: var(--jg-color-text-primary); }
 .template-ledger-head__count { font-size: 12px; color: var(--jg-color-text-secondary); font-variant-numeric: tabular-nums; }
 
 .name-cell span {

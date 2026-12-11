@@ -877,7 +877,7 @@ async function generateFinalDisbursementPdf() {
       theme="error"
       :message="error || accountsError"
     />
-    <t-loading :loading="accountsLoading">
+    <t-loading :loading="accountsLoading" :delay="200">
       <t-form label-align="top">
         <div class="jg-form-grid--2">
           <t-form-item
@@ -1019,7 +1019,7 @@ async function generateFinalDisbursementPdf() {
       theme="info"
       :message="`当前可退余额 ${formatMoney(availableRepayCents)}（已扣除在途报销预留冲抵）；允许按实际收到钱的渠道入回公共现金或公司账户。`"
     />
-    <t-loading :loading="accountsLoading">
+    <t-loading :loading="accountsLoading" :delay="200">
       <t-form label-align="top">
         <div class="jg-form-grid--2">
           <t-form-item

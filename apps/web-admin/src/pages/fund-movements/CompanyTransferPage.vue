@@ -9,7 +9,7 @@ import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vu
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgStatusTag from "../../components/JgStatusTag.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgFullscreenActionPage from "../../components/JgFullscreenActionPage.vue";
 import ContractBankVerificationPanel from "../../components/ContractBankVerificationPanel.vue";
 import CompanyTransferOriginalDebtCorrections from "./CompanyTransferOriginalDebtCorrections.vue";
@@ -21,14 +21,9 @@ import {formatBeijingDate} from "../../lib/date-display";
 import {centsTextToYuanText,yuanTextToCentsText} from "../../lib/money";
 import { useUnsavedChangesGuard } from "../../lib/unsaved-changes-guard";
 import { roleLabels } from "../settings/approval-flow-readonly.config";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 const auth = useAuthStore();
-const mobileMedia = typeof window !== "undefined" && typeof window.matchMedia === "function"
-  ? window.matchMedia("(max-width: 720px)")
-  : undefined;
-const isMobile = ref(mobileMedia?.matches ?? false);
-const updateIsMobile = (event: MediaQueryListEvent) => { isMobile.value = event.matches; };
-mobileMedia?.addEventListener("change", updateIsMobile);
-onBeforeUnmount(() => mobileMedia?.removeEventListener("change", updateIsMobile));
+const isMobile = useCompactViewport();
 const route=useRoute(),router=useRouter(),data=ref<TransferData|null>(null),error=ref(""),busy=ref(false),page=ref(1),project=ref(typeof route.query.projectId==="string"?route.query.projectId:""),company=ref(typeof route.query.companyId==="string"?route.query.companyId:""),asOf=ref(typeof route.query.asOf==="string"?route.query.asOf:""),bankProject=ref<string|null>(null);
 const transferLink = computed(() => readSingleRouteQuery(route.query, "recordId") || readSingleRouteQuery(route.query, "transferId"));
 const isTransferDetail = computed(() => route.query.recordId !== undefined || route.query.transferId !== undefined);
@@ -359,7 +354,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 </script>
 <template>
   <section class="company-transfer-page jg-responsive-ledger">
-    <BusinessPageHeader title="公司互转审批与台账">
+    <JgPageHeader title="公司互转审批与台账">
       <template
         v-if="!isTransferDetail"
         #actions
@@ -380,7 +375,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
           发起公司互转
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
     <t-alert v-if="error" theme="error" :message="error" />
     <template v-if="isTransferDetail">
       <t-space size="small">
@@ -665,7 +660,7 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
 .transfer-row-heading h4 { flex: 1 1 auto; margin: 0; font-size: var(--jg-font-size-section-title); }
 .transfer-row-actions { margin-top: var(--jg-space-md); }
 .company-transfer-action-panel { padding: var(--jg-space-xl); display: grid; gap: var(--jg-space-md); }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .transfer-filters label,
   .transfer-bank-card__select { width: 100%; }
 }

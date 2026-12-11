@@ -317,7 +317,7 @@ describe("spot procurement web pages", () => {
     expect(detail.match(/<EvidenceFileCards/gu)).toHaveLength(1);
     expect(detail).not.toContain("<BusinessDetailHeader");
     expect(detail).not.toContain("<t-tag");
-    expect(detail).toContain(':text="payment.statusLabel"');
+    expect(detail).toContain(':label="payment.statusLabel"');
     expect(detail).toContain(':data="detail.procurementMaterials"');
     expect(detail).toContain("关联采购原单");
     expect(detail).toContain("row.approvedQuantity");
@@ -335,7 +335,7 @@ describe("spot procurement web pages", () => {
     expect(panel).toContain("summary: SpotPaymentCurrentTaskSummary");
     expect(panel).toContain("spotPaymentCurrentTaskPresentation");
     expect(panel).toContain("spotPaymentStatusSemantic(summary.status)");
-    expect(panel).toContain("<BusinessStatusText");
+    expect(panel).toContain("<JgStatusTag");
     expect(panel).toContain("<t-button");
     expect(panel).not.toMatch(/fetchSpot|useRoute|useRouter|roleKeys|material_director/u);
     expect(panel).not.toContain(":disabled=");
@@ -916,7 +916,7 @@ describe("spot procurement web pages", () => {
     const payment = pageSource("components/SpotProcurementPaymentTabPanel.vue");
     const queue = pageSource("components/PaymentTaskQueue.vue");
     const status = readFileSync(
-      fileURLToPath(new URL("../../components/BusinessStatusText.vue", import.meta.url)),
+      fileURLToPath(new URL("../../components/JgStatusTag.vue", import.meta.url)),
       "utf8"
     );
 
@@ -928,14 +928,14 @@ describe("spot procurement web pages", () => {
     expect(payment).toContain("requestId !== latestPaymentRequestId");
     expect(payment).toContain("rows.value = []");
     expect(payment).toContain("<PaymentTaskQueue");
-    expect(payment).toContain("<BusinessStatusText");
+    expect(payment).toContain("<JgStatusTag");
     expect(payment).not.toContain("sumCents");
     expect(queue).toContain("selectSpotPaymentTaskCards");
     expect(queue).toContain("spotPaymentTaskPresentation");
     expect(queue).toContain(':aria-pressed="activeView === view.value"');
     expect(queue).not.toContain("fetchSpotProcurementPayments");
-    expect(status).toContain('aria-hidden="true"');
-    expect(status).not.toMatch(/<t-tag|<t-button|<button/u);
+    expect(status).toContain("<t-tag");
+    expect(status).toContain('variant="light"');
   });
 
   it("keeps payment refund and invoice append actions on SpotProcurementPaymentDetailPage without routing to retired receipt pages", () => {
@@ -1328,9 +1328,9 @@ describe("spot procurement web pages", () => {
     ].map(pageSource);
     const combined = sources.join("\n");
 
-    expect(combined).toContain("BusinessPageHeader");
-    expect(combined).toContain("BusinessDetailHeader");
-    expect(combined).toContain("BusinessTableToolbar");
+    expect(combined).toContain("JgPageHeader");
+    expect(combined).toContain("JgDetailHeader");
+    expect(combined).toContain("JgFilterBar");
     expect(combined).toContain("BusinessActionPanel");
     expect(combined).toContain("EvidenceFileCards");
     expect(combined).toContain("SensitiveActionDialog");

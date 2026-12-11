@@ -1,183 +1,194 @@
-# 建工智管设计、UI 与 UX 整站规范（定稿基准）
+# 建工智管设计、UI 与 UX 整站规范（V3 定稿单一真相）
 
-工作台首页是全站的视觉与交互基准。本规范统一全站的**设计体系（Design System）**、**界面组件与响应式布局（UI）**及**信息架构与交互体验（UX）**。电脑、平板与手机共用同一套 Web 响应式系统，按可用容器宽度自动重排业务内容。
+本规范与前端源码、[design-tokens.css](../../apps/web-admin/src/app/design-tokens.css)、[responsive-layout.css](../../apps/web-admin/src/app/responsive-layout.css)、硬门禁 [check-ui-rules.mjs](../../apps/web-admin/scripts/check-ui-rules.mjs) 及 Playwright 几何哨兵保持三位一体。全站电脑、平板与手机共用同一套响应式 Web 系统（Vue 3 + TypeScript + TDesign Vue Next），不保留新旧双轨皮肤或废弃组件。
 
 ---
 
 ## 一、设计规范（Design System）
 
-### 1.1 视觉气质与核心原则
+### 1.1 视觉气质与品牌统一
 
-- **飞书 / Arco 级纯中性灰黑 + 克制企业蓝**：告别漂浮感蓝灰模板色与“官网卡片式”装饰，采用纯中性灰画布（`#f2f3f5`）、纯白平整业务面板（`#ffffff`）、实黑高对比正文（`#1d2129`）、锐利 `4px` 圆角与干脆的 `1px #e5e6eb` 细边框；禁止渐变、霓虹、装饰性卡片投影、淡底图标小方框与无意义动效。
-- **数据优先于装饰**：企业流程系统的主角是单据、金额、主体、节点与原件，界面壳体退后，让视线第一时间落在可办理事项上。
-- **单一数据源 Token**：颜色、字号、间距、圆角、边框、阴影与布局上限全部来自 [design-tokens.css](../../apps/web-admin/src/app/design-tokens.css) 的 `--jg-*` 或 TDesign 变量，禁止在页面中写死色值、阴影和内联视觉样式。
+- **飞书 / Arco 级纯中性灰黑 + 克制企业蓝**：全站采用纯中性灰画布（`#f2f3f5`）、纯白平整业务面板（`#ffffff`）、实黑高对比正文（`#1d2129`）、利落 `4px` 圆角与 `1px #e5e6eb` 细边框；禁止自定义渐变、装饰性卡片投影（`hover-shadow` / `shadow`）、淡底图标小方框与花哨动效。
+- **单一品牌标识**：浏览器标题统一为 `建工智管`（[index.html](../../apps/web-admin/index.html)）；侧边栏、移动顶栏首页与登录/账号壳层（[AdminLayout.vue](../../apps/web-admin/src/app/AdminLayout.vue)、[AuthPageShell.vue](../../apps/web-admin/src/pages/login/AuthPageShell.vue)）统一复用矢量徽标组件 [JgBrandMark.vue](../../apps/web-admin/src/components/JgBrandMark.vue)。
+- **单一数据源 Token**：颜色、字号、间距、圆角、边框、阴影、动效与布局尺寸全部源自 [design-tokens.css](../../apps/web-admin/src/app/design-tokens.css) 的规范 `--jg-*` 变量（全部 27 个历史短别名、僵尸 Token 与旧蓝灰/未登记紫色残留已清零），严禁硬编码色值、硬编码阴影、`<11px` 字号、`>4px` 面板圆角及 `:style` 视觉属性内联。
 
-### 1.2 全站色彩体系（纯中性灰黑 + 企业蓝默认主题）
+### 1.2 WCAG AA 达标色彩体系
 
-全站默认启用定稿纯中性灰黑 Token（不再保留新旧皮肤双轨）：
+所有正文、辅助字、控件边框与浅底状态标签均按 WCAG 2.1 AA（正文/标签 `>= 4.5:1`，交互控件描边 `>= 3:1`）校核定稿：
 
-| 角色 | Token | 色值 | 使用场景 |
+| 角色 | 规范 Token | 色值 | 使用场景 |
 | --- | --- | --- | --- |
 | 页面画布底色 | `--jg-color-bg-page` | `#f2f3f5` | 主工作区纯中性灰画布 |
-| 表面/面板/侧栏 | `--jg-color-bg-surface` / `sidebar` | `#ffffff` | 顶栏、侧栏、一体台账面板、表单卡片、输入框 |
-| 浅底/表头 | `--jg-color-bg-muted` | `#f7f8fa` | 表头底、悬停态、静态摘要底 |
+| 表面 / 面板 / 侧栏 | `--jg-color-bg-surface` / `--jg-color-bg-panel` / `--jg-color-bg-sidebar` | `#ffffff` | 顶栏、侧栏、一体台账卡、表单面板、输入框 |
+| 浅底 / 表头 / 悬停 | `--jg-color-bg-muted` / `--jg-color-bg-hover` | `#f7f8fa` / `#f2f3f5` | 表头底、行悬停、静态摘要底 |
 | 文档阅览底盘 | `--jg-color-bg-document-tray` | `#e5e6eb` | 多页 PDF 与凭证原件托盘底色 |
-| 品牌主色 | `--jg-color-brand` | `#165dff` | 品牌徽标、主要提交/确认、激活态、链接 |
-| 品牌悬停/按下 | `--jg-color-brand-hover` / `active` | `#0e42d2` / `#0932a8` | 主按钮交互态 |
-| 品牌浅底 | `--jg-color-bg-brand-soft` | `#e8f3ff` | 侧栏激活项、选中明细、手机主操作浅底 |
-| 边框/强边框 | `--jg-color-border` / `strong` | `#e5e6eb` / `#c9cdd4` | 细分隔线、卡片与控件描边 |
-| 主文字 | `--jg-color-text-primary` | `#1d2129` | 标题、核心业务名称、金额、正文 |
-| 次要/辅助文字 | `--jg-color-text-secondary` / `tertiary` | `#4e5969` / `#86909c` | 表头、次级字段、等宽单号、时间、说明 |
-| 成功语义 | `--jg-color-success` / `bg-success-soft` | `#009a29` / `#e8ffea` | 已生效、已归档、已完成、已付款、已确认 |
-| 警告语义 | `--jg-color-warning` / `bg-warning-soft` | `#d25f00` / `#fff7e8` | 待处理、待付款、部分已付、待补充、容量紧张 |
-| 危险语义 | `--jg-color-danger` / `bg-danger-soft` | `#cb2634` / `#ffece8` | 已驳回、已作废、付款阻断、权限或校验失败 |
+| 品牌主色 | `--jg-color-brand` | `#165dff` | 品牌徽标、核心主动作、激活态、链接 |
+| 品牌悬停 / 按下 / 浅底 | `--jg-color-brand-hover` / `active` / `--jg-color-bg-brand-soft` | `#0e42d2` / `#0932a8` / `#e8f3ff` | 主按钮交互态、侧栏激活项、选中态 |
+| 边框 / 弱分隔 / 强边框 | `--jg-color-border` / `subtle` / `strong` | `#e5e6eb` / `#f2f3f5` / `#86909c` | 面板细边框、行分隔线、控件描边（`#86909c` 达 WCAG 1.4.11 `>= 3:1`） |
+| 主文字 / 次要 / 辅助文字 | `--jg-color-text-primary` / `secondary` / `tertiary` | `#1d2129` / `#4e5969` / `#646e7b` | 标题/金额/正文、表头/次级字段、元信息/占位符（`#646e7b` 达 WCAG AA `>= 4.5:1`） |
+| 成功语义与浅底字色 | `--jg-color-success` / `--jg-status-success-ink` / `--jg-color-bg-success-soft` | `#008026` / `#00701e` / `#e8ffea` | 已生效、已归档、已完成、已付款、已确认 |
+| 警告语义与浅底字色 | `--jg-color-warning` / `--jg-status-warning-ink` / `--jg-color-bg-warning-soft` | `#b85000` / `#954700` / `#fff7e8` | 待处理、待付款、部分已付、待补充 |
+| 危险语义 | `--jg-color-danger` / `--jg-color-bg-danger-soft` | `#cb2634` / `#ffece8` | 已驳回、已作废、付款阻断、亏损/赤字风险、校验失败 |
 
-### 1.3 字体、字号与数字排版
+### 1.3 字体、数字排版与金额色语义
 
-- **字体栈**：`-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", Arial, sans-serif`；编号与日期等宽字体栈 `--jg-font-family-mono`。
+- **字体栈**：`--jg-font-family-sans`（系统中文无衬线）与 `--jg-font-family-mono`（等宽编号与日期）。
 - **字阶规范**：
-  - 页面标题：桌面 `20px` / 手机 `19px`（`--jg-font-size-page-title`），字重 `700`，紧凑不压占首屏。
-  - 核心金额锚点：桌面 `24px` / 手机 `20px`（`--jg-font-size-hero-amount`），字重 `700`。
-  - 区块标题：`15px`（`--jg-font-size-section-title`），字重 `600`。
-  - 正文、表格主文与表单：`14px`（`--jg-font-size-body`），行高 `1.55`。
-  - 辅助元信息与等宽单号：`12px`（`--jg-font-size-meta`），最小允许辅助字号 `11px`（`--jg-font-size-mini`），严禁低于 `11px`。
-- **数字与金额规范**：
-  - 所有金额、数量、单号、日期时间表格列必须启用 `font-variant-numeric: tabular-nums`。
-  - 金额列在表格中**统一右对齐**，主金额加粗突出，次级口径（如应付/已付、本期/累计）分行弱化展示。
+  - 核心金额锚点：`--jg-font-size-hero-amount`（桌面 `24px` / 手机 `20px`，字重 `700`）。
+  - 页面标题：`--jg-font-size-page-title`（桌面 `20px` / 手机 `19px`，字重 `700`）。
+  - 区块标题：`--jg-font-size-section-title`（`15px`，字重 `600`）。
+  - 正文、表格主文与表单：`--jg-font-size-body`（`14px`，行高 `1.55`）。
+  - 辅助元信息与等宽单号：`--jg-font-size-meta`（`12px`）；全站最小允许字号为 `--jg-font-size-mini`（`11px`），`<11px` 由门禁零容忍拦截。
+- **金额排版与唯一语义色**：
+  - 全站所有金额、数量、单号、日期时间列必须启用 `font-variant-numeric: tabular-nums`；**表格金额列 100% 右对齐**。
+  - **入账（正向流入）**：`.jg-money--inflow`（`--jg-status-success-ink` 绿色 `+¥`）。
+  - **常规出账（正常支付/成本）**：`.jg-money--outflow`（`--jg-color-text-primary` 深灰实黑 `-¥`），严禁将正常业务付款标成报错红。
+  - **亏损 / 赤字 / 逾期 / 风险扣减**：`.jg-money--risk`（`--jg-color-danger` 红色 `-¥`）。
+- **等宽单号防截断**：`.jg-mono-code` 在表格内统一 `display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap`，配合 `title` 属性支持悬停查看完整编号。
 
-### 1.4 间距、圆角、边框与阴影
+### 1.4 间距、圆角、边框、固定列投影与极简功能动效
 
-- **间距阶梯**：4 / 8 / 12 / 16 / 20 / 24 / 32 px（`--jg-space-*`），主内容区水平内边距随视口平滑缩放（`clamp(16px, 1.2vw, 20px)`，窄屏 `12px`）。
-- **圆角规范**：控件与面板统一采用利落 **`4px`**（`--jg-radius-control` / `--jg-radius-panel`），弹窗/浮层 `6px`（`--jg-radius-overlay`），严禁软塌大圆角。
-- **边框与阴影**：面板采用 `1px solid var(--jg-color-border)` 平整贴合画布、**零卡片投影**（`--jg-shadow-panel: none`）；仅纸张原件（`--jg-shadow-paper`）与弹窗浮层（`--jg-shadow-overlay`）允许克制轻影。
-- **官方离线图标体系**：统一使用 [JgNavIcon.vue](../../apps/web-admin/src/components/JgNavIcon.vue) 离线内置的腾讯官方 `tdesign-icons-vue-next` 24×24 SVG 几何路径（零外部 CDN 依赖、0ms 即时渲染），禁止手绘粗糙图标或套用“淡底圆角小方框图标卡”。
-
----
-
-## 二、UI 规范（外壳、页面骨架与组件）
-
-### 2.1 全站统一外壳与导航
-
-- **外壳全站一致**（[AdminLayout.vue](../../apps/web-admin/src/app/AdminLayout.vue)）：
-  - 左侧纯白导航宽 `220px`（`--jg-layout-sidebar-width`），支持顶栏一键收起为 `56px` 图标窄栏；各业务分组支持独立展开/收起，全部菜单项配官方 16px 线性图标。
-  - 顶栏白底细边框，高度 `52px`；左侧放侧栏折叠开关与「分组 / 页面」面包屑定位，右侧放「全局搜索入口 + 官方线性铃铛消息与红点 + 分隔线 + 首字头像与用户名」。
-  - 备案页脚通过 flex 永远沉底于视口最下方，严禁在数据较少时悬空漂浮在页面中部。
-  - **彻底取消**旧版待办悬浮横条、**全站一切静态「刷新 / 刷新数据 / 刷新余额 / 刷新台账」按钮**（仅在接口报错反馈条保留「重试」），以及**全站一切重复动作/冗余侧栏入口跳转按钮**（已在左侧导航栏常驻的兄弟页面不在页头重复放置跳转按钮；同一功能不在页头与页内重复出现）。
-  - 视口 `≤ 1280px` 自动切为左侧抽屉导航（「全部业务」打开）；`≤ 720px` 启用带官方 18px 线性图标的底部高频主导航条（首页 / 待办审批 / 项目 / 全部业务），软键盘弹出时隐藏。
-- **侧边栏信息架构与去重原则**（[route-records.ts](../../apps/web-admin/src/routes/route-records.ts)）：
-  - 按「工作入口 → 项目 → 合同岗 → 物资岗 → 综合岗 → 财务岗 → 独立台账 → 资料与治理 → 系统管理」组织，可见性全部派生自后端能力矩阵（`shared-domain`），禁止在前端手写岗位白名单。
-  - **工作台即主台账**：同一路由不得在侧边栏重复出现。已合一为工作台主台账的页面（如零星采购、综合采购、费用与报销）不再在「独立台账」下重复罗列；「独立台账」仅保留具有独立查询视图与独立路由的合同台账、结算台账、付款台账，且仅对有对应读取权限的角色显示。
-
-### 2.2 四类标准页面骨架（响应式核心法则）
-
-全站所有页面必须归入下列 4 类骨架之一，由 [responsive-layout.css](../../apps/web-admin/src/app/responsive-layout.css) 统一管理容器与断点，严禁页面私自使用 `100vw` 或制造整页横向滚动：
-
-| 骨架类型 | 共享根类 | 2K / 4K 宽屏规则 | 平板（~820px） | 手机（~390px / 320px） | 适用页面 |
-| --- | --- | --- | --- | --- | --- |
-| **1. 工作台 / 台账页** | `.jg-responsive-ledger` | **全宽铺满**可用工作区（扣除侧栏与内边距）；宽屏余量分配给事项、主体与当前办理，短列紧凑 | 容器 `680–1079px` 重排为**双列记录卡**或自适应紧凑表 | 容器 `<680px` 重排为**单列记录卡**，零横滑 | 首页、审批中心、审批单留存、结算工作台、付款工作台、各业务台账 |
-| **2. 表单录入 / 登记页** | `.jg-responsive-flow` | **限制舒适表单宽度**（`--jg-layout-form-max-width: 1120px`），采用 2–3 列紧凑栅格，禁止 2K/4K 拉出 2000px 超长输入框 | 2 列或单列栅格 | 单列流式，关键摘要置顶，提交区顺排 | 登记实付、已签结算登记、新建付款/采购/报销、合作单位编辑、系统配置 |
-| **3. 审阅 / 审批 / 确认页（含原件）** | `.jg-responsive-review` | 容器 `≥1280px` 采用**双栏布局**：左栏为办理表单与关键核对摘要（`minmax(360px, 460px)` 或 `40%` 上限），右栏为**页内连续滚动原件预览**（占剩余重心） | 纵向排布：摘要与办理在上、连续原件紧随其下 | 纵向排布：首屏直出金额/收款方/事由/节点与操作，原件连续下滑 | 付款审批办理、主管确认结算、已付款凭证原件查验、合同审阅 |
-| **4. 二维清单 / 专业工作区** | `.jg-responsive-workspace` | 全宽铺满；由唯一 `.jg-workspace-scroll` 或 `.jg-table-region` 承担局部横向滚动 | 容器内局部横向滚动 | 容器内局部横向滚动或卡片切换 | 合同 80 行清单编辑、历史合同接管、清分对账、模板编排 |
-
-### 2.3 组件与按钮分层规范
-
-- **唯一基础组件库**：TDesign Vue Next（优先使用原生企业级组件 `<t-form label-align="top">`、`<t-form-item :required-mark>`、`<t-table>`、`<t-button>`、`<t-input>`、`<t-select>`、`<t-tag>`、`<t-dialog>`、`<t-drawer>`、`<t-alert>`）。表单一律采用「顶部标签 + 独立控件 + 必填红星」规范，禁止在输入框内嵌长中文前缀标签。原生控件仅限文件选择（`input[type=file]` 加 `ui-rules-ignore`）与 Canvas 手写签名。
-- **一体化台账面板与紧凑宫格**：台账页统一使用 `.jg-ledger-card`（顶部左对齐下划线切页 + 右侧主操作 + 单行紧凑筛选条 + 无缝表格 + 底部条数/分页条）；首页「我的项目」与「业务入口」采用单白底面板内 `1px` 细线切分宫格，严禁平铺多张浮空圆角图标卡片。
-- **按钮克制分层**：
-  - **台账行末操作**：桌面与平板**一律使用简洁蓝色文字链接**（如「办理审批」「去办理」「登记实付」「查看」「下载 PDF」），严禁每行堆砌实心按钮。
-  - **手机端主操作**：使用浅蓝底或细边框按钮，触控高度**至少 `44 CSS px`**，宽度易点按。
-  - **实心主色按钮（`theme="primary"`）**：仅用于页内唯一核心主动作（如「确认登记」「确认通过」「通过并入账」「登记结算」），页头不放突兀大按钮。
-  - **危险动作（`theme="danger"`）**：仅用于驳回、作废、撤回、删除等高风险动作，且必须经 `SensitiveActionDialog` 或业务确认框核对。
-- **状态标签语义矩阵**：统一使用小号浅底标签（`size="small" variant="light"`）：
-  - `default`：草稿、已撤回、暂无、普通资料
-  - `primary`：审批中、处理中、当前节点
-  - `success`：已生效、已归档、已完成、已付款、已确认
-  - `warning`：待处理、待付款、部分已付、待归档、待补充、容量紧张
-  - `danger`：已驳回、付款阻断、已作废、权限或校验失败
-- **自动化守门**：每次新增或修改页面必须通过 `pnpm --filter @jiangkong/web-admin check:ui` 与 `typecheck`。
-
-### 2.4 原件与多页文档连续预览规范
-
-- **直出不折叠**：审批办理、结算确认、付款凭证查验等场景中，有权查看的原件**直接渲染在页面内**，不要求用户先展开折叠面板或点击弹窗。
-- **纵向连续滚动**：多页 PDF 统一复用 [ContinuousPdfPreview.vue](../../apps/web-admin/src/components/files/ContinuousPdfPreview.vue)，按原页序纵向排开，电脑滚轮、平板与手机手指下滑即可连续看完第 1 至 N 页，不强制手动点“下一页”；保留适宽、缩放工具。
-- **全屏正式审批单**（审批单留存）：保留正式审批单原始版式、手写签名、签章和分页；行末「下载 PDF」直接下载，权限、水印与审计不降级。
-- **格式支持边界**：PDF 与 PNG/JPEG 直接显示原件；符合安全检查的 DOCX/XLSX 转成 PDF 连续预览；旧版 DOC/XLS 保留原件归档并明确提示暂不支持在线预览。
-
-### 2.5 全站流程可视化规范（七职责并签图基准）
-
-全站所有审批进度可视化统一以 2026-12-05 定稿的**七职责并签流程图**为唯一基准，复用 [ApprovalProgressPanel.vue](../../apps/web-admin/src/components/ApprovalProgressPanel.vue) 与 [ApprovalTimeline.vue](../../apps/web-admin/src/components/ApprovalTimeline.vue)：
-
-- **结构**：每轮按「提交申请 → 本轮职责 → 本轮结果」组织，标题旁显示「已完成数 / 职责总数」进度条。
-- **排布**：新审批全站默认**并签**（历史税务与合同经营口径复核保留现行先后顺序；历史串行记录按原顺序展示）。宽屏同轮横排并以共用汇合线相连，窄屏同组纵排并用竖向分支线表达并签。
-- **节点信息**：清晰显示岗位、办理人姓名、签批状态标签及完成时间。
-- **岗位与 PDF 签名**：所有新签合同审批与付款审批均纳入**副总经理（张齐）**；材料类与机械类新签合同审批与付款审批同时纳入**物资部主管（杨东旭）**，正式审批单 PDF 同步保留对应签名位。
-- **全员可催办**：流程中的发起人、当前待签人及已签人均可在进度图旁点击催办尚未签批的人员；只读查看人保持只读。
+- **间距阶梯**：`4 / 8 / 10 / 12 / 14 / 16 / 20 / 24 / 32 px`（`--jg-space-*`）。
+- **圆角与阴影**：控件与面板统一 **`4px`**（`--jg-radius-control` / `--jg-radius-panel`），弹窗/浮层 `6px`（`--jg-radius-overlay`），胶囊/圆点 `999px` 或 `50%`。业务面板零卡片投影，仅纸张原件使用 `--jg-shadow-paper`。
+- **固定列滚动阴影**：[responsive-layout.css](../../apps/web-admin/src/app/responsive-layout.css) 全局统一为左右固定列（`.t-table__cell--fixed-right-first::after` / `.t-table__cell--fixed-left-last::after`）及无固定列宽表右缘注入 `14px` 柔和渐变投影（`--jg-shadow-scroll-right` / `--jg-shadow-scroll-left`），杜绝硬切邻列文字。
+- **极简功能动效 Token（零装饰动画）**：
+  - 仅允许 3 档功能时长：`--jg-duration-fast: 120ms`、`--jg-duration-base: 180ms`、`--jg-duration-slow: 240ms`；2 条缓动曲线：`--jg-ease-standard: cubic-bezier(0.2, 0, 0, 1)`、`--jg-ease-exit: cubic-bezier(0.4, 0, 1, 1)`。
+  - 骨架屏呼吸动画收敛于 [design-tokens.css](../../apps/web-admin/src/app/design-tokens.css) 的 `@keyframes jg-skeleton-pulse`；所有路由级异步加载统一使用 `2px` 顶部延迟 `150ms` 切页进度条（[App.vue](../../apps/web-admin/src/app/App.vue)）与 `<t-loading :delay="200">` / `:loading-props="{ delay: 200 }"` 防闪烁。
+  - 全局强制遵循 `@media (prefers-reduced-motion: reduce)`，将动效时长降至 `0.01ms` 并停止骨架呼吸动画。
+- **离线图标体系**：统一使用 [JgNavIcon.vue](../../apps/web-admin/src/components/JgNavIcon.vue) 内置的 24×24 SVG 路径（零外部 CDN 依赖）。
 
 ---
 
-## 三、UX 规范（信息密度、交互连续性与业务语言）
+## 二、UI 规范（官方 3 档断点、外壳与 V3 唯一底座）
 
-### 3.1 台账与卡片“一眼辨别”信息完整性法则
+### 2.1 官方 3 档断点（4 区间）与响应式外壳
 
-用户在台账列表与手机卡片上**无需点进详情**即可做出业务判断，必须按单据类型直接呈现核心事实：
+全站彻底收敛为 **3 档官方媒体查询断点（`767px` / `1023px` / `1280px`）**，统一由 [useCompactViewport.ts](../../apps/web-admin/src/composables/useCompactViewport.ts) 与 [admin-layout-breakpoints.ts](../../apps/web-admin/src/app/admin-layout-breakpoints.ts) 驱动，杜绝零散野断点与断裂区间：
 
-- **通用工作项台账（首页）**：状态、工作项、业务编号、项目、合同分类、甲方、乙方、业务类型、金额/数量、当前办理（首行节点 + 次行职务与姓名，可点击直达审批流程可视化）、停留时间、操作。
-- **审批中心**：状态、审批事项（标题下方直接展示有权查看的付款事由/付款事项，手机最多两行、原单看全文）、业务编号、项目、发起人、金额、逾期/停留、当前节点、操作（「去办理」或只读「打开原单及附件」）。
-- **审批单留存**：付款审批直接显示批准金额、付款用途、付款方、收款方；合同审批直接显示合同名称、类型、金额、甲方、乙方；历史结算标明「历史结算单」。
-- **结算工作台**：合同及结算编号、项目、甲方与乙方、本期金额、累计结算金额（待确认标明「预计累计」）、状态与时间、操作。
-- **付款工作台**：状态、付款事项（含单号与付款类型）、项目、付款方与收款方（已付优先显示实际付款方）、合同及签约双方（有关联合同且有权查看时显示冻结版本的合同名称、甲方、乙方）、应付/待付/实付金额、凭证状态/原件直达、操作。
-- 缺失或无权查看的字段统一显示中性占位「—」或省略，严禁越权暴露或显示 `null`/`undefined`。
+| 区间 | 视口范围 | 壳层与导航形态 | 内容区与触控规范 |
+| --- | --- | --- | --- |
+| **Mobile** | `<= 767px` | 顶部紧凑栏 + 底部 `56px` 高频主导航条（首页 / 待办审批 / 项目 / 全部业务，软键盘弹出自动隐藏）+ 左侧抽屉 | 单列移动卡片 / 吸底操作条；按钮、输入与可点热区 **`>= 44 CSS px`** |
+| **Tablet** | `768px – 1023px` | 顶部栏 + 左侧抽屉导航（**无**手机底栏） | 紧凑表格或双列卡片，表单 2 列栅格 |
+| **Laptop** | `1024px – 1280px` | 保留桌面侧栏，**默认自动折叠为 `56px` 图标侧栏 + Tooltip**（支持手动展开并持久化，**无**手机底栏） | 内容区宽度释放至 `~1192px`；审阅双栏容器阈值 `@container jg-page (min-width: 1120px)` |
+| **Desktop** | `>= 1281px` | 展开 `220px` 纯白左侧导航栏 + `52px` 吸顶顶栏（折叠开关、分组面包屑、快捷跳转 `⌘K`/`Ctrl K`、`<t-popup>` 通知铃铛、账号菜单） | 全宽工作区（上限 `1920px`），备案页脚永远沉底 |
 
-### 3.2 “去 AI 味”中文业务语言红线
+- **弹窗与抽屉唯一样式源**：所有 `.t-dialog*` 与 `.t-drawer*` 桌面与移动端滚动/安全区规则统一收口于 [responsive-layout.css](../../apps/web-admin/src/app/responsive-layout.css)；业务页面禁止使用右侧 `<t-drawer>`（仅 `AdminLayout.vue` 移动导航抽屉例外），复杂录入与详情操作统一使用独立页面或 `JgFullscreenActionPage`。
 
-- **绝不堆砌空泛说明**：区块标题直接接列表、网格或表单，禁止在标题下加一行废话解释（例如禁止写“这里展示您当前有权限查看的所有项目”之类 AI 味注释）。
-- **有意义的短说明才保留**：仅在「业务入口」卡片、高风险确认提示、校验阻断原因与操作结果反馈处保留简明中文说明。
-- **零技术黑话**：用户可见界面严禁出现 `Forbidden`、`Invalid status transition`、`snapshot`、`workflow`、`forceSave`、`billItem`、`API`、`limit/offset` 或裸数据库 ID；错误提示必须说明业务原因与下一步建议。
-- **同一事实只说一次**：单号在页首呈现一次即可，禁止在同一屏用多个卡片重复罗列“提交记录 / 业务信息 / 追溯规则”等冗余摘要。
+### 2.2 四类标准页面骨架与移动端 3 级深化
 
-### 3.3 核心交互与防错体验
+所有 `src/pages/**/*Page.vue` 页面必须接入 4 类响应式骨架之一（由 `check:ui` 纳管）：
 
-- **队列与筛选记忆**：从台账进入办理页或详情页后，通过返回链接或浏览器返回回到台账时，必须保留原队列、项目、类型、搜索词、页码与原行焦点；手机首屏优先直出待办与搜索，其余条件收进「筛选」。
-- **并签金额冻结与重签**：并签轮次统一按冻结申请金额签批（不显示 `0.00` 占位）；发现金额需修改时退回申请人修改重提、全员重签；「确认通过」二次确认框必须同时展示**最终批准金额与收款方**。
-- **登记实付与凭证联动**：登记实付与上传凭证在同一办理页正文完成；若实付登记成功但凭证上传失败，支持在原页仅重试上传凭证，绝不重复登记实付。
-- **无障碍与键盘支持**：所有可交互元素具备清晰 `:focus-visible` 焦点环；装饰图标加 `aria-hidden="true"`，纯图标按钮提供 `aria-label`；抽屉/弹窗关闭后焦点返回触发按钮。
-
----
-
-## 四、各模块逐页定稿基准与推进路线
-
-### 4.1 已定稿模块基准
-
-1. **工作台首页**（`HomePage.vue`）：4 队列 + 紧凑筛选 + 12 列全宽工作项台账 + 我的项目（无多余「项目经营」按钮）+ 业务入口（含用途短说明，已删工资入口，零星材料采购与历史收货合一、付款统一落付款工作台）。
-2. **审批中心**（`ApprovalCenterPage.vue`）：全宽台账 + 标题下付款事由摘要 + 行末低调文字链接 + 手机首屏待办优先 + 44px 浅蓝底「去办理」。
-3. **审批单留存**（`ApprovalDocumentsPage.vue`）：全宽台账含付款/合同完整明细 + 点击直开正式 PDF 全屏预览（保留原版式/签名/签章）+ 行末直下 PDF。
-4. **结算工作台**（`SignedSettlementWorkbenchPage.vue`、`SignedContractSettlementPage.vue`）：主台账直接展示已签结算（待我确认 / 我的登记 / 已确认）含甲乙方与本期/累计金额；合同员登记与主管确认（页内直出连续原件 + 通过并入账）闭环。
-5. **付款审批办理页与流程可视化**（`PaymentDetailPage.vue`、`ApprovalProgressPanel.vue`）：默认打开「审批办理」、次签「原单与附件」（纵向连续滚动 PDF）+ 七职责并签流程图。
-
-### 4.2 当前收口模块：付款工作台
-
-- 入口：`PaymentExecutionWorkbenchPage.vue` 及三类页内办理路由（`/付款工作台/费用/:claimId`、`/付款工作台/零星材料/:paymentId`、`/付款工作台/合同与结算/:paymentId`）。
-- 统一承接综合采购付款、报销付款、零星材料款、合同款、结算款五类实付；审批通过后归入「待付款」，已登记记录归入「已付款」（部分已付双队列可见）。
-- 台账展示付款方、收款方、关联合同名称与甲乙方、应付/已付/待付金额与凭证状态；办理页按「表单限宽骨架（`.jg-responsive-flow`）」与「审阅双栏骨架（`.jg-responsive-review`）」在 2K/4K 收敛表单宽度并支持已付款记录页内连续查看凭证原件（含综合采购与报销）。
-
-### 4.3 后续逐页打磨顺序（每批四端实拍验收）
-
-| 批次 | 覆盖模块 | 核心页面组件 |
+| 骨架类型 | 根类 / 标准壳层 | 适用场景 |
 | --- | --- | --- |
-| **本轮收口** | 付款工作台（含三类页内登记与凭证预览） | `PaymentExecutionWorkbenchPage`、`FormalPaymentWorkbenchDetailPage`、`ExpenseClaimDetailPage`、`SpotProcurementPaymentDetailPage`、`PaymentListPage` |
-| **第 2 批** | 合同与合同模板 | `ContractListPage`、`ContractWorkbenchPage`、`ContractDetailPage`、`ContractTakeoverPage`、合同模板库与版式维护页 |
-| **第 3 批** | 零星采购、综合采购、报销与其他支出 | `SpotProcurementWorkbenchPage`、`SpotProcurementDetailPage`、`GeneralProcurementWorkbenchPage`、`ExpenseClaimWorkbenchPage`、`OtherProjectPaymentPage` |
-| **第 4 批** | 资金账户、资金流水、清分与更正 | `FundAccountsPage`、`FundFlowPage`、`FundsWorkbenchPage`、`FundExecutionWorkbenchPage`、`CompanyTransferPage`、`FundMovementPage`、`ClearingWorkbenchPage`、`GlobalInvoiceWorkbenchPage`、`FinancialCorrectionEntryPage` |
-| **第 5 批** | 项目经营、接管、必要费用与争议资金 | `ProjectOperatingOverviewPage`、`ProjectOperatingTakeoverPage`、`HistoryExpensePage`、`ProjectRosterPage`、`NecessaryExpenseReserveWorkbenchPage`、`ProjectFundDisputeWorkbenchPage` |
-| **第 6 批** | 资料库、搜索、委托、审计、组织与登录 | `ArchiveListPage`、`GlobalSearchPage`、`DelegationListPage`、`AuditLogPage`、`CompanyEntityListPage`、`BusinessParty*`、`EmployeeManagementPage`、`OrganizationManagementPage`、`SettingsPage`、登录与手写签名页 |
+| **1. 工作台 / 台账页** | `.jg-responsive-ledger` / `JgWorkbenchShell` | 首页、审批中心、审批单留存、合同/结算/付款/资金/采购/报销等台账 |
+| **2. 表单录入 / 登记页** | `.jg-responsive-flow` / `JgActionPageShell` / `JgFullscreenActionPage` | 合同/结算/付款/资金/报销/合作单位新建与登记表单（限宽 `1120px`） |
+| **3. 审阅 / 审批详情页** | `.jg-responsive-review` / `.jg-responsive-detail` / `JgApprovalDetailShell` | 审批办理、单据详情与页内连续 PDF 审阅（`>= 1120px` 容器双栏，上限 `1440px`） |
+| **4. 专业工作区** | `.jg-responsive-workspace` + `.jg-workspace-scroll` | 合同多行清单编辑、历史合同接管、版式编排与组织架构管理 |
+
+- **移动端 3 级深化策略**：
+  - **Tier A（高频核心台账）**：通过 [JgLedgerCard.vue](../../apps/web-admin/src/components/JgLedgerCard.vue) 内置 `useCompactViewport()` 单 DOM 切换桌面表格与 [BusinessMobileCards.vue](../../apps/web-admin/src/components/BusinessMobileCards.vue) 移动卡片，严禁桌面/移动双挂载。
+  - **Tier B（审批与单据详情页）**：通过 [JgApprovalDetailShell.vue](../../apps/web-admin/src/components/JgApprovalDetailShell.vue) `#mobile-sticky` 插槽统一承接 [JgMobileStickyActionBar.vue](../../apps/web-admin/src/components/JgMobileStickyActionBar.vue) 移动端吸底主操作栏并自动补齐底边距防遮挡。
+  - **Tier C（低频宽表）**：统一由 `.jg-table-region` 在 `<= 767px` 提供「左右滑动查看完整列」轻量提示与右缘渐变滚动投影。
+
+### 2.3 V3 唯一标准底座清单（与已退役旧轨边界）
+
+全站共享 UI 与交互基础设施收口为以下唯一标准底座：
+
+| 底座组件 / 模块 | 源码路径 | 核心职责与强约束 |
+| --- | --- | --- |
+| **`JgPageHeader` V2** | `components/JgPageHeader.vue` | 唯一通用页头（`title` / `subtitle` / `backTo` / `backLabel` + `#actions`，页头最多 1 个实心 `primary`） |
+| **`JgDetailHeader`** | `components/JgDetailHeader.vue` | 唯一单据详情摘要头（编号复制 + 标题 + 状态标签 + 金额/责任人/当前节点/下一步 + `#actions`） |
+| **`JgWorkbenchShell` V2** | `components/JgWorkbenchShell.vue` | 工作台/台账统一外框，支持 `skeleton` 声明与 `JgPageHeader` 联动 |
+| **`JgLedgerCard`** | `components/JgLedgerCard.vue` | 唯一一体化台账面板（下划线页签 + 嵌入工具栏 + 表格滚动区 + 移动单 DOM 切换 + 底部条，严禁内部再套 `<t-card>`） |
+| **`JgFilterBar` V2** | `components/JgFilterBar.vue` | 唯一筛选栏：必填 `filterMode: "server" \| "client-all"` 杜绝分页伪搜索；关键词框由 `--jg-layout-filter-keyword-width: clamp(220px, 24vw, 320px)` 限宽；DOM 与视觉顺序严格一致（禁 `order: -1`）；支持 `#primary`、`#advanced` 折叠计数与 Filter Chips |
+| **`JgBusinessRecordLink` V2** | `components/JgBusinessRecordLink.vue` | 唯一业务记录跳转组件：默认 **`newTab: false`** 保返回记忆；仅台账行穿透详情、跨单对照联查、独立 PDF 预览显式传 `:new-tab="true"`；`medium` 严格 `32px`、`small` 严格 `24px`；`mono` 内置省略号与 `title` 悬停全号 |
+| **`JgMoneyInput`** | `components/JgMoneyInput.vue` | 唯一金额输入组件：**必填显式 `unit: "yuan" \| "cents"`** 彻底消灭元/分语义倒挂；内置 `v-input-mode="'decimal'`、千分位失焦格式化、人民币大写提示与红框报错；标签由外层容器管理 |
+| **`JgActionButton`** | `components/JgActionButton.vue` | 唯一带禁用态说明按钮：传入 `disabledReason` 时自动包裹 `<t-tooltip>` + 键盘可聚焦容器（支持鼠标悬停与键盘 Tab/Esc），移动端/粗指针自动满足 `>= 44px` 热区 |
+| **`JgBrandMark`** | `components/JgBrandMark.vue` | 唯一矢量品牌徽标与「建工智管」字标，支持 `collapsed` 与 `size="sm" \| "md"` |
+| **`SensitiveActionDialog` V2** | `components/SensitiveActionDialog.vue` | 唯一高风险二次确认弹窗：**`confirmTheme` 默认 `"danger"`**（正向入账显式传 `"primary"`）；支持结构化 `facts` 核对摘要卡、输入校验红框与密码框回车提交 |
+| **`BusinessEntryFieldControl` V2** | `components/BusinessEntryFieldControl.vue` | 统一业务录入控件：外层 `div` + `aria-labelledby`、红色必填 `*`、全控件绑 `:status="error"`、内置 `JgBusinessHelp` 与 `JgMoneyInput` |
+| **`JgResultState`** | `components/JgResultState.vue` | 四态合一结果容器（加载/报错/无权限/空态），内联空态引导动作，支持缺省 `loading`/`hasResults` 直接作为标准空态使用 |
+| **`feedback-toast.ts`** | `lib/feedback-toast.ts` | 全站唯一分级提示封装：`toastSuccess`（`2500ms`）、`toastWarning`（`4500ms` + 可手动关闭）、`toastError`（`7000ms` + 可手动关闭） |
+| **`useUnsavedChangesGuard`** | `lib/use-unsaved-changes-guard.ts` | 唯一未保存离页守卫（下沉接入 `BusinessEntryForm`，并与服务端草稿箱 `useServerFormDraft` 协同避免双弹窗） |
+| **401 原位解锁 `JgIdleLockDialog`** | `components/JgIdleLockDialog.vue` + `api/api-fetch.ts` | 接口返回 `401` 且已有登录态时调用 `auth.markSessionExpired()` 保留页面 DOM 与在填表单，弹出 `mode="session_expired"` 原位校验密码（支持内联 2FA）后无缝恢复，不再踢回登录页丢数据 |
+
+- **已彻底退役的 11 个旧轨组件（源码已删除且由 `check:ui` 永久阻断回流）**：
+  `ActualPurchaseBatchPanel`、`BusinessTableToolbar`、`BusinessPageHeader`、`BusinessDetailHeader`、`BusinessStatusText`、`BusinessHelp`、`JgActionBar`、`JgApprovalTimeline`、`MoneyInput`、`YuanMoneyInput`、`EmptyBusinessState`。
+
+### 2.4 唯一按钮尺寸、按钮分层与统一文案词典
+
+- **唯一尺寸**：
+  - 桌面端页头与筛选栏所有输入框、下拉框与按钮统一 **`size="medium"`（`32px`）**，相邻按钮高度差 `<= 2px`；紧凑标签/次级操作 `size="small"`（`24px`）。
+  - 移动端主操作与交互控件触控高度 **`>= 44px`**。
+- **按钮视觉层级**：
+  - 每页页头至多 1 个实心 `theme="primary"` 主动作；筛选区「查询」使用 `theme="primary" variant="outline"`，「更多筛选 (N)」使用 `variant="outline"`，「重置」「列设置」使用 `variant="text"`。
+  - 台账行末操作桌面端一律使用简洁蓝色文字链接，严禁每行堆叠实心按钮；危险动作使用 `theme="danger"`。
+  - **禁用态透明化**：核心审批、出款、委托、归档与映射发布等禁用按钮一律接入 `JgActionButton` 并提供明确中文 `disabledReason`。
+- **唯一标准文案词典**：
+  - 筛选与表头：`查询`、`重置`、`更多筛选 (N)` / `收起筛选`、`列设置`、`导出当前筛选`。
+  - 台账行操作：`查看详情`（待办队列用 `去办理`，审批单留存用 `查看原单` / `下载 PDF`）。
+  - 表单与返回：`保存草稿`、`返回XX`。
+  - **全站禁令**：严禁任何静态「刷新 / 刷新数据 / 刷新余额 / 刷新台账」按钮（仅报错反馈条保留「重试」，且极少数外部异步回查须显式声明 `ui-rules-ignore: async-status-poll`）。
+
+### 2.5 原件连续预览与审批流程可视化
+
+- **原件直出不折叠**：审批办理、结算确认与凭证查验场景中，有权查看的原件直接渲染在页面内，统一复用 [ContinuousPdfPreview.vue](../../apps/web-admin/src/components/files/ContinuousPdfPreview.vue) 纵向连续滚动阅览。
+- **七职责并签流程图**：全站审批进度统一复用 [ApprovalProgressPanel.vue](../../apps/web-admin/src/components/ApprovalProgressPanel.vue) 与 [ApprovalTimeline.vue](../../apps/web-admin/src/components/ApprovalTimeline.vue)（宽屏横排汇合、窄屏纵排分支、全员可催办、并签冻结申请金额）。
 
 ---
 
-## 五、逐页验收与上线前视觉门禁
+## 三、UX 规范（交互确认分级、防错与中文业务语言）
 
-每批页面完成必须满足全部条件方可标为「已定稿」：
+### 3.1 L0–L3 操作确认分级（严格区分于 `AGENTS.md` 验证分档 T1/T2/T3）
 
-1. **四端实拍验收**：提供 **2K（2560×1440）**、**4K（3840×2160）**、**平板（820×1180）**、**手机（390×844）** 实拍，并校核 `320px` 窄屏无横向溢出、焦点可见、触控区 ≥ 44px。
-2. **静态与单元门禁**：`pnpm --filter @jiangkong/web-admin check:ui`、`typecheck`、受影响单测与 E2E 回归全部通过。
-3. **业务安全不降级**：资金口径、岗位权限、冻结版本定位、文件预览鉴权、审计留痕与原验收入口不得退化。
-4. **上线门禁**：全站逐页定稿后，统一在隔离环境与托管 CI 跑通全部检查，经明确上线授权后再执行生产发布。
+> **口径隔离声明**：下表 **L0–L3** 仅用于定义前端用户交互防误触确认级别；代码变更的测试与发布审查分档继续严格遵循仓库根目录 `AGENTS.md` 与 `docs/agents/development-loop.md` 定义的 **T1（资金与不可逆）/ T2（业务行为）/ T3（展示与文档）**。凡涉及 **L3** 动作的前后端改动，其工程验证分档一律归属 **T1**。
+
+| 交互级别 | 确认形态 | 适用操作 |
+| --- | --- | --- |
+| **L0（直执无弹窗）** | 立即执行 | 查询、重置、切页签、保存草稿、复制单号、下载文件、增删空明细行 |
+| **L1（轻气泡确认）** | `<t-popconfirm>` | 可逆或局部清理动作：撤回回草稿、删除草稿、删除明细行/附件/条款、结束临时填写、退出登录 |
+| **L2（弹窗 + 必填原因）** | `SensitiveActionDialog`（免密码、必填原因，负向默认 `confirmTheme="danger"`） | 驳回 / 退回修改、撤销委托、停用公司主体/人员、强制下线设备、发布模板版式、作废发票/单据、放弃表外草稿 |
+| **L3（弹窗 + 密码 + 核对卡）** | `SensitiveActionDialog`（必填登录密码 + 结构化 `facts` 金额/收款方核对卡） | 登记实付 / 合并实付、最终审批通过并入账（已签结算入账、历史费用入账）、冲红 / 期初更正、暂付转挂合同 / 转无合同费用、现金交接 / 接收、项目收口分润 / 暂分利润确认、敏感财务全量导出 |
+
+### 3.2 信息密度、防错连续性与“去 AI 味”业务语言
+
+- **台账一眼辨别**：列表与移动卡片直接呈现状态、业务编号、项目、收付款方/签约双方、金额口径、当前节点与操作；无权或缺失字段统一显示中性占位 `—`，严禁暴露 `null`/`undefined` 或裸数据库 ID。
+- **队列与筛选记忆**：台账通过 `useUrlQuerySync` 保持队列、项目、关键词与页码；路由 `afterEach` 仅在真实路径变化（`to.path !== from.path`）时迁移焦点，杜绝搜索输入抢焦点；无权限跳转时统一给出明确警告提示。
+- **未保存与 401 双重防丢**：核心录入表单与弹窗统一接入 `useUnsavedChangesGuard` 或 `useServerFormDraft`；会话过期触发原位解锁而非静默跳页。
+- **去 AI 味中文红线**：标题直出内容，禁写空泛解释废话；同一事实不重复罗列；严禁暴露 `Forbidden`、`Invalid status transition`、`snapshot`、`workflow`、`forceSave`、`billItem`、`API`、`limit/offset` 等技术黑话。
+
+---
+
+## 四、核心页面清单（与当前仓库源码 100% 对齐）
+
+以下列出各业务域现存真实路由页面组件（已彻底清除历史文档中的无效页面名）：
+
+| 业务域 | 现存核心页面组件（`apps/web-admin/src/pages/`） |
+| --- | --- |
+| **工作台与审批** | `home/HomePage.vue`、`approval-center/ApprovalCenterPage.vue`、`approval-center/ApprovalDocumentsPage.vue`、`search/GlobalSearchPage.vue`、`delegations/DelegationListPage.vue` |
+| **合同与模板** | `contracts/ContractListPage.vue`、`contracts/ContractWorkbenchPage.vue`、`contracts/ContractDetailPage.vue`、`contracts/ContractTakeoverPage.vue`、`contracts/SignedContractRecordPage.vue`、`contracts/ExternalContractCreatePage.vue`、`contracts/ExternalContractDetailPage.vue`、`contract-templates/LayoutTemplateManagementPage.vue`、`contract-templates/LayoutTemplateEditorPage.vue` |
+| **结算与模板** | `settlements/SettlementListPage.vue`、`settlements/SignedSettlementLedgerPage.vue`、`settlements/SignedContractSettlementPage.vue`、`settlements/SettlementDetailPage.vue`、`settlements/HistoricalSettlementDraftPage.vue`、`settlement-templates/SettlementTemplateListPage.vue`、`settlement-templates/SettlementTemplateEditorPage.vue` |
+| **付款与报销** | `payments/PaymentListPage.vue`、`payments/PaymentWorkbenchPage.vue`、`payments/PaymentDetailPage.vue`、`expense-claims/ExpenseClaimWorkbenchPage.vue`、`expense-claims/ExpenseClaimCreatePage.vue`、`expense-claims/ExpenseClaimDetailPage.vue` |
+| **采购与暂付** | `spot-procurement/SpotProcurementWorkbenchPage.vue`、`spot-procurement/SpotProcurementDetailPage.vue`、`spot-procurement/SpotProcurementPaymentDetailPage.vue`、`general-procurement/GeneralProcurementWorkbenchPage.vue`、`general-procurement/GeneralProcurementDetailPage.vue`、`temporary-contract-advances/TemporaryContractAdvanceListPage.vue`、`temporary-contract-advances/TemporaryContractAdvanceDetailPage.vue` |
+| **资金、清分与经营** | `funds/FundsWorkbenchPage.vue`、`funds/FundAccountsPage.vue`、`funds/FundAdvanceFormPage.vue`、`funds/FundAdvanceDetailPage.vue`、`funds/FundCashReturnFormPage.vue`、`funds/FundCashReturnDetailPage.vue`、`funds/NonOperatingIncomeFormPage.vue`、`funds/NonOperatingIncomeDetailPage.vue`、`funds/OfflinePaidBackfillCreatePage.vue`、`funds/OfflinePaidBackfillDetailPage.vue`、`funds/ExpenseClaimBatchPaymentPage.vue`、`fund-executions/FundExecutionWorkbenchPage.vue`、`fund-flow/FundFlowPage.vue`、`fund-movements/CompanyTransferPage.vue`、`fund-movements/FundMovementPage.vue`、`clearing/ClearingWorkbenchPage.vue`、`clearing/GlobalInvoiceWorkbenchPage.vue`、`corrections/FinancialCorrectionEntryPage.vue` |
+| **项目与预留争议** | `projects/ProjectOperatingOverviewPage.vue`、`projects/ProjectOperatingTakeoverPage.vue`、`projects/ProjectRosterPage.vue`、`projects/HistoryExpensePage.vue`、`projects/ProjectExpenseApprovalDetailPage.vue`、`necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue`、`project-fund-disputes/ProjectFundDisputeWorkbenchPage.vue` |
+| **主数据、资料与系统** | `archives/ArchiveListPage.vue`、`business-parties/BusinessPartyListPage.vue`、`business-parties/BusinessPartyCreatePage.vue`、`business-parties/BusinessPartyEditorPage.vue`、`company-entities/CompanyEntityListPage.vue`、`organization/OrganizationManagementPage.vue`、`organization/EmployeeManagementPage.vue`、`audit/AuditLogPage.vue`、`settings/SettingsPage.vue`、`settings/HandwrittenSignaturePage.vue`、`login/LoginPage.vue`、`login/AuthPageShell.vue` |
+
+---
+
+## 五、自动化硬门禁与几何哨兵
+
+所有前端改动必须通过以下静态、单元与浏览器几何门禁，禁止绕过或放宽：
+
+1. **静态 UI 与业务语言硬门禁（`pnpm --filter @jiangkong/web-admin check:ui --strict-baseline`）**：
+   - 脚本：[apps/web-admin/scripts/check-ui-rules.mjs](../../apps/web-admin/scripts/check-ui-rules.mjs)，基线：[apps/web-admin/scripts/ui-rules-baseline.json](../../apps/web-admin/scripts/ui-rules-baseline.json)（彻底废除永久文件白名单，仅保留 `design-tokens.css` 定义源豁免）。
+   - **零容忍红线**：原生表单/表格/对话框控件、硬编码颜色、卡片 `hover-shadow`/`shadow`、硬编码阴影、`<11px` 字号、`>4px` 面板圆角、`.filter-field--keyword` 缺 `max-width` 设 `flex: 1`、静态/动态 `:style` 视觉属性、静态「刷新」按钮、自定义渐变、未授权 CSS `animation`、脱离动效 Token 的 `transition`、业务 `<t-drawer>`、原生 `window.confirm/prompt`、未定义 `--jg-*` Token、技术黑话。
+   - **存量只减不增棘轮**：锁定 `hardcodedFontSize`、`hardcodedSpacing`、`legacyTokenAlias`（已清零）、`directTdVar`、`nonstandardBreakpoints`（已清零）、`deprecatedComponentImports`（已清零）与 `pagesMissingResponsiveSkeleton`；改造清理后运行 `node apps/web-admin/scripts/check-ui-rules.mjs --update-baseline` 单向收紧。
+2. **Playwright 4 条运行时几何哨兵（[apps/web-admin/e2e/p0-browser-smoke.e2e.ts](../../apps/web-admin/e2e/p0-browser-smoke.e2e.ts)）**：
+   - 桌面端可见关键词搜索框 `.jg-filter-bar__keyword` 宽度 `<= 360px`；
+   - 同排页头操作区 `.jg-page-header__actions` 可见按钮/链接高度差 `<= 2px`；
+   - 整页无横向溢出（`document.documentElement.scrollWidth <= window.innerWidth`）；
+   - 表格 `.jg-mono-code` 发生截断（`scrollWidth > clientWidth`）时必须具备非空 `title` 与 `text-overflow: ellipsis`。
+3. **发布前必跑清单**：
+   - `pnpm inspect:release-manifests`（10/10 全绿）
+   - `pnpm --filter @jiangkong/web-admin typecheck && pnpm --filter @jiangkong/web-admin typecheck:e2e && pnpm --filter @jiangkong/web-admin lint && pnpm --filter @jiangkong/web-admin check:ui --strict-baseline && pnpm --filter @jiangkong/web-admin build && pnpm --filter @jiangkong/web-admin test`

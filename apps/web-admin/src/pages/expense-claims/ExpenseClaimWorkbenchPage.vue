@@ -99,7 +99,7 @@ const returnQuery = returnPosition?.query;
 const view = ref<ExpenseClaimWorkbenchView>(returnQuery?.view ?? "all");
 const results = ref<HTMLElement | null>(null);
 const mobileResults = ref<HTMLElement | null>(null);
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 const searchField = ref<HTMLElement | null>(null);
 let pendingReturnFocus = returnPosition?.claimId;
 const loading = ref(false);
@@ -1176,7 +1176,7 @@ onMounted(async () => {
   font-size: var(--jg-font-size-meta);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .expense-metrics-inline {
     display: none;
   }

@@ -1,3 +1,5 @@
+import { MOBILE_MAX_WIDTH } from "../composables/useCompactViewport";
+
 export function mobileViewportLayout(input: {
   width: number; layoutHeight: number; visibleHeight: number; top: number;
   scale: number; editing: boolean; wasOpen: boolean;
@@ -5,7 +7,7 @@ export function mobileViewportLayout(input: {
   return {
     height: input.visibleHeight,
     top: input.top,
-    keyboardOpen: input.width <= 720 && Math.abs(input.scale - 1) < 0.05 &&
+    keyboardOpen: input.width <= MOBILE_MAX_WIDTH && Math.abs(input.scale - 1) < 0.05 &&
       input.layoutHeight - input.visibleHeight > 120 && (input.editing || input.wasOpen)
   };
 }

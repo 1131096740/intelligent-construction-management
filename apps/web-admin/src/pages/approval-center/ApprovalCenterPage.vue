@@ -1,6 +1,6 @@
 <template>
   <section class="approval-center-page jg-responsive-ledger">
-    <BusinessPageHeader title="审批中心" />
+    <JgPageHeader title="审批中心" />
 
     <BusinessFeedback
       v-if="errorMessage"
@@ -242,7 +242,7 @@
 import { formatUnknownApiError } from "../../api/error-message";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";

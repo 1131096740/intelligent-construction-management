@@ -1,17 +1,18 @@
 <template>
   <section class="delegation-page jg-responsive-ledger">
-    <BusinessPageHeader title="审批委托台账">
+    <JgPageHeader title="审批委托台账">
       <template #actions>
-        <t-button
+        <JgActionButton
           theme="primary"
           size="small"
           :disabled="!duties.length"
+          :disabled-reason="!duties.length ? '当前没有可委托的待审批职责' : ''"
           @click="openCreate"
         >
           新建临时委托
-        </t-button>
+        </JgActionButton>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="message"
@@ -112,16 +113,17 @@
               label="办理本次余额复核"
               :new-tab="true"
             />
-            <t-button
+            <JgActionButton
               v-if="row.fromUserId === auth.user?.id && row.enabled"
               variant="text"
               size="small"
               theme="danger"
               :disabled="saving"
+              :disabled-reason="saving ? '正在提交委托变更，请稍候' : ''"
               @click="openRevokeDialog(row)"
             >
               撤销委托
-            </t-button>
+            </JgActionButton>
           </template>
         </BusinessRecordCard>
       </div>
@@ -193,13 +195,15 @@
         >
           取消
         </t-button>
-        <t-button
+        <JgActionButton
           theme="primary"
           :loading="saving"
+          :disabled="saving"
+          :disabled-reason="saving ? '正在提交委托，请稍候' : ''"
           @click="saveDelegation"
         >
           确认委托
-        </t-button>
+        </JgActionButton>
       </template>
     </t-dialog>
 
@@ -236,8 +240,9 @@ import {
   type ApprovalDelegationReadModel
 } from "../../api/core-flow-read.api";
 import { useAuthStore } from "../../auth/auth.store";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
@@ -448,9 +453,9 @@ onMounted(() => void loadDelegations());
 }
 
 .delegation-tab.active {
-  color: var(--jg-brand);
+  color: var(--jg-color-brand);
   font-weight: 600;
-  border-bottom-color: var(--jg-brand);
+  border-bottom-color: var(--jg-color-brand);
 }
 
 .delegation-head__hint {
@@ -474,9 +479,9 @@ onMounted(() => void loadDelegations());
 .delegation-record-row {
   border: 0 !important;
   border-radius: 0 !important;
-  border-bottom: 1px solid var(--jg-border) !important;
+  border-bottom: 1px solid var(--jg-color-border) !important;
   padding: 14px 16px !important;
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
 }
 
 .delegation-record-row:last-child {
@@ -484,7 +489,7 @@ onMounted(() => void loadDelegations());
 }
 
 .delegation-record-row:hover {
-  background: var(--jg-bg-muted);
+  background: var(--jg-color-bg-muted);
 }
 
 .delegation-record-row :deep(dl) {

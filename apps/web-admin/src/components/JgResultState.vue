@@ -1,22 +1,30 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import BusinessFeedback from "./BusinessFeedback.vue";
-import EmptyBusinessState from "./EmptyBusinessState.vue";
-import { resolveJgResultState } from "./jg-result-state.config";
+import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
+import {
+  normalizeJgResultStateActions,
+  resolveJgResultState,
+  type JgResultStateAction
+} from "./jg-result-state.config";
 
 const props = withDefaults(defineProps<{
-  loading: boolean;
-  hasResults: boolean;
+  loading?: boolean;
+  hasResults?: boolean;
   error?: string;
   permissionReason?: string;
   emptyTitle?: string;
   emptyDescription?: string;
+  emptyActions?: readonly JgResultStateAction[];
   retryLabel?: string;
 }>(), {
+  loading: false,
+  hasResults: false,
   error: "",
   permissionReason: "",
   emptyTitle: "暂无结果",
   emptyDescription: "",
+  emptyActions: () => [],
   retryLabel: "重新加载"
 });
 
@@ -25,6 +33,7 @@ const emit = defineEmits<{
 }>();
 
 const state = computed(() => resolveJgResultState(props));
+const visibleEmptyActions = computed(() => normalizeJgResultStateActions(props.emptyActions));
 </script>
 
 <template>
@@ -53,15 +62,27 @@ const state = computed(() => resolveJgResultState(props));
       v-else-if="state === 'loading'"
       class="jg-result-state__loading"
     >
-      <t-loading size="small" />
+      <t-loading size="small" :delay="200" />
       <span>正在读取结果…</span>
     </div>
 
-    <EmptyBusinessState
+    <t-empty
       v-else-if="state === 'empty'"
       :title="emptyTitle"
       :description="emptyDescription"
-    />
+    >
+      <template #actions>
+        <t-space v-if="visibleEmptyActions.length">
+          <JgBusinessRecordLink
+            v-for="action in visibleEmptyActions"
+            :key="action.label"
+            :to="action.to"
+            :appearance="action.primary ? 'button-primary' : 'button-outline'"
+            :label="action.label"
+          />
+        </t-space>
+      </template>
+    </t-empty>
 
     <template v-else>
       <BusinessFeedback
@@ -78,7 +99,7 @@ const state = computed(() => resolveJgResultState(props));
         v-if="loading"
         class="jg-result-state__refreshing"
       >
-        <t-loading size="small" />
+        <t-loading size="small" :delay="200" />
         <span>正在刷新结果…</span>
       </div>
     </template>

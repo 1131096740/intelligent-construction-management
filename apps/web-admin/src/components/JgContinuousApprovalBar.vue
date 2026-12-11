@@ -263,7 +263,7 @@ defineExpose({
   gap: var(--jg-space-sm);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .jg-continuous-bar__actions :deep(.t-button),
   .jg-continuous-bar__cta :deep(.t-button) {
     min-height: 44px;

@@ -237,7 +237,7 @@ const generationView = computed(() => ({
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1023px) {
   .signature-evidence-panel__files {
     grid-template-columns: 1fr;
   }

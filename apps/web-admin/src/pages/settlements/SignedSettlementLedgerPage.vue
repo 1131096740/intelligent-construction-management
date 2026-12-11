@@ -6,7 +6,7 @@ import {
 } from "@jiangkong/shared-domain";
 import { computed } from "vue";
 import { useAuthStore } from "../../auth/auth.store";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgResultState from "../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgWorkbenchShell from "../../components/JgWorkbenchShell.vue";
 import { canExportContractSettlementLedger } from "../business-readonly-access";
@@ -51,9 +51,9 @@ const canRegisterSignedSettlement = computed(() =>
       v-else
       class="jg-ledger-card settlement-ledger-restricted"
     >
-      <EmptyBusinessState
-        title="当前岗位无权读取项目级结算金额台账"
-        description="您可前往「结算工作台」查看与本人发起或参与审批相关的结算办理记录。"
+      <JgResultState
+        empty-title="当前岗位无权读取项目级结算金额台账"
+        empty-description="您可前往「结算工作台」查看与本人发起或参与审批相关的结算办理记录。"
       />
       <div class="settlement-ledger-restricted__action">
         <JgBusinessRecordLink

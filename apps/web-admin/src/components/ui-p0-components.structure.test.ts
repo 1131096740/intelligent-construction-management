@@ -7,12 +7,12 @@ function source(name: string) {
 
 describe("UI P0 business components", () => {
   it("keeps page and detail headers business-focused", () => {
-    expect(source("BusinessPageHeader")).toContain("<header");
-    expect(source("BusinessPageHeader")).toContain('v-if="$slots.actions"');
-    expect(source("BusinessDetailHeader")).toContain("当前节点");
-    expect(source("BusinessDetailHeader")).toContain("下一步");
-    expect(source("BusinessDetailHeader")).toContain("申请金额");
-    expect(source("BusinessDetailHeader")).toContain("grid-column: 1 / -1;");
+    expect(source("JgPageHeader")).toContain("<header");
+    expect(source("JgPageHeader")).toContain('v-if="$slots.actions"');
+    expect(source("JgDetailHeader")).toContain("当前节点");
+    expect(source("JgDetailHeader")).toContain("下一步");
+    expect(source("JgDetailHeader")).toContain("申请金额");
+    expect(source("JgDetailHeader")).toContain("grid-column: 1 / -1;");
     const mobileCards = source("BusinessMobileCards");
     expect(mobileCards.indexOf("business-mobile-card__amount")).toBeLessThan(
       mobileCards.indexOf("<footer")
@@ -22,7 +22,7 @@ describe("UI P0 business components", () => {
 
   it("uses TDesign for feedback, money input and sensitive confirmation", () => {
     expect(source("BusinessFeedback")).toContain("<t-alert");
-    expect(source("MoneyInput")).toContain("<t-input");
+    expect(source("JgMoneyInput")).toContain("<t-input");
     expect(source("SensitiveActionDialog")).toContain("<t-dialog");
     expect(source("SensitiveActionDialog")).not.toContain("window.confirm");
     expect(source("SensitiveActionDialog")).not.toContain("window.prompt");

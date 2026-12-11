@@ -1,9 +1,21 @@
 import { createRenderer, defineComponent, h, nextTick, ref } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY,
+  DEFAULT_COMPACT_MEDIA_QUERY,
+  DESKTOP_MEDIA_QUERY,
+  DRAWER_NAV_MEDIA_QUERY,
+  LAPTOP_MEDIA_QUERY,
+  MOBILE_MAX_WIDTH,
+  MOBILE_MEDIA_QUERY,
   resetCompactViewportCacheForTests,
+  TABLET_MEDIA_QUERY,
+  useAutoCollapseSidebarViewport,
   useCompactContainer,
-  useCompactViewport
+  useCompactViewport,
+  useDrawerNavigationViewport,
+  useMobileViewport,
+  WIDESCREEN_MEDIA_QUERY
 } from "./useCompactViewport";
 
 function createFakeMatchMedia(initialMatches: boolean) {
@@ -53,6 +65,42 @@ describe("useCompactViewport", () => {
     vi.unstubAllGlobals();
   });
 
+  it("exports official 3-tier / 4-range viewport media queries and defaults to 767px mobile", () => {
+    expect(MOBILE_MAX_WIDTH).toBe(767);
+    expect(MOBILE_MEDIA_QUERY).toBe("(max-width: 767px)");
+    expect(DEFAULT_COMPACT_MEDIA_QUERY).toBe("(max-width: 767px)");
+    expect(DRAWER_NAV_MEDIA_QUERY).toBe("(max-width: 1023px)");
+    expect(TABLET_MEDIA_QUERY).toBe("(min-width: 768px) and (max-width: 1023px)");
+    expect(LAPTOP_MEDIA_QUERY).toBe("(min-width: 1024px) and (max-width: 1280px)");
+    expect(AUTO_COLLAPSE_SIDEBAR_MEDIA_QUERY).toBe(LAPTOP_MEDIA_QUERY);
+    expect(DESKTOP_MEDIA_QUERY).toBe("(min-width: 1281px)");
+    expect(WIDESCREEN_MEDIA_QUERY).toBe("(min-width: 1440px)");
+
+    const fake = createFakeMatchMedia(true);
+    vi.stubGlobal("window", { matchMedia: fake.matchMedia });
+    const renderer = createNoopRenderer();
+    let mobile!: Readonly<{ value: boolean }>;
+    let drawer!: Readonly<{ value: boolean }>;
+    let laptop!: Readonly<{ value: boolean }>;
+    const AppComp = defineComponent({
+      setup() {
+        mobile = useMobileViewport();
+        drawer = useDrawerNavigationViewport();
+        laptop = useAutoCollapseSidebarViewport();
+        return () => h("div");
+      }
+    });
+    const app = renderer.createApp(AppComp);
+    app.mount({});
+    expect(fake.matchMedia).toHaveBeenCalledWith("(max-width: 767px)");
+    expect(fake.matchMedia).toHaveBeenCalledWith("(max-width: 1023px)");
+    expect(fake.matchMedia).toHaveBeenCalledWith("(min-width: 1024px) and (max-width: 1280px)");
+    expect(mobile.value).toBe(true);
+    expect(drawer.value).toBe(true);
+    expect(laptop.value).toBe(true);
+    app.unmount();
+  });
+
   it("shares one MediaQueryList listener across subscribers and cleans up on unmount", async () => {
     const fake = createFakeMatchMedia(false);
     vi.stubGlobal("window", { matchMedia: fake.matchMedia });
@@ -62,13 +110,13 @@ describe("useCompactViewport", () => {
     let compactB!: Readonly<{ value: boolean }>;
     const SubComp = defineComponent({
       setup() {
-        compactB = useCompactViewport("(max-width: 720px)");
+        compactB = useCompactViewport("(max-width: 767px)");
         return () => h("span");
       }
     });
     const AppComp = defineComponent({
       setup() {
-        compactA = useCompactViewport(720);
+        compactA = useCompactViewport();
         return () => h(SubComp);
       }
     });

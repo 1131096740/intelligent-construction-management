@@ -888,7 +888,7 @@ function basisText(value: unknown) {
   gap: 16px;
   padding: 20px;
   border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-lg);
+  border-radius: var(--jg-radius-overlay);
   background: var(--jg-color-bg-surface);
 }
 
@@ -926,7 +926,7 @@ function basisText(value: unknown) {
   display: grid;
   gap: 6px;
   padding: 14px;
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
 }
 
@@ -946,7 +946,7 @@ function basisText(value: unknown) {
   width: 100%;
   box-sizing: border-box;
   border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-sm);
+  border-radius: var(--jg-radius-control);
   padding: 10px 12px;
   background: var(--jg-color-bg-surface);
   color: var(--jg-color-text-primary);
@@ -966,7 +966,7 @@ function basisText(value: unknown) {
   gap: 12px;
   padding: 14px;
   border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
 }
 
 .stage-card.status-ready {
@@ -1000,7 +1000,7 @@ function basisText(value: unknown) {
 .projection-drilldown {
   padding: 12px 14px;
   border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
 }
 
 .projection-drilldown summary {
@@ -1023,7 +1023,7 @@ function basisText(value: unknown) {
   display: grid;
   gap: 4px;
   padding: 10px;
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
 }
 
@@ -1059,7 +1059,7 @@ function basisText(value: unknown) {
 
 .history-impact-section li {
   padding: 12px;
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
 }
 
@@ -1130,7 +1130,7 @@ function basisText(value: unknown) {
   color: var(--jg-color-text-secondary);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .close-profit-panel {
     padding: 14px;
   }
@@ -1165,7 +1165,7 @@ function basisText(value: unknown) {
     margin-bottom: 10px;
     padding: 10px;
     border: 1px solid var(--jg-color-border);
-    border-radius: var(--jg-radius-md);
+    border-radius: var(--jg-radius-panel);
   }
 }
 </style>

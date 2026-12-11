@@ -323,6 +323,28 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
       if (name === "../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-init" } }) };
       if (name === "./DutySmsStatusPanel.vue") return { default: defineComponent({ render: () => null }) };
       if (name === "./approval/ApprovalDocumentDownload.vue") return { default: defineComponent({ render: () => null }) };
+      if (name === "./JgActionButton.vue") {
+        return {
+          default: defineComponent({
+            name: "JgActionButton",
+            props: ["disabled", "disabledReason", "loading", "theme", "variant"],
+            emits: ["click"],
+            setup(props, { slots, emit }) {
+              return () =>
+                h(
+                  "JgActionButton",
+                  {
+                    disabled: props.disabled,
+                    disabledReason: props.disabledReason,
+                    loading: props.loading,
+                    onClick: () => emit("click")
+                  },
+                  slots.default?.()
+                );
+            }
+          })
+        };
+      }
       throw new Error(`Unexpected dependency: ${name}`);
     }, exports);
 
@@ -404,6 +426,9 @@ describe("Issue #504：侧栏截断、审批单 PDF 按钮与并签待办短信�
     expect(cooldownText).toContain("刚刚已催办，请稍后再试");
     expect(cooldownText).toContain("下次可催办：");
     expect(cooldownText).toMatch(/约 \d+ 秒后/);
+    const remindBtn = findNodes(cooldown.root, (item) => item.tag === "JgActionButton")[0];
+    expect(remindBtn?.props.disabled).toBe(true);
+    expect(String(remindBtn?.props.disabledReason ?? "")).toContain("刚刚已催办，请稍后再试");
     cooldown.app.unmount();
   });
 });

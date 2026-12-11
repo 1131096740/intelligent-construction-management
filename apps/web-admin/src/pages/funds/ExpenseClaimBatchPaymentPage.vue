@@ -4,7 +4,8 @@ import {
   MAX_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE,
   MIN_EXPENSE_CLAIM_PAYMENT_BATCH_SIZE
 } from "@jiangkong/shared-domain";
-import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import type { UploadFile } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
@@ -27,7 +28,7 @@ import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import JgResultState from "../../components/JgResultState.vue";
 import OperationalPaymentOpeningFieldset from "../../components/OperationalPaymentOpeningFieldset.vue";
-import YuanMoneyInput from "../../components/YuanMoneyInput.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../components/file-upload-policy.config";
 import {
   formatCompressionFeedback,
@@ -513,9 +514,9 @@ async function copyMatchedBankAccount() {
       document.execCommand("copy");
       textarea.remove();
     }
-    void MessagePlugin.success("收款银行账号已复制");
+    toastSuccess("收款银行账号已复制");
   } catch {
-    void MessagePlugin.error("复制失败，请长按或手动选中账号复制");
+    toastError("复制失败，请长按或手动选中账号复制");
   }
 }
 
@@ -775,7 +776,7 @@ async function executeBatchPayment() {
     recoveredFromReload.value = false;
     completedResult.value = result;
     leaveGuard.markSubmitted();
-    void MessagePlugin.success(`合并实付已登记（批次号 ${result.code}）`);
+    toastSuccess(`合并实付已登记（批次号 ${result.code}）`);
   } catch (failure) {
     const status = (failure as { status?: number })?.status;
     if (!replaying && frozenBatchDraft.value && (status === 400 || status === 403 || status === 409)) {
@@ -1177,7 +1178,8 @@ function goBack() {
                       <small>{{ liveSourceHint(claim.id, source) }}</small>
                     </div>
                     <div class="batch-payment__source-input">
-                      <YuanMoneyInput
+                      <JgMoneyInput
+                        unit="cents"
                         :model-value="sourceAllocationsByClaim[claim.id]?.[source.id!] ?? ''"
                         @update:model-value="(val) => updateClaimSourceAllocation(claim.id, source.id!, val)"
                       />
@@ -1238,7 +1240,8 @@ function goBack() {
                       <span class="jg-field-label">
                         {{ opt.lineNumber ? `第 ${opt.lineNumber} 行 · ` : "" }}{{ opt.description || "原确认费用" }} · 可分摊 ¥{{ centsTextToYuanText(opt.availableAmountCents) }}
                       </span>
-                      <YuanMoneyInput
+                      <JgMoneyInput
+                        unit="cents"
                         :model-value="costAllocationsByClaim[claim.id]?.[opt.costImpactId] ?? ''"
                         @update:model-value="(val) => updateClaimCostAllocation(claim.id, opt.costImpactId, val)"
                       />
@@ -1688,7 +1691,7 @@ function goBack() {
   min-width: 0;
 }
 
-.batch-payment__source-input :deep(.yuan-money-input) {
+.batch-payment__source-input :deep(.jg-money-input) {
   flex: 1 1 180px;
 }
 
@@ -1768,7 +1771,7 @@ function goBack() {
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .batch-payment__simple-row {
     grid-template-columns: minmax(0, 1fr);
   }

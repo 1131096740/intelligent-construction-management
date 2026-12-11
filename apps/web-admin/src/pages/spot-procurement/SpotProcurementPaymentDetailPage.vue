@@ -4,6 +4,7 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
@@ -67,7 +68,8 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import ApprovalTimeline from "../../components/ApprovalTimeline.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessStatusText from "../../components/BusinessStatusText.vue";
+import JgStatusTag from "../../components/JgStatusTag.vue";
+import { statusSemanticToTone } from "../../components/jg-status-tag.config";
 import EvidenceFileCards from "../../components/EvidenceFileCards.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
@@ -2491,7 +2493,7 @@ function canInvalidateInvoiceRow(row: {
             <div class="payment-detail-header__identifier">零星材料付款 · {{ payment.code }}</div>
             <div class="payment-detail-header__title-row">
               <h1>{{ workbenchAction === 'record' ? '付款记录' : '登记实际付款' }}</h1>
-              <BusinessStatusText :text="payment.statusLabel" :semantic="spotPaymentStatusSemantic(payment.status)" />
+              <JgStatusTag :label="payment.statusLabel" :tone="statusSemanticToTone(spotPaymentStatusSemantic(payment.status))" />
             </div>
           </div>
           <div class="payment-detail-header__actions">
@@ -2599,7 +2601,7 @@ function canInvalidateInvoiceRow(row: {
               </div>
               <div><dt>付款方式</dt><dd>{{ record.paymentMethodLabel }}</dd></div>
               <div><dt>实际付款公司</dt><dd>{{ record.actualPayerCompanyName ?? '待核对' }}</dd></div>
-              <div><dt>状态</dt><dd><BusinessStatusText :text="record.active ? '有效' : '已作废'" :semantic="record.active ? 'success' : 'danger'" /></dd></div>
+              <div><dt>状态</dt><dd><JgStatusTag :label="record.active ? '有效' : '已作废'" :tone="record.active ? 'success' : 'danger'" /></dd></div>
             </dl>
             <div
               v-if="executionVoucherEntries(record).length"
@@ -2637,9 +2639,10 @@ function canInvalidateInvoiceRow(row: {
           </div>
           <div class="payment-detail-header__title-row">
             <h1>项目零星付款申请单</h1>
-            <BusinessStatusText
-              :text="payment.statusLabel"
-              :semantic="spotPaymentStatusSemantic(payment.status)"
+            <JgStatusTag
+              :label="payment.statusLabel"
+              :tone="statusSemanticToTone(spotPaymentStatusSemantic(payment.status))"
+              size="medium"
             />
           </div>
           <dl class="payment-detail-header__context">
@@ -2833,9 +2836,9 @@ function canInvalidateInvoiceRow(row: {
             <template #accountNumberLast4="{ row }">
               {{ row.accountNumberLast4 ? `尾号 ${row.accountNumberLast4}` : "—" }}
             </template><template #primary="{ row }">
-              <BusinessStatusText
-                :text="row.primary ? '主渠道' : '备选渠道'"
-                :semantic="row.primary ? 'success' : 'neutral'"
+              <JgStatusTag
+                :label="row.primary ? '主渠道' : '备选渠道'"
+                :tone="row.primary ? 'success' : 'default'"
               />
             </template>
           </t-table><t-empty
@@ -2851,9 +2854,9 @@ function canInvalidateInvoiceRow(row: {
         class="detail-panel"
       >
         <header><h2>审批进度</h2><p>展示节点、人员、时间、结果、意见以及退回后重新提交的完整历史。</p></header>
-        <BusinessStatusText
-          :text="detail.approval.statusLabel"
-          :semantic="spotPaymentApprovalStatusSemantic(detail.approval.status)"
+        <JgStatusTag
+          :label="detail.approval.statusLabel"
+          :tone="statusSemanticToTone(spotPaymentApprovalStatusSemantic(detail.approval.status))"
         />
         <div
           v-if="paymentReviewActionEnabled('review_approval') || actionEnabled('withdraw_approval') || actionEnabled('abandon_payment_draft') || actionEnabled('void_payment')"
@@ -2911,10 +2914,10 @@ function canInvalidateInvoiceRow(row: {
           title="我方付款主体与拟付款方式"
         >
           <p>{{ payment.payerCompanyName ?? '尚未确定付款主体' }}；{{ detail.paymentMethods?.map((method) => method.label).join('、') || '尚未确定拟付款方式' }}</p>
-          <BusinessStatusText
+          <JgStatusTag
             v-if="payerManagement.requiresReapproval"
-            text="财务主管调整后将按本轮冻结岗位重新审批"
-            semantic="progress"
+            label="财务主管调整后将按本轮冻结岗位重新审批"
+            tone="warning"
           />
           <t-button
             v-if="payerManagement.enabled"
@@ -2970,9 +2973,9 @@ function canInvalidateInvoiceRow(row: {
             </template><template #vouchers="{row}">
               {{ row.vouchers?.length ? `已关联 ${row.vouchers.length} 份` : row.voucherFileId ? '已关联 1 份' : '凭证待核对' }}
             </template><template #active="{row}">
-              <BusinessStatusText
-                :text="row.active ? '有效' : '已作废'"
-                :semantic="row.active ? 'success' : 'danger'"
+              <JgStatusTag
+                :label="row.active ? '有效' : '已作废'"
+                :tone="row.active ? 'success' : 'danger'"
               />
             </template>
           </t-table>
@@ -3037,9 +3040,9 @@ function canInvalidateInvoiceRow(row: {
             <div>
               <dt>发票状态</dt>
               <dd>
-                <BusinessStatusText
-                  :text="detail.invoice?.statusLabel ?? '待补发票'"
-                  :semantic="detail.invoice?.status === 'uploaded' ? 'success' : 'neutral'"
+                <JgStatusTag
+                  :label="detail.invoice?.statusLabel ?? '待补发票'"
+                  :tone="detail.invoice?.status === 'uploaded' ? 'success' : 'default'"
                 />
               </dd>
             </div>
@@ -3086,9 +3089,9 @@ function canInvalidateInvoiceRow(row: {
             }))"
           >
             <template #status="{ row }">
-              <BusinessStatusText
-                :text="row.status === 'active' ? '有效' : '已作废'"
-                :semantic="row.status === 'active' ? 'success' : 'danger'"
+              <JgStatusTag
+                :label="row.status === 'active' ? '有效' : '已作废'"
+                :tone="row.status === 'active' ? 'success' : 'danger'"
               />
             </template>
             <template #operation="{ row }">
@@ -3165,9 +3168,9 @@ function canInvalidateInvoiceRow(row: {
             <div><dt>采购备注</dt><dd>{{ detail.procurementVersion.note || "—" }}</dd></div>
             <div>
               <dt>采购审批状态</dt><dd>
-                <BusinessStatusText
-                  :text="detail.procurementVersion.statusLabel"
-                  :semantic="detail.procurementVersion.status === 'approved' ? 'success' : 'neutral'"
+                <JgStatusTag
+                  :label="detail.procurementVersion.statusLabel"
+                  :tone="detail.procurementVersion.status === 'approved' ? 'success' : 'default'"
                 />
               </dd>
             </div>
@@ -3208,17 +3211,17 @@ function canInvalidateInvoiceRow(row: {
         <dl class="detail-grid">
           <div>
             <dt>付款审批文件</dt><dd>
-              <BusinessStatusText
-                :text="detail.approvalOriginal ? `已留档于 ${dateTime(detail.approvalOriginal.createdAt)}` : '付款审批完成后生成'"
-                :semantic="detail.approvalOriginal ? 'success' : 'neutral'"
+              <JgStatusTag
+                :label="detail.approvalOriginal ? `已留档于 ${dateTime(detail.approvalOriginal.createdAt)}` : '付款审批完成后生成'"
+                :tone="detail.approvalOriginal ? 'success' : 'default'"
               />
             </dd>
           </div>
           <div>
             <dt>付款归档包</dt><dd>
-              <BusinessStatusText
-                :text="detail.archiveStatus?.label ?? '待付款审批完成后生成'"
-                :semantic="detail.archiveStatus?.status === 'generated' ? 'success' : 'neutral'"
+              <JgStatusTag
+                :label="detail.archiveStatus?.label ?? '待付款审批完成后生成'"
+                :tone="detail.archiveStatus?.status === 'generated' ? 'success' : 'default'"
               />
             </dd>
           </div>
@@ -3241,9 +3244,9 @@ function canInvalidateInvoiceRow(row: {
           <template #versionNo="{row}">
             V{{ row.versionNo }}
           </template><template #status="{row}">
-            <BusinessStatusText
-              :text="row.statusLabel ?? (row.status === 'generated' ? '已生成' : '待重试')"
-              :semantic="row.status === 'generated' ? 'success' : 'danger'"
+            <JgStatusTag
+              :label="row.statusLabel ?? (row.status === 'generated' ? '已生成' : '待重试')"
+              :tone="row.status === 'generated' ? 'success' : 'danger'"
             />
           </template><template #files="{row}">
             {{ row.files.length }} 份
@@ -3415,6 +3418,19 @@ function canInvalidateInvoiceRow(row: {
       :business-id="payment?.id"
       :refresh-key="`${payment?.id ?? ''}:${payment?.status ?? ''}:${payment?.updatedAt ?? ''}:${detail?.executions.length ?? 0}`"
     />
+    <template #mobile-sticky>
+      <JgMobileStickyActionBar
+        :visible="Boolean(!workbenchAction && payment && paymentReviewActionEnabled('review_approval'))"
+        summary-label="零星采购付款审批"
+        :primary-label="isRealPayment ? '办理审批' : '审批通过'"
+        secondary-label="退回申请人"
+        :show-secondary="!isRealPayment"
+        :primary-loading="actionBusy"
+        :secondary-loading="actionBusy"
+        @primary="(event: MouseEvent) => (isRealPayment ? openApprovalFromEvent(event) : openConfirmation('review_approve'))"
+        @secondary="openConfirmation('review_return')"
+      />
+    </template>
   </JgApprovalDetailShell>
 </template>
 
@@ -3564,7 +3580,7 @@ small {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
 }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .payment-detail-header { flex-direction: column; }
   .payment-facts:not(.payment-workbench-facts) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

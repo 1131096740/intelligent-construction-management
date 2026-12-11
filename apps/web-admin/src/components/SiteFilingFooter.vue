@@ -66,7 +66,7 @@
 
 .site-filing-footer a:hover,
 .site-filing-footer a:focus-visible {
-  color: var(--jg-brand);
+  color: var(--jg-color-brand);
   text-decoration: underline;
 }
 

@@ -1,6 +1,6 @@
 <template>
   <section ref="pageRef" class="home-page jg-responsive-workspace">
-    <BusinessPageHeader title="工作台" />
+    <JgPageHeader title="工作台" />
 
     <BusinessFeedback
       v-if="errorMessage"
@@ -18,10 +18,10 @@
       description="系统正在按当前账号的岗位与项目权限汇总事项，请稍候。"
     />
 
-    <EmptyBusinessState
+    <JgResultState
       v-else-if="!errorMessage && !hasPermissionData"
-      title="暂无可见工作项"
-      description="当前账号没有可汇总的项目业务权限，或暂未分配可见项目。"
+      empty-title="暂无可见工作项"
+      empty-description="当前账号没有可汇总的项目业务权限，或暂未分配可见项目。"
     />
 
     <template v-else-if="workItems">
@@ -120,11 +120,11 @@
           </div>
         </template>
 
-        <EmptyBusinessState
+        <JgResultState
           v-if="!visibleRows.length && !loading"
           class="work-items-panel__empty"
-          title="当前条件下暂无工作项"
-          :description="hasOpenItems ? '试试切换队列或调整筛选条件。' : ''"
+          empty-title="当前条件下暂无工作项"
+          :empty-description="hasOpenItems ? '试试切换队列或调整筛选条件。' : ''"
         />
 
         <div
@@ -317,8 +317,8 @@ import {
 } from "../../api/user-form-draft.api";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import BusinessLauncher from "../../components/BusinessLauncher.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
+import JgResultState from "../../components/JgResultState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
@@ -661,7 +661,7 @@ onMounted(() => {
   min-width: 0;
   gap: var(--jg-space-lg-plus);
 }
-.home-page :deep(.business-page-header__actions:empty) { display: none; }
+.home-page :deep(.jg-page-header__actions:empty) { display: none; }
 .home-filter-select {
   flex: 0 1 176px;
   min-width: 148px;

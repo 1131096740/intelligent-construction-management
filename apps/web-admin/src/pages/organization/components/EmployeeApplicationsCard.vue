@@ -287,9 +287,9 @@ async function reviewWithCapability(id: string, input: EmployeeReview) {
 </script>
 <style scoped>
 .application-cards, .application-card { display: grid; min-width: 0; gap: var(--jg-space-md); }
-.application-card { padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-border); border-radius: var(--jg-radius-md); overflow-wrap: anywhere; }
+.application-card { padding: var(--jg-space-md); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); overflow-wrap: anywhere; }
 .applications-content { display: grid; gap: var(--jg-space-md); min-width: 0; }
 .application-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jg-space-sm); }
-.role-row { padding: var(--jg-space-sm); border: var(--jg-border-width-base) solid var(--jg-border); border-radius: var(--jg-radius-md); }
+.role-row { padding: var(--jg-space-sm); border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 h2 { font-size: var(--jg-font-size-section-title, 18px); overflow-wrap: anywhere; }
 </style>

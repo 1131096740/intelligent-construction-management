@@ -192,7 +192,7 @@ const emit = defineEmits<{
   padding: var(--jg-space-md) var(--jg-space-xl);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .jg-action-page__header {
     padding: var(--jg-space-lg);
   }

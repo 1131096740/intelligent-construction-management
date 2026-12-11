@@ -74,10 +74,10 @@ describe("responsive layout foundation", () => {
 
   it("uses container-responsive shared business components", () => {
     for (const component of [
-      "../components/BusinessPageHeader.vue",
-      "../components/BusinessDetailHeader.vue",
+      "../components/JgPageHeader.vue",
+      "../components/JgDetailHeader.vue",
       "../components/BusinessStatusSummary.vue",
-      "../components/BusinessTableToolbar.vue"
+      "../components/JgFilterBar.vue"
     ]) {
       expect(source(component)).toContain("container-type: inline-size");
       expect(source(component)).toContain("@container");

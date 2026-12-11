@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 import { chinaDateOnly, normalizeBusinessAmount, sumBusinessAmounts } from "@jiangkong/shared-domain";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import { useAuthStore } from "../../auth/auth.store";
 import { formatUnknownApiError } from "../../api/error-message";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
@@ -902,14 +902,14 @@ async function save(submitImmediately = false) {
     if (submitImmediately) {
       try {
         await submitExpenseClaimWithCapability(claim.id);
-        void MessagePlugin.success(`已创建并提交审批，如需补传发票照片可在详情页继续上传；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
+        toastSuccess(`已创建并提交审批，如需补传发票照片可在详情页继续上传；${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
       } catch (submitError) {
-        void MessagePlugin.warning(
+        toastWarning(
           `草稿已保存，但自动提交未完成：${formatUnknownApiError(submitError, "请在详情页点击提交审批")}`
         );
       }
     } else {
-      void MessagePlugin.success("草稿已保存，可在详情页上传发票照片并提交审批");
+      toastSuccess("草稿已保存，可在详情页上传发票照片并提交审批");
     }
     bypassLeaveGuard = true;
     await router.replace(`/费用与报销/${encodeURIComponent(claim.id)}`);
@@ -1052,7 +1052,7 @@ onBeforeUnmount(() => {
         @close="error = ''"
       />
 
-      <t-loading :loading="loadingOptions">
+      <t-loading :loading="loadingOptions" :delay="200">
         <template v-if="options">
           <!-- 1. 业务类型与基本范围 -->
           <section class="expense-claim-create__card">
@@ -1461,7 +1461,7 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-md);
   padding: var(--jg-space-lg);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-surface);
 }
 
@@ -1483,7 +1483,7 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-xs);
   padding: var(--jg-space-md);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
   cursor: pointer;
 }
@@ -1525,7 +1525,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: var(--jg-space-sm);
   padding: var(--jg-space-md);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-primary);
 }

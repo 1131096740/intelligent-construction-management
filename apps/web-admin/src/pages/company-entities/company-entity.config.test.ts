@@ -62,9 +62,9 @@ describe("company entity ledger configuration", () => {
     expect(pageSource).toContain("jg-table-region");
     expect(pageSource).toContain(':horizontal-scroll-affixed-bottom="true"');
     expect(pageSource).toContain('fixed: "right"');
-    expect(pageSource).toContain("<BusinessPageHeader");
-    expect(pageSource).toContain("<BusinessTableToolbar");
-    expect(pageSource).toContain('appearance="plain"');
+    expect(pageSource).toContain("<JgPageHeader");
+    expect(pageSource).toContain("<JgFilterBar");
+    expect(pageSource).toContain('filter-mode="server"');
     expect(pageSource).toContain("<BusinessFeedback");
     expect(pageSource).toContain("我方公司资料维护");
     expect(pageSource).not.toContain("<SensitiveActionDialog");

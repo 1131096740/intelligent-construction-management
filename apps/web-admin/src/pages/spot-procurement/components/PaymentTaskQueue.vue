@@ -4,7 +4,8 @@ import type {
   SpotPaymentWorkbenchView,
   SpotProcurementPaymentListItemReadModel
 } from "../../../api/spot-procurement.api";
-import BusinessStatusText from "../../../components/BusinessStatusText.vue";
+import JgStatusTag from "../../../components/JgStatusTag.vue";
+import { statusSemanticToTone } from "../../../components/jg-status-tag.config";
 import {
   selectSpotPaymentTaskCards,
   spotPaymentTaskPresentation,
@@ -73,9 +74,9 @@ const taskCards = computed(() => selectSpotPaymentTaskCards(
         class="payment-task-card"
       >
         <div class="payment-task-card__content">
-          <BusinessStatusText
-            :text="card.row.currentTask.label"
-            :semantic="card.presentation.semantic"
+          <JgStatusTag
+            :label="card.row.currentTask.label"
+            :tone="statusSemanticToTone(card.presentation.semantic)"
           />
           <strong>{{ card.row.currentTask.hint }}</strong>
           <span>{{ card.row.code }} · {{ card.row.project.name }}</span>
@@ -162,7 +163,7 @@ const taskCards = computed(() => selectSpotPaymentTaskCards(
   padding-block: var(--jg-space-md);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .payment-task-queue__header {
     align-items: flex-start;
     flex-direction: column;

@@ -1,6 +1,6 @@
 <template>
   <section ref="pageRef" class="audit-page jg-responsive-ledger">
-    <BusinessPageHeader title="审计日志">
+    <JgPageHeader title="审计日志">
       <template #actions>
         <details class="audit-rules-toggle">
           <summary>记录范围说明</summary>
@@ -14,7 +14,7 @@
           </ul>
         </details>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="loadError"
@@ -562,7 +562,7 @@
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { fetchAuditLogs, fetchFileDownloadAudits } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgCopyText from "../../components/JgCopyText.vue";
 import { useCompactContainer } from "../../composables/useCompactViewport";
@@ -831,12 +831,12 @@ function statusTagTheme(tone: AuditTone) {
 
 .audit-rules-toggle summary {
   cursor: pointer;
-  color: var(--jg-brand);
+  color: var(--jg-color-brand);
   list-style: none;
   padding: 4px 10px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: 4px;
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
 }
 
 .rule-list {
@@ -847,9 +847,9 @@ function statusTagTheme(tone: AuditTone) {
   width: min(380px, 88vw);
   margin: 0;
   padding: 12px 16px 12px 28px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: 4px;
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   color: var(--jg-color-text-secondary);
   font-size: 12px;
   display: grid;
@@ -914,8 +914,8 @@ function statusTagTheme(tone: AuditTone) {
   gap: 8px 28px;
   margin: 0;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--jg-border);
-  background: var(--jg-bg-panel);
+  border-bottom: 1px solid var(--jg-color-border);
+  background: var(--jg-color-bg-panel);
 }
 
 .audit-kpi-item {
@@ -933,7 +933,7 @@ function statusTagTheme(tone: AuditTone) {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
   font-variant-numeric: tabular-nums;
 }
 

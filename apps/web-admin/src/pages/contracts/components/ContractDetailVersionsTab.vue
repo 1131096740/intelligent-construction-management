@@ -32,10 +32,10 @@
           <span>{{ version.archiveEffectText }}</span>
         </div>
       </div>
-      <EmptyBusinessState
+      <JgResultState
         v-else
-        title="暂无版本历史"
-        description="合同产生新变更版本后，将在此显示版本替代关系。"
+        empty-title="暂无版本历史"
+        empty-description="合同产生新变更版本后，将在此显示版本替代关系。"
       />
     </section>
 
@@ -54,10 +54,10 @@
         :columns="displayPaymentTermColumns"
         :data="paymentTermStages"
       />
-      <EmptyBusinessState
+      <JgResultState
         v-else
-        title="暂无付款约定"
-        description="合同录入并保存付款阶段后，将在此展示对应的付款约定。"
+        empty-title="暂无付款约定"
+        empty-description="合同录入并保存付款阶段后，将在此展示对应的付款约定。"
       />
     </section>
 
@@ -73,7 +73,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import BusinessFeedback from "../../../components/BusinessFeedback.vue";
-import EmptyBusinessState from "../../../components/EmptyBusinessState.vue";
+import JgResultState from "../../../components/JgResultState.vue";
 import {
   contractPaymentTermColumns,
   type PaymentTermStage

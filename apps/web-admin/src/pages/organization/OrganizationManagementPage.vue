@@ -677,8 +677,8 @@ async function refreshPage() {
 .department-card {
   min-width: 0;
   padding: var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-border);
-  border-radius: var(--jg-radius-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
   overflow-wrap: anywhere;
 }
 
@@ -726,7 +726,7 @@ async function refreshPage() {
 }
 
 .employee-card dd {
-  color: var(--jg-text-main);
+  color: var(--jg-color-text-secondary);
 }
 
 .organization-page {
@@ -773,9 +773,9 @@ async function refreshPage() {
   color: var(--jg-color-text-secondary);
   list-style: none;
   padding: 4px 10px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: 4px;
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
 }
 
 .org-rules-toggle p {
@@ -786,9 +786,9 @@ async function refreshPage() {
   width: min(360px, 86vw);
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: 4px;
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   color: var(--jg-color-text-secondary);
   line-height: 1.5;
 }
@@ -835,7 +835,7 @@ async function refreshPage() {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -843,7 +843,7 @@ async function refreshPage() {
 .org-tab-pane--padded { padding: 16px; }
 .org-applications-inline {
   padding: 12px 16px;
-  border-bottom: 1px solid var(--jg-border);
+  border-bottom: 1px solid var(--jg-color-border);
 }
 
 .organization-grid {
@@ -858,9 +858,9 @@ async function refreshPage() {
   gap: 12px;
   min-width: 0;
   padding: 14px 16px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
 }
 
 .org-subpanel__head {
@@ -874,7 +874,7 @@ async function refreshPage() {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
 .org-muted { font-size: 13px; color: var(--jg-color-text-secondary); }
@@ -882,9 +882,9 @@ async function refreshPage() {
 .integrity-policy-note {
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-muted);
+  background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-secondary);
   font-size: 13px;
 }

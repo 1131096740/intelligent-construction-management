@@ -1,6 +1,6 @@
 <template>
   <section class="layout-editor jg-responsive-workspace">
-    <BusinessPageHeader
+    <JgPageHeader
       :title="isCreateMode ? '上传 Word 模板' : '版式模板治理'"
       :description="isCreateMode ? undefined : form.name"
     >
@@ -53,7 +53,7 @@
           </t-button>
         </template>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="message"
@@ -277,7 +277,7 @@
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import LayoutSourceMappingPanel from "./LayoutSourceMappingPanel.vue";
 import PrivatePdfActions from "../../components/files/PrivatePdfActions.vue";
 import type { UploadFile } from "tdesign-vue-next";
@@ -965,7 +965,7 @@ function translateInspectionList(value: string) {
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: var(--jg-space-lg);
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
 .layout-editor > * {
@@ -975,8 +975,8 @@ function translateInspectionList(value: string) {
 .hint,
 .warning {
   margin: var(--jg-space-xs) 0 0;
-  color: var(--jg-text-subtle);
-  font-size: var(--jg-font-meta);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 .form-grid {
@@ -996,11 +996,11 @@ function translateInspectionList(value: string) {
 
 .revision-summary {
   min-height: 40px;
-  color: var(--jg-text-subtle);
+  color: var(--jg-color-text-tertiary);
 }
 
 .revision-summary strong {
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
 .source-row {
@@ -1014,7 +1014,7 @@ function translateInspectionList(value: string) {
 }
 
 .warning {
-  color: var(--jg-warning);
+  color: var(--jg-color-warning);
 }
 
 .reference-list {
@@ -1025,8 +1025,8 @@ function translateInspectionList(value: string) {
 
 code {
   padding: var(--jg-space-xs) var(--jg-space-sm);
-  border-radius: var(--jg-radius-sm);
-  background: var(--jg-bg-muted);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
 }
 
 .governance-alert {
@@ -1043,8 +1043,8 @@ code {
   min-height: 180px;
   margin: var(--jg-space-md) 0 0;
   padding: var(--jg-space-md);
-  border-radius: var(--jg-radius-sm);
-  background: var(--jg-bg-muted);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1057,8 +1057,8 @@ code {
   align-items: flex-start;
   flex-direction: column;
   margin-top: var(--jg-space-md);
-  color: var(--jg-text-subtle);
-  font-size: var(--jg-font-meta);
+  color: var(--jg-color-text-tertiary);
+  font-size: var(--jg-font-size-meta);
 }
 
 @container jg-page (max-width: 840px) {

@@ -1,6 +1,6 @@
 <template>
   <section class="operating-takeover-page jg-responsive-detail">
-    <BusinessPageHeader title="老项目期初补录">
+    <JgPageHeader title="老项目期初补录">
       <template #actions>
         <t-button
           v-if="POL_215_WRITE_UI_ENABLED"
@@ -19,7 +19,7 @@
           新建补录批次
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="message"
@@ -505,7 +505,7 @@ import type { BusinessEntryDraftPayload } from "@jiangkong/shared-domain";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessMobileCards, { type BusinessMobileCard } from "../../components/BusinessMobileCards.vue";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
@@ -1307,7 +1307,7 @@ function professionLabel(profession: OperatingTakeoverProfession) {
 .attachment-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--jg-space-sm); }
 .attachment-target { display: flex; gap: var(--jg-space-sm); align-items: center; color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .attachment-list { display: grid; gap: var(--jg-space-xs); margin: var(--jg-space-xs) 0 0; padding-left: var(--jg-space-lg); color: var(--jg-color-text-secondary); }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .takeover-project-select,
   .takeover-scene-select { width: 100%; }
   .takeover-form-pane,

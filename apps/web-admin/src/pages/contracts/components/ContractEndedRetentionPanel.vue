@@ -134,7 +134,7 @@
 </template>
 
 <script setup lang="ts">
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { computed, onMounted, ref } from "vue";
 import {
   createContractEndedApplicationRetentionHold,
@@ -230,13 +230,13 @@ async function submitCreateHold() {
   });
   await request.then(
     async () => {
-      await MessagePlugin.success("已设置结束申请保留，且已记录审计日志。");
+      toastSuccess("已设置结束申请保留，且已记录审计日志。");
       dialogVisible.value = false;
       void Promise.resolve().then(() => loadPreview());
     },
     async (error) => {
       const detail = formatUnknownApiError(error, "未知错误");
-      await MessagePlugin.error(`设置结束申请保留失败：${detail}`);
+      toastError(`设置结束申请保留失败：${detail}`);
     }
   );
   saving.value = false;
@@ -250,13 +250,13 @@ async function submitReleaseHold() {
   });
   await request.then(
     async () => {
-      await MessagePlugin.success("已解除结束申请保留；如已超过保留期，系统会保留 30 天缓冲窗口。");
+      toastSuccess("已解除结束申请保留；如已超过保留期，系统会保留 30 天缓冲窗口。");
       dialogVisible.value = false;
       void Promise.resolve().then(() => loadPreview());
     },
     async (error) => {
       const detail = formatUnknownApiError(error, "未知错误");
-      await MessagePlugin.error(`解除结束申请保留失败：${detail}`);
+      toastError(`解除结束申请保留失败：${detail}`);
     }
   );
   saving.value = false;

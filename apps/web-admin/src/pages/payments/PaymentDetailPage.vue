@@ -8,7 +8,7 @@
     :skeleton-tab-count="6"
   >
     <template #header>
-      <BusinessDetailHeader
+      <JgDetailHeader
       :business-code="paymentDetailHeaderView.businessCode"
       :title="paymentDetailHeaderView.title"
       :status="paymentDetailHeaderView.status"
@@ -37,16 +37,17 @@
         >
           {{ paymentDetail?.availableActions.find(action => action.key === "download_approval_form")?.label ?? "下载审批单 PDF" }}
         </t-button>
-        <t-button
+        <JgActionButton
           v-if="!paymentReviewEnabled"
           variant="text"
           :disabled="detailLoading || !paymentDetail"
+          :disabled-reason="detailLoading ? '正在读取付款详情，请稍候' : !paymentDetail ? '付款详情尚未加载' : ''"
           @click="openChainLink('/audit')"
         >
           审计记录
-        </t-button>
+        </JgActionButton>
       </template>
-      </BusinessDetailHeader>
+      </JgDetailHeader>
     </template>
 
     <BusinessFeedback
@@ -192,7 +193,15 @@
               <span>剩余待付 {{ formatCents(paymentDetail.remainderWithdrawalContext.remainingAmountCents) }}</span>
             </div>
             <div class="action-fields">
-              <MoneyInput v-model="remainderForm.amountYuan" label="调整后的待付金额" required />
+              <div class="action-field">
+                <span>调整后的待付金额<span class="jg-required-mark" aria-hidden="true">*</span></span>
+                <JgMoneyInput
+                  v-model="remainderForm.amountYuan"
+                  unit="yuan"
+                  aria-label="调整后的待付金额"
+                  required
+                />
+              </div>
               <label class="action-field">
                 <span>新付款单号</span>
                 <t-input v-model="remainderForm.code" />
@@ -216,11 +225,15 @@
               <strong>修改并重新提交</strong>
             </div>
             <div class="action-fields">
-              <MoneyInput
-                v-model="paymentRevisionForm.amountYuan"
-                label="申请金额"
-                required
-              />
+              <div class="action-field">
+                <span>申请金额<span class="jg-required-mark" aria-hidden="true">*</span></span>
+                <JgMoneyInput
+                  v-model="paymentRevisionForm.amountYuan"
+                  unit="yuan"
+                  aria-label="申请金额"
+                  required
+                />
+              </div>
               <label class="action-field action-field--wide">
                 <span>付款事项</span>
                 <t-input
@@ -276,11 +289,15 @@
               >
                 <div class="payment-review-amount">
                   <template v-if="canAdjustApprovedAmount && editingApprovedAmount">
-                    <MoneyInput
-                      v-model="paymentActionForm.approvedAmountYuan"
-                      label="审批金额（可选）"
-                      :placeholder="paymentRequestedAmountInput || '输入调整后的金额'"
-                    />
+                    <div class="action-field">
+                      <span>审批金额（可选）</span>
+                      <JgMoneyInput
+                        v-model="paymentActionForm.approvedAmountYuan"
+                        unit="yuan"
+                        aria-label="审批金额（可选）"
+                        :placeholder="paymentRequestedAmountInput || '输入调整后的金额'"
+                      />
+                    </div>
                     <t-button variant="text" theme="primary" @click="useRequestedApprovalAmount">
                       按申请金额
                     </t-button>
@@ -367,11 +384,15 @@
                 <span>凭证与密码缺一不可</span>
               </div>
               <div class="action-fields">
-                <MoneyInput
-                  v-model="paymentActionForm.executionAmountYuan"
-                  label="实付金额"
-                  required
-                />
+                <div class="action-field">
+                  <span>实付金额<span class="jg-required-mark" aria-hidden="true">*</span></span>
+                  <JgMoneyInput
+                    v-model="paymentActionForm.executionAmountYuan"
+                    unit="yuan"
+                    aria-label="实付金额"
+                    required
+                  />
+                </div>
                 <label class="action-field">
                   <CompanyBankEventSelect
                     v-model="paymentActionForm.bankReceiptReference"
@@ -444,15 +465,16 @@
                 theme="warning"
                 title="财务入账字段尚未加载，请刷新后重试"
               />
-              <t-button
+              <JgActionButton
                 :theme="buttonTheme('record_finance')"
                 :variant="buttonVariant('record_finance')"
                 :loading="actionBusy === 'finance'"
                 :disabled="!paymentDetail.financeEntry"
+                :disabled-reason="!paymentDetail.financeEntry ? '财务入账字段尚未加载完成，请稍候重试' : ''"
                 @click="requestFinance"
               >
                 确认入账
-              </t-button>
+              </JgActionButton>
             </div>
 
             <div
@@ -801,17 +823,19 @@
       :business-id="paymentDetail?.id"
       :refresh-key="JSON.stringify(paymentDetail)"
     />
-    <JgMobileStickyActionBar
-      :visible="Boolean(paymentDetail && paymentReviewEnabled)"
-      :summary-label="`付款审批 · ${paymentRequestedAmountView}`"
-      primary-label="通过"
-      :secondary-label="paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? '退回修改' : '驳回'"
-      :show-secondary="Boolean(!parallelPaymentReview || paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision)"
-      :primary-loading="actionBusy === 'approval'"
-      :secondary-loading="actionBusy === 'approval'"
-      @primary="requestApproval('approve', $event)"
-      @secondary="requestApproval(paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? 'return_to_applicant' : 'reject', $event)"
-    />
+    <template #mobile-sticky>
+      <JgMobileStickyActionBar
+        :visible="Boolean(paymentDetail && paymentReviewEnabled)"
+        :summary-label="`付款审批 · ${paymentRequestedAmountView}`"
+        primary-label="通过"
+        :secondary-label="paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? '退回修改' : '驳回'"
+        :show-secondary="Boolean(!parallelPaymentReview || paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision)"
+        :primary-loading="actionBusy === 'approval'"
+        :secondary-loading="actionBusy === 'approval'"
+        @primary="requestApproval('approve', $event)"
+        @secondary="requestApproval(paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? 'return_to_applicant' : 'reject', $event)"
+      />
+    </template>
   </JgApprovalDetailShell>
 </template>
 
@@ -820,6 +844,7 @@ import { chinaDateTimeInput, requiredPastChinaDate } from "@jiangkong/shared-dom
 import CompanyBankEventSelect from "../../components/CompanyBankEventSelect.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
@@ -868,7 +893,7 @@ import BusinessActionPanel from "../../components/BusinessActionPanel.vue";
 import BusinessDraftAction, {
   type BusinessDraftActionRequest
 } from "../../components/BusinessDraftAction.vue";
-import BusinessDetailHeader from "../../components/BusinessDetailHeader.vue";
+import JgDetailHeader from "../../components/JgDetailHeader.vue";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
 import { useAuthStore } from "../../auth/auth.store";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
@@ -877,7 +902,7 @@ import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import { smartCompressImage } from "../../lib/image-compression";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
-import MoneyInput from "../../components/MoneyInput.vue";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
 import BusinessEntryReadonlySnapshot from "../../components/BusinessEntryReadonlySnapshot.vue";
 import PaymentDetailOverviewTab from "./components/PaymentDetailOverviewTab.vue";
 import PaymentDetailRelatedAuditSection from "./components/PaymentDetailRelatedAuditSection.vue";
@@ -2705,8 +2730,8 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-md);
 }
 
-.payment-detail-page--review :deep(.business-detail-header__facts:empty),
-.payment-detail-page--review :deep(.business-detail-header__actions:empty) {
+.payment-detail-page--review :deep(.jg-detail-header__facts:empty),
+.payment-detail-page--review :deep(.jg-detail-header__actions:empty) {
   display: none;
 }
 
@@ -2740,7 +2765,7 @@ onBeforeUnmount(() => {
   gap: var(--jg-space-xs) var(--jg-space-sm);
 }
 
-.payment-review-amount :deep(.money-input) {
+.payment-review-amount :deep(.jg-money-input) {
   flex: 1 1 160px;
   min-width: 0;
 }
@@ -2828,7 +2853,7 @@ onBeforeUnmount(() => {
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .self-review-field {
     grid-column: auto;
   }

@@ -531,12 +531,12 @@ async function submitDirectorReturn() {
 .contract-v2-dual-review {
   padding: var(--jg-space-md);
   margin-block: var(--jg-space-lg);
-  border: 1px solid var(--jg-border);
-  border-radius: var(--jg-radius-md);
-  background: var(--jg-bg-panel);
+  border: 1px solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  background: var(--jg-color-bg-panel);
 }
 .contract-v2-dual-review h2 {
-  font-size: var(--jg-font-section-title);
+  font-size: var(--jg-font-size-section-title);
   margin-top: 0;
 }
 .dual-review-alert {
@@ -552,7 +552,7 @@ async function submitDirectorReturn() {
 }
 .dual-review-file-list li {
   padding-block: var(--jg-space-sm);
-  border-bottom: 1px solid var(--jg-border);
+  border-bottom: 1px solid var(--jg-color-border);
 }
 .dual-review-file-desc {
   display: grid;
@@ -560,7 +560,7 @@ async function submitDirectorReturn() {
   overflow-wrap: anywhere;
 }
 .dual-review-file-desc span {
-  color: var(--jg-text-muted);
+  color: var(--jg-color-text-muted);
 }
 .dual-review-actions,
 .dual-review-main-actions {

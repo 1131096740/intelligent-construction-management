@@ -123,5 +123,5 @@ onBeforeUnmount(() => {
 <style scoped>
 .jg-signature-handoff { display: grid; gap: var(--jg-space-md); justify-items: start; }
 .jg-signature-handoff p { margin: 0; color: var(--jg-color-text-secondary); }
-.jg-signature-handoff img { width: 240px; max-width: 100%; border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-md); }
+.jg-signature-handoff img { width: 240px; max-width: 100%; border: var(--jg-border-width-base) solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 </style>

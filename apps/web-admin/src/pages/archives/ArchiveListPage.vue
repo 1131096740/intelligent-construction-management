@@ -1,6 +1,6 @@
 <template>
   <section ref="pageRef" class="archive-page jg-responsive-ledger">
-    <BusinessPageHeader title="资料库">
+    <JgPageHeader title="资料库">
       <template #actions>
         <t-button
           theme="primary"
@@ -29,7 +29,7 @@
           label="查看下载审计"
         />
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <section class="jg-ledger-card archive-ledger-card">
       <div class="archive-kpi-strip">
@@ -459,7 +459,7 @@ import {
   getPrivateFileDownloadTicketCapability,
   saveBlob
 } from "../../api/core-flow-read.api";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
 import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -866,8 +866,8 @@ function statusTagTheme(tone: ArchiveTone) {
   align-items: center;
   gap: 8px 24px;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--jg-border);
-  background: var(--jg-bg-panel);
+  border-bottom: 1px solid var(--jg-color-border);
+  background: var(--jg-color-bg-panel);
 }
 
 .archive-kpi-item {
@@ -885,10 +885,10 @@ function statusTagTheme(tone: ArchiveTone) {
   font-size: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
-.archive-kpi-value.tone-primary { color: var(--jg-brand); }
+.archive-kpi-value.tone-primary { color: var(--jg-color-brand); }
 .archive-kpi-value.tone-success { color: var(--jg-color-success); }
 .archive-kpi-value.tone-warning { color: var(--jg-color-warning); }
 
@@ -942,7 +942,7 @@ function statusTagTheme(tone: ArchiveTone) {
   display: flex;
   justify-content: flex-end;
   padding: 12px 16px;
-  border-top: 1px solid var(--jg-border);
+  border-top: 1px solid var(--jg-color-border);
 }
 
 .archive-row-actions {
@@ -960,7 +960,7 @@ function statusTagTheme(tone: ArchiveTone) {
   align-items: center;
   justify-content: space-between;
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--jg-border);
+  border-bottom: 1px solid var(--jg-color-border);
   font-size: 12px;
   color: var(--jg-color-text-secondary);
 }
@@ -968,7 +968,7 @@ function statusTagTheme(tone: ArchiveTone) {
 .list-message {
   margin: 0;
   padding: 10px 16px;
-  border-bottom: 1px solid var(--jg-border);
+  border-bottom: 1px solid var(--jg-color-border);
   background: var(--jg-color-bg-subtle);
   color: var(--jg-color-text-secondary);
   font-size: 13px;

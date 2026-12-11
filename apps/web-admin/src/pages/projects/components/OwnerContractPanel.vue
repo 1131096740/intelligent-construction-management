@@ -32,6 +32,7 @@ import {
 import { openBlobInNewTab } from "../../../lib/new-tab-navigation";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
+import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 
 const props = defineProps<{
   projectId: string;
@@ -59,6 +60,53 @@ const supplementError = ref("");
 const supplementTarget = ref<ProjectOwnerContractItemReadModel | null>(null);
 const supplementFiles = ref<UploadFile[]>([]);
 const supplementForm = ref(createSupplementForm());
+
+const initialContractFormSnapshot = JSON.stringify(createContractForm());
+const initialSupplementFormSnapshot = JSON.stringify(createSupplementForm());
+const hasUnsavedRecordChanges = computed(
+  () =>
+    recordVisible.value &&
+    !recordBusy.value &&
+    (uploadedFiles.value.length > 0 ||
+      JSON.stringify(contractForm.value) !== initialContractFormSnapshot)
+);
+const hasUnsavedSupplementChanges = computed(
+  () =>
+    supplementVisible.value &&
+    !supplementBusy.value &&
+    (supplementFiles.value.length > 0 ||
+      JSON.stringify(supplementForm.value) !== initialSupplementFormSnapshot)
+);
+const recordUnsavedGuard = useUnsavedChangesGuard({
+  isDirty: () => hasUnsavedRecordChanges.value || hasUnsavedSupplementChanges.value,
+  message: "业主主合同/补充协议登记表单中有未保存的内容，关闭后将丢失，确定要离开吗？"
+});
+async function closeRecordModal() {
+  if (recordBusy.value) return;
+  const allow = await recordUnsavedGuard.requestClose();
+  if (!allow) return;
+  recordVisible.value = false;
+}
+function handleRecordVisibleChange(nextVisible: boolean) {
+  if (!nextVisible) {
+    void closeRecordModal();
+    return;
+  }
+  recordVisible.value = true;
+}
+async function closeSupplementModal() {
+  if (supplementBusy.value) return;
+  const allow = await recordUnsavedGuard.requestClose();
+  if (!allow) return;
+  supplementVisible.value = false;
+}
+function handleSupplementVisibleChange(nextVisible: boolean) {
+  if (!nextVisible) {
+    void closeSupplementModal();
+    return;
+  }
+  supplementVisible.value = true;
+}
 
 type ActionModalState =
   | { kind: "confirm_contract"; contract: ProjectOwnerContractItemReadModel }
@@ -623,7 +671,7 @@ defineExpose({ openRecord, reload: load });
       </div>
     </div>
 
-    <t-loading :loading="loading" show-overlay>
+    <t-loading :loading="loading" :delay="200" show-overlay>
       <t-table
         row-key="id"
         size="small"
@@ -760,11 +808,12 @@ defineExpose({ openRecord, reload: load });
     </t-loading>
 
     <JgFullscreenActionPage
-      v-model:visible="recordVisible"
+      :visible="recordVisible"
       title="登记业主主合同"
       subtitle="登记业主与施工企业已签总包主合同；保存后需合同部主管密码确认生效（主管本人登记可直接自认并留痕）。"
       back-label="返回业主主合同"
       :busy="recordBusy"
+      @update:visible="handleRecordVisibleChange"
     >
       <div class="owner-contract-panel__form jg-surface-panel">
         <t-input
@@ -839,7 +888,7 @@ defineExpose({ openRecord, reload: load });
         <t-alert v-if="recordError" theme="error" :message="recordError" />
       </div>
       <template #footer>
-        <t-button variant="outline" :disabled="recordBusy" @click="recordVisible = false">
+        <t-button variant="outline" :disabled="recordBusy" @click="closeRecordModal">
           取消
         </t-button>
         <t-button theme="primary" :loading="recordBusy" @click="submitRecord">
@@ -849,11 +898,12 @@ defineExpose({ openRecord, reload: load });
     </JgFullscreenActionPage>
 
     <JgFullscreenActionPage
-      v-model:visible="supplementVisible"
+      :visible="supplementVisible"
       title="登记业主主合同补充协议"
       :subtitle="supplementTarget ? `主合同：${supplementTarget.contractName}（${supplementTarget.contractCode}）` : ''"
       back-label="返回业主主合同"
       :busy="supplementBusy"
+      @update:visible="handleSupplementVisibleChange"
     >
       <div class="owner-contract-panel__form jg-surface-panel">
         <t-input v-model="supplementForm.supplementCode" label="补充协议编号" placeholder="例如 YZ-2026-001-B1" />
@@ -909,7 +959,7 @@ defineExpose({ openRecord, reload: load });
         <t-alert v-if="supplementError" theme="error" :message="supplementError" />
       </div>
       <template #footer>
-        <t-button variant="outline" :disabled="supplementBusy" @click="supplementVisible = false">
+        <t-button variant="outline" :disabled="supplementBusy" @click="closeSupplementModal">
           取消
         </t-button>
         <t-button theme="primary" :loading="supplementBusy" @click="submitSupplement">
@@ -970,9 +1020,9 @@ defineExpose({ openRecord, reload: load });
 
 .owner-contract-panel__metric {
   padding: var(--jg-space-sm) var(--jg-space-md);
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   display: grid;
   gap: 4px;
 }
@@ -997,9 +1047,9 @@ defineExpose({ openRecord, reload: load });
 .owner-contract-panel__supplements {
   margin-top: var(--jg-space-md);
   padding: var(--jg-space-md);
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-panel);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   display: grid;
   gap: var(--jg-space-sm);
 }
@@ -1017,7 +1067,7 @@ defineExpose({ openRecord, reload: load });
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
   padding-top: var(--jg-space-xs);
-  border-top: 1px dashed var(--jg-border);
+  border-top: 1px dashed var(--jg-color-border);
 }
 
 .owner-contract-panel__form {

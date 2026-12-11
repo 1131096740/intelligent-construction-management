@@ -1134,7 +1134,7 @@ onMounted(async () => {
 </template>
 <style scoped>
 .registered-payment__draft-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.registered-payment { display: grid; gap: var(--jg-space-md); padding: var(--jg-space-lg); margin-block: var(--jg-space-lg); border: 1px solid var(--jg-border); border-radius: var(--jg-radius-md); background: var(--jg-bg-panel); min-width: 0; }
+.registered-payment { display: grid; gap: var(--jg-space-md); padding: var(--jg-space-lg); margin-block: var(--jg-space-lg); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-panel); min-width: 0; }
 .registered-payment__header, .registered-payment__item { display: flex; align-items: center; justify-content: space-between; gap: var(--jg-space-md); flex-wrap: wrap; }
 .registered-payment__header h2,
 .registered-payment h2 {
@@ -1150,13 +1150,13 @@ onMounted(async () => {
   font-weight: var(--jg-font-weight-semibold);
   color: var(--jg-color-text-primary);
 }
-.registered-payment p { color: var(--jg-text-subtle); overflow-wrap: anywhere; }
-.registered-payment__item, .registered-payment__form { padding: var(--jg-space-md); border: 1px solid var(--jg-border); border-radius: var(--jg-radius-sm); }
-@media (max-width: 640px) { .registered-payment { padding: var(--jg-space-md); } .registered-payment__item { align-items: stretch; flex-direction: column; } }
+.registered-payment p { color: var(--jg-color-text-tertiary); overflow-wrap: anywhere; }
+.registered-payment__item, .registered-payment__form { padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-control); }
+@media (max-width: 767px) { .registered-payment { padding: var(--jg-space-md); } .registered-payment__item { align-items: stretch; flex-direction: column; } }
 .registered-payment__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--jg-space-md); margin-block: var(--jg-space-md); }
 .registered-payment__fields label, .registered-payment__source label { display: grid; gap: var(--jg-space-xs); min-width: 0; }
-.registered-payment__source, .registered-payment__basis { padding: var(--jg-space-md); background: var(--jg-bg-muted); margin-block: var(--jg-space-sm); }
-.registered-payment__treatment { border: 1px solid var(--jg-border); margin-block: var(--jg-space-md); min-width: 0; }
+.registered-payment__source, .registered-payment__basis { padding: var(--jg-space-md); background: var(--jg-color-bg-muted); margin-block: var(--jg-space-sm); }
+.registered-payment__treatment { border: 1px solid var(--jg-color-border); margin-block: var(--jg-space-md); min-width: 0; }
 .registered-payment__treatment :deep(.t-radio-group) { display: flex; flex-direction: column; gap: var(--jg-space-sm); }
 .registered-payment__voucher { display: grid; gap: var(--jg-space-md); flex-basis: 100%; min-width: 0; }
 </style>

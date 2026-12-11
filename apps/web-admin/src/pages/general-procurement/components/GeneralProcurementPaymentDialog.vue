@@ -15,9 +15,10 @@ import {
   type ExpensePaymentSubjectKind
 } from "../../../api/expense-claim.api";
 import { formatUnknownApiError } from "../../../api/error-message";
+import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 import { SPOT_PROCUREMENT_QUOTATION_UPLOAD_POLICY } from "../../../components/file-upload-policy.config";
 import { formatFileSize } from "../../../components/file-upload-summary.config";
-import YuanMoneyInput from "../../../components/YuanMoneyInput.vue";
+import JgMoneyInput from "../../../components/JgMoneyInput.vue";
 
 export interface PaymentSubjectOption {
   label: string;
@@ -88,6 +89,34 @@ function resolveDefaultPaymentSubjectChoice(detail: Pick<ProcurementDetail, "pro
   return detail.projectId ? "pending" : "public_cash";
 }
 
+const initialFormSnapshot = ref("");
+function serializeDialogForm(): string {
+  return JSON.stringify({
+    amountCents: form.amountCents,
+    paymentSubjectChoice: form.paymentSubjectChoice,
+    payeeName: form.payeeName,
+    paymentMethod: form.paymentMethod,
+    payeeAccountName: form.payeeAccountName,
+    payeeBankName: form.payeeBankName,
+    payeeBankAccount: form.payeeBankAccount,
+    payeeNote: form.payeeNote,
+    reason: form.reason,
+    pendingAttachmentsCount: pendingAttachments.value.filter((item) => !item.uploaded).length
+  });
+}
+const hasUnsavedChanges = computed(
+  () =>
+    props.visible &&
+    !busy.value &&
+    !createdDraft.value &&
+    Boolean(initialFormSnapshot.value) &&
+    serializeDialogForm() !== initialFormSnapshot.value
+);
+const unsavedGuard = useUnsavedChangesGuard({
+  isDirty: hasUnsavedChanges,
+  message: "综合采购付款弹窗中有未保存的填写内容，关闭后将丢失，确定要离开吗？"
+});
+
 function resetForm() {
   dialogError.value = "";
   uploadProgress.value = "";
@@ -103,6 +132,8 @@ function resetForm() {
   form.payeeBankAccount = "";
   form.payeeNote = "";
   form.reason = props.detail.reason ?? "";
+  unsavedGuard.resetSubmitted();
+  initialFormSnapshot.value = serializeDialogForm();
 }
 
 watch(
@@ -272,8 +303,10 @@ async function submitExpenseClaimWithCapability(claimId: string) {
   return submitExpenseClaim(claimId);
 }
 
-function handleClose() {
+async function handleClose() {
   if (busy.value) return;
+  const allow = await unsavedGuard.requestClose();
+  if (!allow) return;
   dialogError.value = "";
   uploadProgress.value = "";
   emit("update:visible", false);
@@ -281,7 +314,7 @@ function handleClose() {
 
 function onVisibleUpdate(next: boolean) {
   if (!next) {
-    handleClose();
+    void handleClose();
     return;
   }
   emit("update:visible", true);
@@ -290,6 +323,7 @@ function onVisibleUpdate(next: boolean) {
 function openCreatedDraft() {
   if (!createdDraft.value || busy.value) return;
   const claimId = createdDraft.value.id;
+  unsavedGuard.markSubmitted();
   dialogError.value = "";
   uploadProgress.value = "";
   emit("update:visible", false);
@@ -359,6 +393,7 @@ async function savePayment(submitImmediately = false) {
       }
     }
 
+    unsavedGuard.markSubmitted();
     dialogError.value = "";
     emit("update:visible", false);
     emit("completed", draft.id);
@@ -443,9 +478,10 @@ defineExpose({
       <div class="gp-payment-dialog__grid">
         <label class="gp-payment-dialog__field">
           <span class="gp-payment-dialog__label">本次付款金额（元）<em class="gp-payment-dialog__req">*</em></span>
-          <YuanMoneyInput
+          <JgMoneyInput
             :key="paymentKey"
             v-model="form.amountCents"
+            unit="cents"
             :disabled="busy || Boolean(createdDraft)"
             placeholder="填写本次付款金额（元）"
           />
@@ -649,7 +685,7 @@ defineExpose({
   gap: var(--jg-space-sm);
   padding: var(--jg-space-sm) var(--jg-space-md);
   border: 1px solid var(--jg-color-border-strong);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
   background: var(--jg-color-bg-muted);
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-meta);
@@ -728,7 +764,7 @@ defineExpose({
   gap: var(--jg-space-sm);
   padding: var(--jg-space-xs) var(--jg-space-sm);
   border: 1px solid var(--jg-color-border);
-  border-radius: var(--jg-radius-sm);
+  border-radius: var(--jg-radius-control);
   background: var(--jg-color-bg-panel);
 }
 
@@ -759,7 +795,7 @@ defineExpose({
   gap: var(--jg-space-sm);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .gp-payment-dialog__body {
     max-height: min(60vh, 460px);
   }

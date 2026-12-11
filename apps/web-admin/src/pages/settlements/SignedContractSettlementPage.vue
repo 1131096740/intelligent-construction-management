@@ -1,6 +1,6 @@
 <template>
   <section class="signed-settlements jg-responsive-flow">
-    <BusinessPageHeader title="已签结算登记">
+    <JgPageHeader title="已签结算登记">
       <template #actions>
         <JgBusinessRecordLink
           to="/结算工作台"
@@ -9,7 +9,7 @@
           label="返回结算工作台"
         />
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
     <t-alert
       v-if="error"
       theme="error"
@@ -238,7 +238,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";

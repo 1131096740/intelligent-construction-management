@@ -48,8 +48,9 @@ const page = compile("./DelegationListPage.vue", {
     })
   },
   "../../auth/auth.store": { useAuthStore },
-  "../../components/BusinessPageHeader.vue": { default: compile("../../components/BusinessPageHeader.vue", {}) },
+  "../../components/JgPageHeader.vue": { default: compile("../../components/JgPageHeader.vue", { "vue-router": { routerKey: Symbol("router") } }) },
   "../../components/BusinessRecordCard.vue": { default: compile("../../components/BusinessRecordCard.vue", {}) },
+  "../../components/JgActionButton.vue": { default: compile("../../components/JgActionButton.vue", {}) },
   "../../components/JgBusinessRecordLink.vue": { default: defineComponent({ props: ["to", "label"], setup: (p) => () => h("a", { href: p.to, target: "_blank", rel: "noopener noreferrer" }, p.label) }) },
   "../../components/SensitiveActionDialog.vue": {
     default: compile("../../components/SensitiveActionDialog.vue", {
@@ -61,7 +62,7 @@ const page = compile("./DelegationListPage.vue", {
 const cleanup: Array<() => void> = [];
 function mount() {
  const root=node("root");const app=renderer.createApp(page);
- for(const [name,tag] of [["TDialog","dialog"],["TInput","input"],["TTextarea","textarea"],["TDatePicker","date"],["TSelect","select"],["TButton","button"],["TAlert","alert"],["TEmpty","empty"],["TTag","tag"]]) app.component(name,defineComponent({inheritAttrs:false,setup:(_p,{attrs,slots})=>()=>attrs.visible===false?null:h(tag,attrs,[...(slots.default?.() ?? []),...(slots.footer?.() ?? [])])}));
+ for(const [name,tag] of [["TDialog","dialog"],["TInput","input"],["TTextarea","textarea"],["TDatePicker","date"],["TSelect","select"],["TButton","button"],["TAlert","alert"],["TEmpty","empty"],["TTag","tag"],["TTooltip","tooltip"]]) app.component(name,defineComponent({inheritAttrs:false,setup:(_p,{attrs,slots})=>()=>attrs.visible===false&&name!=="TTooltip"?null:h(tag,attrs,[...(slots.default?.() ?? []),...(slots.footer?.() ?? [])])}));
  app.mount(root);cleanup.push(()=>app.unmount());return root;
 }
 function all(root:Node):Node[]{return [root,...root.children.flatMap(all)];}
@@ -154,7 +155,7 @@ it.each(["missing", "unknown", "changed"])("资金委托对%s职责选项失败�
  const posted:unknown[]=[];let resolveCapability:((value:Response)=>void)|undefined;
  vi.stubGlobal("fetch",async(url:string,init?:RequestInit)=>{
   if(init?.method==="POST"){posted.push(JSON.parse(String(init.body)));return new Response("{}",{status:200});}
-  if(url.includes("duty-options"))return new Response(JSON.stringify(kind==="missing"?[]:[{value:"fund-round-1:0",label:"甲公司余额核对",actionKey:kind==="unknown"?"unknown.action":"fund_account.balance.review",resourceType:"fund_account_balance_review_duty"}]),{status:200});
+  if(url.includes("duty-options"))return new Response(JSON.stringify(kind==="missing"?[{value:"other-duty-1",label:"其他审批职责",actionKey:"fund_account.balance.review",resourceType:"fund_account_balance_review_duty"}]:[{value:"fund-round-1:0",label:"甲公司余额核对",actionKey:kind==="unknown"?"unknown.action":"fund_account.balance.review",resourceType:"fund_account_balance_review_duty"}]),{status:200});
   if(url.includes("user-options"))return new Response(JSON.stringify([{id:"delegate",name:"临时接收人"},{id:"another",name:"另一同事"}]),{status:200});
   if(url.includes("duty-capability")&&kind==="changed")return new Promise<Response>(resolve=>{resolveCapability=resolve;});
   return new Response("[]",{status:200});
@@ -168,6 +169,16 @@ it.each(["missing", "unknown", "changed"])("资金委托对%s职责选项失败�
  expect(posted).toEqual([]);expect(text(root)).toMatch(/重选|变化/);
 });
 
+
+it("无待审批职责时新建临时委托按钮展示明确的中文禁用原因提示", async () => {
+  vi.stubGlobal("fetch", async () => Response.json([]));
+  const root = mount();
+  await flush();
+  const tooltip = all(root).find((n) => n.tag === "tooltip" && n.props.content === "当前没有可委托的待审批职责");
+  expect(tooltip).toBeDefined();
+  const btn = all(tooltip!).find((n) => n.tag === "button" && text(n).includes("新建临时委托"));
+  expect(btn?.props.disabled).toBe(true);
+});
 
 it("委托台账读取失败时不显示底层异常", async () => {
   vi.stubGlobal("fetch", async () => Response.json([]));

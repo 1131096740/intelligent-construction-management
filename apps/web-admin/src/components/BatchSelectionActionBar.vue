@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import JgActionButton from "./JgActionButton.vue";
+
 withDefaults(
   defineProps<{
     selectedCount: number;
@@ -58,14 +60,15 @@ const emit = defineEmits<{
       >
         {{ clearLabel }}
       </t-button>
-      <t-button
+      <JgActionButton
         size="small"
         theme="primary"
         :disabled="primaryDisabled"
+        :disabled-reason="primaryDisabled ? (primaryDisabledReason || '当前所选单据暂不满足批量操作条件') : ''"
         @click="emit('primary')"
       >
         {{ primaryLabel }}
-      </t-button>
+      </JgActionButton>
     </div>
   </section>
 </template>
@@ -112,7 +115,7 @@ const emit = defineEmits<{
   gap: var(--jg-space-sm);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .jg-batch-selection-bar {
     bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-xs));
   }

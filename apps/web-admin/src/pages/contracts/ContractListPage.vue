@@ -1,6 +1,6 @@
 <template>
   <section class="contract-list-page jg-responsive-ledger">
-    <BusinessPageHeader :title="formalLedgerOnly ? '合同台账' : '合同工作台'">
+    <JgPageHeader :title="formalLedgerOnly ? '合同台账' : '合同工作台'">
       <template
         v-if="!formalLedgerOnly"
         #actions
@@ -47,7 +47,7 @@
           </t-dropdown>
         </div>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <FullContractLedgerPanel
       v-if="showFullFormalLedger"
@@ -243,6 +243,7 @@
           :foot-data="contractPageFootData"
           :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
+          :loading-props="{ delay: 200 }"
           horizontal-scroll-affixed-bottom
         >
           <template #contractNo="{ row }">
@@ -312,10 +313,10 @@
           </template>
         </t-table>
 
-        <EmptyBusinessState
+        <JgResultState
           v-else
-          :title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
-          description="可调整筛选条件后再次查看。"
+          :empty-title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
+          empty-description="可调整筛选条件后再次查看。"
         />
       </div>
 
@@ -327,6 +328,7 @@
           <t-loading
             v-if="ledgerLoading && !displayedRows.length"
             class="data-feedback"
+            :delay="200"
             text="正在读取合同记录"
           />
           <ul
@@ -408,10 +410,10 @@
               </div>
             </li>
           </ul>
-          <EmptyBusinessState
+          <JgResultState
             v-else
-            :title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
-            description="可调整筛选条件后再次查看。"
+            :empty-title="isLedgerView ? '当前条件下暂无合同记录' : `${activeLifecycleTitle}暂无记录`"
+            empty-description="可调整筛选条件后再次查看。"
           />
         </div>
       </template>
@@ -448,7 +450,8 @@
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
-import { MessagePlugin, type DropdownOption } from "tdesign-vue-next";
+import type { DropdownOption } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
@@ -473,13 +476,13 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import { useCompactViewport } from "../../composables/useCompactViewport";
 import BusinessFeedback from "../../components/BusinessFeedback.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
-import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
+import JgResultState from "../../components/JgResultState.vue";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import {
   LEDGER_STICKY_HEADER_AFFIX,
@@ -599,7 +602,7 @@ const ledgerLoading = ref(false);
 const exportLoading = ref(false);
 const showColumnSettings = ref(false);
 const showFilters = ref(false);
-const compactRecords = useCompactViewport(720);
+const compactRecords = useCompactViewport();
 const configurableContractColumnKeys = contractLedgerColumns
   .map((column) => String(column.colKey))
   .filter((key) => key !== "operation");
@@ -886,11 +889,11 @@ async function exportContractLedger() {
       ...(props.formalLedgerOnly ? { scope: "formal_ledger" as const } : {}),
       columns: visibleContractColumnKeys.value.filter((key) => key !== "operation")
     });
-    await MessagePlugin.success(
+    toastSuccess(
       "合同台账已按当前筛选与显示列导出，内容仅包含当前账号可见范围。"
     );
   } catch (error) {
-    await MessagePlugin.error(
+    toastError(
       formatUnknownApiError(error, "合同台账导出失败，请检查网络与权限后重试。")
     );
   } finally {
@@ -1057,7 +1060,7 @@ async function openHistoricalTakeoverRow(
   }
   const target = historicalTakeoverRouteForContractLedgerRow(row);
   if (!target) {
-    await MessagePlugin.error(
+    toastError(
       "历史接管关联未完整读取，已停止进入普通合同工作台，请刷新后重试或联系管理员。"
     );
     return;
@@ -1139,7 +1142,7 @@ async function loadFormalProjects() {
       applyRouteProjectFilter(route.query.project);
     }
   } catch (error) {
-    if (props.formalLedgerOnly) MessagePlugin.error(formatUnknownApiError(error, "读取授权项目失败"));
+    if (props.formalLedgerOnly) toastError(formatUnknownApiError(error, "读取授权项目失败"));
   }
 }
 
@@ -1528,7 +1531,7 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .contract-card-count {
     display: none;
   }

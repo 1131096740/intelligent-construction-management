@@ -1,6 +1,6 @@
 <template>
   <section class="template-versions-page jg-responsive-ledger">
-    <BusinessPageHeader
+    <JgPageHeader
       :title="isLegacyCreateLink ? '结算版本参考' : detail?.template.name ?? '结算模板版本'"
       :description="isLegacyCreateLink ? undefined : detail?.template.code ?? '查看已发布结算模板'"
     >
@@ -19,7 +19,7 @@
           返回模板库
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
     <t-alert
       v-if="isLegacyCreateLink"
       theme="info"
@@ -72,6 +72,7 @@
       >
         <t-loading
           v-if="loading"
+          :delay="200"
           text="正在读取版本…"
         />
         <t-empty
@@ -112,7 +113,7 @@
 import { formatUnknownApiError } from "../../api/error-message";
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import {
   getSettlementTemplate,
   type SettlementTemplateDetailReadModel,
@@ -204,7 +205,7 @@ onMounted(() => void loadDetail());
   }
 
   .versions-cards dt {
-    color: var(--jg-text-muted);
+    color: var(--jg-color-text-muted);
   }
 
   .versions-cards dd {

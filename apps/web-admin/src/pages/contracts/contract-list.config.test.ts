@@ -19,11 +19,11 @@ import {
 describe("contract ledger page configuration", () => {
   it("uses the shared enterprise ledger structure without native controls", () => {
     const source = readFileSync(new URL("./ContractListPage.vue", import.meta.url), "utf8");
-    expect(source).toContain("<BusinessPageHeader");
+    expect(source).toContain("<JgPageHeader");
     expect(source).toContain("<BusinessStatusSummary");
     expect(source).toContain("<JgFilterBar");
     expect(source).toContain("<BusinessFeedback");
-    expect(source).toContain("<EmptyBusinessState");
+    expect(source).toContain("<JgResultState");
     expect(source).not.toContain("<input");
     expect(source).toContain(":title=\"formalLedgerOnly ? '合同台账' : '合同工作台'\"");
     expect(source).toContain('openRouteInNewTab(router, "/合同工作台/新建")');

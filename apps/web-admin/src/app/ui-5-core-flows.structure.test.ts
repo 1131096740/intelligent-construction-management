@@ -28,7 +28,7 @@ describe("核心业务链路决策纠偏与 2K/4K 居中限宽守卫 (#477)", ()
 
   it("零采与综采详情将短信面板置于页头之后，且综采页头绑定 status-tone", () => {
     const spot = readSrc("pages/spot-procurement/SpotProcurementDetailPage.vue");
-    expect(spot.indexOf("<BusinessDetailHeader")).toBeLessThan(spot.indexOf("<MultiDutySmsStatusPanel"));
+    expect(spot.indexOf("<JgDetailHeader")).toBeLessThan(spot.indexOf("<MultiDutySmsStatusPanel"));
     expect(spot).toContain(':title="spotProcurementHeaderTitle"');
 
     const general = readSrc("pages/general-procurement/GeneralProcurementDetailPage.vue");

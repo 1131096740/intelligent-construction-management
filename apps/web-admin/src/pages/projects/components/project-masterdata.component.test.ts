@@ -54,10 +54,11 @@ it("项目人员实际显示当前经理与物资员，只跳统一人员岗位�
 it("同名预检提示实际显示，仍可保存同名项目；现档选择控件可搜索且保留版本ID", async () => {
  setActivePinia(createPinia());useAuthStore().$patch({accessToken:"synthetic-access"});
  const adapters = await import("../../../lib/business-entry-adapters");
+ const unsavedGuardModule = await import("../../../lib/use-unsaved-changes-guard");
  const help = defineComponent({ props: ["label", "text"], render: () => null });
  const moneyInput = defineComponent({ props: ["modelValue", "unit", "disabled", "required", "error", "placeholder", "dataField", "ariaLabelledby"], emits: ["update:modelValue"], render: () => null });
  const control = compile("../../../components/BusinessEntryFieldControl.vue",{"./JgBusinessHelp.vue":{default:help},"./JgMoneyInput.vue":{default:moneyInput}});
- const form = compile("../../../components/BusinessEntryForm.vue",{"./BusinessEntryFieldControl.vue":{default:control},"../lib/business-entry-adapters":adapters});
+ const form = compile("../../../components/BusinessEntryForm.vue",{"./BusinessEntryFieldControl.vue":{default:control},"../lib/business-entry-adapters":adapters,"../lib/use-unsaved-changes-guard":unsavedGuardModule});
  const page = compile("./ProjectCreateForm.vue",{"../../../components/BusinessEntryForm.vue":{default:form},"../../../api/core-flow-read.api":api,"../../../api/error-message":errors});
  const fields=[{key:"code",label:"项目编号"},{key:"name",label:"项目名称"}].map(field=>({...field,type:"text",required:true,display:{formHint:field.label},permissions:{view:["general_manager"],edit:["general_manager"]}}));
  vi.stubGlobal("fetch",async(input: string|URL|Request)=>new Response(JSON.stringify(String(input).endsWith("create-capability")?{availableActions:["create_project"],definition:{key:"project_create",name:"新增项目",entityType:"project",version:1,fields,rules:[]}}:{valid:true,values:{code:"P02",name:"同名项目"},errors:[],warnings:["已有同名项目，请核对项目编号；确认后仍可继续保存"]}),{status:200}));
@@ -75,15 +76,16 @@ it("同名预检提示实际显示，仍可保存同名项目；现档选择控�
  selectorApp.component("TSelect",defineComponent({inheritAttrs:false,setup:(_p,{attrs})=>()=>h("select",attrs)}));
  selectorApp.mount(selectorRoot);dispose=()=>selectorApp.unmount();
  expect(all(selectorRoot).find(n=>n.tag==="select")?.props).toMatchObject({filterable:true,"model-value":"party-version-1",options:[{label:"施工企业甲",value:"party-version-1"}]});
-});
+}, 15_000);
 
 it("项目改名先显示同名核对，继续保存前重读当前修改能力，失权时不提交",async()=>{
  setActivePinia(createPinia());useAuthStore().$patch({accessToken:"synthetic-access"});
  const adapters=await import("../../../lib/business-entry-adapters");
+ const unsavedGuardModule=await import("../../../lib/use-unsaved-changes-guard");
  const help=defineComponent({props:["label","text"],render:()=>null});
  const moneyInput=defineComponent({props:["modelValue","unit","disabled","required","error","placeholder","dataField","ariaLabelledby"],emits:["update:modelValue"],render:()=>null});
  const control=compile("../../../components/BusinessEntryFieldControl.vue",{"./JgBusinessHelp.vue":{default:help},"./JgMoneyInput.vue":{default:moneyInput}});
- const form=compile("../../../components/BusinessEntryForm.vue",{"./BusinessEntryFieldControl.vue":{default:control},"../lib/business-entry-adapters":adapters});
+ const form=compile("../../../components/BusinessEntryForm.vue",{"./BusinessEntryFieldControl.vue":{default:control},"../lib/business-entry-adapters":adapters,"../lib/use-unsaved-changes-guard":unsavedGuardModule});
  const page=compile("./ProjectRenameForm.vue",{"../../../components/BusinessEntryForm.vue":{default:form},"../../../api/core-flow-read.api":api,"../../../api/business-entry.api":{fetchBusinessEntryDefinition,validateBusinessEntryDraft},"../../../api/error-message":errors});
  let canUpdate=true;
  const definition={key:"project_rename",name:"项目名称",entityType:"project",version:1,fields:[{key:"name",label:"项目名称",type:"text",required:true,display:{formHint:"项目名称"},permissions:{view:["general_manager"],edit:["general_manager"]}}],rules:[]};

@@ -3,8 +3,7 @@ import { createSSRApp } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
 import { syncInnerInputMode, vInputMode, type InputModeElementLike } from "../lib/input-mode";
-import MoneyInput from "./MoneyInput.vue";
-import YuanMoneyInput from "./YuanMoneyInput.vue";
+import JgMoneyInput from "./JgMoneyInput.vue";
 
 function createElementNode(tagName: string, attrs: Record<string, string> = {}, children: MockElement[] = []) {
   const attributes = new Map<string, string>(Object.entries(attrs));
@@ -55,11 +54,11 @@ interface MockElement extends InputModeElementLike {
   querySelector(selector: string): InputModeElementLike | null;
 }
 
-describe("MoneyInput, YuanMoneyInput, and vInputMode (#673)", () => {
+describe("JgMoneyInput (yuan & cents) and vInputMode (#673)", () => {
   it("renders real TDesign TInput with inner input.t-input__inner and RMB uppercase + wan scale hint", async () => {
-    const app = createSSRApp(MoneyInput, {
+    const app = createSSRApp(JgMoneyInput, {
       modelValue: "125000",
-      label: "付款金额"
+      unit: "yuan"
     });
     app.component("t-input", TInput);
 
@@ -69,25 +68,26 @@ describe("MoneyInput, YuanMoneyInput, and vInputMode (#673)", () => {
   });
 
   it("suppresses RMB hint below 1000 yuan or when showRmbHint is false", async () => {
-    const smallApp = createSSRApp(MoneyInput, {
+    const smallApp = createSSRApp(JgMoneyInput, {
       modelValue: "888.50",
-      label: "小额费用"
+      unit: "yuan"
     });
     smallApp.component("t-input", TInput);
     expect(await renderToString(smallApp)).not.toContain("人民币大写");
 
-    const hiddenApp = createSSRApp(MoneyInput, {
+    const hiddenApp = createSSRApp(JgMoneyInput, {
       modelValue: "125000",
-      label: "付款金额",
+      unit: "yuan",
       showRmbHint: false
     });
     hiddenApp.component("t-input", TInput);
     expect(await renderToString(hiddenApp)).not.toContain("人民币大写");
   });
 
-  it("renders real TDesign TInput and RMB uppercase hint for YuanMoneyInput from cents value", async () => {
-    const app = createSSRApp(YuanMoneyInput, {
-      modelValue: "123456789"
+  it("renders real TDesign TInput and RMB uppercase hint for JgMoneyInput from cents value", async () => {
+    const app = createSSRApp(JgMoneyInput, {
+      modelValue: "123456789",
+      unit: "cents"
     });
     app.component("t-input", TInput);
 

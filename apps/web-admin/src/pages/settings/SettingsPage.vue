@@ -1,6 +1,6 @@
 <template>
   <div class="settings-page jg-responsive-flow">
-    <BusinessPageHeader title="系统配置" />
+    <JgPageHeader title="系统配置" />
 
     <section class="jg-ledger-card settings-shell">
       <aside class="settings-rail" aria-label="系统配置导航">
@@ -384,9 +384,10 @@ import { useRouter } from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
 import type { BusinessEntryDraftPayload, BusinessEntrySceneDefinition } from "@jiangkong/shared-domain";
 import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../api/business-entry.api";
 import { updateProfile } from "../../lib/user-self-profile";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchDraftRetentionPreview,
@@ -493,6 +494,20 @@ const passwordBusy = ref(false);
 const passwordMessage = ref("");
 const passwordTone = ref<"success" | "error">("success");
 const logoutBusy = ref(false);
+
+const hasUnsavedSettingsChanges = computed(() => {
+  const nameChanged = String(profileDraft.value.values.name ?? "") !== (auth.user?.name ?? "");
+  const phoneChanged = String(profileDraft.value.values.phone ?? "") !== (auth.user?.phone ?? "");
+  const hasProfileExtra = Boolean(profileForm.code.trim());
+  const hasPasswordInput = Boolean(
+    passwordForm.currentPassword || passwordForm.newPassword || passwordForm.confirmPassword
+  );
+  return !logoutBusy.value && (nameChanged || phoneChanged || hasProfileExtra || hasPasswordInput);
+});
+useUnsavedChangesGuard({
+  isDirty: hasUnsavedSettingsChanges,
+  message: "账号资料或修改密码表单中有未保存的内容，离开后已填写内容将丢失，确定要离开吗？"
+});
 
 function apiDownloadUrl(url: string) {
   return url.startsWith("/files/") ? `/api${url}` : url;
@@ -761,8 +776,8 @@ function submitCanvasSignature(signature: File) {
 }
 
 .settings-rail {
-  border-inline-end: 1px solid var(--jg-border);
-  background: var(--jg-bg-muted);
+  border-inline-end: 1px solid var(--jg-color-border);
+  background: var(--jg-color-bg-muted);
   padding: 12px 8px;
   min-width: 0;
 }
@@ -780,13 +795,13 @@ function submitCanvasSignature(signature: File) {
   height: 36px;
   padding: 0 12px;
   border-radius: var(--jg-radius-control);
-  color: var(--jg-text-main);
+  color: var(--jg-color-text-secondary);
   font-weight: 400;
 }
 
 .settings-nav-item.active {
-  background: var(--jg-bg-panel);
-  color: var(--jg-brand);
+  background: var(--jg-color-bg-panel);
+  color: var(--jg-color-brand);
   font-weight: 600;
 }
 
@@ -809,7 +824,7 @@ function submitCanvasSignature(signature: File) {
 
 .settings-pane--stack { gap: 16px; max-width: 1120px; }
 .settings-inner-card { min-inline-size: 0; max-inline-size: 100%; }
-.settings-inner-card :deep(.t-card__header) { padding: 0 0 14px; border-bottom: 1px solid var(--jg-border); }
+.settings-inner-card :deep(.t-card__header) { padding: 0 0 14px; border-bottom: 1px solid var(--jg-color-border); }
 .settings-inner-card :deep(.t-card__body) { padding: 18px 0 0; min-inline-size: 0; max-inline-size: 100%; }
 .retention-notice { margin: 12px 0 0; font-size: 12px; }
 
@@ -821,9 +836,9 @@ function submitCanvasSignature(signature: File) {
   gap: 12px 20px;
   padding: 14px 16px;
   margin-bottom: 16px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-muted);
+  background: var(--jg-color-bg-muted);
 }
 
 .account-identity-main {
@@ -839,8 +854,8 @@ function submitCanvasSignature(signature: File) {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: var(--jg-brand);
-  color: var(--jg-bg-panel);
+  background: var(--jg-color-brand);
+  color: var(--jg-color-bg-panel);
   font-size: 16px;
   font-weight: 600;
   flex-shrink: 0;
@@ -854,7 +869,7 @@ function submitCanvasSignature(signature: File) {
 .account-identity-meta strong {
   font-size: 15px;
   font-weight: 600;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
 .account-identity-meta span {
@@ -881,19 +896,19 @@ function submitCanvasSignature(signature: File) {
   align-content: start;
   gap: 14px;
   padding: 18px 20px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
 }
 
 .account-form h2 {
   margin: 0;
   padding-bottom: 10px;
-  border-bottom: 1px solid var(--jg-border);
+  border-bottom: 1px solid var(--jg-color-border);
   font-size: 15px;
   font-weight: 600;
   line-height: 1.4;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
 .account-form > .t-button {
@@ -906,7 +921,7 @@ function submitCanvasSignature(signature: File) {
   min-width: 0;
   font-size: 13px;
   font-weight: 500;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
 .account-form :deep(.business-entry-form) {
@@ -916,9 +931,9 @@ function submitCanvasSignature(signature: File) {
 
 .account-security-footer {
   margin-top: 20px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   padding: 0 16px;
 }
 
@@ -928,7 +943,7 @@ function submitCanvasSignature(signature: File) {
   justify-content: space-between;
   gap: 16px;
   padding: 14px 0;
-  border-top: 1px solid var(--jg-border);
+  border-top: 1px solid var(--jg-color-border);
 }
 
 .account-session-actions:first-child {
@@ -943,7 +958,7 @@ function submitCanvasSignature(signature: File) {
 .account-session-actions strong {
   font-size: 13px;
   font-weight: 600;
-  color: var(--jg-text-strong);
+  color: var(--jg-color-text-primary);
 }
 
 .account-session-actions .muted {
@@ -973,7 +988,7 @@ function submitCanvasSignature(signature: File) {
 
 .signature-preview {
   max-height: 80px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   padding: 4px;
 }
 
@@ -1012,9 +1027,9 @@ function submitCanvasSignature(signature: File) {
   display: grid;
   gap: 12px;
   padding: 14px;
-  border: 1px solid var(--jg-border);
+  border: 1px solid var(--jg-color-border);
   border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
 }
 
 .dictionary-group header,
@@ -1044,7 +1059,7 @@ function submitCanvasSignature(signature: File) {
 .dictionary-group dt code {
   display: block;
   margin-top: 2px;
-  color: var(--jg-text-muted);
+  color: var(--jg-color-text-muted);
   font-size: 12px;
   white-space: normal;
   word-break: break-word;
@@ -1069,7 +1084,7 @@ function submitCanvasSignature(signature: File) {
   gap: 12px;
   align-items: start;
   padding-top: 10px;
-  border-top: 1px solid var(--jg-border);
+  border-top: 1px solid var(--jg-color-border);
 }
 
 .config-group li:first-child {
@@ -1096,8 +1111,8 @@ function submitCanvasSignature(signature: File) {
 
   .settings-rail {
     border-inline-end: 0;
-    border-bottom: 1px solid var(--jg-border);
-    background: var(--jg-bg-panel);
+    border-bottom: 1px solid var(--jg-color-border);
+    background: var(--jg-color-bg-panel);
     padding: 0;
   }
 

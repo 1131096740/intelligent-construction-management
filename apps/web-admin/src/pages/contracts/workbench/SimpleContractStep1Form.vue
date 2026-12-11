@@ -420,7 +420,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import { formatNotionBillMoney, hasBillPrice, notionBillTaxPresets, notionBillTaxRates, readBillTaxRate } from "@jiangkong/shared-domain";
-import { MessagePlugin } from "tdesign-vue-next";
+import { toastError } from "../../../lib/feedback-toast";
 import {
   searchSimpleContractCompanies,
   type NotionBillDocument,
@@ -677,7 +677,7 @@ function searchCompanies(keyword: string) {
       if (sequence !== searchSequence) return;
       matches.value = results.filter(company => company.status === "active").map(company => ({ label: company.name, value: company.id }));
     } catch (failure) {
-      if (sequence === searchSequence) MessagePlugin.error(formatUnknownApiError(failure, "搜索往来单位失败"));
+      if (sequence === searchSequence) toastError(formatUnknownApiError(failure, "搜索往来单位失败"));
     } finally {
       if (sequence === searchSequence) searching.value = false;
     }
@@ -788,6 +788,6 @@ label :deep(.t-date-picker), label :deep(.t-input-number) { width: 100%; }
 .bill-tax-totals dt { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); }
 .bill-tax-totals dd { margin: 0; color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-semibold); font-variant-numeric: tabular-nums; }
-@media (max-width: 960px) { .form-layout { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 480px) { .fields, .parties { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1023px) { .form-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767px) { .fields, .parties { grid-template-columns: minmax(0, 1fr); } }
 </style>

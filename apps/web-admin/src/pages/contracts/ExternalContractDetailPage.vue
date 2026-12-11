@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import type { UploadFile } from "tdesign-vue-next";
+import { toastError, toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import {
   abandonExternalContractApplication,
   confirmExternalContractArchive,
@@ -162,7 +163,7 @@ async function handleDownloadFile(fileId: string, originalName: string) {
       downloadReason: `查阅合同资料 ${originalName}`
     });
   } catch (err) {
-    MessagePlugin.error(formatUnknownApiError(err, "下载文件失败"));
+    toastError(formatUnknownApiError(err, "下载文件失败"));
   } finally {
     downloadingFileId.value = null;
   }
@@ -178,7 +179,7 @@ async function handleDownloadApprovalPdf() {
       downloadReason: "下载表外/对上合同审批单"
     });
   } catch (err) {
-    MessagePlugin.error(formatUnknownApiError(err, "下载审批单 PDF 失败"));
+    toastError(formatUnknownApiError(err, "下载审批单 PDF 失败"));
   } finally {
     downloadingApprovalPdf.value = false;
   }
@@ -189,10 +190,10 @@ async function handleSubmit() {
   busy.value = true;
   try {
     await submitExternalContractApplication(detail.value.id);
-    MessagePlugin.success(`已提交我方审批，${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
+    toastSuccess(`已提交我方审批，${APPROVAL_SUBMIT_SMS_DIGEST_HINT}`);
     await loadDetail();
   } catch (err) {
-    MessagePlugin.error(formatUnknownApiError(err, "提交审批失败"));
+    toastError(formatUnknownApiError(err, "提交审批失败"));
   } finally {
     busy.value = false;
   }
@@ -201,7 +202,7 @@ async function handleSubmit() {
 async function handleReview(decision: "approve" | "return_to_applicant" | "reject") {
   if (!detail.value) return;
   if (decision !== "approve" && !reviewComment.value.trim()) {
-    MessagePlugin.warning("退回或驳回时请填写审批意见");
+    toastWarning("退回或驳回时请填写审批意见");
     return;
   }
   if (
@@ -209,7 +210,7 @@ async function handleReview(decision: "approve" | "return_to_applicant" | "rejec
     detail.value.ownerContractRisk.requiresExplicitConfirmation &&
     !ownerRiskConfirmed.value
   ) {
-    MessagePlugin.warning("请先勾选确认业主主合同风险提示后再同意终审");
+    toastWarning("请先勾选确认业主主合同风险提示后再同意终审");
     return;
   }
   busy.value = true;
@@ -225,7 +226,7 @@ async function handleReview(decision: "approve" | "return_to_applicant" | "rejec
         ? reviewPassword.value || undefined
         : undefined
     });
-    MessagePlugin.success(
+    toastSuccess(
       decision === "approve" ? "审批已通过" : decision === "return_to_applicant" ? "已退回经办人修改" : "已驳回申请"
     );
     reviewComment.value = "";
@@ -234,7 +235,7 @@ async function handleReview(decision: "approve" | "return_to_applicant" | "rejec
     ownerRiskConfirmed.value = false;
     await loadDetail();
   } catch (err) {
-    MessagePlugin.error(formatUnknownApiError(err, "审批处理失败"));
+    toastError(formatUnknownApiError(err, "审批处理失败"));
   } finally {
     busy.value = false;
   }
@@ -308,7 +309,7 @@ async function confirmReject(values: { reason: string }) {
         : undefined
     });
     rejectDialogVisible.value = false;
-    MessagePlugin.success("已驳回申请");
+    toastSuccess("已驳回申请");
     reviewComment.value = "";
     selfReviewReason.value = "";
     reviewPassword.value = "";
@@ -326,10 +327,10 @@ async function handleWithdraw() {
   busy.value = true;
   try {
     await withdrawExternalContractApplication(detail.value.id, "经办人主动撤回修改");
-    MessagePlugin.success("已撤回审批，可修改后重新送审");
+    toastSuccess("已撤回审批，可修改后重新送审");
     await loadDetail();
   } catch (err) {
-    MessagePlugin.error(formatUnknownApiError(err, "撤回审批失败"));
+    toastError(formatUnknownApiError(err, "撤回审批失败"));
   } finally {
     busy.value = false;
   }
@@ -343,7 +344,7 @@ async function handleAbandon(values: { reason: string }) {
   try {
     await abandonExternalContractApplication(detail.value.id, values.reason.trim());
     abandonDialogVisible.value = false;
-    MessagePlugin.success("申请已作废放弃");
+    toastSuccess("申请已作废放弃");
     await loadDetail();
   } catch (err) {
     abandonDialogError.value = formatUnknownApiError(err, "放弃申请失败");
@@ -355,7 +356,7 @@ async function handleAbandon(values: { reason: string }) {
 async function handleConfirmSeal() {
   if (!detail.value) return;
   if (!sealPassword.value.trim()) {
-    MessagePlugin.warning("请输入当前登录密码");
+    toastWarning("请输入当前登录密码");
     return;
   }
   busy.value = true;
@@ -367,10 +368,10 @@ async function handleConfirmSeal() {
     sealDialogVisible.value = false;
     sealPassword.value = "";
     sealComment.value = "";
-    MessagePlugin.success("已确认我方用章完成，可通知经办人上传双方签章归档原件");
+    toastSuccess("已确认我方用章完成，可通知经办人上传双方签章归档原件");
     await loadDetail();
   } catch (err) {
-    MessagePlugin.error(formatUnknownApiError(err, "确认用章失败"));
+    toastError(formatUnknownApiError(err, "确认用章失败"));
   } finally {
     busy.value = false;
   }
@@ -392,9 +393,9 @@ async function handleSignedFileChange(files: UploadFile[]) {
         sizeBytes: uploaded.sizeBytes
       });
     }
-    MessagePlugin.success(`已上传 ${rawFiles.length} 份双方签章扫描件`);
+    toastSuccess(`已上传 ${rawFiles.length} 份双方签章扫描件`);
   } catch (err) {
-    MessagePlugin.error(formatUnknownApiError(err, "上传双方签章扫描件失败"));
+    toastError(formatUnknownApiError(err, "上传双方签章扫描件失败"));
   } finally {
     uploadingSigned.value = false;
   }
@@ -403,7 +404,7 @@ async function handleSignedFileChange(files: UploadFile[]) {
 async function handleSubmitSignedArchive() {
   if (!detail.value || busy.value) return;
   if (!signedUploadedFiles.value.length) {
-    MessagePlugin.warning("请至少上传 1 份双方签章原件扫描件");
+    toastWarning("请至少上传 1 份双方签章原件扫描件");
     return;
   }
   if (confirmImmediately.value) {
@@ -419,10 +420,10 @@ async function handleSubmitSignedArchive() {
       signedFileIds: signedUploadedFiles.value.map((f) => f.id),
       confirmImmediately: false
     });
-    MessagePlugin.success("已上传双方签章原件，等待合同部主管确认归档");
+    toastSuccess("已上传双方签章原件，等待合同部主管确认归档");
     await loadDetail();
   } catch (err) {
-    MessagePlugin.error(formatUnknownApiError(err, "提交双方签章归档失败"));
+    toastError(formatUnknownApiError(err, "提交双方签章归档失败"));
   } finally {
     busy.value = false;
   }
@@ -443,7 +444,7 @@ async function confirmDirectSignedArchive(values: { password: string }) {
     });
     directArchiveDialogVisible.value = false;
     archiveSelfConfirmReason.value = "";
-    MessagePlugin.success("已归档生效并写入合同台账");
+    toastSuccess("已归档生效并写入合同台账");
     await loadDetail();
   } catch (err) {
     directArchiveDialogError.value = formatUnknownApiError(err, "提交双方签章归档失败");
@@ -455,7 +456,7 @@ async function confirmDirectSignedArchive(values: { password: string }) {
 async function handleConfirmArchive() {
   if (!detail.value) return;
   if (!confirmArchivePassword.value.trim()) {
-    MessagePlugin.warning("请输入当前登录密码完成归档确认");
+    toastWarning("请输入当前登录密码完成归档确认");
     return;
   }
   busy.value = true;
@@ -468,10 +469,10 @@ async function handleConfirmArchive() {
     archiveConfirmVisible.value = false;
     confirmArchivePassword.value = "";
     confirmArchiveSelfReason.value = "";
-    MessagePlugin.success("归档已确认生效，合同已正式进入台账");
+    toastSuccess("归档已确认生效，合同已正式进入台账");
     await loadDetail();
   } catch (err) {
-    MessagePlugin.error(formatUnknownApiError(err, "确认归档生效失败"));
+    toastError(formatUnknownApiError(err, "确认归档生效失败"));
   } finally {
     busy.value = false;
   }
@@ -942,7 +943,7 @@ onMounted(() => {
   align-items: center;
   gap: var(--jg-space-sm);
   padding: var(--jg-space-xs) var(--jg-space-sm);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   border-radius: 4px;
 }
 .ext-log-time {
@@ -958,7 +959,7 @@ onMounted(() => {
 .ext-self-review-box {
   margin-top: var(--jg-space-sm);
   padding: var(--jg-space-sm);
-  background: var(--jg-bg-panel);
+  background: var(--jg-color-bg-panel);
   border-radius: 4px;
 }
 .ext-upload-trigger {

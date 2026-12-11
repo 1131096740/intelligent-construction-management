@@ -1,6 +1,6 @@
 <template>
   <section class="project-roster-page jg-responsive-ledger">
-    <BusinessPageHeader title="项目花名册">
+    <JgPageHeader title="项目花名册">
       <template #actions>
         <t-button
           v-if="canManage"
@@ -11,7 +11,7 @@
           {{ pendingChange ? '继续核对人员调整' : '调入人员' }}
         </t-button>
       </template>
-    </BusinessPageHeader>
+    </JgPageHeader>
 
     <t-alert
       v-if="savedMessage"
@@ -167,7 +167,7 @@ import { fetchProjectRosterManagementOptions, type ProjectRosterManagementOption
 import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
-import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
 import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import ProjectRosterChangeDrawer from "./components/ProjectRosterChangeDrawer.vue";

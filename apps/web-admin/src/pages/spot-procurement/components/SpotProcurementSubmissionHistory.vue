@@ -51,7 +51,7 @@ function displayValue(field: BusinessEntryFieldDefinition, values: Record<string
 <style scoped>
 .spot-entry-history { display: grid; gap: var(--jg-space-md); min-width: 0; }
 .spot-entry-history h3, .spot-entry-history h4, .spot-entry-history p { margin: 0; }
-.spot-entry-history article { padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-md); }
+.spot-entry-history article { padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); }
 .spot-entry-history dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--jg-space-md); }
 .spot-entry-history dl div { min-width: 0; overflow-wrap: anywhere; }
 .spot-entry-history dt { color: var(--jg-color-text-tertiary); }

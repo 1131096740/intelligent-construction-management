@@ -327,7 +327,7 @@ function multiSelectValues(value: unknown): string[] {
 .contract-parties > section {
   padding: var(--jg-space-md);
   background: var(--jg-color-bg-muted);
-  border-radius: var(--jg-radius-md);
+  border-radius: var(--jg-radius-panel);
 }
 
 .contract-parties h3,

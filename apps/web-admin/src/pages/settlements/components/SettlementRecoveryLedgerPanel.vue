@@ -27,6 +27,7 @@
     />
     <t-loading
       :loading="loading"
+      :delay="200"
       size="small"
     >
       <template v-if="ledger">
@@ -445,8 +446,8 @@ onMounted(() => void load());
 .settlement-recovery-ledger__header h2 { margin: 0; font-size: var(--jg-font-size-section-title); }
 .settlement-recovery-ledger__header p, .settlement-recovery-ledger__readonly { margin: var(--jg-space-xs) 0 0; color: var(--jg-color-text-secondary); }
 .settlement-recovery-ledger__summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--jg-space-md); margin: 0; }
-.settlement-recovery-ledger__summary > div { padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-md); background: var(--jg-color-bg-surface); }
+.settlement-recovery-ledger__summary > div { padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-panel); background: var(--jg-color-bg-surface); }
 .settlement-recovery-ledger__summary dt { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .settlement-recovery-ledger__summary dd { margin: var(--jg-space-xs) 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-@media (max-width: 760px) { .settlement-recovery-ledger__header { display: grid; } .settlement-recovery-ledger__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 767px) { .settlement-recovery-ledger__header { display: grid; } .settlement-recovery-ledger__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
