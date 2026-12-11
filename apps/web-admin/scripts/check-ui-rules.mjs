@@ -19,27 +19,14 @@ const allowlistedFiles = new Set([
   "src/pages/audit/AuditLogPage.vue",
   "src/pages/business-parties/BusinessPartyEditorPage.vue",
   "src/pages/business-parties/BusinessPartyListPage.vue",
-  "src/pages/contract-templates/ContractTemplateEditorPage.vue",
   "src/pages/contract-templates/LayoutTemplateEditorPage.vue",
-  "src/pages/contract-templates/StandardClauseLibraryPage.vue",
   "src/pages/contracts/ContractTakeoverPage.vue",
   "src/pages/contracts/ContractWorkbenchPage.vue",
-  "src/pages/contracts/workbench/ContractBasicSection.vue",
-  "src/pages/contracts/workbench/ContractBillEditor.vue",
-  "src/pages/contracts/workbench/ContractBillsSection.vue",
-  "src/pages/contracts/workbench/ContractClausesSection.vue",
-  "src/pages/contracts/workbench/ContractDocumentsSection.vue",
-  "src/pages/contracts/workbench/ContractOverviewSection.vue",
-  "src/pages/contracts/workbench/ContractPartySection.vue",
-  "src/pages/contracts/workbench/ContractPricingSection.vue",
-  "src/pages/contracts/workbench/ContractProfessionalFieldsSection.vue",
-  "src/pages/contracts/workbench/ContractReadinessPanel.vue",
   "src/pages/delegations/DelegationListPage.vue",
   "src/pages/login/ChangePasswordPage.vue",
   "src/pages/login/LoginPage.vue",
   "src/pages/projects/ProjectOperatingOverviewPage.vue",
   "src/pages/projects/ProjectRosterPage.vue",
-  "src/pages/route-placeholder/RoutePlaceholderPage.vue",
   "src/pages/search/GlobalSearchPage.vue",
   "src/pages/settings/SettingsPage.vue"
 ]);
@@ -162,12 +149,7 @@ const p0BusinessLanguagePatterns = [
 // Responsive governance is intentionally separate from the legacy visual migration
 // allowlist. Pages are added by phase after they adopt a single scroll owner.
 const responsiveGovernedFiles = new Map([
-  ["src/pages/contract-templates/ContractNumberRulePage.vue", "ledger"],
-  ["src/pages/contract-templates/ContractScenarioGovernancePage.vue", "ledger"],
-  ["src/pages/contract-templates/ContractTemplateEditorPage.vue", "workspace"],
-  ["src/pages/contract-templates/ContractTemplateListPage.vue", "ledger"],
   ["src/pages/contract-templates/LayoutTemplateEditorPage.vue", "workspace"],
-  ["src/pages/contract-templates/StandardClauseLibraryPage.vue", "ledger"],
   ["src/pages/contracts/ContractTakeoverPage.vue", "workspace"],
   ["src/pages/contracts/ContractWorkbenchPage.vue", "workspace"],
   ["src/pages/approval-center/ApprovalCenterPage.vue", "ledger"],
@@ -188,7 +170,6 @@ const responsiveGovernedFiles = new Map([
   ["src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue", "ledger"],
   ["src/pages/general-procurement/GeneralProcurementWorkbenchPage.vue", "ledger"],
   ["src/pages/expense-claims/ExpenseClaimWorkbenchPage.vue", "ledger"],
-  ["src/pages/settlements/SettlementWorkbenchPage.vue", "workspace"],
   ["src/pages/settings/SettingsPage.vue", "flow"]
 ]);
 
@@ -499,6 +480,30 @@ export function findUndefinedDesignTokenViolations(filePath, source, definedToke
   return violations;
 }
 
+export function findStaleRegistryEntryViolations(
+  rootDir = ROOT,
+  registries = [
+    ["allowlistedFiles", allowlistedFiles],
+    ["p0VisualFiles", p0VisualFiles],
+    ["p0BusinessLanguageFiles", p0BusinessLanguageFiles],
+    ["businessLanguageAllowlistedFiles", businessLanguageAllowlistedFiles],
+    ["responsiveGovernedFiles", responsiveGovernedFiles.keys()]
+  ]
+) {
+  const violations = [];
+  for (const [registryName, entries] of registries) {
+    for (const entry of entries) {
+      if (!fs.existsSync(path.join(rootDir, entry))) {
+        violations.push({
+          file: "scripts/check-ui-rules.mjs",
+          message: `${registryName} 包含已删除或不存在的文件，请及时清理：${entry}`
+        });
+      }
+    }
+  }
+  return violations;
+}
+
 function listSourceFiles(dir, pattern = /\.(vue|css)$/) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const fullPath = path.join(dir, entry.name);
@@ -603,6 +608,9 @@ function runSelfTest() {
     path.join(ROOT, "src/app/AdminLayout.vue"),
     "<template><t-drawer class=\"navigation-drawer\" :visible=\"true\" /></template>"
   );
+  const staleRegistryBad = findStaleRegistryEntryViolations(ROOT, [
+    ["allowlistedFiles", new Set(["src/pages/does-not-exist/GhostPage.vue"])]
+  ]);
 
   if (
     bad.length < 2 ||
@@ -626,7 +634,9 @@ function runSelfTest() {
     gridOverflowOk.length !== 0 ||
     businessDrawerBad.length !== 1 ||
     businessNamedDrawerBad.length !== 2 ||
-    navDrawerOk.length !== 0
+    navDrawerOk.length !== 0 ||
+    staleRegistryBad.length !== 1 ||
+    !staleRegistryBad[0].message.includes("GhostPage.vue")
   ) {
     console.error("UI 和业务语言规则自检失败");
     process.exit(1);
@@ -667,7 +677,10 @@ function main() {
   const businessDrawerViolations = listSourceFiles(sourceDir, /\.(vue|ts)$/).flatMap((filePath) =>
     findBusinessDrawerViolations(filePath, fs.readFileSync(filePath, "utf8"))
   );
+  const staleRegistryViolations =
+    sourceDir === DEFAULT_SOURCE_DIR ? findStaleRegistryEntryViolations(ROOT) : [];
   const violations = [
+    ...staleRegistryViolations,
     ...uiViolations,
     ...gridOverflowViolations,
     ...undefinedTokenViolations,
