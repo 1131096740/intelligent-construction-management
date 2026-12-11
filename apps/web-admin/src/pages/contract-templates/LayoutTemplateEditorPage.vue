@@ -26,8 +26,9 @@
             v-if="governance.canPublish"
             theme="primary"
             size="small"
-            :disabled="!canPublish"
-            @click="publishCurrent"
+            :disabled="!canPublish || publishLoading"
+            :loading="publishLoading"
+            @click="openPublishDialog"
           >
             发布版式
           </t-button>
@@ -237,6 +238,20 @@
       </div>
     </t-card>
     <SensitiveActionDialog
+      v-model="publishDialogVisible"
+      title="确认发布版式模板"
+      description="发布后该版本将立即生效供新合同使用，且已发布版本不可覆盖修改。请核对以下版式信息后确认。"
+      :facts="publishConfirmFacts"
+      confirm-text="确认发布版式"
+      confirm-theme="primary"
+      :require-reason="!publicationSummary.trim()"
+      reason-label="发布说明"
+      :loading="publishLoading"
+      :error="publishError"
+      @confirm="confirmPublishCurrent"
+      @cancel="publishError = ''"
+    />
+    <SensitiveActionDialog
       v-if="riskStopAction?.enabled"
       v-model="riskStopDialogVisible"
       :title="riskStopAction?.label ?? '风险停用'"
@@ -286,6 +301,7 @@ import {
 } from "../../api/contract-workbench.api";
 import { templateStatusLabel } from "../contracts/contract-labels";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { canPublishLayoutVersion, contractTypeOptions } from "./contract-template.config";
 
@@ -304,6 +320,9 @@ const detail = ref<LayoutTemplateDetailReadModel | null>(null);
 const selectedVersionId = ref("");
 const sourceFiles = ref<UploadFile[]>([]);
 const saving = ref(false);
+const publishDialogVisible = ref(false);
+const publishLoading = ref(false);
+const publishError = ref("");
 const riskStopLoading = ref(false);
 const riskStopDialogVisible = ref(false);
 const riskStopError = ref("");
@@ -611,17 +630,54 @@ async function submitCurrent() {
   await runVersionAction(() => submitCurrentWithCapability(version.id, version.draftRevision), "版式已提交", version.id);
 }
 
-async function publishCurrent() {
-  if (!governance.value.canPublish) return showError("当前版式不允许此操作，请刷新后重试");
+const publishConfirmFacts = computed<SensitiveActionFact[]>(() => {
   const version = currentVersion.value;
-  if (!version) return;
-  const changeSummary = publicationSummary.value.trim();
-  if (!changeSummary) return showError("请填写本次版式发布说明");
-  await runVersionAction(
-    () => publishCurrentWithCapability(version.id, version.draftRevision, { changeSummary }),
-    "版式已发布",
-    version.id
-  );
+  if (!version) return [];
+  const typeLabel = contractTypeOptions.find((item) => item.value === form.contractTypeKey)?.label ?? form.contractTypeKey;
+  const facts: SensitiveActionFact[] = [
+    { label: "版式名称", value: form.name.trim() || "未命名版式" },
+    { label: "发布版本", value: `V${version.versionNo} · 草稿修订 R${version.draftRevision}`, emphasis: true }
+  ];
+  if (typeLabel) {
+    facts.push({ label: "合同类型", value: typeLabel });
+  }
+  if (publicationSummary.value.trim()) {
+    facts.push({ label: "发布说明", value: publicationSummary.value.trim() });
+  }
+  return facts;
+});
+
+function openPublishDialog() {
+  if (!governance.value.canPublish) return showError("当前版式不允许此操作，请刷新后重试");
+  if (!currentVersion.value || !canPublish.value || publishLoading.value) return;
+  publishError.value = "";
+  publishDialogVisible.value = true;
+}
+
+async function confirmPublishCurrent(values: { reason: string }) {
+  if (!governance.value.canPublish) {
+    publishError.value = "当前版式不允许此操作，请刷新后重试";
+    return;
+  }
+  const version = currentVersion.value;
+  if (!version || publishLoading.value) return;
+  const changeSummary = publicationSummary.value.trim() || values.reason.trim();
+  if (!changeSummary) {
+    publishError.value = "请填写本次版式发布说明";
+    return;
+  }
+  publishLoading.value = true;
+  publishError.value = "";
+  try {
+    await publishCurrentWithCapability(version.id, version.draftRevision, { changeSummary });
+    publishDialogVisible.value = false;
+    await refreshDetail(version.id);
+    showSuccess("版式已发布");
+  } catch (error) {
+    publishError.value = formatUnknownApiError(error, "发布失败");
+  } finally {
+    publishLoading.value = false;
+  }
 }
 
 async function cloneCurrent() {
@@ -681,6 +737,9 @@ function riskStopResultCanWrite(context: RiskStopContext) {
 
 function completeRiskStop(context: RiskStopContext) {
   if (!riskStopResultCanWrite(context)) return;
+  publishDialogVisible.value = false;
+  publishError.value = "";
+  publishLoading.value = false;
   riskStopDialogVisible.value = false;
   showSuccess("版式版本已风险停用，新合同文件不再使用该版本");
   return refreshDetail(context.versionId);
@@ -764,6 +823,9 @@ function clearLayoutRouteContext() {
   detail.value = null;
   selectedVersionId.value = "";
   lastValidVersionId.value = "";
+  publishDialogVisible.value = false;
+  publishError.value = "";
+  publishLoading.value = false;
   riskStopDialogVisible.value = false;
   riskStopError.value = "";
   riskStopVersionId.value = "";

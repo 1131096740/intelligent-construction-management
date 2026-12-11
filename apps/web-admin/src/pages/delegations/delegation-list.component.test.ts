@@ -11,6 +11,7 @@ const api = { listApprovalDelegations, fetchApprovalDelegationDutyOptions, fetch
 import {useAuthStore} from "../../auth/auth.store";
 import * as config from "./delegation-list.config";
 import * as errors from "../../api/error-message";
+import * as sensitiveDialogConfig from "../../components/sensitive-action-dialog.config";
 type Node = { tag: string; text: string; props: Record<string, unknown>; children: Node[]; parent: Node | null };
 const node = (tag: string, text = ""): Node => ({ tag, text, props: {}, children: [], parent: null });
 const renderer = createRenderer<Node, Node>({
@@ -50,16 +51,21 @@ const page = compile("./DelegationListPage.vue", {
   "../../components/BusinessPageHeader.vue": { default: compile("../../components/BusinessPageHeader.vue", {}) },
   "../../components/BusinessRecordCard.vue": { default: compile("../../components/BusinessRecordCard.vue", {}) },
   "../../components/JgBusinessRecordLink.vue": { default: defineComponent({ props: ["to", "label"], setup: (p) => () => h("a", { href: p.to, target: "_blank", rel: "noopener noreferrer" }, p.label) }) },
+  "../../components/SensitiveActionDialog.vue": {
+    default: compile("../../components/SensitiveActionDialog.vue", {
+      "./sensitive-action-dialog.config": sensitiveDialogConfig
+    })
+  },
   "./delegation-list.config": config
 });
 const cleanup: Array<() => void> = [];
 function mount() {
  const root=node("root");const app=renderer.createApp(page);
- for(const [name,tag] of [["TDialog","dialog"],["TInput","input"],["TDatePicker","date"],["TSelect","select"],["TButton","button"],["TAlert","alert"],["TEmpty","empty"],["TTag","tag"]]) app.component(name,defineComponent({inheritAttrs:false,setup:(_p,{attrs,slots})=>()=>h(tag,attrs,[...(slots.default?.() ?? []),...(slots.footer?.() ?? [])])}));
+ for(const [name,tag] of [["TDialog","dialog"],["TInput","input"],["TTextarea","textarea"],["TDatePicker","date"],["TSelect","select"],["TButton","button"],["TAlert","alert"],["TEmpty","empty"],["TTag","tag"]]) app.component(name,defineComponent({inheritAttrs:false,setup:(_p,{attrs,slots})=>()=>attrs.visible===false?null:h(tag,attrs,[...(slots.default?.() ?? []),...(slots.footer?.() ?? [])])}));
  app.mount(root);cleanup.push(()=>app.unmount());return root;
 }
 function all(root:Node):Node[]{return [root,...root.children.flatMap(all)];}
-function text(root:Node):string{return all(root).map(value=>value.text+String(value.props.message??"")).join("");}
+function text(root:Node):string{return all(root).map(value=>value.text+String(value.props.message??"")+String(value.props.header??"")).join("");}
 async function flush(){await nextTick();await new Promise(resolve=>setTimeout(resolve,0));await nextTick();}
 beforeEach(()=>{setActivePinia(createPinia());useAuthStore().$patch({accessToken:"synthetic-access",refreshToken:"synthetic-refresh",user:{id:"manager",name:"项目经理",phone:"13800000001",roleKeys:["project_manager"],globalRoleKeys:[],mustChangePassword:false}});});
 afterEach(()=>{cleanup.splice(0).forEach(fn=>fn());vi.unstubAllGlobals();});
@@ -84,7 +90,7 @@ it("从委托台账选择具体职责、受托人及期限后只提交该范围"
  expect(text(root)).toContain("委托已保存");
 });
 
-it("委托记录仅有一个撤销入口，点击只提交一次撤销",async()=>{
+it("委托记录撤销须经二次确认并填写原因，未确认不提交DELETE，确认后只提交一次撤销",async()=>{
  let revoked=false;const deletes:string[]=[];
  vi.stubGlobal("fetch",async(url:string,init?:RequestInit)=>{
   if(init?.method==="DELETE"){deletes.push(url);revoked=true;return new Response("{}",{status:200});}
@@ -94,6 +100,16 @@ it("委托记录仅有一个撤销入口，点击只提交一次撤销",async()=
  const root=mount();await flush();
  const buttons=all(root).filter(n=>n.tag==="button"&&text(n).includes("撤销委托"));expect(buttons).toHaveLength(1);
  (buttons[0]!.props.onClick as()=>void)();await flush();
+ expect(deletes).toHaveLength(0);
+ expect(text(root)).toContain("确认撤销临时委托");
+ expect(text(root)).toContain("临时接收人");
+ const confirmBtn=all(root).find(n=>n.tag==="button"&&text(n).includes("确认撤销委托"))!;
+ (confirmBtn.props.onClick as()=>void)();await flush();
+ expect(deletes).toHaveLength(0);
+ expect(text(root)).toContain("请填写操作原因");
+ const reasonInput=all(root).find(n=>n.tag==="textarea")!;
+ (reasonInput.props["onUpdate:modelValue"] as (v:string)=>void)("已返回自行审批");await flush();
+ (confirmBtn.props.onClick as()=>void)();await flush();
  expect(deletes).toHaveLength(1);
  expect(all(root).filter(n=>n.tag==="button"&&text(n).includes("撤销委托"))).toHaveLength(0);
 });
@@ -105,7 +121,12 @@ it("服务端已撤回撤销能力时保留记录并禁止DELETE",async()=>{
   return new Response(JSON.stringify(value),{status:200});
  });
  const root=mount();await flush();const button=all(root).find(n=>n.tag==="button"&&text(n).includes("撤销委托"))!;
- (button.props.onClick as()=>void)();await flush();expect(deletes).toEqual([]);expect(text(root)).toContain("当前无权撤销该委托");
+ (button.props.onClick as()=>void)();await flush();
+ const reasonInput=all(root).find(n=>n.tag==="textarea")!;
+ (reasonInput.props["onUpdate:modelValue"] as (v:string)=>void)("临时调整");await flush();
+ const confirmBtn=all(root).find(n=>n.tag==="button"&&text(n).includes("确认撤销委托"))!;
+ (confirmBtn.props.onClick as()=>void)();await flush();
+ expect(deletes).toEqual([]);expect(text(root)).toContain("当前无权撤销该委托");
 });
 
 it("从实际资金职责选项提交精确资金委托而不误提交为零星申请",async()=>{

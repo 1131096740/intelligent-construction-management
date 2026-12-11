@@ -1093,6 +1093,7 @@ onMounted(async () => {
       title="确认登记系统外已支付的款项"
       :description="`本次实际付款 ¥${frozenCommand ? centsTextToYuanText(frozenCommand.amountCents) : '—'}，登记后更新已付金额和共同待办，请核实金额、日期、付款资金与来源。`"
       confirm-text="已核实并确认登记"
+      confirm-theme="primary"
       :loading="saving"
       :error="error"
       @confirm="submit"

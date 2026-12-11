@@ -786,6 +786,7 @@ function errorMessage(error: unknown, fallback: string) {
         ? '您正在对本人登记的对上合同进行「主管自录自认」，须输入登录密码并填写自确认说明，系统将记入审计日志。'
         : '确认后合同正文、双方主体快照和文件摘要均不可覆盖或删除；此动作不是我方合同审批。'"
       confirm-text="确认并冻结签名"
+      confirm-theme="primary"
       :require-password="true"
       :require-reason="isSelfConfirmTarget"
       reason-label="主管自确认说明"

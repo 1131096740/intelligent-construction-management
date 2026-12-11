@@ -786,6 +786,7 @@ async function sha256File(file: File) {
       v-model="actionVisible"
       :title="actionTitle"
       :description="actionDescription"
+      :confirm-theme="pendingAction === 'return' ? 'danger' : 'primary'"
       :loading="submitting"
       :require-reason="pendingAction === 'return'"
       @confirm="executeAction"

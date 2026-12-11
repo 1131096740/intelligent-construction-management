@@ -25,6 +25,8 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { APPROVAL_SUBMIT_SMS_DIGEST_HINT } from "../../lib/duty-sms-status";
 import { centsTextToYuanText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
+import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { normalizeExternalContractDetail } from "./external-contract-detail.normalize";
 
 const route = useRoute();
@@ -65,8 +67,15 @@ const signedUploadedFiles = ref<Array<{ id: string; originalName: string; sizeBy
 const pendingSignedUploads = ref<UploadFile[]>([]);
 const uploadingSigned = ref(false);
 const confirmImmediately = ref(false);
-const archivePassword = ref("");
 const archiveSelfConfirmReason = ref("");
+
+// Sensitive action dialogs
+const abandonDialogVisible = ref(false);
+const abandonDialogError = ref("");
+const rejectDialogVisible = ref(false);
+const rejectDialogError = ref("");
+const directArchiveDialogVisible = ref(false);
+const directArchiveDialogError = ref("");
 
 // Director archive confirm dialog
 const archiveConfirmVisible = ref(false);
@@ -220,8 +229,89 @@ async function handleReview(decision: "approve" | "return_to_applicant" | "rejec
   }
 }
 
+const contractAmountDisplay = computed(() => {
+  if (!detail.value) return "—";
+  return detail.value.amountNature === "uncapped" || !detail.value.amountCents
+    ? "无固定总价（按实结算）"
+    : `¥${centsTextToYuanText(detail.value.amountCents)}`;
+});
+
+const baseContractFacts = computed<SensitiveActionFact[]>(() => {
+  if (!detail.value) return [];
+  return [
+    { label: "合同名称", value: detail.value.contractName },
+    { label: "审批单号", value: detail.value.paperContractNumber || detail.value.applicationCode },
+    { label: "所属项目", value: detail.value.project.name },
+    { label: "合同金额", value: contractAmountDisplay.value, emphasis: true }
+  ];
+});
+
+const rejectConfirmFacts = computed<SensitiveActionFact[]>(() => {
+  const facts = [...baseContractFacts.value];
+  if (reviewComment.value.trim()) {
+    facts.push({ label: "审批意见", value: reviewComment.value.trim() });
+  }
+  return facts;
+});
+
+const directArchiveFacts = computed<SensitiveActionFact[]>(() => {
+  if (!detail.value) return [];
+  return [
+    ...baseContractFacts.value,
+    { label: "实际签订日期", value: signedAt.value || "—" },
+    { label: "纸面合同号", value: archivePaperNumber.value.trim() || detail.value.applicationCode },
+    { label: "双方签章原件", value: `${signedUploadedFiles.value.length} 份` }
+  ];
+});
+
+function openAbandonDialog() {
+  if (!detail.value || busy.value) return;
+  abandonDialogError.value = "";
+  abandonDialogVisible.value = true;
+}
+
+function openRejectDialog() {
+  if (!detail.value || busy.value) return;
+  rejectDialogError.value = "";
+  rejectDialogVisible.value = true;
+}
+
+async function confirmReject(values: { reason: string }) {
+  if (!detail.value || busy.value) return;
+  const comment = values.reason.trim() || reviewComment.value.trim();
+  if (!comment) {
+    rejectDialogError.value = "驳回终止时请填写明确原因";
+    return;
+  }
+  busy.value = true;
+  rejectDialogError.value = "";
+  try {
+    await reviewExternalContractApplication(detail.value.id, {
+      decision: "reject",
+      comment,
+      selfReviewReason: detail.value.reviewContext.isSelfReview
+        ? selfReviewReason.value.trim() || undefined
+        : undefined,
+      confirmationPassword: detail.value.reviewContext.isSelfReview
+        ? reviewPassword.value || undefined
+        : undefined
+    });
+    rejectDialogVisible.value = false;
+    MessagePlugin.success("已驳回申请");
+    reviewComment.value = "";
+    selfReviewReason.value = "";
+    reviewPassword.value = "";
+    ownerRiskConfirmed.value = false;
+    await loadDetail();
+  } catch (err) {
+    rejectDialogError.value = formatUnknownApiError(err, "驳回终止失败");
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function handleWithdraw() {
-  if (!detail.value) return;
+  if (!detail.value || busy.value) return;
   busy.value = true;
   try {
     await withdrawExternalContractApplication(detail.value.id, "经办人主动撤回修改");
@@ -234,15 +324,17 @@ async function handleWithdraw() {
   }
 }
 
-async function handleAbandon() {
-  if (!detail.value) return;
+async function confirmAbandon(values: { reason: string }) {
+  if (!detail.value || busy.value) return;
   busy.value = true;
+  abandonDialogError.value = "";
   try {
-    await abandonExternalContractApplication(detail.value.id, "经办人放弃申请");
+    await abandonExternalContractApplication(detail.value.id, values.reason.trim());
+    abandonDialogVisible.value = false;
     MessagePlugin.success("申请已作废放弃");
     await loadDetail();
   } catch (err) {
-    MessagePlugin.error(formatUnknownApiError(err, "放弃申请失败"));
+    abandonDialogError.value = formatUnknownApiError(err, "放弃申请失败");
   } finally {
     busy.value = false;
   }
@@ -297,9 +389,14 @@ async function handleSignedFileChange(files: UploadFile[]) {
 }
 
 async function handleSubmitSignedArchive() {
-  if (!detail.value) return;
+  if (!detail.value || busy.value) return;
   if (!signedUploadedFiles.value.length) {
     MessagePlugin.warning("请至少上传 1 份双方签章原件扫描件");
+    return;
+  }
+  if (confirmImmediately.value) {
+    directArchiveDialogError.value = "";
+    directArchiveDialogVisible.value = true;
     return;
   }
   busy.value = true;
@@ -308,20 +405,36 @@ async function handleSubmitSignedArchive() {
       signedAt: signedAt.value,
       paperContractNumber: archivePaperNumber.value.trim() || undefined,
       signedFileIds: signedUploadedFiles.value.map((f) => f.id),
-      confirmImmediately: confirmImmediately.value,
-      confirmationPassword: confirmImmediately.value ? archivePassword.value : undefined,
-      selfConfirmReason: confirmImmediately.value
-        ? archiveSelfConfirmReason.value.trim() || undefined
-        : undefined
+      confirmImmediately: false
     });
-    archivePassword.value = "";
-    archiveSelfConfirmReason.value = "";
-    MessagePlugin.success(
-      confirmImmediately.value ? "已归档生效并写入合同台账" : "已上传双方签章原件，等待合同部主管确认归档"
-    );
+    MessagePlugin.success("已上传双方签章原件，等待合同部主管确认归档");
     await loadDetail();
   } catch (err) {
     MessagePlugin.error(formatUnknownApiError(err, "提交双方签章归档失败"));
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function confirmDirectSignedArchive(values: { password: string }) {
+  if (!detail.value || busy.value) return;
+  busy.value = true;
+  directArchiveDialogError.value = "";
+  try {
+    await uploadExternalContractSignedArchive(detail.value.id, {
+      signedAt: signedAt.value,
+      paperContractNumber: archivePaperNumber.value.trim() || undefined,
+      signedFileIds: signedUploadedFiles.value.map((f) => f.id),
+      confirmImmediately: true,
+      confirmationPassword: values.password,
+      selfConfirmReason: archiveSelfConfirmReason.value.trim() || undefined
+    });
+    directArchiveDialogVisible.value = false;
+    archiveSelfConfirmReason.value = "";
+    MessagePlugin.success("已归档生效并写入合同台账");
+    await loadDetail();
+  } catch (err) {
+    directArchiveDialogError.value = formatUnknownApiError(err, "提交双方签章归档失败");
   } finally {
     busy.value = false;
   }
@@ -400,21 +513,26 @@ onMounted(() => {
           >
             提交审批
           </t-button>
-          <t-button
+          <t-popconfirm
             v-if="detail.availableActions.includes('withdraw')"
+            content="确认撤回当前审批？撤回后可修改内容并重新提交审批。"
             theme="warning"
-            variant="outline"
-            :loading="busy"
-            @click="handleWithdraw"
+            @confirm="handleWithdraw"
           >
-            撤回修改
-          </t-button>
+            <t-button
+              theme="warning"
+              variant="outline"
+              :loading="busy"
+            >
+              撤回修改
+            </t-button>
+          </t-popconfirm>
           <t-button
             v-if="detail.availableActions.includes('abandon')"
             theme="danger"
             variant="outline"
             :loading="busy"
-            @click="handleAbandon"
+            @click="openAbandonDialog"
           >
             放弃申请
           </t-button>
@@ -554,7 +672,7 @@ onMounted(() => {
             <t-button theme="warning" variant="outline" :loading="busy" @click="handleReview('return_to_applicant')">
               退回申请人修改
             </t-button>
-            <t-button theme="danger" variant="outline" :loading="busy" @click="handleReview('reject')">
+            <t-button theme="danger" variant="outline" :loading="busy" @click="openRejectDialog">
               驳回终止
             </t-button>
           </t-space>
@@ -624,12 +742,9 @@ onMounted(() => {
             class="ext-mb"
           >
             <t-checkbox v-model="confirmImmediately">
-              我是合同部主管，上传后同时确认归档生效（需输入密码）
+              我是合同部主管，上传后同时确认归档生效（点击提交后在确认弹窗中输入密码）
             </t-checkbox>
-            <div v-if="confirmImmediately" class="ext-grid-2 ext-mt">
-              <t-form-item label="当前登录密码" required-mark>
-                <t-input v-model="archivePassword" type="password" placeholder="请输入登录密码" />
-              </t-form-item>
+            <div v-if="confirmImmediately" class="ext-mt">
               <t-form-item label="自录自认说明（选填）">
                 <t-input v-model="archiveSelfConfirmReason" placeholder="例如：主管亲自核对双签原件" />
               </t-form-item>
@@ -672,6 +787,50 @@ onMounted(() => {
         </div>
       </div>
     </t-card>
+
+    <SensitiveActionDialog
+      v-model="abandonDialogVisible"
+      title="确认放弃合同审批申请"
+      description="放弃后本申请将终结作废，不可再继续提交审批或归档生效。请填写明确的放弃原因。"
+      :facts="baseContractFacts"
+      confirm-text="确认放弃申请"
+      confirm-theme="danger"
+      require-reason
+      reason-label="放弃原因"
+      :loading="busy"
+      :error="abandonDialogError"
+      @confirm="confirmAbandon"
+      @cancel="abandonDialogError = ''"
+    />
+
+    <SensitiveActionDialog
+      v-model="rejectDialogVisible"
+      title="确认驳回终止合同申请"
+      description="驳回终止后本流程立即结束，申请人需重新发起新申请。请核对以下信息并说明驳回原因。"
+      :facts="rejectConfirmFacts"
+      confirm-text="确认驳回终止"
+      confirm-theme="danger"
+      :require-reason="!reviewComment.trim()"
+      reason-label="驳回原因"
+      :loading="busy"
+      :error="rejectDialogError"
+      @confirm="confirmReject"
+      @cancel="rejectDialogError = ''"
+    />
+
+    <SensitiveActionDialog
+      v-model="directArchiveDialogVisible"
+      title="确认上传并立即归档生效"
+      description="确认后将把双方签章原件立即归档生效并写入正式合同台账，且计入项目经营总账。请输入当前登录密码确认。"
+      :facts="directArchiveFacts"
+      confirm-text="确认归档生效"
+      confirm-theme="primary"
+      require-password
+      :loading="busy"
+      :error="directArchiveDialogError"
+      @confirm="confirmDirectSignedArchive"
+      @cancel="directArchiveDialogError = ''"
+    />
 
     <t-dialog
       v-model:visible="sealDialogVisible"
