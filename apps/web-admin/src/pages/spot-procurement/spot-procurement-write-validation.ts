@@ -106,7 +106,7 @@ function createIdempotencyKey(
   randomUUID: (() => string) | null
 ) {
   if (!randomUUID) {
-    throw new Error("当前浏览器无法生成安全幂等键，请升级浏览器后重试");
+    throw new Error("当前浏览器无法生成安全防重提交标识，请升级浏览器后重试");
   }
   return `${prefix}-${randomUUID()}`;
 }

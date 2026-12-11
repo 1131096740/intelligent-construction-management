@@ -135,7 +135,7 @@ export function createBusinessPartyRecoveryEnvelope(input: {
   fingerprint: string;
   values: BusinessPartyCreateFormValues;
 }): BusinessPartyCreateRecoveryEnvelope {
-  if (!isUuidV4(input.idempotencyKey)) throw new Error("合作单位待处理幂等键无效");
+  if (!isUuidV4(input.idempotencyKey)) throw new Error("本次创建请求标识无效，请重新提交");
   if (!/^[0-9a-f]{64}$/iu.test(input.fingerprint)) throw new Error("合作单位待处理指纹无效");
   return {
     version: 1,
@@ -212,7 +212,7 @@ export function businessPartyIdFromCreateResult(result: unknown) {
 }
 
 export function businessPartyDetailPath(partyId: string) {
-  return `/business-parties/${encodeURIComponent(partyId)}`;
+  return `/合作单位档案/${encodeURIComponent(partyId)}`;
 }
 
 function readStorage(storage: RecoveryStorage | null, key: string) {
@@ -357,7 +357,7 @@ export function classifyBusinessPartyCreateFailure(
     return { kind: "capability", message: "当前账号无权创建合作单位，请使用合同部岗位账号。" };
   }
   if (stage === "probe" && /令牌|过期|失效|冻结/u.test(text)) {
-    return { kind: "probe_expired", message: "定义探针已失效，请刷新页面后重试。" };
+    return { kind: "probe_expired", message: "页面规则校验已过期，请刷新页面后重试。" };
   }
   if (stage === "definition" || /定义|版本|刷新/u.test(text)) {
     return { kind: "definition_stale", message: "业务字段定义已变化，请刷新页面后重试。" };

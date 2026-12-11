@@ -474,10 +474,11 @@ const activePath = computed(() => {
     .sort((left, right) => right.path.length - left.path.length)[0]?.path ?? route.path;
 });
 const activeTitle = computed(() => {
+  if (typeof route.meta.title === "string" && route.meta.title.trim()) {
+    return route.meta.title;
+  }
   const entry = items.value.find((item) => item.path === activePath.value);
   if (entry) return entry.label;
-  if (typeof route.meta.title === "string") return route.meta.title;
-  if (route.path === "/委托台账") return "审批委托台账";
   return "业务办理";
 });
 const activeGroupLabel = computed(() =>

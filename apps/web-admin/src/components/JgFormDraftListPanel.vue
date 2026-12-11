@@ -216,18 +216,11 @@ defineExpose({
           {{ items.length }} 条
         </t-tag>
       </div>
-      <div class="jg-draft-list-panel__header-actions">
+      <div
+        v-if="collapsible"
+        class="jg-draft-list-panel__header-actions"
+      >
         <t-button
-          size="small"
-          variant="text"
-          :loading="loading"
-          :disabled="loading"
-          @click="refresh"
-        >
-          刷新
-        </t-button>
-        <t-button
-          v-if="collapsible"
           size="small"
           variant="text"
           :aria-expanded="expanded"

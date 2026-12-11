@@ -9,7 +9,7 @@
     <p v-else-if="context && context.state !== 'archived' && !context.webWriteReleased">新版合同办理入口尚未开放，当前资料仅供核对。</p>
     <p v-else-if="context?.state === 'pending_archive' && !context.archiveAction.enabled">{{ context.archiveAction.reason }}</p>
     <p v-if="message" role="status">{{ message }}</p>
-    <t-button v-if="canSeal" :loading="busy" @click="sealDialog = true">确认已盖章</t-button>
+    <t-button v-if="canSeal" theme="primary" :loading="busy" @click="sealDialog = true">确认已盖章</t-button>
     <t-button v-if="sealIntent" :loading="busy" variant="outline" @click="querySeal">查询本次盖章结果</t-button>
     <t-button v-if="canContinueSeal" :loading="busy" variant="outline" @click="sealContinueDialog = true">按原盖章信息继续</t-button>
     <template v-if="context?.state === 'pending_archive' || archiveIntent">
@@ -25,12 +25,12 @@
           <div class="signed-file-actions">
             <t-button size="small" variant="text" :disabled="!canSelectFiles || index === 0" :aria-label="`上移：${file.name}`" @click="moveFile(index, -1)">上移</t-button>
             <t-button size="small" variant="text" :disabled="!canSelectFiles || index === files.length - 1" :aria-label="`下移：${file.name}`" @click="moveFile(index, 1)">下移</t-button>
-            <t-button size="small" variant="text" :disabled="!canSelectFiles" :aria-label="`移除：${file.name}`" @click="removeFile(index)">移除</t-button>
+            <t-button size="small" theme="danger" variant="text" :disabled="!canSelectFiles" :aria-label="`移除：${file.name}`" @click="removeFile(index)">移除</t-button>
           </div>
         </li>
       </ol>
       <div class="signed-main-actions">
-        <t-button v-if="canArchive" :loading="busy" @click="openArchiveDialog">归档双方签章原件</t-button>
+        <t-button v-if="canArchive" theme="primary" :loading="busy" @click="openArchiveDialog">归档双方签章原件</t-button>
         <t-button v-if="archiveIntent" :loading="busy" variant="outline" @click="queryArchive">查询本次归档结果</t-button>
         <t-button v-if="canContinueArchive" :loading="busy" variant="outline" @click="continueDialog = true">按原请求继续</t-button>
         <t-button v-if="canClearArchiveIntent" :loading="busy" variant="outline" theme="danger" @click="clearArchiveIntent">重新选择签章 PDF</t-button>

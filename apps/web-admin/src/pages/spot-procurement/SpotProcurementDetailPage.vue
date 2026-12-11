@@ -2383,6 +2383,20 @@ onBeforeUnmount(() => {
             :data="detail.advanceReimbursements.map((claim) => ({
               ...claim,
               code: claim.isMergedReimbursement ? `${claim.code}（合并 ${claim.linkedProcurementCount} 单）` : claim.code,
+              status: ({
+                draft: '草稿',
+                approval_pending: '审批中',
+                approved_pending_payment: '待公司付款',
+                partially_paid: '部分公司付款',
+                paid: '公司补付完成',
+                approved_pending_disbursement: '待放款',
+                partially_disbursed: '部分放款',
+                disbursed: '已放款',
+                offset_completed: '借款冲销完成',
+                rejected: '已驳回',
+                voided: '已放弃',
+                withdrawn: '已放弃'
+              } as Record<string, string>)[claim.status] ?? claim.status,
               createdAt: dateTime(claim.createdAt)
             }))"
           >
@@ -2631,7 +2645,7 @@ onBeforeUnmount(() => {
     <ApprovalProgressPanel
       business-type="spot_procurement_version"
       :business-id="detail?.currentVersion.id"
-      :refresh-key="JSON.stringify(detail)"
+      :refresh-key="`${detail?.currentVersion.id ?? ''}:${detail?.procurement.status ?? ''}:${detail?.procurement.updatedAt ?? ''}`"
     />
     <JgMobileStickyActionBar
       :visible="Boolean(detail && reviewApprovalActionEnabled('review_approval'))"

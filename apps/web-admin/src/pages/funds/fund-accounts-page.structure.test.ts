@@ -213,7 +213,7 @@ function registerTDesignStubs(app: ReturnType<typeof testRenderer.createApp>) {
     }
   });
   for (const name of [
-    "TAlert", "TButton", "TCard", "TCheckbox", "TCheckboxGroup", "TDialog",
+    "TAlert", "TButton", "TCard", "TCheckbox", "TCheckboxGroup", "TDatePicker", "TDialog",
     "TForm", "TFormItem", "TInput", "TSelect", "TTabPanel", "TTabs", "TTag", "TTextarea"
   ]) {
     app.component(name, passthrough(name));
@@ -233,7 +233,17 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     app.mount(root);
     await flush();
 
-    // 1. 顶部待复核提醒区立即可见，展示「待财务主管复核」标签、账户名称和「处理复核」按钮
+    // 1. 顶部待办提醒区默认折叠为单条摘要告警条，点击「展开待办明细」后展示待财务主管复核提醒、账户名称和「处理复核」按钮
+    const summaryBar = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "资金待办摘要提醒")[0];
+    expect(summaryBar).toBeDefined();
+    expect(collectText(summaryBar)).toContain("待财务主管复核");
+    expect(findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "待财务主管复核提醒")).toHaveLength(0);
+
+    const expandBtn = findNodes(summaryBar, (node) => node.tag === "TButton" && collectText(node).includes("展开待办明细"))[0];
+    expect(expandBtn).toBeDefined();
+    (expandBtn.props.onClick as () => void)();
+    await flush();
+
     const banner = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "待财务主管复核提醒")[0];
     expect(banner).toBeDefined();
     expect(collectText(banner)).toContain("待财务主管复核");
@@ -243,10 +253,18 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     const reviewBtn = findNodes(banner, (node) => node.tag === "TButton" && collectText(node).includes("处理复核"))[0];
     expect(reviewBtn).toBeDefined();
 
-    // 2. 「流水与核对记录」页签保留精确文字节点并附带待复核数量标签
+    // 2. 9-Tab 收编为 5 个一级分组，且「资金对账流水」页签附带待复核数量标签
+    const allTopTabs = findNodes(root, (node) => node.tag === "TTabPanel");
+    expect(allTopTabs.map((node) => node.props.value)).toEqual([
+      "accounts",
+      "receipts",
+      "transfers-custody",
+      "principal-returns",
+      "history"
+    ]);
     const historyTab = findNodes(root, (node) => node.tag === "TTabPanel" && node.props.value === "history")[0];
     expect(historyTab).toBeDefined();
-    const exactLabelSpan = findNodes(historyTab, (node) => node.tag === "span" && node.children.some((c) => c.text === "流水与核对记录"));
+    const exactLabelSpan = findNodes(historyTab, (node) => node.tag === "span" && node.children.some((c) => c.text === "资金对账流水"));
     expect(exactLabelSpan.length).toBeGreaterThan(0);
     expect(collectText(historyTab)).toContain("1");
 
@@ -377,6 +395,12 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     dirApp.mount(dirRoot);
     await flush();
 
+    const dirSummaryBar = findNodes(dirRoot, (node) => node.tag === "section" && node.props["aria-label"] === "资金待办摘要提醒")[0];
+    expect(dirSummaryBar).toBeDefined();
+    const dirExpandBtn = findNodes(dirSummaryBar, (node) => node.tag === "TButton" && collectText(node).includes("展开待办明细"))[0];
+    (dirExpandBtn.props.onClick as () => void)();
+    await flush();
+
     const banner = findNodes(dirRoot, (node) => node.tag === "section" && node.props["aria-label"] === "待财务主管复核提醒")[0];
     expect(banner).toBeDefined();
     expect(collectText(banner)).toContain("BL-20261209-001");
@@ -395,9 +419,9 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     await flush();
 
     expect(findNodes(accRoot, (node) => node.tag === "TAlert" && String(node.props.message ?? "").includes("会计只读查账视图"))).toHaveLength(1);
-    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "transfers")).toHaveLength(0);
-    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "advance-receipts")).toHaveLength(1);
-    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "non-operating-income")).toHaveLength(1);
+    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "transfers-custody")).toHaveLength(0);
+    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "accounts")).toHaveLength(1);
+    expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "receipts")).toHaveLength(1);
     expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "principal-returns")).toHaveLength(1);
     expect(findNodes(accRoot, (node) => node.tag === "TTabPanel" && node.props.value === "history")).toHaveLength(1);
     accApp.unmount();
@@ -442,6 +466,12 @@ describe("FundAccountsPage：财务主管待复核显性提示与一键处理复
     const app = testRenderer.createApp(Page);
     registerTDesignStubs(app);
     app.mount(root);
+    await flush();
+
+    const summaryBar = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "资金待办摘要提醒")[0];
+    expect(summaryBar).toBeDefined();
+    const expandBtn = findNodes(summaryBar, (node) => node.tag === "TButton" && collectText(node).includes("展开待办明细"))[0];
+    (expandBtn.props.onClick as () => void)();
     await flush();
 
     const pendingBanner = findNodes(root, (node) => node.tag === "section" && node.props["aria-label"] === "待财务主管复核提醒")[0];

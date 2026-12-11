@@ -12,12 +12,12 @@
     "registeredActionCount": 481,
     "pageActionCount": 97,
     "backgroundActionCount": 384,
-    "reachableVueFileCount": 278,
-    "routeRootCount": 99,
-    "totalVueFileCount": 279,
-    "parsedVueFileCount": 279,
-    "reachableProductionModuleCount": 490,
-    "templateEventDirectiveCount": 1829,
+    "reachableVueFileCount": 286,
+    "routeRootCount": 96,
+    "totalVueFileCount": 287,
+    "parsedVueFileCount": 287,
+    "reachableProductionModuleCount": 499,
+    "templateEventDirectiveCount": 1910,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 486,
     "candidateProductionMutationConsumerCount": 486,
@@ -26,10 +26,10 @@
     "blockerCount": 0
   },
   "evidence": {
-    "totalProductionModuleCount": 499,
-    "reachableProductionModuleCount": 490,
-    "totalVueFileCount": 279,
-    "parsedVueFileCount": 279
+    "totalProductionModuleCount": 508,
+    "reachableProductionModuleCount": 499,
+    "totalVueFileCount": 287,
+    "parsedVueFileCount": 287
   },
   "actions": [
     {
@@ -45,8 +45,6 @@
         "/合同工作台",
         "/合同工作台/已签补录",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
@@ -118,8 +116,6 @@
         "/合同工作台",
         "/合同工作台/已签补录",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
@@ -357,7 +353,7 @@
         "event": "call",
         "handler": "batchMergeRetainedApprovalFormsWithCapability",
         "kind": "background_call",
-        "sourceLine": 582,
+        "sourceLine": 696,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -421,7 +417,7 @@
         "event": "call",
         "handler": "downloadRetainedApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 563,
+        "sourceLine": 677,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -567,7 +563,7 @@
         "event": "call",
         "handler": "downloadContractBundleWithCapability",
         "kind": "background_call",
-        "sourceLine": 678,
+        "sourceLine": 803,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -641,7 +637,7 @@
         "event": "call",
         "handler": "downloadArchivePackageWithCapability",
         "kind": "background_call",
-        "sourceLine": 592,
+        "sourceLine": 717,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -740,7 +736,7 @@
         "event": "call",
         "handler": "createArchiveFileDownloadTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 579,
+        "sourceLine": 704,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -805,7 +801,7 @@
         "event": "call",
         "handler": "downloadProjectBundleWithCapability",
         "kind": "background_call",
-        "sourceLine": 685,
+        "sourceLine": 810,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -998,10 +994,10 @@
       "id": "business-party.create",
       "usage": "page_action",
       "routePaths": [
-        "/business-parties/new"
+        "/合作单位档案/新建"
       ],
       "ownerRoutePaths": [
-        "/business-parties/new"
+        "/合作单位档案/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/business-parties/BusinessPartyCreatePage.vue",
       "trigger": {
@@ -1112,10 +1108,10 @@
       "id": "business-party.create.prepare",
       "usage": "page_action",
       "routePaths": [
-        "/business-parties/new"
+        "/合作单位档案/新建"
       ],
       "ownerRoutePaths": [
-        "/business-parties/new"
+        "/合作单位档案/新建"
       ],
       "sourceFile": "apps/web-admin/src/pages/business-parties/BusinessPartyCreatePage.vue",
       "trigger": {
@@ -1249,10 +1245,9 @@
       "id": "business-party.status",
       "usage": "background",
       "routePaths": [
-        "/business-parties/:partyId"
+        "/合作单位档案/:partyId"
       ],
       "ownerRoutePaths": [
-        "/business-parties/:partyId",
         "/合作单位档案/:partyId"
       ],
       "sourceFile": "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue",
@@ -1261,7 +1256,7 @@
         "event": "call",
         "handler": "savePartyStatusWithCapability",
         "kind": "background_call",
-        "sourceLine": 299,
+        "sourceLine": 298,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1315,10 +1310,9 @@
       "id": "business-party.update",
       "usage": "background",
       "routePaths": [
-        "/business-parties/:partyId"
+        "/合作单位档案/:partyId"
       ],
       "ownerRoutePaths": [
-        "/business-parties/:partyId",
         "/合作单位档案/:partyId"
       ],
       "sourceFile": "apps/web-admin/src/pages/business-parties/BusinessPartyEditorPage.vue",
@@ -1327,7 +1321,7 @@
         "event": "call",
         "handler": "savePartyVersionWithCapability",
         "kind": "background_call",
-        "sourceLine": 292,
+        "sourceLine": 291,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1392,7 +1386,7 @@
         "event": "call",
         "handler": "createClearingCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 595,
+        "sourceLine": 649,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1457,7 +1451,7 @@
         "event": "call",
         "handler": "attestClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 642,
+        "sourceLine": 696,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1522,7 +1516,7 @@
         "event": "call",
         "handler": "confirmClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 632,
+        "sourceLine": 686,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1587,7 +1581,7 @@
         "event": "call",
         "handler": "deleteClearingEventDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 672,
+        "sourceLine": 726,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1652,7 +1646,7 @@
         "event": "call",
         "handler": "createClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 602,
+        "sourceLine": 656,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1717,7 +1711,7 @@
         "event": "call",
         "handler": "reopenClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 662,
+        "sourceLine": 716,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1782,7 +1776,7 @@
         "event": "call",
         "handler": "returnClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 652,
+        "sourceLine": 706,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1847,7 +1841,7 @@
         "event": "call",
         "handler": "reviseClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 612,
+        "sourceLine": 666,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -1912,7 +1906,7 @@
         "event": "call",
         "handler": "submitClearingEventWithCapability",
         "kind": "background_call",
-        "sourceLine": 622,
+        "sourceLine": 676,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2236,7 +2230,7 @@
         "event": "call",
         "handler": "createCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 319,
+        "sourceLine": 329,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2300,7 +2294,7 @@
         "event": "call",
         "handler": "decideCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 325,
+        "sourceLine": 335,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2364,7 +2358,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 343,
+        "sourceLine": 353,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2398,10 +2392,12 @@
           },
           "productionConsumers": [
             "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
           ],
           "causalVerified": true,
@@ -2444,10 +2440,12 @@
           },
           "productionConsumers": [
             "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
+            "apps/web-admin/src/components/JgInlineFileGallery.vue",
             "apps/web-admin/src/pages/fund-movements/CompanyTransferPage.vue"
           ],
           "causalVerified": true,
@@ -2484,7 +2482,7 @@
         "event": "call",
         "handler": "executeCompanyTransferWithCapability",
         "kind": "background_call",
-        "sourceLine": 331,
+        "sourceLine": 341,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -2612,7 +2610,7 @@
         "event": "call",
         "handler": "uploadPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 337,
+        "sourceLine": 347,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -3339,7 +3337,7 @@
       "id": "contract-bank-verification.decideBankVerification",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "ownerRoutePaths": [
         "/付款管理",
@@ -3348,8 +3346,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
@@ -3411,7 +3407,7 @@
       "id": "contract-bank-verification.downloadPrivateFileByTicket",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "ownerRoutePaths": [
         "/付款管理",
@@ -3420,8 +3416,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
@@ -3535,7 +3529,7 @@
       "id": "contract-bank-verification.prepareBankVerification",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "ownerRoutePaths": [
         "/付款管理",
@@ -3544,8 +3538,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
@@ -3607,7 +3599,7 @@
       "id": "contract-bank-verification.uploadPrivateFile",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "ownerRoutePaths": [
         "/付款管理",
@@ -3616,8 +3608,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractBankVerificationPanel.vue",
@@ -4569,8 +4559,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -4640,8 +4628,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -4711,8 +4697,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractEconomicReviewPanel.vue",
@@ -5481,7 +5465,7 @@
         "event": "submit",
         "handler": "submitDirectorConfirm",
         "kind": "event",
-        "sourceLine": 171,
+        "sourceLine": 174,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -5545,7 +5529,7 @@
         "event": "submit",
         "handler": "submitDirectorReturn",
         "kind": "event",
-        "sourceLine": 195,
+        "sourceLine": 198,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -5673,7 +5657,7 @@
         "event": "submit",
         "handler": "confirmSubmitForDirector",
         "kind": "event",
-        "sourceLine": 147,
+        "sourceLine": 150,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -5768,7 +5752,7 @@
       "id": "contract-proxy-execution.decideContractProxyExecution",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "ownerRoutePaths": [
         "/付款管理",
@@ -5776,8 +5760,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
@@ -5839,7 +5821,7 @@
       "id": "contract-proxy-execution.prepareContractProxyExecution",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "ownerRoutePaths": [
         "/付款管理",
@@ -5847,8 +5829,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
@@ -5910,7 +5890,7 @@
       "id": "contract-proxy-execution.uploadPrivateFile",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "ownerRoutePaths": [
         "/付款管理",
@@ -5918,8 +5898,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/ContractProxyExecutionPanel.vue",
@@ -6389,7 +6367,7 @@
         "event": "click",
         "handler": "downloadOriginal",
         "kind": "event",
-        "sourceLine": 56,
+        "sourceLine": 58,
         "sourceColumn": 14
       },
       "semantic": "business_write",
@@ -6505,7 +6483,7 @@
         "event": "submit",
         "handler": "review",
         "kind": "event",
-        "sourceLine": 75,
+        "sourceLine": 77,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -6569,7 +6547,7 @@
         "event": "submit",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 104,
+        "sourceLine": 107,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -6675,7 +6653,7 @@
         "event": "call",
         "handler": "abandonTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 979,
+        "sourceLine": 972,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6743,7 +6721,7 @@
         "event": "call",
         "handler": "approveTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 961,
+        "sourceLine": 954,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6807,7 +6785,7 @@
         "event": "call",
         "handler": "createTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 868,
+        "sourceLine": 861,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6872,7 +6850,7 @@
         "event": "call",
         "handler": "deleteTakeoverDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 970,
+        "sourceLine": 963,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -6940,7 +6918,7 @@
         "event": "call",
         "handler": "exportTakeoverBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 913,
+        "sourceLine": 906,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -7012,7 +6990,7 @@
         "event": "call",
         "handler": "confirmTakeoverFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 931,
+        "sourceLine": 924,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7076,7 +7054,7 @@
         "event": "call",
         "handler": "rejectTakeoverFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 943,
+        "sourceLine": 936,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7140,7 +7118,7 @@
         "event": "call",
         "handler": "importTakeoverBillWithCapability",
         "kind": "background_call",
-        "sourceLine": 904,
+        "sourceLine": 897,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7204,7 +7182,7 @@
         "event": "call",
         "handler": "rejectTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 952,
+        "sourceLine": 945,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7268,7 +7246,7 @@
         "event": "call",
         "handler": "removeSignedScanWithCapability",
         "kind": "background_call",
-        "sourceLine": 895,
+        "sourceLine": 888,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7332,7 +7310,7 @@
         "event": "call",
         "handler": "saveTakeoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 877,
+        "sourceLine": 870,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7396,7 +7374,7 @@
         "event": "call",
         "handler": "submitTakeoverReviewWithCapability",
         "kind": "background_call",
-        "sourceLine": 922,
+        "sourceLine": 915,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7460,7 +7438,7 @@
         "event": "call",
         "handler": "uploadSignedScanWithCapability",
         "kind": "background_call",
-        "sourceLine": 886,
+        "sourceLine": 879,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -7524,7 +7502,7 @@
         "event": "click",
         "handler": "review",
         "kind": "event",
-        "sourceLine": 79,
+        "sourceLine": 81,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -7652,7 +7630,7 @@
         "event": "submit",
         "handler": "review",
         "kind": "event",
-        "sourceLine": 106,
+        "sourceLine": 107,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -7716,7 +7694,7 @@
         "event": "submit",
         "handler": "saveRevision",
         "kind": "event",
-        "sourceLine": 159,
+        "sourceLine": 161,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -7844,7 +7822,7 @@
         "event": "click",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 79,
+        "sourceLine": 80,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -8080,7 +8058,7 @@
         "event": "call",
         "handler": "submitCostAttribution",
         "kind": "background_call",
-        "sourceLine": 3046,
+        "sourceLine": 2468,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8148,7 +8126,7 @@
         "event": "call",
         "handler": "submitCostAttributionReview",
         "kind": "background_call",
-        "sourceLine": 3089,
+        "sourceLine": 2511,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -8211,7 +8189,6 @@
         "/垫资本金归还/:applicationId",
         "/审批中心",
         "/结算管理/:settlementId",
-        "/统一资金办理工作台",
         "/费用与报销/:claimId",
         "/资金余额复核/:registrationId",
         "/资金账户",
@@ -8229,14 +8206,12 @@
         "/审批中心",
         "/清分工作台",
         "/结算管理/:settlementId",
-        "/统一资金办理工作台",
         "/费用与报销/:claimId",
         "/费用与报销/:claimId/修改草稿",
         "/费用与报销/:claimId/办理审批",
         "/费用与报销/:claimId/登记付款",
         "/费用与报销/:claimId/调整付款主体",
         "/资金余额复核/:registrationId",
-        "/资金执行案件",
         "/资金账户",
         "/零星材料付款/:paymentId",
         "/零星采购/:procurementId",
@@ -9200,7 +9175,7 @@
         "event": "call",
         "handler": "recoverWithCapability",
         "kind": "background_call",
-        "sourceLine": 116,
+        "sourceLine": 117,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9402,7 +9377,7 @@
         "event": "call",
         "handler": "registerWithCapability",
         "kind": "background_call",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9669,7 +9644,7 @@
         "event": "call",
         "handler": "resetWithCapability",
         "kind": "background_call",
-        "sourceLine": 122,
+        "sourceLine": 123,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9737,7 +9712,7 @@
         "event": "call",
         "handler": "abandonExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 799,
+        "sourceLine": 782,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9842,7 +9817,7 @@
         "event": "call",
         "handler": "appendExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 711,
+        "sourceLine": 694,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9911,7 +9886,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimAppendAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 775,
+        "sourceLine": 758,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -9980,7 +9955,7 @@
         "event": "call",
         "handler": "attachExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 700,
+        "sourceLine": 683,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10049,7 +10024,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimDraftAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 767,
+        "sourceLine": 750,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10239,7 +10214,7 @@
         "event": "call",
         "handler": "removeExpenseClaimAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 722,
+        "sourceLine": 705,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10438,7 +10413,7 @@
         "event": "call",
         "handler": "deleteExpenseClaimDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 791,
+        "sourceLine": 774,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10544,7 +10519,7 @@
         "event": "call",
         "handler": "downloadExpenseFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 537,
+        "sourceLine": 521,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -10677,7 +10652,7 @@
         "event": "call",
         "handler": "generateExpenseClaimFinalPaymentPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 759,
+        "sourceLine": 742,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11431,7 +11406,7 @@
         "event": "call",
         "handler": "adjustExpenseClaimPaymentSubjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 737,
+        "sourceLine": 720,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11504,7 +11479,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 783,
+        "sourceLine": 766,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11573,7 +11548,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 748,
+        "sourceLine": 731,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11642,7 +11617,7 @@
         "event": "call",
         "handler": "editReturnedExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 654,
+        "sourceLine": 637,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11711,7 +11686,7 @@
         "event": "call",
         "handler": "reviewExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 678,
+        "sourceLine": 661,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11780,7 +11755,7 @@
         "event": "call",
         "handler": "submitExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 613,
+        "sourceLine": 597,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11849,7 +11824,7 @@
         "event": "call",
         "handler": "withdrawExpenseClaimWithCapability",
         "kind": "background_call",
-        "sourceLine": 630,
+        "sourceLine": 614,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11914,7 +11889,7 @@
         "event": "call",
         "handler": "handleAbandon",
         "kind": "background_call",
-        "sourceLine": 327,
+        "sourceLine": 338,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11982,7 +11957,7 @@
         "event": "call",
         "handler": "handleDownloadApprovalPdf",
         "kind": "background_call",
-        "sourceLine": 164,
+        "sourceLine": 171,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12047,7 +12022,7 @@
         "event": "call",
         "handler": "handleConfirmArchive",
         "kind": "background_call",
-        "sourceLine": 444,
+        "sourceLine": 455,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12114,7 +12089,7 @@
         "event": "call",
         "handler": "handleConfirmSeal",
         "kind": "background_call",
-        "sourceLine": 344,
+        "sourceLine": 355,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12393,7 +12368,7 @@
         "event": "call",
         "handler": "handleDownloadFile",
         "kind": "background_call",
-        "sourceLine": 150,
+        "sourceLine": 153,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12510,7 +12485,7 @@
         "event": "call",
         "handler": "handleReview",
         "kind": "background_call",
-        "sourceLine": 190,
+        "sourceLine": 201,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12575,7 +12550,7 @@
         "event": "call",
         "handler": "handleSubmitSignedArchive",
         "kind": "background_call",
-        "sourceLine": 392,
+        "sourceLine": 403,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12643,7 +12618,7 @@
         "event": "call",
         "handler": "handleSignedFileChange",
         "kind": "background_call",
-        "sourceLine": 368,
+        "sourceLine": 379,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12711,7 +12686,7 @@
         "event": "call",
         "handler": "handleSubmit",
         "kind": "background_call",
-        "sourceLine": 176,
+        "sourceLine": 187,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12779,7 +12754,7 @@
         "event": "call",
         "handler": "handleWithdraw",
         "kind": "background_call",
-        "sourceLine": 313,
+        "sourceLine": 324,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -12849,7 +12824,7 @@
         "event": "click",
         "handler": "confirm",
         "kind": "event",
-        "sourceLine": 1396,
+        "sourceLine": 1540,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12914,7 +12889,7 @@
         "event": "click",
         "handler": "submitOpeningBalance",
         "kind": "event",
-        "sourceLine": 1287,
+        "sourceLine": 1431,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -12983,7 +12958,7 @@
         "event": "click",
         "handler": "submitCorrectionBalance",
         "kind": "event",
-        "sourceLine": 1294,
+        "sourceLine": 1438,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13052,7 +13027,7 @@
         "event": "click",
         "handler": "returnBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1389,
+        "sourceLine": 1533,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -13118,7 +13093,7 @@
         "event": "confirm",
         "handler": "withdrawBalanceCorrection",
         "kind": "event",
-        "sourceLine": 1410,
+        "sourceLine": 1554,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -13438,7 +13413,7 @@
         "event": "call",
         "handler": "uploadAdvanceEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 364,
+        "sourceLine": 371,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13508,7 +13483,7 @@
         "event": "call",
         "handler": "registerAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 375,
+        "sourceLine": 382,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -13910,7 +13885,7 @@
         "event": "call",
         "handler": "resubmitAdvanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 384,
+        "sourceLine": 391,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14482,7 +14457,7 @@
         "event": "call",
         "handler": "uploadCashReturnEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 443,
+        "sourceLine": 450,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14552,7 +14527,7 @@
         "event": "call",
         "handler": "registerCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 450,
+        "sourceLine": 457,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14622,7 +14597,7 @@
         "event": "call",
         "handler": "resubmitCashReturnWithCapability",
         "kind": "background_call",
-        "sourceLine": 459,
+        "sourceLine": 466,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14823,7 +14798,7 @@
         "event": "call",
         "handler": "confirmFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 540,
+        "sourceLine": 634,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14890,7 +14865,7 @@
         "event": "call",
         "handler": "createFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 474,
+        "sourceLine": 568,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -14957,7 +14932,7 @@
         "event": "call",
         "handler": "deleteFundExecutionDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 316,
+        "sourceLine": 410,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15024,7 +14999,7 @@
         "event": "call",
         "handler": "returnFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 528,
+        "sourceLine": 622,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15089,7 +15064,7 @@
         "event": "call",
         "handler": "approveFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 552,
+        "sourceLine": 646,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15155,7 +15130,7 @@
         "event": "call",
         "handler": "returnFundExecutionApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 565,
+        "sourceLine": 659,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15221,7 +15196,7 @@
         "event": "call",
         "handler": "submitFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 516,
+        "sourceLine": 610,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15289,7 +15264,7 @@
         "event": "call",
         "handler": "updateFundExecutionCaseWithCapability",
         "kind": "background_call",
-        "sourceLine": 492,
+        "sourceLine": 586,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15357,7 +15332,7 @@
         "event": "call",
         "handler": "createFundExecutionReversalWithCapability",
         "kind": "background_call",
-        "sourceLine": 483,
+        "sourceLine": 577,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -15424,7 +15399,7 @@
         "event": "call",
         "handler": "updateFundExecutionReversalReasonWithCapability",
         "kind": "background_call",
-        "sourceLine": 504,
+        "sourceLine": 598,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -18402,7 +18377,7 @@
         "event": "call",
         "handler": "deleteHomeUserFormDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 514,
+        "sourceLine": 592,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -19516,7 +19491,7 @@
         "event": "call",
         "handler": "attestNecessaryExpenseReserveWithCapability",
         "kind": "background_call",
-        "sourceLine": 470,
+        "sourceLine": 476,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19580,7 +19555,7 @@
         "event": "call",
         "handler": "confirmNecessaryExpenseReserveWithCapability",
         "kind": "background_call",
-        "sourceLine": 484,
+        "sourceLine": 490,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19644,7 +19619,7 @@
         "event": "call",
         "handler": "deleteNecessaryExpenseReserveDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 546,
+        "sourceLine": 552,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19708,7 +19683,7 @@
         "event": "call",
         "handler": "persistNecessaryExpenseReserveDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 395,
+        "sourceLine": 401,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19772,7 +19747,7 @@
         "event": "call",
         "handler": "uploadNecessaryExpenseReserveEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 388,
+        "sourceLine": 394,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19842,7 +19817,7 @@
         "event": "call",
         "handler": "returnNecessaryExpenseReserveWithCapability",
         "kind": "background_call",
-        "sourceLine": 498,
+        "sourceLine": 504,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -19906,7 +19881,7 @@
         "event": "call",
         "handler": "submitNecessaryExpenseReserveWithCapability",
         "kind": "background_call",
-        "sourceLine": 456,
+        "sourceLine": 462,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20223,7 +20198,7 @@
         "event": "call",
         "handler": "uploadNonOperatingIncomeEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 267,
+        "sourceLine": 274,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20411,7 +20386,7 @@
         "event": "call",
         "handler": "registerNonOperatingIncomeWithCapability",
         "kind": "background_call",
-        "sourceLine": 278,
+        "sourceLine": 285,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20481,7 +20456,7 @@
         "event": "call",
         "handler": "resubmitNonOperatingIncomeWithCapability",
         "kind": "background_call",
-        "sourceLine": 287,
+        "sourceLine": 294,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20750,7 +20725,7 @@
         "event": "call",
         "handler": "createOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 468,
+        "sourceLine": 483,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -20937,7 +20912,7 @@
         "event": "call",
         "handler": "uploadOfflineBackfillProofWithCapability",
         "kind": "background_call",
-        "sourceLine": 461,
+        "sourceLine": 476,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -21007,7 +20982,7 @@
         "event": "call",
         "handler": "resubmitOfflinePaidBackfillWithCapability",
         "kind": "background_call",
-        "sourceLine": 477,
+        "sourceLine": 492,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23068,7 +23043,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalApprove",
         "kind": "event",
-        "sourceLine": 728,
+        "sourceLine": 721,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -23133,7 +23108,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalReject",
         "kind": "event",
-        "sourceLine": 756,
+        "sourceLine": 749,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -23198,7 +23173,7 @@
         "event": "confirm",
         "handler": "confirmPaymentApprovalReturn",
         "kind": "event",
-        "sourceLine": 771,
+        "sourceLine": 764,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -23263,7 +23238,7 @@
         "event": "click",
         "handler": "openDownload",
         "kind": "event",
-        "sourceLine": 138,
+        "sourceLine": 147,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -23467,7 +23442,7 @@
         "event": "call",
         "handler": "abandonPaymentRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 2531,
+        "sourceLine": 2524,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23532,7 +23507,7 @@
         "event": "call",
         "handler": "downloadPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 2555,
+        "sourceLine": 2548,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23599,7 +23574,7 @@
         "event": "call",
         "handler": "delegatePaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2543,
+        "sourceLine": 2536,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23664,7 +23639,7 @@
         "event": "call",
         "handler": "downloadPaymentPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2628,
+        "sourceLine": 2621,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23729,7 +23704,7 @@
         "event": "call",
         "handler": "recordPaymentFinanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 2578,
+        "sourceLine": 2571,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23794,7 +23769,7 @@
         "event": "call",
         "handler": "recordPaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2590,
+        "sourceLine": 2583,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23895,7 +23870,7 @@
         "event": "call",
         "handler": "generatePaymentPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 2569,
+        "sourceLine": 2562,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -23960,7 +23935,7 @@
         "event": "call",
         "handler": "reviseAndSubmitPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 2519,
+        "sourceLine": 2512,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24025,7 +24000,7 @@
         "event": "call",
         "handler": "transferPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2607,
+        "sourceLine": 2600,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24090,7 +24065,7 @@
         "event": "call",
         "handler": "withdrawPaymentApprovalWithCapability",
         "kind": "background_call",
-        "sourceLine": 2619,
+        "sourceLine": 2612,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24155,7 +24130,7 @@
         "event": "call",
         "handler": "withdrawPaymentRemainderWithCapability",
         "kind": "background_call",
-        "sourceLine": 2507,
+        "sourceLine": 2500,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -24220,7 +24195,7 @@
         "event": "confirm",
         "handler": "confirmPaymentExecution",
         "kind": "event",
-        "sourceLine": 786,
+        "sourceLine": 779,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -25036,7 +25011,7 @@
         "event": "call",
         "handler": "reconcileProjectCloseImpactsWithCapability",
         "kind": "background_call",
-        "sourceLine": 2809,
+        "sourceLine": 2233,
         "sourceColumn": 0
       },
       "semantic": "technical_write",
@@ -25337,7 +25312,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseApprovalPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 4195,
+        "sourceLine": 3486,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25402,7 +25377,7 @@
         "event": "call",
         "handler": "downloadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 4162,
+        "sourceLine": 3462,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25467,7 +25442,7 @@
         "event": "call",
         "handler": "uploadProjectExpenseAttachmentWithCapability",
         "kind": "background_call",
-        "sourceLine": 3532,
+        "sourceLine": 2917,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25532,7 +25507,7 @@
         "event": "call",
         "handler": "createProjectExpenseRequestWithCapability",
         "kind": "background_call",
-        "sourceLine": 3516,
+        "sourceLine": 2905,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -25835,7 +25810,7 @@
         "event": "call",
         "handler": "recordProjectExpensePurchaseExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 4126,
+        "sourceLine": 3435,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26616,7 +26591,7 @@
         "event": "call",
         "handler": "attestProjectFundDisputeWithCapability",
         "kind": "background_call",
-        "sourceLine": 486,
+        "sourceLine": 492,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26680,7 +26655,7 @@
         "event": "call",
         "handler": "confirmProjectFundDisputeWithCapability",
         "kind": "background_call",
-        "sourceLine": 500,
+        "sourceLine": 506,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26744,7 +26719,7 @@
         "event": "call",
         "handler": "deleteProjectFundDisputeDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 562,
+        "sourceLine": 568,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26808,7 +26783,7 @@
         "event": "call",
         "handler": "persistProjectFundDisputeDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 406,
+        "sourceLine": 412,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26872,7 +26847,7 @@
         "event": "call",
         "handler": "uploadProjectFundDisputeEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 399,
+        "sourceLine": 405,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -26942,7 +26917,7 @@
         "event": "call",
         "handler": "returnProjectFundDisputeWithCapability",
         "kind": "background_call",
-        "sourceLine": 514,
+        "sourceLine": 520,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27006,7 +26981,7 @@
         "event": "call",
         "handler": "submitProjectFundDisputeWithCapability",
         "kind": "background_call",
-        "sourceLine": 472,
+        "sourceLine": 478,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -27534,7 +27509,7 @@
         "event": "confirm",
         "handler": "submitOperatingProjectionExport",
         "kind": "event",
-        "sourceLine": 1326,
+        "sourceLine": 834,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -27600,8 +27575,6 @@
         "/合同工作台",
         "/合同工作台/已签补录",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -27673,8 +27646,6 @@
         "/合同工作台",
         "/合同工作台/已签补录",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -27746,8 +27717,6 @@
         "/合同工作台",
         "/合同工作台/已签补录",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -27819,8 +27788,6 @@
         "/合同工作台",
         "/合同工作台/已签补录",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -27928,8 +27895,6 @@
         "/合同工作台",
         "/合同工作台/已签补录",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -28001,8 +27966,6 @@
         "/合同工作台",
         "/合同工作台/已签补录",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -28074,8 +28037,6 @@
         "/合同工作台",
         "/合同工作台/已签补录",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -28147,8 +28108,6 @@
         "/合同工作台",
         "/合同工作台/已签补录",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -28220,8 +28179,6 @@
         "/合同工作台",
         "/合同工作台/已签补录",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -28293,8 +28250,6 @@
         "/合同工作台",
         "/合同工作台/已签补录",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
@@ -28368,7 +28323,7 @@
         "event": "call",
         "handler": "confirmDeductionCorrectionWithCapability",
         "kind": "background_call",
-        "sourceLine": 191,
+        "sourceLine": 199,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28433,7 +28388,7 @@
         "event": "call",
         "handler": "requestDeductionCorrectionWithCapability",
         "kind": "background_call",
-        "sourceLine": 179,
+        "sourceLine": 187,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28498,7 +28453,7 @@
         "event": "call",
         "handler": "recordDeductionWithCapability",
         "kind": "background_call",
-        "sourceLine": 167,
+        "sourceLine": 175,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28693,7 +28648,7 @@
         "event": "call",
         "handler": "uploadDownstreamEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 202,
+        "sourceLine": 210,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28758,7 +28713,7 @@
         "event": "call",
         "handler": "recordDownstreamWithCapability",
         "kind": "background_call",
-        "sourceLine": 224,
+        "sourceLine": 232,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28823,7 +28778,7 @@
         "event": "call",
         "handler": "uploadRemittanceEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 240,
+        "sourceLine": 248,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28888,7 +28843,7 @@
         "event": "call",
         "handler": "recordRemittanceWithCapability",
         "kind": "background_call",
-        "sourceLine": 258,
+        "sourceLine": 266,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -28953,7 +28908,7 @@
         "event": "call",
         "handler": "createProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2719,
+        "sourceLine": 2146,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29018,7 +28973,7 @@
         "event": "call",
         "handler": "uploadOwnerSettlementFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 2040,
+        "sourceLine": 1770,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29083,7 +29038,7 @@
         "event": "call",
         "handler": "recordOwnerSettlementWithCapability",
         "kind": "background_call",
-        "sourceLine": 2031,
+        "sourceLine": 1758,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29496,7 +29451,7 @@
         "event": "call",
         "handler": "updateProjectWithCapability",
         "kind": "background_call",
-        "sourceLine": 2728,
+        "sourceLine": 2153,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29561,7 +29516,7 @@
         "event": "call",
         "handler": "confirmProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3909,
+        "sourceLine": 3294,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29628,7 +29583,7 @@
         "event": "call",
         "handler": "uploadProjectUpstreamFundEvidenceWithCapability",
         "kind": "background_call",
-        "sourceLine": 3848,
+        "sourceLine": 3241,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29697,7 +29652,7 @@
         "event": "call",
         "handler": "recordProjectUpstreamFundFactWithCapability",
         "kind": "background_call",
-        "sourceLine": 3796,
+        "sourceLine": 3193,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -29764,7 +29719,7 @@
         "event": "call",
         "handler": "validateProjectUpstreamFundDraftWithDefinition",
         "kind": "background_call",
-        "sourceLine": 3812,
+        "sourceLine": 3205,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30204,7 +30159,7 @@
         "event": "click",
         "handler": "queryOriginal",
         "kind": "event",
-        "sourceLine": 711,
+        "sourceLine": 718,
         "sourceColumn": 6
       },
       "semantic": "read_only",
@@ -30304,7 +30259,7 @@
         "event": "confirm",
         "handler": "submit",
         "kind": "event",
-        "sourceLine": 1099,
+        "sourceLine": 1110,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -30370,7 +30325,7 @@
         "event": "click",
         "handler": "saveVoucher",
         "kind": "event",
-        "sourceLine": 1035,
+        "sourceLine": 1046,
         "sourceColumn": 12
       },
       "semantic": "business_write",
@@ -30470,7 +30425,7 @@
         "event": "call",
         "handler": "downloadSettlementApprovalPdfWithCapability",
         "kind": "background_call",
-        "sourceLine": 1080,
+        "sourceLine": 1074,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30535,7 +30490,7 @@
         "event": "call",
         "handler": "confirmSettlementArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1114,
+        "sourceLine": 1108,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30600,7 +30555,7 @@
         "event": "call",
         "handler": "uploadSettlementArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1097,
+        "sourceLine": 1091,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30701,7 +30656,7 @@
         "event": "call",
         "handler": "downloadSettlementPrivateFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1167,
+        "sourceLine": 1161,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30766,7 +30721,7 @@
         "event": "call",
         "handler": "retrySettlementSignedDocumentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1145,
+        "sourceLine": 1139,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30831,7 +30786,7 @@
         "event": "call",
         "handler": "generateSettlementPdfArchiveWithCapability",
         "kind": "background_call",
-        "sourceLine": 1156,
+        "sourceLine": 1150,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30896,7 +30851,7 @@
         "event": "call",
         "handler": "regenerateSettlementSignedDocumentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1129,
+        "sourceLine": 1123,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -30961,7 +30916,7 @@
         "event": "call",
         "handler": "createHistoricalDownloadTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 183,
+        "sourceLine": 187,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31026,7 +30981,7 @@
         "event": "call",
         "handler": "recordSettlementRecoveryWithCapability",
         "kind": "background_call",
-        "sourceLine": 336,
+        "sourceLine": 353,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31131,7 +31086,7 @@
         "event": "call",
         "handler": "reverseSettlementRecoveryWithCapability",
         "kind": "background_call",
-        "sourceLine": 359,
+        "sourceLine": 376,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31431,7 +31386,7 @@
         "event": "download",
         "handler": "accessAttachment",
         "kind": "event",
-        "sourceLine": 102,
+        "sourceLine": 111,
         "sourceColumn": 14
       },
       "semantic": "business_write",
@@ -31547,7 +31502,7 @@
         "event": "confirm",
         "handler": "confirmReview",
         "kind": "event",
-        "sourceLine": 220,
+        "sourceLine": 232,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -31611,7 +31566,7 @@
         "event": "click",
         "handler": "save",
         "kind": "event",
-        "sourceLine": 114,
+        "sourceLine": 124,
         "sourceColumn": 14
       },
       "semantic": "business_write",
@@ -31747,7 +31702,7 @@
         "event": "change",
         "handler": "addFiles",
         "kind": "event",
-        "sourceLine": 78,
+        "sourceLine": 87,
         "sourceColumn": 16
       },
       "semantic": "business_write",
@@ -31811,7 +31766,7 @@
         "event": "call",
         "handler": "downloadPrivateFileByTicketWithCapability",
         "kind": "background_call",
-        "sourceLine": 378,
+        "sourceLine": 384,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31932,7 +31887,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementPaymentDraftFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 1902,
+        "sourceLine": 2013,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -31997,7 +31952,7 @@
         "event": "call",
         "handler": "abandonSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1818,
+        "sourceLine": 1929,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32062,7 +32017,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentDraftWithCapability",
         "kind": "background_call",
-        "sourceLine": 1790,
+        "sourceLine": 1901,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32127,7 +32082,7 @@
         "event": "call",
         "handler": "uploadSpotProcurementExecutionVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 1921,
+        "sourceLine": 2032,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32192,7 +32147,7 @@
         "event": "call",
         "handler": "recordSpotProcurementPaymentExecutionWithCapability",
         "kind": "background_call",
-        "sourceLine": 1845,
+        "sourceLine": 1956,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32257,7 +32212,7 @@
         "event": "call",
         "handler": "uploadSpotPaymentInvoiceFileWithCapability",
         "kind": "background_call",
-        "sourceLine": 316,
+        "sourceLine": 322,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32321,7 +32276,7 @@
         "event": "confirm",
         "handler": "confirmLegacyPaymentApprove",
         "kind": "event",
-        "sourceLine": 3160,
+        "sourceLine": 3332,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -32387,7 +32342,7 @@
         "event": "confirm",
         "handler": "confirmLegacyPaymentReturn",
         "kind": "event",
-        "sourceLine": 3189,
+        "sourceLine": 3361,
         "sourceColumn": 8
       },
       "semantic": "business_write",
@@ -32453,7 +32408,7 @@
         "event": "call",
         "handler": "updateSpotProcurementPaymentPayerWithCapability",
         "kind": "background_call",
-        "sourceLine": 1804,
+        "sourceLine": 1915,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32518,7 +32473,7 @@
         "event": "call",
         "handler": "downloadSpotProcurementPaymentApprovalFormWithCapability",
         "kind": "background_call",
-        "sourceLine": 1886,
+        "sourceLine": 1997,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32585,7 +32540,7 @@
         "event": "confirm",
         "handler": "submitRefund",
         "kind": "event",
-        "sourceLine": 2596,
+        "sourceLine": 2731,
         "sourceColumn": 59
       },
       "semantic": "business_write",
@@ -32758,7 +32713,7 @@
         "event": "approve",
         "handler": "confirmA5PaymentApprove",
         "kind": "event",
-        "sourceLine": 3143,
+        "sourceLine": 3315,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -32824,7 +32779,7 @@
         "event": "return-to-applicant",
         "handler": "confirmA5PaymentReturn",
         "kind": "event",
-        "sourceLine": 3144,
+        "sourceLine": 3316,
         "sourceColumn": 10
       },
       "semantic": "business_write",
@@ -32890,7 +32845,7 @@
         "event": "call",
         "handler": "submitSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1859,
+        "sourceLine": 1970,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -32955,7 +32910,7 @@
         "event": "call",
         "handler": "voidSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1872,
+        "sourceLine": 1983,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33020,7 +32975,7 @@
         "event": "call",
         "handler": "withdrawSpotProcurementPaymentWithCapability",
         "kind": "background_call",
-        "sourceLine": 1832,
+        "sourceLine": 1943,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -33085,7 +33040,7 @@
         "event": "confirm",
         "handler": "confirmAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 2629,
+        "sourceLine": 2643,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -33150,7 +33105,7 @@
         "event": "confirm",
         "handler": "requestAbnormalTerminationAction",
         "kind": "event",
-        "sourceLine": 2616,
+        "sourceLine": 2630,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -33934,7 +33889,7 @@
         "event": "call",
         "handler": "appendSpotPaymentInvoiceWithCapability",
         "kind": "background_call",
-        "sourceLine": 330,
+        "sourceLine": 336,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -34070,7 +34025,7 @@
         "event": "call",
         "handler": "invalidateSpotProcurementPaymentInvoiceWithCapability",
         "kind": "background_call",
-        "sourceLine": 390,
+        "sourceLine": 396,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -34199,7 +34154,7 @@
         "event": "confirm",
         "handler": "confirmReviewApprove",
         "kind": "event",
-        "sourceLine": 2528,
+        "sourceLine": 2542,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -34265,7 +34220,7 @@
         "event": "confirm",
         "handler": "confirmReviewReject",
         "kind": "event",
-        "sourceLine": 2548,
+        "sourceLine": 2562,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -34331,7 +34286,7 @@
         "event": "confirm",
         "handler": "confirmReviewReturn",
         "kind": "event",
-        "sourceLine": 2568,
+        "sourceLine": 2582,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -34592,7 +34547,7 @@
         "event": "confirm",
         "handler": "confirmWithdrawal",
         "kind": "event",
-        "sourceLine": 2588,
+        "sourceLine": 2602,
         "sourceColumn": 6
       },
       "semantic": "business_write",
@@ -36645,8 +36600,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
@@ -36716,8 +36669,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
@@ -36787,8 +36738,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/UpwardContractAmountPanel.vue",
@@ -36856,7 +36805,7 @@
       "id": "upward-receipt-match.decideReceiptMatch",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "ownerRoutePaths": [
         "/付款管理",
@@ -36864,8 +36813,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",
@@ -36927,7 +36874,7 @@
       "id": "upward-receipt-match.prepareReceiptMatch",
       "usage": "background",
       "routePaths": [
-        "/统一资金办理工作台"
+        "/合同工作台"
       ],
       "ownerRoutePaths": [
         "/付款管理",
@@ -36935,8 +36882,6 @@
         "/合同台账",
         "/合同工作台",
         "/清分工作台",
-        "/统一资金办理工作台",
-        "/资金执行案件",
         "/项目经营"
       ],
       "sourceFile": "apps/web-admin/src/components/UpwardReceiptMatchPanel.vue",

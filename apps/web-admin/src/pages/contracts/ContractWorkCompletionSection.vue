@@ -29,6 +29,7 @@
         placeholder="最多四位小数"
       /></label>
       <t-button
+        theme="primary"
         type="submit"
         :loading="busy"
       >
@@ -132,6 +133,7 @@
         />
         <div class="work-completion__actions">
           <t-button
+            theme="primary"
             type="submit"
             :loading="busy"
           >
@@ -173,6 +175,7 @@
         />
         <div class="work-completion__actions">
           <t-button
+            theme="primary"
             type="submit"
             :loading="busy"
           >

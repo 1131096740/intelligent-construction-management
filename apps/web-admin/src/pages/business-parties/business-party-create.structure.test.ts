@@ -27,12 +27,12 @@ const pageActionRegistry = JSON.parse(
 
 describe("business-party creation entry", () => {
   it("exposes one server-capability-gated formal route and the system configuration menu item", () => {
-    expect(routes).toContain('path: "business-parties/new"');
+    expect(routes).toContain('path: "合作单位档案/新建"');
+    expect(routes).toContain('path: "business-parties/new", redirect: "/合作单位档案/新建"');
     expect(routes).toContain("businessPartyCreateRoleKeys");
     expect(routes).toContain('requiredServerAction: "business_party.create"');
     expect(routes).toContain('label: "合作单位档案"');
-    expect(routes).toContain('path: "/business-parties"');
-    expect(routes).not.toContain('path: "合作单位档案/新建"');
+    expect(routes).toContain('path: "/合作单位档案"');
     expect(routes.indexOf('label: "我方公司主体"'))
       .toBeLessThan(routes.indexOf('label: "合作单位档案"'));
   });

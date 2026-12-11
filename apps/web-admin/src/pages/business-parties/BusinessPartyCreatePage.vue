@@ -17,7 +17,7 @@
         v-if="recoveryVisible"
         theme="warning"
         title="存在结果待确认的创建请求"
-        message="系统仅保留原幂等键和规范化资料；先只读核验服务端结果，再按最新定义重新签发独立授权。"
+        message="系统已保留本次待确认资料；将先核验此前提交是否已生效，再按最新页面规则重新确认提交。"
         class="panel"
       />
       <t-button
@@ -101,7 +101,7 @@
         <t-alert
           v-else
           theme="warning"
-          message="当前账号没有创建合作单位的服务端授权。"
+          message="当前账号暂无创建合作单位权限。"
         />
       </template>
       </div>
@@ -120,7 +120,7 @@
     <t-dialog
       v-model:visible="leaveDialogVisible"
       header="放弃未提交资料？"
-      body="离开后仅保留未提交字段，所有探针和提交授权都会失效。"
+      body="离开后仅保留已填写内容，返回时需重新核验并确认提交。"
       cancel-btn="继续填写"
       :confirm-btn="{ content: '离开并保留待恢复资料' }"
       :close-on-overlay-click="false"
@@ -309,7 +309,7 @@ async function loadCreateCapability() {
 
 function requestClose() {
   void leaveGuard.requestClose().then((allowed) => {
-    if (allowed) void router.push("/business-parties");
+    if (allowed) void router.push("/合作单位档案");
   });
 }
 
@@ -437,7 +437,7 @@ function handleCreateFailure(stage: CreateStage, error: unknown) {
     recoveryVisible.value = false;
     baseline.value = formSnapshot();
     void router.replace({
-      path: "/business-parties",
+      path: "/合作单位档案",
       query: { notice: "create-forbidden" }
     });
   }
@@ -897,7 +897,7 @@ async function initializeCreatePage() {
   const canCreate = await loadCreateCapability();
   if (!canCreate) {
     await router.replace({
-      path: "/business-parties",
+      path: "/合作单位档案",
       query: { notice: "create-forbidden" }
     });
     return;

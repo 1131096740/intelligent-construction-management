@@ -1155,7 +1155,8 @@ test("fund account transfer SMS retry stays with the current eligible transfer",
   await loginWithMockedAuth(page, ["finance_staff"], ["finance_staff"]);
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
   await page.goto("/资金账户");
-  await page.getByText("资金转款", { exact: true }).click();
+  await page.getByText("内部调拨与保管", { exact: true }).click();
+  await page.getByRole("tab", { name: "资金转款", exact: true }).click();
   const panel = page.getByRole("region", { name: "待办短信" });
   await expect(panel).toHaveCount(1);
   await panel.getByRole("button", { name: "重新发送" }).click();
@@ -1165,7 +1166,8 @@ test("fund account transfer SMS retry stays with the current eligible transfer",
 
   eligible = false;
   await page.reload();
-  await page.getByText("资金转款", { exact: true }).click();
+  await page.getByText("内部调拨与保管", { exact: true }).click();
+  await page.getByRole("tab", { name: "资金转款", exact: true }).click();
   await expect(page.getByText("转出依据：真实到账待确认").first()).toBeVisible();
   await expect(panel).toHaveCount(0);
   expect(statusReads).toHaveLength(1);
@@ -1370,6 +1372,16 @@ test("independent reviews retry only their own current SMS attempt and balance r
   const project = { id: "review-project", name: "合成项目", code: "XM-E2E" };
   await respond("/api/projects", [project]);
   await respond("/api/funds-workbench", { items: [], viewCounts: {} });
+  await respond("/api/contracts/lifecycle-ledger", {
+    rows: [],
+    summary: { formal_ledger: 0, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+    meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 }
+  });
+  await respond("/api/external-contract-applications", []);
+  await respond("/api/projects/owner-contracts/ledger", {
+    contracts: [],
+    summary: { effectiveFixedTotalCents: "0" }
+  });
   await respond("/api/contract-relationship-ledger", { rows: [], totals: [], companies: [], asOf: "2026-11-18", readAt: "2026-11-18T00:00:00Z" });
   await page.route(match("/api/operating-projections/project/review-project"), route => route.fulfill({ status: 404, json: {} }));
   await respond("/api/contract-bank-verifications", { rows: [], companies: [] });
@@ -1420,14 +1432,14 @@ test("independent reviews retry only their own current SMS attempt and balance r
 
   await loginWithMockedAuth(page, ["finance_director", "contract_director"], ["finance_director", "contract_director"]);
   await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
-  await page.goto("/统一资金办理工作台?projectId=review-project&ledgerSection=contracts");
+  await page.goto("/合同工作台?projectId=review-project&ledgerSection=contracts");
   const panel = page.getByRole("region", { name: "待办短信" });
   await expect(panel).toHaveCount(3);
   for (const i of [0, 1, 2]) {
     await panel.nth(i).getByRole("button", { name: "重新发送" }).click();
     await expect(panel.nth(i)).toContainText("等待发送");
   }
-  await page.goto("/统一资金办理工作台?projectId=review-project&ledgerSection=receipts");
+  await page.goto("/合同工作台?projectId=review-project&ledgerSection=receipts");
   await expect(panel).toHaveCount(2);
   await panel.first().getByRole("button", { name: "重新发送" }).click();
   await expect(panel.first()).toContainText("等待发送");
@@ -1531,4 +1543,245 @@ test("company transfer deep link opens one authorized record on reload without s
   await page.getByRole("link", { name: "返回公司互转台账" }).click();
   await expect.poll(() => listQueries).toEqual(["?projectId=sample-project&page=1"]);
   expect(unexpectedApi).toEqual([]);
+});
+
+async function assertEnterpriseUiGeometry(page: Page, contextLabel: string) {
+  const report = await page.evaluate(() => {
+    const docScrollWidth = document.documentElement.scrollWidth;
+    const docClientWidth = document.documentElement.clientWidth;
+
+    const keywordWidths: Array<{ selector: string; width: number }> = [];
+    for (const el of document.querySelectorAll<HTMLElement>(".jg-filter-bar__keyword, .filter-field--keyword")) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        keywordWidths.push({
+          selector: el.className,
+          width: Math.round(rect.width * 100) / 100
+        });
+      }
+    }
+
+    const headerActionRows: Array<{ heights: number[]; spread: number }> = [];
+    for (const container of document.querySelectorAll<HTMLElement>(
+      ".jg-page-header__actions, .business-page-header__actions"
+    )) {
+      const visibleControls = Array.from(container.querySelectorAll<HTMLElement>("a, button")).filter((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
+      const rowGroups: Array<{ top: number; heights: number[] }> = [];
+      for (const el of visibleControls) {
+        const rect = el.getBoundingClientRect();
+        const group = rowGroups.find((g) => Math.abs(g.top - rect.top) <= 6);
+        if (group) {
+          group.heights.push(rect.height);
+        } else {
+          rowGroups.push({ top: rect.top, heights: [rect.height] });
+        }
+      }
+      for (const group of rowGroups) {
+        if (group.heights.length >= 2) {
+          const spread = Math.max(...group.heights) - Math.min(...group.heights);
+          headerActionRows.push({
+            heights: group.heights.map((h) => Math.round(h * 100) / 100),
+            spread: Math.round(spread * 100) / 100
+          });
+        }
+      }
+    }
+
+    const monoCodes: Array<{
+      text: string;
+      textOverflow: string;
+      whiteSpace: string;
+      overflowX: string;
+      truncated: boolean;
+      hasTitle: boolean;
+    }> = [];
+    for (const el of document.querySelectorAll<HTMLElement>(".jg-mono-code")) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      const style = window.getComputedStyle(el);
+      const truncated = el.scrollWidth > el.clientWidth + 1;
+      const title =
+        el.getAttribute("title")?.trim() ||
+        el.closest<HTMLElement>("[title]")?.getAttribute("title")?.trim() ||
+        "";
+      monoCodes.push({
+        text: (el.textContent ?? "").trim(),
+        textOverflow: style.textOverflow,
+        whiteSpace: style.whiteSpace,
+        overflowX: style.overflowX,
+        truncated,
+        hasTitle: title.length > 0
+      });
+    }
+
+    return {
+      docScrollWidth,
+      docClientWidth,
+      keywordWidths,
+      headerActionRows,
+      monoCodes
+    };
+  });
+
+  expect(
+    report.docScrollWidth,
+    `${contextLabel}: 整页不得发生水平溢出（scrollWidth=${report.docScrollWidth}, clientWidth=${report.docClientWidth}）`
+  ).toBeLessThanOrEqual(report.docClientWidth);
+
+  expect(
+    report.keywordWidths.length,
+    `${contextLabel}: 预期至少检测到 1 个可见搜索框`
+  ).toBeGreaterThan(0);
+  for (const item of report.keywordWidths) {
+    expect(
+      item.width,
+      `${contextLabel}: 桌面搜索框宽度 (${item.width}px) 不得超过 360px`
+    ).toBeLessThanOrEqual(360);
+  }
+
+  expect(
+    report.headerActionRows.length,
+    `${contextLabel}: 预期至少检测到 1 组同排多按钮页头操作区`
+  ).toBeGreaterThan(0);
+  for (const row of report.headerActionRows) {
+    expect(
+      row.spread,
+      `${contextLabel}: 同排页头按钮高差 (${row.spread}px, heights=${JSON.stringify(row.heights)}) 不得超过 2px`
+    ).toBeLessThanOrEqual(2);
+  }
+
+  expect(
+    report.monoCodes.length,
+    `${contextLabel}: 预期至少检测到 1 个可见 .jg-mono-code 单号元素`
+  ).toBeGreaterThan(0);
+  for (const code of report.monoCodes) {
+    expect(
+      code.textOverflow,
+      `${contextLabel}: .jg-mono-code (${code.text}) 必须设置 text-overflow: ellipsis`
+    ).toBe("ellipsis");
+    expect(
+      code.whiteSpace,
+      `${contextLabel}: .jg-mono-code (${code.text}) 必须设置 white-space: nowrap 防腰斩换行`
+    ).toBe("nowrap");
+    expect(
+      code.overflowX,
+      `${contextLabel}: .jg-mono-code (${code.text}) 必须设置 overflow: hidden`
+    ).toBe("hidden");
+    if (code.truncated) {
+      expect(
+        code.hasTitle,
+        `${contextLabel}: 发生截断的 .jg-mono-code (${code.text}) 必须具备非空 title 提示`
+      ).toBe(true);
+    }
+  }
+}
+
+test("enterprise UI geometry sentinels enforce filter width, header alignment, zero horizontal overflow, and mono-code ellipsis", async ({ page }) => {
+  await page.route((url) => url.pathname.startsWith("/api/"), (route) => route.fulfill({ json: {} }));
+  await routeCoreDetailMocks(page);
+  await mockRead(page, "/api/projects", [
+    { id: "proj-geo-1", code: "GC-2026-001", name: "西山区草海片区市政配套工程" }
+  ]);
+  await mockRead(page, "/api/external-contract-applications", []);
+  await mockRead(page, "/api/projects/owner-contracts/ledger", {
+    contracts: [],
+    summary: { effectiveFixedTotalCents: "0" }
+  });
+  await mockRead(page, "/api/contract-relationship-ledger", {
+    rows: [],
+    totals: [],
+    companies: [],
+    asOf: "2026-12-11",
+    readAt: "2026-12-11T08:00:00Z"
+  });
+  await page.route((url) => url.pathname === "/api/settlements/workbench", (route) =>
+    route.fulfill({
+      json: {
+        rows: [
+          {
+            id: "settle-geo-1",
+            projectId: "proj-geo-1",
+            settlementNo: "JS-OPEN-FC2FEBBC-2026-0001",
+            contractNo: "HT-OPEN-FC2FEBBC-2026-0001",
+            contractName: "西山区草海市政钢材供应框架合同",
+            counterparty: "云南建工钢材供应链有限公司",
+            project: "西山区草海片区市政配套工程",
+            period: "2026-11",
+            amount: "¥1,280,500.00",
+            paymentTermsVersion: "v1",
+            currentNode: "待归档确认",
+            nodeTone: "primary",
+            ownerDepartment: "合同部",
+            pendingOwner: "合同主管",
+            stalledFor: "1 天",
+            returnReason: "—",
+            nextAction: "查看详情",
+            updatedAt: "2026-12-11",
+            lifecycleKind: "formal",
+            revision: 1,
+            lifecycleUpdatedAt: "2026-12-11T08:00:00.000Z"
+          }
+        ],
+        view: "formal_ledger",
+        summary: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 }
+      }
+    })
+  );
+  await page.route((url) => url.pathname === "/api/contracts/lifecycle-ledger", (route) =>
+    route.fulfill({
+      json: {
+        rows: [
+          {
+            id: "contract-geo-1",
+            contractVersionId: "cv-geo-1",
+            contractNo: "HT-OPEN-FC2FEBBC-2026-0001",
+            name: "西山区草海市政钢材供应框架合同",
+            project: "西山区草海片区市政配套工程",
+            counterparty: "云南建工钢材供应链有限公司",
+            amount: "¥3,680,000.00",
+            version: "原合同 v1",
+            currentNode: "已生效",
+            nodeTone: "success",
+            ownerDepartment: "合同部",
+            pendingOwner: "—",
+            stalledFor: "—",
+            returnReason: "—",
+            nextAction: "查看详情",
+            updatedAt: "2026-12-11",
+            lifecycleKind: "formal",
+            draftRevision: 1,
+            lifecycleUpdatedAt: "2026-12-11T08:00:00.000Z"
+          }
+        ],
+        summary: { formal_ledger: 1, my_drafts: 0, returned_for_revision: 0, ended: 0 },
+        meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 }
+      }
+    })
+  );
+
+  await loginWithMockedAuth(page, ["contract_director", "contract_staff"], ["contract_director", "contract_staff"]);
+  await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+
+  const viewports = [
+    { width: 1280, height: 800, label: "1280x800" },
+    { width: 1440, height: 900, label: "1440x900" }
+  ];
+
+  for (const vp of viewports) {
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+
+    await page.goto("/结算工作台?view=formal_ledger");
+    await expect(page.getByRole("heading", { name: "结算工作台" })).toBeVisible();
+    await expect(page.locator(".jg-mono-code").first()).toBeVisible();
+    await assertEnterpriseUiGeometry(page, `/结算工作台 @ ${vp.label}`);
+
+    await page.goto("/合同工作台?view=formal_ledger");
+    await expect(page.getByRole("heading", { name: "合同工作台" })).toBeVisible();
+    await expect(page.locator(".jg-mono-code").first()).toBeVisible();
+    await assertEnterpriseUiGeometry(page, `/合同工作台 @ ${vp.label}`);
+  }
 });

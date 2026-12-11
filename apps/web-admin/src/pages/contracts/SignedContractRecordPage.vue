@@ -61,21 +61,24 @@
             @change="handleProjectChange"
           />
         </label>
-        <t-button
-          variant="outline"
-          size="small"
-          :loading="projectsLoading"
-          @click="loadProjects"
-        >
-          刷新项目
-        </t-button>
       </div>
       <t-alert
         v-if="projectsError"
         class="project-error-alert"
         theme="error"
         :message="projectsError"
-      />
+      >
+        <template #operation>
+          <t-button
+            variant="outline"
+            size="small"
+            :loading="projectsLoading"
+            @click="loadProjects"
+          >
+            重试
+          </t-button>
+        </template>
+      </t-alert>
     </t-card>
 
     <section class="signed-record-tabs-panel">

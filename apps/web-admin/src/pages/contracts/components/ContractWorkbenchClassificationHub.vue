@@ -1,123 +1,107 @@
 <template>
-  <section
-    class="classification-hub jg-ledger-card"
+  <JgLedgerCard
+    class="classification-hub"
+    :tabs="categoryTabs"
+    :active-tab="selectedCategory"
+    table-width-mode="wide"
     aria-label="合同分类总览与分口径小计"
+    @tab-change="onCategoryChange"
   >
-    <div class="classification-hub__header">
-      <t-tabs
-        :value="selectedCategory"
-        class="classification-hub__tabs"
-        @change="onCategoryChange"
+    <template #banners>
+      <div
+        class="classification-hub__subtotals"
+        aria-label="分口径独立小计（对上与业主主合同不并入下游总额）"
       >
-        <t-tab-panel
-          value="all"
-          :label="`全部合同 ${totalVisibleCount}`"
-        />
-        <t-tab-panel
-          value="inside"
-          :label="`表内合同 ${insideCount}`"
-        />
-        <t-tab-panel
-          value="outside"
-          :label="`表外合同 ${outsideRows.length}`"
-        />
-        <t-tab-panel
-          value="upward"
-          :label="`对上合同 ${upwardRows.length}`"
-        />
-        <t-tab-panel
-          value="owner"
-          :label="`业主主合同 ${ownerContracts.length}`"
-        />
-      </t-tabs>
-      <t-button
-        variant="text"
-        size="small"
-        :loading="loading"
-        @click="loadAll"
+        <t-card
+          :bordered="true"
+          class="subtotal-card"
+          :class="{ 'is-active': selectedCategory === 'inside' }"
+          role="button"
+          tabindex="0"
+          @click="emit('update:selectedCategory', 'inside')"
+          @keydown.enter.prevent="emit('update:selectedCategory', 'inside')"
+          @keydown.space.prevent="emit('update:selectedCategory', 'inside')"
+        >
+          <div class="subtotal-card__body">
+            <span class="subtotal-card__title">表内合同（我方与下游）</span>
+            <strong class="subtotal-card__value">{{ insideCount }} 份</strong>
+            <span class="subtotal-card__meta">
+              {{ insideKnownAmountText ? `已生效固定额 ${insideKnownAmountText}` : "以正式台账为准" }}
+            </span>
+          </div>
+        </t-card>
+
+        <t-card
+          :bordered="true"
+          class="subtotal-card"
+          :class="{ 'is-active': selectedCategory === 'outside' }"
+          role="button"
+          tabindex="0"
+          @click="emit('update:selectedCategory', 'outside')"
+          @keydown.enter.prevent="emit('update:selectedCategory', 'outside')"
+          @keydown.space.prevent="emit('update:selectedCategory', 'outside')"
+        >
+          <div class="subtotal-card__body">
+            <span class="subtotal-card__title">表外合同（施工企业与下游）</span>
+            <strong class="subtotal-card__value">{{ outsideRows.length }} 份</strong>
+            <span class="subtotal-card__meta">
+              {{ outsideKnownAmountText }} · 审批/归档中 {{ outsidePendingCount }} 份
+            </span>
+          </div>
+        </t-card>
+
+        <t-card
+          :bordered="true"
+          class="subtotal-card"
+          :class="{ 'is-active': selectedCategory === 'upward' }"
+          role="button"
+          tabindex="0"
+          @click="emit('update:selectedCategory', 'upward')"
+          @keydown.enter.prevent="emit('update:selectedCategory', 'upward')"
+          @keydown.space.prevent="emit('update:selectedCategory', 'upward')"
+        >
+          <div class="subtotal-card__body">
+            <span class="subtotal-card__title">对上合同（施工企业与我方）</span>
+            <strong class="subtotal-card__value">{{ upwardRows.length }} 份</strong>
+            <span class="subtotal-card__meta">
+              单独小计 {{ upwardKnownAmountText }}（不并入下游总额）
+            </span>
+          </div>
+        </t-card>
+
+        <t-card
+          :bordered="true"
+          class="subtotal-card"
+          :class="{ 'is-active': selectedCategory === 'owner' }"
+          role="button"
+          tabindex="0"
+          @click="emit('update:selectedCategory', 'owner')"
+          @keydown.enter.prevent="emit('update:selectedCategory', 'owner')"
+          @keydown.space.prevent="emit('update:selectedCategory', 'owner')"
+        >
+          <div class="subtotal-card__body">
+            <span class="subtotal-card__title">业主主合同（业主与施工企业）</span>
+            <strong class="subtotal-card__value">{{ ownerContracts.length }} 份</strong>
+            <span class="subtotal-card__meta">
+              有效总包额 {{ ownerEffectiveTotalText }}（下游超额预警基准）
+            </span>
+          </div>
+        </t-card>
+      </div>
+
+      <BusinessFeedback
+        v-if="loadError"
+        state="error"
+        title="跨分类合同汇总暂不可用"
+        :description="loadError"
+        action-label="重新加载"
+        @action="loadAll"
+      />
+
+      <div
+        v-if="selectedCategory === 'inside'"
+        class="classification-hub__toolbar"
       >
-        刷新分类数据
-      </t-button>
-    </div>
-
-    <div
-      class="classification-hub__subtotals"
-      aria-label="分口径独立小计（对上与业主主合同不并入下游总额）"
-    >
-      <t-card
-        :bordered="true"
-        hover-shadow
-        class="subtotal-card"
-        :class="{ 'is-active': selectedCategory === 'inside' }"
-        @click="emit('update:selectedCategory', 'inside')"
-      >
-        <div class="subtotal-card__body">
-          <span class="subtotal-card__title">表内合同（我方与下游）</span>
-          <strong class="subtotal-card__value">{{ insideCount }} 份</strong>
-          <span class="subtotal-card__meta">
-            {{ insideKnownAmountText ? `已生效固定额 ${insideKnownAmountText}` : "以正式台账为准" }}
-          </span>
-        </div>
-      </t-card>
-
-      <t-card
-        :bordered="true"
-        hover-shadow
-        class="subtotal-card"
-        :class="{ 'is-active': selectedCategory === 'outside' }"
-        @click="emit('update:selectedCategory', 'outside')"
-      >
-        <div class="subtotal-card__body">
-          <span class="subtotal-card__title">表外合同（施工企业与下游）</span>
-          <strong class="subtotal-card__value">{{ outsideRows.length }} 份</strong>
-          <span class="subtotal-card__meta">
-            {{ outsideKnownAmountText }} · 审批/归档中 {{ outsidePendingCount }} 份
-          </span>
-        </div>
-      </t-card>
-
-      <t-card
-        :bordered="true"
-        hover-shadow
-        class="subtotal-card"
-        :class="{ 'is-active': selectedCategory === 'upward' }"
-        @click="emit('update:selectedCategory', 'upward')"
-      >
-        <div class="subtotal-card__body">
-          <span class="subtotal-card__title">对上合同（施工企业与我方）</span>
-          <strong class="subtotal-card__value">{{ upwardRows.length }} 份</strong>
-          <span class="subtotal-card__meta">
-            单独小计 {{ upwardKnownAmountText }}（不并入下游总额）
-          </span>
-        </div>
-      </t-card>
-
-      <t-card
-        :bordered="true"
-        hover-shadow
-        class="subtotal-card"
-        :class="{ 'is-active': selectedCategory === 'owner' }"
-        @click="emit('update:selectedCategory', 'owner')"
-      >
-        <div class="subtotal-card__body">
-          <span class="subtotal-card__title">业主主合同（业主与施工企业）</span>
-          <strong class="subtotal-card__value">{{ ownerContracts.length }} 份</strong>
-          <span class="subtotal-card__meta">
-            有效总包额 {{ ownerEffectiveTotalText }}（下游超额预警基准）
-          </span>
-        </div>
-      </t-card>
-    </div>
-
-    <t-alert
-      v-if="loadError"
-      class="classification-hub__alert"
-      theme="warning"
-      :message="loadError"
-    />
-
-    <template v-if="selectedCategory === 'inside'">
-      <div class="classification-hub__toolbar">
         <p class="classification-hub__hint">
           表内合同为我方公司（甲方）与下游单位（乙方）签约；未签合同走新建送审，老项目已有历史结/付款合同走历史接管。
         </p>
@@ -128,21 +112,22 @@
           <JgBusinessRecordLink
             to="/合同工作台/新建"
             appearance="button-primary"
-            size="small"
+            size="medium"
             label="新建表内合同（送审）"
           />
           <JgBusinessRecordLink
             :to="{ path: '/历史合同接管', query: { relationship: 'in_ledger' } }"
             appearance="button-outline"
-            size="small"
+            size="medium"
             label="表内历史合同接管"
           />
         </div>
       </div>
-    </template>
 
-    <template v-else-if="selectedCategory === 'outside'">
-      <div class="classification-hub__toolbar">
+      <div
+        v-else-if="selectedCategory === 'outside'"
+        class="classification-hub__toolbar"
+      >
         <p class="classification-hub__hint">
           表外合同汇总了新签送审、已签补录及历史接管的施工企业对下游合同；已生效合同可直接发起施工企业付款需求。
         </p>
@@ -153,11 +138,11 @@
           <JgBusinessRecordLink
             :to="{ path: '/合同工作台/表外对上新建', query: { type: 'outside' } }"
             appearance="button-primary"
-            size="small"
+            size="medium"
             label="新建表外合同（送审）"
           />
           <t-button
-            size="small"
+            size="medium"
             variant="outline"
             @click="emit('quick-record', 'outside')"
           >
@@ -166,66 +151,16 @@
           <JgBusinessRecordLink
             :to="{ path: '/历史合同接管', query: { relationship: 'affiliate' } }"
             appearance="button-outline"
-            size="small"
+            size="medium"
             label="表外历史合同接管"
           />
         </div>
       </div>
 
-      <div class="jg-table-region jg-table-region--wide">
-        <t-table
-          row-key="rowKey"
-          size="small"
-          table-layout="fixed"
-          :columns="outsideColumns"
-          :data="outsideRows"
-          :loading="loading"
-          empty="当前授权范围内暂无表外合同记录"
-        >
-          <template #sourceBadge="{ row }">
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="sourceBadgeTheme(row.sourceKey)"
-            >
-              {{ row.sourceLabel }}
-            </t-tag>
-          </template>
-          <template #reference="{ row }">
-            <span class="jg-mono-code">{{ row.reference }}</span>
-          </template>
-          <template #amountText="{ row }">
-            <strong class="jg-money">{{ row.amountText }}</strong>
-          </template>
-          <template #statusLabel="{ row }">
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="row.statusTone"
-            >
-              {{ row.statusLabel }}
-            </t-tag>
-          </template>
-          <template #operation="{ row }">
-            <div class="classification-hub__row-actions">
-              <JgBusinessRecordLink
-                :new-tab="true"
-                :to="row.detailPath"
-                :label="row.detailActionLabel"
-              />
-              <JgBusinessRecordLink
-                v-if="row.canInitiatePayment"
-                :to="{ path: '/付款工作台', query: { project: row.projectId, contract: row.paymentContractKey } }"
-                label="发起付款需求"
-              />
-            </div>
-          </template>
-        </t-table>
-      </div>
-    </template>
-
-    <template v-else-if="selectedCategory === 'upward'">
-      <div class="classification-hub__toolbar">
+      <div
+        v-else-if="selectedCategory === 'upward'"
+        class="classification-hub__toolbar"
+      >
         <p class="classification-hub__hint">
           对上合同为施工企业（甲方）与我方参与公司（乙方）之间的内部往来依据，仅作本类单独小计，不计入项目合并下游合同额及项目成本。
         </p>
@@ -236,11 +171,11 @@
           <JgBusinessRecordLink
             :to="{ path: '/合同工作台/表外对上新建', query: { type: 'upward' } }"
             appearance="button-primary"
-            size="small"
+            size="medium"
             label="新建对上合同（送审）"
           />
           <t-button
-            size="small"
+            size="medium"
             variant="outline"
             @click="emit('quick-record', 'upward')"
           >
@@ -249,59 +184,16 @@
           <JgBusinessRecordLink
             :to="{ path: '/历史合同接管', query: { relationship: 'upward' } }"
             appearance="button-outline"
-            size="small"
+            size="medium"
             label="对上历史合同接管"
           />
         </div>
       </div>
 
-      <div class="jg-table-region jg-table-region--wide">
-        <t-table
-          row-key="rowKey"
-          size="small"
-          table-layout="fixed"
-          :columns="upwardColumns"
-          :data="upwardRows"
-          :loading="loading"
-          empty="当前授权范围内暂无对上合同记录"
-        >
-          <template #sourceBadge="{ row }">
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="sourceBadgeTheme(row.sourceKey)"
-            >
-              {{ row.sourceLabel }}
-            </t-tag>
-          </template>
-          <template #reference="{ row }">
-            <span class="jg-mono-code">{{ row.reference }}</span>
-          </template>
-          <template #amountText="{ row }">
-            <strong class="jg-money">{{ row.amountText }}</strong>
-          </template>
-          <template #statusLabel="{ row }">
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="row.statusTone"
-            >
-              {{ row.statusLabel }}
-            </t-tag>
-          </template>
-          <template #operation="{ row }">
-            <JgBusinessRecordLink
-              :new-tab="true"
-              :to="row.detailPath"
-              :label="row.detailActionLabel"
-            />
-          </template>
-        </t-table>
-      </div>
-    </template>
-
-    <template v-else-if="selectedCategory === 'owner'">
-      <div class="classification-hub__toolbar">
+      <div
+        v-else-if="selectedCategory === 'owner'"
+        class="classification-hub__toolbar"
+      >
         <p class="classification-hub__hint">
           业主主合同为业主单位（甲方）与施工企业（乙方）之间的总包主合同；确认生效后用于项目下游合同总额超额风险校核，不并入下游分包总额。
         </p>
@@ -310,7 +202,7 @@
           class="classification-hub__actions"
         >
           <t-button
-            size="small"
+            size="medium"
             theme="primary"
             @click="emit('quick-record', 'owner')"
           >
@@ -318,53 +210,228 @@
           </t-button>
         </div>
       </div>
+    </template>
 
-      <div class="jg-table-region jg-table-region--wide">
-        <t-table
-          row-key="id"
-          size="small"
-          table-layout="fixed"
-          :columns="ownerColumns"
-          :data="ownerContracts"
-          :loading="loading"
-          empty="当前授权范围内暂无业主主合同记录"
+    <template
+      v-if="showHubTable"
+      #toolbar
+    >
+      <JgFilterBar
+        v-model:keyword="hubFilters.keyword"
+        v-model:expanded="showMoreHubFilters"
+        filter-mode="client-all"
+        embedded
+        keyword-placeholder="搜索合同编号、名称、项目或甲乙方"
+        keyword-aria-label="搜索分类合同编号、名称、项目或甲乙方"
+        :active-filter-count="activeHubAdvancedCount"
+        :active-chips="activeHubChips"
+        :has-active-filters="hasActiveHubFilters"
+        :show-reset="true"
+        @reset="resetHubFilters"
+        @remove-chip="removeHubChip"
+      >
+        <template #primary>
+          <div class="classification-hub__filter-select">
+            <t-select
+              v-model="hubFilters.projectName"
+              :options="hubProjectOptions"
+              size="medium"
+              filterable
+              clearable
+              placeholder="全部项目"
+              aria-label="按所属项目筛选"
+            />
+          </div>
+          <div class="classification-hub__filter-select">
+            <t-select
+              v-model="hubFilters.statusLabel"
+              :options="hubStatusOptions"
+              size="medium"
+              clearable
+              placeholder="全部状态"
+              aria-label="按当前状态筛选"
+            />
+          </div>
+        </template>
+        <template
+          v-if="selectedCategory === 'outside' || selectedCategory === 'upward'"
+          #advanced
         >
-          <template #contractCode="{ row }">
-            <span class="jg-mono-code">{{ row.contractCode }}</span>
-          </template>
-          <template #effectiveAmount="{ row }">
-            <strong class="jg-money">{{ formatOwnerAmount(row) }}</strong>
-          </template>
-          <template #supplementsCount="{ row }">
-            {{ (row.supplements?.length ?? 0) }} 份
-          </template>
-          <template #status="{ row }">
-            <t-tag
-              size="small"
-              variant="light"
-              :theme="ownerStatusTheme(row.status)"
-            >
-              {{ ownerStatusLabel(row.status) }}
-            </t-tag>
-          </template>
-          <template #operation="{ row }">
+          <div class="classification-hub__advanced-field">
+            <span class="classification-hub__advanced-label">合同来源</span>
+            <t-select
+              v-model="hubFilters.sourceKey"
+              :options="hubSourceOptions"
+              size="medium"
+              clearable
+              placeholder="全部来源"
+              aria-label="按合同来源筛选"
+            />
+          </div>
+        </template>
+      </JgFilterBar>
+    </template>
+
+    <template v-if="selectedCategory === 'outside'">
+      <t-table
+        row-key="rowKey"
+        size="small"
+        table-layout="fixed"
+        :columns="outsideColumns"
+        :data="filteredOutsideRows"
+        :loading="loading"
+        horizontal-scroll-affixed-bottom
+        empty="当前条件下暂无表外合同记录"
+      >
+        <template #sourceBadge="{ row }">
+          <t-tag
+            size="small"
+            variant="light"
+            :theme="sourceBadgeTheme(row.sourceKey)"
+          >
+            {{ row.sourceLabel }}
+          </t-tag>
+        </template>
+        <template #reference="{ row }">
+          <span
+            class="jg-mono-code classification-hub__code"
+            :title="row.reference"
+          >{{ row.reference }}</span>
+        </template>
+        <template #amountText="{ row }">
+          <strong class="jg-money">{{ row.amountText }}</strong>
+        </template>
+        <template #statusLabel="{ row }">
+          <t-tag
+            size="small"
+            variant="light"
+            :theme="row.statusTone"
+          >
+            {{ row.statusLabel }}
+          </t-tag>
+        </template>
+        <template #operation="{ row }">
+          <div class="classification-hub__row-actions">
             <JgBusinessRecordLink
               :new-tab="true"
-              :to="{ path: '/合同工作台/已签补录', query: { type: 'owner', projectId: row.projectId } }"
-              label="查看 / 补充协议"
+              :to="row.detailPath"
+              size="small"
+              :label="row.detailActionLabel"
             />
-          </template>
-        </t-table>
-      </div>
+            <JgBusinessRecordLink
+              v-if="row.canInitiatePayment"
+              :to="{ path: '/付款工作台', query: { project: row.projectId, contract: row.paymentContractKey } }"
+              size="small"
+              label="发起付款"
+            />
+          </div>
+        </template>
+      </t-table>
     </template>
-  </section>
+
+    <template v-else-if="selectedCategory === 'upward'">
+      <t-table
+        row-key="rowKey"
+        size="small"
+        table-layout="fixed"
+        :columns="upwardColumns"
+        :data="filteredUpwardRows"
+        :loading="loading"
+        horizontal-scroll-affixed-bottom
+        empty="当前条件下暂无对上合同记录"
+      >
+        <template #sourceBadge="{ row }">
+          <t-tag
+            size="small"
+            variant="light"
+            :theme="sourceBadgeTheme(row.sourceKey)"
+          >
+            {{ row.sourceLabel }}
+          </t-tag>
+        </template>
+        <template #reference="{ row }">
+          <span
+            class="jg-mono-code classification-hub__code"
+            :title="row.reference"
+          >{{ row.reference }}</span>
+        </template>
+        <template #amountText="{ row }">
+          <strong class="jg-money">{{ row.amountText }}</strong>
+        </template>
+        <template #statusLabel="{ row }">
+          <t-tag
+            size="small"
+            variant="light"
+            :theme="row.statusTone"
+          >
+            {{ row.statusLabel }}
+          </t-tag>
+        </template>
+        <template #operation="{ row }">
+          <JgBusinessRecordLink
+            :new-tab="true"
+            :to="row.detailPath"
+            size="small"
+            :label="row.detailActionLabel"
+          />
+        </template>
+      </t-table>
+    </template>
+
+    <template v-else-if="selectedCategory === 'owner'">
+      <t-table
+        row-key="id"
+        size="small"
+        table-layout="fixed"
+        :columns="ownerColumns"
+        :data="filteredOwnerContracts"
+        :loading="loading"
+        horizontal-scroll-affixed-bottom
+        empty="当前条件下暂无业主主合同记录"
+      >
+        <template #contractCode="{ row }">
+          <span
+            class="jg-mono-code classification-hub__code"
+            :title="row.contractCode"
+          >{{ row.contractCode }}</span>
+        </template>
+        <template #effectiveAmount="{ row }">
+          <strong class="jg-money">{{ formatOwnerAmount(row) }}</strong>
+        </template>
+        <template #supplementsCount="{ row }">
+          {{ (row.supplements?.length ?? 0) }} 份
+        </template>
+        <template #status="{ row }">
+          <t-tag
+            size="small"
+            variant="light"
+            :theme="ownerStatusTheme(row.status)"
+          >
+            {{ ownerStatusLabel(row.status) }}
+          </t-tag>
+        </template>
+        <template #operation="{ row }">
+          <JgBusinessRecordLink
+            :new-tab="true"
+            :to="{ path: '/合同工作台/已签补录', query: { type: 'owner', projectId: row.projectId } }"
+            size="small"
+            label="查看 / 补充协议"
+          />
+        </template>
+      </t-table>
+    </template>
+  </JgLedgerCard>
 </template>
 
 <script setup lang="ts">
 import type { ContractRelationshipLedger, ContractRelationshipLedgerRow } from "@jiangkong/shared-domain";
 import type { PrimaryTableCol } from "tdesign-vue-next";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
+import BusinessFeedback from "../../../components/BusinessFeedback.vue";
 import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
+import JgFilterBar, { type JgFilterChip } from "../../../components/JgFilterBar.vue";
+import JgLedgerCard from "../../../components/JgLedgerCard.vue";
+import type { JgLedgerCardTab } from "../../../components/jg-ledger-card.config";
 import { fetchContractRelationshipLedger } from "../../../api/contract-relationship-ledger.api";
 import {
   listExternalContractApplications,
@@ -423,19 +490,19 @@ const ownerEffectiveTotalCents = ref("0");
 
 const outsideColumns: PrimaryTableCol[] = [
   { colKey: "sourceBadge", title: "来源", width: 108 },
-  { colKey: "reference", title: "合同编号", width: 164 },
+  { colKey: "reference", title: "合同编号", width: 200, ellipsis: true },
   { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
   { colKey: "projectName", title: "项目", minWidth: 160, ellipsis: true },
   { colKey: "partyA", title: "甲方（施工企业）", minWidth: 160, ellipsis: true },
   { colKey: "partyB", title: "乙方（下游单位）", minWidth: 160, ellipsis: true },
   { colKey: "amountText", title: "合同金额", width: 150, align: "right" },
   { colKey: "statusLabel", title: "当前状态", width: 118 },
-  { colKey: "operation", title: "操作", width: 200, fixed: "right" }
+  { colKey: "operation", title: "操作", width: 184, fixed: "right" }
 ];
 
 const upwardColumns: PrimaryTableCol[] = [
   { colKey: "sourceBadge", title: "来源", width: 108 },
-  { colKey: "reference", title: "合同编号", width: 164 },
+  { colKey: "reference", title: "合同编号", width: 200, ellipsis: true },
   { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
   { colKey: "projectName", title: "项目", minWidth: 160, ellipsis: true },
   { colKey: "partyA", title: "甲方（施工企业）", minWidth: 160, ellipsis: true },
@@ -447,7 +514,7 @@ const upwardColumns: PrimaryTableCol[] = [
 
 const ownerColumns: PrimaryTableCol[] = [
   { colKey: "projectName", title: "项目", minWidth: 160, ellipsis: true },
-  { colKey: "contractCode", title: "业主主合同编号", width: 164 },
+  { colKey: "contractCode", title: "业主主合同编号", width: 200, ellipsis: true },
   { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
   { colKey: "ownerName", title: "业主单位（甲方）", minWidth: 160, ellipsis: true },
   { colKey: "affiliateNameSnapshot", title: "施工企业（乙方）", minWidth: 160, ellipsis: true },
@@ -567,6 +634,124 @@ const upwardRows = computed(() =>
 const outsidePendingCount = computed(
   () => outsideRows.value.filter((row) => row.isPending).length
 );
+
+const hubFilters = reactive({
+  keyword: "",
+  projectName: "",
+  statusLabel: "",
+  sourceKey: ""
+});
+const showMoreHubFilters = ref(false);
+const showHubTable = computed(
+  () => props.selectedCategory === "outside" || props.selectedCategory === "upward" || props.selectedCategory === "owner"
+);
+const categoryTabs = computed<JgLedgerCardTab[]>(() => [
+  { value: "all", label: "全部合同", count: totalVisibleCount.value },
+  { value: "inside", label: "表内合同", count: props.insideCount },
+  { value: "outside", label: "表外合同", count: outsideRows.value.length },
+  { value: "upward", label: "对上合同", count: upwardRows.value.length },
+  { value: "owner", label: "业主主合同", count: ownerContracts.value.length }
+]);
+const hubSourceOptions = [
+  { label: "全部来源", value: "" },
+  { label: "新签送审", value: "approved_new_contract" },
+  { label: "已签补录", value: "post_sign_record" },
+  { label: "历史接管", value: "legacy_takeover" }
+];
+const hubProjectOptions = computed(() => {
+  const names =
+    props.selectedCategory === "outside"
+      ? outsideRows.value.map((row) => row.projectName)
+      : props.selectedCategory === "upward"
+        ? upwardRows.value.map((row) => row.projectName)
+        : ownerContracts.value.map((row) => row.projectName ?? "");
+  const unique = [...new Set(names.filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  return [{ label: "全部项目", value: "" }, ...unique.map((name) => ({ label: name, value: name }))];
+});
+const hubStatusOptions = computed(() => {
+  const labels =
+    props.selectedCategory === "outside"
+      ? outsideRows.value.map((row) => row.statusLabel)
+      : props.selectedCategory === "upward"
+        ? upwardRows.value.map((row) => row.statusLabel)
+        : ownerContracts.value.map((row) => ownerStatusLabel(row.status));
+  const unique = [...new Set(labels.filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  return [{ label: "全部状态", value: "" }, ...unique.map((label) => ({ label, value: label }))];
+});
+const activeHubAdvancedCount = computed(() =>
+  (props.selectedCategory === "outside" || props.selectedCategory === "upward") && hubFilters.sourceKey ? 1 : 0
+);
+const hasActiveHubFilters = computed(() =>
+  Boolean(hubFilters.keyword.trim() || hubFilters.projectName || hubFilters.statusLabel || activeHubAdvancedCount.value > 0)
+);
+const activeHubChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (hubFilters.keyword.trim()) {
+    chips.push({ key: "keyword", label: "关键词", valueLabel: hubFilters.keyword.trim() });
+  }
+  if (hubFilters.projectName) {
+    chips.push({ key: "projectName", label: "项目", valueLabel: hubFilters.projectName });
+  }
+  if (hubFilters.statusLabel) {
+    chips.push({ key: "statusLabel", label: "状态", valueLabel: hubFilters.statusLabel });
+  }
+  if (hubFilters.sourceKey && (props.selectedCategory === "outside" || props.selectedCategory === "upward")) {
+    const label = hubSourceOptions.find((item) => item.value === hubFilters.sourceKey)?.label ?? hubFilters.sourceKey;
+    chips.push({ key: "sourceKey", label: "来源", valueLabel: label });
+  }
+  return chips;
+});
+
+function resetHubFilters() {
+  hubFilters.keyword = "";
+  hubFilters.projectName = "";
+  hubFilters.statusLabel = "";
+  hubFilters.sourceKey = "";
+}
+
+function removeHubChip(key: string) {
+  if (key === "keyword") hubFilters.keyword = "";
+  else if (key === "projectName") hubFilters.projectName = "";
+  else if (key === "statusLabel") hubFilters.statusLabel = "";
+  else if (key === "sourceKey") hubFilters.sourceKey = "";
+}
+
+function filterClassifiedRows(rows: ClassifiedContractRow[]): ClassifiedContractRow[] {
+  const keyword = hubFilters.keyword.trim().toLocaleLowerCase();
+  return rows.filter((row) => {
+    if (hubFilters.projectName && row.projectName !== hubFilters.projectName) return false;
+    if (hubFilters.statusLabel && row.statusLabel !== hubFilters.statusLabel) return false;
+    if (hubFilters.sourceKey && row.sourceKey !== hubFilters.sourceKey) return false;
+    if (!keyword) return true;
+    return [row.reference, row.contractName, row.projectName, row.partyA, row.partyB, row.statusLabel, row.sourceLabel]
+      .some((part) => part.toLocaleLowerCase().includes(keyword));
+  });
+}
+
+const filteredOutsideRows = computed(() => filterClassifiedRows(outsideRows.value));
+const filteredUpwardRows = computed(() => filterClassifiedRows(upwardRows.value));
+const filteredOwnerContracts = computed(() => {
+  const keyword = hubFilters.keyword.trim().toLocaleLowerCase();
+  return ownerContracts.value.filter((row) => {
+    const statusText = ownerStatusLabel(row.status);
+    if (hubFilters.projectName && (row.projectName ?? "") !== hubFilters.projectName) return false;
+    if (hubFilters.statusLabel && statusText !== hubFilters.statusLabel) return false;
+    if (!keyword) return true;
+    return [
+      row.contractCode ?? "",
+      row.contractName ?? "",
+      row.projectName ?? "",
+      row.ownerName ?? "",
+      row.affiliateNameSnapshot ?? "",
+      statusText
+    ].some((part) => part.toLocaleLowerCase().includes(keyword));
+  });
+});
+
+watch(() => props.selectedCategory, () => {
+  resetHubFilters();
+  showMoreHubFilters.value = false;
+});
 
 function sumKnownCents(rows: ClassifiedContractRow[]): string {
   const total = rows.reduce((sum, row) => {
@@ -766,6 +951,32 @@ defineExpose({ refresh: loadAll });
   display: flex;
   flex-wrap: wrap;
   gap: var(--jg-space-sm);
+}
+
+.classification-hub__code {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.classification-hub__filter-select {
+  flex: 0 1 180px;
+  min-width: 148px;
+}
+
+.classification-hub__advanced-field {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 168px;
+}
+
+.classification-hub__advanced-label {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+  font-weight: var(--jg-font-weight-medium);
 }
 
 .classification-hub__alert {

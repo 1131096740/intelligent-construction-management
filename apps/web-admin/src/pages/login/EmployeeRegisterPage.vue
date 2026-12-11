@@ -76,6 +76,7 @@
       </t-button>
       <div class="account-actions">
         <t-button
+          theme="primary"
           type="submit"
           :loading="busy"
           :disabled="!options"

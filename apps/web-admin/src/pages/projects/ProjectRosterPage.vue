@@ -19,24 +19,49 @@
       :title="savedMessage"
     />
 
-    <section class="jg-ledger-card roster-ledger-card jg-table-region jg-table-region--wide">
-      <div class="jg-ledger-card__toolbar roster-toolbar">
-        <div class="roster-filters">
-          <label class="roster-project-filter">
-            <span class="sr-only">项目</span>
-            <t-select
-              v-model="selectedProjectId"
-              :options="projectOptions"
-              clearable
-              placeholder="全部可见项目"
-            />
-          </label>
-          <span class="roster-summary">
-            共 {{ visibleRows.length }} 人
-            <template v-if="canManage && !selectedProjectId"> · 选择具体项目后可调入人员</template>
-          </span>
-        </div>
-      </div>
+    <JgLedgerCard
+      class="roster-ledger-card"
+      title="项目人员花名册"
+      :count-text="rosterCountText"
+      table-width-mode="wide"
+      aria-label="项目人员花名册台账"
+    >
+      <template #toolbar>
+        <JgFilterBar
+          v-model:keyword="keyword"
+          filter-mode="client-all"
+          embedded
+          keyword-placeholder="搜索姓名 / 手机号 / 项目 / 岗位"
+          keyword-aria-label="搜索项目花名册人员"
+          :active-chips="activeFilterChips"
+          :has-active-filters="hasActiveFilters"
+          :show-reset="true"
+          :loading="loading"
+          @reset="resetFilters"
+          @remove-chip="removeFilterChip"
+        >
+          <template #primary>
+            <div class="roster-project-filter">
+              <t-select
+                v-model="selectedProjectId"
+                :options="projectOptions"
+                size="medium"
+                filterable
+                clearable
+                placeholder="全部可见项目"
+                aria-label="按项目筛选"
+              />
+            </div>
+          </template>
+          <template
+            v-if="canManage && !selectedProjectId"
+            #actions
+          >
+            <span class="roster-summary">选择具体项目后可调入人员</span>
+          </template>
+        </JgFilterBar>
+      </template>
+
       <div
         v-if="mobile"
         class="roster-cards"
@@ -64,49 +89,62 @@
           >
             调出项目
           </t-button>
-          <span v-else-if="canManage" class="roster-readonly-hint">由董事长或其他有权管理员维护</span>
+          <span
+            v-else-if="canManage"
+            class="roster-readonly-hint"
+          >由董事长或其他有权管理员维护</span>
         </article>
-        <p v-if="!visibleRows.length" class="roster-empty">
+        <p
+          v-if="!visibleRows.length"
+          class="roster-empty"
+        >
           {{ loading ? '正在读取人员' : '暂无可查看的项目人员' }}
         </p>
       </div>
-      <t-table
+      <div
         v-else
-        row-key="rowKey"
-        size="small"
-        hover
-        :columns="columns"
-        :data="visibleRows"
-        :loading="loading"
-        :horizontal-scroll-affixed-bottom="true"
-        empty="暂无可查看的项目人员"
+        class="jg-table-region jg-table-region--wide"
       >
-        <template #operation="{ row }">
-          <t-button
-            v-if="canManagePerson(row.userId)"
-            variant="text"
-            theme="danger"
-            :disabled="loading"
-            @click="openLeave(row)"
-          >
-            调出项目
-          </t-button>
-          <span v-else-if="canManage" class="roster-readonly-hint">由董事长或其他有权管理员维护</span>
-        </template>
-        <template #globalPositions="{ row }">
-          {{ row.globalPositions }}
-        </template>
-        <template #projectPositions="{ row }">
-          {{ row.projectPositions }}
-        </template>
-      </t-table>
+        <t-table
+          row-key="rowKey"
+          size="small"
+          hover
+          :columns="columns"
+          :data="visibleRows"
+          :loading="loading"
+          :horizontal-scroll-affixed-bottom="true"
+          empty="暂无可查看的项目人员"
+        >
+          <template #operation="{ row }">
+            <t-button
+              v-if="canManagePerson(row.userId)"
+              variant="text"
+              theme="danger"
+              :disabled="loading"
+              @click="openLeave(row)"
+            >
+              调出项目
+            </t-button>
+            <span
+              v-else-if="canManage"
+              class="roster-readonly-hint"
+            >由董事长或其他有权管理员维护</span>
+          </template>
+          <template #globalPositions="{ row }">
+            {{ row.globalPositions }}
+          </template>
+          <template #projectPositions="{ row }">
+            {{ row.projectPositions }}
+          </template>
+        </t-table>
+      </div>
       <p
         v-if="message"
         class="message"
       >
         {{ message }}
       </p>
-    </section>
+    </JgLedgerCard>
     <ProjectRosterChangeDrawer
       :visible="drawerVisible"
       :operation="operation"
@@ -130,6 +168,8 @@ import { formatUnknownApiError } from "../../api/error-message";
 import { useAuthStore } from "../../auth/auth.store";
 import { usePersonnelMobile } from "../organization/use-personnel-mobile";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
+import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
 import ProjectRosterChangeDrawer from "./components/ProjectRosterChangeDrawer.vue";
 
 type RosterTableRow = ProjectRosterRowReadModel & {
@@ -155,6 +195,7 @@ const loading = ref(false);
 const message = ref("");
 const savedMessage = ref("");
 const selectedProjectId = ref(props.initialProjectId ?? "");
+const keyword = ref("");
 const rows = ref<ProjectRosterRowReadModel[]>([]);
 const projects = ref<ProjectOptionReadModel[]>([]);
 const management = ref<ProjectRosterManagementOptions | null>(null);
@@ -190,11 +231,42 @@ const tableRows = computed<RosterTableRow[]>(() =>
     projectPositions: `${row.projectPositionNames.join("、") || "无"}${row.needsReconciliation ? `；旧任职待核对（${row.legacyPositionNames?.join("、") || "原岗位待核实"}）` : ""}`
   }))
 );
-const visibleRows = computed(() =>
-  selectedProjectId.value
-    ? tableRows.value.filter((row) => row.projectId === selectedProjectId.value)
-    : tableRows.value
+const visibleRows = computed(() => {
+  const kw = keyword.value.trim().toLowerCase();
+  return tableRows.value.filter((row) => {
+    if (selectedProjectId.value && row.projectId !== selectedProjectId.value) return false;
+    if (!kw) return true;
+    return [row.name, row.phone, row.project, row.globalPositions, row.projectPositions]
+      .join(" ")
+      .toLowerCase()
+      .includes(kw);
+  });
+});
+const hasActiveFilters = computed(
+  () => Boolean(selectedProjectId.value) || Boolean(keyword.value.trim())
 );
+const activeFilterChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (selectedProjectId.value) {
+    const label =
+      projectOptions.value.find((option) => option.value === selectedProjectId.value)?.label ??
+      selectedProjectId.value;
+    chips.push({ key: "project", label: "项目", valueLabel: label });
+  }
+  return chips;
+});
+const rosterCountText = computed(() =>
+  hasActiveFilters.value
+    ? `匹配 ${visibleRows.value.length} / ${tableRows.value.length} 人`
+    : `共 ${tableRows.value.length} 人`
+);
+function resetFilters() {
+  selectedProjectId.value = "";
+  keyword.value = "";
+}
+function removeFilterChip(key: string) {
+  if (key === "project") selectedProjectId.value = "";
+}
 const projectOptions = computed(() =>
   projects.value.map((project) => ({ value: project.id, label: `${project.code} · ${project.name}` }))
 );

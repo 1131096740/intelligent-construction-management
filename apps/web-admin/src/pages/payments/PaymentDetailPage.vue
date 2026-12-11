@@ -38,13 +38,6 @@
           {{ paymentDetail?.availableActions.find(action => action.key === "download_approval_form")?.label ?? "下载审批单 PDF" }}
         </t-button>
         <t-button
-          variant="outline"
-          :disabled="detailLoading"
-          @click="reloadPaymentDetail"
-        >
-          刷新
-        </t-button>
-        <t-button
           v-if="!paymentReviewEnabled"
           variant="text"
           :disabled="detailLoading || !paymentDetail"
@@ -338,7 +331,7 @@
                 <t-button
                   v-if="paymentReviewEnabled"
                   theme="primary"
-                  variant="outline"
+                  variant="base"
                   :loading="actionBusy === 'approval'"
                   @click="requestApproval('approve', $event)"
                 >

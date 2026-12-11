@@ -335,7 +335,7 @@ export async function resolveServerRouteAccess(
     // Any transport or authorization ambiguity remains fail-closed.
   }
   return {
-    path: "/business-parties",
+    path: "/合作单位档案",
     query: { notice: "create-forbidden" }
   };
 }

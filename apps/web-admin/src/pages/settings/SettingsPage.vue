@@ -9,12 +9,12 @@
           scroll-position="center"
           class="settings-mobile-tabs"
         >
-          <t-tab-panel value="account" label="账号与安全" />
-          <t-tab-panel value="signature" label="个人签名" />
-          <t-tab-panel value="governance" label="审批流与字典" />
-          <t-tab-panel value="policy" label="运行参数" />
-          <t-tab-panel v-if="canViewSystemHealth" value="health" label="系统健康" />
-          <t-tab-panel v-if="isSuperAdmin" value="retention" label="临时数据保留" />
+          <t-tab-panel
+            v-for="item in navItems"
+            :key="item.value"
+            :value="item.value"
+            :label="item.label"
+          />
         </t-tabs>
 
         <nav class="settings-desktop-nav" aria-label="设置分类">
@@ -998,78 +998,6 @@ function submitCanvasSignature(signature: File) {
 
 .msg.danger {
   color: var(--jg-color-danger);
-}
-
-.approval-flow-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.approval-flow {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--jg-border);
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-bg-panel);
-}
-
-.approval-flow header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.approval-flow header div {
-  display: grid;
-  gap: 4px;
-}
-
-.approval-flow header span,
-.approval-flow header small {
-  color: var(--jg-color-text-secondary);
-}
-
-.approval-flow ol,
-.guardrail-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.approval-flow ol li {
-  display: grid;
-  grid-template-columns: 28px 1fr;
-  gap: 8px;
-  align-items: start;
-}
-
-.node-index {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  color: var(--jg-bg-panel);
-  background: var(--jg-brand);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.approval-flow ol p {
-  margin: 4px 0 0;
-  color: var(--jg-color-text-secondary);
-}
-
-.guardrail-list {
-  padding-top: 8px;
-  border-top: 1px solid var(--jg-border);
-  color: var(--jg-color-text-secondary);
 }
 
 .dictionary-grid,

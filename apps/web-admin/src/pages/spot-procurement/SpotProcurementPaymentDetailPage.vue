@@ -5,6 +5,8 @@ import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vu
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
 import PublicCashCustodianSetupAlert from "../../components/PublicCashCustodianSetupAlert.vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
@@ -43,6 +45,7 @@ import {
   SpotProcurementApiError,
   type SpotPaymentPayerAccountKind,
   type SpotProcurementPaymentDetailReadModel,
+  type SpotProcurementPaymentExecutionReadModel,
   type SpotRegisteredFundingInput,
   type SpotProcurementPaymentMethod,
   type PrepareSpotProcurementPaymentReviewActionResult,
@@ -53,7 +56,10 @@ import {
   type CompanyEntityModel
 } from "../../api/company-entity.api";
 import { fetchFundAccounts, type FundAccount } from "../../api/fund-account.api";
-import { downloadApprovalForm } from "../../api/core-flow-read.api";
+import {
+  downloadApprovalForm,
+  downloadPrivateFileByTicket as downloadInlinePreviewBlob
+} from "../../api/core-flow-read.api";
 import {
   downloadPrivateFileByTicket,
   getPrivateFileDownloadTicketCapability
@@ -549,6 +555,111 @@ watch(() => editForm.paymentType, (type) => {
     editForm.merchantPayeeMismatchNote = "经办人垫付后报回";
   }
 });
+
+const resolvedExecutionVouchers = reactive<Record<string, { blob: Blob; fileName: string; mimeType?: string }>>({});
+const loadingExecutionVoucherIds = reactive<Record<string, boolean>>({});
+const executionVoucherLoadErrors = reactive<Record<string, string>>({});
+
+function executionEvidenceLookup() {
+  const lookup = new Map<string, { fileName: string; mimeType?: string; sizeBytes?: number }>();
+  for (const file of detail.value?.evidenceFiles ?? []) {
+    lookup.set(file.fileId, {
+      fileName: file.fileName,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes
+    });
+  }
+  return lookup;
+}
+
+function executionVoucherEntries(record: SpotProcurementPaymentExecutionReadModel) {
+  if (record.vouchers?.length) {
+    return [...record.vouchers]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((voucher, index) => ({ id: voucher.id, fileId: voucher.fileId, index }));
+  }
+  if (record.voucherFileId) {
+    return [{ id: record.voucherFileId, fileId: record.voucherFileId, index: 0 }];
+  }
+  return [];
+}
+
+function executionVoucherGalleryItems(record: SpotProcurementPaymentExecutionReadModel): InlineFileGalleryItem[] {
+  const evidenceMap = executionEvidenceLookup();
+  return executionVoucherEntries(record).map((entry) => {
+    const evidence = evidenceMap.get(entry.fileId);
+    const resolved = resolvedExecutionVouchers[entry.fileId];
+    const primaryName =
+      entry.fileId === record.voucherFileId &&
+      record.voucherFileName &&
+      record.voucherFileName !== "付款凭证未读取"
+        ? record.voucherFileName
+        : "";
+    const fileName =
+      resolved?.fileName ||
+      evidence?.fileName ||
+      primaryName ||
+      `付款凭证 ${entry.index + 1}`;
+    return {
+      id: `${record.id}:${entry.id}`,
+      fileId: entry.fileId,
+      localFile: resolved?.blob ?? null,
+      fileName,
+      mimeType: resolved?.mimeType ?? evidence?.mimeType,
+      sizeBytes: resolved?.blob.size ?? evidence?.sizeBytes,
+      tags: record.active ? undefined : [{ label: "对应实付已作废", theme: "danger" }],
+      metaItems: [
+        `实付 ${money(record.amountCents)}`,
+        dateTime(record.paidAt),
+        record.paymentMethodLabel
+      ]
+    };
+  });
+}
+
+function executionHasUnresolvedVouchers(record: SpotProcurementPaymentExecutionReadModel) {
+  const evidenceMap = executionEvidenceLookup();
+  return executionVoucherEntries(record).some((entry) => {
+    if (resolvedExecutionVouchers[entry.fileId]) return false;
+    const evidence = evidenceMap.get(entry.fileId);
+    if (evidence?.mimeType || (evidence?.fileName && /\.(?:png|jpe?g|webp|gif|pdf)$/iu.test(evidence.fileName))) {
+      return false;
+    }
+    if (
+      entry.fileId === record.voucherFileId &&
+      record.voucherFileName &&
+      /\.(?:png|jpe?g|webp|gif|pdf)$/iu.test(record.voucherFileName)
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
+async function loadExecutionVoucherPreview(fileId: string) {
+  if (resolvedExecutionVouchers[fileId] || loadingExecutionVoucherIds[fileId]) return;
+  loadingExecutionVoucherIds[fileId] = true;
+  executionVoucherLoadErrors[fileId] = "";
+  try {
+    const result = await downloadInlinePreviewBlob(
+      fileId,
+      { downloadReason: "零星材料实付凭证在线预览", accessMode: "preview" },
+      "preview-blob"
+    );
+    if (result) {
+      resolvedExecutionVouchers[fileId] = result;
+    }
+  } catch (error) {
+    executionVoucherLoadErrors[fileId] = formatUnknownApiError(error, "读取实付凭证原件失败");
+  } finally {
+    loadingExecutionVoucherIds[fileId] = false;
+  }
+}
+
+async function loadAllExecutionVoucherPreviews(record: SpotProcurementPaymentExecutionReadModel) {
+  const entries = executionVoucherEntries(record);
+  await Promise.all(entries.map((entry) => loadExecutionVoucherPreview(entry.fileId)));
+}
 
 function money(value: string | null | undefined) {
   if (value === null || value === undefined) return "待确定";
@@ -1774,7 +1885,7 @@ async function submitExecution(payload: PaymentExecutionSubmitPayload) {
     if (attempt.registeredFunding) forgetRegisteredAttempt(operationPaymentId);
     resetExecutionAttempt();
     executionVisible.value = false;
-    showSuccess(props.workbenchAction ? "实际付款与凭证已登记。" : "实际付款与凭证已登记。累计实付和剩余待付已按服务端事实刷新。");
+    showSuccess(props.workbenchAction ? "实际付款与凭证已登记。" : "实际付款与凭证已登记，累计实付和剩余待付已同步更新。");
     await loadDetail();
     if (paymentId.value !== operationPaymentId) return;
     if (!props.workbenchAction) await selectPaymentTab("executions");
@@ -1941,7 +2052,7 @@ async function closeExecution() {
   executionVisible.value = false;
   executionError.value = "";
   if (executionAttempt.value) {
-    showSuccess("本次付款登记参数已安全保留；下次重试会沿用同一幂等键和已上传凭证。");
+    showSuccess("本次付款登记参数已安全保留；下次重试会沿用本次提交记录和已上传凭证，不会重复记账。");
   }
   await restoreExecutionTriggerFocus();
 }
@@ -2484,12 +2595,36 @@ function canInvalidateInvoiceRow(row: {
               <div>
                 <dt>付款凭证</dt>
                 <dd>{{ record.vouchers?.length ? `已关联 ${record.vouchers.length} 份` : record.voucherFileId ? '已关联 1 份' : '凭证待核对' }}</dd>
-                <dd v-if="record.voucherFileName">{{ record.voucherFileName }}</dd>
+                <dd v-if="record.voucherFileName && record.voucherFileName !== '付款凭证未读取'">{{ record.voucherFileName }}</dd>
               </div>
               <div><dt>付款方式</dt><dd>{{ record.paymentMethodLabel }}</dd></div>
               <div><dt>实际付款公司</dt><dd>{{ record.actualPayerCompanyName ?? '待核对' }}</dd></div>
               <div><dt>状态</dt><dd><BusinessStatusText :text="record.active ? '有效' : '已作废'" :semantic="record.active ? 'success' : 'danger'" /></dd></div>
             </dl>
+            <div
+              v-if="executionVoucherEntries(record).length"
+              class="execution-voucher-preview"
+            >
+              <div
+                v-if="executionHasUnresolvedVouchers(record)"
+                class="execution-voucher-preview__load-bar"
+              >
+                <t-button
+                  size="small"
+                  variant="outline"
+                  theme="primary"
+                  :loading="executionVoucherEntries(record).some((entry) => loadingExecutionVoucherIds[entry.fileId])"
+                  @click="loadAllExecutionVoucherPreviews(record)"
+                >
+                  加载全部实付凭证原件预览
+                </t-button>
+              </div>
+              <JgInlineFileGallery
+                :items="executionVoucherGalleryItems(record)"
+                preview-reason="零星材料实付凭证在线预览"
+                download-reason="零星材料实付凭证下载"
+              />
+            </div>
           </li>
         </ul>
         <t-empty v-else description="暂无实际付款记录" />
@@ -2840,8 +2975,45 @@ function canInvalidateInvoiceRow(row: {
                 :semantic="row.active ? 'success' : 'danger'"
               />
             </template>
-          </t-table><t-empty
-            v-else
+          </t-table>
+          <div
+            v-if="detail.executions.some((record) => executionVoucherEntries(record).length > 0)"
+            class="execution-vouchers-section"
+          >
+            <h4>实付凭证原件预览</h4>
+            <div
+              v-for="record in detail.executions.filter((item) => executionVoucherEntries(item).length > 0)"
+              :key="`voucher-gallery-${record.id}`"
+              class="execution-voucher-preview"
+            >
+              <div class="execution-voucher-preview__head">
+                <strong>{{ dateTime(record.paidAt) }} · 实付 {{ money(record.amountCents) }}</strong>
+                <t-button
+                  v-if="executionHasUnresolvedVouchers(record)"
+                  size="small"
+                  variant="outline"
+                  theme="primary"
+                  :loading="executionVoucherEntries(record).some((entry) => loadingExecutionVoucherIds[entry.fileId])"
+                  @click="loadAllExecutionVoucherPreviews(record)"
+                >
+                  加载全部原件预览
+                </t-button>
+              </div>
+              <t-alert
+                v-for="entry in executionVoucherEntries(record).filter((item) => executionVoucherLoadErrors[item.fileId])"
+                :key="`voucher-err-${entry.fileId}`"
+                theme="error"
+                :message="executionVoucherLoadErrors[entry.fileId]"
+              />
+              <JgInlineFileGallery
+                :items="executionVoucherGalleryItems(record)"
+                preview-reason="零星材料实付凭证在线预览"
+                download-reason="零星材料实付凭证下载"
+              />
+            </div>
+          </div>
+          <t-empty
+            v-if="!detail.executions.length"
             description="付款审批通过后，由财务逐笔登记实际付款。"
           />
         </section>
@@ -2909,7 +3081,7 @@ function canInvalidateInvoiceRow(row: {
             ]"
             :data="detail.invoice.invoices.map((inv) => ({
               ...inv,
-              fileName: inv.file?.originalName ?? inv.fileId,
+              fileName: inv.file?.originalName ?? '发票附件',
               createdAt: dateTime(inv.createdAt)
             }))"
           >
@@ -3031,7 +3203,7 @@ function canInvalidateInvoiceRow(row: {
               label="查看当前采购单、审批与 PDF 可用性"
             />
           </div>
-          <small>审批单与 PDF 是否可下载，以关联采购原单当前返回的服务端事实为准。</small>
+          <small>审批单与 PDF 是否可下载，以关联采购原单当前状态为准。</small>
         </section>
         <dl class="detail-grid">
           <div>
@@ -3241,7 +3413,7 @@ function canInvalidateInvoiceRow(row: {
       v-if="!workbenchAction"
       business-type="spot_procurement_payment"
       :business-id="payment?.id"
-      :refresh-key="JSON.stringify(detail)"
+      :refresh-key="`${payment?.id ?? ''}:${payment?.status ?? ''}:${payment?.updatedAt ?? ''}:${detail?.executions.length ?? 0}`"
     />
   </JgApprovalDetailShell>
 </template>
@@ -3366,6 +3538,31 @@ small {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-body);
   font-weight: var(--jg-font-weight-medium);
+}
+.execution-vouchers-section {
+  display: grid;
+  gap: var(--jg-space-md);
+  margin-top: var(--jg-space-md);
+}
+.execution-vouchers-section h4 {
+  margin: 0;
+  font-size: var(--jg-font-size-body);
+  font-weight: var(--jg-font-weight-semibold);
+}
+.execution-voucher-preview {
+  display: grid;
+  gap: var(--jg-space-sm);
+  margin-top: var(--jg-space-sm);
+}
+.execution-voucher-preview__head,
+.execution-voucher-preview__load-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-sm);
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
 }
 @media (max-width: 720px) {
   .payment-detail-header { flex-direction: column; }

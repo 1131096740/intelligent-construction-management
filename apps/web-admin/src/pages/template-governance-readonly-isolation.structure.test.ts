@@ -83,7 +83,8 @@ describe("template governance separates public reading and role-bound maintenanc
     expect(templateList).toContain('<ContractRichTemplateStudioPanel v-if="canManageRichTemplates"');
     expect(templateList).toContain('role === "contract_director" || role === "super_admin"');
     for (const source of otherPages) {
-      expect(source).toContain("上线准备期间暂为只读");
+      expect(source).toContain("只读查阅");
+      expect(source).not.toContain("上线准备期间暂为只读");
     }
     for (const wrapper of mutationWrappers) {
       expect(combined).not.toContain(wrapper);

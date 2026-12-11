@@ -659,7 +659,7 @@ const rowColumns = [
   { colKey: "sceneKey", title: "场景", minWidth: 160 },
   { colKey: "values", title: "业务编号", minWidth: 150 },
   { colKey: "occurredAt", title: "发生日期", width: 120 },
-  { colKey: "amountYuan", title: "金额（元）", width: 120 },
+  { colKey: "amountYuan", title: "金额（元）", width: 120, align: "right" as const, className: "jg-money" },
   { colKey: "reviewStatus", title: "复核", width: 90 },
   { colKey: "issues", title: "问题", minWidth: 260 },
   { colKey: "actions", title: "操作", width: 100 }
@@ -668,7 +668,7 @@ const draftColumns = [
   { colKey: "sceneKey", title: "场景", minWidth: 160 },
   { colKey: "businessRef", title: "业务整理编号", minWidth: 150 },
   { colKey: "occurredAt", title: "发生日期", width: 120 },
-  { colKey: "amountYuan", title: "金额（元）", width: 120 },
+  { colKey: "amountYuan", title: "金额（元）", width: 120, align: "right" as const, className: "jg-money" },
   { colKey: "actions", title: "操作", width: 120 }
 ];
 

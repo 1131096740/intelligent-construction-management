@@ -82,6 +82,8 @@ const taskCards = computed(() => selectSpotPaymentTaskCards(
         </div>
         <t-button
           size="small"
+          theme="primary"
+          variant="outline"
           :disabled="!card.presentation.actionable"
           @click="emit('openDetail', card.row.id)"
         >

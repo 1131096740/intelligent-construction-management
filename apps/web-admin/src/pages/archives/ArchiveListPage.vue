@@ -4,37 +4,28 @@
       <template #actions>
         <t-button
           theme="primary"
-          size="small"
+          size="medium"
           :loading="bundleBusy || projectOptionsLoading"
           @click="openProjectBundleDialog"
         >
           打包下载项目档案 (ZIP)
         </t-button>
-        <t-button
-          theme="primary"
-          size="small"
-          @click="openBusinessArchive('/合同管理')"
+        <t-dropdown
+          :options="businessArchiveShortcutOptions"
+          trigger="click"
+          @click="onBusinessArchiveShortcut"
         >
-          去合同归档
-        </t-button>
-        <t-button
-          variant="outline"
-          size="small"
-          @click="openBusinessArchive('/结算管理')"
-        >
-          去结算归档
-        </t-button>
-        <t-button
-          variant="outline"
-          size="small"
-          @click="openBusinessArchive('/付款管理')"
-        >
-          去付款凭证
-        </t-button>
+          <t-button
+            variant="outline"
+            size="medium"
+          >
+            去业务归档
+          </t-button>
+        </t-dropdown>
         <JgBusinessRecordLink
           to="/审计日志"
           appearance="button-outline"
-          size="small"
+          size="medium"
           label="查看下载审计"
         />
       </template>
@@ -52,101 +43,144 @@
             {{ item.value }}
           </strong>
         </div>
-        <details class="archive-rules-toggle">
-          <summary>下载与留痕说明</summary>
-          <div class="archive-rules-body">
-            <p
-              v-for="rule in archiveRules"
-              :key="rule"
+        <div class="archive-rules-toggle">
+          <t-popup
+            trigger="click"
+            placement="bottom-right"
+          >
+            <t-button
+              variant="text"
+              size="small"
             >
-              {{ rule }}
-            </p>
-          </div>
-        </details>
+              下载与留痕说明
+            </t-button>
+            <template #content>
+              <div class="archive-rules-body">
+                <p
+                  v-for="rule in archiveRules"
+                  :key="rule"
+                >
+                  {{ rule }}
+                </p>
+              </div>
+            </template>
+          </t-popup>
+        </div>
       </div>
 
-      <div class="jg-ledger-card__toolbar archive-toolbar">
-        <div class="archive-filter-grid">
-          <label
-            v-for="field in shownFilterFields"
-            :key="field.key"
-            :class="['filter-field', { keyword: field.type === 'keyword' }]"
-          >
-            <span>{{ field.label }}</span>
-            <t-select
-              v-if="field.type === 'select'"
-              v-model="archiveFilters[field.key]"
-              :options="filterOptions(field.key)"
-              :placeholder="field.placeholder"
-              size="small"
-              clearable
-            />
-            <t-date-picker
-              v-else-if="field.type === 'date'"
-              v-model="archiveFilters[field.key]"
-              value-type="YYYY-MM-DD"
-              :placeholder="field.placeholder"
-              size="small"
-              clearable
-            />
+      <JgFilterBar
+        v-model:keyword="archiveFilters.keyword"
+        v-model:expanded="showAllFilters"
+        filter-mode="server"
+        keyword-placeholder="业务编号/文件名称/上传人"
+        keyword-aria-label="资料关键词搜索"
+        :show-search-button="true"
+        :active-filter-count="advancedFilterCount"
+        :has-active-filters="hasActiveFilters"
+        :loading="loading"
+        @search="applyArchiveFilters"
+        @reset="resetArchiveFilters"
+      >
+        <template #primary>
+          <t-select
+            v-model="archiveFilters.project"
+            class="archive-filter-select"
+            :options="filterOptions('project')"
+            placeholder="全部项目"
+            aria-label="按项目筛选"
+            size="medium"
+            clearable
+            @change="applyArchiveFilters"
+          />
+          <t-select
+            v-model="archiveFilters.documentType"
+            class="archive-filter-select"
+            :options="filterOptions('documentType')"
+            placeholder="全部类型"
+            aria-label="按资料类型筛选"
+            size="medium"
+            clearable
+            @change="applyArchiveFilters"
+          />
+        </template>
+        <template #advanced>
+          <label class="filter-field">
+            <span>合同</span>
             <t-input
-              v-else
-              v-model="archiveFilters[field.key]"
-              :placeholder="field.placeholder"
-              size="small"
+              v-model="archiveFilters.contract"
+              placeholder="合同编号或名称"
+              size="medium"
               clearable
               @enter="applyArchiveFilters"
             />
           </label>
-        </div>
-        <div class="archive-toolbar-actions">
-          <div class="filter-actions">
-            <t-button
-              theme="primary"
-              size="small"
-              :loading="loading"
-              @click="applyArchiveFilters"
-            >
-              查询
-            </t-button>
-            <t-button
-              variant="outline"
-              size="small"
-              :disabled="loading"
-              @click="resetArchiveFilters"
-            >
-              重置
-            </t-button>
-            <t-button
-              variant="text"
-              size="small"
-              :aria-expanded="showAllFilters"
-              @click="showAllFilters = !showAllFilters"
-            >
-              {{ showAllFilters ? "收起筛选" : "更多筛选" }}
-            </t-button>
-          </div>
+          <label class="filter-field">
+            <span>单位名称</span>
+            <t-input
+              v-model="archiveFilters.counterparty"
+              placeholder="相对方名称"
+              size="medium"
+              clearable
+              @enter="applyArchiveFilters"
+            />
+          </label>
+          <label class="filter-field">
+            <span>归档状态</span>
+            <t-select
+              v-model="archiveFilters.archiveStatus"
+              :options="filterOptions('archiveStatus')"
+              placeholder="全部状态"
+              size="medium"
+              clearable
+              @change="applyArchiveFilters"
+            />
+          </label>
+          <label class="filter-field">
+            <span>开始日期</span>
+            <t-date-picker
+              v-model="archiveFilters.dateFrom"
+              value-type="YYYY-MM-DD"
+              placeholder="2026-01-01"
+              size="medium"
+              clearable
+              @change="applyArchiveFilters"
+            />
+          </label>
+          <label class="filter-field">
+            <span>结束日期</span>
+            <t-date-picker
+              v-model="archiveFilters.dateTo"
+              value-type="YYYY-MM-DD"
+              placeholder="2026-12-31"
+              size="medium"
+              clearable
+              @change="applyArchiveFilters"
+            />
+          </label>
+        </template>
+        <template #actions>
           <div class="selection-inline">
             <span class="selection-count">已选 {{ selectedRows.length }} 份</span>
-            <t-button
+            <JgActionButton
               theme="primary"
               variant="outline"
-              size="small"
+              size="medium"
               :loading="packageBusy"
-              :disabled="archivePackageSelectionMessage(selectedRows) !== ''"
+              :disabled="Boolean(packageSelectionError)"
+              :disabled-reason="packageSelectionError"
               @click="openPackageDialog"
             >
               打包下载
-            </t-button>
+            </JgActionButton>
           </div>
-        </div>
-        <p
-          v-if="selectedRows.length && archivePackageSelectionMessage(selectedRows)"
-          class="selection-hint"
-        >
-          {{ archivePackageSelectionMessage(selectedRows) }}
-        </p>
-      </div>
+        </template>
+      </JgFilterBar>
+      <p
+        v-if="selectedRows.length && packageSelectionError"
+        class="selection-hint"
+      >
+        {{ packageSelectionError }}
+      </p>
 
       <div
         v-if="message"
@@ -182,7 +216,7 @@
           title="没有符合条件的资料"
         />
         <BusinessRecordCard
-          v-for="row in archiveRows"
+          v-for="row in pagedArchiveRows"
           :key="row.id"
           :title="row.fileSource"
           :context="`${row.documentType} · ${row.project} · ${row.businessRef}`"
@@ -258,7 +292,7 @@
           size="small"
           hover
           :columns="archiveLedgerColumns"
-          :data="archiveRows"
+          :data="pagedArchiveRows"
           :selected-row-keys="selectedRowKeys"
           empty="没有符合条件的资料，请调整筛选条件或回到业务单据补齐附件。"
           :loading="loading"
@@ -329,6 +363,20 @@
           </template>
         </t-table>
       </div>
+
+      <div
+        v-if="archiveRows.length > pageSize"
+        class="archive-pagination"
+      >
+        <t-pagination
+          :current="currentPage"
+          :page-size="pageSize"
+          :total="archiveRows.length"
+          size="small"
+          :show-page-size="false"
+          @change="handlePageChange"
+        />
+      </div>
     </section>
 
     <t-dialog
@@ -398,6 +446,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef } from "vue";
+import type { DropdownOption } from "tdesign-vue-next";
 import { downloadContractArchiveBundle, downloadProjectArchiveBundle, getArchiveBundleCapability } from "../../api/archive-bundle.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { useRoute, useRouter } from "vue-router";
@@ -412,20 +461,24 @@ import {
 } from "../../api/core-flow-read.api";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar from "../../components/JgFilterBar.vue";
 import { useCompactContainer } from "../../composables/useCompactViewport";
 import { resolveArchiveBusinessRecordRoute } from "../../lib/business-record-route";
 import { openRouteInNewTab, openUrlInNewTab } from "../../lib/new-tab-navigation";
 import ArchiveFileActions from "./ArchiveFileActions.vue";
 import type { ArchiveLedgerRow, ArchiveTone } from "./archive-list.config";
 import {
-  archiveFilterFields,
+  ARCHIVE_DEFAULT_DOCUMENT_TYPES,
+  ARCHIVE_DEFAULT_STATUSES,
   archiveLedgerColumns,
   archivePackageConfirmMessage,
   archivePackageSelectionMessage,
   archivePackageSuccessMessage,
   archiveRules,
   archiveSummaryItems,
+  buildArchiveSelectOptions,
   emptyArchiveLedgerFilters
 } from "./archive-list.config";
 
@@ -458,11 +511,41 @@ const archivePackageAction = shallowRef<{
 } | null>(null);
 const archiveFilters = reactive(emptyArchiveLedgerFilters());
 const showAllFilters = ref(false);
-const shownFilterFields = computed(() => {
-  const primary = ["project", "documentType", "keyword"];
-  return showAllFilters.value
-    ? archiveFilterFields
-    : archiveFilterFields.filter(field => primary.includes(field.key) || archiveFilters[field.key]);
+const currentPage = ref(1);
+const pageSize = ref(20);
+const allProjectNames = ref<string[]>([]);
+const seenProjectNames = ref<string[]>([]);
+const seenDocumentTypes = ref<string[]>([]);
+const seenArchiveStatuses = ref<string[]>([]);
+
+const businessArchiveShortcutOptions: DropdownOption[] = [
+  { content: "去合同归档", value: "/合同工作台" },
+  { content: "去结算归档", value: "/结算工作台" },
+  { content: "去付款凭证", value: "/付款管理" }
+];
+
+const advancedFilterCount = computed(() =>
+  [
+    archiveFilters.contract,
+    archiveFilters.counterparty,
+    archiveFilters.archiveStatus,
+    archiveFilters.dateFrom,
+    archiveFilters.dateTo
+  ].filter((value) => Boolean(value && value.trim())).length
+);
+
+const hasActiveFilters = computed(() =>
+  Boolean(
+    archiveFilters.project.trim() ||
+    archiveFilters.documentType.trim() ||
+    archiveFilters.keyword.trim() ||
+    advancedFilterCount.value > 0
+  )
+);
+
+const pagedArchiveRows = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value;
+  return archiveRows.value.slice(start, start + pageSize.value);
 });
 const summary = ref({
   total: 0,
@@ -485,10 +568,24 @@ const summaryValues = computed(() => {
 const selectedRows = computed(() =>
   archiveRows.value.filter((row) => selectedRowKeys.value.includes(row.id))
 );
+const packageSelectionError = computed(() =>
+  archivePackageSelectionMessage(selectedRows.value)
+);
+
+async function loadFilterProjectOptions() {
+  try {
+    const projects = await fetchProjects();
+    allProjectNames.value = projects
+      .map((project) => project.name.trim())
+      .filter(Boolean);
+  } catch {
+    // Keep any options discovered from archive rows when project list fails.
+  }
+}
 
 onMounted(() => {
   applyRouteProjectFilter(route.query.project);
-  void loadArchives();
+  void Promise.all([loadFilterProjectOptions(), loadArchives()]);
 });
 
 function showNotice(text: string, tone: "success" | "danger" | "default" = "default") {
@@ -501,6 +598,12 @@ function openBusinessArchive(path: string) {
   openRouteInNewTab(router, project ? `${path}?project=${encodeURIComponent(project)}` : path);
 }
 
+function onBusinessArchiveShortcut(option: DropdownOption) {
+  if (typeof option.value === "string" && option.value) {
+    openBusinessArchive(option.value);
+  }
+}
+
 function applyRouteProjectFilter(value: unknown) {
   if (typeof value !== "string" || !value.trim()) {
     return;
@@ -509,15 +612,33 @@ function applyRouteProjectFilter(value: unknown) {
 }
 
 function filterOptions(key: keyof typeof archiveFilters) {
-  if (key !== "project" && key !== "documentType" && key !== "archiveStatus") return [];
-  const selected = archiveFilters[key];
-  const values = [...new Set(
-    archiveRows.value
-      .map((row) => (key === "project" ? row.project : key === "documentType" ? row.documentType : row.archiveStatus))
-      .filter(Boolean)
-  )];
-  if (selected && !values.includes(selected)) values.unshift(selected);
-  return values.map((value) => ({ label: value, value }));
+  if (key === "project") {
+    return buildArchiveSelectOptions(
+      allProjectNames.value,
+      seenProjectNames.value,
+      archiveFilters.project
+    );
+  }
+  if (key === "documentType") {
+    return buildArchiveSelectOptions(
+      ARCHIVE_DEFAULT_DOCUMENT_TYPES,
+      seenDocumentTypes.value,
+      archiveFilters.documentType
+    );
+  }
+  if (key === "archiveStatus") {
+    return buildArchiveSelectOptions(
+      ARCHIVE_DEFAULT_STATUSES,
+      seenArchiveStatuses.value,
+      archiveFilters.archiveStatus
+    );
+  }
+  return [];
+}
+
+function handlePageChange(pageInfo: { current: number; pageSize: number }) {
+  currentPage.value = pageInfo.current;
+  pageSize.value = pageInfo.pageSize;
 }
 
 function onSelectChange(keys: Array<string | number>) {
@@ -547,6 +668,10 @@ async function loadArchives() {
       keyword: archiveFilters.keyword
     });
     archiveRows.value = result.rows;
+    currentPage.value = 1;
+    seenProjectNames.value = [...new Set([...seenProjectNames.value, ...result.rows.map((row) => row.project).filter(Boolean)])];
+    seenDocumentTypes.value = [...new Set([...seenDocumentTypes.value, ...result.rows.map((row) => row.documentType).filter(Boolean)])];
+    seenArchiveStatuses.value = [...new Set([...seenArchiveStatuses.value, ...result.rows.map((row) => row.archiveStatus).filter(Boolean)])];
     summary.value = result.summary;
     selectedRowKeys.value = selectedRowKeys.value.filter((key) =>
       result.rows.some((row) => row.id === key)
@@ -769,48 +894,20 @@ function statusTagTheme(tone: ArchiveTone) {
 
 .archive-rules-toggle {
   margin-inline-start: auto;
-  position: relative;
-  font-size: 12px;
-  color: var(--jg-color-text-secondary);
-}
-
-.archive-rules-toggle summary {
-  cursor: pointer;
-  color: var(--jg-brand);
-  list-style: none;
 }
 
 .archive-rules-body {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 20;
   width: min(360px, 86vw);
-  padding: 12px 14px;
-  border: 1px solid var(--jg-border);
-  border-radius: 4px;
-  background: var(--jg-bg-panel);
+  padding: var(--jg-space-xs);
   color: var(--jg-color-text-secondary);
   display: grid;
   gap: 6px;
 }
 
-.archive-rules-body p { margin: 0; line-height: 1.5; }
+.archive-rules-body p { margin: 0; line-height: 1.5; font-size: var(--jg-font-size-meta); }
 
-.archive-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 10px 16px;
-}
-
-.archive-filter-grid {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px 12px;
-  flex: 1 1 560px;
+.archive-filter-select {
+  width: 180px;
 }
 
 .filter-field {
@@ -819,18 +916,8 @@ function statusTagTheme(tone: ArchiveTone) {
   min-width: 0;
   flex: 0 1 200px;
 }
-.filter-field.keyword { flex: 1 1 240px; max-width: 300px; }
 .filter-field span { font-size: 12px; color: var(--jg-color-text-secondary); }
 
-.archive-toolbar-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-
-.filter-actions,
 .selection-inline {
   display: flex;
   flex-wrap: wrap;
@@ -846,8 +933,16 @@ function statusTagTheme(tone: ArchiveTone) {
 
 .selection-hint {
   margin: 0;
+  padding: 6px 16px 10px;
   font-size: 12px;
   color: var(--jg-color-text-secondary);
+}
+
+.archive-pagination {
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 16px;
+  border-top: 1px solid var(--jg-border);
 }
 
 .archive-row-actions {

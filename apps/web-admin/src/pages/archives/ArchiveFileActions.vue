@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { archiveDownloadActionDisabledReason, archiveFileCanPreview, type ArchiveLedgerRow } from "./archive-list.config";
+import JgActionButton from "../../components/JgActionButton.vue";
+import {
+  archiveDownloadActionDisabledReason,
+  archiveFileCanPreview,
+  type ArchiveLedgerRow
+} from "./archive-list.config";
 
 defineProps<{ row: ArchiveLedgerRow; busy: boolean }>();
 const emit = defineEmits<{ open: [mode: "preview" | "download"] }>();
@@ -7,37 +12,29 @@ const emit = defineEmits<{ open: [mode: "preview" | "download"] }>();
 
 <template>
   <div class="archive-file-actions">
-    <t-button
+    <JgActionButton
       v-if="archiveFileCanPreview(row)"
       variant="text"
       theme="primary"
+      size="small"
       :disabled="!row.canDownload || busy"
+      :disabled-reason="!row.canDownload ? archiveDownloadActionDisabledReason(row) : ''"
+      :aria-label="!row.canDownload ? `预览：${archiveDownloadActionDisabledReason(row)}` : '预览'"
       @click="emit('open', 'preview')"
     >
       预览
-    </t-button>
-    <t-tooltip
-      v-if="!row.canDownload"
-      :content="archiveDownloadActionDisabledReason(row)"
-    >
-      <t-button
-        variant="text"
-        theme="primary"
-        :aria-label="`下载：${archiveDownloadActionDisabledReason(row)}`"
-        disabled
-      >
-        下载
-      </t-button>
-    </t-tooltip>
-    <t-button
-      v-else
+    </JgActionButton>
+    <JgActionButton
       variant="text"
       theme="primary"
-      :disabled="busy"
+      size="small"
+      :disabled="!row.canDownload || busy"
+      :disabled-reason="!row.canDownload ? archiveDownloadActionDisabledReason(row) : ''"
+      :aria-label="!row.canDownload ? `下载：${archiveDownloadActionDisabledReason(row)}` : '下载'"
       @click="emit('open', 'download')"
     >
       下载
-    </t-button>
+    </JgActionButton>
   </div>
 </template>
 

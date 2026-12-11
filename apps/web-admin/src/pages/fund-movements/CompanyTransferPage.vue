@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import ApprovalDocumentDownload from "../../components/approval/ApprovalDocumentDownload.vue";
 import {computed,onBeforeUnmount,reactive,ref,watch} from "vue";
+import type { UploadFile } from "tdesign-vue-next";
 import {useRoute,useRouter} from "vue-router";
 import { useAuthStore } from "../../auth/auth.store";
+import DurableFilePicker from "../../components/DurableFilePicker.vue";
 import MultiDutySmsStatusPanel from "../../components/MultiDutySmsStatusPanel.vue";
 import BusinessStatusSummary from "../../components/BusinessStatusSummary.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
@@ -33,7 +35,10 @@ const isTransferDetail = computed(() => route.query.recordId !== undefined || ro
 const detail = ref<TransferRow | null>(null);
 const detailLoading = ref(false);
 const detailError = ref("");
-const transferFileInput = ref<HTMLInputElement>();
+const transferEvidencePicker = ref<InstanceType<typeof DurableFilePicker>>();
+const transferEvidenceFiles = ref<UploadFile[]>([]);
+const transferEvidenceScope = `company-transfer:${crypto.randomUUID()}`;
+const runTransferAttachmentMutation = async (task: () => Promise<void>) => { await task(); };
 const visibleRows = computed(() => isTransferDetail.value ? (detail.value ? [detail.value] : []) : data.value?.rows ?? []);
 const ledgerLink = computed(() => {
   const query = { ...route.query };
@@ -235,7 +240,12 @@ async function loadTransferDetail() {
 }
 function originalChanged(){const legacy=data.value?.legacyOptions.find(r=>`${r.legacyType}:${r.id}`===form.original);if(legacy)Object.assign(form,{sourceCompanyId:legacy.sourceCompanyId,destinationCompanyId:legacy.destinationCompanyId,repaymentDebtorCompanyId:legacy.sourceCompanyId,sourceProjectId:legacy.sourceProjectId,destinationProjectId:legacy.destinationProjectId});const [kind,id]=form.original.split(":");const loan=data.value?.originalLoans.find(r=>r.id===id),proxy=data.value?.originalProxies.find(r=>r.id===id);if(kind==="loan"&&loan)Object.assign(form,{sourceCompanyId:loan.destinationCompanyId,destinationCompanyId:loan.sourceCompanyId,repaymentDebtorCompanyId:loan.destinationCompanyId,sourceProjectId:loan.destinationProjectId??"",destinationProjectId:loan.sourceProjectId??""});if(kind==="proxy"&&proxy)Object.assign(form,{sourceCompanyId:proxy.source.debtor.id,destinationCompanyId:proxy.source.actualPayer.id,repaymentDebtorCompanyId:proxy.source.debtor.id,sourceProjectId:proxy.projectId,destinationProjectId:proxy.projectId});}
 async function start(action:string,row:TransferRow|null=null,fromOriginal=false){if(action==="create")transferLeaveGuard.resetSubmitted();fixedOriginal.value=fromOriginal;approvalDuty.value=null;selected.value=row;password.value="";comment.value="";bank.value="";outgoing.value="";file.value=null;fileId.value="";form.sourceAccount="";form.destinationAccount="";key=crypto.randomUUID();mode.value=action;if(row&&["outgoing","incoming","returned","settled_return"].includes(action)){try{banks.value=await fetchCompanyTransferBanks(row.id,action);}catch(e){error.value=formatUnknownApiError(e,"银行流水读取失败");}}}
-function choose(e:Event){file.value=(e.target as HTMLInputElement).files?.[0]??null;fileId.value="";}
+function onTransferEvidenceFilesChange(files: UploadFile[]) {
+  transferEvidenceFiles.value = files;
+  const latest = files[files.length - 1]?.raw;
+  file.value = latest instanceof File ? latest : null;
+  fileId.value = "";
+}
 async function save() {
   if (busy.value) return;
   busy.value = true;
@@ -581,12 +591,17 @@ async function downloadPrivateFileByTicketWithCapability(arg0: Parameters<typeof
             <t-form-item label="申请金额（元）"><t-input v-model="form.amountYuan" /></t-form-item>
             <t-form-item label="用途和依据"><t-textarea v-model="form.reason" /></t-form-item>
             <t-form-item label="申请依据附件">
-              <span class="jg-file-trigger">
-                <!-- ui-rules-ignore: native-file-input; private transfer evidence picker. -->
-                <input ref="transferFileInput" type="file" hidden aria-label="上传互转申请依据" accept=".pdf,.png,.jpg,.jpeg" :disabled="busy" @change="choose">
-                <t-button variant="outline" size="small" :disabled="busy" @click="transferFileInput?.click()">选择互转申请依据</t-button>
-                <span v-if="file" class="jg-file-trigger__hint">{{ file.name }}</span>
-              </span>
+              <DurableFilePicker
+                ref="transferEvidencePicker"
+                :model-value="transferEvidenceFiles"
+                :owner="auth.user?.id || 'company-transfer'"
+                :scope="transferEvidenceScope"
+                accept=".pdf,.png,.jpg,.jpeg,.webp"
+                :limit-bytes="20 * 1024 * 1024"
+                :disabled="busy"
+                :run-mutation="runTransferAttachmentMutation"
+                @update:model-value="onTransferEvidenceFilesChange"
+              />
             </t-form-item>
           </template>
           <template v-else-if="['approve','reject','withdraw'].includes(mode)">

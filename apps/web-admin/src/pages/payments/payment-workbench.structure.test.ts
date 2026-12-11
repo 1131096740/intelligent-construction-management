@@ -19,7 +19,7 @@ describe("payment workbench structure", () => {
     expect(workbench).toContain('id="create-payment-title"');
     expect(workbench).toContain("新建付款申请");
     expect(ledger).toContain('title="付款台账"');
-    expect(ledger).toContain("<h2>付款记录</h2>");
+    expect(ledger).toContain('title="付款记录"');
     expect(ledger).toContain('path: "/付款工作台/新建"');
     expect(ledger).not.toContain("createPaymentRequest");
     expect(ledger).not.toContain("createForm");
@@ -109,10 +109,10 @@ describe("payment workbench structure", () => {
 
   it("uses the server-owned payment lifecycle views and detail CAS action", () => {
     expect(ledger).toContain("fetchPaymentLifecycleLedger");
-    expect(ledger).toContain('value="formal_ledger"');
-    expect(ledger).toContain('value="my_drafts"');
-    expect(ledger).toContain('value="returned_for_revision"');
-    expect(ledger).toContain('value="ended"');
+    expect(ledger).toContain('value: "formal_ledger"');
+    expect(ledger).toContain('value: "my_drafts"');
+    expect(ledger).toContain('value: "returned_for_revision"');
+    expect(ledger).toContain('value: "ended"');
     expect(ledger).toContain("不保存服务端草稿");
     expect(ledger).toContain("<t-pagination");
     expect(detail).toContain("<BusinessDraftAction");

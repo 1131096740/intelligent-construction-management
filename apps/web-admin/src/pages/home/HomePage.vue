@@ -25,93 +25,100 @@
     />
 
     <template v-else-if="workItems">
-      <section
+      <JgLedgerCard
+        id="work-items-panel"
+        :active-tab="activeQueue"
         class="work-items-panel"
-        :class="'jg-ledger-card'"
+        :tabs="workItemTabs"
+        title="工作项台账"
+        :count-text="!loading && hasActiveFilters ? `筛选命中 ${visibleRows.length} 项` : ''"
         aria-label="工作项台账"
+        @update:active-tab="(value) => { activeQueue = value as typeof activeQueue; }"
       >
-        <div class="jg-ledger-card__tabs">
-          <nav class="work-items-tabs" :class="'jg-ledger-card__tab-list'" aria-label="工作项队列">
-            <t-button
-              v-for="queue in queues"
-              :key="queue.id"
-              variant="text"
-              :aria-pressed="activeQueue === queue.id"
-              @click="activeQueue = queue.id"
-            >
-              {{ queue.tabLabel }}
-            </t-button>
-          </nav>
-          <div class="work-items-panel__meta">
-            <h2 class="work-items-heading">工作项台账</h2>
-            <span v-if="!loading" class="work-items-count">共 {{ visibleRows.length }} 项</span>
-          </div>
-        </div>
-
-        <div id="work-items-panel" class="work-items-filter jg-ledger-card__toolbar" role="group" aria-label="工作项筛选">
-          <t-select v-model="filters.project" aria-label="项目" :options="filterOptions.project" />
-          <t-select v-model="filters.businessType" aria-label="业务类型" :options="filterOptions.businessType" />
-          <div class="filter-search">
-            <t-input
-              v-model="filters.keyword"
-              clearable
-              aria-label="搜索工作项"
-              placeholder="搜索工作项、单号或签约方"
-            />
-            <t-button
-              variant="outline"
-              aria-controls="home-extra-filters"
-              :aria-expanded="showAllFilters"
-              @click="showAllFilters = !showAllFilters"
-            >
-              {{ showAllFilters ? "收起筛选" : "更多筛选" }}
-            </t-button>
-            <t-button variant="text" @click="resetFilters">重置</t-button>
-          </div>
-          <div
-            v-if="showAllFilters || filters.group || filters.status || filters.sort !== 'blocker'"
-            id="home-extra-filters"
-            class="extra-filters"
+        <template #toolbar>
+          <JgFilterBar
+            v-model:keyword="filters.keyword"
+            v-model:expanded="showAllFilters"
+            filter-mode="client-all"
+            embedded
+            keyword-placeholder="搜索工作项、单号或签约方"
+            keyword-aria-label="搜索工作项"
+            :active-filter-count="activeAdvancedFilterCount"
+            :active-chips="activeFilterChips"
+            :has-active-filters="hasActiveFilters"
+            :show-reset="true"
+            @reset="resetFilters"
+            @remove-chip="removeFilterChip"
           >
-            <label v-if="showAllFilters || filters.group" class="filter-field">
-              <span class="jg-field-label">分组</span>
-              <t-select v-model="filters.group" :options="filterOptions.group" />
-            </label>
-            <label v-if="showAllFilters || filters.status" class="filter-field">
-              <span class="jg-field-label">状态</span>
-              <t-select v-model="filters.status" :options="filterOptions.status" />
-            </label>
-            <label v-if="showAllFilters || filters.sort !== 'blocker'" class="filter-field">
-              <span class="jg-field-label">排序</span>
-              <t-select v-model="filters.sort" :options="sortOptions" />
-            </label>
-            <HomeActionGroups
-              v-if="showAllFilters && actionGroups.length"
-              class="home-action-groups"
-              :groups="actionGroups"
-              @open="go"
-              @view-all="viewGroup"
-            />
-          </div>
-        </div>
+            <template #primary>
+              <div class="home-filter-select">
+                <t-select
+                  v-model="filters.project"
+                  size="medium"
+                  filterable
+                  aria-label="项目"
+                  :options="filterOptions.project"
+                />
+              </div>
+              <div class="home-filter-select">
+                <t-select
+                  v-model="filters.businessType"
+                  size="medium"
+                  aria-label="业务类型"
+                  :options="filterOptions.businessType"
+                />
+              </div>
+            </template>
+            <template #advanced>
+              <label class="home-advanced-field">
+                <span class="jg-field-label">分组</span>
+                <t-select
+                  v-model="filters.group"
+                  size="medium"
+                  :options="filterOptions.group"
+                />
+              </label>
+              <label class="home-advanced-field">
+                <span class="jg-field-label">状态</span>
+                <t-select
+                  v-model="filters.status"
+                  size="medium"
+                  :options="filterOptions.status"
+                />
+              </label>
+              <label class="home-advanced-field">
+                <span class="jg-field-label">排序</span>
+                <t-select
+                  v-model="filters.sort"
+                  size="medium"
+                  :options="sortOptions"
+                />
+              </label>
+            </template>
+          </JgFilterBar>
+        </template>
 
-        <t-alert
-          v-if="activeQueueModel?.truncated"
-          class="work-items-panel__banner"
-          theme="info"
-          title="草稿较多"
-          :message="queueTruncationMessage"
-        />
-
-        <div
-          v-if="activeQueue === 'drafts'"
-          class="draft-aging-filter"
+        <template
+          v-if="activeQueueModel?.truncated || activeQueue === 'drafts'"
+          #banners
         >
-          <t-checkbox v-model="showStaleDrafts">
-            显示 90 天以上草稿
-          </t-checkbox>
-          <span>长期草稿只提示和折叠，系统不会自动删除。</span>
-        </div>
+          <t-alert
+            v-if="activeQueueModel?.truncated"
+            class="work-items-panel__banner"
+            theme="info"
+            title="草稿较多"
+            :message="queueTruncationMessage"
+          />
+          <div
+            v-if="activeQueue === 'drafts'"
+            class="draft-aging-filter"
+          >
+            <t-checkbox v-model="showStaleDrafts">
+              显示 90 天以上草稿
+            </t-checkbox>
+            <span>长期草稿只提示和折叠，系统不会自动删除。</span>
+          </div>
+        </template>
 
         <EmptyBusinessState
           v-if="!visibleRows.length && !loading"
@@ -166,63 +173,75 @@
           </article>
         </div>
 
-        <template v-else>
-          <t-table
-            class="jg-desktop-record-list jg-table-region jg-ledger-card__table"
-            row-key="id"
-            size="small"
-            :columns="columns"
-            :data="visibleRows"
-            empty-cell-text="—"
-            :loading="loading"
-            table-layout="fixed"
-            :max-height="visibleRows.length >= 60 ? 640 : undefined"
-            :scroll="{ type: 'virtual', rowHeight: 54, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
-          >
-            <template #statusLabel="{ row }">
-              <t-tag size="small" variant="light" :theme="row.statusTone">{{ row.statusLabel }}</t-tag>
-            </template>
-            <template #title="{ row }">
-              <strong class="home-table-title">{{ row.title }}</strong>
-            </template>
-            <template #businessCode="{ row }">
+        <t-table
+          v-else
+          class="jg-desktop-record-list jg-table-region jg-ledger-card__table"
+          row-key="id"
+          size="small"
+          :columns="columns"
+          :data="visibleRows"
+          empty-cell-text="—"
+          :loading="loading"
+          table-layout="fixed"
+          :max-height="visibleRows.length >= 60 ? 640 : undefined"
+          :scroll="{ type: 'virtual', rowHeight: 54, bufferSize: 20, threshold: 60, isFixedRowHeight: false }"
+        >
+          <template #statusLabel="{ row }">
+            <t-tag size="small" variant="light" :theme="row.statusTone">{{ row.statusLabel }}</t-tag>
+          </template>
+          <template #title="{ row }">
+            <strong class="home-table-title">{{ row.title }}</strong>
+          </template>
+          <template #businessCode="{ row }">
+            <JgBusinessRecordLink
+              class="home-table-code"
+              :to="row.targetPath"
+              :label="row.businessCode"
+              mono
+              :new-tab="true"
+            />
+          </template>
+          <template #contractRelationshipLabel="{ row }">{{ row.contractRelationshipLabel || "—" }}</template>
+          <template #amountText="{ row }">
+            <strong class="home-table-amount">{{ row.amountText || "—" }}</strong>
+          </template>
+          <template #currentNode="{ row }">{{ row.currentNode || "—" }}</template>
+          <template #operation="{ row }">
+            <div class="home-table-actions">
               <JgBusinessRecordLink
-                class="home-table-code"
-                :to="row.targetPath"
-                :label="row.businessCode"
-                mono
                 :new-tab="true"
+                :to="row.targetPath"
+                size="small"
+                :label="row.nextAction"
               />
-            </template>
-            <template #contractRelationshipLabel="{ row }">{{ row.contractRelationshipLabel || "—" }}</template>
-            <template #amountText="{ row }">
-              <strong class="home-table-amount">{{ row.amountText || "—" }}</strong>
-            </template>
-            <template #currentNode="{ row }">{{ row.currentNode || "—" }}</template>
-            <template #operation="{ row }">
-              <div class="home-table-actions">
-                <JgBusinessRecordLink
-                  :new-tab="true"
-                  :to="row.targetPath"
-                  :label="row.nextAction"
-                />
-                <t-button
-                  v-if="deletableDraftIdOf(row)"
-                  size="small"
-                  variant="text"
-                  theme="danger"
-                  @click="requestDeleteDraft(row)"
-                >
-                  删除
-                </t-button>
-              </div>
-            </template>
-          </t-table>
-          <div v-if="visibleRows.length" class="jg-ledger-card__footer work-items-footer">
-            <span>共 {{ visibleRows.length }} 条工作项</span>
-          </div>
+              <t-button
+                v-if="deletableDraftIdOf(row)"
+                size="small"
+                variant="text"
+                theme="danger"
+                @click="requestDeleteDraft(row)"
+              >
+                删除
+              </t-button>
+            </div>
+          </template>
+        </t-table>
+
+        <template
+          v-if="!isCompact && visibleRows.length"
+          #footer
+        >
+          <span>共 {{ visibleRows.length }} 条工作项</span>
         </template>
-      </section>
+      </JgLedgerCard>
+
+      <HomeActionGroups
+        v-if="actionGroups.length"
+        class="home-action-groups"
+        :groups="actionGroups"
+        @open="go"
+        @view-all="viewGroup"
+      />
 
       <HomeProjectSection
         :projects="projects"
@@ -301,6 +320,9 @@ import BusinessLauncher from "../../components/BusinessLauncher.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import EmptyBusinessState from "../../components/EmptyBusinessState.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
+import JgFilterBar, { type JgFilterChip } from "../../components/JgFilterBar.vue";
+import JgLedgerCard from "../../components/JgLedgerCard.vue";
+import type { JgLedgerCardTab } from "../../components/jg-ledger-card.config";
 import {
   createReturnFocusRefreshController,
   openRouteInNewTab
@@ -355,16 +377,16 @@ const deleteDraftDialogVisible = computed({
 const homeSyncSenderId = `home-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 const columns: PrimaryTableCol<HomeWorkItemRow>[] = [
-  { colKey: "statusLabel", title: "状态", width: 72 },
-  { colKey: "title", title: "工作项" },
-  { colKey: "businessCode", title: "业务编号", width: 120 },
-  { colKey: "projectName", title: "项目", width: 140 },
-  { colKey: "contractRelationshipLabel", title: "合同分类", width: 92 },
-  { colKey: "businessTypeLabel", title: "业务类型", width: 94 },
-  { colKey: "amountText", title: "金额/数量", width: 120, align: "right" },
-  { colKey: "currentNode", title: "当前办理" },
+  { colKey: "statusLabel", title: "状态", width: 84 },
+  { colKey: "title", title: "工作项", minWidth: 180, ellipsis: true },
+  { colKey: "businessCode", title: "业务编号", width: 176, ellipsis: true },
+  { colKey: "projectName", title: "项目", width: 164, ellipsis: true },
+  { colKey: "contractRelationshipLabel", title: "合同分类", width: 96 },
+  { colKey: "businessTypeLabel", title: "业务类型", width: 96 },
+  { colKey: "amountText", title: "金额/数量", width: 128, align: "right" },
+  { colKey: "currentNode", title: "当前办理", minWidth: 140, ellipsis: true },
   { colKey: "stayedText", title: "停留时间", width: 86 },
-  { colKey: "operation", title: "操作", width: 136, align: "right" }
+  { colKey: "operation", title: "操作", width: 136, align: "right", fixed: "right" }
 ];
 const sortOptions = [
   { label: "阻塞优先", value: "blocker" },
@@ -374,6 +396,62 @@ const sortOptions = [
 ];
 
 const queues = computed(() => toWorkItemQueues(workItems.value));
+const workItemTabs = computed<JgLedgerCardTab[]>(() =>
+  queues.value.map((queue) => ({
+    value: queue.id,
+    label: queue.tabLabel
+  }))
+);
+const activeAdvancedFilterCount = computed(() => {
+  let count = 0;
+  if (filters.group) count += 1;
+  if (filters.status) count += 1;
+  if (filters.sort !== "blocker") count += 1;
+  return count;
+});
+const hasActiveFilters = computed(() =>
+  Boolean(
+    filters.keyword.trim() ||
+    filters.project ||
+    filters.businessType ||
+    activeAdvancedFilterCount.value > 0
+  )
+);
+const activeFilterChips = computed<JgFilterChip[]>(() => {
+  const chips: JgFilterChip[] = [];
+  if (filters.keyword.trim()) {
+    chips.push({ key: "keyword", label: "关键词", valueLabel: filters.keyword.trim() });
+  }
+  if (filters.project) {
+    chips.push({ key: "project", label: "项目", valueLabel: filters.project });
+  }
+  if (filters.businessType) {
+    const label = filterOptions.value.businessType.find((o) => o.value === filters.businessType)?.label ?? filters.businessType;
+    chips.push({ key: "businessType", label: "业务类型", valueLabel: label });
+  }
+  if (filters.group) {
+    const label = filterOptions.value.group.find((o) => o.value === filters.group)?.label ?? filters.group;
+    chips.push({ key: "group", label: "分组", valueLabel: label });
+  }
+  if (filters.status) {
+    const label = filterOptions.value.status.find((o) => o.value === filters.status)?.label ?? filters.status;
+    chips.push({ key: "status", label: "状态", valueLabel: label });
+  }
+  if (filters.sort !== "blocker") {
+    const label = sortOptions.find((o) => o.value === filters.sort)?.label ?? filters.sort;
+    chips.push({ key: "sort", label: "排序", valueLabel: label });
+  }
+  return chips;
+});
+
+function removeFilterChip(key: string) {
+  if (key === "keyword") filters.keyword = "";
+  else if (key === "project") filters.project = "";
+  else if (key === "businessType") filters.businessType = "";
+  else if (key === "group") filters.group = "";
+  else if (key === "status") filters.status = "";
+  else if (key === "sort") filters.sort = "blocker";
+}
 const activeQueueModel = computed(() =>
   queues.value.find((queue) => queue.id === activeQueue.value) ?? null
 );
@@ -584,6 +662,15 @@ onMounted(() => {
   gap: var(--jg-space-lg-plus);
 }
 .home-page :deep(.business-page-header__actions:empty) { display: none; }
+.home-filter-select {
+  flex: 0 1 176px;
+  min-width: 148px;
+}
+.home-advanced-field {
+  display: grid;
+  gap: var(--jg-space-xs);
+  min-width: 164px;
+}
 .work-items-panel__meta {
   display: inline-flex;
   align-items: center;

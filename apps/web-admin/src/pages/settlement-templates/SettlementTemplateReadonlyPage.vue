@@ -5,6 +5,12 @@
       :description="isLegacyCreateLink ? undefined : detail?.template.code ?? '查看已发布结算模板'"
     >
       <template #actions>
+        <t-tag
+          size="small"
+          variant="light"
+        >
+          只读查阅
+        </t-tag>
         <t-button
           variant="outline"
           size="small"
@@ -17,15 +23,10 @@
     <t-alert
       v-if="isLegacyCreateLink"
       theme="info"
-      title="首次上线期间不开放新建结算模板。"
-      message="可从结算模板库查看已发布版本。"
+      title="请前往结算模板工作台新建"
+      message="可从结算模板库查看已发布版本，或前往结算模板工作台创建草稿。"
     />
     <template v-else>
-      <t-alert
-        theme="info"
-        title="上线准备期间暂为只读"
-        message="本页提供已发布版本的兼容范围、检查结果和样张留存状态。"
-      />
       <t-alert
         v-if="message"
         theme="error"

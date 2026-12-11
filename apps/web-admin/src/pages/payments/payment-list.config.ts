@@ -162,10 +162,20 @@ export const affiliatePaymentCreateSourceOptions: PaymentCreateSourceOption[] = 
   { value: "affiliate_direct_payment", label: "表外通用直接付款（无结算）" }
 ];
 
+export const defaultPaymentLedgerColumnKeys = [
+  "paymentNo",
+  "counterparty",
+  "project",
+  "requestedAmount",
+  "paidAmountCents",
+  "approvalStatus",
+  "paymentStatus"
+] as const;
+
 export const paymentLedgerColumns: PrimaryTableCol<PaymentLedgerRow>[] = [
   { colKey: "counterparty", title: "相对方（乙方）", minWidth: 160, ellipsis: true },
   { colKey: "signingParty", title: "我方付款主体（甲方）", minWidth: 176, ellipsis: true },
-  { colKey: "paymentNo", title: "付款编号", width: 168, minWidth: 168 },
+  { colKey: "paymentNo", title: "付款编号", width: 184, minWidth: 184, ellipsis: true },
   { colKey: "project", title: "项目", minWidth: 180, ellipsis: true },
   { colKey: "contractName", title: "合同名称", minWidth: 180, ellipsis: true },
   { colKey: "paymentMatter", title: "付款事由", minWidth: 180, ellipsis: true },

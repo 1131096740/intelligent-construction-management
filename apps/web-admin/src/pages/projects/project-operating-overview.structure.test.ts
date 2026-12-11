@@ -1,33 +1,65 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { runInNewContext } from "node:vm";
-import { computed } from "vue";
 import { describe, expect, it } from "vitest";
-import { centsTextToYuanText } from "../../lib/money";
+import { buildProfitAndLossItems } from "./project-operating-metrics";
 
-const source = readFileSync(
-  fileURLToPath(new URL("./ProjectOperatingOverviewPage.vue", import.meta.url)),
-  "utf8"
-);
+const readLocal = (relativePath: string) =>
+  readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
+
+const source = readLocal("./ProjectOperatingOverviewPage.vue");
+const metricsSource = readLocal("./project-operating-metrics.ts");
+const executivePanelSource = readLocal("./components/ProjectExecutiveSummaryPanel.vue");
+const drilldownPanelSource = readLocal("./components/ProjectContractDrilldownTable.vue");
+const costAttributionPanelSource = readLocal("./components/ProjectPublicCashCostAttributionPanel.vue");
+const operationsTabSource = readLocal("./components/ProjectUpstreamAndExpenseTab.vue");
+
+const allOperatingVueSources = [
+  { name: "ProjectOperatingOverviewPage.vue", content: source },
+  { name: "ProjectExecutiveSummaryPanel.vue", content: executivePanelSource },
+  { name: "ProjectContractDrilldownTable.vue", content: drilldownPanelSource },
+  { name: "ProjectPublicCashCostAttributionPanel.vue", content: costAttributionPanelSource },
+  { name: "ProjectUpstreamAndExpenseTab.vue", content: operationsTabSource }
+];
 
 describe("project operating overview structure", () => {
+  it("eliminates all native HTML form/table controls and hardcoded colors across the page and extracted panels", () => {
+    for (const file of allOperatingVueSources) {
+      const template = file.content.match(/<template[^>]*>([\s\S]*)<\/template>/i)?.[1] ?? "";
+      const style = file.content.match(/<style[^>]*>([\s\S]*?)<\/style>/i)?.[1] ?? "";
+
+      expect(template, `${file.name} should not contain native <table`).not.toMatch(/<table\b/i);
+      expect(template, `${file.name} should not contain native <button`).not.toMatch(/<button\b/i);
+      expect(template, `${file.name} should not contain native <input`).not.toMatch(/<input\b/i);
+      expect(template, `${file.name} should not contain native <select`).not.toMatch(/<select\b/i);
+      expect(template, `${file.name} should not contain native <textarea`).not.toMatch(/<textarea\b/i);
+      expect(template, `${file.name} should not contain native <dialog`).not.toMatch(/<dialog\b/i);
+      expect(style, `${file.name} should not contain hardcoded hex colors`).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+      expect(style, `${file.name} should not contain hardcoded rgb/rgba colors`).not.toMatch(/\brgba?\s*\(/i);
+    }
+  });
+
   it("composes the four projection groups through one domain metric panel", () => {
     expect(source.match(/<OperatingMetricPanel\b/g)).toHaveLength(4);
     for (const items of ["receivablePayableItems", "subjectFundsItems", "profitAndLossItems", "evidenceItems"]) {
       expect(source).toContain(`:items="${items}"`);
       expect(source).not.toContain(`v-for="item in ${items}"`);
     }
-    const panel = readFileSync(fileURLToPath(new URL("./components/OperatingMetricPanel.vue", import.meta.url)), "utf8");
+    const panel = readLocal("./components/OperatingMetricPanel.vue");
     expect(panel).toContain("<t-card");
     expect(panel).toContain("{{ item.label }}");
     expect(panel).toContain("{{ item.value }}");
     expect(panel).toContain("var(--jg-space-lg)");
   });
+
   it("keeps the default page on a read-only project overview and separates funds handling", () => {
     expect(source).toContain('label="项目概览"');
     expect(source).toContain('label="资金办理"');
     expect(source).toContain("canReadProjectExpenseLedger || canCreateProjectExpense");
     expect(source).toContain('v-model="activeTab"');
+    expect(source).toContain("<ProjectExecutiveSummaryPanel");
+    expect(source).toContain("<ProjectContractDrilldownTable");
+    expect(source).toContain("<ProjectPublicCashCostAttributionPanel");
+    expect(source).toContain("<ProjectUpstreamAndExpenseTab");
   });
 
   it("separates overview, expense-ledger and expense-create capabilities", () => {
@@ -36,7 +68,8 @@ describe("project operating overview structure", () => {
     expect(source).toContain("canRecordUpstreamFunds.value,\n        fetchProjectUpstreamFundFacts");
     expect(source).toContain("upstreamFundFacts.value = nextUpstreamFundFacts.facts");
     expect(source).toContain("upstreamFundFactsNextCursor.value = nextUpstreamFundFacts.nextCursor");
-    expect(source).toContain("@click=\"loadMoreUpstreamFundFacts\"");
+    expect(source).toContain('@load-more-upstream-fund-facts="loadMoreUpstreamFundFacts"');
+    expect(operationsTabSource).toContain("emit('load-more-upstream-fund-facts')");
     expect(source).toContain("pageSize: 50");
     expect(source).not.toContain("overview.value?.upstreamFunds.rows");
     expect(source).toContain("canReadProjectExpenseLedger.value\n        ? fetchProjectExpenseRequests(projectId");
@@ -48,7 +81,7 @@ describe("project operating overview structure", () => {
   it("exposes the named construction enterprise deduction entry and drawer", () => {
     expect(source).toContain("登记施工企业扣费");
     expect(source).toContain("ConstructionEnterpriseDeductionDrawer");
-    expect(source).toContain("registerConstructionDeduction === \"1\"");
+    expect(source).toContain('registerConstructionDeduction === "1"');
     expect(source).toContain(':can-confirm-written="canConfirmConstructionDeductionWritten"');
     expect(source).toContain(':can-confirm-oral="canConfirmConstructionDeductionOral"');
   });
@@ -67,15 +100,16 @@ describe("project operating overview structure", () => {
     expect(source).not.toContain("fetchProjectSetOperatingProjection(\n      projects.value.map");
     expect(source).toContain("buildExecutiveProjectOverview(projection, projects.value)");
     expect(source).not.toContain("projects.value.map((project) => fetchProjectOperatingOverview(project.id))");
+    expect(executivePanelSource).toContain("<t-table");
   });
 
   it("offers all five finance-only detailed exports with password confirmation", () => {
     expect(source).toContain("canExportOperatingProjection && selectedProjectId");
-    expect(source).toContain("project_operating_ledger_detail");
-    expect(source).toContain("construction_enterprise_funds_reconciliation");
-    expect(source).toContain("company_project_funds_subledger");
-    expect(source).toContain("receivable_payable_cashflow_detail");
-    expect(source).toContain("takeover_coverage_evidence_gap");
+    expect(metricsSource).toContain("project_operating_ledger_detail");
+    expect(metricsSource).toContain("construction_enterprise_funds_reconciliation");
+    expect(metricsSource).toContain("company_project_funds_subledger");
+    expect(metricsSource).toContain("receivable_payable_cashflow_detail");
+    expect(metricsSource).toContain("takeover_coverage_evidence_gap");
     expect(source).toContain("downloadOperatingProjectionExport({");
     expect(source).toContain('v-model="operatingExportFrom"');
     expect(source).toContain('v-model="operatingExportTo"');
@@ -87,11 +121,9 @@ describe("project operating overview structure", () => {
     expect(source).toContain("var(--jg-export-control-width)");
     expect(source).toContain("var(--jg-export-panel-width)");
     expect(source).toContain(':require-password="true"');
-    expect(source).toContain(
-      "overview.value?.canExportOperatingProjection === true"
-    );
+    expect(source).toContain("overview.value?.canExportOperatingProjection === true");
     expect(source).not.toContain(
-      'const canExportOperatingProjection = computed(\n  () =>\n    auth.user?.roleKeys'
+      "const canExportOperatingProjection = computed(\n  () =>\n    auth.user?.roleKeys"
     );
   });
 
@@ -111,28 +143,28 @@ describe("project operating overview structure", () => {
   });
 
   it("defines construction-enterprise paid and project external paid as a non-additive pair", () => {
-    expect(source).toContain("施工企业已付金额（与项目对外支付不可相加）");
-    expect(source).toContain("项目对外支付（施工企业直接付下游 + 我方付下游）");
-    expect(source).toContain("business?.projectExternalPaidCents");
+    expect(metricsSource).toContain("施工企业已付金额（与项目对外支付不可相加）");
+    expect(metricsSource).toContain("项目对外支付（施工企业直接付下游 + 我方付下游）");
+    expect(metricsSource).toContain("business?.projectExternalPaidCents");
   });
 
   it("shows confirmed cost by bearing company with an explicit unattributed group and public cash source", () => {
-    expect(source).toContain("costAttribution?.byBearingCompany");
-    expect(source).toContain("待归属成本（承担公司未明）");
-    expect(source).toContain("公共现金支付成本");
+    expect(metricsSource).toContain("costAttribution?.byBearingCompany");
+    expect(metricsSource).toContain("待归属成本（承担公司未明）");
+    expect(metricsSource).toContain("公共现金支付成本");
   });
 
   it("drills down downstream unpaid by contract without adding pending states", () => {
-    expect(source).toContain("按合同查看下游未付");
-    expect(source).toContain("审批中申请");
-    expect(source).toContain("已批准待付");
-    expect(source).toContain("不额外相加");
+    expect(drilldownPanelSource).toContain("按合同查看下游未付");
+    expect(drilldownPanelSource).toContain("approvalPending");
+    expect(drilldownPanelSource).toContain("approvedPending");
+    expect(drilldownPanelSource).toContain("不额外相加");
     expect(source).toContain("overview.contractDrilldown");
-    expect(source).toContain("不同合同预付与欠款不自动抵扣");
+    expect(drilldownPanelSource).toContain("不同合同预付与欠款不自动抵扣");
   });
 
   it("confirms public-cash cost attribution without creating a second cost", () => {
-    expect(source).toContain("公共现金成本待归属");
+    expect(costAttributionPanelSource).toContain("公共现金成本待归属");
     expect(source).toContain("发起归属");
     expect(source).toContain("确认归属");
     expect(source).toContain("fetchCostAttributions");
@@ -140,10 +172,10 @@ describe("project operating overview structure", () => {
   });
 
   it("marks incomplete data as known-only and never as final profit", () => {
-    expect(source).toContain("当前经营盈亏（已知数，资料待补充）");
-    expect(source).toContain("（已知数，不作为最终利润）");
-    expect(source).toContain("暂不可确认（资料待补充）");
-    expect(source).toContain("projection?.profitAndLoss.finalConfirmable");
+    expect(metricsSource).toContain("当前经营盈亏（已知数，资料待补充）");
+    expect(metricsSource).toContain("（已知数，不作为最终利润）");
+    expect(metricsSource).toContain("暂不可确认（资料待补充）");
+    expect(metricsSource).toContain("projection?.profitAndLoss?.finalConfirmable");
   });
 
   it.each([
@@ -158,16 +190,8 @@ describe("project operating overview structure", () => {
       value: "暂不可确认（资料待核对）"
     }
   ])("shows V2 current profit only when the amount is known ($currentYuan)", ({ currentYuan, label, value }) => {
-    const profitMetrics = source.slice(
-      source.indexOf("const profitIncomplete ="),
-      source.indexOf("const evidenceItems =")
-    );
-    const formatCents = source
-      .slice(source.indexOf("function formatCents("), source.indexOf("function upstreamFundStatusLabel("))
-      .replace("(value: string | null): string", "(value)");
-    const v2Overview = {
+    const items = buildProfitAndLossItems({
       operatingProjection: {
-        numericProtocolVersion: 2,
         integrity: { moneyComplete: false },
         profitAndLoss: {
           currentOperatingProfitCents: null,
@@ -176,11 +200,7 @@ describe("project operating overview structure", () => {
           finalConfirmable: false
         }
       }
-    };
-    const items = runInNewContext(
-      formatCents + profitMetrics + "\nprofitAndLossItems.value",
-      { overview: { value: v2Overview }, computed, centsTextToYuanText }
-    );
+    });
     expect(items).toContainEqual({ label, value });
     expect(items).toContainEqual({
       label: "最终确认盈亏",
@@ -193,10 +213,10 @@ describe("project operating overview structure", () => {
     expect(source).toContain("各主体项目资金");
     expect(source).toContain("四层盈亏与可分配上限");
     expect(source).toContain("历史接管与证据完整性");
-    expect(source).toContain("overview.value?.operatingProjection.operating");
-    expect(source).toContain("overview.value?.operatingProjection.actualFunds");
-    expect(source).toContain("overview.value?.operatingProjection.profitAndLoss");
-    expect(source).toContain("projection?.evidence");
+    expect(metricsSource).toContain("overview?.operatingProjection.operating");
+    expect(metricsSource).toContain("overview?.operatingProjection.actualFunds");
+    expect(metricsSource).toContain("overview?.operatingProjection?.profitAndLoss");
+    expect(metricsSource).toContain("projection?.evidence");
     expect(source).not.toContain("sourceBusinessId");
     expect(source).not.toContain("impactId");
   });
@@ -208,20 +228,14 @@ describe("project operating overview structure", () => {
   });
 
   it("reloads the complete operating profile after saving its partial update response", () => {
-    const panel = readFileSync(
-      fileURLToPath(new URL("./components/ProjectOperatingProfilePanel.vue", import.meta.url)),
-      "utf8"
-    );
+    const panel = readLocal("./components/ProjectOperatingProfilePanel.vue");
     expect(panel).toContain("await updateProjectOperatingProfile");
-    expect(panel).toContain("await load(); if (ownsProject(projectId, expectedGeneration)) ok(\"项目经营档案已保存\")");
+    expect(panel).toContain('await load(); if (ownsProject(projectId, expectedGeneration)) ok("项目经营档案已保存")');
     expect(panel).not.toContain("sync(await updateProjectOperatingProfile");
   });
 
   it("discards stale profile responses after switching projects", () => {
-    const panel = readFileSync(
-      fileURLToPath(new URL("./components/ProjectOperatingProfilePanel.vue", import.meta.url)),
-      "utf8"
-    );
+    const panel = readLocal("./components/ProjectOperatingProfilePanel.vue");
     expect(panel).toContain("const expectedProjectId = props.projectId");
     expect(panel).toContain("const requestId = ++loadRequestId");
     expect(panel).toContain("ownsLoad(requestId, expectedProjectId)");
@@ -235,24 +249,21 @@ describe("project operating overview structure", () => {
   });
 
   it("shows a future stop date as an arranged stop rather than an active operation", () => {
-    const panel = readFileSync(
-      fileURLToPath(new URL("./components/ProjectOperatingProfilePanel.vue", import.meta.url)),
-      "utf8"
-    );
+    const panel = readLocal("./components/ProjectOperatingProfilePanel.vue");
     expect(panel).toContain('row.status === "scheduled_inactive" ? "已安排停止"');
     expect(panel).toContain("row.status === 'active'");
     expect(panel).toContain('row.status === "scheduled_active" ? "待生效"');
   });
 
   it("separates upstream owner payments, company remittances, deductions, and unresolved differences", () => {
-    expect(source).toContain("<BusinessEntryForm");
+    expect(operationsTabSource).toContain("<BusinessEntryForm");
     expect(source).toContain('"project_upstream_fund_fact"');
     expect(source).toContain("fetchBusinessEntryDefinition(");
     expect(source).toContain("validateBusinessEntryDraft(");
     expect(source).toContain("validateProjectUpstreamFundDraftWithDefinition(");
     expect(source).toContain("readFreshProjectUpstreamFundDefinition(projectId)");
     expect(source).toContain("(candidate.revision ?? candidate.version) !== expectedRevision");
-    expect(source).toContain(':options-by-field="receiptEntryOptionsByField"');
+    expect(operationsTabSource).toContain(':options-by-field="receiptEntryOptionsByField"');
     expect(source).toContain("recordProjectUpstreamFundFact");
     expect(source).toContain("confirmProjectUpstreamFundFact");
     expect(source).toContain("<SensitiveActionDialog");
@@ -306,23 +317,24 @@ describe("project operating overview structure", () => {
   });
 
   it("separates formal and ended expense records without inventing a persisted draft view", () => {
-    expect(source).toContain('value="formal_ledger"');
-    expect(source).toContain('value="ended"');
-    expect(source).toContain("项目支出提交即进入审批");
+    expect(operationsTabSource).toContain('value="formal_ledger"');
+    expect(operationsTabSource).toContain('value="ended"');
+    expect(operationsTabSource).toContain("项目支出提交即进入审批");
     expect(source).toContain("fetchProjectExpenseRequests(projectId, {");
-    expect(source).toContain("<t-pagination");
-    expect(source).toContain('@current-change="changeExpenseLedgerPage"');
+    expect(operationsTabSource).toContain("<t-pagination");
+    expect(operationsTabSource).toContain("<JgFilterBar");
+    expect(source).toContain('@change-expense-ledger-page="changeExpenseLedgerPage"');
     expect(source).toContain("projectExpenses.value?.statistics");
     expect(source).toContain("正式支出单");
-    expect(source).toContain(
+    expect(operationsTabSource).toContain(
       "['approval_pending', 'approved_pending_payment', 'partially_paid', 'paid', 'payment_blocked'].includes"
     );
-    expect(source).not.toContain('value="my_drafts"');
-    expect(source).not.toContain('value="returned_for_revision"');
+    expect(operationsTabSource).not.toContain('value="my_drafts"');
+    expect(operationsTabSource).not.toContain('value="returned_for_revision"');
   });
 
   it("routes actual project-expense payment to governed detail instead of keeping a local execution form", () => {
-    expect(source).toContain("openExpenseApprovalDetail(selectedExpenseRow)");
+    expect(source).toContain('@open-expense-approval-detail="openExpenseApprovalDetail"');
     expect(source).not.toContain("canRecordExpenseExecution");
     expect(source).not.toContain("submitExpenseExecution");
     expect(source).not.toContain("recordProjectExpenseExecution");
@@ -339,37 +351,37 @@ describe("project operating overview structure", () => {
   });
 
   it("renders V2 business contract metrics, conditional upward commitment, and V2 evidence totals", () => {
-    expect(source).toContain("formatV2ContractAmount({");
-    expect(source).toContain("business?.effectiveContractAmountYuan");
-    expect(source).toContain("business?.knownEffectiveContractAmountYuan");
-    expect(source).toContain("business?.unknownContractCount");
-    expect(source).toContain("hasUpwardContractCommitment(business)");
-    expect(source).toContain("对上合同额（内部往来，不并入下游合同额）");
-    expect(source).toContain("business?.upwardKnownContractAmountYuan");
-    expect(source).toContain("business?.upwardUnknownContractCount");
-    expect(source).toContain("formatOperatingEvidenceSummary([evidence?.A, evidence?.B])");
-    expect(source).toContain("formatOperatingEvidenceSummary([evidence?.C])");
-    expect(source).toContain("summary?.knownContractAmountYuan");
-    expect(source).toContain("summary?.unknownContractCount");
+    expect(metricsSource).toContain("formatV2ContractAmount({");
+    expect(metricsSource).toContain("business?.effectiveContractAmountYuan");
+    expect(metricsSource).toContain("business?.knownEffectiveContractAmountYuan");
+    expect(metricsSource).toContain("business?.unknownContractCount");
+    expect(metricsSource).toContain("hasUpwardContractCommitment(business)");
+    expect(metricsSource).toContain("对上合同额（内部往来，不并入下游合同额）");
+    expect(metricsSource).toContain("business?.upwardKnownContractAmountYuan");
+    expect(metricsSource).toContain("business?.upwardUnknownContractCount");
+    expect(metricsSource).toContain("formatOperatingEvidenceSummary([evidence?.A, evidence?.B])");
+    expect(metricsSource).toContain("formatOperatingEvidenceSummary([evidence?.C])");
+    expect(metricsSource).toContain("summary?.knownContractAmountYuan");
+    expect(metricsSource).toContain("summary?.unknownContractCount");
   });
 
   it("renders all active contracts in the drilldown TDesign table with upward distinction and detail navigation", () => {
-    expect(source).toContain("<t-table");
-    expect(source).toContain(':columns="contractDrilldownTableColumns"');
-    expect(source).toContain(':data="overview.contractDrilldown ?? []"');
-    expect(source).toContain("contractDrilldownCategoryBadge(row)");
-    expect(source).toContain("formatContractDrilldownAmount(row)");
-    expect(source).toContain("contractDrilldownPaidHints(row)");
-    expect(source).toContain("row.detailPath");
-    expect(source).toContain("合同详情");
-    expect(source).toContain("结算台账");
-    expect(source).toContain("drilldown-row--upward");
+    expect(drilldownPanelSource).toContain("<t-table");
+    expect(drilldownPanelSource).toContain(':columns="contractDrilldownTableColumns"');
+    expect(source).toContain(':rows="overview.contractDrilldown ?? []"');
+    expect(drilldownPanelSource).toContain("contractDrilldownCategoryBadge(row)");
+    expect(drilldownPanelSource).toContain("formatContractDrilldownAmount(row)");
+    expect(drilldownPanelSource).toContain("contractDrilldownPaidHints(row)");
+    expect(drilldownPanelSource).toContain("row.detailPath");
+    expect(drilldownPanelSource).toContain("合同详情");
+    expect(drilldownPanelSource).toContain("结算台账");
+    expect(drilldownPanelSource).toContain("drilldown-row--upward");
   });
 
   it("displays nonOperatingIncome inside existing panels without adding a 5th OperatingMetricPanel", () => {
     expect(source.match(/<OperatingMetricPanel\b/g)).toHaveLength(4);
-    expect(source).toContain("营业外收入（其他收入）");
-    expect(source).toContain("formatNonOperatingIncome(operating)");
-    expect(source).toContain("formatNonOperatingIncome(business)");
+    expect(metricsSource).toContain("营业外收入（其他收入）");
+    expect(metricsSource).toContain("formatNonOperatingIncome(operating)");
+    expect(metricsSource).toContain("formatNonOperatingIncome(business)");
   });
 });

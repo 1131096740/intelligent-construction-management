@@ -131,7 +131,7 @@ const columns: PrimaryTableCol[] = [
   { colKey: "contractName", title: "合同名称", width: 200 },
   { colKey: "affiliateNameSnapshot", title: "施工企业", width: 180 },
   { colKey: "companyEntityNameSnapshot", title: "我方主体", width: 180 },
-  { colKey: "amountCents", title: "对上合同额（元）", width: 160, cell: (_h, { row }) => row.amountCents != null ? centsTextToYuanText(row.amountCents) : row.amountNature === "uncapped" ? "无固定总价" : "待确认金额" },
+  { colKey: "amountCents", title: "对上合同额（元）", width: 160, align: "right", className: "jg-money", cell: (_h, { row }) => row.amountCents != null ? `¥${centsTextToYuanText(row.amountCents)}` : row.amountNature === "uncapped" ? "无固定总价" : "待确认金额" },
   { colKey: "signedAt", title: "签订日期", width: 120 },
   { colKey: "rightsObligationsSummary", title: "权利义务摘要", width: 300 },
   { colKey: "status", title: "状态", width: 100 },

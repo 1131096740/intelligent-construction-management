@@ -147,6 +147,20 @@ export const contractFilterFields: ContractFilterField[] = [
   }
 ];
 
+export const contractStatusFilterOptions = [
+  { label: "全部状态", value: "" },
+  { label: "草稿", value: "draft" },
+  { label: "审批中", value: "in_approval" },
+  { label: "已批待用印", value: "approved_pending_seal" },
+  { label: "用印审批中", value: "in_seal" },
+  { label: "待上传签章原件", value: "seal_approved_pending_archive" },
+  { label: "待归档确认", value: "pending_archive_confirm" },
+  { label: "已生效", value: "effective" },
+  { label: "已驳回", value: "approval_rejected" },
+  { label: "已放弃", value: "abandoned" },
+  { label: "已作废", value: "voided" }
+] as const;
+
 export const contractSummaryItems: ContractSummaryItem[] = [
   { label: "正式台账", value: "0", tone: "primary" },
   { label: "我的草稿", value: "0", tone: "primary" },
@@ -156,7 +170,7 @@ export const contractSummaryItems: ContractSummaryItem[] = [
 
 export const contractLedgerColumns: PrimaryTableCol<ContractLedgerRow>[] = [
   { colKey: "contractRelationshipLabel", title: "合同分类", minWidth: 120 },
-  { colKey: "contractNo", title: "合同编号", width: 168, minWidth: 168 },
+  { colKey: "contractNo", title: "合同编号", width: 176, minWidth: 176, ellipsis: true },
   { colKey: "name", title: "合同名称", minWidth: 200, ellipsis: true },
   { colKey: "project", title: "项目", minWidth: 200, ellipsis: true },
   { colKey: "partyA", title: "甲方", minWidth: 148, ellipsis: true },

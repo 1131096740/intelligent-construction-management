@@ -39,7 +39,9 @@
             <t-button
               v-if="file.canDownload"
               size="small"
+              theme="primary"
               variant="text"
+              :loading="downloadingFileId === file.fileId"
               :disabled="busy || externalBusy"
               @click="emit('downloadPendingFile', file.fileId)"
             >
@@ -52,7 +54,7 @@
         {{ lifecycle.confirmArchiveAction.reason }}
       </p>
       <div v-if="canDirectorConfirm || canDirectorReturn" class="dual-review-main-actions">
-        <t-button v-if="canDirectorConfirm" :loading="busy" :disabled="externalBusy" @click="openDirectorConfirmDialog">
+        <t-button v-if="canDirectorConfirm" theme="primary" :loading="busy" :disabled="externalBusy" @click="openDirectorConfirmDialog">
           确认归档并生效
         </t-button>
         <t-button
@@ -118,6 +120,7 @@
             </t-button>
             <t-button
               size="small"
+              theme="danger"
               variant="text"
               :disabled="!canSubmitArchive || busy || externalBusy"
               :aria-label="`移除：${file.name}`"
@@ -129,7 +132,7 @@
         </li>
       </ol>
       <div v-if="canSubmitArchive && files.length >= 1 && files.length <= 20" class="dual-review-main-actions">
-        <t-button :loading="busy" :disabled="externalBusy" @click="openSubmitDialog">
+        <t-button theme="primary" :loading="busy" :disabled="externalBusy" @click="openSubmitDialog">
           提交双方签章原件待主管确认
         </t-button>
       </div>
@@ -149,7 +152,7 @@
         <p>提交后将由合同部主管二次核对并确认归档生效；请先核对文件顺序及本轮签章内容。</p>
         <t-checkbox v-model="submitMatching">我已人工核对原件与本轮合同内容一致</t-checkbox>
         <div class="dual-review-main-actions">
-          <t-button type="submit" :loading="busy" :disabled="!submitMatching">
+          <t-button theme="primary" type="submit" :loading="busy" :disabled="!submitMatching">
             提交待主管确认
           </t-button>
           <t-button variant="outline" :disabled="busy" @click="submitDialog = false">
@@ -173,7 +176,7 @@
         <p>确认归档后双方签章原件不可替换，合同版本将正式生效。</p>
         <t-checkbox v-model="directorMatching">我已核对双方签章原件清晰完整且与本轮审批合同一致</t-checkbox>
         <div class="dual-review-main-actions">
-          <t-button type="submit" :loading="busy" :disabled="!directorMatching">
+          <t-button theme="primary" type="submit" :loading="busy" :disabled="!directorMatching">
             确认归档并生效
           </t-button>
           <t-button variant="outline" :disabled="busy" @click="directorConfirmDialog = false">
@@ -255,6 +258,7 @@ const props = defineProps<{
   actorUserId?: string;
   contractId: string;
   externalBusy: boolean;
+  downloadingFileId?: string | null;
 }>();
 
 const emit = defineEmits<{

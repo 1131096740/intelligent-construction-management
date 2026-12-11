@@ -41,6 +41,7 @@
           />
         </t-form-item>
         <t-button
+          theme="primary"
           type="submit"
           :loading="busy"
           :disabled="!explanation.trim() || (!invoiceType && !taxRate.trim())"
@@ -74,6 +75,7 @@
       </template>
       <t-space>
         <t-button
+          theme="primary"
           :loading="busy"
           :disabled="!reviewReady"
           @click="review('approve')"
@@ -81,6 +83,7 @@
           确认更正
         </t-button>
         <t-button
+          theme="danger"
           variant="outline"
           :loading="busy"
           :disabled="!reviewReady || !reason.trim()"

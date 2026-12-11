@@ -238,14 +238,6 @@ onMounted(load);
           待复核 {{ pendingCount }}
         </t-tag>
         <t-button
-          variant="outline"
-          size="small"
-          :loading="loading"
-          @click="load"
-        >
-          刷新
-        </t-button>
-        <t-button
           v-if="canCreateIncome"
           theme="primary"
           size="small"
