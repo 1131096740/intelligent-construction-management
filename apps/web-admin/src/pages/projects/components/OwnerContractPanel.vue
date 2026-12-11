@@ -29,6 +29,7 @@ import {
   CONTRACT_PRICING_MODE_OPTIONS,
   pricingModeToAmountNature
 } from "../../../lib/contract-pricing-mode";
+import { openBlobInNewTab } from "../../../lib/new-tab-navigation";
 import JgFullscreenActionPage from "../../../components/JgFullscreenActionPage.vue";
 import SensitiveActionDialog from "../../../components/SensitiveActionDialog.vue";
 
@@ -496,9 +497,9 @@ async function openProtectedFile(fileId: string, label: string) {
       "preview-blob"
     );
     if (!result || !("blob" in result)) return;
-    const url = URL.createObjectURL(result.blob);
-    window.open(url, "_blank", "noopener,noreferrer");
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    if (!openBlobInNewTab(result.blob)) {
+      throw new Error(`浏览器拦截了新标签页，请允许弹出窗口后重试查看${label}`);
+    }
   } catch (error) {
     loadError.value = formatUnknownApiError(error, `打开${label}失败`);
   }

@@ -89,8 +89,9 @@ server {
     # Optional if ngx_brotli is ever enabled (web-admin build already emits .br files):
     # brotli_static on;
 
-    # Connection guard per client IP (prevents slowloris / connection exhaustion)
-    limit_conn jgzg_conn 40;
+    # Connection guard per client IP (prevents slowloris / connection exhaustion while
+    # allowing office NAT IPs with multiple staff opening HTTP/2 new tabs simultaneously)
+    limit_conn jgzg_conn 200;
     limit_conn_status 429;
 
     # Upload ceiling aligned with JiangKong 100 MB attachment limit + multipart overhead
@@ -181,6 +182,8 @@ server {
     }
 
     location ^~ /api/ {
+        limit_conn jgzg_conn 60;
+        limit_conn_status 429;
         limit_req zone=jgzg_api burst=60 nodelay;
         limit_req_status 429;
         proxy_pass http://jiangkong_api_active/;
@@ -206,7 +209,8 @@ server {
     index index.html;
 
     # Content-hashed immutable assets (safe for browser & EdgeOne CDN caching).
-    # Omit `always` on Cache-Control so 404/5xx error responses are never cached as immutable.
+    # CRITICAL: omit `always` on Cache-Control so 404/429/5xx error responses are NEVER
+    # poisoned into browser 1-year immutable disk cache.
     location ^~ /assets/ {
         add_header Cache-Control "public, max-age=31536000, immutable";
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
