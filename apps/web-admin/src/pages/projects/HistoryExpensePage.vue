@@ -700,17 +700,7 @@ function closeHistoryActionDialog() {
   historyActionMode.value = null;
 }
 
-async function confirmHistoryAction(values: { reason: string; password: string }) {
-  const mode = historyActionMode.value;
-  if (!mode || !detail.value || actionLoading.value) return;
-  if (mode === "confirm") {
-    await submitConfirm(values.reason);
-    return;
-  }
-  await submitActivate(values.password);
-}
-
-async function submitConfirm(reason: string) {
+async function submitConfirm(values: { reason: string }) {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.confirm;
   if (!operationAllowed || !detail.value) return;
@@ -720,7 +710,7 @@ async function submitConfirm(reason: string) {
     await confirmHistoryExpenseBatch(selectedScope.value, detail.value.id, {
       expectedRevision: detail.value.revision,
       idempotencyKey: crypto.randomUUID(),
-      note: reason.trim() || "主管复核历史费用行"
+      note: values.reason.trim() || "主管复核历史费用行"
     });
     historyActionMode.value = null;
     MessagePlugin.success("主管复核已记录");
@@ -734,14 +724,14 @@ async function submitConfirm(reason: string) {
   }
 }
 
-async function submitActivate(password: string) {
+async function submitActivate(values: { password: string }) {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.activate;
   if (!operationAllowed || !detail.value) return;
   actionLoading.value = true;
   historyActionError.value = "";
   try {
-    await auth.verifyUnlockPassword(password);
+    await auth.verifyUnlockPassword(values.password);
     detail.value = await activateHistoryExpenseBatch(
       selectedScope.value,
       detail.value.id,
@@ -1183,24 +1173,34 @@ onMounted(loadProjects);
     </t-dialog>
 
     <SensitiveActionDialog
-      :model-value="historyActionMode !== null"
-      :title="historyActionMode === 'activate' ? '确认将已核实历史费用正式入账' : '确认完成历史费用主管复核'"
-      :description="
-        historyActionMode === 'activate'
-          ? '确认入账后，当前批次全部已核实行将正式计入项目/公司历史成本台账（待核对行保持原状）。请输入当前登录密码确认。'
-          : '确认复核后将记录本次主管复核结论并放行后续入账流程，请填写复核说明。'
-      "
+      :model-value="historyActionMode === 'confirm'"
+      title="确认完成历史费用主管复核"
+      description="确认复核后将记录本次主管复核结论并放行后续入账流程，请填写复核说明。"
       :facts="historyActionFacts"
-      :confirm-text="historyActionMode === 'activate' ? '确认入账已核实行' : '确认主管复核'"
+      confirm-text="确认主管复核"
       confirm-theme="primary"
-      :require-reason="historyActionMode === 'confirm'"
-      :require-password="historyActionMode === 'activate'"
+      require-reason
       reason-label="复核说明"
       :loading="actionLoading"
       :error="historyActionError"
       @update:model-value="(visible) => { if (!visible) closeHistoryActionDialog(); }"
       @cancel="closeHistoryActionDialog"
-      @confirm="confirmHistoryAction"
+      @confirm="submitConfirm"
+    />
+
+    <SensitiveActionDialog
+      :model-value="historyActionMode === 'activate'"
+      title="确认将已核实历史费用正式入账"
+      description="确认入账后，当前批次全部已核实行将正式计入项目/公司历史成本台账（待核对行保持原状）。请输入当前登录密码确认。"
+      :facts="historyActionFacts"
+      confirm-text="确认入账已核实行"
+      confirm-theme="primary"
+      require-password
+      :loading="actionLoading"
+      :error="historyActionError"
+      @update:model-value="(visible) => { if (!visible) closeHistoryActionDialog(); }"
+      @cancel="closeHistoryActionDialog"
+      @confirm="submitActivate"
     />
   </section>
 </template>

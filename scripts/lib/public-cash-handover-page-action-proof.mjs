@@ -31,15 +31,63 @@ const handlers = {
     if (!claimAllowed.value || model.value?.revision == null) return;
     void run({ type: "claim", input: { idempotencyKey: crypto.randomUUID(), expectedRevision: model.value.revision } });
   }`,
-  start: `function start() {
-    if (!startAllowed.value || model.value?.revision == null || !toCustodianId.value || !deliveredYuan.value.trim() || !evidence.value.trim()) return;
-    void run({ type: "start", input: { idempotencyKey: crypto.randomUUID(), expectedRevision: model.value.revision,
-      toCustodianId: toCustodianId.value, deliveredYuan: deliveredYuan.value.trim(), evidenceReference: evidence.value.trim() } });
+  start: `async function start(values: { password: string }) {
+    if (handoverDialogMode.value !== "start" || handoverDialogBusy.value || saving.value) return;
+    handoverDialogBusy.value = true;
+    handoverDialogError.value = "";
+    try {
+      await auth.verifyUnlockPassword(values.password);
+      if (!startAllowed.value || model.value?.revision == null || !toCustodianId.value || !deliveredYuan.value.trim() || !evidence.value.trim()) {
+        throw new Error("交接状态已变化，请核对后重试");
+      }
+      await run({
+        type: "start",
+        input: {
+          idempotencyKey: crypto.randomUUID(),
+          expectedRevision: model.value.revision,
+          toCustodianId: toCustodianId.value,
+          deliveredYuan: deliveredYuan.value.trim(),
+          evidenceReference: evidence.value.trim()
+        }
+      });
+      if (error.value) {
+        handoverDialogError.value = error.value;
+      } else {
+        handoverDialogMode.value = null;
+      }
+    } catch (failure) {
+      handoverDialogError.value = formatUnknownApiError(failure, "密码验证或现金交接办理失败");
+    } finally {
+      handoverDialogBusy.value = false;
+    }
   }`,
-  confirm: `function confirm() {
-    if (!confirmAllowed.value || !selected.value || !receivedYuan.value.trim()) return;
-    void run({ type: "confirm", handoverId: selected.value.id,
-      input: { idempotencyKey: crypto.randomUUID(), receivedYuan: receivedYuan.value.trim() } });
+  confirm: `async function confirm(values: { password: string }) {
+    if (handoverDialogMode.value !== "confirm" || handoverDialogBusy.value || saving.value) return;
+    handoverDialogBusy.value = true;
+    handoverDialogError.value = "";
+    try {
+      await auth.verifyUnlockPassword(values.password);
+      if (!confirmAllowed.value || !selected.value || !receivedYuan.value.trim()) {
+        throw new Error("待接收交接记录状态已变化，请刷新后重试");
+      }
+      await run({
+        type: "confirm",
+        handoverId: selected.value.id,
+        input: {
+          idempotencyKey: crypto.randomUUID(),
+          receivedYuan: receivedYuan.value.trim()
+        }
+      });
+      if (error.value) {
+        handoverDialogError.value = error.value;
+      } else {
+        handoverDialogMode.value = null;
+      }
+    } catch (failure) {
+      handoverDialogError.value = formatUnknownApiError(failure, "密码验证或现金交接办理失败");
+    } finally {
+      handoverDialogBusy.value = false;
+    }
   }`,
   retryPending: "function retryPending() { if (recoveryAllowed.value) void run(); }"
 };

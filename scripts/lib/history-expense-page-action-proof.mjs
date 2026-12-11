@@ -161,16 +161,21 @@ const ACTIONS = {
   "history-expense.confirm-batch": {
     page: PAGE,
     route: ROUTE,
-    element: "t-button",
-    event: "click",
+    element: "sensitive-action-dialog",
+    event: "confirm",
     handler: "submitConfirm",
     capability: "capability.actions.confirm",
-    triggerGate: "detail.canConfirm",
+    opener: {
+      gate: "detail.canConfirm",
+      handler: "openHistoryActionDialog('confirm')",
+      handlerName: "openHistoryActionDialog",
+      visiblePin: "historyActionMode.value = mode;"
+    },
     guard: "const operationAllowed = currentCapability?.actions.confirm;",
     call: `await confirmHistoryExpenseBatch(selectedScope.value, detail.value.id, {
       expectedRevision: detail.value.revision,
       idempotencyKey: crypto.randomUUID(),
-      note: "主管复核历史费用行"
+      note: values.reason.trim() || "主管复核历史费用行"
     });`,
     capabilityPins: [
       [PAGE, "currentCapability?.actions.confirm"],
@@ -183,11 +188,16 @@ const ACTIONS = {
   "history-expense.activate-batch": {
     page: PAGE,
     route: ROUTE,
-    element: "t-button",
-    event: "click",
+    element: "sensitive-action-dialog",
+    event: "confirm",
     handler: "submitActivate",
     capability: "capability.actions.activate",
-    triggerGate: "detail.canActivate",
+    opener: {
+      gate: "detail.canActivate",
+      handler: "openHistoryActionDialog('activate')",
+      handlerName: "openHistoryActionDialog",
+      visiblePin: "historyActionMode.value = mode;"
+    },
     guard: "const operationAllowed = currentCapability?.actions.activate;",
     call: `detail.value = await activateHistoryExpenseBatch(
       selectedScope.value,

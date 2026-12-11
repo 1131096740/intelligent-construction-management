@@ -168,40 +168,53 @@ function closeHandoverDialog() {
   handoverDialogError.value = "";
   handoverDialogMode.value = null;
 }
-async function confirmHandoverAction(values: { password: string }) {
-  const mode = handoverDialogMode.value;
-  if (!mode || handoverDialogBusy.value || saving.value) return;
+async function start(values: { password: string }) {
+  if (handoverDialogMode.value !== "start" || handoverDialogBusy.value || saving.value) return;
   handoverDialogBusy.value = true;
   handoverDialogError.value = "";
   try {
     await auth.verifyUnlockPassword(values.password);
-    if (mode === "start") {
-      if (!startAllowed.value || model.value?.revision == null || !toCustodianId.value || !deliveredYuan.value.trim() || !evidence.value.trim()) {
-        throw new Error("交接状态已变化，请核对后重试");
-      }
-      await run({
-        type: "start",
-        input: {
-          idempotencyKey: crypto.randomUUID(),
-          expectedRevision: model.value.revision,
-          toCustodianId: toCustodianId.value,
-          deliveredYuan: deliveredYuan.value.trim(),
-          evidenceReference: evidence.value.trim()
-        }
-      });
-    } else {
-      if (!confirmAllowed.value || !selected.value || !receivedYuan.value.trim()) {
-        throw new Error("待接收交接记录状态已变化，请刷新后重试");
-      }
-      await run({
-        type: "confirm",
-        handoverId: selected.value.id,
-        input: {
-          idempotencyKey: crypto.randomUUID(),
-          receivedYuan: receivedYuan.value.trim()
-        }
-      });
+    if (!startAllowed.value || model.value?.revision == null || !toCustodianId.value || !deliveredYuan.value.trim() || !evidence.value.trim()) {
+      throw new Error("交接状态已变化，请核对后重试");
     }
+    await run({
+      type: "start",
+      input: {
+        idempotencyKey: crypto.randomUUID(),
+        expectedRevision: model.value.revision,
+        toCustodianId: toCustodianId.value,
+        deliveredYuan: deliveredYuan.value.trim(),
+        evidenceReference: evidence.value.trim()
+      }
+    });
+    if (error.value) {
+      handoverDialogError.value = error.value;
+    } else {
+      handoverDialogMode.value = null;
+    }
+  } catch (failure) {
+    handoverDialogError.value = formatUnknownApiError(failure, "密码验证或现金交接办理失败");
+  } finally {
+    handoverDialogBusy.value = false;
+  }
+}
+async function confirm(values: { password: string }) {
+  if (handoverDialogMode.value !== "confirm" || handoverDialogBusy.value || saving.value) return;
+  handoverDialogBusy.value = true;
+  handoverDialogError.value = "";
+  try {
+    await auth.verifyUnlockPassword(values.password);
+    if (!confirmAllowed.value || !selected.value || !receivedYuan.value.trim()) {
+      throw new Error("待接收交接记录状态已变化，请刷新后重试");
+    }
+    await run({
+      type: "confirm",
+      handoverId: selected.value.id,
+      input: {
+        idempotencyKey: crypto.randomUUID(),
+        receivedYuan: receivedYuan.value.trim()
+      }
+    });
     if (error.value) {
       handoverDialogError.value = error.value;
     } else {
@@ -292,22 +305,33 @@ watch(actor, owner => {
     </t-space>
 
     <SensitiveActionDialog
-      :model-value="handoverDialogMode !== null"
-      :title="handoverDialogMode === 'start' ? '确认发起公共现金交接' : '确认实际接收公共现金'"
-      :description="
-        handoverDialogMode === 'start'
-          ? '发起交接后将冻结当前盘点记录并通知新保管人实点确认，请输入当前登录密码确认。'
-          : '确认实点接收后，公共现金保管责任将正式移交并写入审计台账，请输入当前登录密码确认。'
-      "
+      :model-value="handoverDialogMode === 'start'"
+      title="确认发起公共现金交接"
+      description="发起交接后将冻结当前盘点记录并通知新保管人实点确认，请输入当前登录密码确认。"
       :facts="handoverDialogFacts"
-      :confirm-text="handoverDialogMode === 'start' ? '确认发起交接' : '确认实际接收'"
+      confirm-text="确认发起交接"
       confirm-theme="primary"
       require-password
       :loading="handoverDialogBusy || saving"
       :error="handoverDialogError"
       @update:model-value="(visible) => { if (!visible) closeHandoverDialog(); }"
       @cancel="closeHandoverDialog"
-      @confirm="confirmHandoverAction"
+      @confirm="start"
+    />
+
+    <SensitiveActionDialog
+      :model-value="handoverDialogMode === 'confirm'"
+      title="确认实际接收公共现金"
+      description="确认实点接收后，公共现金保管责任将正式移交并写入审计台账，请输入当前登录密码确认。"
+      :facts="handoverDialogFacts"
+      confirm-text="确认实际接收"
+      confirm-theme="primary"
+      require-password
+      :loading="handoverDialogBusy || saving"
+      :error="handoverDialogError"
+      @update:model-value="(visible) => { if (!visible) closeHandoverDialog(); }"
+      @cancel="closeHandoverDialog"
+      @confirm="confirm"
     />
   </t-card>
 </template>
