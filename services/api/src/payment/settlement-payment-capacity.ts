@@ -74,6 +74,7 @@ export interface ContractAdvancePaymentRequest extends SettlementCapacityPayment
 }
 
 export interface HistoricalContractPaymentBalance {
+  takeoverId?: string;
   paymentTermsVersionId?: string;
   takeoverLevel?: string | null;
   balanceConfirmedAt?: Date | null;

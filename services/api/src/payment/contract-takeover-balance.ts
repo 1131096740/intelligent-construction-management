@@ -52,6 +52,7 @@ export function toHistoricalContractPaymentBalance(
   }
 
   return {
+    takeoverId: takeover.id,
     paymentTermsVersionId: takeover.paymentTermsVersionId,
     takeoverLevel: takeover.takeoverLevel ?? null,
     balanceConfirmedAt: takeover.historicalBalanceConfirmedAt,

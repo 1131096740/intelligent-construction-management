@@ -3382,4 +3382,214 @@ describe("PaymentReadService", () => {
     expect(preview.advanceSummary?.currentWarning.cumulativePercentText).toBe("35.00%");
     expect(preview.capacity.maxRequestableCents).toBe("65000000");
   });
+
+  it("synthesizes read-only opening paid rows for confirmed simple historical takeovers without double-counting detailed rows or upward contracts", async () => {
+    const activatedAt = new Date("2026-12-01T08:00:00.000Z");
+    const prisma = {
+      paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      contractTakeover: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "tk-simple-down",
+            projectId: "proj-1",
+            contractId: "c-simple-down",
+            contractVersionId: "cv-simple-down",
+            takeoverStatus: "confirmed",
+            takeoverLevel: "A",
+            historicalInitialSettlementId: "set-open-1",
+            historicalPaidCents: 60_000_00n,
+            historicalAdvancePaidCents: 10_000_00n,
+            historicalProxyPaidCents: 5_000_00n,
+            activatedAt
+          },
+          {
+            id: "tk-detailed",
+            projectId: "proj-1",
+            contractId: "c-detailed",
+            contractVersionId: "cv-detailed",
+            takeoverStatus: "confirmed",
+            takeoverLevel: "NONE",
+            historicalInitialSettlementId: null,
+            historicalPaidCents: 20_000_00n,
+            historicalAdvancePaidCents: 0n,
+            historicalProxyPaidCents: 0n,
+            activatedAt
+          },
+          {
+            id: "tk-simple-upward",
+            projectId: "proj-1",
+            contractId: "c-simple-upward",
+            contractVersionId: "cv-simple-upward",
+            takeoverStatus: "confirmed",
+            takeoverLevel: "A",
+            historicalInitialSettlementId: null,
+            historicalPaidCents: 99_000_00n,
+            historicalAdvancePaidCents: 0n,
+            historicalProxyPaidCents: 0n,
+            activatedAt
+          },
+          {
+            id: "tk-voided",
+            projectId: "proj-1",
+            contractId: "c-voided",
+            contractVersionId: "cv-simple-down",
+            takeoverStatus: "confirmed",
+            takeoverLevel: "A",
+            historicalInitialSettlementId: null,
+            historicalPaidCents: 88_000_00n,
+            historicalAdvancePaidCents: 0n,
+            historicalProxyPaidCents: 0n,
+            activatedAt
+          }
+        ])
+      },
+      contractTakeoverHistoricalPayment: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "hp-1",
+            takeoverId: "tk-detailed",
+            rowKey: "r1",
+            sequenceNo: 1,
+            amountCents: 20_000_00n,
+            paidAt: activatedAt,
+            status: "activated",
+            activatedAt,
+            updatedAt: activatedAt
+          }
+        ])
+      },
+      contractTakeoverHistoricalPaymentVoucher: { findMany: jest.fn().mockResolvedValue([]) },
+      settlement: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "set-open-1",
+            code: "HT-OPEN-tk-simple-down",
+            sourceType: "historical_takeover"
+          }
+        ])
+      },
+      project: { findMany: jest.fn().mockResolvedValue([{ id: "proj-1", name: "成都示范项目" }]) },
+      contract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "c-simple-down",
+            code: "HT-2026-011",
+            name: "外墙幕墙合同",
+            companyEntityName: "四川建工一公司",
+            counterparty: "幕墙工程公司"
+          },
+          {
+            id: "c-detailed",
+            code: "HT-2026-012",
+            name: "土石方分包合同",
+            companyEntityName: "四川建工一公司",
+            counterparty: "土方公司"
+          },
+          {
+            id: "c-simple-upward",
+            code: "DS-2026-001",
+            name: "对上主合同",
+            companyEntityName: "四川建工一公司",
+            counterparty: "四川建工一公司"
+          },
+          {
+            id: "c-voided",
+            code: "HT-2026-VOID",
+            name: "已作废历史合同",
+            companyEntityName: "四川建工一公司",
+            counterparty: "作废分包方",
+            voidedAt: activatedAt
+          }
+        ])
+      },
+      contractVersion: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "cv-simple-down",
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: "co-1",
+            companyEntityVersionId: "cv-1",
+            companyEntityNameSnapshot: "四川建工一公司",
+            affiliateAssignmentId: null,
+            affiliateBusinessPartyVersionId: null,
+            affiliateNameSnapshot: null,
+            draftData: {
+              historicalTakeover: true,
+              relationship: "inside",
+              simpleTakeover: { entry: "simple_takeover" }
+            }
+          },
+          {
+            id: "cv-detailed",
+            signingSubjectType: "affiliate",
+            companyEntityIdSnapshot: null,
+            companyEntityVersionId: null,
+            companyEntityNameSnapshot: null,
+            affiliateAssignmentId: "aff-1",
+            affiliateBusinessPartyVersionId: "bpv-1",
+            affiliateNameSnapshot: "施工企业甲",
+            draftData: null
+          },
+          {
+            id: "cv-simple-upward",
+            signingSubjectType: "our_company",
+            companyEntityIdSnapshot: "co-1",
+            companyEntityVersionId: "cv-1",
+            companyEntityNameSnapshot: "四川建工一公司",
+            affiliateAssignmentId: null,
+            affiliateBusinessPartyVersionId: null,
+            affiliateNameSnapshot: null,
+            draftData: {
+              historicalTakeover: true,
+              relationship: "upward",
+              simpleTakeover: { entry: "simple_takeover" }
+            }
+          }
+        ])
+      },
+      paymentExecution: { findMany: jest.fn().mockResolvedValue([]) }
+    };
+    const visibility = {
+      effectiveRoleKeysByProject: jest
+        .fn()
+        .mockResolvedValue(new Map([["proj-1", ["finance_director"]]]))
+    };
+    const service = new PaymentReadService(prisma as never, visibility as never);
+
+    const ledger = await service.listLedger({ view: "formal_ledger" }, ["proj-1"], "u-finance");
+
+    // Detailed row (20k) + simple opening paid row (60k + 10k + 5k = 75k); upward (99k) excluded!
+    expect(ledger.rows).toHaveLength(2);
+    const openingRow = ledger.rows.find((row) => row.id === "simple-opening-paid:tk-simple-down");
+    expect(openingRow).toMatchObject({
+      paymentNo: "HT-2026-011 · 历史期初已付",
+      settlementNo: "HT-2026-011 · 历史期初",
+      sourceType: "historical_takeover",
+      sourceLabel: "历史接管期初",
+      requestedAmount: "¥75,000.00",
+      requestedAmountCents: "7500000",
+      paidAmountCents: "7500000",
+      approvalStatus: "无需审批",
+      paymentStatus: "已付款",
+      paymentMatter: "历史接管期初已付（含历史预付、含总包代付）",
+      detailPath: "/历史合同接管?projectId=proj-1&takeoverId=tk-simple-down"
+    });
+    expect(openingRow?.settlementNo).not.toContain("HT-OPEN-");
+    const detailedRow = ledger.rows.find((row) => row.id === "hp-1");
+    expect(detailedRow).toMatchObject({
+      paymentNo: "历史实付-1",
+      paidAmountCents: "2000000",
+      signingParty: "施工企业甲",
+      detailPath: "/历史合同接管?projectId=proj-1&takeoverId=tk-detailed"
+    });
+    expect(ledger.statistics.formalPaidAmountCents).toBe("9500000");
+
+    // Keyword filter matches readable paymentNo "历史期初已付"
+    const filtered = await service.listLedger(
+      { view: "formal_ledger", keyword: "历史期初已付" },
+      ["proj-1"],
+      "u-finance"
+    );
+    expect(filtered.rows.map((row) => row.id)).toEqual(["simple-opening-paid:tk-simple-down"]);
+  });
 });

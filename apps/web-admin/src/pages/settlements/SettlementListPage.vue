@@ -1,14 +1,21 @@
 <template>
   <section class="settlement-page jg-responsive-ledger">
     <BusinessPageHeader
-      title="历史结算记录"
+      title="结算工作台"
     >
       <template #actions>
+        <JgBusinessRecordLink
+          v-if="canRegisterSignedSettlement"
+          to="/结算工作台/已签登记"
+          appearance="button-primary"
+          size="small"
+          label="已签结算登记"
+        />
         <t-button
           variant="text"
-          @click="router.push('/结算工作台')"
+          @click="router.push('/结算台账')"
         >
-          返回结算工作台
+          查看结算台账
         </t-button>
         <t-button
           v-if="canExportLedger"

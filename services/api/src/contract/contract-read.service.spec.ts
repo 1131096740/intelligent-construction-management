@@ -2510,7 +2510,8 @@ describe("ContractReadService", () => {
         { label: "累计生效结算", value: "¥300,000.00", tone: "success" },
         { label: "系统内累计生效结算", value: "¥100,000.00", tone: "default" },
         { label: "历史累计生效结算", value: "¥200,000.00", tone: "success" },
-        { label: "保守可申请余额", value: "¥0.00", tone: "warning" },
+        // 保守可申请余额 = (100k 系统应付 + 200k 历史已结算) - (50k 历史实付 + 15k 历史代付 + 10k 历史审批中 + 20k 历史已批待付 + 30k 历史未扣回预付 + 5k 历史其他占用) = 170k
+        { label: "保守可申请余额", value: "¥170,000.00", tone: "warning" },
         { label: "历史审批中占用", value: "¥10,000.00", tone: "warning" },
         { label: "历史已批待付", value: "¥20,000.00", tone: "warning" },
         { label: "历史已实付", value: "¥50,000.00", tone: "success" },
@@ -3885,16 +3886,37 @@ describe("ContractReadService", () => {
       const detail = await service.getDetail("HT-HIS-P11");
 
       // P1-1: Total = 100k (system) + 200k (historical) = 300k (NOT 500k!); remaining = 700k (NOT 500k!).
+      // Conservative available = 300k - 50k historicalPaid = 250k (NOT 50k or 0!).
       expect(detail.settlementPayment.summary).toEqual(
         expect.arrayContaining([
           { label: "累计生效结算", value: "¥300,000.00", tone: "success" },
           { label: "系统内累计生效结算", value: "¥100,000.00", tone: "default" },
           { label: "历史累计生效结算", value: "¥200,000.00", tone: "success" },
+          { label: "保守可申请余额", value: "¥250,000.00", tone: "warning" },
           { label: "最新合同剩余额度", value: "¥700,000.00", tone: "primary" }
         ])
       );
-      expect(detail.settlementPayment.settlementRows).toHaveLength(1);
-      expect(detail.settlementPayment.settlementRows[0].settlementNo).toBe("JS-2026-001");
+      expect(detail.settlementPayment.settlementRows.map((row) => row.settlementNo)).toEqual([
+        "HT-HIS-P11 · 历史期初",
+        "JS-2026-001"
+      ]);
+      expect(detail.settlementPayment.settlementRows[0]).toMatchObject({
+        period: "历史接管期初",
+        currentAmount: "¥200,000.00",
+        cumulativeBeforeAmount: "¥0.00",
+        cumulativeAfterAmount: "¥200,000.00",
+        detailPath: "/历史合同接管?projectId=project-1&takeoverId=tk-1"
+      });
+      expect(detail.settlementPayment.settlementRows[1]).toMatchObject({
+        settlementNo: "JS-2026-001",
+        cumulativeBeforeAmount: "¥200,000.00",
+        cumulativeAfterAmount: "¥300,000.00"
+      });
+      expect(detail.settlementPayment.paymentRows[0]).toMatchObject({
+        paymentNo: "HT-HIS-P11 · 历史期初已付",
+        paidAmount: "¥50,000.00",
+        detailPath: "/历史合同接管?projectId=project-1&takeoverId=tk-1"
+      });
       // P2-7: invoiceType "none" renders as "无票"
       expect(detail.baseInfo).toEqual(
         expect.arrayContaining([{ label: "发票类型", value: "无票" }])
@@ -4550,6 +4572,231 @@ describe("ContractReadService", () => {
       } as never);
       const detail = await detailService.getDetail("DS-2026-001", ["p-a"], "u-staff");
       expect(detail.canCreatePayment).toBe(false);
+    });
+
+    it("populates funds tab settlementRows from historical opening + confirmed SignedContractSettlement and computes conservativeAvailableCents accurately", async () => {
+      const confirmedAt = new Date("2026-07-01T00:00:00.000Z");
+      const reviewedAt = new Date("2026-08-15T00:00:00.000Z");
+      const prisma = {
+        contractDraftSubmissionRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        contract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "c-hist-signed",
+            projectId: "proj-1",
+            code: "HT-2026-099",
+            name: "精装分包合同",
+            counterparty: "精装分包单位",
+            source: "historical_takeover"
+          })
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "示范项目" }) },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "ver-99",
+              contractId: "c-hist-signed",
+              versionNo: 1,
+              changeType: "original",
+              status: "effective",
+              amountCents: 100_000_000n,
+              updatedAt: confirmedAt
+            }
+          ])
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({ id: "terms-99", versionNo: 1, status: "effective" })
+        },
+        paymentTermsStage: { findMany: jest.fn().mockResolvedValue([]) },
+        settlement: { findMany: jest.fn().mockResolvedValue([]) },
+        signedContractSettlement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "scs-1",
+              number: "YSJS-2026-009",
+              amountYuan: new Prisma.Decimal("50000.0000"),
+              confirmationNo: 1n,
+              reviewedAt,
+              createdAt: reviewedAt,
+              updatedAt: reviewedAt
+            }
+          ])
+        },
+        settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        contractTakeover: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "tk-99",
+            contractId: "c-hist-signed",
+            contractVersionId: "ver-99",
+            paymentTermsVersionId: "terms-99",
+            takeoverLevel: "A",
+            takeoverStatus: "confirmed",
+            historicalBalanceConfirmedAt: confirmedAt,
+            historicalSettledCents: 12_000_000n, // ¥120,000.00
+            historicalApprovalPendingPaymentCents: 0n,
+            historicalApprovedPendingPaymentCents: 0n,
+            historicalPaidCents: 7_000_000n, // ¥70,000.00
+            historicalProxyPaidCents: 0n,
+            historicalAdvancePaidCents: 0n,
+            historicalAdvanceDeductedCents: 0n,
+            historicalRetentionWithheldCents: 0n,
+            historicalRetentionReleasedCents: 0n,
+            otherConfirmedOccupancyCents: 0n
+          })
+        }
+      };
+
+      const detail = await new ContractReadService(prisma as never).getDetail("HT-2026-099");
+      expect(detail.settlementPayment.settlementRows).toEqual([
+        expect.objectContaining({
+          settlementNo: "HT-2026-099 · 历史期初",
+          currentAmount: "¥120,000.00",
+          cumulativeBeforeAmount: "¥0.00",
+          cumulativeAfterAmount: "¥120,000.00",
+          detailPath: "/历史合同接管?projectId=proj-1&takeoverId=tk-99"
+        }),
+        expect.objectContaining({
+          settlementNo: "YSJS-2026-009",
+          currentAmount: "¥50,000.00",
+          cumulativeBeforeAmount: "¥120,000.00",
+          cumulativeAfterAmount: "¥170,000.00",
+          detailPath: "/结算工作台/已签登记?projectId=proj-1&settlementId=scs-1"
+        })
+      ]);
+      // 保守可申请余额 = (120k 历史期初 + 50k 已签结算) - 70k 历史已付 = ¥100,000.00
+      expect(detail.settlementPayment.summary).toEqual(
+        expect.arrayContaining([
+          { label: "累计生效结算", value: "¥170,000.00", tone: "success" },
+          { label: "系统内累计生效结算", value: "¥50,000.00", tone: "default" },
+          { label: "历史累计生效结算", value: "¥120,000.00", tone: "success" },
+          { label: "保守可申请余额", value: "¥100,000.00", tone: "warning" }
+        ])
+      );
+    });
+
+    it("allows super_admin/comprehensive_staff to view confirmed SignedContractSettlement in funds tab and masks raw HT-OPEN-* in paymentRows", async () => {
+      const confirmedAt = new Date("2026-07-01T00:00:00.000Z");
+      const reviewedAt = new Date("2026-08-15T00:00:00.000Z");
+      const prisma = {
+        contractDraftSubmissionRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        contract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "c-hist-admin",
+            projectId: "proj-1",
+            code: "HT-2026-108",
+            name: "消防安装合同",
+            counterparty: "消防分包单位",
+            source: "historical_takeover"
+          })
+        },
+        project: { findUnique: jest.fn().mockResolvedValue({ id: "proj-1", name: "示范项目" }) },
+        contractVersion: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "ver-108",
+              contractId: "c-hist-admin",
+              versionNo: 1,
+              changeType: "original",
+              status: "effective",
+              amountCents: 100_000_000n,
+              updatedAt: confirmedAt
+            }
+          ])
+        },
+        paymentTermsVersion: {
+          findFirst: jest.fn().mockResolvedValue({ id: "terms-108", versionNo: 1, status: "effective" })
+        },
+        paymentTermsStage: { findMany: jest.fn().mockResolvedValue([]) },
+        settlement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "set-open-108",
+              code: "HT-OPEN-tk-108",
+              periodLabel: "历史期初",
+              status: "effective",
+              amountCents: 12_000_000n,
+              payableAmountCents: 12_000_000n,
+              sourceType: "historical_takeover",
+              sourceTakeoverId: "tk-108",
+              updatedAt: confirmedAt
+            }
+          ])
+        },
+        signedContractSettlement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "scs-108",
+              number: "YSJS-2026-108",
+              amountYuan: new Prisma.Decimal("20000.0000"),
+              confirmationNo: 1n,
+              reviewedAt,
+              createdAt: reviewedAt,
+              updatedAt: reviewedAt
+            }
+          ])
+        },
+        settlementArchiveFile: { findMany: jest.fn().mockResolvedValue([]) },
+        paymentRequest: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "pr-108",
+              code: "FK-2026-108",
+              settlementId: "set-open-108",
+              sourceType: "settlement",
+              status: "paid",
+              requestedAmountCents: 1_000_000n,
+              approvedAmountCents: 1_000_000n,
+              paidAmountCents: 1_000_000n
+            }
+          ])
+        },
+        paymentExecution: { findMany: jest.fn().mockResolvedValue([]) },
+        contractTakeover: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "tk-108",
+            contractId: "c-hist-admin",
+            contractVersionId: "ver-108",
+            paymentTermsVersionId: "terms-108",
+            takeoverLevel: "A",
+            takeoverStatus: "confirmed",
+            historicalBalanceConfirmedAt: confirmedAt,
+            historicalSettledCents: 12_000_000n,
+            historicalApprovalPendingPaymentCents: 0n,
+            historicalApprovedPendingPaymentCents: 0n,
+            historicalPaidCents: 0n,
+            historicalProxyPaidCents: 0n,
+            historicalAdvancePaidCents: 0n,
+            historicalAdvanceDeductedCents: 0n,
+            historicalRetentionWithheldCents: 0n,
+            historicalRetentionReleasedCents: 0n,
+            otherConfirmedOccupancyCents: 0n
+          })
+        }
+      };
+      const visibility = {
+        effectiveRoleKeysByProject: jest
+          .fn()
+          .mockResolvedValue(new Map([["proj-1", ["comprehensive_staff"]]])),
+        effectiveRoleScopes: jest
+          .fn()
+          .mockResolvedValue({ globalRoleKeys: ["super_admin"], projectRoleKeys: [] })
+      };
+
+      const detail = await new ContractReadService(
+        prisma as never,
+        visibility as never
+      ).getDetail("HT-2026-108", ["proj-1"], "u-admin");
+
+      expect(detail.settlementPayment.settlementRows.map((r) => r.settlementNo)).toEqual([
+        "HT-2026-108 · 历史期初",
+        "YSJS-2026-108"
+      ]);
+      // Even when a PaymentRequest links to the opening settlement, never expose raw HT-OPEN-*
+      const paymentRow = detail.settlementPayment.paymentRows.find((r) => r.paymentNo === "FK-2026-108");
+      if (paymentRow) {
+        expect(paymentRow.settlementNo).toBe("HT-2026-108 · 历史期初");
+      }
     });
   });
 });

@@ -1,5 +1,11 @@
 import type { ContractRelationship } from "./contract-relationship";
 export type ContractLedgerSection = "contracts" | "settlements" | "payments" | "receipts";
+export type ContractRelationshipLedgerSourceMode =
+  | "approved_new_contract"
+  | "post_sign_record"
+  | "legacy_takeover"
+  | "signed_settlement"
+  | "legacy_system_settlement";
 export interface ContractRelationshipLedgerRow {
   id: string; projectId: string; projectName: string; section: ContractLedgerSection;
   relationship: ContractRelationship; relationshipLabel: string;
@@ -10,7 +16,7 @@ export interface ContractRelationshipLedgerRow {
   amountYuan?: string;
   amountCents: string | null; amountLabel: string; occurredAt: string;
   statusLabel: string; accountingEffect: string; detailPath: string;
-  sourceMode?: "approved_new_contract" | "post_sign_record" | "legacy_takeover";
+  sourceMode?: ContractRelationshipLedgerSourceMode;
   approvalApplicationId?: string | null;
 }
 export interface ContractRelationshipLedger {

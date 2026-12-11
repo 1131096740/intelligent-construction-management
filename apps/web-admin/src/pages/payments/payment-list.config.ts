@@ -74,6 +74,9 @@ export interface PaymentLedgerRow {
   returnReason: string;
   nextAction: string;
   updatedAt: string;
+  sourceType?: string;
+  sourceLabel?: string;
+  detailPath?: string;
 }
 
 export type PaymentApplicationPreviewSection =

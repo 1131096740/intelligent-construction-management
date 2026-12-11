@@ -264,7 +264,9 @@ export class CounterpartyStatementService {
       this.prisma.settlement.findMany({
         where: {
           contractId: contract.id,
-          status: { in: [...CONTRACT_BALANCE_SETTLED_STATUSES] }
+          status: { in: [...CONTRACT_BALANCE_SETTLED_STATUSES] },
+          sourceTakeoverId: null,
+          NOT: { sourceType: "historical_takeover" }
         },
         orderBy: { createdAt: "asc" }
       }),
@@ -290,8 +292,11 @@ export class CounterpartyStatementService {
             },
             select: {
               id: true,
+              takeoverLevel: true,
+              historicalInitialSettlementId: true,
               historicalSettledCents: true,
               historicalPaidCents: true,
+              historicalAdvancePaidCents: true,
               historicalProxyPaidCents: true,
               historicalBalanceConfirmedAt: true
             }
@@ -299,12 +304,18 @@ export class CounterpartyStatementService {
         : Promise.resolve(null)
     ]);
 
+    // 历史接管期初结算（HT-OPEN-*）已通过 takeover.historicalSettledCents 单独计入，
+    // 这里同时在 SQL 和内存层排除，防止期初结算双算以及 preparedByUserId=null 导致误报 403。
+    const systemSettlements = settlements.filter(
+      (row) => row.sourceType !== "historical_takeover" && !row.sourceTakeoverId
+    );
+
     const [allowedSettlementIds, allowedPaymentIds] = await Promise.all([
       sensitiveBusinessReadAllowedBatch(
         this.prisma,
         "settlement",
         actor.id,
-        settlements.map((row) => ({
+        systemSettlements.map((row) => ({
           businessId: row.id,
           roleKeys,
           preparedByUserId: row.preparedByUserId
@@ -322,7 +333,7 @@ export class CounterpartyStatementService {
     ]);
 
     if (
-      settlements.some((row) => !allowedSettlementIds.has(row.id)) ||
+      systemSettlements.some((row) => !allowedSettlementIds.has(row.id)) ||
       paymentRequests.some((row) => !allowedPaymentIds.has(row.id))
     ) {
       throw new ForbiddenException("当前账号缺少查看该合同全部结算或付款记录的权限");
@@ -330,7 +341,14 @@ export class CounterpartyStatementService {
 
     const paymentRequestIds = paymentRequests.map((row) => row.id);
     const paymentRequestCodeById = new Map(paymentRequests.map((row) => [row.id, row.code]));
-    const settlementIds = settlements.map((row) => row.id);
+    const settlementIds = [
+      ...new Set(
+        [
+          ...systemSettlements.map((row) => row.id),
+          takeover?.historicalInitialSettlementId ?? null
+        ].filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
 
     const [executions, proxyPayments] = await Promise.all([
       paymentRequestIds.length
@@ -400,7 +418,7 @@ export class CounterpartyStatementService {
       }
     }
 
-    for (const row of settlements) {
+    for (const row of systemSettlements) {
       const refDate = row.periodEnd ?? row.updatedAt ?? row.createdAt;
       if (refDate > cutoffEnd) continue;
       cumulativeEffectiveSettlementCents += row.amountCents;
@@ -440,7 +458,13 @@ export class CounterpartyStatementService {
     let grossPaidCents = 0n;
 
     if (takeover) {
-      const historicalPaidTotal = takeover.historicalPaidCents + takeover.historicalProxyPaidCents;
+      // 无等级接管（takeoverLevel === "NONE"）的 historicalPaidCents 已包含逐笔划分的预付款，绝不可再加 historicalAdvancePaidCents。
+      const advanceOutsidePaidCents =
+        takeover.takeoverLevel === "NONE" ? 0n : (takeover.historicalAdvancePaidCents ?? 0n);
+      const historicalPaidTotal =
+        takeover.historicalPaidCents +
+        advanceOutsidePaidCents +
+        takeover.historicalProxyPaidCents;
       const takeoverAt = takeover.historicalBalanceConfirmedAt ?? cutoffEnd;
       if (historicalPaidTotal > 0n && takeoverAt <= cutoffEnd) {
         grossPaidCents += historicalPaidTotal;

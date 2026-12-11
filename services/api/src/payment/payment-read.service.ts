@@ -36,6 +36,7 @@ import {
 import { contractProxyPaidForContract } from "../contract-ledger/contract-proxy-capacity";
 import { resolveContractPaymentAgreementText } from "../contract/contract-payment-agreement";
 import { chinaDateOnly, downstreamContractRelationship, CONTRACT_RELATIONSHIP_LABELS } from "@jiangkong/shared-domain";
+import { isHistoricalUpwardDraft } from "../contract-takeover/historical-upward-authority";
 import { contractClassifications } from "../contract-ledger/contract-classification-read";
 import { registeredPaymentInstalled } from "../database/registered-payment-catalog";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
@@ -512,7 +513,13 @@ export class PaymentReadService {
           id: string;
           projectId: string;
           contractId: string;
+          contractVersionId?: string | null;
+          takeoverStatus?: string | null;
+          takeoverLevel?: string | null;
           historicalInitialSettlementId: string | null;
+          historicalPaidCents?: bigint | null;
+          historicalAdvancePaidCents?: bigint | null;
+          historicalProxyPaidCents?: bigint | null;
           activatedAt: Date | null;
         }>>;
       };
@@ -537,15 +544,14 @@ export class PaymentReadService {
         }>>;
       };
     };
-    const canReadHistoricalTakeoverPayments =
-      Boolean(historicalClient.contractTakeover?.findMany) &&
-      Boolean(
-        historicalClient.contractTakeoverHistoricalPayment?.findMany
-      ) &&
-      Boolean(
-        historicalClient.contractTakeoverHistoricalPaymentVoucher?.findMany
-      );
-    const allHistoricalTakeovers = canReadHistoricalTakeoverPayments
+    const canReadHistoricalTakeovers = Boolean(historicalClient.contractTakeover?.findMany);
+    const canReadHistoricalPaymentDetails = Boolean(
+      historicalClient.contractTakeoverHistoricalPayment?.findMany
+    );
+    const canReadHistoricalPaymentVouchers = Boolean(
+      historicalClient.contractTakeoverHistoricalPaymentVoucher?.findMany
+    );
+    const allHistoricalTakeovers = canReadHistoricalTakeovers
       ? await historicalClient.contractTakeover!.findMany({
           where: {
             ...(visibleProjectIds
@@ -557,7 +563,13 @@ export class PaymentReadService {
             id: true,
             projectId: true,
             contractId: true,
+            contractVersionId: true,
+            takeoverStatus: true,
+            takeoverLevel: true,
             historicalInitialSettlementId: true,
+            historicalPaidCents: true,
+            historicalAdvancePaidCents: true,
+            historicalProxyPaidCents: true,
             activatedAt: true
           },
           orderBy: { activatedAt: "desc" }
@@ -584,7 +596,7 @@ export class PaymentReadService {
     const takeoverIds = historicalTakeovers.map(
       (takeover) => takeover.id
     );
-    const historicalPayments = takeoverIds.length
+    const historicalPayments = takeoverIds.length && canReadHistoricalPaymentDetails
       ? await historicalClient.contractTakeoverHistoricalPayment!.findMany({
           where: {
             takeoverId: { in: takeoverIds },
@@ -600,7 +612,7 @@ export class PaymentReadService {
     const historicalPaymentIds = historicalPayments.map(
       (payment) => payment.id
     );
-    const historicalVouchers = historicalPaymentIds.length
+    const historicalVouchers = historicalPaymentIds.length && canReadHistoricalPaymentVouchers
       ? await historicalClient.contractTakeoverHistoricalPaymentVoucher!.findMany({
           where: {
             historicalPaymentId: { in: historicalPaymentIds }
@@ -691,7 +703,14 @@ export class PaymentReadService {
       contractIds.length
         ? this.prisma.contract.findMany({
             where: { id: { in: contractIds } },
-            select: { id: true, code: true, name: true, companyEntityName: true, counterparty: true }
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              companyEntityName: true,
+              counterparty: true,
+              voidedAt: true
+            }
           })
         : Promise.resolve([]),
       affiliateContractFactIds.length && typeof this.prisma.projectAffiliateContractFact?.findMany === "function"
@@ -809,11 +828,35 @@ export class PaymentReadService {
       );
     }
 
+    const takeoverVersionIds = [
+      ...new Set(
+        historicalTakeovers
+          .map((takeover) => takeover.contractVersionId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      )
+    ];
+    const takeoverVersions =
+      takeoverVersionIds.length && typeof this.prisma.contractVersion?.findMany === "function"
+        ? await this.prisma.contractVersion.findMany({
+            where: { id: { in: takeoverVersionIds } },
+            select: {
+              id: true,
+              signingSubjectType: true,
+              companyEntityNameSnapshot: true,
+              affiliateNameSnapshot: true,
+              draftData: true
+            }
+          })
+        : [];
+    const takeoverVersionById = new Map(takeoverVersions.map((version) => [version.id, version]));
     const classificationByVersion = await contractClassifications(
       this.prisma,
-      payments
-        .map((p) => p.contractVersionId)
-        .filter((id): id is string => typeof id === "string" && id.length > 0)
+      [
+        ...payments
+          .map((p) => p.contractVersionId)
+          .filter((id): id is string => typeof id === "string" && id.length > 0),
+        ...takeoverVersionIds
+      ]
     );
     const signedContractIds = [
       ...new Set(
@@ -971,7 +1014,25 @@ export class PaymentReadService {
         updatedAt: this.date(payment.updatedAt)
       };
     });
-    const historicalRows = historicalPayments.map((payment) => {
+    const formatTakeoverOpeningSettlementLabel = (
+      settlementId: string | null,
+      contractCode: string | null | undefined
+    ) => {
+      if (!settlementId) return "合同期初直接实付";
+      const settlement = settlementById.get(settlementId);
+      if (
+        !settlement ||
+        settlement.sourceType === "historical_takeover" ||
+        settlement.code.startsWith("HT-OPEN-")
+      ) {
+        return contractCode ? `${contractCode} · 历史期初` : "历史接管期初";
+      }
+      return settlement.code;
+    };
+    const takeoverIdsWithDetailedPayments = new Set(
+      historicalPayments.map((payment) => payment.takeoverId)
+    );
+    const historicalRows = historicalPayments.flatMap((payment) => {
       const takeover = takeoverById.get(payment.takeoverId);
       if (!takeover) {
         throw new Error(
@@ -979,11 +1040,18 @@ export class PaymentReadService {
         );
       }
       const contract = contractById.get(takeover.contractId);
+      if (contract?.voidedAt) return [];
+      const takeoverVersion = takeover.contractVersionId
+        ? takeoverVersionById.get(takeover.contractVersionId)
+        : undefined;
       const activatedAt =
         payment.activatedAt ?? takeover.activatedAt ?? payment.updatedAt;
-      return {
+      return [{
         id: payment.id,
         paymentNo: `历史实付-${payment.sequenceNo}`,
+        contractRelationshipLabel: takeover.contractVersionId
+          ? (classificationByVersion.get(takeover.contractVersionId) ?? "待确认分类")
+          : "待确认分类",
         contractNo: contract
           ? [contract.code, contract.name].filter(Boolean).join(" · ")
           : "合同信息未读取",
@@ -999,7 +1067,10 @@ export class PaymentReadService {
           takeover.projectId,
         projectId: takeover.projectId,
         contractId: takeover.contractId,
-        signingParty: contract?.companyEntityName ?? "待确定",
+        signingParty:
+          takeoverVersion?.signingSubjectType === "affiliate"
+            ? (takeoverVersion.affiliateNameSnapshot ?? contract?.companyEntityName ?? "待确定")
+            : (takeoverVersion?.companyEntityNameSnapshot ?? contract?.companyEntityName ?? "待确定"),
         counterparty: contract?.counterparty ?? "待确定",
         requestedAmount: this.formatMoney(payment.amountCents),
         approvalStatus: "无需审批",
@@ -1023,12 +1094,92 @@ export class PaymentReadService {
         sourceType: "historical_takeover",
         sourceLabel: "历史接管",
         natureLabel: "已发生实付，不重新审批",
+        detailPath: `/历史合同接管?projectId=${encodeURIComponent(takeover.projectId)}&takeoverId=${encodeURIComponent(takeover.id)}`,
         voucherFileIds:
           voucherFileIdsByPaymentId.get(payment.id) ?? []
-      };
+      }];
     });
-    const rows = [...requestRows, ...historicalRows];
-    if (historicalRows.length > 0) {
+    // 只读合成：极简历史接管（及未逐笔录入历史实付明细的已确认接管）的期初已付金额，
+    // 让财务与管理层在付款台账中直观看到历史期初已付；不写入业务表，不重复扣减资金池或核销余额。
+    const simpleOpeningPaidRows = historicalTakeovers.flatMap((takeover) => {
+      if (takeoverIdsWithDetailedPayments.has(takeover.id)) return [];
+      if (takeover.takeoverStatus !== "confirmed" || !takeover.activatedAt) return [];
+      const takeoverVersion = takeover.contractVersionId
+        ? takeoverVersionById.get(takeover.contractVersionId)
+        : undefined;
+      if (
+        takeoverVersion?.signingSubjectType === "upward" ||
+        isHistoricalUpwardDraft(takeoverVersion?.draftData ?? null)
+      ) {
+        return [];
+      }
+      const paidCents = BigInt(takeover.historicalPaidCents ?? 0n);
+      const advancePaidCents =
+        takeover.takeoverLevel === "NONE" ? 0n : BigInt(takeover.historicalAdvancePaidCents ?? 0n);
+      const proxyPaidCents = BigInt(takeover.historicalProxyPaidCents ?? 0n);
+      const totalOpeningPaidCents = paidCents + advancePaidCents + proxyPaidCents;
+      if (totalOpeningPaidCents <= 0n) return [];
+      const contract = contractById.get(takeover.contractId);
+      if (contract?.voidedAt) return [];
+      const activatedAt = takeover.activatedAt;
+      const matterParts = [
+        ...(advancePaidCents > 0n ? ["含历史预付"] : []),
+        ...(proxyPaidCents > 0n ? ["含总包代付"] : [])
+      ];
+      return [{
+        id: `simple-opening-paid:${takeover.id}`,
+        paymentNo: contract?.code ? `${contract.code} · 历史期初已付` : "历史期初已付",
+        contractRelationshipLabel: takeover.contractVersionId
+          ? (classificationByVersion.get(takeover.contractVersionId) ?? "待确认分类")
+          : "待确认分类",
+        contractNo: contract
+          ? [contract.code, contract.name].filter(Boolean).join(" · ")
+          : "合同信息未读取",
+        contractName: contract?.name ?? "—",
+        paymentMatter: matterParts.length
+          ? `历史接管期初已付（${matterParts.join("、")}）`
+          : "历史接管期初已付",
+        initiatorName: "历史接管",
+        settlementNo: formatTakeoverOpeningSettlementLabel(
+          takeover.historicalInitialSettlementId,
+          contract?.code
+        ),
+        project: projectById.get(takeover.projectId)?.name ?? takeover.projectId,
+        projectId: takeover.projectId,
+        contractId: takeover.contractId,
+        signingParty:
+          takeoverVersion?.signingSubjectType === "affiliate"
+            ? (takeoverVersion.affiliateNameSnapshot ?? contract?.companyEntityName ?? "待确定")
+            : (takeoverVersion?.companyEntityNameSnapshot ?? contract?.companyEntityName ?? "待确定"),
+        counterparty: contract?.counterparty ?? "待确定",
+        requestedAmount: this.formatMoney(totalOpeningPaidCents),
+        approvalStatus: "无需审批",
+        approvalTone: "default" as CoreFlowTone,
+        paymentStatus: "已付款",
+        paymentTone: "success" as CoreFlowTone,
+        currentNode: "历史期初已付",
+        ownerDepartment: "财务",
+        pendingOwner: "-",
+        stalledFor: "-",
+        returnReason: "-",
+        nextAction: "已发生期初实付，不重复扣减当前可用资金",
+        lifecycleKind: "formal_record" as const,
+        ledgerView: "formal_ledger" as const,
+        lifecycleUpdatedAt: activatedAt.toISOString(),
+        requestedAmountCents: moneyCentsToApi(totalOpeningPaidCents),
+        paidAmountCents: moneyCentsToApi(totalOpeningPaidCents),
+        availableActions: [] as string[],
+        blockedReasons: [] as string[],
+        updatedAt: this.date(activatedAt),
+        sourceType: "historical_takeover",
+        sourceLabel: "历史接管期初",
+        natureLabel: "已发生历史期初实付，不重新审批、不重复扣减当前可用资金",
+        detailPath: `/历史合同接管?projectId=${encodeURIComponent(takeover.projectId)}&takeoverId=${encodeURIComponent(takeover.id)}`,
+        voucherFileIds: [] as string[]
+      }];
+    });
+    const rows = [...requestRows, ...historicalRows, ...simpleOpeningPaidRows];
+    if (historicalRows.length > 0 || simpleOpeningPaidRows.length > 0) {
       rows.sort(
         (left, right) =>
           Date.parse(right.lifecycleUpdatedAt) -
@@ -1190,7 +1341,8 @@ export class PaymentReadService {
             row.pendingOwner,
             row.nextAction,
             row.signingParty,
-            row.counterparty
+            row.counterparty,
+            "sourceLabel" in row ? row.sourceLabel : undefined
           ]
         },
         query

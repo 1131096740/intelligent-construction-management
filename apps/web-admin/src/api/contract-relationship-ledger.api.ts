@@ -1,7 +1,12 @@
-import type { ContractLedgerSection, ContractRelationship, ContractRelationshipLedger } from "@jiangkong/shared-domain";
+import type {
+  ContractLedgerSection,
+  ContractRelationship,
+  ContractRelationshipLedger,
+  ContractRelationshipLedgerSourceMode
+} from "@jiangkong/shared-domain";
 import { apiFetch } from "./api-fetch";
 import { formatApiErrorMessage } from "./error-message";
-export type RelationshipLedgerSourceMode = "approved_new_contract" | "post_sign_record" | "legacy_takeover";
+export type RelationshipLedgerSourceMode = ContractRelationshipLedgerSourceMode;
 
 export interface RelationshipLedgerQuery {
   section: ContractLedgerSection;

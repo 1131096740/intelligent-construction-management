@@ -245,4 +245,14 @@ describe("SignedSettlementLedgerService", () => {
       "已签结算台账导出审计服务暂不可用"
     );
   });
+
+  it("allows super_admin and comprehensive_staff to read rows while keeping summary-only employee excluded", async () => {
+    const superAdmin = build({ "project-a": ["super_admin"], "project-b": ["super_admin"] });
+    const superAdminPage = await superAdmin.service.list(["project-a", "project-b"], "admin-user");
+    expect(superAdminPage.rows.map((row) => row.settlementNo)).toEqual(["JS-A-001", "JS-B-001"]);
+
+    const compStaff = build({ "project-a": ["comprehensive_staff"], "project-b": ["employee"] });
+    const compStaffPage = await compStaff.service.list(["project-a", "project-b"], "comp-user");
+    expect(compStaffPage.rows.map((row) => row.settlementNo)).toEqual(["JS-A-001"]);
+  });
 });
