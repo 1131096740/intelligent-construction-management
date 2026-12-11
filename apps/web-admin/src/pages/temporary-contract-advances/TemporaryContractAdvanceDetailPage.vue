@@ -26,14 +26,17 @@ import {
   getPrivateFileDownloadTicketCapability
 } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import { useAuthStore } from "../../auth/auth.store";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import MoneyInput from "../../components/MoneyInput.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { centsTextToYuanText, formatCentsDisplay, yuanTextToCentsText } from "../../lib/money";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 
 const route = useRoute();
 const router = useRouter();
+const auth = useAuthStore();
 
 const advanceId = computed(() => String(route.params.advanceId ?? ""));
 const loading = ref(false);
@@ -321,12 +324,64 @@ const approveAmountYuan = ref("");
 const approveSelfReason = ref("");
 const approveSelfPassword = ref("");
 const approveSubmitting = ref(false);
+const mainApprovalDialogDecision = ref<"approve" | "return_to_applicant" | "reject" | null>(null);
+const mainApprovalDialogError = ref("");
 
-async function submitMainApproval(decision: "approve" | "return_to_applicant" | "reject") {
-  if (!item.value || !approval.value || !approval.value.canApprove) return;
+const mainApprovalDialogFacts = computed<SensitiveActionFact[]>(() => {
+  if (!item.value || !approval.value || !mainApprovalDialogDecision.value) return [];
+  const facts: SensitiveActionFact[] = [
+    { label: "急付单号", value: item.value.code },
+    { label: "所属项目", value: `${item.value.projectCode} ${item.value.projectName}` },
+    { label: "收款方", value: item.value.payeeNameSnapshot },
+    { label: "当前审批节点", value: approval.value.currentNodeName || "待审批节点" },
+    {
+      label: mainApprovalDialogDecision.value === "approve" && isFinalApprovalNode.value && approveAmountYuan.value.trim()
+        ? "本次批准金额"
+        : "申请金额",
+      value: mainApprovalDialogDecision.value === "approve" && isFinalApprovalNode.value && approveAmountYuan.value.trim()
+        ? `¥${approveAmountYuan.value.trim()}`
+        : formatCentsDisplay(item.value.approvedAmountCents ?? item.value.requestedAmountCents),
+      emphasis: true
+    }
+  ];
+  if (approveComment.value.trim()) {
+    facts.push({ label: "审批意见", value: approveComment.value.trim() });
+  }
+  return facts;
+});
+
+function openMainApprovalConfirm(decision: "approve" | "return_to_applicant" | "reject") {
+  if (!item.value || !approval.value || !approval.value.canApprove || approveSubmitting.value) return;
   clearFeedback();
-  if ((decision === "return_to_applicant" || decision === "reject") && !approveComment.value.trim()) {
-    feedbackError.value = "退回修订或驳回时请填写明确的审批意见。";
+  if (decision === "approve" && isFinalApprovalNode.value && approveAmountYuan.value.trim()) {
+    try {
+      const cents = yuanTextToCentsText(approveAmountYuan.value.trim());
+      if (BigInt(cents) <= 0n) throw new Error("批准金额必须大于 0 元");
+    } catch (error) {
+      feedbackError.value = formatUnknownApiError(error, "批准金额格式不正确");
+      return;
+    }
+  }
+  mainApprovalDialogError.value = "";
+  mainApprovalDialogDecision.value = decision;
+}
+
+function closeMainApprovalConfirm() {
+  if (approveSubmitting.value) return;
+  mainApprovalDialogError.value = "";
+  mainApprovalDialogDecision.value = null;
+}
+
+async function confirmMainApproval(values: { reason: string; password: string }) {
+  const decision = mainApprovalDialogDecision.value;
+  if (!decision || !item.value || !approval.value || !approval.value.canApprove || approveSubmitting.value) return;
+  clearFeedback();
+  mainApprovalDialogError.value = "";
+  const comment = decision === "approve"
+    ? approveComment.value.trim()
+    : (values.reason.trim() || approveComment.value.trim());
+  if ((decision === "return_to_applicant" || decision === "reject") && !comment) {
+    mainApprovalDialogError.value = "退回修订或驳回时请填写明确的审批意见。";
     return;
   }
   let approvedAmountCents: string | undefined;
@@ -334,10 +389,16 @@ async function submitMainApproval(decision: "approve" | "return_to_applicant" | 
     try {
       approvedAmountCents = yuanTextToCentsText(approveAmountYuan.value.trim());
     } catch (error) {
-      feedbackError.value = formatUnknownApiError(error, "批准金额格式不正确");
+      mainApprovalDialogError.value = formatUnknownApiError(error, "批准金额格式不正确");
       return;
     }
   }
+  const finalSelfReason = decision === "approve"
+    ? (values.reason.trim() || approveSelfReason.value.trim())
+    : approveSelfReason.value.trim();
+  const finalSelfPassword = decision === "approve"
+    ? (values.password || approveSelfPassword.value)
+    : approveSelfPassword.value;
   approveSubmitting.value = true;
   try {
     await reviewTemporaryContractAdvanceApproval(item.value.id, {
@@ -347,14 +408,15 @@ async function submitMainApproval(decision: "approve" | "return_to_applicant" | 
       expectedNodeIndex: approval.value.currentNodeIndex,
       expectedApprovalUpdatedAt: approval.value.updatedAt,
       ...(approvedAmountCents ? { approvedAmountCents } : {}),
-      ...(approveComment.value.trim() ? { comment: approveComment.value.trim() } : {}),
-      ...(approval.value.requiresSelfReviewConfirmation && approveSelfReason.value.trim()
-        ? { selfReviewReason: approveSelfReason.value.trim() }
+      ...(comment ? { comment } : {}),
+      ...(approval.value.requiresSelfReviewConfirmation && finalSelfReason
+        ? { selfReviewReason: finalSelfReason }
         : {}),
-      ...(approval.value.requiresSelfReviewConfirmation && approveSelfPassword.value
-        ? { confirmationPassword: approveSelfPassword.value }
+      ...(approval.value.requiresSelfReviewConfirmation && finalSelfPassword
+        ? { confirmationPassword: finalSelfPassword }
         : {})
     });
+    mainApprovalDialogDecision.value = null;
     approveComment.value = "";
     approveSelfReason.value = "";
     approveSelfPassword.value = "";
@@ -366,7 +428,7 @@ async function submitMainApproval(decision: "approve" | "return_to_applicant" | 
           : "已驳回本次申请。";
     await loadDetail();
   } catch (error) {
-    feedbackError.value = formatUnknownApiError(error, "办理审批失败");
+    mainApprovalDialogError.value = formatUnknownApiError(error, "办理审批失败");
   } finally {
     approveSubmitting.value = false;
   }
@@ -477,6 +539,8 @@ const bindContractId = ref("");
 const bindAmountYuan = ref("");
 const bindNote = ref("");
 const bindSubmitting = ref(false);
+const bindDialogVisible = ref(false);
+const bindDialogError = ref("");
 
 const selectedBindContract = computed(() =>
   detail.value?.bindableContracts.find((c) => c.contractId === bindContractId.value) ?? null
@@ -509,9 +573,30 @@ const bindWarningPreview = computed(() => {
   };
 });
 
-async function submitBindContract() {
-  if (!capabilities.value?.canBindContract || !item.value) return;
+const bindDialogFacts = computed<SensitiveActionFact[]>(() => {
+  const target = selectedBindContract.value;
+  if (!item.value || !target) return [];
+  const facts: SensitiveActionFact[] = [
+    { label: "急付单号", value: item.value.code },
+    { label: "转挂正式合同", value: `${target.code} ${target.name}` },
+    { label: "收款方", value: item.value.payeeNameSnapshot },
+    { label: "本次转挂金额", value: `¥${bindAmountYuan.value.trim()}`, emphasis: true },
+    { label: "转挂说明", value: bindNote.value.trim() }
+  ];
+  if (bindWarningPreview.value?.exceeds) {
+    facts.push({
+      label: "预付款红警提示",
+      value: `累计占比将达 ${bindWarningPreview.value.ratioText}（超 30% 红警线）`,
+      emphasis: true
+    });
+  }
+  return facts;
+});
+
+function openBindConfirmDialog() {
+  if (!capabilities.value?.canBindContract || !item.value || bindSubmitting.value) return;
   clearFeedback();
+  bindDialogError.value = "";
   const target = selectedBindContract.value;
   if (!target) {
     feedbackError.value = "请选择已生效的同项目正式合同。";
@@ -521,16 +606,35 @@ async function submitBindContract() {
     feedbackError.value = "请填写补签合同转挂核销说明。";
     return;
   }
-  let amountCents: string;
   try {
-    amountCents = yuanTextToCentsText(bindAmountYuan.value.trim());
+    const amountCents = yuanTextToCentsText(bindAmountYuan.value.trim());
     if (BigInt(amountCents) <= 0n) throw new Error("转挂金额必须大于 0 元");
   } catch (error) {
     feedbackError.value = formatUnknownApiError(error, "请填写正确的转挂金额");
     return;
   }
-  bindSubmitting.value = true;
+  bindDialogVisible.value = true;
+}
+
+async function confirmBindContract(values: { password: string }) {
+  if (!capabilities.value?.canBindContract || !item.value || bindSubmitting.value) return;
+  const target = selectedBindContract.value;
+  if (!target) {
+    bindDialogError.value = "请选择已生效的同项目正式合同。";
+    return;
+  }
+  let amountCents: string;
   try {
+    amountCents = yuanTextToCentsText(bindAmountYuan.value.trim());
+    if (BigInt(amountCents) <= 0n) throw new Error("转挂金额必须大于 0 元");
+  } catch (error) {
+    bindDialogError.value = formatUnknownApiError(error, "请填写正确的转挂金额");
+    return;
+  }
+  bindSubmitting.value = true;
+  bindDialogError.value = "";
+  try {
+    await auth.verifyUnlockPassword(values.password);
     const result = await bindTemporaryContractAdvanceToContract(item.value.id, {
       expectedUpdatedAt: item.value.updatedAt,
       idempotencyKey: crypto.randomUUID(),
@@ -539,13 +643,14 @@ async function submitBindContract() {
       amountCents,
       note: bindNote.value.trim()
     });
+    bindDialogVisible.value = false;
     bindNote.value = "";
     feedbackSuccess.value = result.advanceWarningExceeded
       ? "已完成补签合同转挂（累计合同预付款已超过合同额 30% 红警线，后续正式结算将自动优先抵扣）。"
       : "已完成补签合同转挂，沿用原打款凭证且不重复扣款，后续正式结算将自动优先抵扣。";
     await loadDetail();
   } catch (error) {
-    feedbackError.value = formatUnknownApiError(error, "补签合同转挂失败");
+    bindDialogError.value = formatUnknownApiError(error, "补签合同转挂失败");
   } finally {
     bindSubmitting.value = false;
   }
@@ -643,16 +748,96 @@ const expenseCategory = ref<TemporaryAdvanceExpenseCategoryCode>("temporary_serv
 const expenseAmountYuan = ref("");
 const expenseReason = ref("");
 const expenseRequestSubmitting = ref(false);
+const expenseRequestDialogVisible = ref(false);
+const expenseRequestDialogError = ref("");
 const expenseReviewComments = ref<Record<string, string>>({});
 const expenseReviewSelfReasons = ref<Record<string, string>>({});
 const expenseReviewPasswords = ref<Record<string, string>>({});
 const expenseReviewBusyId = ref("");
+type PendingExpenseConversionReview = {
+  conv: TemporaryContractAdvanceDetailReadModel["expenseConversions"][number];
+  decision: "approve" | "reject";
+};
+const pendingExpenseReview = ref<PendingExpenseConversionReview | null>(null);
+const expenseReviewDialogError = ref("");
 
-async function submitExpenseConversionRequest() {
-  if (!capabilities.value?.canRequestExpenseConversion || !item.value) return;
+const execDialogFacts = computed<SensitiveActionFact[]>(() => {
+  if (!item.value) return [];
+  return [
+    { label: "急付单号", value: item.value.code },
+    { label: "收款方", value: item.value.payeeNameSnapshot },
+    { label: "实际打款日期", value: execPaidAt.value.trim() || "—" },
+    { label: "本次实际付款金额", value: `¥${execAmountYuan.value.trim()}`, emphasis: true }
+  ];
+});
+
+const refundDialogFacts = computed<SensitiveActionFact[]>(() => {
+  if (!item.value) return [];
+  return [
+    { label: "急付单号", value: item.value.code },
+    { label: "退款方", value: item.value.payeeNameSnapshot },
+    { label: "退款到账日期", value: refundReceivedAt.value.trim() || "—" },
+    { label: "本次退款金额", value: `¥${refundAmountYuan.value.trim()}`, emphasis: true }
+  ];
+});
+
+const expenseRequestDialogFacts = computed<SensitiveActionFact[]>(() => {
+  if (!item.value) return [];
+  const categoryLabel = TEMPORARY_ADVANCE_EXPENSE_CATEGORY_OPTIONS.find(
+    (option) => option.value === expenseCategory.value
+  )?.label ?? expenseCategory.value;
+  const facts: SensitiveActionFact[] = [
+    { label: "急付单号", value: item.value.code },
+    { label: "所属项目", value: `${item.value.projectCode} ${item.value.projectName}` },
+    { label: "无合同费用类别", value: categoryLabel },
+    { label: "转无合同费用金额", value: `¥${expenseAmountYuan.value.trim()}`, emphasis: true }
+  ];
+  if (expenseReason.value.trim()) {
+    facts.push({ label: "不再补签原因", value: expenseReason.value.trim() });
+  }
+  return facts;
+});
+
+const expenseReviewDialogFacts = computed<SensitiveActionFact[]>(() => {
+  const pending = pendingExpenseReview.value;
+  if (!pending || !item.value) return [];
+  const { conv } = pending;
+  const facts: SensitiveActionFact[] = [
+    { label: "转费用单号", value: conv.code },
+    { label: "关联合同暂付款", value: item.value.code },
+    { label: "费用类别", value: conv.costCategoryLabel },
+    { label: "转无合同费用金额", value: formatCentsDisplay(conv.amountCents), emphasis: true },
+    { label: "申请人", value: conv.requestedByName }
+  ];
+  if (conv.approval?.currentNodeName) {
+    facts.push({ label: "审批节点", value: conv.approval.currentNodeName });
+  }
+  const comment = (expenseReviewComments.value[conv.id] ?? "").trim();
+  if (comment) {
+    facts.push({ label: "审批意见", value: comment });
+  }
+  return facts;
+});
+
+function openExpenseRequestConfirm() {
+  if (!capabilities.value?.canRequestExpenseConversion || !item.value || expenseRequestSubmitting.value) return;
   clearFeedback();
-  if (!expenseReason.value.trim()) {
-    feedbackError.value = "请填写不再补签合同、转为无合同项目费用的原因。";
+  expenseRequestDialogError.value = "";
+  try {
+    const amountCents = yuanTextToCentsText(expenseAmountYuan.value.trim());
+    if (BigInt(amountCents) <= 0n) throw new Error("转费用金额必须大于 0 元");
+  } catch (error) {
+    feedbackError.value = formatUnknownApiError(error, "请填写正确的转费用金额");
+    return;
+  }
+  expenseRequestDialogVisible.value = true;
+}
+
+async function confirmExpenseConversionRequest(values: { reason: string }) {
+  if (!capabilities.value?.canRequestExpenseConversion || !item.value || expenseRequestSubmitting.value) return;
+  const finalReason = expenseReason.value.trim() || values.reason.trim();
+  if (!finalReason) {
+    expenseRequestDialogError.value = "请填写不再补签合同、转为无合同项目费用的原因。";
     return;
   }
   let amountCents: string;
@@ -660,63 +845,92 @@ async function submitExpenseConversionRequest() {
     amountCents = yuanTextToCentsText(expenseAmountYuan.value.trim());
     if (BigInt(amountCents) <= 0n) throw new Error("转费用金额必须大于 0 元");
   } catch (error) {
-    feedbackError.value = formatUnknownApiError(error, "请填写正确的转费用金额");
+    expenseRequestDialogError.value = formatUnknownApiError(error, "请填写正确的转费用金额");
     return;
   }
   expenseRequestSubmitting.value = true;
+  expenseRequestDialogError.value = "";
   try {
     await requestTemporaryContractAdvanceExpenseConversion(item.value.id, {
       expectedUpdatedAt: item.value.updatedAt,
       idempotencyKey: crypto.randomUUID(),
       amountCents,
       costCategoryCode: expenseCategory.value,
-      reason: expenseReason.value.trim()
+      reason: finalReason
     });
+    expenseRequestDialogVisible.value = false;
     expenseReason.value = "";
     feedbackSuccess.value = "已发起转为无合同费用申请，进入「财务主管 → 董事长/总经理」二级审批。";
     await loadDetail();
   } catch (error) {
-    feedbackError.value = formatUnknownApiError(error, "发起转无合同费用申请失败");
+    expenseRequestDialogError.value = formatUnknownApiError(error, "发起转无合同费用申请失败");
   } finally {
     expenseRequestSubmitting.value = false;
   }
 }
 
-async function submitExpenseConversionApproval(
+function openExpenseConversionApprovalConfirm(
   conv: TemporaryContractAdvanceDetailReadModel["expenseConversions"][number],
   decision: "approve" | "reject"
 ) {
-  if (!item.value || !conv.approval || !conv.approval.canApprove) return;
+  if (!item.value || !conv.approval || !conv.approval.canApprove || expenseReviewBusyId.value) return;
   clearFeedback();
-  const comment = (expenseReviewComments.value[conv.id] ?? "").trim();
+  expenseReviewDialogError.value = "";
+  pendingExpenseReview.value = { conv, decision };
+}
+
+function closeExpenseConversionApprovalConfirm() {
+  if (expenseReviewBusyId.value) return;
+  expenseReviewDialogError.value = "";
+  pendingExpenseReview.value = null;
+}
+
+async function confirmExpenseConversionApproval(values: { reason: string; password: string }) {
+  const pending = pendingExpenseReview.value;
+  if (!pending || !item.value || expenseReviewBusyId.value) return;
+  const { conv, decision } = pending;
+  const convApproval = conv.approval;
+  if (!convApproval || !convApproval.canApprove) return;
+  const inlineComment = (expenseReviewComments.value[conv.id] ?? "").trim();
+  const comment = decision === "reject" ? (values.reason.trim() || inlineComment) : inlineComment;
   if (decision === "reject" && !comment) {
-    feedbackError.value = "驳回转无合同费用申请时请填写审批意见。";
+    expenseReviewDialogError.value = "驳回转无合同费用申请时请填写审批意见。";
     return;
   }
+  const selfReason = decision === "approve"
+    ? (values.reason.trim() || (expenseReviewSelfReasons.value[conv.id] ?? "").trim())
+    : (expenseReviewSelfReasons.value[conv.id] ?? "").trim();
+  const selfPassword = decision === "approve"
+    ? (values.password || expenseReviewPasswords.value[conv.id] || "")
+    : (expenseReviewPasswords.value[conv.id] || "");
   expenseReviewBusyId.value = conv.id;
+  expenseReviewDialogError.value = "";
   try {
+    if (decision === "approve" && !convApproval.requiresSelfReviewConfirmation) {
+      await auth.verifyUnlockPassword(values.password);
+    }
     await reviewTemporaryContractAdvanceExpenseConversion(item.value.id, conv.id, {
       decision,
       expectedConversionUpdatedAt: conv.updatedAt,
-      expectedApprovalInstanceId: conv.approval.instanceId,
-      expectedNodeIndex: conv.approval.currentNodeIndex,
-      expectedApprovalUpdatedAt: conv.approval.updatedAt,
+      expectedApprovalInstanceId: convApproval.instanceId,
+      expectedNodeIndex: convApproval.currentNodeIndex,
+      expectedApprovalUpdatedAt: convApproval.updatedAt,
       ...(comment ? { comment } : {}),
-      ...(conv.approval.requiresSelfReviewConfirmation &&
-      (expenseReviewSelfReasons.value[conv.id] ?? "").trim()
-        ? { selfReviewReason: expenseReviewSelfReasons.value[conv.id].trim() }
+      ...(convApproval.requiresSelfReviewConfirmation && selfReason
+        ? { selfReviewReason: selfReason }
         : {}),
-      ...(conv.approval.requiresSelfReviewConfirmation && expenseReviewPasswords.value[conv.id]
-        ? { confirmationPassword: expenseReviewPasswords.value[conv.id] }
+      ...(convApproval.requiresSelfReviewConfirmation && selfPassword
+        ? { confirmationPassword: selfPassword }
         : {})
     });
+    pendingExpenseReview.value = null;
     feedbackSuccess.value =
       decision === "approve"
         ? "已办理转无合同费用审批同意。"
         : "已驳回转无合同费用申请，金额已释放回未核销余额。";
     await loadDetail();
   } catch (error) {
-    feedbackError.value = formatUnknownApiError(error, "办理转费用审批失败");
+    expenseReviewDialogError.value = formatUnknownApiError(error, "办理转费用审批失败");
   } finally {
     expenseReviewBusyId.value = "";
   }
@@ -1128,7 +1342,7 @@ onMounted(() => {
               <t-button
                 theme="primary"
                 :loading="approveSubmitting"
-                @click="submitMainApproval('approve')"
+                @click="openMainApprovalConfirm('approve')"
               >
                 同意通过
               </t-button>
@@ -1137,7 +1351,7 @@ onMounted(() => {
                 theme="warning"
                 variant="outline"
                 :loading="approveSubmitting"
-                @click="submitMainApproval('return_to_applicant')"
+                @click="openMainApprovalConfirm('return_to_applicant')"
               >
                 退回修订
               </t-button>
@@ -1146,7 +1360,7 @@ onMounted(() => {
                 theme="danger"
                 variant="outline"
                 :loading="approveSubmitting"
-                @click="submitMainApproval('reject')"
+                @click="openMainApprovalConfirm('reject')"
               >
                 驳回申请
               </t-button>
@@ -1157,13 +1371,18 @@ onMounted(() => {
             v-if="approval.canWithdraw"
             class="action-row"
           >
-            <t-button
-              variant="outline"
-              :loading="withdrawSubmitting"
-              @click="handleWithdrawApproval"
+            <t-popconfirm
+              content="确认撤回当前审批并退回为待修订状态？"
+              theme="warning"
+              @confirm="handleWithdrawApproval"
             >
-              撤回审批（退回修订）
-            </t-button>
+              <t-button
+                variant="outline"
+                :loading="withdrawSubmitting"
+              >
+                撤回审批（退回修订）
+              </t-button>
+            </t-popconfirm>
           </div>
         </div>
 
@@ -1359,7 +1578,7 @@ onMounted(() => {
                     theme="primary"
                     :loading="bindSubmitting"
                     :disabled="!selectedBindContract"
-                    @click="submitBindContract"
+                    @click="openBindConfirmDialog"
                   >
                     确认转挂为合同预付款
                   </t-button>
@@ -1503,7 +1722,7 @@ onMounted(() => {
                   <t-button
                     theme="primary"
                     :loading="expenseRequestSubmitting"
-                    @click="submitExpenseConversionRequest"
+                    @click="openExpenseRequestConfirm"
                   >
                     提交转无合同费用审批
                   </t-button>
@@ -1653,7 +1872,7 @@ onMounted(() => {
                     theme="primary"
                     size="small"
                     :loading="expenseReviewBusyId === conv.id"
-                    @click="submitExpenseConversionApproval(conv, 'approve')"
+                    @click="openExpenseConversionApprovalConfirm(conv, 'approve')"
                   >
                     同意转费用
                   </t-button>
@@ -1662,7 +1881,7 @@ onMounted(() => {
                     variant="outline"
                     size="small"
                     :loading="expenseReviewBusyId === conv.id"
-                    @click="submitExpenseConversionApproval(conv, 'reject')"
+                    @click="openExpenseConversionApprovalConfirm(conv, 'reject')"
                   >
                     驳回
                   </t-button>
@@ -1689,10 +1908,116 @@ onMounted(() => {
     />
 
     <SensitiveActionDialog
+      :model-value="mainApprovalDialogDecision !== null"
+      :title="
+        mainApprovalDialogDecision === 'approve'
+          ? '确认同意通过未签合同急付审批'
+          : mainApprovalDialogDecision === 'return_to_applicant'
+            ? '确认退回经办人修订'
+            : '确认驳回未签合同急付申请'
+      "
+      :description="
+        mainApprovalDialogDecision === 'approve'
+          ? '同意后将流转至下一审批节点或进入待实付状态，请核对申请金额与收款方信息。'
+          : mainApprovalDialogDecision === 'return_to_applicant'
+            ? '退回后经办人需按审批意见修改并重新提交四级特批。'
+            : '驳回后本申请将终结，不再进入实付流程。'
+      "
+      :facts="mainApprovalDialogFacts"
+      :confirm-text="
+        mainApprovalDialogDecision === 'approve'
+          ? '确认同意通过'
+          : mainApprovalDialogDecision === 'return_to_applicant'
+            ? '确认退回修订'
+            : '确认驳回申请'
+      "
+      :confirm-theme="mainApprovalDialogDecision === 'approve' ? 'primary' : 'danger'"
+      :require-reason="
+        mainApprovalDialogDecision === 'approve'
+          ? Boolean(approval?.requiresSelfReviewConfirmation) && !approveSelfReason.trim()
+          : !approveComment.trim()
+      "
+      :require-password="
+        mainApprovalDialogDecision === 'approve' && Boolean(approval?.requiresSelfReviewConfirmation)
+      "
+      :reason-label="
+        mainApprovalDialogDecision === 'approve'
+          ? '自审原因'
+          : mainApprovalDialogDecision === 'return_to_applicant'
+            ? '退回修订原因'
+            : '驳回原因'
+      "
+      :loading="approveSubmitting"
+      :error="mainApprovalDialogError"
+      @update:model-value="(visible) => { if (!visible) closeMainApprovalConfirm(); }"
+      @cancel="closeMainApprovalConfirm"
+      @confirm="confirmMainApproval"
+    />
+
+    <SensitiveActionDialog
+      v-model="bindDialogVisible"
+      title="确认转挂为合同预付款"
+      description="转挂后将把本次未核销暂付款永久转挂为所选正式合同的预付款，后续正式结算将自动优先抵扣。请输入当前登录密码确认。"
+      :facts="bindDialogFacts"
+      confirm-text="确认转挂为合同预付款"
+      confirm-theme="primary"
+      require-password
+      :loading="bindSubmitting"
+      :error="bindDialogError"
+      @confirm="confirmBindContract"
+      @cancel="bindDialogError = ''"
+    />
+
+    <SensitiveActionDialog
+      v-model="expenseRequestDialogVisible"
+      title="确认提交转无合同费用审批"
+      description="提交后将进入「财务主管 → 董事长/总经理」二级审批，审批通过后将直接确认为无合同项目成本。请核对以下信息。"
+      :facts="expenseRequestDialogFacts"
+      confirm-text="确认提交审批"
+      confirm-theme="primary"
+      :require-reason="!expenseReason.trim()"
+      reason-label="不再补签合同原因"
+      :loading="expenseRequestSubmitting"
+      :error="expenseRequestDialogError"
+      @confirm="confirmExpenseConversionRequest"
+      @cancel="expenseRequestDialogError = ''"
+    />
+
+    <SensitiveActionDialog
+      :model-value="pendingExpenseReview !== null"
+      :title="pendingExpenseReview?.decision === 'approve' ? '确认同意转为无合同费用' : '确认驳回转无合同费用申请'"
+      :description="
+        pendingExpenseReview?.decision === 'approve'
+          ? '同意后将按二级审批推进并在终审时正式确认项目无合同成本，请输入当前登录密码确认。'
+          : '驳回后本笔转费用申请将终止，金额释放回未核销余额。'
+      "
+      :facts="expenseReviewDialogFacts"
+      :confirm-text="pendingExpenseReview?.decision === 'approve' ? '确认同意转费用' : '确认驳回'"
+      :confirm-theme="pendingExpenseReview?.decision === 'approve' ? 'primary' : 'danger'"
+      :require-reason="
+        pendingExpenseReview
+          ? pendingExpenseReview.decision === 'reject'
+            ? !(expenseReviewComments[pendingExpenseReview.conv.id] ?? '').trim()
+            : Boolean(pendingExpenseReview.conv.approval?.requiresSelfReviewConfirmation) &&
+              !(expenseReviewSelfReasons[pendingExpenseReview.conv.id] ?? '').trim()
+          : false
+      "
+      :require-password="pendingExpenseReview?.decision === 'approve'"
+      :reason-label="pendingExpenseReview?.decision === 'reject' ? '驳回原因' : '自审原因'"
+      :loading="Boolean(expenseReviewBusyId)"
+      :error="expenseReviewDialogError"
+      @update:model-value="(visible) => { if (!visible) closeExpenseConversionApprovalConfirm(); }"
+      @cancel="closeExpenseConversionApprovalConfirm"
+      @confirm="confirmExpenseConversionApproval"
+    />
+
+    <SensitiveActionDialog
       v-model="execDialogVisible"
       title="确认登记实际付款"
       :description="`即将登记实付 ¥${execAmountYuan}（打款日 ${execPaidAt}）。系统将扣减项目可用资金并记录待补合同暂付往来，不提前确认项目成本。请输入当前登录密码确认。`"
+      :facts="execDialogFacts"
       confirm-text="确认登记实付"
+      confirm-theme="primary"
       require-password
       :loading="execSubmitting"
       :error="execDialogError"
@@ -1703,7 +2028,9 @@ onMounted(() => {
       v-model="refundDialogVisible"
       title="确认登记对方退款核销"
       :description="`即将登记对方退款 ¥${refundAmountYuan}（到账日 ${refundReceivedAt}）。系统将同步恢复项目可用资金并冲减本笔暂付款未核销余额。请输入当前登录密码确认。`"
+      :facts="refundDialogFacts"
       confirm-text="确认登记退款"
+      confirm-theme="primary"
       require-password
       :loading="refundSubmitting"
       :error="refundDialogError"

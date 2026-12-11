@@ -12,7 +12,7 @@
         size="small"
         class="jg-session-revoke-others-btn"
         :loading="revokeOthersBusy"
-        @click="revokeOthersDialogOpen = true"
+        @click="openRevokeOthersDialog"
       >
         下线其他所有设备（{{ otherSessionCount }}）
       </t-button>
@@ -95,30 +95,52 @@
       v-if="sessionActionEnabled('revoke_other_sessions')"
       v-model:visible="revokeOthersDialogOpen"
       header="确认下线其他所有设备"
-      confirm-btn="确认下线"
-      cancel-btn="取消"
-      theme="warning"
-      :confirm-loading="revokeOthersBusy"
+      :confirm-btn="{ content: '确认下线', theme: 'danger', loading: revokeOthersBusy }"
+      :cancel-btn="{ content: '取消', disabled: revokeOthersBusy }"
+      :close-btn="!revokeOthersBusy"
+      :close-on-overlay-click="false"
+      :close-on-esc-keydown="!revokeOthersBusy"
+      theme="danger"
       @confirm="handleRevokeOthers"
+      @cancel="closeRevokeOthersDialog"
+      @close="closeRevokeOthersDialog"
     >
-      <p class="jg-session-confirm-text">
-        确认立即下线除当前设备外的全部 {{ otherSessionCount }} 台在线设备？下线后这些设备将无法续期访问，本操作会写入安全审计日志。
-      </p>
+      <div class="jg-session-dialog-body">
+        <p class="jg-session-confirm-text">
+          确认立即下线除当前设备外的全部 {{ otherSessionCount }} 台在线设备？下线后这些设备将无法续期访问，本操作会写入安全审计日志。
+        </p>
+        <t-alert
+          v-if="revokeOthersError"
+          theme="error"
+          :message="revokeOthersError"
+        />
+      </div>
     </t-dialog>
 
     <t-dialog
       v-if="sessionActionEnabled('revoke_session')"
       v-model:visible="singleRevokeDialogOpen"
       header="确认下线该设备"
-      confirm-btn="确认下线"
-      cancel-btn="取消"
-      theme="warning"
-      :confirm-loading="Boolean(revokingId)"
+      :confirm-btn="{ content: '确认下线', theme: 'danger', loading: Boolean(revokingId) }"
+      :cancel-btn="{ content: '取消', disabled: Boolean(revokingId) }"
+      :close-btn="!revokingId"
+      :close-on-overlay-click="false"
+      :close-on-esc-keydown="!revokingId"
+      theme="danger"
       @confirm="handleRevokeSingle"
+      @cancel="closeSingleRevokeDialog"
+      @close="closeSingleRevokeDialog"
     >
-      <p v-if="pendingRevokeTarget" class="jg-session-confirm-text">
-        确认下线「{{ pendingRevokeTarget.deviceLabel }}」（IP：{{ pendingRevokeTarget.ipAddress }}）的登录会话？
-      </p>
+      <div class="jg-session-dialog-body">
+        <p v-if="pendingRevokeTarget" class="jg-session-confirm-text">
+          确认下线「{{ pendingRevokeTarget.deviceLabel }}」（IP：{{ pendingRevokeTarget.ipAddress }}）的登录会话？
+        </p>
+        <t-alert
+          v-if="singleRevokeError"
+          theme="error"
+          :message="singleRevokeError"
+        />
+      </div>
     </t-dialog>
   </t-card>
 </template>
@@ -149,8 +171,10 @@ const feedbackMessage = ref("");
 const feedbackTone = ref<"success" | "warning">("success");
 const revokeOthersDialogOpen = ref(false);
 const revokeOthersBusy = ref(false);
+const revokeOthersError = ref("");
 const singleRevokeDialogOpen = ref(false);
 const pendingRevokeTarget = ref<ActiveSessionItem | null>(null);
+const singleRevokeError = ref("");
 const revokingId = ref<string | null>(null);
 
 const otherSessionCount = computed(
@@ -200,9 +224,28 @@ async function loadSessions() {
   }
 }
 
+function openRevokeOthersDialog() {
+  revokeOthersError.value = "";
+  revokeOthersDialogOpen.value = true;
+}
+
+function closeRevokeOthersDialog() {
+  if (revokeOthersBusy.value) return;
+  revokeOthersError.value = "";
+  revokeOthersDialogOpen.value = false;
+}
+
 function confirmSingleRevoke(item: ActiveSessionItem) {
+  singleRevokeError.value = "";
   pendingRevokeTarget.value = item;
   singleRevokeDialogOpen.value = true;
+}
+
+function closeSingleRevokeDialog() {
+  if (revokingId.value) return;
+  singleRevokeError.value = "";
+  singleRevokeDialogOpen.value = false;
+  pendingRevokeTarget.value = null;
 }
 
 let revokeSinglePromise: Promise<void> | null = null;
@@ -214,18 +257,19 @@ function handleRevokeSingle() {
   if (!target) return;
   revokingId.value = target.id;
   feedbackMessage.value = "";
-  errorMessage.value = "";
+  singleRevokeError.value = "";
   const request = revokeActiveSession(target.id);
   revokeSinglePromise = request
     .then(async () => {
       singleRevokeDialogOpen.value = false;
       pendingRevokeTarget.value = null;
+      singleRevokeError.value = "";
       feedbackTone.value = "success";
       feedbackMessage.value = `已下线设备「${target.deviceLabel}」。`;
       await loadSessions();
     })
     .catch((error: unknown) => {
-      errorMessage.value = formatUnknownApiError(error, "下线设备失败，请稍后重试");
+      singleRevokeError.value = formatUnknownApiError(error, "下线设备失败，请稍后重试");
     })
     .finally(() => {
       revokingId.value = null;
@@ -238,11 +282,12 @@ function handleRevokeOthers() {
   if (revokeOthersPromise) return revokeOthersPromise;
   revokeOthersBusy.value = true;
   feedbackMessage.value = "";
-  errorMessage.value = "";
+  revokeOthersError.value = "";
   const request = revokeOtherActiveSessions(auth.refreshToken);
   revokeOthersPromise = request
     .then(async (result) => {
       revokeOthersDialogOpen.value = false;
+      revokeOthersError.value = "";
       feedbackTone.value = "success";
       feedbackMessage.value =
         result.revokedCount > 0
@@ -251,7 +296,7 @@ function handleRevokeOthers() {
       await loadSessions();
     })
     .catch((error: unknown) => {
-      errorMessage.value = formatUnknownApiError(error, "下线其他设备失败，请稍后重试");
+      revokeOthersError.value = formatUnknownApiError(error, "下线其他设备失败，请稍后重试");
     })
     .finally(() => {
       revokeOthersBusy.value = false;
@@ -296,6 +341,11 @@ onMounted(() => {
 .jg-session-current-note {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-tertiary);
+}
+
+.jg-session-dialog-body {
+  display: grid;
+  gap: var(--jg-space-md);
 }
 
 .jg-sessions-empty,

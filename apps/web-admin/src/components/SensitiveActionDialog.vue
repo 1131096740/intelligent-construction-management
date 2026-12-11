@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { sensitiveActionConfirmationError } from "./sensitive-action-dialog.config";
+import {
+  sensitiveActionValidationErrors,
+  type SensitiveActionFact
+} from "./sensitive-action-dialog.config";
 
 const props = withDefaults(defineProps<{
   modelValue: boolean;
   title: string;
   description: string;
+  facts?: SensitiveActionFact[];
   confirmText?: string;
   confirmTheme?: "primary" | "danger";
   placement?: "top" | "center";
@@ -15,8 +19,9 @@ const props = withDefaults(defineProps<{
   loading?: boolean;
   error?: string;
 }>(), {
+  facts: () => [],
   confirmText: "确认",
-  confirmTheme: "primary",
+  confirmTheme: "danger",
   requireReason: false,
   requirePassword: false,
   reasonLabel: "操作原因",
@@ -33,10 +38,21 @@ const emit = defineEmits<{
 const reason = ref("");
 const password = ref("");
 const localError = ref("");
+const reasonError = ref("");
+const passwordError = ref("");
 const visible = computed({
   get: () => props.modelValue,
   set: (value: boolean) => emit("update:modelValue", value)
 });
+const visibleFacts = computed(() =>
+  (props.facts ?? []).filter((fact) => fact.label.trim() && fact.value.trim())
+);
+const reasonStatus = computed(() => (reasonError.value ? "error" : "default"));
+const passwordStatus = computed(() =>
+  passwordError.value || (props.requirePassword && Boolean(props.error) && /密码/.test(props.error))
+    ? "error"
+    : "default"
+);
 
 watch(
   () => props.modelValue,
@@ -45,8 +61,26 @@ watch(
     reason.value = "";
     password.value = "";
     localError.value = "";
+    reasonError.value = "";
+    passwordError.value = "";
   }
 );
+
+watch(reason, () => {
+  if (!reasonError.value) return;
+  if (reason.value.trim()) {
+    reasonError.value = "";
+    if (!passwordError.value) localError.value = "";
+  }
+});
+
+watch(password, () => {
+  if (!passwordError.value) return;
+  if (password.value.trim()) {
+    passwordError.value = "";
+    if (!reasonError.value) localError.value = "";
+  }
+});
 
 function close() {
   if (props.loading) return;
@@ -55,12 +89,16 @@ function close() {
 }
 
 function confirm() {
-  localError.value = sensitiveActionConfirmationError({
+  if (props.loading) return;
+  const validation = sensitiveActionValidationErrors({
     requireReason: props.requireReason,
     reason: reason.value,
     requirePassword: props.requirePassword,
     password: password.value
   });
+  reasonError.value = validation.reason;
+  passwordError.value = validation.password;
+  localError.value = validation.summary;
   if (localError.value) return;
   emit("confirm", { reason: reason.value.trim(), password: password.value });
 }
@@ -79,6 +117,21 @@ function confirm() {
   >
     <div class="sensitive-action-dialog">
       <slot name="summary" />
+      <dl
+        v-if="visibleFacts.length"
+        class="sensitive-action-dialog__facts"
+      >
+        <div
+          v-for="fact in visibleFacts"
+          :key="`${fact.label}:${fact.value}`"
+          class="sensitive-action-dialog__fact-row"
+        >
+          <dt>{{ fact.label }}</dt>
+          <dd :class="{ 'is-emphasis': fact.emphasis }">
+            {{ fact.value }}
+          </dd>
+        </div>
+      </dl>
       <t-alert
         theme="warning"
         title="请确认业务影响"
@@ -90,9 +143,15 @@ function confirm() {
         <t-textarea
           v-model="reason"
           :disabled="loading"
+          :status="reasonStatus"
           :autosize="{ minRows: 3, maxRows: 5 }"
           placeholder="说明本次操作原因"
         />
+        <span
+          v-if="reasonError"
+          class="sensitive-action-dialog__field-error"
+          role="alert"
+        >{{ reasonError }}</span>
       </label>
       <label v-if="requirePassword">
         <span>当前登录密码 <b aria-hidden="true">*</b></span>
@@ -101,8 +160,15 @@ function confirm() {
           type="password"
           autocomplete="current-password"
           :disabled="loading"
+          :status="passwordStatus"
           placeholder="用于确认当前操作者身份"
+          @enter="confirm"
         />
+        <span
+          v-if="passwordError"
+          class="sensitive-action-dialog__field-error"
+          role="alert"
+        >{{ passwordError }}</span>
       </label>
       <t-alert
         v-if="error || localError"
@@ -122,6 +188,7 @@ function confirm() {
       <t-button
         :theme="confirmTheme"
         :loading="loading"
+        :disabled="loading"
         @click="confirm"
       >
         {{ confirmText }}
@@ -141,6 +208,43 @@ function confirm() {
   gap: var(--jg-space-lg);
 }
 
+.sensitive-action-dialog__facts {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin: 0;
+  padding: var(--jg-space-md);
+  border: 1px solid var(--jg-color-border);
+  border-radius: var(--jg-radius-sm);
+  background: var(--jg-color-bg-muted);
+}
+
+.sensitive-action-dialog__fact-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+  font-size: var(--jg-font-size-body);
+}
+
+.sensitive-action-dialog__fact-row dt {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+  flex-shrink: 0;
+}
+
+.sensitive-action-dialog__fact-row dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.sensitive-action-dialog__fact-row dd.is-emphasis {
+  font-weight: var(--jg-font-weight-semibold, 600);
+  color: var(--jg-color-danger);
+}
+
 .sensitive-action-dialog label > span {
   color: var(--jg-color-text-secondary);
   font-size: var(--jg-font-size-body);
@@ -149,5 +253,10 @@ function confirm() {
 
 .sensitive-action-dialog b {
   color: var(--jg-color-danger);
+}
+
+.sensitive-action-dialog__field-error {
+  color: var(--jg-color-danger);
+  font-size: var(--jg-font-size-meta);
 }
 </style>

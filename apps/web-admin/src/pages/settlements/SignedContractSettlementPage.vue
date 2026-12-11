@@ -128,19 +128,14 @@
       </div>
       <section v-if="selected?.canReview" class="signed-settlements__section" aria-label="主管复核">
         <h2>主管复核</h2>
-        <t-form-item :label="selected.selfReview ? '自审原因' : '驳回原因'">
+        <t-alert
+          v-if="selected.selfReview"
+          theme="warning"
+          message="当前账号为本单制单人，执行「通过并入账」属于主管自审，将在确认弹窗中填写自审原因并核验当前登录密码。"
+        />
+        <t-form-item :label="selected.selfReview ? '自审原因（也可在确认弹窗中填写）' : '驳回原因（驳回时必填）'">
           <t-textarea
             v-model="reason"
-            :disabled="busy"
-          />
-        </t-form-item>
-        <t-form-item
-          v-if="selected.selfReview"
-          label="当前登录密码"
-        >
-          <t-input
-            v-model="password"
-            type="password"
             :disabled="busy"
           />
         </t-form-item>
@@ -149,14 +144,15 @@
             <t-button
               theme="primary"
               :loading="busy"
-              @click="review('confirm')"
+              @click="openReviewConfirm('confirm')"
             >
               通过并入账
             </t-button>
             <t-button
+              theme="danger"
               variant="outline"
               :loading="busy"
-              @click="review('return')"
+              @click="openReviewConfirm('return')"
             >
               驳回
             </t-button>
@@ -198,6 +194,31 @@
       </p>
     </section>
     </div>
+
+    <SensitiveActionDialog
+      :model-value="reviewDialogDecision !== null"
+      :title="reviewDialogDecision === 'confirm' ? '确认通过并入账已签结算' : '确认驳回已签结算'"
+      :description="
+        reviewDialogDecision === 'confirm'
+          ? '确认通过后，本笔已签结算将正式生效入账并计入合同累计结算金额，请核对以下关键要素并输入当前登录密码确认。'
+          : '驳回后本笔已签结算将退回给原制单人修改，请说明明确的驳回原因。'
+      "
+      :facts="reviewConfirmFacts"
+      :confirm-text="reviewDialogDecision === 'confirm' ? '确认通过并入账' : '确认驳回'"
+      :confirm-theme="reviewDialogDecision === 'confirm' ? 'primary' : 'danger'"
+      :require-reason="
+        reviewDialogDecision === 'return'
+          ? !reason.trim()
+          : Boolean(selected?.selfReview) && !reason.trim()
+      "
+      :require-password="reviewDialogDecision === 'confirm'"
+      :reason-label="reviewDialogDecision === 'return' ? '驳回原因' : '自审原因'"
+      :loading="busy"
+      :error="reviewDialogError"
+      @update:model-value="(visible) => { if (!visible) closeReviewConfirm(); }"
+      @cancel="closeReviewConfirm"
+      @confirm="confirmReview"
+    />
   </section>
 </template>
 
@@ -208,6 +229,9 @@ import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import JgImageCompressToggle from "../../components/JgImageCompressToggle.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
+import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
+import { useAuthStore } from "../../auth/auth.store";
 import { fetchProjects, saveBlob } from "../../api/core-flow-read.api";
 import { formatUnknownApiError } from "../../api/error-message";
 import { formatCompressionFeedback, smartCompressFiles } from "../../lib/image-compression";
@@ -224,6 +248,7 @@ import {
 const signedFileInput = ref<HTMLInputElement>();
 
 const route = useRoute();
+const auth = useAuthStore();
 const projectId = ref("");
 const projectOptions = ref<Array<{ label: string; value: string }>>([]);
 const contracts = ref<SignedContractOption[]>([]);
@@ -239,7 +264,8 @@ const compressionFeedback = ref("");
 const selected = ref<SignedSettlementRow>();
 const overview = ref<Awaited<ReturnType<typeof fetchSignedSettlementOverview>>>();
 const reason = ref("");
-const password = ref("");
+const reviewDialogDecision = ref<"confirm" | "return" | null>(null);
+const reviewDialogError = ref("");
 const error = ref("");
 const notice = ref("");
 const busy = ref(false);
@@ -302,7 +328,8 @@ function clearForm() {
   number.value = "";
   amount.value = "";
   reason.value = "";
-  password.value = "";
+  reviewDialogDecision.value = null;
+  reviewDialogError.value = "";
   notice.value = "";
   attachments.value = [];
   localFilesByFileId.value = {};
@@ -341,7 +368,8 @@ function show(row: SignedSettlementRow) {
   uploadingLocalItems.value = [];
   compressionFeedback.value = "";
   reason.value = "";
-  password.value = "";
+  reviewDialogDecision.value = null;
+  reviewDialogError.value = "";
   notice.value = row.reviewReason ?? "";
 }
 
@@ -498,15 +526,75 @@ function save(submit: boolean) {
   });
 }
 
-function review(decision: "confirm" | "return") {
-  return run(async () => {
-    if (!selected.value?.canReview) return;
-    selected.value = await reviewSignedSettlement(projectId.value, selected.value, decision, reason.value, password.value);
-    password.value = "";
+const reviewConfirmFacts = computed<SensitiveActionFact[]>(() => {
+  const row = selected.value;
+  if (!row) return [];
+  const projectLabel = projectOptions.value.find((item) => item.value === projectId.value)?.label ?? "";
+  const contractLabel = contractOptions.value.find((item) => item.value === contractKey.value)?.label ?? "";
+  const facts: SensitiveActionFact[] = [];
+  if (projectLabel) facts.push({ label: "所属项目", value: projectLabel });
+  if (contractLabel) facts.push({ label: "关联合同", value: contractLabel });
+  if (overview.value) {
+    facts.push({ label: "签约双方", value: `${overview.value.party} / ${overview.value.counterparty}` });
+  }
+  facts.push({ label: "结算编号", value: number.value.trim() || row.number || "未填写编号" });
+  facts.push({
+    label: "本期结算金额",
+    value: `¥${amount.value.trim() || row.amountYuan || "0.00"}`,
+    emphasis: true
+  });
+  if (expectedYuan.value) {
+    facts.push({ label: "入账后预计累计", value: `¥${expectedYuan.value}` });
+  }
+  if (reason.value.trim()) {
+    facts.push({
+      label: reviewDialogDecision.value === "return" ? "驳回原因" : "复核说明",
+      value: reason.value.trim()
+    });
+  }
+  return facts;
+});
+
+function openReviewConfirm(decision: "confirm" | "return") {
+  if (!selected.value?.canReview || busy.value) return;
+  reviewDialogError.value = "";
+  reviewDialogDecision.value = decision;
+}
+
+function closeReviewConfirm() {
+  if (busy.value) return;
+  reviewDialogError.value = "";
+  reviewDialogDecision.value = null;
+}
+
+async function confirmReview(values: { reason: string; password: string }) {
+  const decision = reviewDialogDecision.value;
+  if (!decision || !selected.value?.canReview || busy.value) return;
+  busy.value = true;
+  reviewDialogError.value = "";
+  error.value = "";
+  try {
+    const finalReason = values.reason.trim() || reason.value.trim();
+    if (decision === "confirm" && !selected.value.selfReview) {
+      await auth.verifyUnlockPassword(values.password);
+    }
+    selected.value = await reviewSignedSettlement(
+      projectId.value,
+      selected.value,
+      decision,
+      finalReason,
+      decision === "confirm" ? values.password : ""
+    );
+    reason.value = "";
+    reviewDialogDecision.value = null;
     notice.value = decision === "confirm" ? "已确认入账" : "已驳回给原制单人";
     rows.value = await fetchSignedSettlements(projectId.value);
     await readOverview();
-  });
+  } catch (failure) {
+    reviewDialogError.value = formatUnknownApiError(failure, "办理结算失败");
+  } finally {
+    busy.value = false;
+  }
 }
 </script>
 

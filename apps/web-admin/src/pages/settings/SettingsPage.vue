@@ -62,56 +62,78 @@
             </p>
 
             <div class="account-grid">
-              <form
-                v-if="loadedDefinition?.key === 'user_self_profile'"
-                class="account-form"
-                @submit.prevent="submitProfile"
-              >
+              <div class="account-form">
                 <h2>基本资料</h2>
-                <BusinessEntryForm
-                  v-if="loadedDefinition?.key === 'user_self_profile'"
-                  v-model="profileDraft"
-                  class="settings-entry-form"
-                  :definition="loadedDefinition"
-                  :errors="profileErrors"
-                  :readonly="profileBusy"
-                />
-                <label class="settings-field">
-                  <span>当前密码</span>
-                  <t-input
-                    v-model="profileForm.currentPassword"
-                    type="password"
-                    placeholder="用于确认是本人操作"
-                    autocomplete="current-password"
-                  />
-                </label>
-                <SmsCodeField
-                  v-if="phoneVerificationRequired"
-                  v-model="profileForm.code"
-                  :phone="String(profileDraft.values.phone ?? '')"
-                  purpose="change_phone"
-                  :disabled="profileBusy || !smsAvailable"
+                <t-skeleton
+                  v-if="profileDefinitionLoading"
+                  :loading="true"
+                  theme="paragraph"
                 />
                 <t-alert
-                  v-if="phoneVerificationRequired && !smsAvailable"
-                  theme="warning"
-                  message="短信验证暂不可用，无法更换手机号。请保留原号码以修改其他资料，或待短信恢复后重试。"
-                />
-                <t-alert
-                  v-if="profileMessage"
-                  :theme="profileTone"
-                  :message="profileMessage"
-                />
-                <t-button
-                  theme="primary"
-                  size="small"
-                  type="submit"
-                  :loading="profileBusy"
-                  :disabled="loadedDefinition?.key !== 'user_self_profile' || (phoneVerificationRequired && !smsAvailable)"
+                  v-else-if="loadedDefinition?.key !== 'user_self_profile'"
+                  theme="error"
+                  title="基本资料加载失败"
+                  :message="profileDefinitionError || profileMessage || '读取本人资料字段失败，请重试'"
                 >
-                  保存基本资料
-                </t-button>
-              </form>
+                  <template #operation>
+                    <t-button
+                      variant="text"
+                      size="small"
+                      @click="loadProfileDefinition"
+                    >
+                      重试
+                    </t-button>
+                  </template>
+                </t-alert>
+                <form
+                  v-else
+                  class="account-form"
+                  @submit.prevent="submitProfile"
+                >
+                  <BusinessEntryForm
+                    v-model="profileDraft"
+                    class="settings-entry-form"
+                    :definition="loadedDefinition"
+                    :errors="profileErrors"
+                    :readonly="profileBusy"
+                  />
+                  <label class="settings-field">
+                    <span>当前密码</span>
+                    <t-input
+                      v-model="profileForm.currentPassword"
+                      type="password"
+                      placeholder="用于确认是本人操作"
+                      autocomplete="current-password"
+                    />
+                  </label>
+                  <SmsCodeField
+                    v-if="phoneVerificationRequired"
+                    v-model="profileForm.code"
+                    :phone="String(profileDraft.values.phone ?? '')"
+                    purpose="change_phone"
+                    :disabled="profileBusy || !smsAvailable"
+                  />
+                  <t-alert
+                    v-if="phoneVerificationRequired && !smsAvailable"
+                    theme="warning"
+                    message="短信验证暂不可用，无法更换手机号。请保留原号码以修改其他资料，或待短信恢复后重试。"
+                  />
+                  <t-alert
+                    v-if="profileMessage"
+                    :theme="profileTone"
+                    :message="profileMessage"
+                  />
+                  <t-button
+                    theme="primary"
+                    size="small"
+                    type="submit"
+                    :loading="profileBusy"
+                    :disabled="loadedDefinition?.key !== 'user_self_profile' || (phoneVerificationRequired && !smsAvailable)"
+                  >
+                    保存基本资料
+                  </t-button>
+                </form>
+              </div>
 
               <form
                 class="account-form"
@@ -174,15 +196,20 @@
                   <strong>退出当前会话</strong>
                   <span class="muted">退出后需使用登录手机号和密码重新验证身份。</span>
                 </div>
-                <t-button
-                  theme="danger"
-                  variant="outline"
-                  size="small"
-                  :loading="logoutBusy"
-                  @click="submitLogout"
+                <t-popconfirm
+                  content="确认退出当前登录会话？"
+                  theme="warning"
+                  @confirm="submitLogout"
                 >
-                  退出登录
-                </t-button>
+                  <t-button
+                    theme="danger"
+                    variant="outline"
+                    size="small"
+                    :loading="logoutBusy"
+                  >
+                    退出登录
+                  </t-button>
+                </t-popconfirm>
               </div>
             </div>
           </t-card>
@@ -320,6 +347,11 @@
               ]"
               appearance="metrics"
             />
+            <t-skeleton
+              v-if="retentionLoading && !retentionPreview"
+              :loading="true"
+              theme="paragraph"
+            />
             <div
               v-if="retentionPreview"
               class="jg-table-region"
@@ -328,6 +360,7 @@
                 row-key="key"
                 size="small"
                 hover
+                :loading="retentionLoading"
                 :horizontal-scroll-affixed-bottom="true"
                 :columns="retentionColumns"
                 :data="retentionPreview.categories"
@@ -444,6 +477,8 @@ const profileForm = reactive({
   code: ""
 });
 const loadedDefinition = shallowRef<BusinessEntrySceneDefinition | null>(null);
+const profileDefinitionLoading = ref(true);
+const profileDefinitionError = ref("");
 const profileErrors = ref<Array<{ fieldKey?: string; message: string }>>([]);
 const profileDraft = ref<BusinessEntryDraftPayload>({
   sceneKey: "user_self_profile",
@@ -519,6 +554,8 @@ function clearProfilePassword() {
 }
 
 async function loadProfileDefinition() {
+  profileDefinitionLoading.value = true;
+  profileDefinitionError.value = "";
   try {
     const loadedProfileDefinition = await fetchBusinessEntryDefinition(
       "user_self_profile", { scope: "global" }, profileDraft.value.target!, "edit"
@@ -526,12 +563,17 @@ async function loadProfileDefinition() {
     if (loadedProfileDefinition.key !== "user_self_profile") throw new Error("本人资料字段暂不可用，请刷新后重试");
     loadedDefinition.value = loadedProfileDefinition;
     profileDraft.value = { ...profileDraft.value, definitionVersion: loadedProfileDefinition.version };
+    if (profileTone.value === "error") profileMessage.value = "";
     return loadedProfileDefinition;
   } catch (error) {
     loadedDefinition.value = null;
+    const errorText = formatUnknownApiError(error, "读取本人资料字段失败，请重试");
+    profileDefinitionError.value = errorText;
     profileTone.value = "error";
-    profileMessage.value = formatUnknownApiError(error, "读取本人资料字段失败，请刷新后重试");
+    profileMessage.value = errorText;
     return null;
+  } finally {
+    profileDefinitionLoading.value = false;
   }
 }
 
@@ -615,16 +657,19 @@ async function submitProfile() {
         .join("；");
       return;
     }
+    const phoneChanged = phoneVerificationRequired.value;
     await commitUserSelfProfileWithDefinition(
       String(payload.values.name ?? ""),
       String(payload.values.phone ?? ""),
       profileForm.currentPassword,
       expectedRevision,
-      phoneVerificationRequired.value ? profileForm.code : undefined
+      phoneChanged ? profileForm.code : undefined
     );
     profileDraft.value = { ...payload, values: { name: auth.user?.name ?? payload.values.name, phone: auth.user?.phone ?? payload.values.phone } };
     profileTone.value = "success";
-    profileMessage.value = "基本资料已更新，下次请使用新手机号登录。";
+    profileMessage.value = phoneChanged
+      ? "基本资料已更新，下次请使用新手机号登录。"
+      : "基本资料已更新。";
   } catch (error) {
     profileTone.value = "error";
     profileMessage.value = formatUnknownApiError(error, "修改账号资料失败，请稍后重试");
@@ -639,19 +684,16 @@ async function submitPassword() {
   if (!passwordForm.currentPassword) {
     passwordTone.value = "error";
     passwordMessage.value = "请输入当前密码";
-    clearPasswordForm();
     return;
   }
   if (passwordForm.newPassword !== passwordForm.confirmPassword) {
     passwordTone.value = "error";
     passwordMessage.value = "两次输入的新密码不一致";
-    clearPasswordForm();
     return;
   }
   if (passwordForm.newPassword.length < 8) {
     passwordTone.value = "error";
     passwordMessage.value = "新密码至少需要 8 个字符";
-    clearPasswordForm();
     return;
   }
 

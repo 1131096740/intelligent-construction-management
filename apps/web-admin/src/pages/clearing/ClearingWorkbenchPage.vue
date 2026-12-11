@@ -1057,6 +1057,7 @@ function formatDate(value: string | null) {
       v-model="actionDialogVisible"
       :title="actionTitle"
       :description="actionDescription"
+      :confirm-theme="pendingAction === 'return' || pendingAction === 'reopen' ? 'danger' : 'primary'"
       :loading="submitting"
       :require-reason="pendingAction === 'return' || pendingAction === 'reopen'"
       @confirm="executeAction"

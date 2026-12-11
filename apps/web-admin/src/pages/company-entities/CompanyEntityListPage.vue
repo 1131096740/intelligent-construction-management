@@ -10,7 +10,11 @@
       </template>
     </BusinessPageHeader>
 
-    <t-alert v-if="maintenanceMessage" theme="success" :message="maintenanceMessage" />
+    <t-alert
+      v-if="maintenanceFeedback"
+      :theme="maintenanceFeedback.theme"
+      :message="maintenanceFeedback.text"
+    />
 
     <section class="jg-ledger-card company-ledger-card">
       <div class="jg-ledger-card__tabs company-tabs-bar">
@@ -79,7 +83,13 @@
           </dl>
           <div class="company-card__actions">
             <t-button v-if="canMaintain" variant="text" size="small" @click="openEdit(row)">修改</t-button>
-            <t-button v-if="canMaintain" variant="text" size="small" @click="statusEntity = row">
+            <t-button
+              v-if="canMaintain"
+              variant="text"
+              size="small"
+              :theme="row.isActive ? 'danger' : 'primary'"
+              @click="openStatusDialog(row)"
+            >
               {{ row.isActive ? '停用' : '重新启用' }}
             </t-button>
             <t-button variant="text" size="small" theme="primary" @click="openHistory(row)">查看历史</t-button>
@@ -126,7 +136,13 @@
           <template #operation="{ row }">
             <t-space size="small">
               <t-button v-if="canMaintain" variant="text" size="small" @click="openEdit(row)">修改</t-button>
-              <t-button v-if="canMaintain" variant="text" size="small" @click="statusEntity = row">
+              <t-button
+                v-if="canMaintain"
+                variant="text"
+                size="small"
+                :theme="row.isActive ? 'danger' : 'primary'"
+                @click="openStatusDialog(row)"
+              >
                 {{ row.isActive ? "停用" : "重新启用" }}
               </t-button>
               <t-button variant="text" size="small" theme="primary" @click="openHistory(row)">查看历史</t-button>
@@ -140,16 +156,30 @@
     <t-dialog
       :visible="Boolean(statusEntity)"
       :header="statusEntity?.isActive ? '停用我方公司' : '重新启用我方公司'"
-      :body="statusEntity?.isActive ? '停用后不再用于新增业务，历史资料和业务记录保留。确认停用？' : '确认重新启用该公司主体？'"
-      :confirm-btn="{ content: '确认', loading: savingStatus }"
+      :confirm-btn="{ content: statusEntity?.isActive ? '确认停用' : '确认启用', theme: statusEntity?.isActive ? 'danger' : 'primary', loading: savingStatus }"
       :close-on-overlay-click="false"
       :close-on-esc-keydown="false"
       :close-btn="!savingStatus"
       :cancel-btn="{ content: '取消', disabled: savingStatus }"
       @confirm="saveStatus"
-      @cancel="statusEntity = null"
-      @close="statusEntity = null"
-    />
+      @cancel="closeStatusDialog"
+      @close="closeStatusDialog"
+    >
+      <div class="company-status-dialog-body">
+        <p v-if="statusEntity">
+          {{
+            statusEntity.isActive
+              ? `停用「${statusEntity.name}」后不再用于新增业务，历史资料和业务记录保留。确认停用？`
+              : `确认重新启用「${statusEntity.name}」？`
+          }}
+        </p>
+        <t-alert
+          v-if="statusDialogError"
+          theme="error"
+          :message="statusDialogError"
+        />
+      </div>
+    </t-dialog>
     <CompanyEntityHistoryDrawer
       v-model="historyVisible"
       :entity-id="historyEntityId"
@@ -189,8 +219,9 @@ const companyEntityLeaveGuard = useUnsavedChangesGuard({
 });
 const editingEntity = ref<CompanyEntityModel | null>(null);
 const statusEntity = ref<CompanyEntityModel | null>(null);
+const statusDialogError = ref("");
 const savingStatus = ref(false);
-const maintenanceMessage = ref("");
+const maintenanceFeedback = ref<{ theme: "success" | "error"; text: string } | null>(null);
 const rows = ref<CompanyEntityModel[]>([]);
 const loading = ref(false);
 const errorMessage = ref("");
@@ -258,9 +289,21 @@ function openEdit(entity: CompanyEntityModel) {
   companyEntityLeaveGuard.resetSubmitted();
   formVisible.value = true;
 }
+function openStatusDialog(entity: CompanyEntityModel) {
+  statusDialogError.value = "";
+  statusEntity.value = entity;
+}
+function closeStatusDialog() {
+  if (savingStatus.value) return;
+  statusDialogError.value = "";
+  statusEntity.value = null;
+}
 async function afterSave(warning: string | null) {
   companyEntityLeaveGuard.markSubmitted();
-  maintenanceMessage.value = warning || "我方公司资料已保存";
+  maintenanceFeedback.value = {
+    theme: "success",
+    text: warning || "我方公司资料已保存"
+  };
   await load();
   companyEntityLeaveGuard.resetSubmitted();
 }
@@ -272,14 +315,20 @@ async function saveStatus() {
   const entity = statusEntity.value;
   if (!entity || savingStatus.value) return;
   savingStatus.value = true;
-  maintenanceMessage.value = "";
+  statusDialogError.value = "";
+  maintenanceFeedback.value = null;
   try {
     await saveCompanyStatusWithCapability(entity.id, !entity.isActive);
     statusEntity.value = null;
-    maintenanceMessage.value = entity.isActive ? "我方公司已停用，历史记录保留" : "我方公司已重新启用";
+    maintenanceFeedback.value = {
+      theme: "success",
+      text: entity.isActive ? "我方公司已停用，历史记录保留" : "我方公司已重新启用"
+    };
     await load();
   } catch (error) {
-    maintenanceMessage.value = formatUnknownApiError(error, "更新主体状态失败");
+    const errorText = formatUnknownApiError(error, "更新主体状态失败");
+    statusDialogError.value = errorText;
+    maintenanceFeedback.value = { theme: "error", text: errorText };
   } finally { savingStatus.value = false; }
 }
 onMounted(() => { void load(); void loadCapability(); });
@@ -426,6 +475,16 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
 .company-card dt,
 .company-card dd { display: inline; margin: 0; }
 .company-card dt { margin-right: 8px; color: var(--jg-color-text-secondary); }
+
+.company-status-dialog-body {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.company-status-dialog-body p {
+  margin: 0;
+  color: var(--jg-color-text-secondary);
+}
 
 @media (max-width: 720px) {
   .company-tabs-count { display: none; }
