@@ -602,7 +602,7 @@ const ledgerLoading = ref(false);
 const exportLoading = ref(false);
 const showColumnSettings = ref(false);
 const showFilters = ref(false);
-const compactRecords = useCompactViewport(720);
+const compactRecords = useCompactViewport();
 const configurableContractColumnKeys = contractLedgerColumns
   .map((column) => String(column.colKey))
   .filter((key) => key !== "operation");
@@ -1531,7 +1531,7 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .contract-card-count {
     display: none;
   }

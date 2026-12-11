@@ -537,7 +537,7 @@ watch(
   color: var(--jg-color-text-secondary);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .jg-statement-facts,
   .jg-statement-seals {
     grid-template-columns: 1fr;

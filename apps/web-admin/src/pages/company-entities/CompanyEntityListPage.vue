@@ -486,7 +486,7 @@ async function saveCompanyStatusWithCapability(id: string, isActive: boolean) {
   color: var(--jg-color-text-secondary);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .company-tabs-count { display: none; }
   .company-rules-toggle p { left: 0; right: auto; }
 }

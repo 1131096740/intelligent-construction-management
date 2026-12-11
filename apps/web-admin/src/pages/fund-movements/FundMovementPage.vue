@@ -18,7 +18,7 @@ import { centsTextToYuanText } from "../../lib/money";
 const rows = ref<FundMovementListItem[]>([]);
 const selectedMovement = ref<FundMovementListItem | null>(null);
 const loading = ref(false);
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 const errorMessage = ref("");
 
 const kindLabels: Record<FundMovementKind, string> = {
@@ -207,5 +207,5 @@ onMounted(() => void load());
 .fund-movement-page__facts div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--jg-space-sm); }
 .fund-movement-page__facts dt { color: var(--jg-color-text-tertiary); }
 .fund-movement-page__facts dd { margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 720px) { .movement-mobile-wrap { display: block; padding: var(--jg-space-sm); } }
+@media (max-width: 767px) { .movement-mobile-wrap { display: block; padding: var(--jg-space-sm); } }
 </style>

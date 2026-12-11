@@ -23,7 +23,7 @@ body { background: var(--jg-color-bg-page); color: var(--jg-color-text-primary);
 .jg-file-trigger__hint { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
 .jg-mobile-record-list { display: none; }
 :focus-visible { outline: 2px solid var(--jg-color-focus-outline); outline-offset: 3px; }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .jg-desktop-record-list { display: none !important; }
   .jg-mobile-record-list { display: block; }
   .t-button { height: auto; min-height: 44px; padding-block: var(--jg-space-xs); white-space: normal; }

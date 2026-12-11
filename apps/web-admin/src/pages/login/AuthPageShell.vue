@@ -78,7 +78,7 @@ withDefaults(defineProps<{
   backdrop-filter: blur(8px);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .account-page {
     background-image: url("/images/auth-background-mobile.jpg");
     background-image: image-set(

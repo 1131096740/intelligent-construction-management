@@ -15,7 +15,7 @@ describe("business entry adapter components", () => {
     const source = read("./BusinessEntryGrid.vue");
     expect(source).toContain("<JgBusinessGrid");
     expect(source).toContain("<BusinessEntryMobileCards");
-    expect(source).toContain("(max-width: 767px)");
+    expect(source).toContain("useCompactViewport");
     expect(source).toContain("business-entry-grid__cell--error");
   });
 

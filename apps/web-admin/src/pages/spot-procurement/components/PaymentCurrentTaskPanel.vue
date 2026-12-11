@@ -161,7 +161,7 @@ function emitAction(key: SpotPaymentCurrentTaskAction["key"], event: MouseEvent)
   gap: var(--jg-space-sm);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .payment-current-task__summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

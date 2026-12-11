@@ -30,17 +30,47 @@
           <t-input v-model="row.selectedText" :disabled="!editable || busy" placeholder="输入需自动填写的原文" @update:model-value="row.occurrenceStart = null" />
           <t-select v-if="occurrences(row).length > 1" v-model="row.occurrenceStart" :options="occurrences(row)" :disabled="!editable || busy" placeholder="选择出现位置" clearable />
           <t-input v-model="sampleValues[row.key]" :disabled="!editable || busy" placeholder="填写预览样例值" />
-          <t-button v-if="!row.required" variant="text" :disabled="!editable || busy" @click="rows = rows.filter(value => value.rowId !== row.rowId)">移除此位置</t-button>
+          <JgActionButton
+            v-if="!row.required"
+            variant="text"
+            :disabled="!editable || busy"
+            :disabled-reason="busy ? '正在处理中，请稍候' : !editable ? '当前为只读模式，不可移除填写位置' : ''"
+            @click="rows = rows.filter(value => value.rowId !== row.rowId)"
+          >
+            移除此位置
+          </JgActionButton>
         </section>
       </template>
     </t-loading>
     <t-space v-if="editable" class="mapping-actions" break-line>
       <t-select v-model="additionalField" :options="fieldOptions" placeholder="选择其他字段或增加重复位置" />
-      <t-button :disabled="!additionalField || busy" @click="addPosition">增加填写位置</t-button>
+      <JgActionButton
+        :disabled="!additionalField || busy"
+        :disabled-reason="addPositionDisabledReason"
+        @click="addPosition"
+      >
+        增加填写位置
+      </JgActionButton>
     </t-space>
     <t-space class="mapping-actions" break-line>
-      <t-button v-if="editable" :disabled="!source?.availableActions.some(action => action.key === 'map_source' && action.enabled) || busy" :loading="busy" @click="save">保存填写位置</t-button>
-      <t-button v-if="editable" theme="primary" :disabled="!source?.availableActions.some(action => action.key === 'confirm_source' && action.enabled) || dirty || !source?.mappingFingerprint || !inspectionCurrent || !previewSucceeded || busy" @click="confirm">确认当前原文、位置和真实预览</t-button>
+      <JgActionButton
+        v-if="editable"
+        :disabled="!canMapSource || busy"
+        :disabled-reason="saveDisabledReason"
+        :loading="busy"
+        @click="save"
+      >
+        保存填写位置
+      </JgActionButton>
+      <JgActionButton
+        v-if="editable"
+        theme="primary"
+        :disabled="!canConfirmSource || dirty || !source?.mappingFingerprint || !inspectionCurrent || !previewSucceeded || busy"
+        :disabled-reason="confirmDisabledReason"
+        @click="confirm"
+      >
+        确认当前原文、位置和真实预览
+      </JgActionButton>
       <span>{{ confirmed ? '当前修订填写位置已由主管确认' : '尚未确认当前修订，不可提交发布' }}</span>
     </t-space>
   </t-card>
@@ -49,6 +79,7 @@
 import { computed, ref, watch } from "vue";
 import { getLayoutSourcePositions, saveLayoutSourceMapping, confirmLayoutSourceMapping, type LayoutSourcePositions } from "../../api/contract-template-mapping.api";
 import { formatUnknownApiError } from "../../api/error-message";
+import JgActionButton from "../../components/JgActionButton.vue";
 const props = defineProps<{ versionId: string; revision: number; editable: boolean; inspectionCurrent: boolean; previewSucceeded: boolean; previewJobId?: string }>();
 const emit = defineEmits<{ (event: "changed"): void; (event: "dirty-change", value: boolean): void; (event: "confirmation-state", value: boolean): void }>();
 type MappingRow = { rowId: number; key: string; label: string; required: boolean; positionId: string; selectedText: string; occurrenceStart: number | null };
@@ -66,6 +97,44 @@ const additionalField = ref("");
 const fieldOptions = computed(() => source.value?.fields.map(field => ({ label: field.label, value: field.key })) ?? []);
 const serialized = computed(() => JSON.stringify(rows.value.map(row => [row.key, row.positionId, row.selectedText, row.occurrenceStart])));
 const dirty = computed(() => Boolean(baseline.value) && serialized.value !== baseline.value);
+const mapSourceAction = computed(() => source.value?.availableActions.find((action) => action.key === "map_source") ?? null);
+const confirmSourceAction = computed(() => source.value?.availableActions.find((action) => action.key === "confirm_source") ?? null);
+const canMapSource = computed(() => Boolean(mapSourceAction.value?.enabled));
+const canConfirmSource = computed(() => Boolean(confirmSourceAction.value?.enabled));
+const addPositionDisabledReason = computed(() => {
+  if (busy.value) return "正在处理中，请稍候";
+  if (!additionalField.value) return "请先在左侧下拉框选择要增加的字段";
+  return "";
+});
+const saveDisabledReason = computed(() => {
+  if (busy.value) return "正在保存填写位置，请稍候";
+  if (!canMapSource.value) {
+    return mapSourceAction.value?.disabledReason?.trim() || "当前版式状态或权限暂不允许保存填写位置";
+  }
+  return "";
+});
+const confirmDisabledReason = computed(() => {
+  if (busy.value) return "正在处理中，请稍候";
+  const missing: string[] = [];
+  if (!canConfirmSource.value) {
+    missing.push(confirmSourceAction.value?.disabledReason?.trim() || "当前账号或版式状态暂无确认权限");
+  }
+  if (dirty.value) {
+    missing.push("存在未保存的填写位置修改，请先保存填写位置");
+  }
+  if (!source.value?.mappingFingerprint) {
+    missing.push("尚未保存有效的原文填写位置映射");
+  }
+  if (!props.inspectionCurrent) {
+    missing.push("当前修订尚未完成版式检查，请先执行检查");
+  }
+  if (!props.previewSucceeded) {
+    missing.push("当前修订尚未通过真实预览校验，请先生成真实预览");
+  }
+  if (missing.length === 0) return "";
+  if (missing.length === 1) return missing[0];
+  return `尚缺以下前置条件：${missing.map((item, idx) => `${idx + 1}. ${item}`).join("；")}`;
+});
 const positionOptions = computed(() => source.value?.positions.map(position => ({ label: `${position.part.includes("header") ? "页眉" : position.part.includes("footer") ? "页脚" : "正文"}第${position.paragraphIndex + 1}段：${position.text}`, value: position.positionId })) ?? []);
 function positionLabel(positionId: string) {
   return positionOptions.value.find((option) => option.value === positionId)?.label ?? "未指定段落";
@@ -198,6 +267,6 @@ defineExpose({ previewSampleData });
 .mapping-readonly-item dd { margin: 0; display: grid; gap: 2px; min-width: 0; }
 .mapping-readonly-item dd strong { color: var(--jg-color-text-primary); font-size: var(--jg-font-size-body); overflow-wrap: anywhere; }
 .mapping-readonly-item dd span { color: var(--jg-color-text-tertiary); font-size: var(--jg-font-size-meta); overflow-wrap: anywhere; }
-@media (max-width: 640px) { .mapping-readonly-item { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767px) { .mapping-readonly-item { grid-template-columns: minmax(0, 1fr); } }
 .mapping-actions { margin-top: var(--jg-space-lg); flex-wrap: wrap; }
 </style>

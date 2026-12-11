@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import type { PopupPlacement } from "tdesign-vue-next";
 
 export type JgActionButtonTheme = "default" | "primary" | "danger" | "warning" | "success";
@@ -52,6 +52,33 @@ const emit = defineEmits<{
 const normalizedDisabledReason = computed(() => props.disabledReason.trim());
 const showDisabledTooltip = computed(() => Boolean(props.disabled && normalizedDisabledReason.value));
 const isInteractiveDisabled = computed(() => Boolean(props.disabled || props.loading));
+const tooltipVisible = ref(false);
+
+watch(showDisabledTooltip, (visible) => {
+  if (!visible) {
+    tooltipVisible.value = false;
+  }
+});
+
+function handleDisabledWrapFocus() {
+  if (showDisabledTooltip.value) {
+    tooltipVisible.value = true;
+  }
+}
+
+function handleDisabledWrapBlur() {
+  tooltipVisible.value = false;
+}
+
+function handleDisabledWrapMouseEnter() {
+  if (showDisabledTooltip.value) {
+    tooltipVisible.value = true;
+  }
+}
+
+function handleDisabledWrapMouseLeave() {
+  tooltipVisible.value = false;
+}
 
 function handleClick(event: MouseEvent) {
   if (isInteractiveDisabled.value) return;
@@ -62,8 +89,10 @@ function handleClick(event: MouseEvent) {
 <template>
   <t-tooltip
     v-if="showDisabledTooltip"
+    :visible="tooltipVisible"
     :content="normalizedDisabledReason"
     :placement="tooltipPlacement"
+    @visible-change="(next: boolean) => { tooltipVisible = next; }"
   >
     <span
       :class="['jg-disabled-btn-wrap', { 'jg-disabled-btn-wrap--block': block }]"
@@ -71,6 +100,11 @@ function handleClick(event: MouseEvent) {
       role="group"
       :aria-label="normalizedDisabledReason"
       :title="normalizedDisabledReason"
+      @focus="handleDisabledWrapFocus"
+      @blur="handleDisabledWrapBlur"
+      @keydown.esc.stop="handleDisabledWrapBlur"
+      @mouseenter="handleDisabledWrapMouseEnter"
+      @mouseleave="handleDisabledWrapMouseLeave"
     >
       <t-button
         class="jg-action-button jg-action-button--in-disabled-wrap"
@@ -163,6 +197,7 @@ function handleClick(event: MouseEvent) {
 }
 
 @media (max-width: 767px), (pointer: coarse) {
+  .jg-disabled-btn-wrap,
   .jg-action-button {
     min-height: 44px;
   }

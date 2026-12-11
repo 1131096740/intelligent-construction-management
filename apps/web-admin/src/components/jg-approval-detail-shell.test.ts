@@ -59,6 +59,26 @@ describe("JgApprovalDetailShell", () => {
     expect(html).toContain("详情内容");
   });
 
+  it("supports #mobile-sticky slot with bottom-padding guard on <= 767px viewports", async () => {
+    const app = createSSRApp({
+      render() {
+        return h(
+          JgApprovalDetailShell,
+          { class: "payment-detail-page" },
+          {
+            default: () => h("div", { class: "mock-body" }, "正文"),
+            "mobile-sticky": () => h("div", { class: "mock-sticky" }, "底部审批栏")
+          }
+        );
+      }
+    });
+
+    const html = await renderToString(app);
+    expect(html).toContain("jg-approval-detail-shell--with-mobile-sticky");
+    expect(html).toContain("jg-approval-detail-shell__mobile-sticky");
+    expect(html).toContain("底部审批栏");
+  });
+
   it("registers shared approval-detail layout stylesheet and adopts JgApprovalDetailShell on all 7 approval detail pages", () => {
     const main = readSource("../main.ts");
     const layout = readSource("../app/approval-detail-layout.css");

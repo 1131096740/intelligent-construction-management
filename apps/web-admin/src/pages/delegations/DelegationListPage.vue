@@ -2,14 +2,15 @@
   <section class="delegation-page jg-responsive-ledger">
     <BusinessPageHeader title="审批委托台账">
       <template #actions>
-        <t-button
+        <JgActionButton
           theme="primary"
           size="small"
           :disabled="!duties.length"
+          :disabled-reason="!duties.length ? '当前没有可委托的待审批职责' : ''"
           @click="openCreate"
         >
           新建临时委托
-        </t-button>
+        </JgActionButton>
       </template>
     </BusinessPageHeader>
 
@@ -112,16 +113,17 @@
               label="办理本次余额复核"
               :new-tab="true"
             />
-            <t-button
+            <JgActionButton
               v-if="row.fromUserId === auth.user?.id && row.enabled"
               variant="text"
               size="small"
               theme="danger"
               :disabled="saving"
+              :disabled-reason="saving ? '正在提交委托变更，请稍候' : ''"
               @click="openRevokeDialog(row)"
             >
               撤销委托
-            </t-button>
+            </JgActionButton>
           </template>
         </BusinessRecordCard>
       </div>
@@ -193,13 +195,15 @@
         >
           取消
         </t-button>
-        <t-button
+        <JgActionButton
           theme="primary"
           :loading="saving"
+          :disabled="saving"
+          :disabled-reason="saving ? '正在提交委托，请稍候' : ''"
           @click="saveDelegation"
         >
           确认委托
-        </t-button>
+        </JgActionButton>
       </template>
     </t-dialog>
 
@@ -238,6 +242,7 @@ import {
 import { useAuthStore } from "../../auth/auth.store";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import BusinessRecordCard from "../../components/BusinessRecordCard.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
 import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";

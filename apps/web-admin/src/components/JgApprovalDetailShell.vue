@@ -18,7 +18,12 @@ withDefaults(
 </script>
 
 <template>
-  <section class="jg-approval-detail-shell">
+  <section
+    :class="[
+      'jg-approval-detail-shell',
+      { 'jg-approval-detail-shell--with-mobile-sticky': Boolean($slots['mobile-sticky']) }
+    ]"
+  >
     <slot name="header" />
 
     <section
@@ -49,5 +54,24 @@ withDefaults(
     </section>
 
     <slot />
+
+    <div
+      v-if="$slots['mobile-sticky']"
+      class="jg-approval-detail-shell__mobile-sticky"
+    >
+      <slot name="mobile-sticky" />
+    </div>
   </section>
 </template>
+
+<style scoped>
+.jg-approval-detail-shell__mobile-sticky {
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .jg-approval-detail-shell--with-mobile-sticky {
+    padding-bottom: calc(var(--jg-layout-mobile-bottom-nav-height) + var(--jg-space-xxl));
+  }
+}
+</style>

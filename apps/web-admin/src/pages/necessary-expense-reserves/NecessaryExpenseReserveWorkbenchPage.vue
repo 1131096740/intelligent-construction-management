@@ -58,7 +58,7 @@ const route = useRoute();
 const router = useRouter();
 const routeRecordId = computed(() => readSingleRouteQuery(route.query, "recordId"));
 const loading = ref(false);
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 const submitting = ref(false);
 const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
@@ -1038,7 +1038,7 @@ async function sha256File(file: File) {
   gap: var(--jg-space-sm);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .project-filter { width: 100%; }
   .desktop-table { display: none; }
   .restriction-mobile-wrap { display: block; padding: var(--jg-space-sm); }

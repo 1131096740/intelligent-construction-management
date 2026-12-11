@@ -1130,7 +1130,7 @@ function basisText(value: unknown) {
   color: var(--jg-color-text-secondary);
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .close-profit-panel {
     padding: 14px;
   }

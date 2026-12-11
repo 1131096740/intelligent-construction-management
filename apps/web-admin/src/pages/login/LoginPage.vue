@@ -267,7 +267,7 @@ async function loginApplicationWithCapability() {
   align-items: center;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .two-factor-code-row {
     grid-template-columns: 1fr;
   }

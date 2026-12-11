@@ -70,7 +70,7 @@ const errorMessage = ref("");
 const projects = ref<ProjectOptionReadModel[]>([]);
 const route = useRoute();
 const router = useRouter();
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 const selectedProjectId = ref(readSingleRouteQuery(route.query, "projectId"));
 const keyword = ref("");
 const statusFilter = ref("");
@@ -1319,7 +1319,7 @@ dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .card-fields { display: grid; gap: var(--jg-space-xs); margin: var(--jg-space-sm) 0; }
 .card-fields > div { display: flex; justify-content: space-between; gap: var(--jg-space-sm); }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .desktop-tables { display: none; }
   .clearing-filter-project,
   .clearing-mobile-case-picker { width: 100%; }

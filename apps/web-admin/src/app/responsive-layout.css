@@ -11,7 +11,7 @@ html {
   scroll-padding-top: calc(var(--jg-layout-header-height) + var(--jg-space-md));
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   html {
     scroll-padding-bottom: 76px;
   }
@@ -129,7 +129,7 @@ body {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-@container jg-page (min-width: 1280px) {
+@container jg-page (min-width: 1120px) {
   .jg-responsive-review__split {
     grid-template-columns: minmax(var(--jg-layout-review-pane-min), var(--jg-layout-review-pane-max)) minmax(0, 1fr);
     gap: var(--jg-space-xl);
@@ -137,11 +137,24 @@ body {
 }
 
 .jg-table-region {
+  position: relative;
   width: 100%;
   max-width: 100%;
   min-width: 0;
   overflow: hidden;
   overscroll-behavior-inline: contain;
+}
+
+.jg-table-region:has(.t-table__content--scrollable-to-right):not(:has(.t-table__cell--fixed-right-first))::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  pointer-events: none;
+  background: var(--jg-shadow-scroll-right);
+  z-index: 2;
 }
 
 .jg-table-region .t-table__content {
@@ -244,13 +257,35 @@ body {
   }
 }
 
-@container jg-page (max-width: 620px) {
+@container jg-page (max-width: 560px) {
   .jg-responsive-grid--four,
   .jg-responsive-grid--three,
   .jg-responsive-grid--two,
   .jg-form-grid--3,
   .jg-form-grid--2 {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Tier C: 低频宽表移动端左右滑动轻量提示与边缘滚动投影 */
+@media (max-width: 767px) {
+  .jg-table-region::before {
+    content: "左右滑动查看完整列";
+    display: block;
+    padding: var(--jg-space-xs) var(--jg-space-md);
+    color: var(--jg-color-text-tertiary);
+    font-size: var(--jg-font-size-meta);
+    text-align: right;
+    background: var(--jg-color-bg-muted);
+    border-bottom: var(--jg-border-width-base) solid var(--jg-color-border-subtle);
+  }
+
+  .jg-table-region--no-swipe-hint::before {
+    display: none;
+  }
+
+  .jg-table-region .t-table__content {
+    -webkit-overflow-scrolling: touch;
   }
 }
 

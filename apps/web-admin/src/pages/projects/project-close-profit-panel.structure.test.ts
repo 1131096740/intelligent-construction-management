@@ -34,7 +34,7 @@ describe("project close profit panel structure", () => {
     expect(panel).toContain("双专业确认");
     expect(panel).toContain("确认主体已留存于审计记录");
     expect(panel).toContain("basisText(");
-    expect(panel).toContain("@media (max-width: 768px)");
+    expect(panel).toContain("@media (max-width: 767px)");
   });
 
   it("uses only server-issued actions and the server projection fingerprint", () => {

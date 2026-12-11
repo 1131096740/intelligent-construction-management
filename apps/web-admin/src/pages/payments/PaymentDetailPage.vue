@@ -37,14 +37,15 @@
         >
           {{ paymentDetail?.availableActions.find(action => action.key === "download_approval_form")?.label ?? "下载审批单 PDF" }}
         </t-button>
-        <t-button
+        <JgActionButton
           v-if="!paymentReviewEnabled"
           variant="text"
           :disabled="detailLoading || !paymentDetail"
+          :disabled-reason="detailLoading ? '正在读取付款详情，请稍候' : !paymentDetail ? '付款详情尚未加载' : ''"
           @click="openChainLink('/audit')"
         >
           审计记录
-        </t-button>
+        </JgActionButton>
       </template>
       </BusinessDetailHeader>
     </template>
@@ -444,15 +445,16 @@
                 theme="warning"
                 title="财务入账字段尚未加载，请刷新后重试"
               />
-              <t-button
+              <JgActionButton
                 :theme="buttonTheme('record_finance')"
                 :variant="buttonVariant('record_finance')"
                 :loading="actionBusy === 'finance'"
                 :disabled="!paymentDetail.financeEntry"
+                :disabled-reason="!paymentDetail.financeEntry ? '财务入账字段尚未加载完成，请稍候重试' : ''"
                 @click="requestFinance"
               >
                 确认入账
-              </t-button>
+              </JgActionButton>
             </div>
 
             <div
@@ -801,17 +803,19 @@
       :business-id="paymentDetail?.id"
       :refresh-key="JSON.stringify(paymentDetail)"
     />
-    <JgMobileStickyActionBar
-      :visible="Boolean(paymentDetail && paymentReviewEnabled)"
-      :summary-label="`付款审批 · ${paymentRequestedAmountView}`"
-      primary-label="通过"
-      :secondary-label="paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? '退回修改' : '驳回'"
-      :show-secondary="Boolean(!parallelPaymentReview || paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision)"
-      :primary-loading="actionBusy === 'approval'"
-      :secondary-loading="actionBusy === 'approval'"
-      @primary="requestApproval('approve', $event)"
-      @secondary="requestApproval(paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? 'return_to_applicant' : 'reject', $event)"
-    />
+    <template #mobile-sticky>
+      <JgMobileStickyActionBar
+        :visible="Boolean(paymentDetail && paymentReviewEnabled)"
+        :summary-label="`付款审批 · ${paymentRequestedAmountView}`"
+        primary-label="通过"
+        :secondary-label="paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? '退回修改' : '驳回'"
+        :show-secondary="Boolean(!parallelPaymentReview || paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision)"
+        :primary-loading="actionBusy === 'approval'"
+        :secondary-loading="actionBusy === 'approval'"
+        @primary="requestApproval('approve', $event)"
+        @secondary="requestApproval(paymentApprovalCapability?.reviewApprovalContext?.canReturnForRevision ? 'return_to_applicant' : 'reject', $event)"
+      />
+    </template>
   </JgApprovalDetailShell>
 </template>
 
@@ -820,6 +824,7 @@ import { chinaDateTimeInput, requiredPastChinaDate } from "@jiangkong/shared-dom
 import CompanyBankEventSelect from "../../components/CompanyBankEventSelect.vue";
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
@@ -2828,7 +2833,7 @@ onBeforeUnmount(() => {
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .self-review-field {
     grid-column: auto;
   }

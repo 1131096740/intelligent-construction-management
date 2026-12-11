@@ -34,7 +34,7 @@ const props = defineProps<{
 }>();
 
 const router = useRouter();
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 
 const publicCashAccount = computed(() =>
   props.accounts.find(account => account.kind === "public_cash") ?? null

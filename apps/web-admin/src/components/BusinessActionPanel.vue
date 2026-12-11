@@ -124,7 +124,7 @@ const actionItems = computed(() => toBusinessActionPanelItems(props.actions));
   line-height: 1.5;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .business-action-panel__head,
   .business-action-panel__main {
     align-items: flex-start;

@@ -11,6 +11,7 @@ import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCar
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
+import { useCompactViewport } from "../../composables/useCompactViewport";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import type { BusinessSummaryTone } from "../../components/business-status-summary.config";
 import type { UploadFile } from "tdesign-vue-next";
@@ -1918,15 +1919,7 @@ function clearDetailRouteContext() {
   abnormalTerminationConfirmProcurementId.value = "";
 }
 
-const mobileMedia =
-  typeof window !== "undefined" && typeof window.matchMedia === "function"
-    ? window.matchMedia("(max-width: 720px)")
-    : undefined;
-const isMobile = ref(mobileMedia?.matches ?? false);
-const updateIsMobile = (event: MediaQueryListEvent) => {
-  isMobile.value = event.matches;
-};
-mobileMedia?.addEventListener("change", updateIsMobile);
+const isMobile = useCompactViewport();
 
 watch(procurementId, () => {
   clearDetailRouteContext();
@@ -1934,7 +1927,6 @@ watch(procurementId, () => {
 });
 onMounted(() => {if (typeof window !== "undefined") window.addEventListener("beforeunload", beforeEditUnload); void loadDetail();});
 onBeforeUnmount(() => {
-  mobileMedia?.removeEventListener("change", updateIsMobile);
   if (typeof window !== "undefined") window.removeEventListener("beforeunload", beforeEditUnload);
   clearTimeout(editSaveTimer);
   reviewComponentActive = false;
@@ -2695,7 +2687,7 @@ onBeforeUnmount(() => {
 .edit-form__grid label:last-child { grid-column: 1 / -1; }
 .existing-attachment-options { display: grid; gap: var(--jg-space-xs); }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .material-cards { display: grid; gap: var(--jg-space-sm); }
   .detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .edit-form__grid { grid-template-columns: 1fr; }

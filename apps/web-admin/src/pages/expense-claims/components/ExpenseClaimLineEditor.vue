@@ -301,7 +301,7 @@ defineExpose({ emptyLine });
   font-size: var(--jg-font-size-meta);
   margin-bottom: var(--jg-space-xs);
 }
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .expense-claim-line-editor__desktop { display: none; }
   .expense-claim-line-editor__mobile { display: grid; }
 }

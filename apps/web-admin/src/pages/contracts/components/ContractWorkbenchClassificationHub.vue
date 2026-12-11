@@ -983,13 +983,13 @@ defineExpose({ refresh: loadAll });
   margin: 0;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1023px) {
   .classification-hub__subtotals {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .classification-hub__subtotals {
     grid-template-columns: minmax(0, 1fr);
   }

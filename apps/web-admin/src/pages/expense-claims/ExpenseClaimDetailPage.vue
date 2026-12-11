@@ -17,6 +17,7 @@ import {
 import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
+import JgActionButton from "../../components/JgActionButton.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
 import JgApprovalRiskSummaryCard from "../../components/JgApprovalRiskSummaryCard.vue";
 import JgContinuousApprovalBar from "../../components/JgContinuousApprovalBar.vue";
@@ -300,6 +301,15 @@ const canSubmitReview = computed(() => {
   if (!approval?.canReview || !target || detail.value?.id !== target.claimId) return false;
   if (!target.parallel) return approval.actionableDuties === undefined;
   return Boolean(target.approvalInstanceId && target.approvalInstanceId === approval.approvalInstanceId && selectedApprovalDuty.value);
+});
+const reviewSubmitDisabledReason = computed(() => {
+  const approval = detail.value?.approval;
+  const target = reviewTarget.value;
+  if (!approval?.canReview) return "当前审批节点已办理或无办理权限";
+  if (!target || detail.value?.id !== target.claimId) return "审批上下文正在同步，请稍候";
+  if (target.parallel && !selectedApprovalDuty.value) return "请先选择当前需要办理的审批职责";
+  if (!canSubmitReview.value) return "当前审批状态已变化，请重新打开办理页面";
+  return "";
 });
 const registeredFundingMode = ref(false);
 const fundingAccounts = ref<FundAccount[]>([]);
@@ -2234,13 +2244,14 @@ watch(
           </section>
 
           <template #footer>
-            <t-button
+            <JgActionButton
               variant="outline"
               :disabled="actionPageBusy"
+              :disabled-reason="actionPageBusy ? '正在提交中，请等待当前操作完成' : ''"
               @click="returnToDetail"
             >
               取消并返回
-            </t-button>
+            </JgActionButton>
             <t-button
               v-if="actionPage === 'edit-draft' && detail.canEditReturnedDraft"
               theme="primary"
@@ -2250,15 +2261,16 @@ watch(
               保存修改
             </t-button>
             <template v-else-if="actionPage === 'review' && detail.approval?.canReview">
-              <t-button
+              <JgActionButton
                 v-if="reviewTarget?.parallel || reviewForm.decision === 'reject'"
                 :theme="reviewForm.decision === 'reject' ? 'danger' : 'primary'"
                 :disabled="!canSubmitReview"
+                :disabled-reason="reviewSubmitDisabledReason"
                 :loading="reviewing"
                 @click="requestReviewConfirm"
               >
                 {{ reviewForm.decision === 'reject' ? '提交驳回' : '提交办理' }}
-              </t-button>
+              </JgActionButton>
               <t-popconfirm
                 v-else
                 content="确认批准当前费用申请审批？"
@@ -2266,13 +2278,14 @@ watch(
                 :disabled="!canSubmitReview || reviewing"
                 @confirm="review"
               >
-                <t-button
+                <JgActionButton
                   theme="primary"
                   :disabled="!canSubmitReview"
+                  :disabled-reason="reviewSubmitDisabledReason"
                   :loading="reviewing"
                 >
                   提交办理
-                </t-button>
+                </JgActionButton>
               </t-popconfirm>
             </template>
             <t-button
@@ -2842,13 +2855,15 @@ watch(
       @cancel="cancelLeaveActionPage"
       @close="cancelLeaveActionPage"
     />
-    <JgMobileStickyActionBar
-      :visible="Boolean(detail?.approval?.canReview && !workbenchAction && actionPage !== 'review')"
-      summary-label="费用与报销审批办理"
-      primary-label="办理审批"
-      :show-secondary="false"
-      @primary="openReview"
-    />
+    <template #mobile-sticky>
+      <JgMobileStickyActionBar
+        :visible="Boolean(detail?.approval?.canReview && !workbenchAction && actionPage !== 'review')"
+        summary-label="费用与报销审批办理"
+        primary-label="办理审批"
+        :show-secondary="false"
+        @primary="openReview"
+      />
+    </template>
   </JgApprovalDetailShell>
 </template>
 

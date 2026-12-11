@@ -274,7 +274,7 @@ onBeforeUnmount(() => {
 .pdf-preview--full-height .pdf-canvas-shell { flex: 1; min-width: 0; min-height: 0; max-height: none; overscroll-behavior: contain; }
 .pdf-preview--full-height .pdf-canvas-shell canvas { background: var(--jg-color-bg-surface); }
 .pdf-preview--full-height details[open] { max-height: 25%; overflow: auto; }
-@media (width <= 620px) {
+@media (max-width: 767px) {
   .pdf-preview--full-height .pdf-controls { flex-direction: column; }
 }
 .pdf-page-text { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -4,6 +4,7 @@ import ApprovalProgressPanel from "../../components/ApprovalProgressPanel.vue";
 import ApprovalRejectionBanner from "../../components/ApprovalRejectionBanner.vue";
 import DutySmsStatusPanel from "../../components/DutySmsStatusPanel.vue";
 import JgApprovalDetailShell from "../../components/JgApprovalDetailShell.vue";
+import JgMobileStickyActionBar from "../../components/JgMobileStickyActionBar.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
 import JgInlineFileGallery from "../../components/JgInlineFileGallery.vue";
 import type { InlineFileGalleryItem } from "../../lib/inline-file-gallery";
@@ -3415,6 +3416,19 @@ function canInvalidateInvoiceRow(row: {
       :business-id="payment?.id"
       :refresh-key="`${payment?.id ?? ''}:${payment?.status ?? ''}:${payment?.updatedAt ?? ''}:${detail?.executions.length ?? 0}`"
     />
+    <template #mobile-sticky>
+      <JgMobileStickyActionBar
+        :visible="Boolean(!workbenchAction && payment && paymentReviewActionEnabled('review_approval'))"
+        summary-label="零星采购付款审批"
+        :primary-label="isRealPayment ? '办理审批' : '审批通过'"
+        secondary-label="退回申请人"
+        :show-secondary="!isRealPayment"
+        :primary-loading="actionBusy"
+        :secondary-loading="actionBusy"
+        @primary="(event: MouseEvent) => (isRealPayment ? openApprovalFromEvent(event) : openConfirmation('review_approve'))"
+        @secondary="openConfirmation('review_return')"
+      />
+    </template>
   </JgApprovalDetailShell>
 </template>
 
@@ -3564,7 +3578,7 @@ small {
   font-size: var(--jg-font-size-meta);
   color: var(--jg-color-text-secondary);
 }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .payment-detail-header { flex-direction: column; }
   .payment-facts:not(.payment-workbench-facts) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

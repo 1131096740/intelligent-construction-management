@@ -162,7 +162,7 @@ const taskCards = computed(() => selectSpotPaymentTaskCards(
   padding-block: var(--jg-space-md);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 767px) {
   .payment-task-queue__header {
     align-items: flex-start;
     flex-direction: column;

@@ -218,7 +218,7 @@ onBeforeUnmount(() => {
 .preview-bar .t-button { flex-shrink: 0; min-height: 44px; }
 .preview-content { min-width: 0; min-height: 0; overflow: hidden; padding: var(--jg-space-md); }
 .preview-feedback { display: grid; gap: var(--jg-space-sm); justify-items: start; margin: 0 auto; }
-@media (width <= 620px) {
+@media (max-width: 767px) {
   .preview-content { padding: var(--jg-space-sm); }
 }
 </style>

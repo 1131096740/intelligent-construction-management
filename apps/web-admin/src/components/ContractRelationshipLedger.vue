@@ -414,7 +414,7 @@ onBeforeUnmount(() => { alive = false; generation += 1; });
 .relationship-ledger :deep(.t-table th) { background: var(--jg-color-bg-muted); font-size: var(--jg-font-size-meta); font-weight: var(--jg-font-weight-semibold); color: var(--jg-color-text-secondary); }
 .relationship-ledger :deep(.t-table td) { font-size: var(--jg-font-size-body); font-variant-numeric: tabular-nums; }
 .relationship-ledger__mobile { display: none; }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .relationship-ledger { box-sizing: border-box; width: 100%; overflow-wrap: anywhere; }
   .relationship-ledger__filter-actions { margin-inline-start: 0; width: 100%; }
   .relationship-ledger__totals { grid-template-columns: 1fr; }

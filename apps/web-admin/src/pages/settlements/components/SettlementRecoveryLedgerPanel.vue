@@ -449,5 +449,5 @@ onMounted(() => void load());
 .settlement-recovery-ledger__summary > div { padding: var(--jg-space-md); border: 1px solid var(--jg-color-border); border-radius: var(--jg-radius-md); background: var(--jg-color-bg-surface); }
 .settlement-recovery-ledger__summary dt { color: var(--jg-color-text-secondary); font-size: var(--jg-font-size-meta); }
 .settlement-recovery-ledger__summary dd { margin: var(--jg-space-xs) 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-@media (max-width: 760px) { .settlement-recovery-ledger__header { display: grid; } .settlement-recovery-ledger__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 767px) { .settlement-recovery-ledger__header { display: grid; } .settlement-recovery-ledger__summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

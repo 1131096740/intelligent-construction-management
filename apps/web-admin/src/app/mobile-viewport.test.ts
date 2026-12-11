@@ -4,6 +4,8 @@ const normal = { width: 390, layoutHeight: 844, visibleHeight: 844, top: 0, scal
 describe("mobile viewport keyboard detection", () => {
   it("keeps the visible height and offset while typing or scrolling with an open keyboard", () => {
     expect(mobileViewportLayout({ ...normal, visibleHeight: 480, top: 25, editing: true })).toEqual({ height: 480, top: 25, keyboardOpen: true });
+    expect(mobileViewportLayout({ ...normal, width: 767, visibleHeight: 480, top: 25, editing: true }).keyboardOpen).toBe(true);
+    expect(mobileViewportLayout({ ...normal, width: 768, visibleHeight: 480, top: 25, editing: true }).keyboardOpen).toBe(false);
     expect(mobileViewportLayout({ ...normal, visibleHeight: 480, top: 12, wasOpen: true }).keyboardOpen).toBe(true);
   });
   it("does not treat desktop resize, zoom, or browser toolbar as a keyboard", () => {

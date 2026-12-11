@@ -1616,7 +1616,7 @@ function errorMessage(error: unknown, fallback: string) {
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .affiliate-ledger__header {
     align-items: stretch;
     flex-direction: column;

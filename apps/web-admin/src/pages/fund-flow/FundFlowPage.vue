@@ -31,7 +31,7 @@ import { useCompactViewport } from "../../composables/useCompactViewport";
 
 const route = useRoute();
 const router = useRouter();
-const isCompact = useCompactViewport(720);
+const isCompact = useCompactViewport();
 const projects = ref<ProjectOptionReadModel[]>([]);
 const companies = ref<ProjectParticipatingCompanyOption[]>([]);
 const projectId = ref(typeof route.query.project === "string" ? route.query.project : "");

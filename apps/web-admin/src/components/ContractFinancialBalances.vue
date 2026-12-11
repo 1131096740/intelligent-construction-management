@@ -331,7 +331,7 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
   font-size: var(--jg-font-size-meta);
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .financial-balances__summary-strip {
     grid-template-columns: 1fr;
   }

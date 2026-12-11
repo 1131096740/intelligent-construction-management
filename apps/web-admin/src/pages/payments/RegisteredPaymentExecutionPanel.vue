@@ -1152,7 +1152,7 @@ onMounted(async () => {
 }
 .registered-payment p { color: var(--jg-text-subtle); overflow-wrap: anywhere; }
 .registered-payment__item, .registered-payment__form { padding: var(--jg-space-md); border: 1px solid var(--jg-border); border-radius: var(--jg-radius-sm); }
-@media (max-width: 640px) { .registered-payment { padding: var(--jg-space-md); } .registered-payment__item { align-items: stretch; flex-direction: column; } }
+@media (max-width: 767px) { .registered-payment { padding: var(--jg-space-md); } .registered-payment__item { align-items: stretch; flex-direction: column; } }
 .registered-payment__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--jg-space-md); margin-block: var(--jg-space-md); }
 .registered-payment__fields label, .registered-payment__source label { display: grid; gap: var(--jg-space-xs); min-width: 0; }
 .registered-payment__source, .registered-payment__basis { padding: var(--jg-space-md); background: var(--jg-bg-muted); margin-block: var(--jg-space-sm); }

@@ -198,7 +198,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .jg-fullscreen-page {
     top: var(--jg-visible-top, 0px);
     height: var(--jg-visible-height, 100dvh);
