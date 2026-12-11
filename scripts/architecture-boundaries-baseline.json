@@ -3,14 +3,11 @@
   "description": "架构与模块依赖边界存量棘轮基线：只许减、不许增。任何新增违规会阻断 CI；清理存量后运行 pnpm check:architecture-boundaries:update-baseline 收紧基线。",
   "ratchets": {
     "webLowerLayerUpwardImports": [
-      "apps/web-admin/src/api/api-fetch.ts -> apps/web-admin/src/routes/index.ts",
-      "apps/web-admin/src/auth/auth.store.ts -> apps/web-admin/src/pages/contracts/workbench/contract-draft-local-recovery.ts",
       "apps/web-admin/src/components/ContractRelationshipLedger.vue -> apps/web-admin/src/pages/projects/components/AffiliateBusinessLedgerPanel.vue",
       "apps/web-admin/src/components/ContractRelationshipLedger.vue -> apps/web-admin/src/pages/projects/components/AffiliateCompanyContractPanel.vue",
       "apps/web-admin/src/lib/command-palette.ts -> apps/web-admin/src/components/JgNavIcon.vue",
       "apps/web-admin/src/lib/command-palette.ts -> apps/web-admin/src/routes/route-records.ts",
-      "apps/web-admin/src/lib/inline-file-gallery.ts -> apps/web-admin/src/components/JgNavIcon.vue",
-      "apps/web-admin/src/lib/local-business-form.ts -> apps/web-admin/src/pages/contracts/workbench/contract-draft-local-recovery.ts"
+      "apps/web-admin/src/lib/inline-file-gallery.ts -> apps/web-admin/src/components/JgNavIcon.vue"
     ],
     "webCrossPageDomainImports": [
       "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue -> apps/web-admin/src/pages/contracts/contract-labels.ts",

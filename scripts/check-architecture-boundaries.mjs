@@ -424,10 +424,7 @@ export function scanArchitectureBoundaries(repoRoot = DEFAULT_ROOT) {
           ratcheted.webCrossPageDomainImports.add(`${item.relPath} -> ${targetRel}`);
         }
 
-        // Runtime cycle graph (exclude upward api->routes edge already governed by webLowerLayerUpwardImports
-        // so adding a normal page calling apiFetch doesn't falsely inherit the global router cycle)
-        const skipKnownGlobalRouterHook = fromLayer.layer === "api" && toLayer.layer === "routes";
-        if (!imp.isTypeOnly && !skipKnownGlobalRouterHook) {
+        if (!imp.isTypeOnly) {
           webRuntimeAdj.get(item.relPath).add(targetRel);
         }
       }

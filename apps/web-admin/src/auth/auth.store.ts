@@ -7,7 +7,7 @@ import {
 } from "../api/error-message";
 import { clearAllApiReadCaches } from "../api/read-cache";
 import { clearApprovalQueueEntries } from "../lib/approval-queue";
-import { clearContractDraftLocalRecoveriesForUser } from "../pages/contracts/workbench/contract-draft-local-recovery";
+import { clearContractDraftLocalRecoveriesForUser } from "../lib/contract-draft-local-recovery";
 
 export const AUTH_STORAGE_KEY = "jiangkong-web-admin-auth";
 
