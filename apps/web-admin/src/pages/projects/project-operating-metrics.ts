@@ -1,0 +1,759 @@
+import { chinaDateOnly, type RoleKey } from "@jiangkong/shared-domain";
+import type {
+  OperatingProjectionExportKind,
+  ProjectExpensePaymentMethod,
+  ProjectExpenseSubtype,
+  ProjectExpenseType,
+  ProjectOperatingOverviewReadModel,
+  ProjectUpstreamFundBasisType,
+  ProjectUpstreamFundFactReadModel,
+  ProjectUpstreamFundFactType
+} from "../../api/core-flow-read.api";
+import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
+import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import { subtypeOptionsFor } from "./project-expense.config";
+import {
+  formatExecutiveMoneyCents,
+  formatNonOperatingIncome,
+  formatOperatingEvidenceSummary,
+  formatV2ContractAmount,
+  hasUpwardContractCommitment,
+  type ExecutiveProjectOverview
+} from "./project-operating.config";
+
+export interface OperatingMetricItem {
+  label: string;
+  value: string;
+}
+
+export interface CockpitHeroKpi {
+  label: string;
+  value: string;
+  meta: string;
+  tone: "" | "brand";
+}
+
+export interface CashWaterfallSummary {
+  total: number;
+  paidPct: number;
+  lockedPct: number;
+  freePct: number;
+  baseLabel: string;
+  paidLabel: string;
+  lockedLabel: string;
+  freeLabel: string;
+}
+
+export interface ReceiptFormState {
+  bankObservationReference: string;
+  factType: ProjectUpstreamFundFactType;
+  basisType: ProjectUpstreamFundBasisType;
+  occurredAt: string;
+  amountYuan: string;
+  counterpartyName: string;
+  upstreamSettlementId: string;
+  companyEntityId: string;
+  affiliateCompanyContractId: string;
+  affiliateSettlementFactId: string;
+  invoiceRecordId: string;
+  deductionCategory: "management_fee" | "tax" | "deposit" | "insurance" | "other";
+  description: string;
+  voucherFile: File | null;
+}
+
+export interface ProjectExpenseFormState {
+  code: string;
+  expenseType: ProjectExpenseType;
+  expenseSubtype: ProjectExpenseSubtype;
+  paymentSubject: string;
+  reason: string;
+  amountYuan: string;
+  paymentMethod: ProjectExpensePaymentMethod;
+  counterpartyName: string;
+  counterpartyAccountName: string;
+  counterpartyBankName: string;
+  counterpartyBankAccount: string;
+  attachmentFile: File | null;
+}
+
+export interface ProjectExpenseActionFormState {
+  purchaseExecutedAt: string;
+  purchaseExecutionNote: string;
+  purchaseExecutionPassword: string;
+}
+
+export const GLOBAL_PROJECT_OVERVIEW_ROLE_KEYS = new Set<RoleKey>([
+  "chairman",
+  "general_manager",
+  "deputy_general_manager",
+  "engineering_department_director",
+  "finance_staff",
+  "finance_accountant",
+  "finance_director",
+  "contract_director",
+  "budget_director",
+  "material_director",
+  "comprehensive_director",
+  "super_admin"
+]);
+
+export const VALID_OPERATING_TABS = new Set([
+  "overview",
+  "contracts",
+  "personnel",
+  "operations",
+  "affiliate-business",
+  "close-profit",
+  "settings"
+]);
+
+export const operatingProjectionExportOptions: Array<{
+  label: string;
+  value: OperatingProjectionExportKind;
+}> = [
+  { label: "项目经营台账明细", value: "project_operating_ledger_detail" },
+  { label: "施工企业资金核对", value: "construction_enterprise_funds_reconciliation" },
+  { label: "公司项目资金分户账", value: "company_project_funds_subledger" },
+  { label: "应收应付现金流明细", value: "receivable_payable_cashflow_detail" },
+  { label: "历史接管覆盖与证据缺口", value: "takeover_coverage_evidence_gap" }
+];
+
+export const OPERATING_LABEL_GLOSSARY_MAP: Record<string, string> = {
+  可用资金: "经营净现金流",
+  已实付: "实付净额",
+  审批中预占: "在途占用",
+  已批待付款: "已批待付",
+  已批待付: "已批待付",
+  生效合同额: "含税合同额",
+  "对上合同额（内部往来，不并入下游合同额）": "表外对上合同",
+  生效结算额: "累计生效结算",
+  结算可付额: "可付余额",
+  未结算业主预付款: "暂付款",
+  必要费用准备: "必要费用准备",
+  垫资本金: "垫资本金",
+  应付未付: "应付未付"
+};
+
+export function glossaryTermForOperatingLabel(label: string): string | undefined {
+  return OPERATING_LABEL_GLOSSARY_MAP[label];
+}
+
+export function formatOperatingCents(value: string | null): string {
+  if (value === null) {
+    return "暂无数据";
+  }
+  return `¥${centsTextToYuanText(value)}`;
+}
+
+export function parsePositiveCentsBigInt(value: string | null | undefined): bigint {
+  if (!value) return 0n;
+  try {
+    const parsed = BigInt(value);
+    return parsed > 0n ? parsed : 0n;
+  } catch {
+    return 0n;
+  }
+}
+
+function formatReceivable(
+  yuan: string | null | undefined,
+  cents: string | null | undefined
+): string {
+  if (yuan !== undefined) return yuan === null ? "暂无数据" : `¥${yuan}`;
+  return formatOperatingCents(cents ?? null);
+}
+
+export function buildSummaryItems(
+  overview: ProjectOperatingOverviewReadModel | null
+): OperatingMetricItem[] {
+  const counts = overview?.counts ?? { contracts: 0, settlements: 0, payments: 0 };
+  return [
+    { label: "合同", value: String(counts.contracts) },
+    { label: "结算", value: String(counts.settlements) },
+    { label: "付款", value: String(counts.payments) },
+    { label: "可用资金", value: formatOperatingCents(overview?.cash.availableFundsCents ?? null) }
+  ];
+}
+
+export function buildCockpitHeroKpis(
+  overview: ProjectOperatingOverviewReadModel | null
+): CockpitHeroKpi[] {
+  if (!overview) return [];
+  const cash = overview.cash;
+  const business = overview.business;
+  const proj = overview.operatingProjection;
+  const lockedCents = (
+    parsePositiveCentsBigInt(proj.restrictions.necessaryExpenseReserveCents) +
+    parsePositiveCentsBigInt(proj.restrictions.projectDisputedFundsCents) +
+    parsePositiveCentsBigInt(proj.restrictions.estimatedClearingExpenseCents)
+  ).toString();
+  const grossProfitText = business.grossProfitYuan
+    ? `¥${business.grossProfitYuan}`
+    : formatOperatingCents(business.grossProfitCents ?? null);
+  const incomeText = business.operatingIncomeYuan
+    ? `¥${business.operatingIncomeYuan}`
+    : formatOperatingCents(business.operatingIncomeCents ?? null);
+  const nonOpIncomeText = formatNonOperatingIncome(business);
+  const hasNonOpIncome =
+    parsePositiveCentsBigInt(
+      business.nonOperatingIncomeCents ?? proj.operating.nonOperatingIncomeCents ?? "0"
+    ) !== 0n;
+  const costText = business.operatingCostYuan
+    ? `¥${business.operatingCostYuan}`
+    : formatOperatingCents(business.operatingCostCents ?? null);
+  return [
+    {
+      label: "项目可用现金",
+      value: formatOperatingCents(cash.availableFundsCents ?? null),
+      meta: `实际到账 ${formatOperatingCents(cash.actualReceiptsCents ?? null)} · 已实付 ${formatOperatingCents(cash.actualPaidCents ?? "0")}`,
+      tone: "brand"
+    },
+    {
+      label: "当前经营毛利",
+      value: grossProfitText,
+      meta: hasNonOpIncome
+        ? `经营收入 ${incomeText} · 营业外收入 ${nonOpIncomeText} · 经营成本 ${costText}`
+        : `经营收入 ${incomeText} · 经营成本 ${costText}`,
+      tone: ""
+    },
+    {
+      label: "可分配利润上限",
+      value: formatOperatingCents(proj.distribution.currentDistributableProfitCents ?? null),
+      meta: `预留与争议锁定 ${formatOperatingCents(lockedCents)}`,
+      tone: ""
+    },
+    {
+      label: "下游应付余额",
+      value: formatOperatingCents(proj.operating.payableCents ?? null),
+      meta: `审批中 ${formatOperatingCents(cash.approvalPendingOccupancyCents ?? null)} · 待付 ${formatOperatingCents(cash.approvedPendingPaymentCents ?? null)}`,
+      tone: ""
+    }
+  ];
+}
+
+export function buildCashWaterfall(
+  overview: ProjectOperatingOverviewReadModel | null
+): CashWaterfallSummary {
+  if (!overview) {
+    return {
+      total: 0,
+      paidPct: 0,
+      lockedPct: 0,
+      freePct: 0,
+      baseLabel: "—",
+      paidLabel: "—",
+      lockedLabel: "—",
+      freeLabel: "—"
+    };
+  }
+  const paid = parsePositiveCentsBigInt(overview.cash.actualPaidCents);
+  const locked =
+    parsePositiveCentsBigInt(overview.operatingProjection.restrictions.necessaryExpenseReserveCents) +
+    parsePositiveCentsBigInt(overview.operatingProjection.restrictions.projectDisputedFundsCents) +
+    parsePositiveCentsBigInt(overview.operatingProjection.restrictions.estimatedClearingExpenseCents);
+  const free = parsePositiveCentsBigInt(overview.cash.availableFundsCents);
+  const sum = paid + locked + free;
+  if (sum <= 0n) {
+    return {
+      total: 0,
+      paidPct: 0,
+      lockedPct: 0,
+      freePct: 0,
+      baseLabel: "¥0.00",
+      paidLabel: "¥0.00",
+      lockedLabel: "¥0.00",
+      freeLabel: "¥0.00"
+    };
+  }
+  const paidPct = Number((paid * 100n) / sum);
+  const lockedPct = Number((locked * 100n) / sum);
+  const freePct = Math.max(0, 100 - paidPct - lockedPct);
+  return {
+    total: Number(sum),
+    paidPct,
+    lockedPct,
+    freePct,
+    baseLabel: formatOperatingCents(overview.cash.actualReceiptsCents ?? sum.toString()),
+    paidLabel: formatOperatingCents(paid.toString()),
+    lockedLabel: formatOperatingCents(locked.toString()),
+    freeLabel: formatOperatingCents(free.toString())
+  };
+}
+
+export function buildCashItems(
+  overview: ProjectOperatingOverviewReadModel | null
+): OperatingMetricItem[] {
+  const cash = overview?.cash;
+  return [
+    { label: "我方实际到账", value: formatOperatingCents(cash?.actualReceiptsCents ?? null) },
+    { label: "已确认施工企业拨款", value: formatOperatingCents(cash?.affiliateRemittanceCents ?? null) },
+    { label: "历史收款口径", value: formatOperatingCents(cash?.legacyReceiptsCents ?? null) },
+    { label: "供应商退款", value: formatOperatingCents(cash?.supplierRefundsCents ?? null) },
+    { label: "可用资金", value: formatOperatingCents(cash?.availableFundsCents ?? null) },
+    { label: "已实付", value: formatOperatingCents(cash?.actualPaidCents ?? "0") },
+    { label: "审批中预占", value: formatOperatingCents(cash?.approvalPendingOccupancyCents ?? null) },
+    { label: "已批待付款", value: formatOperatingCents(cash?.approvedPendingPaymentCents ?? null) },
+    { label: "财务已记出账", value: formatOperatingCents(cash?.financeRecordedOutflowCents ?? null) }
+  ];
+}
+
+export function buildBusinessItems(
+  overview: ProjectOperatingOverviewReadModel | null
+): OperatingMetricItem[] {
+  const business = overview?.business;
+  const upstream = overview?.upstreamFunds;
+  const owner = overview?.ownerBalance;
+  const showUpwardContractAmount = hasUpwardContractCommitment(business);
+  return [
+    {
+      label: "生效合同额",
+      value: formatV2ContractAmount({
+        amountYuan: business?.effectiveContractAmountYuan,
+        knownAmountYuan: business?.knownEffectiveContractAmountYuan,
+        unknownCount: business?.unknownContractCount,
+        fallbackCents: business?.effectiveContractAmountCents ?? "0"
+      })
+    },
+    ...(showUpwardContractAmount
+      ? [
+          {
+            label: "对上合同额（内部往来，不并入下游合同额）",
+            value: formatV2ContractAmount({
+              amountYuan: business?.upwardContractAmountYuan,
+              knownAmountYuan: business?.upwardKnownContractAmountYuan,
+              unknownCount: business?.upwardUnknownContractCount
+            })
+          }
+        ]
+      : []),
+    { label: "生效结算额", value: formatOperatingCents(business?.effectiveSettlementAmountCents ?? null) },
+    { label: "结算可付额", value: formatOperatingCents(business?.payableSettlementAmountCents ?? null) },
+    { label: "业主已结算", value: owner ? `¥${owner.settlementYuan}` : "暂无数据" },
+    {
+      label: "业主已付",
+      value: owner ? `¥${owner.receivedYuan}` : formatOperatingCents(upstream?.ownerPaymentCents ?? null)
+    },
+    { label: "业主未付", value: owner ? `¥${owner.outstandingYuan}` : "暂无数据" },
+    { label: "未结算业主预付款", value: owner ? `¥${owner.advanceYuan}` : "暂无数据" },
+    { label: "施工企业扣款", value: formatOperatingCents(upstream?.affiliateDeductionCents ?? null) },
+    {
+      label: "待核对到账差额",
+      value: formatOperatingCents(upstream?.unreconciledReceiptDifferenceCents ?? null)
+    },
+    {
+      label: "经营收入",
+      value: business?.operatingIncomeYuan
+        ? `¥${business.operatingIncomeYuan}`
+        : formatOperatingCents(business?.operatingIncomeCents ?? null)
+    },
+    { label: "营业外收入（其他收入）", value: formatNonOperatingIncome(business) },
+    {
+      label: "施工企业已付金额（与项目对外支付不可相加）",
+      value: formatOperatingCents(overview?.constructionEnterprisePaid?.paidCents ?? null)
+    },
+    {
+      label: "项目对外支付（施工企业直接付下游 + 我方付下游）",
+      value: formatOperatingCents(business?.projectExternalPaidCents ?? null)
+    },
+    {
+      label: "施工企业超付提示",
+      value: formatOperatingCents(overview?.constructionEnterprisePaid?.overpaidCents ?? "0")
+    },
+    {
+      label: "经营成本",
+      value: business?.operatingCostYuan
+        ? `¥${business.operatingCostYuan}`
+        : formatOperatingCents(business?.operatingCostCents ?? null)
+    },
+    {
+      label: "毛利",
+      value: business?.grossProfitYuan
+        ? `¥${business.grossProfitYuan}`
+        : formatOperatingCents(business?.grossProfitCents ?? null)
+    }
+  ];
+}
+
+export function buildReceivablePayableItems(
+  overview: ProjectOperatingOverviewReadModel | null
+): OperatingMetricItem[] {
+  const operating = overview?.operatingProjection.operating;
+  const attribution = overview?.operatingProjection.costAttribution;
+  return [
+    { label: "已确认收入", value: formatOperatingCents(operating?.confirmedIncomeCents ?? null) },
+    { label: "营业外收入（其他收入）", value: formatNonOperatingIncome(operating) },
+    {
+      label: "已确认成本",
+      value: operating?.confirmedCostYuan
+        ? `¥${operating.confirmedCostYuan}`
+        : formatOperatingCents(operating?.confirmedCostCents ?? null)
+    },
+    ...(overview?.operatingProjection.relationshipTotals ?? [])
+      .filter((row) => ["inside", "outside", "unclassified", "non_contract"].includes(row.relationship))
+      .map((row) => ({
+        label: `${row.label}确认成本`,
+        value:
+          row.confirmedCostYuan != null
+            ? `¥${row.confirmedCostYuan}`
+            : formatOperatingCents(row.confirmedCostCents)
+      })),
+    {
+      label: "对上内部应收（项目合并抵销）",
+      value: formatReceivable(operating?.internalReceivableYuan, operating?.internalReceivableCents)
+    },
+    ...(overview?.operatingProjection.costAttribution?.byBearingCompany ?? []).map((row) => ({
+      label: `${row.name ?? "成本承担公司"}确认成本`,
+      value: row.costYuan != null ? `¥${row.costYuan}` : formatOperatingCents(row.costCents)
+    })),
+    {
+      label: "待归属成本（承担公司未明）",
+      value:
+        attribution?.unattributedCostYuan != null
+          ? `¥${attribution.unattributedCostYuan}`
+          : formatOperatingCents(attribution?.unattributedCostCents ?? null)
+    },
+    {
+      label: "公共现金支付成本",
+      value: formatOperatingCents(
+        overview?.operatingProjection.costAttribution?.publicCashCostCents ?? null
+      )
+    },
+    {
+      label: "业主及其他应收",
+      value: formatReceivable(operating?.receivableYuan, operating?.receivableCents)
+    },
+    { label: "下游及其他应付", value: formatOperatingCents(operating?.payableCents ?? null) }
+  ];
+}
+
+export function buildSubjectFundsItems(
+  overview: ProjectOperatingOverviewReadModel | null
+): OperatingMetricItem[] {
+  const funds = overview?.operatingProjection.actualFunds;
+  const restrictions = overview?.operatingProjection.restrictions;
+  return [
+    {
+      label: "施工企业账上项目资金",
+      value: formatOperatingCents(funds?.constructionEnterpriseFundsCents ?? null)
+    },
+    {
+      label: "我方公司持有项目资金",
+      value: formatOperatingCents(funds?.companyProjectFundsCents ?? null)
+    },
+    {
+      label: "我方公司为项目垫资",
+      value: formatOperatingCents(funds?.companyAdvanceForProjectCents ?? null)
+    },
+    {
+      label: "施工企业冻结资金",
+      value: formatOperatingCents(restrictions?.constructionEnterpriseFrozenFundsCents ?? null)
+    },
+    {
+      label: "必要费用准备",
+      value: formatOperatingCents(restrictions?.necessaryExpenseReserveCents ?? null)
+    },
+    {
+      label: "一般争议资金",
+      value: formatOperatingCents(restrictions?.projectDisputedFundsCents ?? null)
+    }
+  ];
+}
+
+export interface ProfitProjectionInput {
+  operatingProjection?: {
+    integrity?: { moneyComplete?: boolean };
+    profitAndLoss?: {
+      currentOperatingProfitCents?: string | null;
+      currentOperatingProfitYuan?: string | null;
+      estimatedClearingExpenseCents?: string | null;
+      currentEstimatedProfitCents?: string | null;
+      finalConfirmedProfitCents?: string | null;
+      finalConfirmable?: boolean;
+    };
+    distribution?: {
+      currentDistributableProfitCents?: string | null;
+    };
+  };
+}
+
+export function isProfitIncomplete(overview: ProfitProjectionInput | null | undefined): boolean {
+  const projection = overview?.operatingProjection;
+  return (
+    projection?.integrity?.moneyComplete === false ||
+    projection?.profitAndLoss?.finalConfirmable === false
+  );
+}
+
+export function buildProfitAndLossItems(
+  overview: ProfitProjectionInput | null | undefined
+): OperatingMetricItem[] {
+  const incomplete = isProfitIncomplete(overview);
+  const profit = overview?.operatingProjection?.profitAndLoss;
+  const distribution = overview?.operatingProjection?.distribution;
+  const currentProfitCents = profit?.currentOperatingProfitCents ?? null;
+  const currentProfitYuan = profit?.currentOperatingProfitYuan;
+  const knownCurrentProfit = currentProfitCents !== null || currentProfitYuan != null;
+  const currentProfit =
+    currentProfitCents === null && currentProfitYuan
+      ? `¥${currentProfitYuan}`
+      : formatOperatingCents(currentProfitCents);
+  return [
+    {
+      label:
+        knownCurrentProfit && incomplete
+          ? "当前经营盈亏（已知数，资料待补充）"
+          : "当前经营盈亏",
+      value: !knownCurrentProfit
+        ? "暂不可确认（资料待核对）"
+        : incomplete
+          ? `${currentProfit}（已知数，不作为最终利润）`
+          : currentProfit
+    },
+    {
+      label: "预计待清算费用",
+      value: formatOperatingCents(profit?.estimatedClearingExpenseCents ?? null)
+    },
+    {
+      label: "当前预计盈亏",
+      value: formatOperatingCents(profit?.currentEstimatedProfitCents ?? null)
+    },
+    {
+      label: "最终确认盈亏",
+      value:
+        profit?.finalConfirmable === false
+          ? "暂不可确认（资料待补充）"
+          : formatOperatingCents(profit?.finalConfirmedProfitCents ?? null)
+    },
+    {
+      label: "当前可分配利润",
+      value: formatOperatingCents(distribution?.currentDistributableProfitCents ?? null)
+    }
+  ];
+}
+
+export function buildEvidenceItems(
+  overview: ProjectOperatingOverviewReadModel | null
+): OperatingMetricItem[] {
+  const projection = overview?.operatingProjection;
+  const evidence = projection?.evidence;
+  const gapFactCount = evidence?.C.factCount ?? 0;
+  return [
+    { label: "统计截止日", value: projection?.asOf.businessDate ?? "—" },
+    { label: "完整性", value: projection?.integrity.statusLabel ?? "—" },
+    { label: "对账关系", value: projection?.restrictions.relationshipCompletenessLabel ?? "—" },
+    {
+      label: "已入账经营事实",
+      value: formatOperatingEvidenceSummary([evidence?.A, evidence?.B])
+    },
+    ...(gapFactCount > 0
+      ? [{ label: "历史待补齐事项", value: formatOperatingEvidenceSummary([evidence?.C]) }]
+      : [])
+  ];
+}
+
+export function buildExecutiveSummaryItems(
+  executiveOverview: ExecutiveProjectOverview | null
+): OperatingMetricItem[] {
+  const summary = executiveOverview?.summary;
+  return [
+    { label: "项目数", value: String(summary?.projectCount ?? 0) },
+    {
+      label: "生效合同额",
+      value: formatV2ContractAmount({
+        amountYuan: summary?.contractAmountYuan,
+        knownAmountYuan: summary?.knownContractAmountYuan,
+        unknownCount: summary?.unknownContractCount,
+        fallbackCents: summary?.contractAmountCents ?? null,
+        emptyText: "—"
+      })
+    },
+    { label: "生效结算额", value: formatExecutiveMoneyCents(summary?.settlementAmountCents ?? null) },
+    { label: "结算可付额", value: formatExecutiveMoneyCents(summary?.payableAmountCents ?? null) },
+    { label: "实际收款", value: formatExecutiveMoneyCents(summary?.actualReceiptsCents ?? null) },
+    { label: "供应商退款", value: formatExecutiveMoneyCents(summary?.supplierRefundsCents ?? null) },
+    { label: "已实付", value: formatExecutiveMoneyCents(summary?.actualPaidCents ?? null) },
+    {
+      label: "已批待付",
+      value: formatExecutiveMoneyCents(summary?.approvedPendingPaymentCents ?? null)
+    },
+    { label: "可用资金", value: formatExecutiveMoneyCents(summary?.availableFundsCents ?? null) },
+    { label: "数据缺口", value: `${summary?.dataGapCount ?? 0} 项` }
+  ];
+}
+
+export function todayText(): string {
+  return chinaDateOnly();
+}
+
+export function createReceiptForm(
+  factType: ProjectUpstreamFundFactType = "affiliate_remittance_to_company"
+): ReceiptFormState {
+  return {
+    factType,
+    bankObservationReference: "",
+    basisType: "written",
+    occurredAt: todayText(),
+    amountYuan: "",
+    counterpartyName: "",
+    upstreamSettlementId: "",
+    companyEntityId: "",
+    affiliateCompanyContractId: "",
+    affiliateSettlementFactId: "",
+    invoiceRecordId: "",
+    deductionCategory: "management_fee",
+    description: "",
+    voucherFile: null
+  };
+}
+
+export function createProjectExpenseForm(
+  expenseType: ProjectExpenseType = "sporadic_payment"
+): ProjectExpenseFormState {
+  return {
+    code: "",
+    expenseType,
+    expenseSubtype: subtypeOptionsFor(expenseType)[0].value,
+    paymentSubject: "",
+    reason: "",
+    amountYuan: "",
+    paymentMethod: "bank_transfer",
+    counterpartyName: "",
+    counterpartyAccountName: "",
+    counterpartyBankName: "",
+    counterpartyBankAccount: "",
+    attachmentFile: null
+  };
+}
+
+export function projectExpenseFormSnapshot(form: ProjectExpenseFormState): string {
+  return JSON.stringify({
+    code: form.code,
+    expenseType: form.expenseType,
+    expenseSubtype: form.expenseSubtype,
+    paymentSubject: form.paymentSubject,
+    reason: form.reason,
+    amountYuan: form.amountYuan,
+    paymentMethod: form.paymentMethod,
+    counterpartyName: form.counterpartyName,
+    counterpartyAccountName: form.counterpartyAccountName,
+    counterpartyBankName: form.counterpartyBankName,
+    counterpartyBankAccount: form.counterpartyBankAccount,
+    attachment: form.attachmentFile
+      ? {
+          name: form.attachmentFile.name,
+          size: form.attachmentFile.size,
+          type: form.attachmentFile.type,
+          lastModified: form.attachmentFile.lastModified
+        }
+      : null
+  });
+}
+
+export function createProjectExpenseActionForm(): ProjectExpenseActionFormState {
+  return {
+    purchaseExecutedAt: todayText(),
+    purchaseExecutionNote: "",
+    purchaseExecutionPassword: ""
+  };
+}
+
+export function requiredText(value: string, label: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    throw new Error(`请填写${label}`);
+  }
+  return trimmed;
+}
+
+export function parseYuanToCents(value: string, label: string): string {
+  const trimmed = value.trim();
+  let amountCents: string;
+  try {
+    amountCents = yuanTextToCentsText(trimmed);
+  } catch {
+    throw new Error(`${label}必须是大于 0 的数字，最多保留两位小数`);
+  }
+  if (amountCents === "0") {
+    throw new Error(`${label}必须大于 0`);
+  }
+  return amountCents;
+}
+
+export function upstreamFundStatusLabel(status: ProjectUpstreamFundFactReadModel["status"]): string {
+  if (status === "confirmed") return "已确认";
+  if (status === "pending_reconciliation") return "待核对";
+  return "待确认";
+}
+
+export function formatOperatingDate(value: string): string {
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(new Date(value));
+}
+
+export function formatOperatingDateTime(value: string): string {
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).format(new Date(value));
+}
+
+export function apiDownloadUrl(url: string): string {
+  return url.startsWith("/files/") ? `/api${url}` : url;
+}
+
+export function triggerFileDownload(url: string, fileName: string): void {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.rel = "noopener noreferrer";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+export function buildExpenseSubmitConfirmFacts(input: {
+  form: ProjectExpenseFormState;
+  typeLabel: string;
+  projectLabel: string;
+}): SensitiveActionFact[] {
+  const { form, typeLabel, projectLabel } = input;
+  const isSpotPurchase = form.expenseType === "spot_purchase";
+  const facts: SensitiveActionFact[] = [];
+  if (projectLabel) facts.push({ label: "所属项目", value: projectLabel });
+  if (form.code.trim()) facts.push({ label: "支出单号", value: form.code.trim() });
+  facts.push({ label: "支出类型", value: typeLabel });
+  if (form.paymentSubject.trim()) {
+    facts.push({
+      label: isSpotPurchase ? "采购事项" : "付款主体",
+      value: form.paymentSubject.trim()
+    });
+  }
+  if (form.amountYuan.trim()) {
+    facts.push({
+      label: isSpotPurchase ? "预算金额" : "申请金额",
+      value: `¥${form.amountYuan.trim()}`,
+      emphasis: true
+    });
+  }
+  if (form.counterpartyName.trim()) {
+    facts.push({
+      label: isSpotPurchase ? "供应商" : "对方名称",
+      value: form.counterpartyName.trim()
+    });
+  }
+  if (form.reason.trim()) {
+    facts.push({
+      label: isSpotPurchase ? "采购用途" : "付款事由",
+      value: form.reason.trim()
+    });
+  }
+  return facts;
+}

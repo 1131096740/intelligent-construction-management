@@ -24,12 +24,24 @@
           >
             {{ overview.operatingProjection.integrity.statusLabel }}
           </t-tag>
-          <dl v-if="overview?.operatingProjection.asOf.businessDate" class="project-as-of">
+          <dl
+            v-if="overview?.operatingProjection.asOf.businessDate"
+            class="project-as-of"
+          >
             <dt>基准日</dt>
             <dd>{{ overview.operatingProjection.asOf.businessDate }}</dd>
           </dl>
         </div>
         <div class="cockpit-header__actions">
+          <t-button
+            v-if="canExportOperatingProjection && selectedProjectId"
+            variant="outline"
+            size="medium"
+            :disabled="operatingProjectionExportBusy"
+            @click="operatingExportDialogVisible = true"
+          >
+            导出经营明细
+          </t-button>
           <JgBusinessRecordLink
             v-if="canRegisterProjectAdvance && selectedProjectId"
             :to="{ path: '/资金账户', query: { advanceForProject: selectedProjectId } }"
@@ -39,6 +51,7 @@
           <t-button
             v-if="canManageProjectEntities && selectedProjectId"
             variant="outline"
+            size="medium"
             @click="activeTab = 'settings'"
           >
             施工企业与参与公司
@@ -114,36 +127,37 @@
       >
         <span class="cockpit-kpi-card__label">{{ kpi.label }}</span>
         <strong
-          class="cockpit-kpi-card__value jg-amount"
+          class="cockpit-kpi-card__value jg-money"
           :class="kpi.tone ? `is-${kpi.tone}` : ''"
         >{{ kpi.value }}</strong>
         <span class="cockpit-kpi-card__meta">{{ kpi.meta }}</span>
       </article>
     </section>
 
-    <div
+    <t-alert
       v-if="projectMessage"
-      class="receipt-message"
-      :class="projectMessageTone"
-    >
-      {{ projectMessage }}
-    </div>
+      :theme="projectMessageTone === 'danger' ? 'error' : 'success'"
+      :message="projectMessage"
+    />
 
-    <div
-      v-if="message"
-      class="message"
-    >
-      {{ message }}
-    </div>
-    <div
-      v-else-if="loadingOverview"
-      class="message"
-    >
-      正在加载项目经营数据
-    </div>
+    <t-alert
+      v-if="operatingProjectionExportMessage"
+      theme="success"
+      title="导出已完成"
+      :message="operatingProjectionExportMessage"
+    />
+
+    <JgResultState
+      v-if="message || (loadingOverview && !overview)"
+      :loading="loadingOverview && !overview"
+      :has-results="Boolean(overview)"
+      :error="message"
+      empty-title="暂无项目经营数据"
+      @retry="loadOverview"
+    />
 
     <t-tabs
-      v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || ((canReadProjectExpenseLedger || canCreateProjectExpense) && selectedProjectId)"
+      v-if="overview || canViewExecutiveOverview || financingQuotaWorkbench || financingQuotaError || ((canReadProjectExpenseLedger || canCreateProjectExpense || canRecordUpstreamFunds || canRequestCostAttribution || canReviewCostAttribution) && selectedProjectId)"
       v-model="activeTab"
       scroll-position="center"
       class="project-operating-tabs"
@@ -154,111 +168,108 @@
         label="项目概览"
       >
         <div class="overview-tab-stack">
-        <section
-          v-if="overview && cashWaterfall.total > 0"
-          class="cash-waterfall"
-          aria-label="项目资金水位拆解"
-        >
-          <div class="cash-waterfall__head">
-            <span class="cash-waterfall__title">项目资金水位拆解</span>
-            <span class="cash-waterfall__meta jg-amount">
-              到账参考 {{ cashWaterfall.baseLabel }} · 可用资金 {{ cashWaterfall.freeLabel }}
-            </span>
-          </div>
-          <div class="cash-waterfall__track">
-            <div
-              class="cash-waterfall__seg cash-waterfall__seg--paid"
-              :style="{ width: `${cashWaterfall.paidPct}%` }"
-            />
-            <div
-              class="cash-waterfall__seg cash-waterfall__seg--locked"
-              :style="{ width: `${cashWaterfall.lockedPct}%` }"
-            />
-            <div
-              class="cash-waterfall__seg cash-waterfall__seg--free"
-              :style="{ width: `${cashWaterfall.freePct}%` }"
-            />
-          </div>
-          <div class="cash-waterfall__legend">
-            <span><i class="cash-waterfall__dot cash-waterfall__dot--paid" />已实付 <strong class="jg-amount">{{ cashWaterfall.paidLabel }}</strong>（{{ cashWaterfall.paidPct }}%）</span>
-            <span><i class="cash-waterfall__dot cash-waterfall__dot--locked" />预留与争议锁定 <strong class="jg-amount">{{ cashWaterfall.lockedLabel }}</strong>（{{ cashWaterfall.lockedPct }}%）</span>
-            <span><i class="cash-waterfall__dot cash-waterfall__dot--free" />可用资金 <strong class="jg-amount">{{ cashWaterfall.freeLabel }}</strong>（{{ cashWaterfall.freePct }}%）</span>
-          </div>
-        </section>
-
-        <div v-if="overview" class="overview-grid overview-metrics">
-          <section class="panel">
-            <h2>现金口径 <JgBusinessHelp term="经营净现金流" /></h2>
-            <dl>
-              <div
-                v-for="item in cashItems"
-                :key="item.label"
-              >
-                <dt>
-                  {{ item.label }}
-                  <JgBusinessHelp
-                    v-if="glossaryTermForOperatingLabel(item.label)"
-                    :term="glossaryTermForOperatingLabel(item.label)"
-                  />
-                </dt>
-                <dd>{{ item.value }}</dd>
-              </div>
-            </dl>
-          </section>
-
-          <section class="panel">
-            <h2>经营口径 <JgBusinessHelp term="含税合同额" /></h2>
-            <dl>
-              <div
-                v-for="item in businessItems"
-                :key="item.label"
-              >
-                <dt>
-                  {{ item.label }}
-                  <JgBusinessHelp
-                    v-if="glossaryTermForOperatingLabel(item.label)"
-                    :term="glossaryTermForOperatingLabel(item.label)"
-                  />
-                </dt>
-                <dd>{{ item.value }}</dd>
-              </div>
-            </dl>
-            <t-button
-              v-if="overview?.constructionEnterprisePaid"
-              variant="text"
-              @click="constructionPaidVisible = true"
-            >
-              查看施工企业已付明细
-            </t-button>
-          </section>
-        </div>
-
-        <section
-          v-if="canViewExecutiveOverview"
-          class="panel executive-panel"
-        >
-          <div class="panel-head">
-            <div>
-              <h2>跨项目经营总览</h2>
-              <p>按当前可见项目汇总合同、结算、付款、实收和数据缺口</p>
-            </div>
-            <span
-              v-if="loadingExecutiveOverview"
-              class="executive-loading"
-            >
-              正在汇总
-            </span>
-          </div>
-          <div
-            v-if="executiveMessage"
-            class="receipt-message danger"
+          <section
+            v-if="overview && cashWaterfall.total > 0"
+            class="cash-waterfall"
+            aria-label="项目资金水位拆解"
           >
-            {{ executiveMessage }}
-          </div>
-          <template v-else-if="executiveOverview">
-            <div class="executive-summary-grid">
+            <div class="cash-waterfall__head">
+              <span class="cash-waterfall__title">项目资金水位拆解</span>
+              <span class="cash-waterfall__meta jg-money">
+                到账参考 {{ cashWaterfall.baseLabel }} · 可用资金 {{ cashWaterfall.freeLabel }}
+              </span>
+            </div>
+            <div class="cash-waterfall__track">
               <div
-                v-for="item in executiveSummaryItems"
+                class="cash-waterfall__seg cash-waterfall__seg--paid"
+                :style="{ width: `${cashWaterfall.paidPct}%` }"
+              />
+              <div
+                class="cash-waterfall__seg cash-waterfall__seg--locked"
+                :style="{ width: `${cashWaterfall.lockedPct}%` }"
+              />
+              <div
+                class="cash-waterfall__seg cash-waterfall__seg--free"
+                :style="{ width: `${cashWaterfall.freePct}%` }"
+              />
+            </div>
+            <div class="cash-waterfall__legend">
+              <span><i class="cash-waterfall__dot cash-waterfall__dot--paid" />已实付 <strong class="jg-money">{{ cashWaterfall.paidLabel }}</strong>（{{ cashWaterfall.paidPct }}%）</span>
+              <span><i class="cash-waterfall__dot cash-waterfall__dot--locked" />预留与争议锁定 <strong class="jg-money">{{ cashWaterfall.lockedLabel }}</strong>（{{ cashWaterfall.lockedPct }}%）</span>
+              <span><i class="cash-waterfall__dot cash-waterfall__dot--free" />可用资金 <strong class="jg-money">{{ cashWaterfall.freeLabel }}</strong>（{{ cashWaterfall.freePct }}%）</span>
+            </div>
+          </section>
+
+          <div
+            v-if="overview"
+            class="overview-grid overview-metrics"
+          >
+            <section class="panel">
+              <h2>现金口径 <JgBusinessHelp term="经营净现金流" /></h2>
+              <dl>
+                <div
+                  v-for="item in cashItems"
+                  :key="item.label"
+                >
+                  <dt>
+                    {{ item.label }}
+                    <JgBusinessHelp
+                      v-if="glossaryTermForOperatingLabel(item.label)"
+                      :term="glossaryTermForOperatingLabel(item.label)"
+                    />
+                  </dt>
+                  <dd class="jg-money">
+                    {{ item.value }}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
+            <section class="panel">
+              <h2>经营口径 <JgBusinessHelp term="含税合同额" /></h2>
+              <dl>
+                <div
+                  v-for="item in businessItems"
+                  :key="item.label"
+                >
+                  <dt>
+                    {{ item.label }}
+                    <JgBusinessHelp
+                      v-if="glossaryTermForOperatingLabel(item.label)"
+                      :term="glossaryTermForOperatingLabel(item.label)"
+                    />
+                  </dt>
+                  <dd class="jg-money">
+                    {{ item.value }}
+                  </dd>
+                </div>
+              </dl>
+              <t-button
+                v-if="overview?.constructionEnterprisePaid"
+                variant="text"
+                theme="primary"
+                size="medium"
+                @click="constructionPaidVisible = true"
+              >
+                查看施工企业已付明细
+              </t-button>
+            </section>
+          </div>
+
+          <ProjectExecutiveSummaryPanel
+            v-if="canViewExecutiveOverview"
+            :executive-overview="executiveOverview"
+            :summary-items="executiveSummaryItems"
+            :loading="loadingExecutiveOverview"
+            :error="executiveMessage"
+            :project-switching="projectSwitching"
+            @select-project="selectExecutiveProject"
+          />
+
+          <template v-if="overview">
+            <div class="summary-strip">
+              <div
+                v-for="item in summaryItems"
                 :key="item.label"
                 class="summary-item"
               >
@@ -269,463 +280,136 @@
                     :term="glossaryTermForOperatingLabel(item.label)"
                   />
                 </span>
-                <strong>{{ item.value }}</strong>
+                <strong class="jg-money">{{ item.value }}</strong>
               </div>
             </div>
-            <div class="expense-table-wrap jg-workspace-scroll">
-              <table class="executive-table">
-                <thead>
-                  <tr>
-                    <th>项目</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="row in executiveOverview.rows"
-                    :key="row.id"
-                  >
-                    <td>{{ row.code }} · {{ row.name }}</td>
-                    <td>
-                      <t-link
-                        theme="primary"
-                        hover="color"
-                        :disabled="projectSwitching"
-                        @click="selectExecutiveProject(row.id)"
-                      >
-                        进入项目 →
-                      </t-link>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </template>
-        </section>
 
-        <template v-if="overview">
-          <div class="summary-strip">
-            <div
-              v-for="item in summaryItems"
-              :key="item.label"
-              class="summary-item"
-            >
-              <span>
-                {{ item.label }}
-                <JgBusinessHelp
-                  v-if="glossaryTermForOperatingLabel(item.label)"
-                  :term="glossaryTermForOperatingLabel(item.label)"
-                />
-              </span>
-              <strong>{{ item.value }}</strong>
-            </div>
-          </div>
-
-          <section class="panel project-entry-panel">
-            <div class="panel-head">
-              <h2>项目业务入口</h2>
-              <p>从当前项目进入合同、结算、付款、资料、审批和审计</p>
-            </div>
-            <div class="project-entry-grid">
-              <button
-                v-if="canOpenOwnerSettlement && selectedProjectId"
-                type="button"
-                class="project-entry"
-                @click="openOwnerSettlement"
-              >
-                <span>登记业主结算</span>
-                <small>按业主确认的实际资料登记，可冲减原结算</small>
-              </button>
-              <button
-                v-if="canRecordUpstreamFunds && selectedProjectId"
-                type="button"
-                class="project-entry"
-                @click="openOwnerPayment"
-              >
-                <span>登记业主付款</span>
-                <small>按实际到账登记，未结算先收款可记为预付款</small>
-              </button>
-              <button
-                v-if="canRecordConstructionPayments && selectedProjectId"
-                type="button"
-                class="project-entry"
-                @click="constructionPaymentVisible = true"
-              >
-                <span>登记施工企业付款</span>
-                <small>按真实凭据登记付下游或转我方；先有对应结算，真实超付如实提示</small>
-              </button>
-              <button
-                v-if="canRecordUpstreamFunds && selectedProjectId"
-                type="button"
-                class="project-entry"
-                @click="constructionDeductionVisible = true"
-              >
-                <span>登记施工企业扣费</span>
-                <small>费用名称 + 实际金额简单登记，已有依据可附；确认后只减少施工企业持有资金</small>
-              </button>
-              <button
-                v-for="entry in projectBusinessEntries"
-                :key="entry.label"
-                type="button"
-                class="project-entry"
-                @click="go(entry.path)"
-              >
-                <span>
-                  {{ entry.label }}
-                  <strong v-if="entry.count !== undefined">{{ entry.count }}</strong>
-                </span>
-                <small>{{ entry.description }}</small>
-              </button>
-            </div>
-          </section>
-
-          <section
-            v-if="canExportOperatingProjection && selectedProjectId"
-            class="panel operating-projection-export-panel"
-          >
-            <div class="panel-head">
-              <div>
-                <h2>经营汇总明细导出</h2>
-                <p>按当前项目和当前可见经营事实生成财务明细 CSV</p>
+            <section class="panel project-entry-panel">
+              <div class="panel-head">
+                <h2>项目业务入口</h2>
+                <p>从当前项目进入合同、结算、付款、资料、审批和审计</p>
               </div>
-              <div class="operating-projection-export-actions">
-                <t-select
-                  v-model="operatingProjectionExportKind"
-                  aria-label="经营汇总导出类型"
-                  :options="operatingProjectionExportOptions"
-                  :disabled="operatingProjectionExportBusy"
-                />
+              <div class="project-entry-grid">
                 <t-button
-                  :disabled="operatingProjectionExportBusy"
-                  @click="openOperatingProjectionExport"
+                  v-if="canOpenOwnerSettlement && selectedProjectId"
+                  variant="outline"
+                  class="project-entry"
+                  @click="openOwnerSettlement"
                 >
-                  导出明细
+                  <span class="project-entry__content">
+                    <span class="project-entry__title">登记业主结算</span>
+                    <small>按业主确认的实际资料登记，可冲减原结算</small>
+                  </span>
                 </t-button>
-                <t-date-picker
-                  v-model="operatingExportFrom"
-                  clearable
-                  format="YYYY-MM-DD"
-                  aria-label="业务期间起日"
-                  placeholder="业务期间起日（可选）"
-                  :disabled="operatingProjectionExportBusy"
-                />
-                <t-date-picker
-                  v-model="operatingExportTo"
-                  clearable
-                  format="YYYY-MM-DD"
-                  aria-label="业务期间止日"
-                  placeholder="业务期间止日（可选）"
-                  :disabled="operatingProjectionExportBusy"
-                />
-                <t-select
-                  v-model="operatingExportStatus"
-                  clearable
-                  aria-label="导出业务状态"
-                  placeholder="全部业务状态"
-                  :options="operatingExportStatusOptions"
-                  :disabled="operatingProjectionExportBusy"
-                />
+                <t-button
+                  v-if="canRecordUpstreamFunds && selectedProjectId"
+                  variant="outline"
+                  class="project-entry"
+                  @click="openOwnerPayment"
+                >
+                  <span class="project-entry__content">
+                    <span class="project-entry__title">登记业主付款</span>
+                    <small>按实际到账登记，未结算先收款可记为预付款</small>
+                  </span>
+                </t-button>
+                <t-button
+                  v-if="canRecordConstructionPayments && selectedProjectId"
+                  variant="outline"
+                  class="project-entry"
+                  @click="constructionPaymentVisible = true"
+                >
+                  <span class="project-entry__content">
+                    <span class="project-entry__title">登记施工企业付款</span>
+                    <small>按真实凭据登记付下游或转我方；先有对应结算，真实超付如实提示</small>
+                  </span>
+                </t-button>
+                <t-button
+                  v-if="canRecordUpstreamFunds && selectedProjectId"
+                  variant="outline"
+                  class="project-entry"
+                  @click="constructionDeductionVisible = true"
+                >
+                  <span class="project-entry__content">
+                    <span class="project-entry__title">登记施工企业扣费</span>
+                    <small>费用名称 + 实际金额简单登记，已有依据可附；确认后只减少施工企业持有资金</small>
+                  </span>
+                </t-button>
+                <t-button
+                  v-for="entry in projectBusinessEntries"
+                  :key="entry.label"
+                  variant="outline"
+                  class="project-entry"
+                  @click="go(entry.path)"
+                >
+                  <span class="project-entry__content">
+                    <span class="project-entry__title">
+                      {{ entry.label }}
+                      <strong v-if="entry.count !== undefined">{{ entry.count }}</strong>
+                    </span>
+                    <small>{{ entry.description }}</small>
+                  </span>
+                </t-button>
               </div>
+            </section>
+
+            <div class="overview-grid projection-grid">
+              <OperatingMetricPanel
+                title="项目应收应付"
+                :items="receivablePayableItems"
+              />
+
+              <OperatingMetricPanel
+                title="各主体项目资金"
+                :items="subjectFundsItems"
+              />
+
+              <OperatingMetricPanel
+                title="四层盈亏与可分配上限"
+                :items="profitAndLossItems"
+              />
+
+              <OperatingMetricPanel
+                title="历史接管与证据完整性"
+                :items="evidenceItems"
+              />
             </div>
-            <t-alert
-              v-if="operatingProjectionExportMessage"
-              theme="success"
-              title="导出已完成"
-              :message="operatingProjectionExportMessage"
-            />
-          </section>
 
-          <div class="overview-grid projection-grid">
-            <OperatingMetricPanel
-              title="项目应收应付"
-              :items="receivablePayableItems"
-            />
-
-            <OperatingMetricPanel
-              title="各主体项目资金"
-              :items="subjectFundsItems"
-            />
-
-            <OperatingMetricPanel
-              title="四层盈亏与可分配上限"
-              :items="profitAndLossItems"
-            />
-
-            <OperatingMetricPanel
-              title="历史接管与证据完整性"
-              :items="evidenceItems"
-            />
-          </div>
-
-          <section class="gap-panel overview-gap-panel">
-            <h2>按合同查看下游未付与全量在履约合同</h2>
-            <p
-              v-if="(overview.contractDrilldown ?? []).length === 0"
-              class="hint"
+            <ProjectContractDrilldownTable
+              :rows="overview.contractDrilldown ?? []"
+              :project-id="selectedProjectId"
             >
-              当前项目暂无在履约合同与下游结算付款记录。
-            </p>
-            <div
-              v-else
-              class="jg-table-region jg-table-region--wide drilldown-table-wrap"
-            >
-              <t-table
-                class="drilldown-table"
-                row-key="contractKey"
-                size="small"
-                table-layout="auto"
-                :columns="contractDrilldownTableColumns"
-                :data="overview.contractDrilldown ?? []"
-                :row-class-name="contractDrilldownRowClassName"
-              >
-                <template #contract="{ row }">
-                  <div class="drilldown-contract-cell">
-                    <div class="drilldown-contract-title">
-                      <JgBusinessRecordLink
-                        v-if="row.detailPath"
-                        :to="row.detailPath"
-                        :label="row.contractName"
-                        :new-tab="true"
-                      />
-                      <strong v-else>{{ row.contractName }}</strong>
-                      <t-tag
-                        v-if="contractDrilldownSourceLabel(row.sourceMode)"
-                        size="small"
-                        variant="outline"
-                        theme="default"
-                      >
-                        {{ contractDrilldownSourceLabel(row.sourceMode) }}
-                      </t-tag>
-                    </div>
-                    <div class="drilldown-contract-meta">
-                      <JgBusinessRecordLink
-                        v-if="row.detailPath && row.contractCode"
-                        :to="row.detailPath"
-                        :label="row.contractCode"
-                        mono
-                        :new-tab="true"
-                      />
-                      <span
-                        v-else
-                        class="jg-mono-code"
-                      >{{ row.contractCode || "—" }}</span>
-                      <span v-if="row.counterpartyName">· {{ row.counterpartyName }}</span>
-                    </div>
-                  </div>
-                </template>
-                <template #category="{ row }">
-                  <div class="drilldown-category-cell">
-                    <t-tag
-                      size="small"
-                      variant="light"
-                      :theme="contractDrilldownCategoryBadge(row).theme"
-                    >
-                      {{ contractDrilldownCategoryBadge(row).label }}
-                    </t-tag>
-                    <span
-                      v-if="contractDrilldownCategoryBadge(row).note"
-                      class="drilldown-upward-note"
-                    >
-                      {{ contractDrilldownCategoryBadge(row).note }}
-                    </span>
-                  </div>
-                </template>
-                <template #contractAmount="{ row }">
-                  <span class="jg-money">{{ formatContractDrilldownAmount(row) }}</span>
-                </template>
-                <template #settled="{ row }">
-                  <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.settledCents) }}</span>
-                </template>
-                <template #paid="{ row }">
-                  <div class="drilldown-paid-cell">
-                    <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.paidCents) }}</span>
-                    <span
-                      v-for="hint in contractDrilldownPaidHints(row)"
-                      :key="hint"
-                      class="drilldown-paid-hint"
-                    >
-                      {{ hint }}
-                    </span>
-                  </div>
-                </template>
-                <template #unpaid="{ row }">
-                  <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.unpaidCents) }}</span>
-                </template>
-                <template #approvalPending="{ row }">
-                  <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.approvalPendingRequestCents) }}</span>
-                </template>
-                <template #approvedPending="{ row }">
-                  <span class="jg-money">{{ formatContractDrilldownMoneyCents(row.approvedPendingPaymentCents) }}</span>
-                </template>
-                <template #actions="{ row }">
-                  <div class="drilldown-actions">
-                    <JgBusinessRecordLink
-                      v-if="row.detailPath"
-                      :to="row.detailPath"
-                      label="合同详情"
-                      :new-tab="true"
-                    />
-                    <JgBusinessRecordLink
-                      :new-tab="true"
-                      :to="{ path: '/结算工作台', query: { project: selectedProjectId } }"
-                      label="结算台账"
-                    />
-                  </div>
-                </template>
-              </t-table>
-            </div>
-            <p class="hint">
-              未付/未收余额 = 本合同已结算 − 已付（对上·内部往来按已结 − 已收展示，在项目合并时自动抵销不计入下游合同额、成本与未付）；审批中申请与已批准待付只是未付的构成说明，不额外相加；不同合同预付与欠款不自动抵扣。
-            </p>
-          </section>
+              <template #actions="{ row }">
+                <div class="drilldown-actions">
+                  <JgBusinessRecordLink
+                    v-if="row.detailPath"
+                    :to="row.detailPath"
+                    label="合同详情"
+                    :new-tab="true"
+                  />
+                  <JgBusinessRecordLink
+                    :new-tab="true"
+                    :to="{ path: '/结算工作台', query: { project: selectedProjectId } }"
+                    label="结算台账"
+                  />
+                </div>
+              </template>
+            </ProjectContractDrilldownTable>
 
-          <section
-            v-if="canRequestCostAttribution || canReviewCostAttribution"
-            class="gap-panel overview-gap-panel"
-          >
-            <h2>公共现金成本待归属</h2>
-            <p v-if="overview.operatingProjection.costAttribution?.needsReview" class="hint">
-              已确认的归属记录仍保留。后续退款或费用更正涉及的承担金额待核对。
-            </p>
-            <p
-              v-if="costAttributionError"
-              class="form-error"
-            >
-              {{ costAttributionError }}
-            </p>
-            <p
-              v-if="(costAttribution?.candidates ?? []).length === 0"
-              class="hint"
-            >
-              当前没有待归属的公共现金成本。
-            </p>
-            <div
-              v-else
-              class="jg-workspace-scroll"
-            >
-              <table>
-                <thead>
-                  <tr>
-                    <th>业务编号</th>
-                    <th>发生日期</th>
-                    <th>成本金额</th>
-                    <th>说明</th>
-                    <th>归属状态</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="candidate in costAttribution?.candidates ?? []"
-                    :key="candidate.expenseCashCostLinkId ?? candidate.factId"
-                  >
-                    <td>{{ candidate.sourceBusinessCode }}</td>
-                    <td>{{ formatDate(candidate.occurredAt) }}</td>
-                    <td>{{ formatCents(candidate.amountCents) }}</td>
-                    <td>{{ candidate.description ?? "公共现金支出" }}</td>
-                    <td>
-                      {{
-                        candidate.cashEvidenceChanged
-                          ? "实付证据已变化"
-                          : candidate.activeStatus === "pending_review"
-                            ? "待财务主管确认"
-                            : candidate.activeStatus === "confirmed"
-                              ? "已确认归属"
-                              : "待归属"
-                      }}
-                    </td>
-                    <td>
-                      <button
-                        v-if="!candidate.activeConfirmationId && canRequestCostAttribution"
-                        type="button"
-                        class="table-action"
-                        @click="openCostAttributionDialog(candidate)"
-                      >
-                        发起归属
-                      </button>
-                      <template v-else-if="candidate.activeStatus === 'pending_review' && canReviewCostAttribution">
-                        <button
-                          v-if="!candidate.cashEvidenceChanged"
-                          type="button"
-                          class="table-action"
-                          @click="openCostAttributionReview(
-                            (costAttribution?.confirmations ?? []).find((row) => row.id === candidate.activeConfirmationId)!,
-                            'confirm'
-                          )"
-                        >
-                          确认归属
-                        </button>
-                        <button
-                          type="button"
-                          class="table-action"
-                          @click="openCostAttributionReview(
-                            (costAttribution?.confirmations ?? []).find((row) => row.id === candidate.activeConfirmationId)!,
-                            'return'
-                          )"
-                        >
-                          退回
-                        </button>
-                      </template>
-                      <span v-else>—</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div
-              v-if="(costAttribution?.confirmations ?? []).length > 0"
-              class="jg-workspace-scroll"
-            >
-              <table>
-                <thead>
-                  <tr>
-                    <th>业务编号</th>
-                    <th>承担公司</th>
-                    <th>确认范围金额</th>
-                    <th>状态</th>
-                    <th>发起原因</th>
-                    <th>复核原因</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="row in costAttribution?.confirmations ?? []"
-                    :key="row.id"
-                  >
-                    <td>{{ row.factCode || "—" }}</td>
-                    <td>{{ row.companyName }}</td>
-                    <td>{{ row.attributedAmountCents ? formatCents(row.attributedAmountCents) : "—" }}</td>
-                    <td>
-                      {{ row.statusLabel }}
-                      <button v-if="row.expenseCashCostLinkId && row.status === 'pending_review' && canReviewCostAttribution &&
-                        !costAttribution?.candidates.some(candidate => candidate.activeConfirmationId === row.id)"
-                        type="button" class="table-action" @click="openCostAttributionReview(row, 'return')">
-                        退回
-                      </button>
-                    </td>
-                    <td>{{ row.reason }}</td>
-                    <td>{{ row.reviewReason ?? "—" }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section class="gap-panel overview-gap-panel">
-            <h2>数据缺口</h2>
-            <p v-if="overview.dataGaps.length === 0">
-              当前项目暂未发现待补齐的数据。
-            </p>
-            <ul v-else>
-              <li
-                v-for="gap in overview.dataGaps"
-                :key="gap"
-              >
-                {{ gap }}
-              </li>
-            </ul>
-          </section>
-        </template>
+            <section class="gap-panel overview-gap-panel">
+              <h2>数据缺口</h2>
+              <p v-if="overview.dataGaps.length === 0">
+                当前项目暂未发现待补齐的数据。
+              </p>
+              <ul v-else>
+                <li
+                  v-for="gap in overview.dataGaps"
+                  :key="gap"
+                >
+                  {{ gap }}
+                </li>
+              </ul>
+            </section>
+          </template>
         </div>
       </t-tab-panel>
 
@@ -769,517 +453,277 @@
       </t-tab-panel>
 
       <t-tab-panel
-        v-if="canRecordUpstreamFunds || financingQuotaWorkbench || financingQuotaError || ((canReadProjectExpenseLedger || canCreateProjectExpense) && (overview || selectedProjectId))"
+        v-if="canRecordUpstreamFunds || financingQuotaWorkbench || financingQuotaError || ((canReadProjectExpenseLedger || canCreateProjectExpense || canRequestCostAttribution || canReviewCostAttribution) && (overview || selectedProjectId))"
         value="operations"
         label="资金办理"
       >
-        <template v-if="overview || selectedProjectId">
-          <ProjectFinancingQuotaPanel
-            v-if="financingQuotaWorkbench"
-            :project-id="selectedProjectId"
-            :workbench="financingQuotaWorkbench"
-            @updated="handleFinancingQuotaUpdated"
-          />
-          <t-alert
-            v-else-if="financingQuotaError"
-            theme="error"
-            title="项目垫资额度读取失败"
-            class="financing-quota-error"
-          >
-            {{ financingQuotaError }}
-          </t-alert>
+        <ProjectUpstreamAndExpenseTab
+          v-if="overview || selectedProjectId"
+          ref="operationsTabRef"
+          :project-id="selectedProjectId"
+          :owner-id="auth.user?.id ?? 'guest'"
+          :can-record-upstream-funds="canRecordUpstreamFunds"
+          :can-read-project-expense-ledger="canReadProjectExpenseLedger"
+          :can-create-project-expense="canCreateProjectExpense"
+          :receipt-submitting="receiptSubmitting"
+          :pending-receipt-attempt="Boolean(pendingReceiptAttempt)"
+          :direct-upstream-receipt="directUpstreamReceipt"
+          :receipt-entry-definition="receiptEntryDefinition"
+          :receipt-entry-definition-error="receiptEntryDefinitionError"
+          :receipt-entry-payload="receiptEntryPayload"
+          :receipt-entry-errors="receiptEntryErrors"
+          :receipt-entry-options-by-field="receiptEntryOptionsByField"
+          :receipt-form="receiptForm"
+          :receipt-voucher-files="receiptVoucherFiles"
+          :participating-company-error="participatingCompanyError"
+          :upstream-fund-reference-options-error="upstreamFundReferenceOptionsError"
+          :upstream-fund-facts-error="upstreamFundFactsError"
+          :receipt-message="receiptMessage"
+          :receipt-message-tone="receiptMessageTone"
+          :upstream-fund-rows="upstreamFundRows"
+          :upstream-fund-facts-next-cursor="upstreamFundFactsNextCursor"
+          :upstream-fund-facts-loading-more="upstreamFundFactsLoadingMore"
+          :upstream-fund-confirmation-busy="upstreamFundConfirmationBusy"
+          :can-confirm-upstream-fund-fact="canConfirmUpstreamFundFact"
+          :expense-message="expenseMessage"
+          :expense-message-tone="expenseMessageTone"
+          :expense-ledger-view="expenseLedgerView"
+          :expense-ledger-loading="expenseLedgerLoading"
+          :formal-view-count="projectExpenseViewCount('formal_ledger')"
+          :ended-view-count="projectExpenseViewCount('ended')"
+          :project-expense-summary-items="projectExpenseSummaryItems"
+          :project-expense-rows="projectExpenseRows"
+          :project-expense-pagination="projectExpensePagination"
+          :selected-expense-row="selectedExpenseRow"
+          :expense-action-form="expenseActionForm"
+          :expense-action-busy="expenseActionBusy"
+          :expense-action-message="expenseActionMessage"
+          :expense-action-message-tone="expenseActionMessageTone"
+          :can-record-purchase-execution="canRecordPurchaseExecution"
+          :expense-status-label="expenseStatusLabel"
+          @submit-receipt="submitReceipt"
+          @update:receipt-entry-payload="receiptEntryPayload = $event"
+          @update:receipt-bank-observation-reference="receiptForm.bankObservationReference = $event"
+          @update:receipt-voucher-files="handleReceiptVoucherFilesChange"
+          @open-upstream-fund-confirmation="openUpstreamFundConfirmation"
+          @load-more-upstream-fund-facts="loadMoreUpstreamFundFacts"
+          @update:expense-ledger-view="handleExpenseLedgerViewUpdate"
+          @change-expense-ledger-page="changeExpenseLedgerPage"
+          @select-expense-row="selectExpenseRow"
+          @clear-selected-expense-row="clearSelectedExpenseRow"
+          @update:purchase-executed-at="expenseActionForm.purchaseExecutedAt = $event"
+          @update:purchase-execution-note="expenseActionForm.purchaseExecutionNote = $event"
+          @open-expense-approval-detail="openExpenseApprovalDetail"
+          @open-purchase-execution-confirm="openPurchaseExecutionConfirm"
+          @download-expense-attachment="downloadExpenseAttachment"
+          @download-expense-approval-pdf="downloadExpenseApprovalPdf"
+        >
+          <template #financing-quota>
+            <ProjectFinancingQuotaPanel
+              v-if="financingQuotaWorkbench"
+              :project-id="selectedProjectId"
+              :workbench="financingQuotaWorkbench"
+              @updated="handleFinancingQuotaUpdated"
+            />
+            <t-alert
+              v-else-if="financingQuotaError"
+              theme="error"
+              title="项目垫资额度读取失败"
+              :message="financingQuotaError"
+            />
+          </template>
 
-          <section
-            v-if="canRecordUpstreamFunds"
-            class="panel receipt-panel"
-          >
-            <div class="panel-head">
-              <div>
-                <h2>上游资金事实</h2>
-                <p>业主付款不进入我方现金；只有已确认的施工企业拨款增加可用资金。</p>
-              </div>
-              <button
-                type="button"
-                :disabled="receiptSubmitting"
-                @click="submitReceipt"
-              >
-                {{ receiptSubmitting ? "提交中" : pendingReceiptAttempt ? "重试原登记" : directUpstreamReceipt ? "登记实际到账" : "保存待确认" }}
-              </button>
-            </div>
-            <form
-              class="receipt-form"
-              @submit.prevent="submitReceipt"
+          <template #cost-attribution>
+            <ProjectPublicCashCostAttributionPanel
+              v-if="canRequestCostAttribution || canReviewCostAttribution"
+              :cost-attribution="costAttribution"
+              :needs-review="Boolean(overview?.operatingProjection.costAttribution?.needsReview)"
+              :error="costAttributionError"
             >
-              <BusinessEntryForm
-                v-if="receiptEntryDefinition"
-                v-model="receiptEntryPayload"
-                :definition="receiptEntryDefinition"
-                :errors="receiptEntryErrors"
-                :options-by-field="receiptEntryOptionsByField"
-              />
-              <t-alert
-                v-else
-                theme="error"
-                title="施工企业资金事实字段读取失败"
-                :message="receiptEntryDefinitionError || '请刷新后重试'"
-              />
-              <div
-                v-if="directUpstreamReceipt || pendingReceiptAttempt"
-                class="receipt-form__confirm"
-              >
-                <t-alert
-                  v-if="pendingReceiptAttempt"
-                  theme="warning"
-                  title="正在核对上次到账登记"
-                  message="重试会提交上次登记的原日期、金额及依据。"
-                />
-                <label class="receipt-form__password">
-                  <span>本人当前登录密码</span>
-                  <t-input
-                    v-model="upstreamReceiptPassword"
-                    type="password"
-                    aria-label="本人当前登录密码"
-                    autocomplete="current-password"
-                    :disabled="receiptSubmitting"
-                  />
-                </label>
-              </div>
-              <label class="receipt-form__voucher">
-                <CompanyBankEventSelect
-                  v-if="receiptForm.factType==='affiliate_remittance_to_company'"
-                  v-model="receiptForm.bankObservationReference"
-                  :project-id="selectedProjectId"
-                />
-                <span>{{ receiptForm.basisType === "written" ? "书面依据" : "补充文件（选填）" }}</span>
-                <input
-                  ref="receiptVoucherInput"
-                  type="file"
-                  accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-                  :required="receiptForm.basisType === 'written'"
-                  @change="selectReceiptVoucher"
-                >
-              </label>
-            </form>
-            <t-alert
-              v-if="participatingCompanyError"
-              theme="error"
-              title="我方参与公司读取失败"
-              :message="participatingCompanyError"
-            />
-            <t-alert
-              v-if="upstreamFundReferenceOptionsError"
-              theme="error"
-              title="业务关联选项读取失败"
-              :message="upstreamFundReferenceOptionsError"
-            />
-            <t-alert
-              v-if="upstreamFundFactsError"
-              theme="error"
-              title="上游资金明细读取失败"
-              :message="upstreamFundFactsError"
-            />
-            <div
-              v-if="receiptMessage"
-              class="receipt-message"
-              :class="receiptMessageTone"
-            >
-              {{ receiptMessage }}
-            </div>
-            <div class="expense-table-wrap jg-workspace-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>类型</th>
-                    <th>依据</th>
-                    <th>日期</th>
-                    <th>金额</th>
-                    <th>我方现金影响</th>
-                    <th>结算应付</th>
-                    <th>未付金额</th>
-                    <th>差额</th>
-                    <th>状态</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="fact in upstreamFundRows"
-                    :key="fact.id"
-                  >
-                    <td>{{ fact.factTypeLabel }}</td>
-                    <td>{{ fact.basisType === "written" ? "书面依据" : "口头通知" }}</td>
-                    <td>{{ formatDate(fact.occurredAt) }}</td>
-                    <td>{{ formatCents(fact.signedAmountCents) }}</td>
-                    <td>{{ formatCents(fact.cashEffectCents) }}</td>
-                    <td>{{ fact.payableAmountCents === null ? "—" : formatCents(fact.payableAmountCents) }}</td>
-                    <td>{{ fact.companyUnpaidAmountCents === null ? "—" : formatCents(fact.companyUnpaidAmountCents) }}</td>
-                    <td>{{ fact.companyDifferenceAmountCents === null ? "—" : formatCents(fact.companyDifferenceAmountCents) }}</td>
-                    <td>{{ upstreamFundStatusLabel(fact.status) }}</td>
-                    <td>
-                      <button
-                        v-if="canConfirmUpstreamFundFact(fact)"
-                        type="button"
-                        class="table-action"
-                        :disabled="upstreamFundConfirmationBusy"
-                        @click="openUpstreamFundConfirmation(fact)"
-                      >
-                        {{ fact.basisType === "oral" ? "主管确认口头通知" : "确认书面事实" }}
-                      </button>
-                      <span v-else>—</span>
-                    </td>
-                  </tr>
-                  <tr v-if="upstreamFundRows.length === 0">
-                    <td colspan="10">
-                      暂无上游资金事实
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div
-              v-if="upstreamFundFactsNextCursor"
-              class="panel-actions"
-            >
-              <t-button
-                variant="outline"
-                :loading="upstreamFundFactsLoadingMore"
-                :disabled="upstreamFundFactsLoadingMore"
-                @click="loadMoreUpstreamFundFacts"
-              >
-                加载更多上游资金明细
-              </t-button>
-            </div>
-          </section>
-
-          <section class="panel receipt-panel">
-            <div class="panel-head">
-              <h2>支出明细</h2>
-              <div
-                v-if="canCreateProjectExpense"
-                class="panel-actions"
-              >
+              <template #candidate-actions="{ candidate }">
                 <t-button
-                  v-if="expenseFormDirty"
-                  variant="outline"
-                  theme="danger"
-                  :disabled="expenseSubmitting"
-                  @click="discardExpenseFilling"
+                  v-if="!candidate.activeConfirmationId && canRequestCostAttribution"
+                  variant="text"
+                  theme="primary"
+                  size="small"
+                  @click="openCostAttributionDialog(candidate)"
                 >
-                  放弃填写
+                  发起归属
                 </t-button>
-                <button
-                  type="button"
-                  :disabled="expenseSubmitting"
-                  @click="openExpenseSubmitConfirm"
+                <template v-else-if="candidate.activeStatus === 'pending_review' && canReviewCostAttribution">
+                  <t-button
+                    v-if="!candidate.cashEvidenceChanged"
+                    variant="text"
+                    theme="primary"
+                    size="small"
+                    @click="openCostAttributionReview(
+                      (costAttribution?.confirmations ?? []).find((row) => row.id === candidate.activeConfirmationId)!,
+                      'confirm'
+                    )"
+                  >
+                    确认归属
+                  </t-button>
+                  <t-button
+                    variant="text"
+                    theme="danger"
+                    size="small"
+                    @click="openCostAttributionReview(
+                      (costAttribution?.confirmations ?? []).find((row) => row.id === candidate.activeConfirmationId)!,
+                      'return'
+                    )"
+                  >
+                    退回
+                  </t-button>
+                </template>
+                <span v-else>—</span>
+              </template>
+
+              <template #confirmation-status-actions="{ row }">
+                <t-button
+                  v-if="row.expenseCashCostLinkId && row.status === 'pending_review' && canReviewCostAttribution &&
+                    !costAttribution?.candidates.some(candidate => candidate.activeConfirmationId === row.id)"
+                  variant="text"
+                  theme="danger"
+                  size="small"
+                  @click="openCostAttributionReview(row, 'return')"
                 >
-                  {{ expenseSubmitting ? "提交中" : "发起支出" }}
-                </button>
-              </div>
-            </div>
+                  退回
+                </t-button>
+              </template>
+            </ProjectPublicCashCostAttributionPanel>
+          </template>
+
+          <template #receipt-confirm>
             <div
-              v-if="canReadProjectExpenseLedger"
-              class="expense-ledger-switcher"
+              v-if="directUpstreamReceipt || pendingReceiptAttempt"
+              class="receipt-form__confirm"
             >
-              <t-radio-group
-                v-model="expenseLedgerView"
-                variant="default-filled"
-                :disabled="expenseLedgerLoading"
-                @change="changeExpenseLedgerView"
-              >
-                <t-radio-button value="formal_ledger">
-                  正式台账（{{ projectExpenseViewCount("formal_ledger") }}）
-                </t-radio-button>
-                <t-radio-button value="ended">
-                  已结束（{{ projectExpenseViewCount("ended") }}）
-                </t-radio-button>
-              </t-radio-group>
-              <span>项目支出提交即进入审批，不会产生可删除的后端草稿。</span>
+              <t-alert
+                v-if="pendingReceiptAttempt"
+                theme="warning"
+                title="正在核对上次到账登记"
+                message="重试会提交上次登记的原日期、金额及依据。"
+              />
+              <label class="receipt-form__password">
+                <span>本人当前登录密码</span>
+                <t-input
+                  v-model="upstreamReceiptPassword"
+                  type="password"
+                  aria-label="本人当前登录密码"
+                  autocomplete="current-password"
+                  :disabled="receiptSubmitting"
+                />
+              </label>
             </div>
-            <div
-              v-if="canReadProjectExpenseLedger"
-              class="expense-summary"
+          </template>
+
+          <template #expense-header-actions>
+            <t-button
+              v-if="expenseFormDirty"
+              variant="outline"
+              theme="danger"
+              size="medium"
+              :disabled="expenseSubmitting"
+              @click="discardExpenseFilling"
             >
-              <span
-                v-for="item in projectExpenseSummaryItems"
-                :key="item.label"
-              >
-                {{ item.label }}：<strong>{{ item.value }}</strong>
-              </span>
-            </div>
+              放弃填写
+            </t-button>
+            <t-button
+              theme="primary"
+              size="medium"
+              :loading="expenseSubmitting"
+              :disabled="expenseSubmitting"
+              @click="openExpenseSubmitConfirm"
+            >
+              {{ expenseSubmitting ? "提交中" : "发起支出" }}
+            </t-button>
+          </template>
+
+          <template #expense-create-form>
             <form
               v-if="canCreateProjectExpense"
-              class="receipt-form"
+              class="receipt-form expense-create-grid"
               @submit.prevent="openExpenseSubmitConfirm"
             >
-              <label>
-                <span>支出单号</span>
-                <input
+              <div class="field-item">
+                <span class="jg-field-label">支出单号</span>
+                <t-input
                   v-model.trim="expenseForm.code"
-                  required
-                >
-              </label>
-              <label>
-                <span>一级类型</span>
-                <select
+                  placeholder="请输入支出单号"
+                />
+              </div>
+              <div class="field-item">
+                <span class="jg-field-label">一级类型</span>
+                <t-select
                   v-model="expenseForm.expenseType"
+                  :options="visibleExpenseTypeOptions"
                   @change="syncExpenseSubtype"
-                >
-                  <option
-                    v-for="option in visibleExpenseTypeOptions"
-                    :key="option.value"
-                    :value="option.value"
-                  >
-                    {{ option.label }}
-                  </option>
-                </select>
-              </label>
-              <label>
-                <span>明细类型</span>
-                <select v-model="expenseForm.expenseSubtype">
-                  <option
-                    v-for="option in currentExpenseSubtypeOptions"
-                    :key="option.value"
-                    :value="option.value"
-                  >
-                    {{ option.label }}
-                  </option>
-                </select>
-              </label>
-              <label>
-                <span>{{ expenseForm.expenseType === "spot_purchase" ? "采购事项" : "付款主体" }}</span>
-                <input
-                  v-model.trim="expenseForm.paymentSubject"
+                />
+              </div>
+              <div class="field-item">
+                <span class="jg-field-label">明细类型</span>
+                <t-select
+                  v-model="expenseForm.expenseSubtype"
+                  :options="currentExpenseSubtypeOptions"
+                />
+              </div>
+              <div class="field-item">
+                <span class="jg-field-label">{{ expenseForm.expenseType === "spot_purchase" ? "采购事项" : "付款主体" }}</span>
+                <t-input v-model.trim="expenseForm.paymentSubject" />
+              </div>
+              <div class="field-item">
+                <span class="jg-field-label">{{ expenseForm.expenseType === "spot_purchase" ? "预算金额(元)" : "申请金额(元)" }}</span>
+                <JgMoneyInput
+                  v-model="expenseForm.amountYuan"
+                  unit="yuan"
                   required
-                >
-              </label>
-              <label>
-                <span>{{ expenseForm.expenseType === "spot_purchase" ? "预算金额(元)" : "申请金额(元)" }}</span>
-                <input
-                  v-model.trim="expenseForm.amountYuan"
-                  inputmode="decimal"
                   placeholder="0.00"
-                  required
-                >
-              </label>
-              <label>
-                <span>付款方式</span>
-                <select v-model="expenseForm.paymentMethod">
-                  <option
-                    v-for="option in expensePaymentMethodOptions"
-                    :key="option.value"
-                    :value="option.value"
-                  >
-                    {{ option.label }}
-                  </option>
-                </select>
-              </label>
-              <label>
-                <span>{{ expenseForm.expenseType === "spot_purchase" ? "供应商" : "对方名称" }}</span>
-                <input v-model.trim="expenseForm.counterpartyName">
-              </label>
-              <label>
-                <span>对方户名</span>
-                <input v-model.trim="expenseForm.counterpartyAccountName">
-              </label>
-              <label>
-                <span>开户银行</span>
-                <input v-model.trim="expenseForm.counterpartyBankName">
-              </label>
-              <label>
-                <span>银行账号</span>
-                <input v-model.trim="expenseForm.counterpartyBankAccount">
-              </label>
-              <label>
-                <span>附件/发票</span>
-                <input
-                  ref="expenseAttachmentInput"
-                  type="file"
+                />
+              </div>
+              <div class="field-item">
+                <span class="jg-field-label">付款方式</span>
+                <t-select
+                  v-model="expenseForm.paymentMethod"
+                  :options="expensePaymentMethodOptions"
+                />
+              </div>
+              <div class="field-item">
+                <span class="jg-field-label">{{ expenseForm.expenseType === "spot_purchase" ? "供应商" : "对方名称" }}</span>
+                <t-input v-model.trim="expenseForm.counterpartyName" />
+              </div>
+              <div class="field-item">
+                <span class="jg-field-label">对方户名</span>
+                <t-input v-model.trim="expenseForm.counterpartyAccountName" />
+              </div>
+              <div class="field-item">
+                <span class="jg-field-label">开户银行</span>
+                <t-input v-model.trim="expenseForm.counterpartyBankName" />
+              </div>
+              <div class="field-item">
+                <span class="jg-field-label">银行账号</span>
+                <t-input v-model.trim="expenseForm.counterpartyBankAccount" />
+              </div>
+              <div class="field-item receipt-description">
+                <span class="jg-field-label">附件/发票</span>
+                <DurableFilePicker
+                  ref="expenseAttachmentPickerRef"
+                  :model-value="expenseAttachmentFiles"
+                  :owner="auth.user?.id ?? 'guest'"
+                  :scope="selectedProjectId ? `project-operating:${selectedProjectId}:expense-attachment` : ''"
                   accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
-                  @change="selectExpenseAttachment"
-                >
-              </label>
-              <label class="receipt-description">
-                <span>{{ expenseForm.expenseType === "spot_purchase" ? "采购用途" : "付款事由" }}</span>
-                <input
-                  v-model.trim="expenseForm.reason"
-                  required
-                >
-              </label>
+                  :limit-bytes="PRIVATE_FILE_UPLOAD_MAX_BYTES"
+                  :disabled="expenseSubmitting"
+                  :run-mutation="runPickerMutation"
+                  @update:model-value="handleExpenseAttachmentFilesChange"
+                />
+              </div>
+              <div class="field-item receipt-description">
+                <span class="jg-field-label">{{ expenseForm.expenseType === "spot_purchase" ? "采购用途" : "付款事由" }}</span>
+                <t-input v-model.trim="expenseForm.reason" />
+              </div>
             </form>
-            <div
-              v-if="expenseMessage"
-              class="receipt-message"
-              :class="expenseMessageTone"
-            >
-              {{ expenseMessage }}
-            </div>
-            <div
-              v-if="canReadProjectExpenseLedger"
-              class="expense-table-wrap jg-workspace-scroll"
-            >
-              <table>
-                <thead>
-                  <tr>
-                    <th>支出单号</th>
-                    <th>类型</th>
-                    <th>付款主体</th>
-                    <th>申请金额</th>
-                    <th>已批金额</th>
-                    <th>已实付</th>
-                    <th>付款方式</th>
-                    <th>状态</th>
-                    <th>附件</th>
-                    <th>审批单</th>
-                    <th>采购执行</th>
-                    <th>收货确认</th>
-                    <th>提交时间</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody v-if="projectExpenseRows.length">
-                  <tr
-                    v-for="row in projectExpenseRows"
-                    :key="row.id"
-                  >
-                    <td>
-                      <JgBusinessRecordLink
-                        :new-tab="true"
-                        :to="projectExpenseApprovalDetailPath(selectedProjectId, row.id)"
-                        :label="row.code"
-                        mono
-                      />
-                    </td>
-                    <td>{{ expenseTypeLabel(row.expenseType) }} · {{ expenseSubtypeLabel(row.expenseSubtype) }}</td>
-                    <td>{{ row.paymentSubject }}</td>
-                    <td>{{ formatCents(row.requestedAmountCents) }}</td>
-                    <td>{{ formatCents(row.approvedAmountCents) }}</td>
-                    <td>{{ formatCents(row.paidAmountCents) }}</td>
-                    <td>{{ expensePaymentMethodLabel(row.paymentMethod) }}</td>
-                    <td>{{ expenseStatusLabel(row.status) }}</td>
-                    <td>{{ row.hasAttachment ? "已上传" : "未上传" }}</td>
-                    <td>{{ row.hasApprovalPdf ? "已生成" : "未生成" }}</td>
-                    <td>{{ row.expenseType === "spot_purchase" ? (row.isPurchaseExecuted ? "已执行" : "待执行") : "-" }}</td>
-                    <td>{{ row.expenseType === "spot_purchase" ? (row.isReceiptConfirmed ? "已确认" : "待确认") : "-" }}</td>
-                    <td>{{ formatDateTime(row.createdAt) }}</td>
-                    <td>
-                      <button
-                        type="button"
-                        class="table-action"
-                        @click="selectExpenseRow(row)"
-                      >
-                        处理
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-                <tbody v-else>
-                  <tr>
-                    <td
-                      class="empty-cell"
-                      colspan="14"
-                    >
-                      暂无支出明细
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <t-pagination
-              v-if="canReadProjectExpenseLedger && projectExpensePagination.total > projectExpensePagination.pageSize"
-              :current="projectExpensePagination.page"
-              :page-size="projectExpensePagination.pageSize"
-              :total="projectExpensePagination.total"
-              @current-change="changeExpenseLedgerPage"
-            />
-
-            <section
-              v-if="canReadProjectExpenseLedger && selectedExpenseRow"
-              class="expense-action-panel"
-            >
-              <div class="expense-action-head">
-                <div>
-                  <h3>处理支出单：{{ selectedExpenseRow.code }}</h3>
-                  <p>
-                    {{ expenseTypeLabel(selectedExpenseRow.expenseType) }} ·
-                    {{ expenseSubtypeLabel(selectedExpenseRow.expenseSubtype) }} ·
-                    {{ expenseStatusLabel(selectedExpenseRow.status) }}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  class="secondary-button"
-                  @click="clearSelectedExpenseRow"
-                >
-                  取消选择
-                </button>
-              </div>
-              <div class="receipt-form">
-                <label>
-                  <span>采购执行日期</span>
-                  <input
-                    v-model="expenseActionForm.purchaseExecutedAt"
-                    type="date"
-                  >
-                </label>
-                <label>
-                  <span>采购执行备注</span>
-                  <input v-model.trim="expenseActionForm.purchaseExecutionNote">
-                </label>
-                <label>
-                  <span>采购执行确认密码</span>
-                  <input
-                    v-model="expenseActionForm.purchaseExecutionPassword"
-                    type="password"
-                    autocomplete="current-password"
-                  >
-                </label>
-              </div>
-              <div class="expense-action-buttons">
-                <button
-                  v-if="['approval_pending', 'approved_pending_payment', 'partially_paid', 'paid', 'payment_blocked'].includes(selectedExpenseRow.status)"
-                  type="button"
-                  class="secondary-button"
-                  @click="openExpenseApprovalDetail(selectedExpenseRow)"
-                >
-                  打开审批详情
-                </button>
-                <button
-                  v-if="canRecordPurchaseExecution(selectedExpenseRow)"
-                  type="button"
-                  :disabled="expenseActionBusy !== ''"
-                  @click="submitExpensePurchaseExecution"
-                >
-                  登记采购执行
-                </button>
-                <button
-                  v-if="selectedExpenseRow.hasAttachment"
-                  type="button"
-                  class="secondary-button"
-                  :disabled="expenseActionBusy !== ''"
-                  @click="downloadExpenseAttachment"
-                >
-                  下载申请附件
-                </button>
-                <button
-                  v-if="selectedExpenseRow.hasApprovalPdf"
-                  type="button"
-                  class="secondary-button"
-                  :disabled="expenseActionBusy !== ''"
-                  @click="downloadExpenseApprovalPdf"
-                >
-                  下载审批单
-                </button>
-              </div>
-              <div
-                v-if="expenseActionMessage"
-                class="receipt-message"
-                :class="expenseActionMessageTone"
-              >
-                {{ expenseActionMessage }}
-              </div>
-            </section>
-          </section>
-        </template>
+          </template>
+        </ProjectUpstreamAndExpenseTab>
       </t-tab-panel>
 
       <t-tab-panel
@@ -1295,6 +739,7 @@
           />
         </template>
       </t-tab-panel>
+
       <t-tab-panel
         v-if="selectedProjectId"
         value="settings"
@@ -1306,6 +751,7 @@
         />
       </t-tab-panel>
     </t-tabs>
+
     <div ref="relationshipLedgerAnchor">
       <ContractRelationshipLedger
         v-if="relationshipLedgerMounted && (typeof route.query.projectId !== 'string' || !route.query.projectId || selectedProjectId)"
@@ -1313,11 +759,73 @@
       />
     </div>
 
+    <t-dialog
+      v-if="canExportOperatingProjection && selectedProjectId"
+      v-model:visible="operatingExportDialogVisible"
+      header="经营汇总明细导出"
+      width="560px"
+      :confirm-btn="{ content: '导出明细', disabled: operatingProjectionExportBusy }"
+      @confirm="openOperatingProjectionExport"
+    >
+      <div class="operating-projection-export-panel">
+        <p class="dialog-hint">
+          按当前项目和当前可见经营事实生成财务明细 CSV，导出前将核验当前登录密码。
+        </p>
+        <div class="operating-projection-export-actions">
+          <div class="field-item">
+            <span class="jg-field-label">导出报表类型</span>
+            <t-select
+              v-model="operatingProjectionExportKind"
+              aria-label="经营汇总导出类型"
+              :options="operatingProjectionExportOptions"
+              :disabled="operatingProjectionExportBusy"
+            />
+          </div>
+          <div class="field-item">
+            <span class="jg-field-label">业务期间起日（可选）</span>
+            <t-date-picker
+              v-model="operatingExportFrom"
+              clearable
+              value-type="YYYY-MM-DD"
+              format="YYYY-MM-DD"
+              aria-label="业务期间起日"
+              placeholder="业务期间起日（可选）"
+              :disabled="operatingProjectionExportBusy"
+            />
+          </div>
+          <div class="field-item">
+            <span class="jg-field-label">业务期间止日（可选）</span>
+            <t-date-picker
+              v-model="operatingExportTo"
+              clearable
+              value-type="YYYY-MM-DD"
+              format="YYYY-MM-DD"
+              aria-label="业务期间止日"
+              placeholder="业务期间止日（可选）"
+              :disabled="operatingProjectionExportBusy"
+            />
+          </div>
+          <div class="field-item">
+            <span class="jg-field-label">导出业务状态</span>
+            <t-select
+              v-model="operatingExportStatus"
+              clearable
+              aria-label="导出业务状态"
+              placeholder="全部业务状态"
+              :options="operatingExportStatusOptions"
+              :disabled="operatingProjectionExportBusy"
+            />
+          </div>
+        </div>
+      </div>
+    </t-dialog>
+
     <SensitiveActionDialog
       v-if="overview?.canExportOperatingProjection"
       v-model="operatingProjectionExportVisible"
       title="确认导出经营汇总明细"
       description="导出文件包含当前项目的财务经营明细。请输入当前登录密码确认本人操作。"
+      :facts="operatingExportConfirmFacts"
       confirm-text="确认并导出"
       confirm-theme="primary"
       :require-password="true"
@@ -1330,45 +838,55 @@
     <t-dialog
       v-model:visible="ownerSettlementVisible"
       header="登记业主结算"
-      :confirm-btn="{ content: pendingOwnerSettlement ? '重试原登记' : '登记结算', loading: ownerSettlementSubmitting }"
-      @confirm="submitOwnerSettlement"
+      width="540px"
+      :confirm-btn="{ content: pendingOwnerSettlement ? '重试原登记' : '下一步：密码确认', loading: ownerSettlementSubmitting }"
+      @confirm="openOwnerSettlementConfirm"
     >
       <form
         class="receipt-form"
-        @submit.prevent="submitOwnerSettlement"
+        @submit.prevent="openOwnerSettlementConfirm"
       >
-        <label>
-          业主名称
+        <div class="field-item">
+          <span class="jg-field-label">业主名称</span>
           <t-input
             v-model="ownerSettlementForm.ownerName"
             maxlength="200"
             :disabled="ownerSettlementFormLocked"
           />
-        </label>
-        <label>
-          结算日期
+        </div>
+        <div class="field-item">
+          <span class="jg-field-label">结算日期</span>
           <t-date-picker
             v-model="ownerSettlementForm.settledAt"
+            value-type="YYYY-MM-DD"
             format="YYYY-MM-DD"
             :disabled="ownerSettlementFormLocked"
           />
-        </label>
-        <label>
-          结算金额（元，负数冲减）
-          <t-input
+        </div>
+        <div class="field-item">
+          <span class="jg-field-label">结算金额（元，负数冲减）</span>
+          <JgMoneyInput
             v-model="ownerSettlementForm.amountYuan"
+            unit="yuan"
+            :max-decimals="4"
+            :signed="true"
             :disabled="ownerSettlementFormLocked"
           />
-        </label>
-        <label>
-          业主结算凭证
-          <input
-            type="file"
+        </div>
+        <div class="field-item">
+          <span class="jg-field-label">业主结算凭证</span>
+          <DurableFilePicker
+            ref="ownerSettlementPickerRef"
+            :model-value="ownerSettlementVoucherFiles"
+            :owner="auth.user?.id ?? 'guest'"
+            :scope="ownerSettlementProject ? `project-operating:${ownerSettlementProject}:owner-settlement` : ''"
             accept=".pdf,.png,.jpg,.jpeg,.xlsx,.docx"
+            :limit-bytes="PRIVATE_FILE_UPLOAD_MAX_BYTES"
             :disabled="ownerSettlementFormLocked"
-            @change="selectOwnerSettlementVoucher"
-          >
-        </label>
+            :run-mutation="runPickerMutation"
+            @update:model-value="handleOwnerSettlementVoucherFilesChange"
+          />
+        </div>
       </form>
       <t-alert
         v-if="ownerSettlementError"
@@ -1378,9 +896,24 @@
     </t-dialog>
 
     <SensitiveActionDialog
+      v-model="ownerSettlementConfirmVisible"
+      title="确认登记业主结算"
+      description="业主结算将直接计入项目经营收入与业主应收账款，请输入当前登录密码确认本人操作。"
+      :facts="ownerSettlementConfirmFacts"
+      confirm-text="确认登记结算"
+      confirm-theme="primary"
+      :require-password="true"
+      :loading="ownerSettlementSubmitting"
+      :error="ownerSettlementConfirmError"
+      @confirm="confirmOwnerSettlement"
+      @cancel="ownerSettlementConfirmError = ''"
+    />
+
+    <SensitiveActionDialog
       v-model="upstreamFundConfirmationVisible"
       title="确认上游资金事实"
       :description="upstreamFundConfirmationDescription"
+      :facts="upstreamFundConfirmFacts"
       confirm-text="确认并冻结签名"
       confirm-theme="primary"
       :require-password="true"
@@ -1427,6 +960,20 @@
     />
 
     <SensitiveActionDialog
+      v-model="purchaseExecutionConfirmVisible"
+      title="确认登记采购执行"
+      description="采购执行确认后将记录该零星采购的实际执行状态，请输入当前登录密码确认本人操作。"
+      :facts="purchaseExecutionConfirmFacts"
+      confirm-text="确认登记执行"
+      confirm-theme="primary"
+      :require-password="true"
+      :loading="expenseActionBusy === 'purchase-execution'"
+      :error="purchaseExecutionConfirmError"
+      @confirm="confirmExpensePurchaseExecution"
+      @cancel="purchaseExecutionConfirmError = ''"
+    />
+
+    <SensitiveActionDialog
       v-model="expenseLeaveDialogVisible"
       title="放弃未提交的项目支出填写？"
       description="当前内容仅保存在本页。继续后会清空未提交的表单，不会创建、删除或修改任何后端业务记录。"
@@ -1442,45 +989,95 @@
     :header="costAttributionReview ? '确认公共现金成本归属' : '发起公共现金成本归属'"
     :confirm-btn="costAttributionReview ? '提交复核' : '发起确认'"
     :loading="costAttributionBusy"
+    width="520px"
     @confirm="costAttributionReview ? submitCostAttributionReview() : submitCostAttribution()"
   >
-    <template v-if="costAttributionReview">
-      <p>承担公司：{{ costAttributionReview.companyName }}</p>
-      <p v-if="costAttributionReview.attributedAmountCents">确认范围：{{ formatCents(costAttributionReview.attributedAmountCents) }}</p>
-      <p>操作：{{ costAttributionReviewDecision === 'confirm' ? '确认归属' : '退回' }}</p>
-      <label>原因<t-textarea v-model="costAttributionReviewReason" /></label>
-      <label v-if="costAttributionReview.requestedByUserId === auth.user?.id">本人密码<t-input
-        v-model="costAttributionReviewPassword"
-        type="password"
-      /></label>
-    </template>
-    <template v-else>
-      <p v-if="costAttributionCandidate?.expenseCashCostLinkId">
-        原费用 {{ costAttributionCandidate.sourceBusinessCode }} · 本次可归属 {{ formatCents(costAttributionCandidate.amountCents) }}
-      </p>
-      <label>成本承担公司
-        <t-select v-model="costAttributionCompanyId">
-          <t-option
-            v-for="company in participatingCompanyOptions"
-            :key="company.id"
-            :label="company.name"
-            :value="company.id"
+    <div class="cost-attribution-dialog">
+      <template v-if="costAttributionReview">
+        <dl class="cost-attribution-facts">
+          <div>
+            <dt>承担公司</dt>
+            <dd>{{ costAttributionReview.companyName }}</dd>
+          </div>
+          <div v-if="costAttributionReview.attributedAmountCents">
+            <dt>确认范围</dt>
+            <dd class="jg-money">
+              {{ formatCents(costAttributionReview.attributedAmountCents) }}
+            </dd>
+          </div>
+          <div>
+            <dt>操作</dt>
+            <dd>{{ costAttributionReviewDecision === 'confirm' ? '确认归属' : '退回' }}</dd>
+          </div>
+        </dl>
+        <div class="field-item">
+          <span class="jg-field-label">原因</span>
+          <t-textarea
+            v-model="costAttributionReviewReason"
+            placeholder="请填写复核说明或退回原因"
           />
-        </t-select>
-      </label>
-      <label>归属确认原因<t-textarea v-model="costAttributionReason" /></label>
-    </template>
+        </div>
+        <div
+          v-if="costAttributionReview.requestedByUserId === auth.user?.id"
+          class="field-item"
+        >
+          <span class="jg-field-label">本人密码</span>
+          <t-input
+            v-model="costAttributionReviewPassword"
+            type="password"
+            autocomplete="current-password"
+            placeholder="本人发起后自审须输入当前登录密码"
+          />
+        </div>
+      </template>
+      <template v-else>
+        <p
+          v-if="costAttributionCandidate?.expenseCashCostLinkId"
+          class="dialog-hint"
+        >
+          原费用 {{ costAttributionCandidate.sourceBusinessCode }} · 本次可归属 {{ formatCents(costAttributionCandidate.amountCents) }}
+        </p>
+        <div class="field-item">
+          <span class="jg-field-label">成本承担公司</span>
+          <t-select v-model="costAttributionCompanyId">
+            <t-option
+              v-for="company in participatingCompanyOptions"
+              :key="company.id"
+              :label="company.name"
+              :value="company.id"
+            />
+          </t-select>
+        </div>
+        <div class="field-item">
+          <span class="jg-field-label">归属确认原因</span>
+          <t-textarea
+            v-model="costAttributionReason"
+            placeholder="说明成本归属该承担公司的依据"
+          />
+        </div>
+      </template>
+      <t-alert
+        v-if="costAttributionError"
+        theme="error"
+        :message="costAttributionError"
+      />
+    </div>
   </t-dialog>
 </template>
 
 <script setup lang="ts">
-import { chinaDateOnly, normalizeBusinessAmount } from "@jiangkong/shared-domain";
-import CompanyBankEventSelect from "../../components/CompanyBankEventSelect.vue";
+import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
+import type { UploadFile } from "tdesign-vue-next";
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-const ContractRelationshipLedger = defineAsyncComponent(() =>
-  import("../../components/ContractRelationshipLedger.vue").then((m) => m.default)
-);
 import { useRoute, useRouter } from "vue-router";
+import {
+  OPERATING_PROJECTION_ROW_STATUSES,
+  OPERATING_PROJECTION_ROW_STATUS_LABELS,
+  type BusinessEntryDraftPayload,
+  type BusinessEntrySceneDefinition,
+  type DraftLedgerView,
+  type OperatingProjectionRowStatus
+} from "@jiangkong/shared-domain";
 import { buildRecordPageTitle, usePageTitle } from "../../lib/use-page-title";
 import {
   confirmProjectUpstreamFundFact,
@@ -1496,36 +1093,27 @@ import {
   fetchProjectOperatingOverview,
   fetchProjectOwnerSettlementCapability,
   fetchProjectSetOperatingProjection,
-  fetchProjectUpstreamFundFacts,
   fetchProjectUpstreamFundConfirmationCapability,
-  fetchProjectUpstreamFundReferenceOptions,
+  fetchProjectUpstreamFundFacts,
   fetchProjectUpstreamFundRecordCapability,
+  fetchProjectUpstreamFundReferenceOptions,
   fetchProjectUpdateCapability,
   fetchProjects,
   recordProjectExpensePurchaseExecution,
   recordProjectOwnerSettlement,
   recordProjectUpstreamFundFact,
+  updateProject,
   uploadProjectExpensePrivateFile,
   uploadProjectOwnerSettlementFile,
   uploadProjectUpstreamFundPrivateFile,
-  updateProject,
-  type ProjectContractDrilldownRowReadModel,
-  type ProjectExpensePaymentMethod,
+  type OperatingProjectionExportKind,
   type ProjectExpenseRequestListReadModel,
-  type ProjectExpenseSubtype,
-  type ProjectExpenseType,
   type ProjectOperatingOverviewReadModel,
-  type RecordProjectOwnerSettlementPayload,
-  type ProjectUpstreamFundBasisType,
+  type ProjectOptionReadModel,
   type ProjectUpstreamFundFactReadModel,
   type ProjectUpstreamFundReferenceOptionsReadModel,
-  type ProjectUpstreamFundFactType,
-  type ProjectOptionReadModel,
-  type OperatingProjectionExportKind
+  type RecordProjectOwnerSettlementPayload
 } from "../../api/core-flow-read.api";
-import { OPERATING_PROJECTION_ROW_STATUSES, OPERATING_PROJECTION_ROW_STATUS_LABELS,
-  type BusinessEntryDraftPayload, type BusinessEntrySceneDefinition,
-  type OperatingProjectionRowStatus, type DraftLedgerView, type RoleKey } from "@jiangkong/shared-domain";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../api/business-entry.api";
 import { fetchSpotProcurementCapabilities } from "../../api/spot-procurement.api";
 import { formatUnknownApiError } from "../../api/error-message";
@@ -1553,34 +1141,37 @@ import {
   type ProjectCloseProfitWorkbenchReadModel
 } from "../../api/project-close-profit.api";
 import { useAuthStore } from "../../auth/auth.store";
-import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
-import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
-import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
+import DurableFilePicker from "../../components/DurableFilePicker.vue";
+import { PRIVATE_FILE_UPLOAD_MAX_BYTES } from "../../components/file-upload-policy.config";
 import JgBusinessHelp from "../../components/JgBusinessHelp.vue";
 import JgBusinessRecordLink from "../../components/JgBusinessRecordLink.vue";
-import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
+import JgMoneyInput from "../../components/JgMoneyInput.vue";
+import JgResultState from "../../components/JgResultState.vue";
+import SensitiveActionDialog from "../../components/SensitiveActionDialog.vue";
+import type { SensitiveActionFact } from "../../components/sensitive-action-dialog.config";
 import { openRouteInNewTab } from "../../lib/new-tab-navigation";
 import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import AffiliateBusinessLedgerPanel from "./components/AffiliateBusinessLedgerPanel.vue";
-import ConstructionEnterprisePaymentDialog from "./components/ConstructionEnterprisePaymentDialog.vue";
-import ConstructionEnterprisePaidDrawer from "./components/ConstructionEnterprisePaidDrawer.vue";
-import ConstructionEnterpriseDeductionDrawer from "./components/ConstructionEnterpriseDeductionDrawer.vue";
-import ProjectPersonnelPanel from "./components/ProjectPersonnelPanel.vue";
-import ProjectRenameForm from "./components/ProjectRenameForm.vue";
-import ProjectCreateForm from "./components/ProjectCreateForm.vue";
-import ProjectLifecyclePanel from "./components/ProjectLifecyclePanel.vue";
 import AffiliateCompanyContractPanel from "./components/AffiliateCompanyContractPanel.vue";
-import ProjectContractsTabPanel from "./components/ProjectContractsTabPanel.vue";
-import ProjectFinancingQuotaPanel from "./components/ProjectFinancingQuotaPanel.vue";
-import ProjectOperatingProfilePanel from "./components/ProjectOperatingProfilePanel.vue";
-import ProjectCloseProfitPanel from "./components/ProjectCloseProfitPanel.vue";
+import ConstructionEnterpriseDeductionDrawer from "./components/ConstructionEnterpriseDeductionDrawer.vue";
+import ConstructionEnterprisePaidDrawer from "./components/ConstructionEnterprisePaidDrawer.vue";
+import ConstructionEnterprisePaymentDialog from "./components/ConstructionEnterprisePaymentDialog.vue";
 import OperatingMetricPanel from "./components/OperatingMetricPanel.vue";
+import ProjectCloseProfitPanel from "./components/ProjectCloseProfitPanel.vue";
+import ProjectContractDrilldownTable from "./components/ProjectContractDrilldownTable.vue";
+import ProjectContractsTabPanel from "./components/ProjectContractsTabPanel.vue";
+import ProjectCreateForm from "./components/ProjectCreateForm.vue";
+import ProjectExecutiveSummaryPanel from "./components/ProjectExecutiveSummaryPanel.vue";
+import ProjectFinancingQuotaPanel from "./components/ProjectFinancingQuotaPanel.vue";
+import ProjectLifecyclePanel from "./components/ProjectLifecyclePanel.vue";
+import ProjectOperatingProfilePanel from "./components/ProjectOperatingProfilePanel.vue";
+import ProjectPersonnelPanel from "./components/ProjectPersonnelPanel.vue";
+import ProjectPublicCashCostAttributionPanel from "./components/ProjectPublicCashCostAttributionPanel.vue";
+import ProjectRenameForm from "./components/ProjectRenameForm.vue";
+import ProjectUpstreamAndExpenseTab from "./components/ProjectUpstreamAndExpenseTab.vue";
 import { loadOptionalProjectUpstreamFundFacts } from "./project-operating-overview.loader";
 import {
-  expensePaymentMethodLabel,
   expensePaymentMethodOptions,
-  expenseSubtypeLabel,
-  expenseTypeLabel,
   expenseTypeOptions,
   projectExpenseApprovalDetailPath,
   subtypeOptionsFor
@@ -1588,87 +1179,67 @@ import {
 import {
   buildExecutiveProjectOverview,
   buildProjectBusinessEntries,
-  contractDrilldownCategoryBadge,
-  contractDrilldownPaidHints,
-  contractDrilldownSourceLabel,
-  contractDrilldownTableColumns,
-  formatContractDrilldownAmount,
-  formatContractDrilldownMoneyCents,
-  formatExecutiveMoneyCents,
-  formatNonOperatingIncome,
-  formatOperatingEvidenceSummary,
-  formatV2ContractAmount,
-  hasUpwardContractCommitment,
-  isContractDrilldownUpward,
   type ExecutiveProjectOverview
 } from "./project-operating.config";
+import {
+  GLOBAL_PROJECT_OVERVIEW_ROLE_KEYS,
+  VALID_OPERATING_TABS,
+  apiDownloadUrl,
+  buildBusinessItems,
+  buildCashItems,
+  buildCashWaterfall,
+  buildCockpitHeroKpis,
+  buildEvidenceItems,
+  buildExecutiveSummaryItems,
+  buildExpenseSubmitConfirmFacts,
+  buildProfitAndLossItems,
+  buildReceivablePayableItems,
+  buildSubjectFundsItems,
+  buildSummaryItems,
+  createProjectExpenseActionForm,
+  createProjectExpenseForm,
+  createReceiptForm,
+  formatOperatingCents as formatCents,
+  glossaryTermForOperatingLabel,
+  operatingProjectionExportOptions,
+  parseYuanToCents,
+  projectExpenseFormSnapshot,
+  requiredText,
+  triggerFileDownload,
+  type ProjectExpenseActionFormState,
+  type ProjectExpenseFormState,
+  type ReceiptFormState
+} from "./project-operating-metrics";
+
+const ContractRelationshipLedger = defineAsyncComponent(() =>
+  import("../../components/ContractRelationshipLedger.vue").then((m) => m.default)
+);
 
 type ProjectExpenseRow = ProjectExpenseRequestListReadModel["rows"][number];
 
-const GLOBAL_PROJECT_OVERVIEW_ROLE_KEYS = new Set<RoleKey>([
-  "chairman",
-  "general_manager",
-  "deputy_general_manager",
-  "engineering_department_director",
-  "finance_staff",
-  "finance_accountant",
-  "finance_director",
-  "contract_director",
-  "budget_director",
-  "material_director",
-  "comprehensive_director",
-  "super_admin"
-]);
-
-interface ReceiptFormState {
-  bankObservationReference:string;
-  factType: ProjectUpstreamFundFactType;
-  basisType: ProjectUpstreamFundBasisType;
-  occurredAt: string;
-  amountYuan: string;
-  counterpartyName: string;
-  upstreamSettlementId: string;
-  companyEntityId: string;
-  affiliateCompanyContractId: string;
-  affiliateSettlementFactId: string;
-  invoiceRecordId: string;
-  deductionCategory: "management_fee" | "tax" | "deposit" | "insurance" | "other";
-  description: string;
-  voucherFile: File | null;
-}
-
-interface ProjectExpenseFormState {
-  code: string;
-  expenseType: ProjectExpenseType;
-  expenseSubtype: ProjectExpenseSubtype;
-  paymentSubject: string;
-  reason: string;
-  amountYuan: string;
-  paymentMethod: ProjectExpensePaymentMethod;
-  counterpartyName: string;
-  counterpartyAccountName: string;
-  counterpartyBankName: string;
-  counterpartyBankAccount: string;
-  attachmentFile: File | null;
-}
-
-interface ProjectExpenseActionFormState {
-  purchaseExecutedAt: string;
-  purchaseExecutionNote: string;
-  purchaseExecutionPassword: string;
-}
-
 const auth = useAuthStore();
 const router = useRouter();
-const canRegisterProjectAdvance = computed(() => auth.user?.globalRoleKeys.some(role =>
-  role === "finance_staff" || role === "finance_director" || role === "comprehensive_director"
-) ?? false);
 const route = useRoute();
+const runPickerMutation = async (task: () => Promise<void>) => {
+  await task();
+};
+
+const canRegisterProjectAdvance = computed(
+  () =>
+    auth.user?.globalRoleKeys.some(
+      (role) =>
+        role === "finance_staff" ||
+        role === "finance_director" ||
+        role === "comprehensive_director"
+    ) ?? false
+);
+
 const projectSelectPopupProps = {
   overlayInnerStyle: (trigger: HTMLElement) => ({
     width: `${trigger.offsetWidth}px`
   })
 };
+
 const projects = ref<ProjectOptionReadModel[]>([]);
 const overview = ref<ProjectOperatingOverviewReadModel | null>(null);
 const costAttribution = ref<CostAttributionPage | null>(null);
@@ -1693,6 +1264,7 @@ const overviewRequestOwner = createProjectOverviewRequestOwner();
 const selectedProjectId = ref("");
 const loadedProjectId = ref("");
 const projectSwitching = ref(false);
+
 const routeAffiliatePaymentRequestId = computed(() =>
   typeof route.query.affiliatePaymentRequestId === "string"
     ? route.query.affiliatePaymentRequestId.trim()
@@ -1709,6 +1281,7 @@ const activeTab = ref(
       ? "contracts"
       : "overview"
 );
+
 const loadingProjects = ref(false);
 const loadingOverview = ref(false);
 const loadingExecutiveOverview = ref(false);
@@ -1721,23 +1294,27 @@ const projectMessageTone = ref<"success" | "danger">("success");
 const projectCreateRevision = ref(0);
 const projectMaintenanceMode = ref<"create" | "rename" | "status">("rename");
 const selectedProjectName = ref("");
+
 usePageTitle(
   () => {
     const projectName = overview.value?.project.name ?? selectedProjectName.value;
     return projectName
-      ? buildRecordPageTitle({
-          name: projectName,
-          fallback: "项目经营"
-        })
+      ? buildRecordPageTitle({ name: projectName, fallback: "项目经营" })
       : "项目经营";
   },
   { fallback: "项目经营" }
 );
+
+const operationsTabRef = ref<InstanceType<typeof ProjectUpstreamAndExpenseTab> | null>(null);
+const expenseAttachmentPickerRef = ref<InstanceType<typeof DurableFilePicker> | null>(null);
+const ownerSettlementPickerRef = ref<InstanceType<typeof DurableFilePicker> | null>(null);
+
 const receiptSubmitting = ref(false);
 const upstreamReceiptPassword = ref("");
 const receiptMessage = ref("");
 const receiptMessageTone = ref<"success" | "danger">("success");
 const receiptForm = ref<ReceiptFormState>(createReceiptForm());
+const receiptVoucherFiles = ref<UploadFile[]>([]);
 const receiptEntryDefinition = ref<BusinessEntrySceneDefinition | null>(null);
 const receiptEntryDefinitionError = ref("");
 const receiptEntryErrors = ref<Array<{ fieldKey?: string; message: string }>>([]);
@@ -1749,27 +1326,32 @@ const upstreamFundFactsNextCursor = ref<string | null>(null);
 const upstreamFundFactsLoadingMore = ref(false);
 const upstreamFundFactsError = ref("");
 const upstreamFundReferenceOptionsError = ref("");
-const receiptVoucherInput = ref<HTMLInputElement | null>(null);
 const selectedUpstreamFundFact = ref<ProjectUpstreamFundFactReadModel | null>(null);
 const upstreamFundConfirmationVisible = ref(false);
 const upstreamFundConfirmationBusy = ref(false);
 const upstreamFundConfirmationError = ref("");
+
 const expenseSubmitting = ref(false);
 const expenseMessage = ref("");
 const expenseMessageTone = ref<"success" | "danger">("success");
-const expenseAttachmentInput = ref<HTMLInputElement | null>(null);
+const expenseAttachmentFiles = ref<UploadFile[]>([]);
 const expenseForm = ref<ProjectExpenseFormState>(createProjectExpenseForm());
 const selectedExpenseRow = ref<ProjectExpenseRow | null>(null);
 const expenseActionForm = ref<ProjectExpenseActionFormState>(createProjectExpenseActionForm());
 const expenseActionBusy = ref("");
 const expenseActionMessage = ref("");
 const expenseActionMessageTone = ref<"success" | "danger">("success");
+const purchaseExecutionConfirmVisible = ref(false);
+const purchaseExecutionConfirmError = ref("");
 const expenseLedgerView = ref<DraftLedgerView>("formal_ledger");
 const expenseLedgerLoading = ref(false);
 const expenseLedgerPage = ref(1);
 const expenseLedgerPageSize = 20;
 const expenseFormBaseline = ref(projectExpenseFormSnapshot(expenseForm.value));
 const expenseLeaveDialogVisible = ref(false);
+let resolvePendingExpenseLeave: ((decision: boolean) => void) | null = null;
+
+const operatingExportDialogVisible = ref(false);
 const operatingProjectionExportKind = ref<OperatingProjectionExportKind>(
   "project_operating_ledger_detail"
 );
@@ -1783,46 +1365,37 @@ const operatingExportFilters = computed(() => ({
   rowStatus: operatingExportStatus.value || undefined
 }));
 const operatingExportStatusOptions = OPERATING_PROJECTION_ROW_STATUSES.map((value) => ({
-  value, label: OPERATING_PROJECTION_ROW_STATUS_LABELS[value]
+  value,
+  label: OPERATING_PROJECTION_ROW_STATUS_LABELS[value]
 }));
 const operatingProjectionExportBusy = ref(false);
 const operatingProjectionExportError = ref("");
 const operatingProjectionExportMessage = ref("");
 const operatingProjectionExportProjectId = ref("");
-let resolvePendingExpenseLeave: ((decision: boolean) => void) | null = null;
-
-const operatingProjectionExportOptions: Array<{
-  label: string;
-  value: OperatingProjectionExportKind;
-}> = [
-  { label: "项目经营台账明细", value: "project_operating_ledger_detail" },
-  { label: "施工企业资金核对", value: "construction_enterprise_funds_reconciliation" },
-  { label: "公司项目资金分户账", value: "company_project_funds_subledger" },
-  { label: "应收应付现金流明细", value: "receivable_payable_cashflow_detail" },
-  { label: "历史接管覆盖与证据缺口", value: "takeover_coverage_evidence_gap" }
-];
 
 const expenseFormDirty = computed(
   () => projectExpenseFormSnapshot(expenseForm.value) !== expenseFormBaseline.value
 );
 const expenseLeaveGuard = useUnsavedChangesGuard({
   isDirty: expenseFormDirty,
-  confirmLeave: () => new Promise<boolean>((resolve) => {
-    resolvePendingExpenseLeave?.(false);
-    resolvePendingExpenseLeave = resolve;
-    expenseLeaveDialogVisible.value = true;
-  })
+  confirmLeave: () =>
+    new Promise<boolean>((resolve) => {
+      resolvePendingExpenseLeave?.(false);
+      resolvePendingExpenseLeave = resolve;
+      expenseLeaveDialogVisible.value = true;
+    })
 });
 
-const summaryItems = computed(() => {
-  const counts = overview.value?.counts ?? { contracts: 0, settlements: 0, payments: 0 };
-  return [
-    { label: "合同", value: String(counts.contracts) },
-    { label: "结算", value: String(counts.settlements) },
-    { label: "付款", value: String(counts.payments) },
-    { label: "可用资金", value: formatCents(overview.value?.cash.availableFundsCents ?? null) }
-  ];
-});
+const summaryItems = computed(() => buildSummaryItems(overview.value));
+const cockpitHeroKpis = computed(() => buildCockpitHeroKpis(overview.value));
+const cashWaterfall = computed(() => buildCashWaterfall(overview.value));
+const cashItems = computed(() => buildCashItems(overview.value));
+const businessItems = computed(() => buildBusinessItems(overview.value));
+const receivablePayableItems = computed(() => buildReceivablePayableItems(overview.value));
+const subjectFundsItems = computed(() => buildSubjectFundsItems(overview.value));
+const profitAndLossItems = computed(() => buildProfitAndLossItems(overview.value));
+const evidenceItems = computed(() => buildEvidenceItems(overview.value));
+const executiveSummaryItems = computed(() => buildExecutiveSummaryItems(executiveOverview.value));
 
 const projectSelectOptions = computed(() =>
   projects.value.map((project) => ({
@@ -1856,8 +1429,7 @@ const affiliateSettlementSelectOptions = computed(() =>
     .filter(
       (settlement) =>
         !receiptForm.value.affiliateCompanyContractId ||
-        settlement.affiliateCompanyContractId ===
-          receiptForm.value.affiliateCompanyContractId
+        settlement.affiliateCompanyContractId === receiptForm.value.affiliateCompanyContractId
     )
     .map((settlement) => ({
       label: `${settlement.periodLabel} · ${settlement.counterpartyName} · ${formatCents(settlement.amountCents)}`,
@@ -1884,12 +1456,10 @@ const invoiceRecordSelectOptions = computed(() => {
 });
 
 const upstreamSettlementSelectOptions = computed(() =>
-  (upstreamFundReferenceOptions.value?.upstreamSettlements ?? []).map(
-    (settlement) => ({
-      label: `${settlement.periodLabel} · ${settlement.approvingPartyName} · ${formatCents(settlement.approvedAmountCents)}`,
-      value: settlement.id
-    })
-  )
+  (upstreamFundReferenceOptions.value?.upstreamSettlements ?? []).map((settlement) => ({
+    label: `${settlement.periodLabel} · ${settlement.approvingPartyName} · ${formatCents(settlement.approvedAmountCents)}`,
+    value: settlement.id
+  }))
 );
 
 const receiptEntryOptionsByField = computed(() => ({
@@ -1941,15 +1511,48 @@ const projectBusinessEntries = computed(() =>
 );
 
 const projectExpenseRows = computed<ProjectExpenseRow[]>(() => projectExpenses.value?.rows ?? []);
-const upstreamFundRows = computed<ProjectUpstreamFundFactReadModel[]>(
-  () => upstreamFundFacts.value
-);
+const upstreamFundRows = computed<ProjectUpstreamFundFactReadModel[]>(() => upstreamFundFacts.value);
+
 const upstreamFundConfirmationDescription = computed(() => {
   const fact = selectedUpstreamFundFact.value;
   if (!fact) return "";
   return fact.basisType === "oral"
     ? `该记录只有口头通知。财务主管确认后将冻结本人当前手写签名；${fact.factTypeLabel} ${formatCents(fact.amountCents)}。`
     : `确认后将冻结本人当前手写签名，且该事实只能通过追加更正或反向处理；${fact.factTypeLabel} ${formatCents(fact.amountCents)}。`;
+});
+
+const upstreamFundConfirmFacts = computed<SensitiveActionFact[]>(() => {
+  const fact = selectedUpstreamFundFact.value;
+  if (!fact) return [];
+  return [
+    { label: "资金类型", value: fact.factTypeLabel },
+    { label: "依据方式", value: fact.basisType === "oral" ? "口头通知" : "书面依据" },
+    { label: "确认金额", value: formatCents(fact.amountCents), emphasis: true }
+  ];
+});
+
+const operatingExportConfirmFacts = computed<SensitiveActionFact[]>(() => {
+  const kindLabel =
+    operatingProjectionExportOptions.find((item) => item.value === operatingProjectionExportKind.value)
+      ?.label ?? operatingProjectionExportKind.value;
+  const projectLabel = overview.value?.project.name || selectedProjectName.value || "当前项目";
+  const facts: SensitiveActionFact[] = [
+    { label: "所属项目", value: projectLabel },
+    { label: "导出报表", value: kindLabel, emphasis: true }
+  ];
+  if (operatingExportFrom.value || operatingExportTo.value) {
+    facts.push({
+      label: "业务期间",
+      value: `${operatingExportFrom.value || "不限"} 至 ${operatingExportTo.value || "不限"}`
+    });
+  }
+  if (operatingExportStatus.value) {
+    facts.push({
+      label: "业务状态",
+      value: OPERATING_PROJECTION_ROW_STATUS_LABELS[operatingExportStatus.value]
+    });
+  }
+  return facts;
 });
 
 function projectExpenseViewCount(view: "formal_ledger" | "ended") {
@@ -1984,29 +1587,100 @@ const visibleExpenseTypeOptions = computed(() =>
 );
 
 const canManageProjects = computed(
-  () => auth.user?.globalRoleKeys.some((role) => role === "chairman" || role === "comprehensive_director" || role === "general_manager" || role === "deputy_general_manager") ?? false
+  () =>
+    auth.user?.globalRoleKeys.some(
+      (role) =>
+        role === "chairman" ||
+        role === "comprehensive_director" ||
+        role === "general_manager" ||
+        role === "deputy_general_manager"
+    ) ?? false
 );
 
 const canManageProjectEntities = computed(
-  () => auth.user?.globalRoleKeys.some((role) => role === "chairman" || role === "comprehensive_director") ?? false
+  () =>
+    auth.user?.globalRoleKeys.some(
+      (role) => role === "chairman" || role === "comprehensive_director"
+    ) ?? false
 );
 
 const canViewExecutiveOverview = computed(
-  () =>
-    auth.user?.globalRoleKeys.some((role) => GLOBAL_PROJECT_OVERVIEW_ROLE_KEYS.has(role)) ?? false
+  () => auth.user?.globalRoleKeys.some((role) => GLOBAL_PROJECT_OVERVIEW_ROLE_KEYS.has(role)) ?? false
 );
 
 const ownerSettlementVisible = ref(false);
+const ownerSettlementConfirmVisible = ref(false);
+const ownerSettlementConfirmError = ref("");
 const ownerSettlementProject = ref("");
 const ownerSettlementError = ref("");
 const ownerSettlementSubmitting = ref(false);
-const ownerSettlementForm = reactive({ ownerName: "", settledAt: "", amountYuan: "", file: null as File | null });
+const ownerSettlementVoucherFiles = ref<UploadFile[]>([]);
+const ownerSettlementForm = reactive({
+  ownerName: "",
+  settledAt: "",
+  amountYuan: "",
+  file: null as File | null
+});
 const ownerSettlementAttempts = reactive(new Map<string, RecordProjectOwnerSettlementPayload>());
-const pendingOwnerSettlement = computed(() => ownerSettlementAttempts.get(JSON.stringify([auth.user?.id, ownerSettlementProject.value])));
-const ownerSettlementFormLocked = computed(() => ownerSettlementSubmitting.value || !!pendingOwnerSettlement.value);
-const canOpenOwnerSettlement = computed(() => auth.user?.roleKeys.some(role =>
-  role === "comprehensive_director" || role === "finance_accountant" || role === "finance_director"
-) ?? false);
+const pendingOwnerSettlement = computed(() =>
+  ownerSettlementAttempts.get(JSON.stringify([auth.user?.id, ownerSettlementProject.value]))
+);
+const ownerSettlementFormLocked = computed(
+  () => ownerSettlementSubmitting.value || Boolean(pendingOwnerSettlement.value)
+);
+const canOpenOwnerSettlement = computed(
+  () =>
+    auth.user?.roleKeys.some(
+      (role) =>
+        role === "comprehensive_director" ||
+        role === "finance_accountant" ||
+        role === "finance_director"
+    ) ?? false
+);
+
+const ownerSettlementConfirmFacts = computed<SensitiveActionFact[]>(() => {
+  const facts: SensitiveActionFact[] = [];
+  const projectLabel = overview.value?.project.name || selectedProjectName.value;
+  if (projectLabel) facts.push({ label: "所属项目", value: projectLabel });
+  if (ownerSettlementForm.ownerName.trim()) {
+    facts.push({ label: "业主名称", value: ownerSettlementForm.ownerName.trim() });
+  }
+  if (ownerSettlementForm.settledAt) {
+    facts.push({ label: "结算日期", value: ownerSettlementForm.settledAt });
+  }
+  if (ownerSettlementForm.amountYuan.trim()) {
+    facts.push({
+      label: "结算金额",
+      value: `¥${ownerSettlementForm.amountYuan.trim()}`,
+      emphasis: true
+    });
+  }
+  if (ownerSettlementForm.file?.name) {
+    facts.push({ label: "结算凭证", value: ownerSettlementForm.file.name });
+  }
+  return facts;
+});
+
+function extractUploadRequestKeys(files: readonly UploadFile[]): string[] {
+  return files
+    .map((file) => (file.raw as (File & { uploadRequestKey?: string }) | undefined)?.uploadRequestKey)
+    .filter((id): id is string => typeof id === "string" && id.length > 0);
+}
+
+function handleOwnerSettlementVoucherFilesChange(files: UploadFile[]) {
+  ownerSettlementVoucherFiles.value = files;
+  ownerSettlementForm.file = files[0]?.raw instanceof File ? files[0].raw : null;
+}
+
+function handleReceiptVoucherFilesChange(files: UploadFile[]) {
+  receiptVoucherFiles.value = files;
+  receiptForm.value.voucherFile = files[0]?.raw instanceof File ? files[0].raw : null;
+}
+
+function handleExpenseAttachmentFilesChange(files: UploadFile[]) {
+  expenseAttachmentFiles.value = files;
+  expenseForm.value.attachmentFile = files[0]?.raw instanceof File ? files[0].raw : null;
+}
 
 async function openOwnerSettlement() {
   const projectId = selectedProjectId.value;
@@ -2018,17 +1692,57 @@ async function openOwnerSettlement() {
     ownerSettlementProject.value = projectId;
     const pending = pendingOwnerSettlement.value;
     Object.assign(ownerSettlementForm, {
-      ownerName: pending?.ownerName ?? "", settledAt: pending?.settledAt ?? "",
-      amountYuan: pending?.amountYuan ?? "", file: null
+      ownerName: pending?.ownerName ?? "",
+      settledAt: pending?.settledAt ?? "",
+      amountYuan: pending?.amountYuan ?? "",
+      file: null
     });
+    ownerSettlementVoucherFiles.value = [];
     ownerSettlementError.value = pending ? "上次结果仍待核对，请重试原登记。" : "";
+    ownerSettlementConfirmError.value = "";
     ownerSettlementVisible.value = true;
   } catch (error) {
     message.value = formatUnknownApiError(error, "当前项目不能登记业主结算");
   }
 }
 
-async function recordOwnerSettlementWithCapability(projectId: string, body: RecordProjectOwnerSettlementPayload) {
+function openOwnerSettlementConfirm() {
+  if (ownerSettlementSubmitting.value) return;
+  ownerSettlementError.value = "";
+  ownerSettlementConfirmError.value = "";
+  if (!pendingOwnerSettlement.value) {
+    const ownerName = ownerSettlementForm.ownerName.trim();
+    const settledAt = ownerSettlementForm.settledAt;
+    const file = ownerSettlementForm.file;
+    const amountYuan = normalizeBusinessAmount(ownerSettlementForm.amountYuan.trim(), {
+      allowNegative: true
+    });
+    if (!ownerName || !settledAt || !file || !amountYuan || amountYuan === "0.0000") {
+      ownerSettlementError.value = "请填写业主、结算日期和非零金额，并上传凭证。";
+      return;
+    }
+  }
+  ownerSettlementConfirmVisible.value = true;
+}
+
+async function confirmOwnerSettlement(values: { password: string }) {
+  ownerSettlementConfirmError.value = "";
+  ownerSettlementSubmitting.value = true;
+  try {
+    await auth.verifyUnlockPassword(values.password);
+  } catch (error) {
+    ownerSettlementConfirmError.value = formatUnknownApiError(error, "登录密码核验失败");
+    ownerSettlementSubmitting.value = false;
+    return;
+  }
+  ownerSettlementSubmitting.value = false;
+  await submitOwnerSettlement();
+}
+
+async function recordOwnerSettlementWithCapability(
+  projectId: string,
+  body: RecordProjectOwnerSettlementPayload
+) {
   const capability = await fetchProjectOwnerSettlementCapability(projectId);
   const matchesRequestedProject = capability.projectId === projectId;
   if (!matchesRequestedProject) throw new Error("项目已变化，请刷新后重试");
@@ -2037,7 +1751,11 @@ async function recordOwnerSettlementWithCapability(projectId: string, body: Reco
   return recordProjectOwnerSettlement(projectId, body);
 }
 
-async function uploadOwnerSettlementFileWithCapability(projectId: string, file: File, idempotencyKey: string) {
+async function uploadOwnerSettlementFileWithCapability(
+  projectId: string,
+  file: File,
+  idempotencyKey: string
+) {
   const capability = await fetchProjectOwnerSettlementCapability(projectId);
   const matchesRequestedProject = capability.projectId === projectId;
   if (!matchesRequestedProject) throw new Error("项目已变化，请刷新后重试");
@@ -2054,10 +1772,6 @@ function openOwnerPayment() {
   activeTab.value = "operations";
 }
 
-function selectOwnerSettlementVoucher(event: Event) {
-  ownerSettlementForm.file = (event.target as HTMLInputElement).files?.[0] ?? null;
-}
-
 async function submitOwnerSettlement() {
   const projectId = ownerSettlementProject.value;
   const actorId = auth.user?.id;
@@ -2072,9 +1786,12 @@ async function submitOwnerSettlement() {
       const ownerName = ownerSettlementForm.ownerName.trim();
       const settledAt = ownerSettlementForm.settledAt;
       const file = ownerSettlementForm.file;
-      const amountYuan = normalizeBusinessAmount(ownerSettlementForm.amountYuan.trim(), { allowNegative: true });
+      const amountYuan = normalizeBusinessAmount(ownerSettlementForm.amountYuan.trim(), {
+        allowNegative: true
+      });
       if (!ownerName || !settledAt || !file || !amountYuan || amountYuan === "0.0000") {
         ownerSettlementError.value = "请填写业主、结算日期和非零金额，并上传凭证。";
+        ownerSettlementConfirmVisible.value = false;
         return;
       }
       const idempotencyKey = crypto.randomUUID();
@@ -2085,15 +1802,26 @@ async function submitOwnerSettlement() {
     }
     await recordOwnerSettlementWithCapability(projectId, submission);
     ownerSettlementAttempts.delete(attemptKey);
+    const confirmedIds = extractUploadRequestKeys(ownerSettlementVoucherFiles.value);
+    ownerSettlementVoucherFiles.value = [];
+    void ownerSettlementPickerRef.value?.removeConfirmed(confirmedIds);
+    ownerSettlementConfirmVisible.value = false;
     ownerSettlementVisible.value = false;
     if (actorId === auth.user?.id && projectId === selectedProjectId.value) await loadOverview();
   } catch (error) {
-    if (!previousAttempt && error instanceof Error && "status" in error &&
-      (error.status === 400 || error.status === 403 || error.status === 404)) {
+    if (
+      !previousAttempt &&
+      error instanceof Error &&
+      "status" in error &&
+      (error.status === 400 || error.status === 403 || error.status === 404)
+    ) {
       ownerSettlementAttempts.delete(attemptKey);
     }
-    ownerSettlementError.value = formatUnknownApiError(error, "业主结算登记失败");
-    if (ownerSettlementAttempts.has(attemptKey)) ownerSettlementError.value += " 请重试原登记核对结果。";
+    const errText = formatUnknownApiError(error, "业主结算登记失败");
+    ownerSettlementError.value = ownerSettlementAttempts.has(attemptKey)
+      ? `${errText} 请重试原登记核对结果。`
+      : errText;
+    ownerSettlementConfirmError.value = ownerSettlementError.value;
   } finally {
     ownerSettlementSubmitting.value = false;
   }
@@ -2149,7 +1877,6 @@ const canReadProjectOverview = computed(
       ].includes(role)
     ) ?? false
 );
-
 const canReadProjectExpenseLedger = computed(
   () =>
     auth.user?.roleKeys.some((role) =>
@@ -2166,7 +1893,6 @@ const canReadProjectExpenseLedger = computed(
       ].includes(role)
     ) ?? false
 );
-
 const canCreateProjectExpense = computed(() => false);
 const canRequestCostAttribution = computed(
   () =>
@@ -2178,128 +1904,6 @@ const canReviewCostAttribution = computed(
   () => auth.user?.roleKeys.includes("finance_director") ?? false
 );
 
-function parseCentsBigInt(value: string | null | undefined): bigint {
-  if (!value) return 0n;
-  try {
-    const parsed = BigInt(value);
-    return parsed > 0n ? parsed : 0n;
-  } catch {
-    return 0n;
-  }
-}
-
-const cockpitHeroKpis = computed(() => {
-  const cur = overview.value;
-  if (!cur) return [];
-  const cash = cur.cash;
-  const business = cur.business;
-  const proj = cur.operatingProjection;
-  const lockedCents = (
-    parseCentsBigInt(proj.restrictions.necessaryExpenseReserveCents) +
-    parseCentsBigInt(proj.restrictions.projectDisputedFundsCents) +
-    parseCentsBigInt(proj.restrictions.estimatedClearingExpenseCents)
-  ).toString();
-  const grossProfitText = business.grossProfitYuan
-    ? `¥${business.grossProfitYuan}`
-    : formatCents(business.grossProfitCents ?? null);
-  const incomeText = business.operatingIncomeYuan
-    ? `¥${business.operatingIncomeYuan}`
-    : formatCents(business.operatingIncomeCents ?? null);
-  const nonOpIncomeText = formatNonOperatingIncome(business);
-  const hasNonOpIncome =
-    parseCentsBigInt(business.nonOperatingIncomeCents ?? proj.operating.nonOperatingIncomeCents ?? "0") !== 0n;
-  const costText = business.operatingCostYuan
-    ? `¥${business.operatingCostYuan}`
-    : formatCents(business.operatingCostCents ?? null);
-  return [
-    {
-      label: "项目可用现金",
-      value: formatCents(cash.availableFundsCents ?? null),
-      meta: `实际到账 ${formatCents(cash.actualReceiptsCents ?? null)} · 已实付 ${formatCents(cash.actualPaidCents ?? "0")}`,
-      tone: "brand"
-    },
-    {
-      label: "当前经营毛利",
-      value: grossProfitText,
-      meta: hasNonOpIncome
-        ? `经营收入 ${incomeText} · 营业外收入 ${nonOpIncomeText} · 经营成本 ${costText}`
-        : `经营收入 ${incomeText} · 经营成本 ${costText}`,
-      tone: ""
-    },
-    {
-      label: "可分配利润上限",
-      value: formatCents(proj.distribution.currentDistributableProfitCents ?? null),
-      meta: `预留与争议锁定 ${formatCents(lockedCents)}`,
-      tone: ""
-    },
-    {
-      label: "下游应付余额",
-      value: formatCents(proj.operating.payableCents ?? null),
-      meta: `审批中 ${formatCents(cash.approvalPendingOccupancyCents ?? null)} · 待付 ${formatCents(cash.approvedPendingPaymentCents ?? null)}`,
-      tone: ""
-    }
-  ];
-});
-
-const cashWaterfall = computed(() => {
-  const cur = overview.value;
-  if (!cur) {
-    return { total: 0, paidPct: 0, lockedPct: 0, freePct: 0, baseLabel: "—", paidLabel: "—", lockedLabel: "—", freeLabel: "—" };
-  }
-  const paid = parseCentsBigInt(cur.cash.actualPaidCents);
-  const locked =
-    parseCentsBigInt(cur.operatingProjection.restrictions.necessaryExpenseReserveCents) +
-    parseCentsBigInt(cur.operatingProjection.restrictions.projectDisputedFundsCents) +
-    parseCentsBigInt(cur.operatingProjection.restrictions.estimatedClearingExpenseCents);
-  const free = parseCentsBigInt(cur.cash.availableFundsCents);
-  const sum = paid + locked + free;
-  if (sum <= 0n) {
-    return { total: 0, paidPct: 0, lockedPct: 0, freePct: 0, baseLabel: "¥0.00", paidLabel: "¥0.00", lockedLabel: "¥0.00", freeLabel: "¥0.00" };
-  }
-  const paidPct = Number((paid * 100n) / sum);
-  const lockedPct = Number((locked * 100n) / sum);
-  const freePct = Math.max(0, 100 - paidPct - lockedPct);
-  return {
-    total: Number(sum),
-    paidPct,
-    lockedPct,
-    freePct,
-    baseLabel: formatCents(cur.cash.actualReceiptsCents ?? sum.toString()),
-    paidLabel: formatCents(paid.toString()),
-    lockedLabel: formatCents(locked.toString()),
-    freeLabel: formatCents(free.toString())
-  };
-});
-
-const OPERATING_LABEL_GLOSSARY_MAP: Record<string, string> = {
-  可用资金: "经营净现金流",
-  已实付: "实付净额",
-  审批中预占: "在途占用",
-  已批待付款: "已批待付",
-  已批待付: "已批待付",
-  生效合同额: "含税合同额",
-  "对上合同额（内部往来，不并入下游合同额）": "表外对上合同",
-  生效结算额: "累计生效结算",
-  结算可付额: "可付余额",
-  未结算业主预付款: "暂付款",
-  必要费用准备: "必要费用准备",
-  垫资本金: "垫资本金",
-  应付未付: "应付未付"
-};
-
-function glossaryTermForOperatingLabel(label: string): string | undefined {
-  return OPERATING_LABEL_GLOSSARY_MAP[label];
-}
-
-const VALID_OPERATING_TABS = new Set([
-  "overview",
-  "contracts",
-  "operations",
-  "affiliate-business",
-  "close-profit",
-  "settings"
-]);
-
 function syncOperatingRouteQuery(projectId: string, tab: string) {
   const nextQuery = { ...route.query } as Record<string, unknown>;
   if (projectId) nextQuery.projectId = projectId;
@@ -2309,211 +1913,17 @@ function syncOperatingRouteQuery(projectId: string, tab: string) {
   } else {
     delete nextQuery.tab;
   }
-  const sameProject = (typeof route.query.projectId === "string" ? route.query.projectId : "") === (projectId || "");
+  const sameProject =
+    (typeof route.query.projectId === "string" ? route.query.projectId : "") === (projectId || "");
   const sameTab =
     (typeof route.query.tab === "string" ? route.query.tab : "") ===
     (tab && tab !== "overview" && VALID_OPERATING_TABS.has(tab) ? tab : "");
   if (sameProject && sameTab) return;
-  void router.replace({ path: route.path, query: nextQuery as Record<string, string>, hash: route.hash });
-}
-
-const cashItems = computed(() => {
-  const cash = overview.value?.cash;
-  return [
-    { label: "我方实际到账", value: formatCents(cash?.actualReceiptsCents ?? null) },
-    { label: "已确认施工企业拨款", value: formatCents(cash?.affiliateRemittanceCents ?? null) },
-    { label: "历史收款口径", value: formatCents(cash?.legacyReceiptsCents ?? null) },
-    { label: "供应商退款", value: formatCents(cash?.supplierRefundsCents ?? null) },
-    { label: "可用资金", value: formatCents(cash?.availableFundsCents ?? null) },
-    { label: "已实付", value: formatCents(cash?.actualPaidCents ?? "0") },
-    { label: "审批中预占", value: formatCents(cash?.approvalPendingOccupancyCents ?? null) },
-    { label: "已批待付款", value: formatCents(cash?.approvedPendingPaymentCents ?? null) },
-    { label: "财务已记出账", value: formatCents(cash?.financeRecordedOutflowCents ?? null) }
-  ];
-});
-
-const businessItems = computed(() => {
-  const business = overview.value?.business;
-  const upstream = overview.value?.upstreamFunds;
-  const owner = overview.value?.ownerBalance;
-  const showUpwardContractAmount = hasUpwardContractCommitment(business);
-  return [
-    {
-      label: "生效合同额",
-      value: formatV2ContractAmount({
-        amountYuan: business?.effectiveContractAmountYuan,
-        knownAmountYuan: business?.knownEffectiveContractAmountYuan,
-        unknownCount: business?.unknownContractCount,
-        fallbackCents: business?.effectiveContractAmountCents ?? "0"
-      })
-    },
-    ...(showUpwardContractAmount
-      ? [
-          {
-            label: "对上合同额（内部往来，不并入下游合同额）",
-            value: formatV2ContractAmount({
-              amountYuan: business?.upwardContractAmountYuan,
-              knownAmountYuan: business?.upwardKnownContractAmountYuan,
-              unknownCount: business?.upwardUnknownContractCount
-            })
-          }
-        ]
-      : []),
-    { label: "生效结算额", value: formatCents(business?.effectiveSettlementAmountCents ?? null) },
-    { label: "结算可付额", value: formatCents(business?.payableSettlementAmountCents ?? null) },
-    { label: "业主已结算", value: owner ? `¥${owner.settlementYuan}` : "暂无数据" },
-    { label: "业主已付", value: owner ? `¥${owner.receivedYuan}` : formatCents(upstream?.ownerPaymentCents ?? null) },
-    { label: "业主未付", value: owner ? `¥${owner.outstandingYuan}` : "暂无数据" },
-    { label: "未结算业主预付款", value: owner ? `¥${owner.advanceYuan}` : "暂无数据" },
-    { label: "施工企业扣款", value: formatCents(upstream?.affiliateDeductionCents ?? null) },
-    { label: "待核对到账差额", value: formatCents(upstream?.unreconciledReceiptDifferenceCents ?? null) },
-    { label: "经营收入", value: business?.operatingIncomeYuan ? `¥${business.operatingIncomeYuan}` : formatCents(business?.operatingIncomeCents ?? null) },
-    { label: "营业外收入（其他收入）", value: formatNonOperatingIncome(business) },
-    {
-      label: "施工企业已付金额（与项目对外支付不可相加）",
-      value: formatCents(overview.value?.constructionEnterprisePaid?.paidCents ?? null)
-    },
-    {
-      label: "项目对外支付（施工企业直接付下游 + 我方付下游）",
-      value: formatCents(business?.projectExternalPaidCents ?? null)
-    },
-    {
-      label: "施工企业超付提示",
-      value: formatCents(overview.value?.constructionEnterprisePaid?.overpaidCents ?? "0")
-    },
-    { label: "经营成本", value: business?.operatingCostYuan ? `¥${business.operatingCostYuan}` : formatCents(business?.operatingCostCents ?? null) },
-    { label: "毛利", value: business?.grossProfitYuan ? `¥${business.grossProfitYuan}` : formatCents(business?.grossProfitCents ?? null) }
-  ];
-});
-
-function formatReceivable(yuan: string | null | undefined, cents: string | null | undefined) {
-  if (yuan !== undefined) return yuan === null ? "暂无数据" : `¥${yuan}`;
-  return formatCents(cents ?? null);
-}
-
-const receivablePayableItems = computed(() => {
-  const operating = overview.value?.operatingProjection.operating;
-  const attribution = overview.value?.operatingProjection.costAttribution;
-  return [
-    { label: "已确认收入", value: formatCents(operating?.confirmedIncomeCents ?? null) },
-    { label: "营业外收入（其他收入）", value: formatNonOperatingIncome(operating) },
-    { label: "已确认成本", value: operating?.confirmedCostYuan ? `¥${operating.confirmedCostYuan}` : formatCents(operating?.confirmedCostCents ?? null) },
-    ...(overview.value?.operatingProjection.relationshipTotals ?? []).filter((row) => ["inside", "outside", "unclassified", "non_contract"].includes(row.relationship)).map((row) => ({ label: `${row.label}确认成本`, value: row.confirmedCostYuan != null ? `¥${row.confirmedCostYuan}` : formatCents(row.confirmedCostCents) })),
-    { label: "对上内部应收（项目合并抵销）", value: formatReceivable(operating?.internalReceivableYuan, operating?.internalReceivableCents) },
-    ...(overview.value?.operatingProjection.costAttribution?.byBearingCompany ?? []).map((row) => ({
-      label: `${row.name ?? "成本承担公司"}确认成本`,
-      value: row.costYuan != null ? `¥${row.costYuan}` : formatCents(row.costCents)
-    })),
-    {
-      label: "待归属成本（承担公司未明）",
-      value: attribution?.unattributedCostYuan != null ? `¥${attribution.unattributedCostYuan}` : formatCents(attribution?.unattributedCostCents ?? null)
-    },
-    {
-      label: "公共现金支付成本",
-      value: formatCents(overview.value?.operatingProjection.costAttribution?.publicCashCostCents ?? null)
-    },
-    { label: "业主及其他应收", value: formatReceivable(operating?.receivableYuan, operating?.receivableCents) },
-    { label: "下游及其他应付", value: formatCents(operating?.payableCents ?? null) }
-  ];
-});
-
-const subjectFundsItems = computed(() => {
-  const funds = overview.value?.operatingProjection.actualFunds;
-  const restrictions = overview.value?.operatingProjection.restrictions;
-  return [
-    { label: "施工企业账上项目资金", value: formatCents(funds?.constructionEnterpriseFundsCents ?? null) },
-    { label: "我方公司持有项目资金", value: formatCents(funds?.companyProjectFundsCents ?? null) },
-    { label: "我方公司为项目垫资", value: formatCents(funds?.companyAdvanceForProjectCents ?? null) },
-    { label: "施工企业冻结资金", value: formatCents(restrictions?.constructionEnterpriseFrozenFundsCents ?? null) },
-    { label: "必要费用准备", value: formatCents(restrictions?.necessaryExpenseReserveCents ?? null) },
-    { label: "一般争议资金", value: formatCents(restrictions?.projectDisputedFundsCents ?? null) }
-  ];
-});
-
-const profitIncomplete = computed(() => {
-  const projection = overview.value?.operatingProjection;
-  return (
-    projection?.integrity.moneyComplete === false ||
-    projection?.profitAndLoss.finalConfirmable === false
-  );
-});
-
-const profitAndLossItems = computed(() => {
-  const profit = overview.value?.operatingProjection.profitAndLoss;
-  const distribution = overview.value?.operatingProjection.distribution;
-  const currentProfitCents = profit?.currentOperatingProfitCents ?? null;
-  const currentProfitYuan = profit?.currentOperatingProfitYuan;
-  const knownCurrentProfit = currentProfitCents !== null || currentProfitYuan != null;
-  const currentProfit = currentProfitCents === null && currentProfitYuan
-    ? `¥${currentProfitYuan}`
-    : formatCents(currentProfitCents);
-  return [
-    {
-      label: knownCurrentProfit && profitIncomplete.value
-        ? "当前经营盈亏（已知数，资料待补充）"
-        : "当前经营盈亏",
-      value: !knownCurrentProfit
-        ? "暂不可确认（资料待核对）"
-        : profitIncomplete.value
-          ? `${currentProfit}（已知数，不作为最终利润）`
-          : currentProfit
-    },
-    { label: "预计待清算费用", value: formatCents(profit?.estimatedClearingExpenseCents ?? null) },
-    { label: "当前预计盈亏", value: formatCents(profit?.currentEstimatedProfitCents ?? null) },
-    {
-      label: "最终确认盈亏",
-      value: profit?.finalConfirmable === false
-        ? "暂不可确认（资料待补充）"
-        : formatCents(profit?.finalConfirmedProfitCents ?? null)
-    },
-    { label: "当前可分配利润", value: formatCents(distribution?.currentDistributableProfitCents ?? null) }
-  ];
-});
-
-const evidenceItems = computed(() => {
-  const projection = overview.value?.operatingProjection;
-  const evidence = projection?.evidence;
-  const gapFactCount = evidence?.C.factCount ?? 0;
-  return [
-    { label: "统计截止日", value: projection?.asOf.businessDate ?? "—" },
-    { label: "完整性", value: projection?.integrity.statusLabel ?? "—" },
-    { label: "对账关系", value: projection?.restrictions.relationshipCompletenessLabel ?? "—" },
-    { label: "已入账经营事实", value: formatOperatingEvidenceSummary([evidence?.A, evidence?.B]) },
-    ...(gapFactCount > 0
-      ? [{ label: "历史待补齐事项", value: formatOperatingEvidenceSummary([evidence?.C]) }]
-      : [])
-  ];
-});
-
-const executiveSummaryItems = computed(() => {
-  const summary = executiveOverview.value?.summary;
-  return [
-    { label: "项目数", value: String(summary?.projectCount ?? 0) },
-    {
-      label: "生效合同额",
-      value: formatV2ContractAmount({
-        amountYuan: summary?.contractAmountYuan,
-        knownAmountYuan: summary?.knownContractAmountYuan,
-        unknownCount: summary?.unknownContractCount,
-        fallbackCents: summary?.contractAmountCents ?? null,
-        emptyText: "—"
-      })
-    },
-    { label: "生效结算额", value: formatExecutiveMoneyCents(summary?.settlementAmountCents ?? null) },
-    { label: "结算可付额", value: formatExecutiveMoneyCents(summary?.payableAmountCents ?? null) },
-    { label: "实际收款", value: formatExecutiveMoneyCents(summary?.actualReceiptsCents ?? null) },
-    { label: "供应商退款", value: formatExecutiveMoneyCents(summary?.supplierRefundsCents ?? null) },
-    { label: "已实付", value: formatExecutiveMoneyCents(summary?.actualPaidCents ?? null) },
-    { label: "已批待付", value: formatExecutiveMoneyCents(summary?.approvedPendingPaymentCents ?? null) },
-    { label: "可用资金", value: formatExecutiveMoneyCents(summary?.availableFundsCents ?? null) },
-    { label: "数据缺口", value: `${summary?.dataGapCount ?? 0} 项` }
-  ];
-});
-
-function contractDrilldownRowClassName({ row }: { row: Record<string, unknown> }): string {
-  return isContractDrilldownUpward(row as unknown as ProjectContractDrilldownRowReadModel)
-    ? "drilldown-row--upward"
-    : "";
+  void router.replace({
+    path: route.path,
+    query: nextQuery as Record<string, string>,
+    hash: route.hash
+  });
 }
 
 const visitedTabs = ref<Set<string>>(new Set(["overview"]));
@@ -2549,7 +1959,8 @@ watch(
   ([rawProjectId, rawTab]) => {
     if (loadingProjects.value || projectSwitching.value) return;
     const requestedTab = typeof rawTab === "string" ? rawTab.trim() : "";
-    const resolvedTab = requestedTab && VALID_OPERATING_TABS.has(requestedTab) ? requestedTab : "overview";
+    const resolvedTab =
+      requestedTab && VALID_OPERATING_TABS.has(requestedTab) ? requestedTab : "overview";
     if (resolvedTab !== activeTab.value) {
       activeTab.value = resolvedTab;
     }
@@ -2566,7 +1977,11 @@ watch(
 
 onMounted(() => {
   void loadProjects();
-  if (!relationshipLedgerMounted.value && relationshipLedgerAnchor.value && typeof IntersectionObserver !== "undefined") {
+  if (
+    !relationshipLedgerMounted.value &&
+    relationshipLedgerAnchor.value &&
+    typeof IntersectionObserver !== "undefined"
+  ) {
     relationshipLedgerObserver = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
@@ -2582,6 +1997,7 @@ onMounted(() => {
     relationshipLedgerMounted.value = true;
   }
 });
+
 onBeforeUnmount(() => {
   overviewAbortController?.abort();
   overviewAbortController = null;
@@ -2597,7 +2013,7 @@ async function loadProjects() {
     projects.value = await fetchProjects();
     const requestedProject = typeof route.query.projectId === "string" ? route.query.projectId : "";
     selectedProjectId.value = requestedProject
-      ? projects.value.find(project => project.id === requestedProject)?.id ?? ""
+      ? projects.value.find((project) => project.id === requestedProject)?.id ?? ""
       : projects.value[0]?.id ?? "";
     const requestedTab = typeof route.query.tab === "string" ? route.query.tab.trim() : "";
     if (requestedTab && VALID_OPERATING_TABS.has(requestedTab)) {
@@ -2638,7 +2054,7 @@ async function loadProjects() {
 
 async function prepareProjectStatusChange() {
   if (expenseFormDirty.value) {
-    if (!await expenseLeaveGuard.requestClose()) return false;
+    if (!(await expenseLeaveGuard.requestClose())) return false;
     resetExpenseForm();
     expenseMessage.value = "";
   }
@@ -2656,10 +2072,7 @@ async function refreshProjectStatus() {
 }
 
 async function submitProject(values: Parameters<typeof createProject>[0]) {
-  if (!canManageProjects.value) {
-    return;
-  }
-
+  if (!canManageProjects.value) return;
   if (expenseFormDirty.value) {
     const confirmed = await expenseLeaveGuard.requestClose();
     if (!confirmed) return;
@@ -2675,7 +2088,8 @@ async function submitProject(values: Parameters<typeof createProject>[0]) {
     projects.value = nextProjects.some((project) => project.id === created.id)
       ? nextProjects
       : [...nextProjects, created];
-    selectedProjectId.value = projects.value.find((project) => project.id === created.id)?.id ?? created.id;
+    selectedProjectId.value =
+      projects.value.find((project) => project.id === created.id)?.id ?? created.id;
     loadedProjectId.value = selectedProjectId.value;
     projectCreateRevision.value += 1;
     syncSelectedProjectName();
@@ -2692,10 +2106,7 @@ async function submitProject(values: Parameters<typeof createProject>[0]) {
 }
 
 async function submitProjectName(name: string) {
-  if (projectUpdating.value || !canManageProjects.value || !selectedProjectId.value) {
-    return;
-  }
-
+  if (projectUpdating.value || !canManageProjects.value || !selectedProjectId.value) return;
   projectUpdating.value = true;
   projectMessage.value = "";
   try {
@@ -2716,9 +2127,7 @@ async function submitProjectName(name: string) {
   }
 }
 
-async function createProjectWithCapability(
-  body: Parameters<typeof createProject>[0]
-) {
+async function createProjectWithCapability(body: Parameters<typeof createProject>[0]) {
   const capability = await fetchProjectCreateCapability();
   const operationAllowed = capability.availableActions.includes("create_project");
   if (!operationAllowed) throw new Error("当前用户不能新增项目");
@@ -2757,8 +2166,6 @@ async function requestProjectChange(projectId: string) {
     return;
   }
 
-  // t-select updates v-model before emitting change. Restore the loaded project
-  // while the user decides so no request can run against the new project early.
   selectedProjectId.value = previousProjectId;
   syncSelectedProjectName();
   projectSwitching.value = true;
@@ -2797,9 +2204,10 @@ async function fetchReconciledProjectCloseProfitWorkbenchWithCapability(projectI
   const workbench = await fetchProjectCloseProfitWorkbench(projectId);
   const projection = workbench.projection;
   if (!projection) return workbench;
-  const hasProjectionDrift = workbench.stages.some((stage) =>
-    stage.currentVersion?.status === "completed" &&
-    stage.currentVersion.projectionFingerprint !== projection.fingerprint
+  const hasProjectionDrift = workbench.stages.some(
+    (stage) =>
+      stage.currentVersion?.status === "completed" &&
+      stage.currentVersion.projectionFingerprint !== projection.fingerprint
   );
   if (!hasProjectionDrift || !workbench.canReconcileImpacts) return workbench;
   await reconcileProjectCloseImpactsWithCapability(projectId, projection.fingerprint);
@@ -2956,7 +2364,8 @@ function go(path: string) {
 }
 
 function syncSelectedProjectName() {
-  selectedProjectName.value = projects.value.find((project) => project.id === selectedProjectId.value)?.name ?? "";
+  selectedProjectName.value =
+    projects.value.find((project) => project.id === selectedProjectId.value)?.name ?? "";
 }
 
 async function loadExecutiveOverview() {
@@ -2999,24 +2408,22 @@ function submitOperatingProjectionExport(values: { reason: string; password: str
   operatingProjectionExportBusy.value = true;
   operatingProjectionExportError.value = "";
   return downloadOperatingProjectionExport({
-      scopeKind: "project",
-      projectId,
-      exportKind: operatingProjectionExportKind.value,
-      occurredFrom: operatingExportFilters.value.occurredFrom,
-      occurredTo: operatingExportFilters.value.occurredTo,
-      rowStatus: operatingExportFilters.value.rowStatus,
-      confirmationPassword: values.password
-    })
+    scopeKind: "project",
+    projectId,
+    exportKind: operatingProjectionExportKind.value,
+    occurredFrom: operatingExportFilters.value.occurredFrom,
+    occurredTo: operatingExportFilters.value.occurredTo,
+    rowStatus: operatingExportFilters.value.rowStatus,
+    confirmationPassword: values.password
+  })
     .then(() => {
       operatingProjectionExportVisible.value = false;
+      operatingExportDialogVisible.value = false;
       operatingProjectionExportProjectId.value = "";
       operatingProjectionExportMessage.value = "CSV 已生成并开始下载。";
     })
     .catch((error: unknown) => {
-      operatingProjectionExportError.value = formatUnknownApiError(
-        error,
-        "导出经营汇总明细失败"
-      );
+      operatingProjectionExportError.value = formatUnknownApiError(error, "导出经营汇总明细失败");
     })
     .finally(() => {
       operatingProjectionExportBusy.value = false;
@@ -3029,17 +2436,16 @@ async function loadCostAttributions(projectId: string) {
     costAttribution.value = await fetchCostAttributions(projectId);
   } catch (error) {
     costAttribution.value = null;
-    costAttributionError.value = formatUnknownApiError(
-      error,
-      "读取成本归属失败"
-    );
+    costAttributionError.value = formatUnknownApiError(error, "读取成本归属失败");
   }
 }
 
 function openCostAttributionDialog(candidate: CostAttributionCandidate) {
+  costAttributionReview.value = null;
   costAttributionCandidate.value = candidate;
   costAttributionCompanyId.value = "";
   costAttributionReason.value = "";
+  costAttributionError.value = "";
   costAttributionDialogVisible.value = true;
 }
 
@@ -3061,15 +2467,14 @@ async function submitCostAttribution() {
       companyEntityId: costAttributionCompanyId.value,
       reason: costAttributionReason.value.trim(),
       idempotencyKey: crypto.randomUUID(),
-      ...(candidate.expenseCashCostLinkId ? { expenseCashCostLinkId: candidate.expenseCashCostLinkId } : {})
+      ...(candidate.expenseCashCostLinkId
+        ? { expenseCashCostLinkId: candidate.expenseCashCostLinkId }
+        : {})
     });
     costAttributionDialogVisible.value = false;
     await loadCostAttributions(projectId);
   } catch (error) {
-    costAttributionError.value = formatUnknownApiError(
-      error,
-      "发起成本归属确认失败"
-    );
+    costAttributionError.value = formatUnknownApiError(error, "发起成本归属确认失败");
   } finally {
     costAttributionBusy.value = false;
   }
@@ -3083,6 +2488,7 @@ function openCostAttributionReview(
   costAttributionReviewDecision.value = decision;
   costAttributionReviewReason.value = "";
   costAttributionReviewPassword.value = "";
+  costAttributionError.value = "";
   costAttributionDialogVisible.value = true;
 }
 
@@ -3095,7 +2501,10 @@ async function submitCostAttributionReview() {
     return;
   }
   const selfReview = row.requestedByUserId === auth.user?.id;
-  if (selfReview && (!costAttributionReviewReason.value.trim() || !costAttributionReviewPassword.value.trim())) {
+  if (
+    selfReview &&
+    (!costAttributionReviewReason.value.trim() || !costAttributionReviewPassword.value.trim())
+  ) {
     costAttributionError.value = "本人发起后自审须填写原因并确认本人密码";
     return;
   }
@@ -3115,10 +2524,7 @@ async function submitCostAttributionReview() {
     costAttributionReview.value = null;
     await loadCostAttributions(projectId);
   } catch (error) {
-    costAttributionError.value = formatUnknownApiError(
-      error,
-      "确认成本归属失败"
-    );
+    costAttributionError.value = formatUnknownApiError(error, "确认成本归属失败");
   } finally {
     costAttributionBusy.value = false;
   }
@@ -3280,8 +2686,7 @@ async function loadOverview() {
         participatingCompanyOptions.value = nextParticipatingCompanies.options;
         participatingCompanyError.value = nextParticipatingCompanies.error;
         upstreamFundReferenceOptions.value = nextUpstreamFundReferenceOptions.options;
-        upstreamFundReferenceOptionsError.value =
-          nextUpstreamFundReferenceOptions.error;
+        upstreamFundReferenceOptionsError.value = nextUpstreamFundReferenceOptions.error;
         receiptEntryDefinition.value = nextReceiptEntryDefinition.definition;
         receiptEntryDefinitionError.value = nextReceiptEntryDefinition.error;
         normalizeReceiptReferenceSelections();
@@ -3352,18 +2757,15 @@ async function loadMoreUpstreamFundFacts() {
     if (
       selectedProjectId.value !== projectId ||
       upstreamFundFactsNextCursor.value !== cursor
-    ) return;
+    ) {
+      return;
+    }
     const existingIds = new Set(upstreamFundFacts.value.map((fact) => fact.id));
-    upstreamFundFacts.value.push(
-      ...next.items.filter((fact) => !existingIds.has(fact.id))
-    );
+    upstreamFundFacts.value.push(...next.items.filter((fact) => !existingIds.has(fact.id)));
     upstreamFundFactsNextCursor.value = next.page.nextCursor;
   } catch (error) {
     if (selectedProjectId.value === projectId) {
-      upstreamFundFactsError.value = formatUnknownApiError(
-        error,
-        "读取更多上游资金明细失败"
-      );
+      upstreamFundFactsError.value = formatUnknownApiError(error, "读取更多上游资金明细失败");
     }
   } finally {
     if (selectedProjectId.value === projectId) {
@@ -3372,9 +2774,7 @@ async function loadMoreUpstreamFundFacts() {
   }
 }
 
-function handleFinancingQuotaUpdated(
-  nextWorkbench: ProjectFinancingQuotaWorkbenchReadModel
-) {
+function handleFinancingQuotaUpdated(nextWorkbench: ProjectFinancingQuotaWorkbenchReadModel) {
   if (nextWorkbench.project.id !== selectedProjectId.value) return;
   financingQuotaWorkbench.value = nextWorkbench;
   financingQuotaError.value = "";
@@ -3385,39 +2785,14 @@ const expenseSubmitDialogError = ref("");
 
 const expenseSubmitConfirmFacts = computed<SensitiveActionFact[]>(() => {
   const form = expenseForm.value;
-  const isSpotPurchase = form.expenseType === "spot_purchase";
-  const typeLabel = visibleExpenseTypeOptions.value.find((option) => option.value === form.expenseType)?.label ?? form.expenseType;
-  const projectLabel = overview.value?.project.name || projects.value.find((item) => item.id === selectedProjectId.value)?.name || "";
-  const facts: SensitiveActionFact[] = [];
-  if (projectLabel) facts.push({ label: "所属项目", value: projectLabel });
-  if (form.code.trim()) facts.push({ label: "支出单号", value: form.code.trim() });
-  facts.push({ label: "支出类型", value: typeLabel });
-  if (form.paymentSubject.trim()) {
-    facts.push({
-      label: isSpotPurchase ? "采购事项" : "付款主体",
-      value: form.paymentSubject.trim()
-    });
-  }
-  if (form.amountYuan.trim()) {
-    facts.push({
-      label: isSpotPurchase ? "预算金额" : "申请金额",
-      value: `¥${form.amountYuan.trim()}`,
-      emphasis: true
-    });
-  }
-  if (form.counterpartyName.trim()) {
-    facts.push({
-      label: isSpotPurchase ? "供应商" : "对方名称",
-      value: form.counterpartyName.trim()
-    });
-  }
-  if (form.reason.trim()) {
-    facts.push({
-      label: isSpotPurchase ? "采购用途" : "付款事由",
-      value: form.reason.trim()
-    });
-  }
-  return facts;
+  const typeLabel =
+    visibleExpenseTypeOptions.value.find((option) => option.value === form.expenseType)?.label ??
+    form.expenseType;
+  const projectLabel =
+    overview.value?.project.name ||
+    projects.value.find((item) => item.id === selectedProjectId.value)?.name ||
+    "";
+  return buildExpenseSubmitConfirmFacts({ form, typeLabel, projectLabel });
 });
 
 function openExpenseSubmitConfirm() {
@@ -3464,7 +2839,10 @@ async function submitProjectExpense() {
     const isSpotPurchase = form.expenseType === "spot_purchase";
     const paymentSubject = requiredText(form.paymentSubject, isSpotPurchase ? "采购事项" : "付款主体");
     const reason = requiredText(form.reason, isSpotPurchase ? "采购用途" : "付款事由");
-    const requestedAmountCents = parseYuanToCents(form.amountYuan, isSpotPurchase ? "预算金额" : "申请金额");
+    const requestedAmountCents = parseYuanToCents(
+      form.amountYuan,
+      isSpotPurchase ? "预算金额" : "申请金额"
+    );
     if (isSpotPurchase) {
       requiredText(form.counterpartyName, "供应商");
       if (!form.attachmentFile) {
@@ -3472,12 +2850,7 @@ async function submitProjectExpense() {
       }
     }
     const attachmentFileId = form.attachmentFile
-      ? (
-          await uploadProjectExpenseAttachmentWithCapability(
-            projectId,
-            form.attachmentFile
-          )
-        ).id
+      ? (await uploadProjectExpenseAttachmentWithCapability(projectId, form.attachmentFile)).id
       : undefined;
     await createProjectExpenseRequestWithCapability(projectId, {
       code,
@@ -3493,14 +2866,14 @@ async function submitProjectExpense() {
       counterpartyBankAccount: form.counterpartyBankAccount.trim() || undefined,
       attachmentFileId
     });
+    const confirmedIds = extractUploadRequestKeys(expenseAttachmentFiles.value);
+    expenseAttachmentFiles.value = [];
+    void expenseAttachmentPickerRef.value?.removeConfirmed(confirmedIds);
     expenseSubmitDialogVisible.value = false;
     expenseForm.value = createProjectExpenseForm(form.expenseType);
     syncExpenseFormBaseline();
     expenseLedgerView.value = "formal_ledger";
     expenseLedgerPage.value = 1;
-    if (expenseAttachmentInput.value) {
-      expenseAttachmentInput.value.value = "";
-    }
     await loadOverview();
     expenseMessageTone.value = "success";
     expenseMessage.value = "项目支出已提交审批，资金占用已刷新。";
@@ -3519,28 +2892,17 @@ async function createProjectExpenseRequestWithCapability(
 ) {
   const capability = await fetchProjectExpenseCreateCapability(projectId);
   const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) {
-    throw new Error("项目已变化，请刷新后重试");
-  }
-  const operationAllowed = capability.availableActions.includes(
-    "create_project_expense_request"
-  );
+  if (!matchesRequestedProject) throw new Error("项目已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("create_project_expense_request");
   if (!operationAllowed) throw new Error("当前用户不能提交该项目支出申请");
   return createProjectExpenseRequest(projectId, body);
 }
 
-async function uploadProjectExpenseAttachmentWithCapability(
-  projectId: string,
-  file: File
-) {
+async function uploadProjectExpenseAttachmentWithCapability(projectId: string, file: File) {
   const capability = await fetchProjectExpenseCreateCapability(projectId);
   const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) {
-    throw new Error("项目已变化，请刷新后重试");
-  }
-  const operationAllowed = capability.availableActions.includes(
-    "create_project_expense_request"
-  );
+  if (!matchesRequestedProject) throw new Error("项目已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("create_project_expense_request");
   if (!operationAllowed) throw new Error("当前用户不能上传该项目支出附件");
   return uploadProjectExpensePrivateFile(projectId, file, file.name);
 }
@@ -3565,7 +2927,8 @@ async function loadProjectExpenses() {
   }
 }
 
-function changeExpenseLedgerView() {
+function handleExpenseLedgerViewUpdate(view: DraftLedgerView) {
+  expenseLedgerView.value = view;
   expenseLedgerPage.value = 1;
   void loadProjectExpenses();
 }
@@ -3591,24 +2954,31 @@ function resolveExpenseLeave(decision: boolean) {
 
 function resetExpenseForm() {
   expenseForm.value = createProjectExpenseForm();
+  expenseAttachmentFiles.value = [];
   syncExpenseFormBaseline();
-  if (expenseAttachmentInput.value) {
-    expenseAttachmentInput.value.value = "";
-  }
 }
 
 function syncExpenseFormBaseline() {
   expenseFormBaseline.value = projectExpenseFormSnapshot(expenseForm.value);
 }
 
-const directUpstreamReceipt = computed(() => receiptForm.value.basisType === "written" &&
-  (receiptForm.value.factType === "owner_payment_to_affiliate" || receiptForm.value.factType === "affiliate_remittance_to_company"));
-type ReceiptSubmissionBody = Omit<Parameters<typeof recordProjectUpstreamFundFact>[1], "confirmationPassword">;
+const directUpstreamReceipt = computed(
+  () =>
+    receiptForm.value.basisType === "written" &&
+    (receiptForm.value.factType === "owner_payment_to_affiliate" ||
+      receiptForm.value.factType === "affiliate_remittance_to_company")
+);
+type ReceiptSubmissionBody = Omit<
+  Parameters<typeof recordProjectUpstreamFundFact>[1],
+  "confirmationPassword"
+>;
 const upstreamReceiptAttempts = reactive(new Map<string, ReceiptSubmissionBody>());
 const pendingReceiptAttempt = computed(() => {
   const actorId = auth.user?.id;
   const projectId = selectedProjectId.value;
-  return actorId && projectId ? upstreamReceiptAttempts.get(JSON.stringify([actorId, projectId])) : undefined;
+  return actorId && projectId
+    ? upstreamReceiptAttempts.get(JSON.stringify([actorId, projectId]))
+    : undefined;
 });
 
 async function submitReceipt() {
@@ -3631,9 +3001,10 @@ async function submitReceipt() {
   try {
     const form = receiptForm.value;
     const confirmActualReceipt = directUpstreamReceipt.value;
-    const password = confirmActualReceipt || previousAttempt
-      ? requiredText(upstreamReceiptPassword.value, "本人登录密码")
-      : undefined;
+    const password =
+      confirmActualReceipt || previousAttempt
+        ? requiredText(upstreamReceiptPassword.value, "本人登录密码")
+        : undefined;
     if (previousAttempt) {
       await recordProjectUpstreamFundFactWithCapability(projectId, {
         ...previousAttempt,
@@ -3667,7 +3038,10 @@ async function submitReceipt() {
       : undefined;
     const body: ReceiptSubmissionBody = {
       factType: form.factType,
-      bankObservationReference:form.factType==='affiliate_remittance_to_company'?form.bankObservationReference:undefined,
+      bankObservationReference:
+        form.factType === "affiliate_remittance_to_company"
+          ? form.bankObservationReference
+          : undefined,
       basisType: form.basisType,
       occurredAt,
       amountCents,
@@ -3706,8 +3080,12 @@ async function submitReceipt() {
     finishReceiptSubmission(form.factType, confirmActualReceipt);
     await loadOverview();
   } catch (error) {
-    if (!previousAttempt && error instanceof Error && "status" in error &&
-      (error.status === 400 || error.status === 401 || error.status === 403 || error.status === 404)) {
+    if (
+      !previousAttempt &&
+      error instanceof Error &&
+      "status" in error &&
+      (error.status === 400 || error.status === 401 || error.status === 403 || error.status === 404)
+    ) {
       upstreamReceiptAttempts.delete(attemptKey);
     }
     setReceiptError(formatUnknownApiError(error, "登记上游资金事实失败"));
@@ -3720,18 +3098,21 @@ function finishReceiptSubmission(
   factType: Parameters<typeof recordProjectUpstreamFundFact>[1]["factType"],
   confirmed: boolean
 ) {
+  const confirmedIds = extractUploadRequestKeys(receiptVoucherFiles.value);
+  receiptVoucherFiles.value = [];
+  void operationsTabRef.value?.clearReceiptVoucherPicker(confirmedIds);
   upstreamReceiptPassword.value = "";
   receiptForm.value = createReceiptForm(factType);
-  if (receiptVoucherInput.value) receiptVoucherInput.value.value = "";
   receiptMessageTone.value = "success";
   if (factType === "unreconciled_receipt_difference") {
     receiptMessage.value = "到账差额已进入待核对，不会自动生成扣款或成本。";
   } else if (!confirmed) {
     receiptMessage.value = "上游资金事实已保存待独立确认。";
   } else {
-    receiptMessage.value = factType === "owner_payment_to_affiliate"
-      ? "业主实际付款已登记。未结算部分计为预付款。"
-      : "施工企业转入资金已按实收登记。";
+    receiptMessage.value =
+      factType === "owner_payment_to_affiliate"
+        ? "业主实际付款已登记。未结算部分计为预付款。"
+        : "施工企业转入资金已按实收登记。";
   }
 }
 
@@ -3799,12 +3180,8 @@ async function recordProjectUpstreamFundFactWithCapability(
 ) {
   const capability = await fetchProjectUpstreamFundRecordCapability(projectId);
   const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) {
-    throw new Error("项目已变化，请刷新后重试");
-  }
-  const operationAllowed = capability.availableActions.includes(
-    "record_upstream_fund_fact"
-  );
+  if (!matchesRequestedProject) throw new Error("项目已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("record_upstream_fund_fact");
   if (!operationAllowed) throw new Error("当前用户不能登记该项目上游资金事实");
   return recordProjectUpstreamFundFact(projectId, body);
 }
@@ -3845,18 +3222,11 @@ function assertFreshProjectUpstreamFundDefinition(
   }
 }
 
-async function uploadProjectUpstreamFundEvidenceWithCapability(
-  projectId: string,
-  file: File
-) {
+async function uploadProjectUpstreamFundEvidenceWithCapability(projectId: string, file: File) {
   const capability = await fetchProjectUpstreamFundRecordCapability(projectId);
   const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) {
-    throw new Error("项目已变化，请刷新后重试");
-  }
-  const operationAllowed = capability.availableActions.includes(
-    "record_upstream_fund_fact"
-  );
+  if (!matchesRequestedProject) throw new Error("项目已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("record_upstream_fund_fact");
   if (!operationAllowed) throw new Error("当前用户不能上传该上游资金依据");
   return uploadProjectUpstreamFundPrivateFile(projectId, file, file.name);
 }
@@ -3899,8 +3269,7 @@ async function submitUpstreamFundConfirmation(values: { reason: string; password
     receiptMessageTone.value = "success";
     receiptMessage.value = "上游资金事实已确认，并冻结确认人的手写签名版本。";
   } catch (error) {
-    upstreamFundConfirmationError.value =
-      formatUnknownApiError(error, "确认上游资金事实失败");
+    upstreamFundConfirmationError.value = formatUnknownApiError(error, "确认上游资金事实失败");
   } finally {
     upstreamFundConfirmationBusy.value = false;
   }
@@ -3911,105 +3280,14 @@ async function confirmProjectUpstreamFundFactWithCapability(
   fundFactId: string,
   body: Parameters<typeof confirmProjectUpstreamFundFact>[2]
 ) {
-  const capability = await fetchProjectUpstreamFundConfirmationCapability(
-    projectId,
-    fundFactId
-  );
+  const capability = await fetchProjectUpstreamFundConfirmationCapability(projectId, fundFactId);
   const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) {
-    throw new Error("上游资金事实已变化，请刷新后重试");
-  }
+  if (!matchesRequestedProject) throw new Error("上游资金事实已变化，请刷新后重试");
   const matchesRequestedFact = capability.fundFactId === fundFactId;
-  if (!matchesRequestedFact) {
-    throw new Error("上游资金事实已变化，请刷新后重试");
-  }
-  const operationAllowed = capability.availableActions.includes(
-    "confirm_upstream_fund_fact"
-  );
+  if (!matchesRequestedFact) throw new Error("上游资金事实已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("confirm_upstream_fund_fact");
   if (!operationAllowed) throw new Error("当前用户不能确认该上游资金事实");
   return confirmProjectUpstreamFundFact(projectId, fundFactId, body);
-}
-
-function createReceiptForm(
-  factType: ProjectUpstreamFundFactType = "affiliate_remittance_to_company"
-): ReceiptFormState {
-  return {
-    factType,
-    bankObservationReference:"",
-    basisType: "written",
-    occurredAt: todayText(),
-    amountYuan: "",
-    counterpartyName: "",
-    upstreamSettlementId: "",
-    companyEntityId: "",
-    affiliateCompanyContractId: "",
-    affiliateSettlementFactId: "",
-    invoiceRecordId: "",
-    deductionCategory: "management_fee",
-    description: "",
-    voucherFile: null
-  };
-}
-
-function createProjectExpenseForm(
-  expenseType: ProjectExpenseType = "sporadic_payment"
-): ProjectExpenseFormState {
-  return {
-    code: "",
-    expenseType,
-    expenseSubtype: subtypeOptionsFor(expenseType)[0].value,
-    paymentSubject: "",
-    reason: "",
-    amountYuan: "",
-    paymentMethod: "bank_transfer",
-    counterpartyName: "",
-    counterpartyAccountName: "",
-    counterpartyBankName: "",
-    counterpartyBankAccount: "",
-    attachmentFile: null
-  };
-}
-
-function projectExpenseFormSnapshot(form: ProjectExpenseFormState) {
-  return JSON.stringify({
-    code: form.code,
-    expenseType: form.expenseType,
-    expenseSubtype: form.expenseSubtype,
-    paymentSubject: form.paymentSubject,
-    reason: form.reason,
-    amountYuan: form.amountYuan,
-    paymentMethod: form.paymentMethod,
-    counterpartyName: form.counterpartyName,
-    counterpartyAccountName: form.counterpartyAccountName,
-    counterpartyBankName: form.counterpartyBankName,
-    counterpartyBankAccount: form.counterpartyBankAccount,
-    attachment: form.attachmentFile
-      ? {
-          name: form.attachmentFile.name,
-          size: form.attachmentFile.size,
-          type: form.attachmentFile.type,
-          lastModified: form.attachmentFile.lastModified
-        }
-      : null
-  });
-}
-
-function createProjectExpenseActionForm(): ProjectExpenseActionFormState {
-  return {
-    purchaseExecutedAt: todayText(),
-    purchaseExecutionNote: "",
-    purchaseExecutionPassword: ""
-  };
-}
-
-function selectReceiptVoucher(event: Event) {
-  const input = event.target as HTMLInputElement;
-  receiptForm.value.voucherFile = input.files?.[0] ?? null;
-}
-
-function selectExpenseAttachment(event: Event) {
-  const input = event.target as HTMLInputElement;
-  expenseForm.value.attachmentFile = input.files?.[0] ?? null;
 }
 
 function selectExpenseRow(row: ProjectExpenseRow) {
@@ -4046,33 +3324,48 @@ function expenseStatusLabel(status: string) {
 }
 
 function canRecordPurchaseExecution(row: ProjectExpenseRow) {
-  return row.expenseType === "spot_purchase" && row.status === "approved_pending_payment" && !row.isPurchaseExecuted;
+  return (
+    row.expenseType === "spot_purchase" &&
+    row.status === "approved_pending_payment" &&
+    !row.isPurchaseExecuted
+  );
 }
 
-function todayText(): string {
-  return chinaDateOnly();
+const purchaseExecutionConfirmFacts = computed<SensitiveActionFact[]>(() => {
+  const row = selectedExpenseRow.value;
+  if (!row) return [];
+  const facts: SensitiveActionFact[] = [
+    { label: "支出单号", value: row.code },
+    { label: "采购事项", value: row.paymentSubject },
+    { label: "已批金额", value: formatCents(row.approvedAmountCents), emphasis: true },
+    { label: "采购执行日期", value: expenseActionForm.value.purchaseExecutedAt || "—" }
+  ];
+  if (expenseActionForm.value.purchaseExecutionNote.trim()) {
+    facts.push({ label: "执行备注", value: expenseActionForm.value.purchaseExecutionNote.trim() });
+  }
+  return facts;
+});
+
+function openPurchaseExecutionConfirm() {
+  if (!selectedExpenseRow.value || expenseActionBusy.value !== "") return;
+  expenseActionMessage.value = "";
+  purchaseExecutionConfirmError.value = "";
+  if (!expenseActionForm.value.purchaseExecutedAt.trim()) {
+    setExpenseActionError("请填写采购执行日期");
+    return;
+  }
+  purchaseExecutionConfirmVisible.value = true;
 }
 
-function requiredText(value: string, label: string): string {
-  const trimmed = value.trim();
-  if (!trimmed) {
-    throw new Error(`请填写${label}`);
+async function confirmExpensePurchaseExecution(values: { password: string }) {
+  purchaseExecutionConfirmError.value = "";
+  expenseActionForm.value.purchaseExecutionPassword = values.password;
+  await submitExpensePurchaseExecution();
+  if (expenseActionMessageTone.value === "danger" && expenseActionMessage.value) {
+    purchaseExecutionConfirmError.value = expenseActionMessage.value;
+    return;
   }
-  return trimmed;
-}
-
-function parseYuanToCents(value: string, label: string): string {
-  const trimmed = value.trim();
-  let amountCents: string;
-  try {
-    amountCents = yuanTextToCentsText(trimmed);
-  } catch {
-    throw new Error(`${label}必须是大于 0 的数字，最多保留两位小数`);
-  }
-  if (amountCents === "0") {
-    throw new Error(`${label}必须大于 0`);
-  }
-  return amountCents;
+  purchaseExecutionConfirmVisible.value = false;
 }
 
 function setReceiptError(messageText: string) {
@@ -4128,33 +3421,24 @@ async function recordProjectExpensePurchaseExecutionWithCapability(
   expenseRequestId: string,
   body: Parameters<typeof recordProjectExpensePurchaseExecution>[2]
 ) {
-  const capability = await fetchProjectExpenseActionCapability(
-    projectId,
-    expenseRequestId
-  );
+  const capability = await fetchProjectExpenseActionCapability(projectId, expenseRequestId);
   const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) {
-    throw new Error("项目支出已变化，请刷新后重试");
-  }
+  if (!matchesRequestedProject) throw new Error("项目支出已变化，请刷新后重试");
   const matchesRequestedExpense = capability.expenseRequestId === expenseRequestId;
-  if (!matchesRequestedExpense) {
-    throw new Error("项目支出已变化，请刷新后重试");
-  }
-  const operationAllowed = capability.availableActions.includes(
-    "record_purchase_execution"
-  );
+  if (!matchesRequestedExpense) throw new Error("项目支出已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("record_purchase_execution");
   if (!operationAllowed) throw new Error("当前用户不能登记该项目支出的采购执行");
   return recordProjectExpensePurchaseExecution(projectId, expenseRequestId, body);
 }
 
 async function downloadExpenseAttachment() {
   await runExpenseAction("download", async (row) => {
-    if (!row.hasAttachment) {
-      throw new Error("该支出单未上传申请附件");
-    }
-    const ticket = await downloadProjectExpenseAttachmentWithCapability(selectedProjectId.value, row.id, {
-      downloadReason: "项目支出附件下载"
-    });
+    if (!row.hasAttachment) throw new Error("该支出单未上传申请附件");
+    const ticket = await downloadProjectExpenseAttachmentWithCapability(
+      selectedProjectId.value,
+      row.id,
+      { downloadReason: "项目支出附件下载" }
+    );
     triggerFileDownload(apiDownloadUrl(ticket.downloadUrl), ticket.fileName);
   });
 }
@@ -4164,18 +3448,11 @@ async function downloadProjectExpenseAttachmentWithCapability(
   expenseRequestId: string,
   body: Parameters<typeof downloadProjectExpenseAttachment>[2]
 ) {
-  const capability = await fetchProjectExpenseActionCapability(
-    projectId,
-    expenseRequestId
-  );
+  const capability = await fetchProjectExpenseActionCapability(projectId, expenseRequestId);
   const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) {
-    throw new Error("项目支出已变化，请刷新后重试");
-  }
+  if (!matchesRequestedProject) throw new Error("项目支出已变化，请刷新后重试");
   const matchesRequestedExpense = capability.expenseRequestId === expenseRequestId;
-  if (!matchesRequestedExpense) {
-    throw new Error("项目支出已变化，请刷新后重试");
-  }
+  if (!matchesRequestedExpense) throw new Error("项目支出已变化，请刷新后重试");
   const operationAllowed = capability.availableActions.includes("download_attachment");
   if (!operationAllowed) throw new Error("当前用户不能下载该项目支出附件");
   return downloadProjectExpenseAttachment(projectId, expenseRequestId, body);
@@ -4183,9 +3460,7 @@ async function downloadProjectExpenseAttachmentWithCapability(
 
 async function downloadExpenseApprovalPdf() {
   await runExpenseAction("approval-pdf", async (row) => {
-    if (!row.hasApprovalPdf) {
-      throw new Error("该支出单审批单文件尚未生成");
-    }
+    if (!row.hasApprovalPdf) throw new Error("该支出单审批单文件尚未生成");
     await downloadProjectExpenseApprovalPdfWithCapability(selectedProjectId.value, row.id, {
       downloadReason: "项目支出审批单下载"
     });
@@ -4197,21 +3472,12 @@ async function downloadProjectExpenseApprovalPdfWithCapability(
   expenseRequestId: string,
   body: Parameters<typeof downloadProjectExpenseApprovalPdf>[2]
 ) {
-  const capability = await fetchProjectExpenseActionCapability(
-    projectId,
-    expenseRequestId
-  );
+  const capability = await fetchProjectExpenseActionCapability(projectId, expenseRequestId);
   const matchesRequestedProject = capability.projectId === projectId;
-  if (!matchesRequestedProject) {
-    throw new Error("项目支出已变化，请刷新后重试");
-  }
+  if (!matchesRequestedProject) throw new Error("项目支出已变化，请刷新后重试");
   const matchesRequestedExpense = capability.expenseRequestId === expenseRequestId;
-  if (!matchesRequestedExpense) {
-    throw new Error("项目支出已变化，请刷新后重试");
-  }
-  const operationAllowed = capability.availableActions.includes(
-    "download_approval_pdf"
-  );
+  if (!matchesRequestedExpense) throw new Error("项目支出已变化，请刷新后重试");
+  const operationAllowed = capability.availableActions.includes("download_approval_pdf");
   if (!operationAllowed) throw new Error("当前用户不能下载该项目支出审批单");
   return downloadProjectExpenseApprovalPdf(projectId, expenseRequestId, body);
 }
@@ -4219,53 +3485,6 @@ async function downloadProjectExpenseApprovalPdfWithCapability(
 function setExpenseActionError(messageText: string) {
   expenseActionMessageTone.value = "danger";
   expenseActionMessage.value = messageText;
-}
-
-function apiDownloadUrl(url: string) {
-  return url.startsWith("/files/") ? `/api${url}` : url;
-}
-
-function triggerFileDownload(url: string, fileName: string) {
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.rel = "noopener noreferrer";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-}
-
-function formatCents(value: string | null): string {
-  if (value === null) {
-    return "暂无数据";
-  }
-  return `¥${centsTextToYuanText(value)}`;
-}
-
-function upstreamFundStatusLabel(status: ProjectUpstreamFundFactReadModel["status"]) {
-  if (status === "confirmed") return "已确认";
-  if (status === "pending_reconciliation") return "待核对";
-  return "待确认";
-}
-
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).format(new Date(value));
-}
-
-function formatDateTime(value: string): string {
-  return new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit"
-  }).format(new Date(value));
 }
 </script>
 
@@ -4322,7 +3541,7 @@ function formatDateTime(value: string): string {
 .cockpit-kpi-card {
   display: grid;
   align-content: start;
-  gap: 6px;
+  gap: var(--jg-space-xs);
   padding: var(--jg-space-md);
   background: var(--jg-color-bg-surface);
   border: var(--jg-border-width-base) solid var(--jg-color-border);
@@ -4336,8 +3555,8 @@ function formatDateTime(value: string): string {
 }
 
 .cockpit-kpi-card__value {
-  font-size: 20px;
-  line-height: 1.25;
+  font-size: var(--jg-font-size-page-title);
+  line-height: var(--jg-line-height-tight);
   font-weight: var(--jg-font-weight-semibold);
   color: var(--jg-color-text-primary);
 }
@@ -4355,6 +3574,7 @@ function formatDateTime(value: string): string {
 
 .overview-tab-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--jg-space-md);
   padding-top: var(--jg-space-md);
 }
@@ -4390,7 +3610,7 @@ function formatDateTime(value: string): string {
 .cash-waterfall__track {
   display: flex;
   width: 100%;
-  height: 10px;
+  height: var(--jg-space-sm-plus);
   border-radius: var(--jg-radius-control);
   overflow: hidden;
   background: var(--jg-color-bg-muted);
@@ -4401,9 +3621,17 @@ function formatDateTime(value: string): string {
   min-width: 0;
 }
 
-.cash-waterfall__seg--paid { background: var(--jg-color-brand); }
-.cash-waterfall__seg--locked { background: var(--jg-color-warning); }
-.cash-waterfall__seg--free { background: var(--jg-color-success); }
+.cash-waterfall__seg--paid {
+  background: var(--jg-color-brand);
+}
+
+.cash-waterfall__seg--locked {
+  background: var(--jg-color-warning);
+}
+
+.cash-waterfall__seg--free {
+  background: var(--jg-color-success);
+}
 
 .cash-waterfall__legend {
   display: flex;
@@ -4420,16 +3648,24 @@ function formatDateTime(value: string): string {
 
 .cash-waterfall__dot {
   display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 6px;
-  border-radius: 2px;
+  width: var(--jg-layout-dot-sm);
+  height: var(--jg-layout-dot-sm);
+  margin-right: var(--jg-space-xs);
+  border-radius: var(--jg-radius-control);
   vertical-align: middle;
 }
 
-.cash-waterfall__dot--paid { background: var(--jg-color-brand); }
-.cash-waterfall__dot--locked { background: var(--jg-color-warning); }
-.cash-waterfall__dot--free { background: var(--jg-color-success); }
+.cash-waterfall__dot--paid {
+  background: var(--jg-color-brand);
+}
+
+.cash-waterfall__dot--locked {
+  background: var(--jg-color-warning);
+}
+
+.cash-waterfall__dot--free {
+  background: var(--jg-color-success);
+}
 
 h1,
 h2,
@@ -4438,12 +3674,12 @@ p {
 }
 
 h1 {
-  font-size: var(--jg-font-page-title);
+  font-size: var(--jg-font-size-page-title);
   line-height: var(--jg-line-height-title);
 }
 
 h2 {
-  font-size: var(--jg-font-section-title);
+  font-size: var(--jg-font-size-section-title);
 }
 
 .sr-only {
@@ -4451,44 +3687,18 @@ h2 {
   width: 1px;
   height: 1px;
   padding: 0;
-  margin: -1px;
+  margin: 0;
   overflow: hidden;
-  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
-}
-
-.page-head__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--jg-space-md);
 }
 
 p,
 dt,
 .project-picker span,
-.project-create-form span,
-.project-name-form span,
-.message,
 .gap-panel li {
   color: var(--jg-color-text-secondary);
-}
-
-.project-tools {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--jg-space-sm);
-  min-width: 0;
-}
-
-.project-tools__bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--jg-space-sm);
 }
 
 .project-picker {
@@ -4510,13 +3720,10 @@ dt,
 }
 
 .project-as-of dd {
+  margin: 0;
   font-weight: var(--jg-font-weight-medium);
   color: var(--jg-color-text-secondary);
   font-variant-numeric: tabular-nums;
-}
-
-.overview-metrics {
-  margin-bottom: 0;
 }
 
 .overview-metrics dl {
@@ -4533,10 +3740,7 @@ dt,
   justify-content: space-between;
   gap: var(--jg-space-md);
   padding: var(--jg-space-xs) 0;
-  border: 0;
   border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: 0;
-  background: transparent;
   overflow-wrap: anywhere;
 }
 
@@ -4551,7 +3755,7 @@ dt,
 }
 
 .overview-metrics dd {
-  font-variant-numeric: tabular-nums;
+  margin: 0;
   color: var(--jg-color-text-primary);
   font-weight: var(--jg-font-weight-semibold);
 }
@@ -4559,7 +3763,6 @@ dt,
 .project-maintenance {
   width: 100%;
   border-top: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: 0;
   background: var(--jg-color-bg-subtle);
 }
 
@@ -4577,90 +3780,16 @@ dt,
   padding: 0 var(--jg-space-lg) var(--jg-space-lg);
 }
 
-.project-create-form {
-  display: grid;
-  grid-template-columns: 120px minmax(220px, 1fr) auto;
-  align-items: end;
-  gap: 8px;
-}
-
-.project-name-form {
-  display: grid;
-  grid-template-columns: minmax(220px, 1fr) auto;
-  align-items: end;
-  gap: 8px;
-}
-
-.project-create-form label,
-.project-name-form label {
-  display: grid;
-  gap: 6px;
-}
-
-select {
-  height: 32px;
-  border: 1px solid #cfd7e3;
-  border-radius: 4px;
-  padding: 0 10px;
-  background: #fff;
-}
-
-input {
-  height: 32px;
-  min-width: 0;
-  border: 1px solid #cfd7e3;
-  border-radius: 4px;
-  padding: 0 10px;
-  background: #fff;
-}
-
-button:not(.t-button):not(.project-entry) {
-  height: 32px;
-  border: 0;
-  border-radius: 4px;
-  padding: 0 14px;
-  color: #fff;
-  background: #165dff;
-  cursor: pointer;
-}
-
-button:not(.t-button):not(.project-entry):disabled {
-  cursor: not-allowed;
-  background: #a8b1c2;
-}
-
-.summary-strip,
-.executive-summary-grid,
-.overview-grid {
+.summary-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.executive-summary-grid {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--jg-space-xs);
-}
-
-.executive-summary-grid .summary-item {
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  background: var(--jg-color-bg-subtle);
-  gap: 4px;
-}
-
-.executive-summary-grid .summary-item span {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
-.executive-summary-grid .summary-item strong {
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-  color: var(--jg-color-text-primary);
+  gap: var(--jg-space-md);
 }
 
 .overview-grid {
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--jg-space-md);
 }
 
 .summary-item,
@@ -4672,58 +3801,89 @@ button:not(.t-button):not(.project-entry):disabled {
   padding: var(--jg-space-md);
 }
 
+.summary-item {
+  display: grid;
+  gap: var(--jg-space-xs);
+  padding: var(--jg-space-sm) var(--jg-space-md);
+}
+
+.summary-item span {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+}
+
+.summary-item strong {
+  font-size: var(--jg-font-size-stat);
+  color: var(--jg-color-text-primary);
+}
+
 .panel-head {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-}
-
-.panel-actions,
-.expense-ledger-switcher {
-  display: flex;
-  align-items: center;
-  gap: var(--jg-space-sm);
-}
-
-.expense-ledger-switcher {
-  justify-content: space-between;
-  color: var(--jg-text-subtle);
-  font-size: var(--jg-font-meta);
-}
-
-.receipt-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-  gap: 12px;
-}
-
-.executive-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-  gap: 12px;
-}
-
-.executive-loading {
-  color: #5f6673;
-  font-size: 13px;
-}
-
-.executive-table {
-  min-width: var(--jg-layout-ledger-table-wide-min-width);
+  gap: var(--jg-space-md);
 }
 
 .project-entry-panel {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  gap: 12px;
+  gap: var(--jg-space-md);
 }
 
-.project-entry-panel .panel-head {
+.project-entry-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--jg-space-sm-plus);
+}
+
+.project-entry {
+  height: auto;
+  min-height: 80px;
+  padding: var(--jg-space-sm) var(--jg-space-md);
+  border-radius: var(--jg-radius-control);
+  text-align: left;
+  justify-content: flex-start;
   align-items: flex-start;
+  white-space: normal;
+}
+
+.project-entry__content {
+  display: grid;
+  gap: var(--jg-space-xs);
+  width: 100%;
+  text-align: left;
+}
+
+.project-entry__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--jg-space-xs);
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-semibold);
+}
+
+.project-entry__title strong {
+  min-width: var(--jg-layout-control-height-sm);
+  height: 20px;
+  padding: 0 var(--jg-space-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-brand-soft);
+  color: var(--jg-color-brand);
+  font-size: var(--jg-font-size-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.project-entry small {
+  color: var(--jg-color-text-secondary);
+  font-size: var(--jg-font-size-meta);
+  font-weight: var(--jg-font-weight-regular);
+  line-height: var(--jg-line-height-body);
 }
 
 .operating-projection-export-panel,
@@ -4737,60 +3897,6 @@ button:not(.t-button):not(.project-entry):disabled {
   width: min(100%, var(--jg-export-panel-width));
 }
 
-.project-entry-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.project-entry {
-  height: auto;
-  min-height: 80px;
-  display: grid;
-  align-content: start;
-  gap: var(--jg-space-xs);
-  padding: var(--jg-space-sm) var(--jg-space-md);
-  border: var(--jg-border-width-base) solid var(--jg-color-border);
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-surface);
-  color: var(--jg-color-text-primary);
-  text-align: left;
-}
-
-.project-entry:hover,
-.project-entry:focus-visible {
-  border-color: var(--jg-color-brand);
-  outline: 2px solid rgb(22 93 255 / 16%);
-  outline-offset: 1px;
-}
-
-.project-entry span {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--jg-space-xs);
-  font-weight: var(--jg-font-weight-semibold);
-}
-
-.project-entry strong {
-  min-width: 24px;
-  height: 20px;
-  padding: 0 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--jg-radius-control);
-  background: var(--jg-color-bg-brand-soft);
-  color: var(--jg-color-brand);
-  font-size: var(--jg-font-size-meta);
-  font-variant-numeric: tabular-nums;
-}
-
-.project-entry small {
-  color: var(--jg-color-text-secondary);
-  line-height: 1.5;
-}
-
 .receipt-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -4798,17 +3904,18 @@ button:not(.t-button):not(.project-entry):disabled {
   gap: var(--jg-space-md);
 }
 
-.receipt-form :deep(.t-select__wrap),
-.receipt-form :deep(.t-date-picker),
-.receipt-form :deep(.t-input__wrap) {
-  width: 100%;
+.expense-create-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.field-item {
+  display: grid;
+  gap: var(--jg-space-xs);
   min-width: 0;
 }
 
-.receipt-form label {
-  display: grid;
-  min-width: 0;
-  gap: 6px;
+.receipt-description {
+  grid-column: 1 / -1;
 }
 
 .receipt-form__confirm {
@@ -4821,239 +3928,11 @@ button:not(.t-button):not(.project-entry):disabled {
 }
 
 .receipt-form__password {
+  display: grid;
+  gap: var(--jg-space-xs);
   max-width: 360px;
-}
-
-.receipt-form__voucher {
-  min-width: 0;
-}
-
-.receipt-form span {
-  color: #5f6673;
-}
-
-.receipt-description {
-  grid-column: 1 / -1;
-}
-
-.receipt-message {
-  padding: 10px 12px;
-  border-radius: 6px;
-}
-
-.receipt-message.success {
-  color: #0f7a3b;
-  background: #edf8f0;
-}
-
-.receipt-message.danger {
-  color: #b42318;
-  background: #fff1f0;
-}
-
-.expense-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-  color: #5f6673;
-}
-
-.expense-summary strong {
-  color: #1f2733;
-}
-
-.expense-table-wrap {
-  border: 1px solid #edf0f5;
-  border-radius: 6px;
-}
-
-table {
-  width: 100%;
-  min-width: var(--jg-layout-ledger-table-min-width);
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-th,
-td {
-  padding: 10px 12px;
-  text-align: left;
-  border-bottom: var(--jg-border-width-base) solid var(--jg-color-border);
-}
-
-th {
   color: var(--jg-color-text-secondary);
-  font-weight: var(--jg-font-weight-semibold);
-  font-size: var(--jg-font-size-meta);
-  background: var(--jg-color-bg-muted);
-}
-
-td {
-  color: var(--jg-color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.table-action {
-  height: 28px;
-  padding: 0 10px;
-}
-
-.empty-cell {
-  color: #5f6673;
-  text-align: center;
-}
-
-.secondary-button {
-  color: #1f2733;
-  background: #eef2f8;
-}
-
-.danger-button {
-  background: #d54941;
-}
-
-.expense-action-panel {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid #dce1e8;
-  border-radius: 8px;
-  background: #f8fbff;
-}
-
-.expense-action-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.expense-action-head h3 {
-  margin: 0;
-  font-size: 14px;
-}
-
-.expense-action-head p {
-  margin-top: 4px;
-}
-
-.expense-action-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.summary-item {
-  display: grid;
-  gap: 4px;
-  padding: var(--jg-space-sm) var(--jg-space-md);
-}
-
-.summary-item span {
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
-.summary-item strong {
-  font-size: 16px;
-  font-variant-numeric: tabular-nums;
-  color: var(--jg-color-text-primary);
-}
-
-.cockpit-header dl.project-as-of {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--jg-space-xs);
-  margin: 0;
-}
-
-.cockpit-header dl.project-as-of dt,
-.cockpit-header dl.project-as-of dd {
-  font-size: var(--jg-font-size-meta);
-}
-
-dl {
-  display: grid;
-  gap: 10px;
-  margin: 14px 0 0;
-}
-
-dl div {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid #edf0f5;
-}
-
-dd {
-  margin: 0;
-  font-weight: 600;
-}
-
-.gap-panel ul {
-  margin: 12px 0 0;
-  padding-left: 18px;
-}
-
-.overview-gap-panel {
-  border: 1px solid var(--jg-border);
-  border-radius: var(--jg-radius-lg);
-  padding: var(--jg-space-md-plus);
-  background: var(--jg-bg-muted);
-}
-
-.overview-gap-panel p {
-  margin-top: var(--jg-space-sm);
-}
-
-.drilldown-table-wrap {
-  margin-top: var(--jg-space-sm);
-}
-
-.drilldown-contract-cell,
-.drilldown-category-cell,
-.drilldown-paid-cell {
-  display: grid;
-  gap: var(--jg-space-xs);
-  min-width: 0;
-}
-
-.drilldown-contract-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-xs);
-  color: var(--jg-color-text-primary);
-}
-
-.drilldown-contract-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--jg-space-xs);
-  font-size: var(--jg-font-size-meta);
-  color: var(--jg-color-text-secondary);
-}
-
-.drilldown-upward-note {
-  font-size: var(--jg-font-size-mini);
-  color: var(--jg-status-warning-ink);
-  line-height: var(--jg-line-height-body);
-}
-
-.drilldown-paid-cell {
-  justify-items: end;
-}
-
-.drilldown-paid-hint {
-  font-size: var(--jg-font-size-mini);
-  color: var(--jg-color-text-tertiary);
-  white-space: nowrap;
+  font-size: var(--jg-font-size-body);
 }
 
 .drilldown-actions {
@@ -5063,15 +3942,53 @@ dd {
   gap: var(--jg-space-sm);
 }
 
-.drilldown-table :deep(.drilldown-row--upward td) {
-  background: var(--jg-color-bg-warning-soft);
+.overview-gap-panel {
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-panel);
+  padding: var(--jg-space-md-plus);
+  background: var(--jg-color-bg-muted);
 }
 
-.message {
-  padding: 12px 14px;
-  background: #fff;
-  border: 1px solid #dce1e8;
-  border-radius: 8px;
+.overview-gap-panel p {
+  margin-top: var(--jg-space-sm);
+}
+
+.gap-panel ul {
+  margin: var(--jg-space-md) 0 0;
+  padding-left: var(--jg-space-lg);
+}
+
+.dialog-hint {
+  font-size: var(--jg-font-size-meta);
+  color: var(--jg-color-text-secondary);
+  line-height: var(--jg-line-height-body);
+}
+
+.cost-attribution-dialog {
+  display: grid;
+  gap: var(--jg-space-md);
+}
+
+.cost-attribution-facts {
+  display: grid;
+  gap: var(--jg-space-xs);
+  margin: 0;
+  padding: var(--jg-space-md);
+  border: var(--jg-border-width-base) solid var(--jg-color-border);
+  border-radius: var(--jg-radius-control);
+  background: var(--jg-color-bg-muted);
+}
+
+.cost-attribution-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--jg-space-md);
+}
+
+.cost-attribution-facts dd {
+  margin: 0;
+  color: var(--jg-color-text-primary);
+  font-weight: var(--jg-font-weight-semibold);
 }
 
 @container jg-page (max-width: 1100px) {
@@ -5080,90 +3997,47 @@ dd {
   .project-entry-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .executive-summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @container jg-page (max-width: 840px) {
   .cockpit-header__main {
     padding: var(--jg-space-md);
   }
+
   .cockpit-header__identity,
   .cockpit-header__actions {
     width: 100%;
   }
+
   .project-picker {
     width: 100%;
     min-width: 0;
   }
-  .panel-head {
-    display: grid;
-  }
-
-  .project-tools,
-  .operating-projection-export-actions,
-  .project-create-form,
-  .project-name-form {
-    min-width: 0;
-  }
-
-  .project-tools {
-    width: 100%;
-    align-items: stretch;
-  }
-
-  .project-tools__bar {
-    justify-content: flex-start;
-  }
-
-  .project-picker,
-  .project-maintenance {
-    width: 100%;
-  }
 
   .operating-projection-export-actions {
-    grid-template-columns: 1fr;
-    width: 100%;
-  }
-
-  .receipt-form {
     grid-template-columns: minmax(0, 1fr);
+    width: 100%;
   }
 
   .overview-grid:not(.overview-metrics) {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @container jg-page (max-width: 620px) {
-  .cockpit-kpi-strip {
+  .cockpit-kpi-strip,
+  .summary-strip,
+  .project-entry-grid,
+  .overview-metrics,
+  .expense-create-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
   .project-operating-tabs {
     padding: 0 var(--jg-space-md) var(--jg-space-md);
   }
-  .overview-metrics {
-    grid-template-columns: minmax(0, 1fr);
-  }
 
-  .panel-actions,
-  .expense-ledger-switcher {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .project-create-form,
-  .project-name-form,
-  .summary-strip,
-  .executive-summary-grid,
-  .project-entry-grid,
-  .receipt-form {
-    grid-template-columns: 1fr;
-  }
-
-  .expense-action-head,
-  dl div {
+  .overview-metrics dl div {
     display: grid;
   }
 
