@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { MessagePlugin, type UploadFile } from "tdesign-vue-next";
+import type { UploadFile } from "tdesign-vue-next";
+import { toastSuccess, toastWarning } from "../../lib/feedback-toast";
 import { fetchProjects, type ProjectOptionReadModel } from "../../api/core-flow-read.api";
 import { useAuthStore } from "../../auth/auth.store";
 import { fetchCompanyEntityManagement, type CompanyEntityModel } from "../../api/company-entity.api";
@@ -393,7 +394,7 @@ async function downloadTemplate() {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.manage;
   if (!operationAllowed) {
-    MessagePlugin.warning("当前岗位无历史费用登记权限");
+    toastWarning("当前岗位无历史费用登记权限");
     return;
   }
   downloadingTemplate.value = true;
@@ -455,7 +456,7 @@ async function runPrecheck() {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.manage;
   if (!operationAllowed) {
-    MessagePlugin.warning("当前岗位无历史费用登记权限");
+    toastWarning("当前岗位无历史费用登记权限");
     return;
   }
   const rows = parsePasteRows();
@@ -467,7 +468,7 @@ async function runPrecheck() {
   message.value = "";
   try {
     precheck.value = await precheckHistoryExpenses(selectedScope.value, rows);
-    MessagePlugin.success(
+    toastSuccess(
       `预检完成：${precheck.value.summary.totalRows} 行，阻断 ${precheck.value.blockingRows} 行`
     );
   } catch (error) {
@@ -481,7 +482,7 @@ async function runExcelPrecheck() {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.manage;
   if (!operationAllowed) {
-    MessagePlugin.warning("当前岗位无历史费用登记权限");
+    toastWarning("当前岗位无历史费用登记权限");
     return;
   }
   const file = excelFiles.value[0]?.raw;
@@ -497,7 +498,7 @@ async function runExcelPrecheck() {
     const imported = await precheckHistoryExpenseExcel(selectedScope.value, file);
     excelPreview.value = imported;
     precheck.value = imported.precheck;
-    MessagePlugin.success(
+    toastSuccess(
       `预检完成：${imported.precheck.summary.totalRows} 行，阻断 ${imported.precheck.blockingRows} 行`
     );
   } catch (error) {
@@ -511,7 +512,7 @@ async function createBatch() {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.manage;
   if (!operationAllowed) {
-    MessagePlugin.warning("当前岗位无历史费用登记权限");
+    toastWarning("当前岗位无历史费用登记权限");
     return;
   }
   const rows = excelFiles.value.length ? excelPreview.value?.rows : parsePasteRows();
@@ -523,7 +524,7 @@ async function createBatch() {
   message.value = "";
   try {
     const created = await createHistoryExpenseBatch(selectedScope.value, rows);
-    MessagePlugin.success(created.idempotent ? "相同内容已导入过，已打开原批次" : "批次已创建，请财务逐行核实");
+    toastSuccess(created.idempotent ? "相同内容已导入过，已打开原批次" : "批次已创建，请财务逐行核实");
     historyExpenseLeaveGuard.markSubmitted();
     await loadProject();
     await openBatch(created.id);
@@ -565,7 +566,7 @@ async function submitVerify() {
   const currentCapability = capability.value;
   const operationAllowed = currentCapability?.actions.verify;
   if (!operationAllowed) {
-    MessagePlugin.warning("当前岗位无历史费用核实权限");
+    toastWarning("当前岗位无历史费用核实权限");
     return;
   }
   const target = verifyTarget.value;
@@ -592,7 +593,7 @@ async function submitVerify() {
       }
     );
     verifyDialog.value = false;
-    MessagePlugin.success("核实结果已保存");
+    toastSuccess("核实结果已保存");
     const batchId = detail.value.id;
     await loadProject();
     await openBatch(batchId);
@@ -621,7 +622,7 @@ async function submitCorrection() {
   const operationAllowed = currentCapability?.actions.correct;
   if (!operationAllowed || !detail.value || !correctionTarget.value) return;
   if (!correctionReason.value.trim()) {
-    MessagePlugin.warning("请填写更正原因");
+    toastWarning("请填写更正原因");
     return;
   }
   actionLoading.value = true;
@@ -645,7 +646,7 @@ async function submitCorrection() {
       }
     );
     correctionDialog.value = false;
-    MessagePlugin.success("已按反转 + 重登更正，原行与复核事实保留");
+    toastSuccess("已按反转 + 重登更正，原行与复核事实保留");
     const batchId = detail.value.id;
     await loadProject();
     await openBatch(batchId);
@@ -713,7 +714,7 @@ async function submitConfirm(values: { reason: string }) {
       note: values.reason.trim() || "主管复核历史费用行"
     });
     historyActionMode.value = null;
-    MessagePlugin.success("主管复核已记录");
+    toastSuccess("主管复核已记录");
     await openBatch(detail.value.id);
   } catch (error) {
     const errorText = formatUnknownApiError(error, "主管复核失败");
@@ -738,7 +739,7 @@ async function submitActivate(values: { password: string }) {
       { expectedRevision: detail.value.revision }
     );
     historyActionMode.value = null;
-    MessagePlugin.success("已核实行已入账，待核对行保留");
+    toastSuccess("已核实行已入账，待核对行保留");
     if (scopeKind.value === "company") {
       const batchId = detail.value.id;
       await loadProject();
@@ -762,7 +763,7 @@ function formatCreatedAt(value: string | null | undefined) {
 }
 
 function MessageRenderer(text: string) {
-  MessagePlugin.warning(text);
+  toastWarning(text);
 }
 
 onMounted(loadProjects);

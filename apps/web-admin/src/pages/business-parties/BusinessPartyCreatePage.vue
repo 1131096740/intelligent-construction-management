@@ -46,6 +46,7 @@
       </t-link>
       <t-loading
         v-if="loadingDefinition"
+        :delay="200"
         text="正在读取当前业务字段定义……"
       />
       <template v-else>

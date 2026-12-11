@@ -191,6 +191,7 @@
             :columns="columns"
             :data="displayedRows"
             :loading="loading"
+            :loading-props="{ delay: 200 }"
           >
             <template #relationship="{ row }">
               <t-tag
@@ -309,7 +310,8 @@ import type {
   ContractRelationshipLedger,
   ContractRelationshipLedgerRow
 } from "@jiangkong/shared-domain";
-import { MessagePlugin, type PrimaryTableCol } from "tdesign-vue-next";
+import type { PrimaryTableCol } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../../lib/feedback-toast";
 import { computed, onMounted, reactive, ref } from "vue";
 import {
   exportContractRelationshipLedger,
@@ -582,9 +584,9 @@ async function exportFilteredLedger() {
       ...(query.sort ? { sort: query.sort } : {})
     });
     saveBlob(blob, "全口径结算台账.xlsx");
-    await MessagePlugin.success("全口径结算台账已按当前筛选导出，各关系分列且不跨关系合计。");
+    toastSuccess("全口径结算台账已按当前筛选导出，各关系分列且不跨关系合计。");
   } catch (failure) {
-    await MessagePlugin.error(formatUnknownApiError(failure, "导出全口径结算台账失败，请检查权限后重试"));
+    toastError(formatUnknownApiError(failure, "导出全口径结算台账失败，请检查权限后重试"));
   } finally {
     exporting.value = false;
   }

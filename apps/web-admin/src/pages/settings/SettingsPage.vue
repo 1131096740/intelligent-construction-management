@@ -387,6 +387,7 @@ import BusinessEntryForm from "../../components/BusinessEntryForm.vue";
 import BusinessPageHeader from "../../components/BusinessPageHeader.vue";
 import { fetchBusinessEntryDefinition, validateBusinessEntryDraft } from "../../api/business-entry.api";
 import { updateProfile } from "../../lib/user-self-profile";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import { formatUnknownApiError } from "../../api/error-message";
 import {
   fetchDraftRetentionPreview,
@@ -493,6 +494,20 @@ const passwordBusy = ref(false);
 const passwordMessage = ref("");
 const passwordTone = ref<"success" | "error">("success");
 const logoutBusy = ref(false);
+
+const hasUnsavedSettingsChanges = computed(() => {
+  const nameChanged = String(profileDraft.value.values.name ?? "") !== (auth.user?.name ?? "");
+  const phoneChanged = String(profileDraft.value.values.phone ?? "") !== (auth.user?.phone ?? "");
+  const hasProfileExtra = Boolean(profileForm.code.trim());
+  const hasPasswordInput = Boolean(
+    passwordForm.currentPassword || passwordForm.newPassword || passwordForm.confirmPassword
+  );
+  return !logoutBusy.value && (nameChanged || phoneChanged || hasProfileExtra || hasPasswordInput);
+});
+useUnsavedChangesGuard({
+  isDirty: hasUnsavedSettingsChanges,
+  message: "账号资料或修改密码表单中有未保存的内容，离开后已填写内容将丢失，确定要离开吗？"
+});
 
 function apiDownloadUrl(url: string) {
   return url.startsWith("/files/") ? `/api${url}` : url;

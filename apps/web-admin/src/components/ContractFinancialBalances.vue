@@ -54,7 +54,7 @@ function checkedAmount(cents: string | null, yuan?: string | null) {
       </div>
     </div>
 
-    <t-loading :loading="busy">
+    <t-loading :loading="busy" :delay="200">
       <t-alert
         v-if="error"
         theme="error"

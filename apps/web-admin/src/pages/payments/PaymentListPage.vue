@@ -213,6 +213,7 @@
           :foot-data="paymentPageFootData"
           :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
+          :loading-props="{ delay: 200 }"
           :sort="tableSort ? { sortBy: tableSort.key, descending: tableSort.direction === 'desc' } : undefined"
           horizontal-scroll-affixed-bottom
           @sort-change="onSortChange"

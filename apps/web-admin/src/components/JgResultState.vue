@@ -53,7 +53,7 @@ const state = computed(() => resolveJgResultState(props));
       v-else-if="state === 'loading'"
       class="jg-result-state__loading"
     >
-      <t-loading size="small" />
+      <t-loading size="small" :delay="200" />
       <span>正在读取结果…</span>
     </div>
 
@@ -78,7 +78,7 @@ const state = computed(() => resolveJgResultState(props));
         v-if="loading"
         class="jg-result-state__refreshing"
       >
-        <t-loading size="small" />
+        <t-loading size="small" :delay="200" />
         <span>正在刷新结果…</span>
       </div>
     </template>

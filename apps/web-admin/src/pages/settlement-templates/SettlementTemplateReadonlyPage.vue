@@ -72,6 +72,7 @@
       >
         <t-loading
           v-if="loading"
+          :delay="200"
           text="正在读取版本…"
         />
         <t-empty

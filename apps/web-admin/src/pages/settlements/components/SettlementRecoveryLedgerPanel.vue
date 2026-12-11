@@ -27,6 +27,7 @@
     />
     <t-loading
       :loading="loading"
+      :delay="200"
       size="small"
     >
       <template v-if="ledger">

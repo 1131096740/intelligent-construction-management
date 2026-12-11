@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import type {
   BusinessEntryDraftPayload,
   BusinessEntrySceneDefinition
@@ -9,6 +9,7 @@ import {
   visibleBusinessEntryFields,
   visibleBusinessEntryValues
 } from "../lib/business-entry-adapters";
+import { useUnsavedChangesGuard } from "../lib/use-unsaved-changes-guard";
 import BusinessEntryFieldControl from "./BusinessEntryFieldControl.vue";
 
 const props = withDefaults(defineProps<{
@@ -18,13 +19,81 @@ const props = withDefaults(defineProps<{
   readonly?: boolean;
   optionsByField?: Record<string, Array<{ label: string; value: string }>>;
   fieldOrder?: readonly string[];
+  /** Enable built-in unsaved changes guard (route leave + beforeunload). Leave false when parent page manages its own guard. */
+  guardUnsaved?: boolean;
+  /** Optional explicit dirty override; when omitted, compares current values against the initial baseline snapshot. */
+  dirty?: boolean;
+  /** Optional custom confirmation message for built-in unsaved guard. */
+  unsavedMessage?: string;
 }>(), {
   errors: () => [],
   readonly: false,
-  optionsByField: () => ({})
+  optionsByField: () => ({}),
+  guardUnsaved: false,
+  dirty: undefined,
+  unsavedMessage: undefined
 });
 
-const emit = defineEmits<{ "update:modelValue": [value: BusinessEntryDraftPayload] }>();
+const emit = defineEmits<{
+  "update:modelValue": [value: BusinessEntryDraftPayload];
+  "dirty-change": [dirty: boolean];
+}>();
+
+function serializeValues(values: Record<string, unknown> | undefined): string {
+  if (!values || typeof values !== "object") return "{}";
+  const sortedKeys = Object.keys(values).sort();
+  const normalized: Record<string, unknown> = {};
+  for (const key of sortedKeys) {
+    const val = values[key];
+    normalized[key] = val === undefined ? null : val;
+  }
+  return JSON.stringify(normalized);
+}
+
+const baselineSnapshot = ref(serializeValues(props.modelValue?.values));
+const userInteracted = ref(false);
+
+const autoDirty = computed(
+  () =>
+    !props.readonly &&
+    userInteracted.value &&
+    serializeValues(props.modelValue?.values) !== baselineSnapshot.value
+);
+
+const effectiveDirty = computed(() =>
+  props.dirty !== undefined ? props.dirty : autoDirty.value
+);
+
+const guardEnabled = computed(() => Boolean(props.guardUnsaved || props.dirty !== undefined));
+
+watch(
+  () => props.modelValue?.values,
+  (nextValues) => {
+    if (!userInteracted.value) {
+      baselineSnapshot.value = serializeValues(nextValues);
+    }
+  },
+  { deep: true }
+);
+
+watch(effectiveDirty, (nextDirty, prevDirty) => {
+  if (nextDirty !== prevDirty) {
+    emit("dirty-change", nextDirty);
+  }
+});
+
+const unsavedGuard = useUnsavedChangesGuard({
+  isDirty: () => Boolean(guardEnabled.value && !props.readonly && effectiveDirty.value),
+  message: props.unsavedMessage,
+  guardRoute: Boolean(props.guardUnsaved || props.dirty !== undefined)
+});
+
+function resetBaseline() {
+  userInteracted.value = false;
+  baselineSnapshot.value = serializeValues(props.modelValue?.values);
+  unsavedGuard.resetSubmitted();
+}
+
 const errorMap = computed(() => new Map(
   props.errors.flatMap((error) => error.fieldKey ? [[error.fieldKey, error.message] as const] : [])
 ));
@@ -34,15 +103,25 @@ const visibleFields = computed(() => {
 });
 
 function updateField(key: string, value: unknown) {
+  userInteracted.value = true;
   const values = visibleBusinessEntryValues(props.definition, normalizeBusinessEntryValues(
     props.definition,
     {
-    ...props.modelValue.values,
-    [key]: value
+      ...props.modelValue.values,
+      [key]: value
     }
   ));
   emit("update:modelValue", { ...props.modelValue, values });
 }
+
+defineExpose({
+  isDirty: effectiveDirty,
+  resetBaseline,
+  requestClose: unsavedGuard.requestClose,
+  markSubmitted: unsavedGuard.markSubmitted,
+  resetSubmitted: unsavedGuard.resetSubmitted,
+  allowNextNavigation: unsavedGuard.allowNextNavigation
+});
 </script>
 
 <template>

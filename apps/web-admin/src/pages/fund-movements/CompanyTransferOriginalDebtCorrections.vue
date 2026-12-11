@@ -192,7 +192,7 @@ watch(storageKey, async (key) => {
       <p>归还金额 ¥{{ centsTextToYuanText(amountCents) }} · 流水日期 {{ formatBeijingDate(occurredAt) }}</p>
       <p>登记时归还的原债 {{ data?.originalReference || originalReference || '原代付往来' }}</p>
       <p>更正只调整归还对应的原债。沿用本笔已核银行流水。</p>
-      <t-loading :loading="loading">
+      <t-loading :loading="loading" :delay="200">
         <section v-if="data">
           <h3>更正记录</h3>
           <p v-if="!data.corrections.length">

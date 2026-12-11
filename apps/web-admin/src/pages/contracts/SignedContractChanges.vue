@@ -7,10 +7,12 @@
     补充/变更
   </t-button>
   <t-dialog
-    v-model:visible="visible"
+    :visible="visible"
     header="合同补充/变更"
     :footer="false"
     :close-on-overlay-click="false"
+    @close="handleDialogClose"
+    @update:visible="handleDialogVisibleChange"
   >
     <p v-if="loading">
       正在读取补充协议
@@ -156,6 +158,7 @@ import { computed, ref, watch } from "vue";
 import type { UploadFile } from "tdesign-vue-next";
 import { normalizeBusinessAmount } from "@jiangkong/shared-domain";
 import { formatUnknownApiError } from "../../api/error-message";
+import { useUnsavedChangesGuard } from "../../lib/use-unsaved-changes-guard";
 import {
   downloadPrivateFileByTicket,
   fetchSignedContractChanges,
@@ -188,6 +191,34 @@ const reviewOptions = [{ label: "通过", value: "approve" }, { label: "驳回",
 const balanceWarning = computed(() => detail.value
   ? signedChangeBalanceWarning(detail.value, delta.value)
   : null);
+const hasUnsavedChanges = computed(
+  () =>
+    visible.value &&
+    !busy.value &&
+    (Boolean(summary.value.trim()) ||
+      Boolean(agreement.value.trim()) ||
+      (delta.value.trim() !== "" && delta.value.trim() !== "0") ||
+      files.value.length > 0 ||
+      Boolean(reviewReason.value.trim()) ||
+      Boolean(reviewReasonSelf.value.trim()))
+);
+const unsavedGuard = useUnsavedChangesGuard({
+  isDirty: hasUnsavedChanges,
+  message: "合同补充/变更表单有未保存的填写内容，关闭后将丢失，确定要离开吗？"
+});
+async function handleDialogClose() {
+  if (busy.value) return;
+  const allow = await unsavedGuard.requestClose();
+  if (!allow) return;
+  visible.value = false;
+}
+function handleDialogVisibleChange(nextVisible: boolean) {
+  if (!nextVisible) {
+    void handleDialogClose();
+    return;
+  }
+  visible.value = true;
+}
 const statusLabels = { pending_review: "待复核", approved: "已生效", rejected: "已驳回" };
 let generation = 0;
 

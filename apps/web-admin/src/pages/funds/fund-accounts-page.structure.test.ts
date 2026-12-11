@@ -105,6 +105,17 @@ function compileFundAccountsPage(mocks: {
     }
     if (name === "../../api/error-message") return { formatUnknownApiError: (_e: unknown, fallback: string) => fallback };
     if (name === "../../lib/new-tab-navigation") return { openRouteInNewTab: vi.fn() };
+    if (name === "../../lib/use-unsaved-changes-guard") {
+      return {
+        useUnsavedChangesGuard: () => ({
+          requestLeave: async () => true,
+          requestClose: async () => true,
+          markSubmitted: () => undefined,
+          resetSubmitted: () => undefined,
+          allowNextNavigation: () => undefined
+        })
+      };
+    }
     if (name === "../../auth/auth.store") return { useAuthStore: () => ({ user: { id: "u-fd", globalRoleKeys: mocks.globalRoleKeys ?? ["finance_director"] } }) };
     if (name === "../../components/JgWorkbenchShell.vue") return { default: shell };
     if (name.endsWith(".vue")) return { default: noop };

@@ -1,4 +1,5 @@
 import {
+  getCurrentInstance,
   getCurrentScope,
   onBeforeUnmount,
   onMounted,
@@ -24,6 +25,8 @@ export interface UnsavedChangesGuardOptions {
   discardChanges?: () => void | Promise<void>;
   title?: string;
   message?: string;
+  /** Set false when mounted inside dialogs/drawers or non-routed subcomponents that manage close via requestClose + beforeunload only. */
+  guardRoute?: boolean;
 }
 
 export interface UnsavedChangesGuard {
@@ -183,16 +186,25 @@ export function createUnsavedChangesGuard(
 export function useUnsavedChangesGuard(options: UnsavedChangesGuardOptions) {
   const guard = createUnsavedChangesGuard(options);
 
-  onBeforeRouteLeave((): Promise<boolean> => guard.requestLeave());
-  onBeforeRouteUpdate((): Promise<boolean> => guard.requestLeave());
-  onMounted(() => {
-    if (typeof window !== "undefined") {
-      guard.mount(window);
+  if (getCurrentInstance()) {
+    if (options.guardRoute !== false) {
+      try {
+        onBeforeRouteLeave((): Promise<boolean> => guard.requestLeave());
+        onBeforeRouteUpdate((): Promise<boolean> => guard.requestLeave());
+      } catch {
+        // Mounted outside an active router context; beforeunload and requestClose stay active.
+      }
     }
-  });
-  onBeforeUnmount(guard.dispose);
+    onMounted(() => {
+      if (typeof window !== "undefined") {
+        guard.mount(window);
+      }
+    });
+    onBeforeUnmount(guard.dispose);
+  }
 
   return {
+    requestLeave: guard.requestLeave,
     requestClose: guard.requestClose,
     markSubmitted: guard.markSubmitted,
     resetSubmitted: guard.resetSubmitted,

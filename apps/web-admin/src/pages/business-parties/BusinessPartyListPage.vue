@@ -120,7 +120,7 @@
       </div>
 
       <div v-else class="party-mobile-wrap">
-        <t-loading v-if="loading && !visibleParties.length" text="正在读取合作单位" />
+        <t-loading v-if="loading && !visibleParties.length" :delay="200" text="正在读取合作单位" />
         <EmptyBusinessState
           v-else-if="!visibleParties.length"
           title="暂无合作单位"

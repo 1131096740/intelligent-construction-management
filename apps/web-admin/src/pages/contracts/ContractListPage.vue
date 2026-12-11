@@ -243,6 +243,7 @@
           :foot-data="contractPageFootData"
           :header-affixed-top="LEDGER_STICKY_HEADER_AFFIX"
           :loading="ledgerLoading"
+          :loading-props="{ delay: 200 }"
           horizontal-scroll-affixed-bottom
         >
           <template #contractNo="{ row }">
@@ -327,6 +328,7 @@
           <t-loading
             v-if="ledgerLoading && !displayedRows.length"
             class="data-feedback"
+            :delay="200"
             text="正在读取合同记录"
           />
           <ul
@@ -448,7 +450,8 @@
 
 <script setup lang="ts">
 import { formatUnknownApiError } from "../../api/error-message";
-import { MessagePlugin, type DropdownOption } from "tdesign-vue-next";
+import type { DropdownOption } from "tdesign-vue-next";
+import { toastError, toastSuccess } from "../../lib/feedback-toast";
 import {
   CONTRACT_FULL_VIEW_GLOBAL_ROLE_KEYS,
   CONTRACT_FULL_VIEW_PROJECT_ROLE_KEYS,
@@ -886,11 +889,11 @@ async function exportContractLedger() {
       ...(props.formalLedgerOnly ? { scope: "formal_ledger" as const } : {}),
       columns: visibleContractColumnKeys.value.filter((key) => key !== "operation")
     });
-    await MessagePlugin.success(
+    toastSuccess(
       "合同台账已按当前筛选与显示列导出，内容仅包含当前账号可见范围。"
     );
   } catch (error) {
-    await MessagePlugin.error(
+    toastError(
       formatUnknownApiError(error, "合同台账导出失败，请检查网络与权限后重试。")
     );
   } finally {
@@ -1057,7 +1060,7 @@ async function openHistoricalTakeoverRow(
   }
   const target = historicalTakeoverRouteForContractLedgerRow(row);
   if (!target) {
-    await MessagePlugin.error(
+    toastError(
       "历史接管关联未完整读取，已停止进入普通合同工作台，请刷新后重试或联系管理员。"
     );
     return;
@@ -1139,7 +1142,7 @@ async function loadFormalProjects() {
       applyRouteProjectFilter(route.query.project);
     }
   } catch (error) {
-    if (props.formalLedgerOnly) MessagePlugin.error(formatUnknownApiError(error, "读取授权项目失败"));
+    if (props.formalLedgerOnly) toastError(formatUnknownApiError(error, "读取授权项目失败"));
   }
 }
 

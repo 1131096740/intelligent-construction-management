@@ -166,6 +166,7 @@
 <script setup lang="ts">
 import { EditorContent } from "@tiptap/vue-3";
 import type { ContractRichBodyDocument } from "../../../api/contract-workbench.api";
+import { useUnsavedChangesGuard } from "../../../lib/use-unsaved-changes-guard";
 import { useContractWordEditor } from "./use-contract-word-editor";
 
 const props = defineProps<{
@@ -174,6 +175,8 @@ const props = defineProps<{
   disabled?: boolean;
   hideSourceWarning?: boolean;
   prepareForm?: () => Promise<boolean>;
+  /** Enable standalone route/beforeunload guard when not already wrapped by a parent form guard. */
+  guardUnsaved?: boolean;
 }>();
 const emit = defineEmits<{ "dirty-change": [dirty: boolean]; saved: [document: ContractRichBodyDocument, formChanged: boolean] }>();
 
@@ -182,6 +185,12 @@ const {
   pdfDownloaded, editable, busy, editor, toolbar, heading, savedAt, templates, headings,
   setHeading, refreshBody, requestGenerate, generateBody, saveBody, handleShortcut, requestPdf, closePreview
 } = useContractWordEditor(props, emit);
+
+useUnsavedChangesGuard({
+  isDirty: () => Boolean(props.guardUnsaved && editable.value && dirty.value),
+  message: "合同正文有未保存的修改，离开后修改将丢失，确定要离开吗？",
+  guardRoute: Boolean(props.guardUnsaved)
+});
 
 function retainToolbarSelection(event: MouseEvent) {
   event.preventDefault();
