@@ -279,6 +279,22 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+    FROM public."ExpenseClaimPaymentExecution" e
+    JOIN public."RegisteredOperationalPayment" p
+      ON p."expenseExecutionId" = e."id"
+    WHERE e."paymentBatchId" = NEW."id"
+      AND (
+        p."accountId" IS DISTINCT FROM NEW."accountId"
+        OR p."actualPayerCompanyId" IS DISTINCT FROM NEW."actualPayerCompanyId"
+        OR p."actualPayerName" IS DISTINCT FROM NEW."actualPayerName"
+      )
+  ) THEN
+    RAISE EXCEPTION '合并实付批次与资金账户实付记录不一致'
+      USING ERRCODE = '23514';
+  END IF;
+
   RETURN NULL;
 END;
 $$;
@@ -290,6 +306,44 @@ CREATE CONSTRAINT TRIGGER "ExpenseClaimPaymentBatch_require_executions_trg"
   AFTER INSERT ON public."ExpenseClaimPaymentBatch"
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION public.jg_expense_claim_payment_batch_require_executions();
+
+CREATE OR REPLACE FUNCTION public.jg_registered_operational_payment_batch_consistency()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+  batch_row record;
+BEGIN
+  IF NEW."expenseExecutionId" IS NULL THEN
+    RETURN NEW;
+  END IF;
+  SELECT b."id", b."accountId", b."scopeKey", b."actualPayerCompanyId", b."actualPayerName"
+  INTO batch_row
+  FROM public."ExpenseClaimPaymentExecution" e
+  JOIN public."ExpenseClaimPaymentBatch" b ON b."id" = e."paymentBatchId"
+  WHERE e."id" = NEW."expenseExecutionId";
+
+  IF FOUND THEN
+    IF NEW."accountId" IS DISTINCT FROM batch_row."accountId"
+      OR NEW."actualPayerCompanyId" IS DISTINCT FROM batch_row."actualPayerCompanyId"
+      OR NEW."actualPayerName" IS DISTINCT FROM batch_row."actualPayerName" THEN
+      RAISE EXCEPTION '合并实付资金扣减账户必须与合并实付批次账户一致'
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.jg_registered_operational_payment_batch_consistency() FROM PUBLIC;
+
+DROP TRIGGER IF EXISTS "RegisteredOperationalPayment_batch_consistency_trg" ON public."RegisteredOperationalPayment";
+CREATE TRIGGER "RegisteredOperationalPayment_batch_consistency_trg"
+  BEFORE INSERT OR UPDATE OF "expenseExecutionId", "accountId", "actualPayerCompanyId", "actualPayerName"
+  ON public."RegisteredOperationalPayment"
+  FOR EACH ROW EXECUTE FUNCTION public.jg_registered_operational_payment_batch_consistency();
 
 -- Back-patch the 4 #385 dedicated fund voucher triggers to also reject files bound to ExpenseClaimPaymentBatch
 CREATE OR REPLACE FUNCTION public.jg_guard_project_cash_return_evidence() RETURNS trigger
@@ -1045,7 +1099,16 @@ BEGIN
     AND payment."amountCents" = execution."amountCents" AND payment."paidAt" = execution."paidAt"
     AND payment."actualPayerCompanyId" IS NULL AND payment."actualPayerName" = '公共现金'
     AND account.kind = 'public_cash' AND account."scopeKey" = 'public_cash'
-    AND account."companyEntityId" IS NULL;
+    AND account."companyEntityId" IS NULL
+    AND (
+      execution."paymentBatchId" IS NULL
+      OR (
+        batch."accountId" = payment."accountId"
+        AND batch."scopeKey" = 'public_cash'
+        AND batch."actualPayerCompanyId" IS NULL
+        AND batch."actualPayerName" = '公共现金'
+      )
+    );
   IF NOT FOUND THEN
     IF NEW."actualPayerSubjectKind" = 'public_cash' THEN
       RAISE EXCEPTION 'EXPENSE_PUBLIC_CASH_FACT_SOURCE' USING ERRCODE = '23514';

@@ -626,13 +626,14 @@ export class PermissionGuard implements CanActivate {
       : typeof request.query?.scopeKey === "string"
         ? request.query.scopeKey.trim()
         : "";
+    const fundingScopeKey =
+      funding !== null && typeof funding === "object" && "scopeKey" in funding && typeof funding.scopeKey === "string"
+        ? funding.scopeKey.trim()
+        : "";
     if (declaredAction === "expense_claim.payment.execute" && (
-      (handler === "recordReimbursementPayment" && funding !== null && typeof funding === "object" &&
-        "scopeKey" in funding && funding.scopeKey === "public_cash") ||
-      (handler === "uploadPaymentVoucherFile" && request.query?.scopeKey === "public_cash") ||
-      (handler === "recordPaymentBatch" && funding !== null && typeof funding === "object" &&
-        "scopeKey" in funding && funding.scopeKey === "public_cash") ||
-      (handler === "recordPaymentBatch" && directScopeKey === "public_cash") ||
+      (handler === "recordReimbursementPayment" && fundingScopeKey === "public_cash") ||
+      (handler === "uploadPaymentVoucherFile" && directScopeKey === "public_cash") ||
+      (handler === "recordPaymentBatch" && fundingScopeKey === "public_cash") ||
       (handler === "uploadPaymentBatchVoucherFile" && directScopeKey === "public_cash") ||
       (handler === "previewPaymentBatch" && directScopeKey === "public_cash")
     )) {

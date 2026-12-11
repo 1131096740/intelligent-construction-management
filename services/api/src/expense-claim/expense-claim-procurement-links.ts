@@ -15,6 +15,8 @@ export type ExpenseClaimProcurementLinkReleaseReason =
   | "withdrawn"
   | "rejected"
   | "voided"
+  | "claim_rejected"
+  | "claim_voided"
   | "unsubmitted_deleted";
 
 export interface NormalizedProcurementLinkInput {
@@ -71,15 +73,6 @@ export interface LinkedProcurementSummary {
     category: string;
   }>;
 }
-
-export const ACTIVE_EXPENSE_CLAIM_STATUSES_FOR_PROCUREMENT_LOCK = [
-  "draft",
-  "returned_for_edit",
-  "approval_pending",
-  "approved_pending_payment",
-  "partially_paid",
-  "paid"
-] as const;
 
 export const UNTOUCHED_SPOT_PLACEHOLDER_SQL = Prisma.sql`(
   spp."draftOrigin" = 'auto_after_procurement_approval'
@@ -607,7 +600,19 @@ export async function validateEligibleProcurementsForReimbursement(
             where: {
               kind: "general",
               procurementId: { in: ids },
-              status: { not: "voided" }
+              status: { not: "voided" },
+              OR: [
+                { status: "cost_confirmed" },
+                {
+                  expenseClaims: {
+                    some: {
+                      ...(claimExclusionWhere ? { id: claimExclusionWhere } : {}),
+                      voidedAt: null,
+                      status: { notIn: ["voided", "rejected", "withdrawn"] }
+                    }
+                  }
+                }
+              ]
             },
             select: { procurementId: true }
           })
@@ -793,7 +798,26 @@ export async function validateEligibleProcurementsForReimbursement(
             where: {
               kind: "spot_material",
               procurementId: { in: ids },
-              status: { not: "voided" }
+              status: { not: "voided" },
+              OR: [
+                { status: "cost_confirmed" },
+                {
+                  expenseClaims: {
+                    some: {
+                      ...(claimExclusionWhere ? { id: claimExclusionWhere } : {}),
+                      voidedAt: null,
+                      status: { notIn: ["voided", "rejected", "withdrawn"] }
+                    }
+                  }
+                },
+                {
+                  spotPayments: {
+                    some: {
+                      status: { notIn: ["voided", "invalidated", "rejected", "withdrawn", "returned"] }
+                    }
+                  }
+                }
+              ]
             },
             select: { procurementId: true }
           })
@@ -828,7 +852,7 @@ export async function validateEligibleProcurementsForReimbursement(
         ? tx.spotProcurementPayment.findMany({
             where: {
               procurementId: { in: ids },
-              status: { notIn: ["voided", "invalidated", "rejected"] }
+              status: { notIn: ["voided", "invalidated", "rejected", "withdrawn", "returned"] }
             },
             select: {
               id: true,
@@ -1155,7 +1179,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
           `综合采购申请 ${gp.code} 已作废或终止，不能审批通过合并报销单`
         );
       }
-      if (gp.requestProtocolVersion === 1 && gp.status === "closed") {
+      if (gp.status === "closed") {
         alreadyClosedIds.push(gp.id);
         continue;
       }
@@ -1177,7 +1201,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
         if (audit) {
           await audit.record(tx, {
             actorUserId: params.actorUserId,
-            action: "general_procurement.close.auto",
+            action: "general_procurement.close",
             businessType: "general_procurement",
             businessId: gp.id,
             metadata: {
@@ -1186,7 +1210,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
               projectId: gp.projectId,
               expenseClaimId: params.claimId,
               expenseClaimCode: params.claimCode,
-              trigger: "expense_claim_merged_procurement_approval",
+              trigger: "expense_claim.approval.auto_close",
               closedAt: now.toISOString()
             }
           });
@@ -1225,7 +1249,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
     tx.spotProcurementPayment.findMany({
       where: {
         procurementId: { in: spIds },
-        status: { notIn: ["voided", "invalidated", "rejected"] }
+        status: { notIn: ["voided", "invalidated", "rejected", "withdrawn", "returned"] }
       },
       select: {
         id: true,
@@ -1278,6 +1302,10 @@ export async function autoCloseLinkedProcurementsOnApproval(
       throw new ConflictException(
         `零星材料采购申请 ${sp.code} 已作废或异常终止，不能审批通过合并报销单`
       );
+    }
+    if (sp.status === "closed") {
+      alreadyClosedIds.push(sp.id);
+      continue;
     }
     if (sp.status !== "approved_in_progress" || sp.closedAt != null) {
       throw new ConflictException(
@@ -1356,7 +1384,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
     if (audit) {
       await audit.record(tx, {
         actorUserId: params.actorUserId,
-        action: "spot_procurement.close.auto",
+        action: "spot_procurement.application.close",
         businessType: "spot_procurement_application",
         businessId: sp.currentVersionId ?? sp.id,
         metadata: {
@@ -1366,7 +1394,7 @@ export async function autoCloseLinkedProcurementsOnApproval(
           procurementVersionId: sp.currentVersionId ?? null,
           expenseClaimId: params.claimId,
           expenseClaimCode: params.claimCode,
-          trigger: "expense_claim_merged_procurement_approval",
+          trigger: "expense_claim.approval.auto_close",
           closedAt: now.toISOString()
         }
       });

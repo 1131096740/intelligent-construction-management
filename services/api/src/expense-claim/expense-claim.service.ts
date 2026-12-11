@@ -27,7 +27,7 @@ import { lockMasterDataRow } from "../master-data/master-data-lifecycle";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { chinaDateOnly, GLOBAL_BUSINESS_ROLE_KEYS, type RoleKey } from "@jiangkong/shared-domain";
-import { resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
+import { frozenCandidateUserIds, resolveApprovalReviewIdentity, type FrozenApprovalNode } from "../approval/approval-review-identity";
 import { activeApprovalNodeIndexes, hasVersionedApprovalNodes, isParallelApprovalRound } from "../approval/parallel-approval-protocol";
 import { ApprovalProgressService } from "../approval/approval-progress.service";
 import { loadActiveApprovalSummaries } from "../approval/active-approval-summary";
@@ -1194,6 +1194,20 @@ export class ExpenseClaimService {
         .map((execution) => execution.paymentBatchId)
         .filter((batchId): batchId is string => Boolean(batchId))
     )];
+    const batchGlobalReaderRoles: readonly RoleKey[] = [
+      "chairman",
+      "general_manager",
+      "deputy_general_manager",
+      "finance_director",
+      "finance_accountant",
+      "finance_staff",
+      "comprehensive_director"
+    ];
+    const hasGlobalBatchRead =
+      claim.applicantUserId === actorUserId ||
+      (roleScopes
+        ? roleScopes.globalRoleKeys.some((role) => batchGlobalReaderRoles.includes(role))
+        : roles.some((role) => batchGlobalReaderRoles.includes(role)));
     const batchSiblingExecutions = paymentBatchIds.length
       ? await this.prisma.expenseClaimPaymentExecution.findMany({
           where: { paymentBatchId: { in: paymentBatchIds } },
@@ -1209,22 +1223,111 @@ export class ExpenseClaimService {
     const siblingClaimRows = siblingClaimIds.length
       ? await this.prisma.expenseClaim.findMany({
           where: { id: { in: siblingClaimIds } },
-          select: { id: true, code: true, projectId: true }
+          select: { id: true, code: true, projectId: true, applicantUserId: true, approvalInstanceId: true }
         })
       : [];
     const siblingClaimById = new Map(siblingClaimRows.map((row) => [row.id, row]));
+    const actorManagedProjectIds = new Set<string>();
+    const actorBatchApprovalInstanceIds = new Set<string>();
+    if (paymentBatchIds.length > 0 && !hasGlobalBatchRead) {
+      const siblingProjectIds = [
+        ...new Set(siblingClaimRows.map((row) => row.projectId).filter((pid): pid is string => Boolean(pid)))
+      ];
+      if (siblingProjectIds.length > 0 && typeof this.prisma.userPosition?.findMany === "function") {
+        const pmPositions = await this.prisma.position.findMany({
+          where: { key: "project_manager" },
+          select: { id: true }
+        });
+        const pmPosIds = pmPositions.map((p) => p.id);
+        if (pmPosIds.length > 0) {
+          const pmAssignments = await this.prisma.userPosition.findMany({
+            where: {
+              userId: actorUserId,
+              positionId: { in: pmPosIds },
+              projectId: { in: siblingProjectIds }
+            },
+            select: { projectId: true }
+          });
+          for (const assignment of pmAssignments) {
+            if (assignment.projectId) actorManagedProjectIds.add(assignment.projectId);
+          }
+        }
+      }
+      if (claim.projectId && roles.includes("project_manager")) {
+        actorManagedProjectIds.add(claim.projectId);
+      }
+      const siblingApprovalIds = [
+        ...new Set(siblingClaimRows.map((row) => row.approvalInstanceId).filter((aid): aid is string => Boolean(aid)))
+      ];
+      if (siblingApprovalIds.length > 0) {
+        if (typeof this.prisma.approvalActionLog?.findMany === "function") {
+          const acted = await this.prisma.approvalActionLog.findMany({
+            where: {
+              approvalInstanceId: { in: siblingApprovalIds },
+              actorUserId,
+              action: { in: ["approve", "reject_previous", "return_to_applicant"] }
+            },
+            select: { approvalInstanceId: true }
+          });
+          for (const row of acted) actorBatchApprovalInstanceIds.add(row.approvalInstanceId);
+        }
+        if (!isGlobalSuperAdmin && typeof this.prisma.approvalInstance?.findMany === "function") {
+          const batchInstances = await this.prisma.approvalInstance.findMany({
+            where: { id: { in: siblingApprovalIds } },
+            select: { id: true, frozenNodes: true }
+          });
+          for (const inst of batchInstances) {
+            const instNodes = Array.isArray(inst.frozenNodes)
+              ? (inst.frozenNodes as unknown as ExpenseClaimApprovalNode[])
+              : [];
+            if (instNodes.some((node) => frozenCandidateUserIds(node).includes(actorUserId))) {
+              actorBatchApprovalInstanceIds.add(inst.id);
+            }
+          }
+        }
+      }
+    }
+    const batchRecorderByBatchId = new Map<string, string>();
+    for (const execution of paymentExecutions) {
+      if (execution.paymentBatchId) {
+        batchRecorderByBatchId.set(execution.paymentBatchId, execution.recordedByUserId);
+      }
+    }
+    const canReadBatchVoucherByBatchId = new Map<string, boolean>();
     const siblingClaimsByBatchId = new Map<string, Array<{ id: string; code: string; projectId: string | null; amountCents: string }>>();
-    for (const sibling of batchSiblingExecutions) {
-      if (!sibling.paymentBatchId) continue;
-      const siblingClaim = siblingClaimById.get(sibling.expenseClaimId);
-      const list = siblingClaimsByBatchId.get(sibling.paymentBatchId) ?? [];
-      list.push({
-        id: sibling.expenseClaimId,
-        code: siblingClaim?.code ?? "",
-        projectId: siblingClaim?.projectId ?? null,
-        amountCents: moneyCentsToApi(sibling.amountCents)
+    for (const batchId of paymentBatchIds) {
+      const isBatchRecorder = batchRecorderByBatchId.get(batchId) === actorUserId;
+      const batchSiblings = batchSiblingExecutions.filter((s) => s.paymentBatchId === batchId);
+      const inAnyBatchApproval = batchSiblings.some((s) => {
+        const sc = siblingClaimById.get(s.expenseClaimId);
+        return Boolean(sc?.approvalInstanceId && actorBatchApprovalInstanceIds.has(sc.approvalInstanceId));
       });
-      siblingClaimsByBatchId.set(sibling.paymentBatchId, list);
+      const inAnyBatchProject = batchSiblings.some((s) => {
+        const sc = siblingClaimById.get(s.expenseClaimId);
+        return Boolean(sc?.projectId && actorManagedProjectIds.has(sc.projectId));
+      });
+      const canReadVoucher = hasGlobalBatchRead || isBatchRecorder || inAnyBatchApproval || inAnyBatchProject;
+      canReadBatchVoucherByBatchId.set(batchId, canReadVoucher);
+
+      const visibleSiblings: Array<{ id: string; code: string; projectId: string | null; amountCents: string }> = [];
+      for (const sibling of batchSiblings) {
+        const siblingClaim = siblingClaimById.get(sibling.expenseClaimId);
+        const canSeeSibling =
+          hasGlobalBatchRead ||
+          isBatchRecorder ||
+          sibling.expenseClaimId === claim.id ||
+          siblingClaim?.applicantUserId === actorUserId ||
+          Boolean(siblingClaim?.projectId && actorManagedProjectIds.has(siblingClaim.projectId)) ||
+          Boolean(siblingClaim?.approvalInstanceId && actorBatchApprovalInstanceIds.has(siblingClaim.approvalInstanceId));
+        if (!canSeeSibling) continue;
+        visibleSiblings.push({
+          id: sibling.expenseClaimId,
+          code: siblingClaim?.code ?? "",
+          projectId: siblingClaim?.projectId ?? null,
+          amountCents: moneyCentsToApi(sibling.amountCents)
+        });
+      }
+      siblingClaimsByBatchId.set(batchId, visibleSiblings);
     }
     const paymentCapacity = projectClaimPaymentCapacity({
       payableCents: claim.companyPayableAmountCents,
@@ -1465,39 +1568,46 @@ export class ExpenseClaimService {
         ...refund,
         amountCents: moneyCentsToApi(refund.amountCents)
       })),
-      paymentExecutions: paymentExecutions.map(({ registeredOperationalPayment, paymentBatch, ...execution }) => ({
-        ...execution,
-        effectiveVoucherFileId: execution.voucherFileId ?? paymentBatch?.voucherFileId ?? null,
-        amountCents: moneyCentsToApi(execution.amountCents),
-        ...(paymentBatch ? {
-          paymentBatch: {
-            id: paymentBatch.id,
-            code: paymentBatch.code,
-            voucherFileId: paymentBatch.voucherFileId,
-            paymentChannel: paymentBatch.scopeKey === "public_cash" ? "public_cash" : "company_account",
-            totalAmountCents: moneyCentsToApi(paymentBatch.totalAmountCents),
-            claimCount: paymentBatch.claimCount,
-            paidAt: paymentBatch.paidAt,
-            siblingClaims: siblingClaimsByBatchId.get(paymentBatch.id) ?? []
-          }
-        } : {}),
-        ...(registeredOperationalPayment ? {
-          registeredFunding: {
-            actualPayerCompanyId: registeredOperationalPayment.actualPayerCompanyId,
-            ...(registeredOperationalPayment.actualPayerCompanyId === null ? { actualPayerKind: "public_cash" as const } : {}),
-            actualPayerName: registeredOperationalPayment.actualPayerName,
-            originalDebtorCompanyId: registeredOperationalPayment.originalDebtorCompanyId,
-            openingTreatment: registeredOperationalPayment.openingTreatment,
-            openingReason: registeredOperationalPayment.openingReason,
-            openingEvidence: registeredOperationalPayment.openingEvidence,
-            relationshipEntryId: registeredOperationalPayment.actualPayerCompanyId !== null &&
-              registeredOperationalPayment.originalDebtorCompanyId !== null &&
-              registeredOperationalPayment.actualPayerCompanyId !== registeredOperationalPayment.originalDebtorCompanyId
-              ? registeredOperationalPayment.id
-              : null
-          }
-        } : {})
-      })),
+      paymentExecutions: paymentExecutions.map(({ registeredOperationalPayment, paymentBatch, ...execution }) => {
+        const canReadBatchVoucher = paymentBatch
+          ? Boolean(canReadBatchVoucherByBatchId.get(paymentBatch.id))
+          : true;
+        return {
+          ...execution,
+          effectiveVoucherFileId: paymentBatch
+            ? (canReadBatchVoucher ? paymentBatch.voucherFileId : null)
+            : execution.voucherFileId ?? null,
+          amountCents: moneyCentsToApi(execution.amountCents),
+          ...(paymentBatch ? {
+            paymentBatch: {
+              id: paymentBatch.id,
+              code: paymentBatch.code,
+              voucherFileId: canReadBatchVoucher ? paymentBatch.voucherFileId : null,
+              paymentChannel: paymentBatch.scopeKey === "public_cash" ? "public_cash" : "company_account",
+              totalAmountCents: canReadBatchVoucher ? moneyCentsToApi(paymentBatch.totalAmountCents) : null,
+              claimCount: paymentBatch.claimCount,
+              paidAt: paymentBatch.paidAt,
+              siblingClaims: siblingClaimsByBatchId.get(paymentBatch.id) ?? []
+            }
+          } : {}),
+          ...(registeredOperationalPayment ? {
+            registeredFunding: {
+              actualPayerCompanyId: registeredOperationalPayment.actualPayerCompanyId,
+              ...(registeredOperationalPayment.actualPayerCompanyId === null ? { actualPayerKind: "public_cash" as const } : {}),
+              actualPayerName: registeredOperationalPayment.actualPayerName,
+              originalDebtorCompanyId: registeredOperationalPayment.originalDebtorCompanyId,
+              openingTreatment: registeredOperationalPayment.openingTreatment,
+              openingReason: registeredOperationalPayment.openingReason,
+              openingEvidence: registeredOperationalPayment.openingEvidence,
+              relationshipEntryId: registeredOperationalPayment.actualPayerCompanyId !== null &&
+                registeredOperationalPayment.originalDebtorCompanyId !== null &&
+                registeredOperationalPayment.actualPayerCompanyId !== registeredOperationalPayment.originalDebtorCompanyId
+                ? registeredOperationalPayment.id
+                : null
+            }
+          } : {})
+        };
+      }),
       loanAccount: loanAccount && {
         ...loanAccount,
         fundedAmountCents: moneyCentsToApi(loanAccount.fundedAmountCents),
@@ -2125,6 +2235,11 @@ export class ExpenseClaimService {
       }
       await this.releaseLoanOffsetReservations(tx, claim.id, actorUserId, `放弃申请：${reason}`);
       const now = new Date();
+      await releaseActiveProcurementLinksInTransaction(tx, {
+        claimId: claim.id,
+        actorUserId,
+        reason: "claim_voided"
+      });
       const updated = await tx.expenseClaim.update({
         where: { id: claim.id },
         data: {
@@ -2134,11 +2249,6 @@ export class ExpenseClaimService {
           voidReason: reason,
           approvalInstanceId: null
         }
-      });
-      await releaseActiveProcurementLinksInTransaction(tx, {
-        claimId: claim.id,
-        actorUserId,
-        reason: "voided"
       });
       await this.audit.record(tx, {
         actorUserId,
@@ -2250,6 +2360,9 @@ export class ExpenseClaimService {
               actualPurchaseBatchId: source.actualPurchaseBatchId
             })
           : null;
+      if (source?.linkedProcurementKind && prePatchedLinks && prePatchedLinks.kind !== source.linkedProcurementKind) {
+        throw new BadRequestException("退回修改草稿不允许跨采购类型切换关联采购单");
+      }
       if (input.paymentSubjectKind === "company" && input.companyEntityId?.trim()) {
         await lockMasterDataRow(tx, "CompanyEntity", input.companyEntityId.trim(), "share");
       }
@@ -2363,6 +2476,9 @@ export class ExpenseClaimService {
         }
       }
       if (applyReimbursementLinkPatch) {
+        if (claim.linkedProcurementKind && patchedLinks && patchedLinks.kind !== claim.linkedProcurementKind) {
+          throw new BadRequestException("退回修改草稿不允许跨采购类型切换关联采购单");
+        }
         if (patchedLinks) {
           await validateEligibleProcurementsForReimbursement(tx, {
             kind: patchedLinks.kind,
@@ -2869,12 +2985,12 @@ export class ExpenseClaimService {
           releasedAmountCents = await this.reopenExpenseDraft(tx, claim.id, instance.id, actorUserId, "returned", "费用审批退回");
         } else {
           releasedAmountCents = await this.releaseLoanOffsetReservations(tx, claim.id, actorUserId, "审批驳回");
-          await tx.expenseClaim.update({ where: { id: claim.id }, data: { status: "rejected" } });
           await releaseActiveProcurementLinksInTransaction(tx, {
             claimId: claim.id,
             actorUserId,
-            reason: "rejected"
+            reason: "claim_rejected"
           });
+          await tx.expenseClaim.update({ where: { id: claim.id }, data: { status: "rejected" } });
           await tx.approvalInstance.update({ where: { id: instance.id }, data: { status: "rejected" } });
         }
         await tx.approvalActionLog.create({
@@ -4342,6 +4458,16 @@ export class ExpenseClaimService {
               EXISTS (
                 SELECT 1 FROM "ActualPurchaseBatch" b
                 WHERE b."kind" = 'general' AND b."procurementId" = gp."id" AND b."status" <> 'voided'
+                  AND (
+                    b."status" = 'cost_confirmed'
+                    OR EXISTS (
+                      SELECT 1 FROM "ExpenseClaim" bec
+                      WHERE bec."actualPurchaseBatchId" = b."id"
+                        AND bec."voidedAt" IS NULL
+                        AND bec."status" NOT IN ('voided', 'rejected', 'withdrawn')
+                        AND (${excludeClaimId}::text IS NULL OR bec."id" <> ${excludeClaimId})
+                    )
+                  )
               )
               OR EXISTS (
                 SELECT 1 FROM "ExpenseClaim" ec
@@ -4368,6 +4494,21 @@ export class ExpenseClaimService {
                 EXISTS (
                   SELECT 1 FROM "ActualPurchaseBatch" b
                   WHERE b."kind" = 'spot_material' AND b."procurementId" = sp."id" AND b."status" <> 'voided'
+                    AND (
+                      b."status" = 'cost_confirmed'
+                      OR EXISTS (
+                        SELECT 1 FROM "ExpenseClaim" bec
+                        WHERE bec."actualPurchaseBatchId" = b."id"
+                          AND bec."voidedAt" IS NULL
+                          AND bec."status" NOT IN ('voided', 'rejected', 'withdrawn')
+                          AND (${excludeClaimId}::text IS NULL OR bec."id" <> ${excludeClaimId})
+                      )
+                      OR EXISTS (
+                        SELECT 1 FROM "SpotProcurementPayment" bsp
+                        WHERE bsp."actualPurchaseBatchId" = b."id"
+                          AND bsp."status" NOT IN ('voided', 'invalidated', 'rejected', 'withdrawn', 'returned')
+                      )
+                    )
                 )
                 OR EXISTS (
                   SELECT 1 FROM "ExpenseClaim" ec
@@ -4385,7 +4526,7 @@ export class ExpenseClaimService {
                 OR EXISTS (
                   SELECT 1 FROM "SpotProcurementPayment" spp
                   WHERE spp."procurementId" = sp."id"
-                    AND spp."status" NOT IN ('voided', 'invalidated', 'rejected')
+                    AND spp."status" NOT IN ('voided', 'invalidated', 'rejected', 'withdrawn', 'returned')
                     AND NOT ${UNTOUCHED_SPOT_PLACEHOLDER_SQL}
                 )
                 OR EXISTS (

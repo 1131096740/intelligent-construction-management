@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { SelectableAdvanceProcurement } from "../api/expense-claim.api";
+import type { SelectableAdvanceProcurement } from "../../../api/expense-claim.api";
 
 const props = withDefaults(
   defineProps<{

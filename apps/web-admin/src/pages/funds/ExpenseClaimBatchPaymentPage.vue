@@ -453,9 +453,11 @@ async function loadPage() {
           completedResult.value = {
             id: batch.id,
             code: batch.code,
-            totalAmountCents: batch.totalAmountCents,
+            totalAmountCents:
+              batch.totalAmountCents ??
+              batch.siblingClaims.reduce((sum, s) => sum + BigInt(s.amountCents), 0n).toString(),
             claimCount: batch.claimCount,
-            voucherFileId: batch.voucherFileId,
+            voucherFileId: batch.voucherFileId ?? frozenBatchDraft.value.voucherFileId,
             scopeKey: frozenBatchDraft.value.registeredFunding.scopeKey,
             actualPayerCompanyId: matchedExecution.registeredFunding?.actualPayerCompanyId ?? null,
             actualPayerName:

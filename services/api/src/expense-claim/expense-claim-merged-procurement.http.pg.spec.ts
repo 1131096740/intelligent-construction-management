@@ -1469,13 +1469,41 @@ acceptance(
       expect(gpEditLinks[0]?.isActive).toBe(true);
       expect(gpEditLinks[0]?.generalProcurementId).toBe(gpEdit.id);
 
-      // general -> spot_material (must release old GP link, update linkedProcurementKind, then insert SP link)
+      // Direct cross-kind switch (general -> spot_material) MUST be rejected with 400 (Spec Decision 1)
+      const directCrossKind = await request(
+        `/expense-claims/${editClaimId}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: editUpdatedAt,
+          reason: "禁止直接跨类型切换为零星材料报销",
+          spotProcurementIds: [spEdit.id]
+        },
+        users.employee.token
+      );
+      expect(directCrossKind.status).toBe(400);
+
+      // Clear general link first (general -> null), then attach spot_material (null -> spot_material)
+      const clearGp = await request(
+        `/expense-claims/${editClaimId}/draft`,
+        "PATCH",
+        {
+          expectedUpdatedAt: editUpdatedAt,
+          reason: "先清空一般采购关联",
+          generalProcurementIds: []
+        },
+        users.employee.token
+      );
+      expect(clearGp.status).toBe(200);
+      const afterClearGp = await ownerDb.expenseClaim.findUniqueOrThrow({ where: { id: editClaimId } });
+      expect(afterClearGp.linkedProcurementKind).toBeNull();
+      editUpdatedAt = afterClearGp.updatedAt.toISOString();
+
       const switchToSp = await request(
         `/expense-claims/${editClaimId}/draft`,
         "PATCH",
         {
           expectedUpdatedAt: editUpdatedAt,
-          reason: "切换为零星材料报销",
+          reason: "清空后关联零星材料报销",
           spotProcurementIds: [spEdit.id]
         },
         users.employee.token

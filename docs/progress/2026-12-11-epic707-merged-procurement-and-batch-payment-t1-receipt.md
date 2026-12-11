@@ -7,7 +7,7 @@
   - 变更分档：**T1（资金与不可逆）**（`验证分档: T1`，`node scripts/verify-verification-tier.mjs --declare T1` 自动计算 `T1 ✓`）
   - 新增数据库迁移：
     - `#388` `services/api/prisma/migrations/20261211120000_expense_claim_merged_procurement_links/migration.sql`（SHA-256：`a8e4766d0ad61975ba3143866eb241dfe14b8ea7d45f2d0faef00c667b06dde3`）
-    - `#389` `services/api/prisma/migrations/20261211130000_expense_claim_payment_batches/migration.sql`（SHA-256：`ae3a6eb4fabc09daba2ea23e4cdd1739fdba27964e9b1ecd789a077da0280fa3`）
+    - `#389` `services/api/prisma/migrations/20261211130000_expense_claim_payment_batches/migration.sql`（SHA-256：`186ec27373094ed61a12dba542693d2d50263fbe86fb911911c1b38bbfefb99e`）
   - 治理基线同步：5 处动态迁移门禁文件已同步至 `389` 条迁移 / `47` 组 CI 可执行分组；`business-zeroing-policy.cjs`（`171 -> 173` 张受保护业务表）；`file-business-binding.ts`（`113 -> 114` 处非回单文件绑定）；`runtime-role-function-contract.cjs`（禁止运行时/备份角色访问 `public.jg_expense_public_cash_batch_witness`）。
 
 - **核心交付摘要**：

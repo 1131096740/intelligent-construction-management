@@ -29,7 +29,7 @@ import {
 } from "../../api/expense-claim.api";
 import { centsTextToYuanText, yuanTextToCentsText } from "../../lib/money";
 import JgActionPageShell from "../../components/JgActionPageShell.vue";
-import LinkedProcurementMultiSelect from "../../components/LinkedProcurementMultiSelect.vue";
+import LinkedProcurementMultiSelect from "./components/LinkedProcurementMultiSelect.vue";
 import { parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
 import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.vue";
 import ExpenseClaimApplicationFields from "./components/ExpenseClaimApplicationFields.vue";

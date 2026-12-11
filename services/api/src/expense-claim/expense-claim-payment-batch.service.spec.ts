@@ -958,4 +958,137 @@ describe("ExpenseClaimPaymentBatchService & chained funding (#710)", () => {
     });
     expect(txSpy).toHaveBeenCalledWith(expect.any(Function), { timeout: 30_000, maxWait: 10_000 });
   });
+
+  it("blocks comprehensive_director from executing company bank account batch payment even if guard were bypassed", async () => {
+    const prisma = {
+      ...makeRolePrisma("comprehensive_director"),
+      $transaction: jest.fn()
+    };
+    const svc = new ExpenseClaimPaymentBatchService(
+      prisma as never,
+      { record: jest.fn() } as never,
+      { allocateDaily: jest.fn() } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn() } as never,
+      { generateReimbursementFinalPaymentPdf: jest.fn() } as never,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
+    );
+    await expect(
+      svc.recordBatchPayment("comp-dir-1", {
+        idempotencyKey: "idem-role-bypass-test",
+        voucherFileId: "file-1",
+        paymentMethod: "bank_transfer",
+        paidAt: "2026-12-10",
+        confirmationPassword: "pw",
+        registeredFunding: { scopeKey: "company:c1", expectedRegistrationId: "reg-1", openingTreatment: "not_included" },
+        items: [
+          { expenseClaimId: "claim-1", amountCents: "5000", sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "5000" }] },
+          { expenseClaimId: "claim-2", amountCents: "5000", sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "5000" }] }
+        ]
+      })
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("translates concurrent P2002 on idempotencyKey with mismatched payload into 409 ConflictException", async () => {
+    const p2002 = Object.assign(new Error("Unique constraint failed on ExpenseClaimPaymentBatch_idempotencyKey_key"), {
+      code: "P2002",
+      meta: { target: ["idempotencyKey"] }
+    });
+    const prisma = {
+      ...makeRolePrisma("finance_staff"),
+      $transaction: jest.fn().mockRejectedValue(p2002),
+      expenseClaimPaymentBatch: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "batch-existing",
+          payloadFingerprint: "different-fingerprint",
+          executions: []
+        })
+      }
+    };
+    const svc = new ExpenseClaimPaymentBatchService(
+      prisma as never,
+      { record: jest.fn() } as never,
+      { allocateDaily: jest.fn() } as never,
+      { appendConfirmedSourceIfEnabledInTransaction: jest.fn() } as never,
+      { generateReimbursementFinalPaymentPdf: jest.fn() } as never,
+      { confirmPassword: jest.fn().mockResolvedValue(undefined) } as never
+    );
+    await expect(
+      svc.recordBatchPayment("cashier-1", {
+        idempotencyKey: "idem-concurrent-p2002",
+        voucherFileId: "file-1",
+        paymentMethod: "bank_transfer",
+        paidAt: "2026-12-10",
+        confirmationPassword: "pw",
+        registeredFunding: { scopeKey: "company:c1", expectedRegistrationId: "reg-1", openingTreatment: "not_included" },
+        items: [
+          { expenseClaimId: "claim-1", amountCents: "5000", sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "5000" }] },
+          { expenseClaimId: "claim-2", amountCents: "5000", sourceAllocations: [{ sourceBatchId: "src-1", amountCents: "5000" }] }
+        ]
+      })
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it("shared batch voucher ACL allows OR-sign chairman/GM and denies comprehensive_staff proxy handler", async () => {
+    const fileSvc = new FileService({} as never, {} as never, {} as never, {} as never, {} as never);
+    const makeTx = (actorRoles: string[]) => ({
+      expenseClaimPaymentExecution: {
+        findMany: jest.fn().mockResolvedValue([{ expenseClaimId: "claim-1" }, { expenseClaimId: "claim-2" }])
+      },
+      expenseClaim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "claim-1",
+            projectId: "proj-1",
+            applicantUserId: "emp-1",
+            handledByUserId: "comp-staff-1",
+            approvalInstanceId: "inst-1"
+          },
+          {
+            id: "claim-2",
+            projectId: "proj-2",
+            applicantUserId: "emp-1",
+            handledByUserId: "emp-1",
+            approvalInstanceId: "inst-2"
+          }
+        ])
+      },
+      approvalActionLog: { findFirst: jest.fn().mockResolvedValue(null) },
+      approvalInstance: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findUnique: jest.fn().mockResolvedValue({ isActive: true }) },
+      projectMember: { findMany: jest.fn().mockResolvedValue([]) },
+      userPosition: {
+        findMany: jest.fn().mockResolvedValue(actorRoles.map((_r, i) => ({ positionId: `p-${i}`, projectId: null })))
+      },
+      position: {
+        findMany: jest.fn().mockResolvedValue(actorRoles.map((r, i) => ({ id: `p-${i}`, key: r })))
+      }
+    });
+
+    const canRead = (fileSvc as unknown as {
+      canActorReadExpenseClaimPaymentBatchVoucher: (
+        tx: unknown,
+        batch: { id: string; recordedByUserId: string },
+        actorUserId: string
+      ) => Promise<boolean>;
+    }).canActorReadExpenseClaimPaymentBatchVoucher.bind(fileSvc);
+
+    const roleSpy = jest.spyOn(
+      fileSvc as unknown as { loadActorRoleKeys: (tx: unknown, actorUserId: string, projectId: string) => Promise<string[]> },
+      "loadActorRoleKeys"
+    );
+
+    const batchStub = {
+      id: "batch-1",
+      recordedByUserId: "cashier-1",
+      executions: [{ expenseClaimId: "claim-1" }, { expenseClaimId: "claim-2" }]
+    };
+
+    // Non-signing OR-sign general_manager CAN download shared batch voucher
+    roleSpy.mockResolvedValue(["general_manager"]);
+    await expect(canRead(makeTx(["general_manager"]), batchStub, "gm-1")).resolves.toBe(true);
+    // comprehensive_staff who only proxy-filed claim-1 CANNOT download cross-project shared batch voucher
+    roleSpy.mockResolvedValue(["comprehensive_staff"]);
+    await expect(canRead(makeTx(["comprehensive_staff"]), batchStub, "comp-staff-1")).resolves.toBe(false);
+  });
 });

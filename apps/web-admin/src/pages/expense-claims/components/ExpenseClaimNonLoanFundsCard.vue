@@ -33,7 +33,7 @@
                 theme="primary"
                 variant="light"
               >
-                合并实付（{{ payment.paymentBatch.code }}，共 {{ payment.paymentBatch.claimCount }} 张合计 {{ formatAmount(payment.paymentBatch.totalAmountCents) }}）
+                合并实付（{{ payment.paymentBatch.code }}，共 {{ payment.paymentBatch.claimCount }} 张<template v-if="payment.paymentBatch.totalAmountCents != null">合计 {{ formatAmount(payment.paymentBatch.totalAmountCents) }}</template>）
               </t-tag>
               <t-tag
                 v-if="payment.registeredFunding?.openingTreatment === 'included_in_opening'"

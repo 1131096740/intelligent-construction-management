@@ -429,16 +429,25 @@ export class ExpenseClaimPaymentBatchService {
     }
     const note = input.note?.trim() || null;
 
-    if (!this.auth || !input.confirmationPassword?.trim()) {
-      throw new BadRequestException("合并实付登记需要当前登录密码确认");
-    }
-    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
-
     const funding = input.registeredFunding;
     const scopeKey = funding?.scopeKey?.trim() ?? "";
     if (!scopeKey || !funding?.expectedRegistrationId) {
       throw new BadRequestException("请选择有效的登记资金账户与余额核对版本");
     }
+    const isPublicCash = scopeKey === "public_cash";
+    const actorGlobalRoles = await this.roles.resolveActiveRoleScopes(actorUserId);
+    if (isPublicCash) {
+      if (!actorGlobalRoles.includes("comprehensive_director")) {
+        throw new ForbiddenException("只有当前具名公共现金保管人可以办理公共现金合并实付");
+      }
+    } else if (!actorGlobalRoles.includes("finance_staff")) {
+      throw new ForbiddenException("只有当前出纳可以办理公司账户合并实付");
+    }
+
+    if (!this.auth || !input.confirmationPassword?.trim()) {
+      throw new BadRequestException("合并实付登记需要当前登录密码确认");
+    }
+    await this.auth.confirmPassword(actorUserId, input.confirmationPassword);
     const openingTreatment: OperationalOpeningTreatment =
       funding.openingTreatment === "included_in_opening" ? "included_in_opening" : "not_included";
     const openingReason = funding.openingReason?.trim() ?? "";
@@ -543,10 +552,14 @@ export class ExpenseClaimPaymentBatchService {
       )
       .digest("hex");
 
-    const isPublicCash = scopeKey === "public_cash";
-
-    const txResult = await translateProjectOperatingSerializationConflict(
+    const executeTransaction = () =>
       this.prisma.$transaction(async (tx) => {
+        if (!isPublicCash && typeof (tx as { userPosition?: { findMany?: unknown } }).userPosition?.findMany === "function") {
+          const txRoles = await new CompanyRoleResolverService(tx as unknown as PrismaService).resolveActiveRoleScopes(actorUserId);
+          if (!txRoles.includes("finance_staff")) {
+            throw new ForbiddenException("只有当前出纳可以办理公司账户合并实付");
+          }
+        }
         const sortedClaimIds = parsedItems.map((item) => item.expenseClaimId);
 
         // 1. Canonical deadlock-free lock order: ExpenseClaim ORDER BY id ASC FOR UPDATE
@@ -564,6 +577,25 @@ export class ExpenseClaimPaymentBatchService {
           ORDER BY "id" ASC
           FOR UPDATE
         `);
+
+        // 1b. Pre-lock all involved Projects in canonical ID order BEFORE file advisory lock
+        // so Step 5 ExpenseClaim triggers (which lock Project FOR UPDATE) and Step 6 cannot deadlock (40P01).
+        const sortedProjectIds = [
+          ...new Set(
+            lockedClaims
+              .map((claim) => claim.projectId)
+              .filter((projectId): projectId is string => Boolean(projectId))
+          )
+        ].sort((a, b) => a.localeCompare(b));
+        if (sortedProjectIds.length > 0) {
+          await tx.$queryRaw(Prisma.sql`
+            SELECT "id"
+            FROM public."Project"
+            WHERE "id"::text = ANY(${sortedProjectIds}::text[])
+            ORDER BY "id" ASC
+            FOR UPDATE
+          `);
+        }
 
         // 2. Idempotency replay check immediately after locking ExpenseClaim (before file exclusivity!)
         const existingBatch = await tx.expenseClaimPaymentBatch.findUnique({
@@ -667,8 +699,13 @@ export class ExpenseClaimPaymentBatchService {
             capacityBefore.remainingPayableCents <= 0n ||
             item.amountCents !== capacityBefore.remainingPayableCents
           ) {
+            const absRemaining = capacityBefore.remainingPayableCents < 0n
+              ? -capacityBefore.remainingPayableCents
+              : capacityBefore.remainingPayableCents;
+            const sign = capacityBefore.remainingPayableCents < 0n ? "-" : "";
+            const yuanText = `${sign}${absRemaining / 100n}.${(absRemaining % 100n).toString().padStart(2, "0")}`;
             throw new BadRequestException(
-              `报销单 ${claim.code} 必须一次性全额结清剩余待付金额（￥${(Number(capacityBefore.remainingPayableCents) / 100).toFixed(2)}）`
+              `报销单 ${claim.code} 必须一次性全额结清剩余待付金额（￥${yuanText}）`
             );
           }
           totalAmountCents += item.amountCents;
@@ -824,8 +861,18 @@ export class ExpenseClaimPaymentBatchService {
             })
           });
 
-        // Update each ExpenseClaim fundedAmountCents & status = 'paid'
-        for (const item of parsedItems) {
+        // Update each ExpenseClaim fundedAmountCents & status = 'paid' in canonical (projectId ASC NULLS LAST, claimId ASC) order
+        const itemsForStatusUpdate = [...parsedItems].sort((a, b) => {
+          const pa = claimById.get(a.expenseClaimId)?.projectId ?? null;
+          const pb = claimById.get(b.expenseClaimId)?.projectId ?? null;
+          if (pa !== pb) {
+            if (pa === null) return 1;
+            if (pb === null) return -1;
+            return pa.localeCompare(pb);
+          }
+          return a.expenseClaimId.localeCompare(b.expenseClaimId);
+        });
+        for (const item of itemsForStatusUpdate) {
           const claim = claimById.get(item.expenseClaimId)!;
           const nextFunded = claim.fundedAmountCents + item.amountCents;
           const refundedCents = refundedByClaim.get(claim.id) ?? 0n;
@@ -933,9 +980,57 @@ export class ExpenseClaimPaymentBatchService {
           claimIdsForPdf: sortedClaimIds,
           replayed: false
         };
-      }, { timeout: 30_000, maxWait: 10_000 }),
-      "合并实付遇到参与公司并发变化，请刷新后重试"
-    );
+      }, { timeout: 30_000, maxWait: 10_000 });
+
+    let txResult: Awaited<ReturnType<typeof executeTransaction>>;
+    try {
+      txResult = await translateProjectOperatingSerializationConflict(
+        executeTransaction(),
+        "合并实付遇到参与公司并发变化，请刷新后重试"
+      );
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      const metaTarget = JSON.stringify((error as { meta?: { target?: unknown } } | null)?.meta?.target ?? "");
+      const message = error instanceof Error ? error.message : String(error ?? "");
+      const isIdempotencyUniqueViolation =
+        (code === "P2002" && (metaTarget.includes("idempotencyKey") || message.includes("ExpenseClaimPaymentBatch_idempotencyKey_key"))) ||
+        message.includes("ExpenseClaimPaymentBatch_idempotencyKey_key");
+      if (!isIdempotencyUniqueViolation) {
+        throw error;
+      }
+      const existingBatch = await this.prisma.expenseClaimPaymentBatch.findUnique({
+        where: { idempotencyKey },
+        include: {
+          executions: {
+            select: { id: true, expenseClaimId: true, amountCents: true },
+            orderBy: { expenseClaimId: "asc" }
+          }
+        }
+      });
+      if (!existingBatch || existingBatch.payloadFingerprint !== payloadFingerprint) {
+        throw new ConflictException("合并实付幂等键已用于不同请求，请查询原批次结果");
+      }
+      txResult = {
+        batchId: existingBatch.id,
+        code: existingBatch.code,
+        totalAmountCents: existingBatch.totalAmountCents,
+        claimCount: existingBatch.claimCount,
+        voucherFileId: existingBatch.voucherFileId,
+        scopeKey: existingBatch.scopeKey,
+        actualPayerCompanyId: existingBatch.actualPayerCompanyId,
+        actualPayerName: existingBatch.actualPayerName,
+        payeeIdentityKey: existingBatch.payeeIdentityKey,
+        payeeDisplayName: existingBatch.payeeDisplayName,
+        paidAt: existingBatch.paidAt.toISOString(),
+        executions: existingBatch.executions.map((exec) => ({
+          id: exec.id,
+          expenseClaimId: exec.expenseClaimId,
+          amountCents: moneyCentsToApi(exec.amountCents)
+        })),
+        claimIdsForPdf: [],
+        replayed: true
+      };
+    }
 
     // 8. Post-commit fault-tolerant final payment PDF generation per claim
     if (!txResult.replayed) {

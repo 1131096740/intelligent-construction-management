@@ -70,7 +70,8 @@ describe("Epic #707 Phase 2 batch payment web-admin structure & #704 parity", ()
   });
 
   it("displays batch payment badge, shared voucher download, and sibling claim links on detail & non-loan funds card", () => {
-    expect(nonLoanFundsCard).toContain("合并实付（{{ payment.paymentBatch.code }}，共 {{ payment.paymentBatch.claimCount }} 张合计 {{ formatAmount(payment.paymentBatch.totalAmountCents) }}）");
+    expect(nonLoanFundsCard).toContain("合并实付（{{ payment.paymentBatch.code }}，共 {{ payment.paymentBatch.claimCount }} 张");
+    expect(nonLoanFundsCard).toContain("formatAmount(payment.paymentBatch.totalAmountCents)");
     expect(nonLoanFundsCard).toContain("下载共同回单");
     expect(nonLoanFundsCard).toContain("同批合并报销单");
     expect(expenseDetail).toContain("下载共同回单");

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { LinkedProcurementSummaryReadModel } from "../api/expense-claim.api";
-import JgBusinessRecordLink from "./JgBusinessRecordLink.vue";
-import JgInlineFileGallery from "./JgInlineFileGallery.vue";
-import type { InlineFileGalleryItem } from "../lib/inline-file-gallery";
-import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../api/private-file.api";
+import type { LinkedProcurementSummaryReadModel } from "../../../api/expense-claim.api";
+import JgBusinessRecordLink from "../../../components/JgBusinessRecordLink.vue";
+import JgInlineFileGallery from "../../../components/JgInlineFileGallery.vue";
+import type { InlineFileGalleryItem } from "../../../lib/inline-file-gallery";
+import { downloadPrivateFileByTicket, getPrivateFileDownloadTicketCapability } from "../../../api/private-file.api";
 
 const props = withDefaults(
   defineProps<{

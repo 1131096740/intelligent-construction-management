@@ -829,5 +829,125 @@ describe("expense-claim merged procurement rules (M1)", () => {
         })
       ).rejects.toThrow(new BadRequestException("只有费用报销可以关联采购申请"));
     });
+
+    it("editReturnedDraft rejects cross-kind procurement switching (general <-> spot_material)", async () => {
+      const updatedAt = new Date("2026-12-10T01:00:00Z");
+      const tx = {
+        expenseClaim: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "claim-1",
+            code: "BX-1",
+            claimType: "reimbursement",
+            status: "draft",
+            projectId: "proj-1",
+            companyEntityId: "company-1",
+            handledByUserId: "user-1",
+            applicantUserId: "user-1",
+            linkedProcurementKind: "general",
+            generalProcurementId: null,
+            spotProcurementId: null,
+            actualPurchaseBatchId: null,
+            requestedAmountCents: 10000n,
+            loanOffsetAmountCents: 0n,
+            updatedAt,
+            voidedAt: null
+          })
+        },
+        expenseClaimProcurementLink: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "lnk-1", kind: "general", generalProcurementId: "gp-1", spotProcurementId: null }
+          ])
+        },
+        $queryRaw: jest.fn().mockResolvedValue([{ isActive: true }])
+      };
+      const prisma = {
+        $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx))
+      };
+      const svc = new ExpenseClaimService(prisma as never, {} as never, { record: jest.fn() } as never);
+      await expect(
+        svc.editReturnedDraft("claim-1", "user-1", {
+          expectedUpdatedAt: updatedAt.toISOString(),
+          reason: "跨类型切换",
+          spotProcurementIds: ["sp-1"]
+        })
+      ).rejects.toThrow(new BadRequestException("退回修改草稿不允许跨采购类型切换关联采购单"));
+    });
+
+    it("autoCloseLinkedProcurementsOnApproval skips already-closed GP V2 and SP and emits spec audit action names", async () => {
+      const audit = { record: jest.fn().mockResolvedValue(undefined) };
+      const gpTx = {
+        expenseClaimProcurementLink: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "l1", kind: "general", generalProcurementId: "gp-closed", spotProcurementId: null },
+            { id: "l2", kind: "general", generalProcurementId: "gp-open", spotProcurementId: null }
+          ])
+        },
+        generalProcurement: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "gp-closed", code: "CG-1", projectId: "p-1", status: "closed", requestProtocolVersion: 2 },
+            { id: "gp-open", code: "CG-2", projectId: "p-1", status: "approved_pending_procurement", requestProtocolVersion: 2 }
+          ]),
+          update: jest.fn().mockResolvedValue({})
+        }
+      };
+      const gpRes = await autoCloseLinkedProcurementsOnApproval(
+        gpTx as never,
+        audit as never,
+        {
+          claimId: "claim-1",
+          claimCode: "BX-1",
+          linkedProcurementKind: "general",
+          actorUserId: "approver-1"
+        }
+      );
+      expect(gpRes.alreadyClosedIds).toEqual(["gp-closed"]);
+      expect(gpRes.closedIds).toEqual(["gp-open"]);
+      expect(audit.record).toHaveBeenCalledWith(
+        gpTx,
+        expect.objectContaining({
+          action: "general_procurement.close",
+          metadata: expect.objectContaining({ trigger: "expense_claim.approval.auto_close" })
+        })
+      );
+
+      audit.record.mockClear();
+      const spTx = {
+        expenseClaimProcurementLink: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "s1", kind: "spot_material", generalProcurementId: null, spotProcurementId: "sp-closed" }
+          ])
+        },
+        spotProcurement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "sp-closed",
+              code: "LX-1",
+              projectId: "p-1",
+              currentVersionId: "v-1",
+              status: "closed",
+              closedAt: new Date("2026-12-09T00:00:00Z"),
+              abandonedAt: null,
+              voidedAt: null
+            }
+          ]),
+          updateMany: jest.fn()
+        },
+        spotProcurementPayment: { findMany: jest.fn().mockResolvedValue([]) },
+        spotProcurementReceipt: { findMany: jest.fn().mockResolvedValue([]) }
+      };
+      const spRes = await autoCloseLinkedProcurementsOnApproval(
+        spTx as never,
+        audit as never,
+        {
+          claimId: "claim-2",
+          claimCode: "BX-2",
+          linkedProcurementKind: "spot_material",
+          actorUserId: "approver-1"
+        }
+      );
+      expect(spRes.alreadyClosedIds).toEqual(["sp-closed"]);
+      expect(spRes.closedIds).toEqual([]);
+      expect(spTx.spotProcurement.updateMany).not.toHaveBeenCalled();
+    });
   });
 });

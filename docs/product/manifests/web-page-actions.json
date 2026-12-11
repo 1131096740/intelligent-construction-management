@@ -10592,15 +10592,15 @@
           },
           "productionConsumers": [
             "apps/web-admin/src/components/JgInlineFileGallery.vue",
-            "apps/web-admin/src/components/LinkedProcurementsSummaryCard.vue",
             "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
-            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue"
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
+            "apps/web-admin/src/pages/expense-claims/components/LinkedProcurementsSummaryCard.vue"
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/components/JgInlineFileGallery.vue",
-            "apps/web-admin/src/components/LinkedProcurementsSummaryCard.vue",
             "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
-            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue"
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
+            "apps/web-admin/src/pages/expense-claims/components/LinkedProcurementsSummaryCard.vue"
           ],
           "causalVerified": true,
           "causalProof": {
@@ -10642,15 +10642,15 @@
           },
           "productionConsumers": [
             "apps/web-admin/src/components/JgInlineFileGallery.vue",
-            "apps/web-admin/src/components/LinkedProcurementsSummaryCard.vue",
             "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
-            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue"
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
+            "apps/web-admin/src/pages/expense-claims/components/LinkedProcurementsSummaryCard.vue"
           ],
           "acceptedProductionConsumers": [
             "apps/web-admin/src/components/JgInlineFileGallery.vue",
-            "apps/web-admin/src/components/LinkedProcurementsSummaryCard.vue",
             "apps/web-admin/src/pages/expense-claims/ExpenseClaimDetailPage.vue",
-            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue"
+            "apps/web-admin/src/pages/expense-claims/components/ExpenseClaimAttachmentGallery.vue",
+            "apps/web-admin/src/pages/expense-claims/components/LinkedProcurementsSummaryCard.vue"
           ],
           "causalVerified": true,
           "causalProof": {
@@ -11310,7 +11310,7 @@
         "event": "call",
         "handler": "recordExpenseClaimPaymentBatchWithCapability",
         "kind": "background_call",
-        "sourceLine": 638,
+        "sourceLine": 640,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -11375,7 +11375,7 @@
         "event": "call",
         "handler": "uploadExpenseClaimPaymentBatchVoucherWithCapability",
         "kind": "background_call",
-        "sourceLine": 620,
+        "sourceLine": 622,
         "sourceColumn": 0
       },
       "semantic": "business_write",

@@ -179,9 +179,9 @@ export interface ExpenseClaimDetailReadModel extends Omit<ExpenseClaimListItemRe
     paymentBatch?: {
       id: string;
       code: string;
-      voucherFileId: string;
+      voucherFileId: string | null;
       paymentChannel: "public_cash" | "company_account";
-      totalAmountCents: string;
+      totalAmountCents: string | null;
       claimCount: number;
       paidAt: string;
       siblingClaims: Array<{

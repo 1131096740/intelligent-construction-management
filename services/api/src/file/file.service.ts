@@ -5143,7 +5143,7 @@ export class FileService {
         : [];
 
     for (const claim of claims) {
-      if (claim.applicantUserId === actorUserId || claim.handledByUserId === actorUserId) {
+      if (claim.applicantUserId === actorUserId) {
         return true;
       }
     }
@@ -5169,11 +5169,33 @@ export class FileService {
       "finance_staff",
       "finance_director",
       "finance_accountant",
-      "comprehensive_director"
+      "comprehensive_director",
+      "chairman",
+      "general_manager",
+      "deputy_general_manager"
     ];
     const companyRoles = await this.loadActorRoleKeys(tx, actorUserId, "__company_scope__");
     if (companyRoles.some((role) => globalBatchReaderRoles.includes(role))) {
       return true;
+    }
+
+    if (
+      approvalInstanceIds.length > 0 &&
+      !companyRoles.includes("super_admin") &&
+      typeof tx.approvalInstance?.findMany === "function"
+    ) {
+      const instances = await tx.approvalInstance.findMany({
+        where: { id: { in: approvalInstanceIds } },
+        select: { frozenNodes: true }
+      });
+      for (const instance of instances) {
+        const nodes = Array.isArray(instance.frozenNodes)
+          ? (instance.frozenNodes as FrozenApprovalNode[])
+          : [];
+        if (nodes.some((node) => frozenCandidateUserIds(node).includes(actorUserId))) {
+          return true;
+        }
+      }
     }
 
     const projectIds = [

@@ -73,7 +73,7 @@ vi.mock("../../api/expense-claim.api", async (importOriginal) => {
   };
 });
 
-import LinkedProcurementMultiSelect from "../../components/LinkedProcurementMultiSelect.vue";
+import LinkedProcurementMultiSelect from "./components/LinkedProcurementMultiSelect.vue";
 import ExpenseClaimCreatePage from "./ExpenseClaimCreatePage.vue";
 import ExpenseClaimDetailPage from "./ExpenseClaimDetailPage.vue";
 

@@ -65,8 +65,8 @@ import JgActionPageShell from "../../components/JgActionPageShell.vue";
 import JgDetailTabs from "../../components/JgDetailTabs.vue";
 import JgPageHeader from "../../components/JgPageHeader.vue";
 import JgResultState from "../../components/JgResultState.vue";
-import LinkedProcurementMultiSelect from "../../components/LinkedProcurementMultiSelect.vue";
-import LinkedProcurementsSummaryCard from "../../components/LinkedProcurementsSummaryCard.vue";
+import LinkedProcurementMultiSelect from "./components/LinkedProcurementMultiSelect.vue";
+import LinkedProcurementsSummaryCard from "./components/LinkedProcurementsSummaryCard.vue";
 import { displayExpenseAmount, parseExpenseAmountYuan, validateExpenseQuantity } from "./expense-claim-money";
 import ExpenseClaimSubmissionHistory from "./components/ExpenseClaimSubmissionHistory.vue";
 import ExpenseClaimLineEditor, { type ExpenseClaimLineDraft } from "./components/ExpenseClaimLineEditor.vue";
@@ -2033,7 +2033,11 @@ watch(
                       <div v-if="record.paymentBatch">
                         <dt>合并实付批次</dt>
                         <dd>
-                          合并实付（{{ record.paymentBatch.code }}，共 {{ record.paymentBatch.claimCount }} 张合计 {{ amount(record.paymentBatch.totalAmountCents) }}）
+                          {{
+                            record.paymentBatch.totalAmountCents != null
+                              ? `合并实付（${record.paymentBatch.code}，共 ${record.paymentBatch.claimCount} 张合计 ${amount(record.paymentBatch.totalAmountCents)}）`
+                              : `合并实付（${record.paymentBatch.code}，共 ${record.paymentBatch.claimCount} 张）`
+                          }}
                         </dd>
                       </div>
                       <div v-if="record.paymentBatch?.siblingClaims?.some((s) => s.id !== detail?.id)">
