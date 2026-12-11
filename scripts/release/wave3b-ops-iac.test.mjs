@@ -343,6 +343,11 @@ test("production IaC templates, scripts, and runbook satisfy all Wave 3B safety 
   assert.match(siteConf, /gzip\s+on;/u);
   assert.match(siteConf, /gzip_static\s+on;/u);
   assert.match(siteConf, /immutable/u);
+  assert.doesNotMatch(
+    siteConf,
+    /add_header\s+Cache-Control\s+"[^"]*immutable[^"]*"\s+always;/u,
+    "/assets/ immutable Cache-Control must not use `always` (never cache 404/5xx error responses)"
+  );
   assert.doesNotMatch(siteConf, /^\s*expires\s+1y;/mu);
   assert.match(siteConf, /Strict-Transport-Security/u);
   assert.match(siteConf, /X-Content-Type-Options/u);

@@ -205,9 +205,10 @@ server {
     root /srv/jiangkong/current-web/dist;
     index index.html;
 
-    # Content-hashed immutable assets (safe for browser & EdgeOne CDN caching)
+    # Content-hashed immutable assets (safe for browser & EdgeOne CDN caching).
+    # Omit `always` on Cache-Control so 404/5xx error responses are never cached as immutable.
     location ^~ /assets/ {
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header Cache-Control "public, max-age=31536000, immutable";
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "DENY" always;
