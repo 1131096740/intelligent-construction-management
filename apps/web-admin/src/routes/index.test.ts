@@ -218,7 +218,7 @@ describe("web admin routes", () => {
     });
   });
 
-  it("leaves canonical and malformed unmatched targets to access checks", () => {
+  it("redirects canonical and malformed unmatched targets to /首页 for authenticated users and /login for guests (no blank screen)", () => {
     const auth = {
       isAuthenticated: true,
       roleKeys: [] as const
@@ -227,8 +227,8 @@ describe("web admin routes", () => {
     expect(
       resolveRouteNavigation(
         {
-          path: "/组织权限",
-          fullPath: "/组织权限",
+          path: "/不存在的旧页面",
+          fullPath: "/不存在的旧页面",
           query: {},
           hash: "",
           meta: {},
@@ -237,7 +237,7 @@ describe("web admin routes", () => {
         { matched: [{}] },
         auth
       )
-    ).toBe(true);
+    ).toEqual({ path: "/首页", replace: true });
     expect(
       resolveRouteNavigation(
         {
@@ -251,7 +251,21 @@ describe("web admin routes", () => {
         { matched: [{}] },
         auth
       )
-    ).toBe(true);
+    ).toEqual({ path: "/首页", replace: true });
+    expect(
+      resolveRouteNavigation(
+        {
+          path: "/不存在的旧页面",
+          fullPath: "/不存在的旧页面",
+          query: {},
+          hash: "",
+          meta: {},
+          matched: []
+        },
+        { matched: [{}] },
+        { isAuthenticated: false, roleKeys: [] }
+      )
+    ).toEqual({ path: "/login", query: { redirect: "/不存在的旧页面" } });
   });
 
   it("restores browser history position before considering hash", () => {

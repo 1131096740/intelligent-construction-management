@@ -11,7 +11,11 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        experimentalMinChunkSize: 15_000,
+        // Consolidate tiny shared chunks so cold new-tab loads stay lean and use fresh
+        // content-hashed filenames (-r2) to bypass any legacy 1-year immutable 503 disk cache.
+        experimentalMinChunkSize: 45_000,
+        chunkFileNames: "assets/[name]-[hash]-r2.js",
+        assetFileNames: "assets/[name]-[hash]-r2[extname]",
         manualChunks(id) {
           const normalizedId = id.replaceAll("\\", "/");
           // Keep Rollup/Vite virtual helpers in vendor-vue so lazy vendor chunks (e.g. vendor-grid)

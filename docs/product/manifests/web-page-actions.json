@@ -17,7 +17,7 @@
     "totalVueFileCount": 277,
     "parsedVueFileCount": 277,
     "reachableProductionModuleCount": 477,
-    "templateEventDirectiveCount": 1723,
+    "templateEventDirectiveCount": 1725,
     "propCallbackDirectiveCount": 4,
     "coveredProductionMutationConsumerCount": 481,
     "candidateProductionMutationConsumerCount": 481,
@@ -22377,7 +22377,7 @@
         "event": "call",
         "handler": "submitAction",
         "kind": "background_call",
-        "sourceLine": 404,
+        "sourceLine": 405,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22695,7 +22695,7 @@
         "event": "call",
         "handler": "openProtectedFile",
         "kind": "background_call",
-        "sourceLine": 487,
+        "sourceLine": 488,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22813,7 +22813,7 @@
         "event": "call",
         "handler": "submitRecord",
         "kind": "background_call",
-        "sourceLine": 263,
+        "sourceLine": 264,
         "sourceColumn": 0
       },
       "semantic": "business_write",
@@ -22915,7 +22915,7 @@
         "event": "call",
         "handler": "submitSupplement",
         "kind": "background_call",
-        "sourceLine": 344,
+        "sourceLine": 345,
         "sourceColumn": 0
       },
       "semantic": "business_write",
