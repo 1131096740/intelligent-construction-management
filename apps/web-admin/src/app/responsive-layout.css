@@ -11,7 +11,7 @@ html {
   scroll-padding-top: calc(var(--jg-layout-header-height) + var(--jg-space-md));
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 720px) {
   html {
     scroll-padding-bottom: 76px;
   }
@@ -160,6 +160,32 @@ body {
   white-space: nowrap;
   overflow-wrap: normal;
   word-break: keep-all;
+}
+
+.jg-table-region .jg-mono-code,
+.t-table .jg-mono-code {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+/* 全局统一固定列横向滚动柔和渐变投影（覆盖 TDesign 默认 2px 硬灰线） */
+.t-table .t-table__content--scrollable-to-right .t-table__cell--fixed-right-first::after {
+  width: 14px;
+  border-left: 0 !important;
+  border-right: var(--jg-border-width-base) solid var(--jg-color-border);
+  background: var(--jg-shadow-scroll-right);
+  transition: opacity var(--jg-duration-base) var(--jg-ease-standard);
+}
+
+.t-table .t-table__content--scrollable-to-left .t-table__cell--fixed-left-last::after {
+  width: 14px;
+  border-right: 0 !important;
+  border-left: var(--jg-border-width-base) solid var(--jg-color-border);
+  background: var(--jg-shadow-scroll-left);
+  transition: opacity var(--jg-duration-base) var(--jg-ease-standard);
 }
 
 .jg-table-region .t-card__body,
