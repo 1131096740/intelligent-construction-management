@@ -317,4 +317,65 @@ describe("CounterpartyStatementService & PDF rendering", () => {
     });
     expect(directPdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
   });
+
+  it("excludes historical_takeover HT-OPEN-* settlement rows to prevent double-counting and preparedByUserId=null 403", async () => {
+    const { prisma, service } = buildFixture("finance_director");
+    prisma.settlement.findMany.mockResolvedValue([
+      {
+        id: "set-open-1",
+        code: "HT-OPEN-tk-1",
+        periodLabel: "历史期初",
+        status: "effective",
+        amountCents: 50_000_00n,
+        preparedByUserId: null,
+        sourceType: "historical_takeover",
+        sourceTakeoverId: "tk-1",
+        periodEnd: new Date("2026-06-01T00:00:00.000Z"),
+        createdAt: new Date("2026-06-01T00:00:00.000Z"),
+        updatedAt: new Date("2026-06-01T00:00:00.000Z")
+      },
+      {
+        id: "set-sys-1",
+        code: "JS-2026-001",
+        periodLabel: "第一期进度结算",
+        status: "effective",
+        amountCents: 30_000_00n,
+        preparedByUserId: "user-other",
+        sourceType: "system",
+        sourceTakeoverId: null,
+        periodEnd: new Date("2026-08-01T00:00:00.000Z"),
+        createdAt: new Date("2026-08-01T00:00:00.000Z"),
+        updatedAt: new Date("2026-08-02T00:00:00.000Z")
+      }
+    ]);
+    prisma.signedContractSettlement.findMany.mockResolvedValue([]);
+    prisma.paymentRequest.findMany.mockResolvedValue([]);
+    prisma.contractTakeover.findFirst.mockResolvedValue({
+      id: "tk-1",
+      historicalInitialSettlementId: "set-open-1",
+      historicalSettledCents: 50_000_00n,
+      historicalPaidCents: 35_000_00n,
+      historicalAdvancePaidCents: 5_000_00n,
+      historicalProxyPaidCents: 0n,
+      historicalBalanceConfirmedAt: new Date("2026-06-01T00:00:00.000Z")
+    });
+
+    const statement = await service.getStatement("HT-2026-018", actor, { asOfDate: "2026-12-10" });
+
+    // 50,000 (takeover) + 30,000 (system) = 80,000 — NOT 130,000!
+    expect(statement.summary.cumulativeEffectiveSettlementCents).toBe("8000000");
+    expect(statement.settlements.map((item) => item.code)).toEqual(["历史接管期初", "JS-2026-001"]);
+    // Historical paid includes historicalPaidCents + historicalAdvancePaidCents = 40,000
+    expect(statement.summary.cumulativePaidCents).toBe("4000000");
+    // Unpaid = 80,000 - 40,000 = 40,000
+    expect(statement.summary.payableUnpaidCents).toBe("4000000");
+    expect(prisma.settlement.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sourceTakeoverId: null,
+          NOT: { sourceType: "historical_takeover" }
+        })
+      })
+    );
+  });
 });

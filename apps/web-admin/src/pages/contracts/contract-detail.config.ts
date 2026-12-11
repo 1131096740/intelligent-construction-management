@@ -43,6 +43,7 @@ export interface ContractSettlementLedgerRow {
   cumulativeAfterAmount: string;
   approvalStatus: string;
   archiveStatus: string;
+  detailPath?: string;
 }
 
 export interface ContractPaymentLedgerRow {
@@ -56,6 +57,7 @@ export interface ContractPaymentLedgerRow {
   approvalStatus: string;
   paymentStatus: string;
   voucherStatus: string;
+  detailPath?: string;
 }
 
 export interface ContractFundTimelineItem {

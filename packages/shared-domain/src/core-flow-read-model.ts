@@ -64,6 +64,7 @@ export interface ContractSettlementLedgerRowReadModel {
   cumulativeAfterAmount: string;
   approvalStatus: string;
   archiveStatus: string;
+  detailPath?: string;
 }
 
 export interface ContractPaymentLedgerRowReadModel {
@@ -77,6 +78,7 @@ export interface ContractPaymentLedgerRowReadModel {
   approvalStatus: string;
   paymentStatus: string;
   voucherStatus: string;
+  detailPath?: string;
 }
 
 export interface ContractSettlementPaymentReadModel {

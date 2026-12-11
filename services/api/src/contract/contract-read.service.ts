@@ -1931,6 +1931,29 @@ export class ContractReadService {
       settlementIds.length ? this.findProjectProxyPayments(settlementIds) : Promise.resolve([])
     ]);
     const historicalBalance = await this.confirmedHistoricalBalanceForContract(contract.id);
+    const canReadSignedSettlements =
+      !actorUserId ||
+      hasSensitiveLedgerReadRole("settlement", roleKeys) ||
+      roleKeys.includes("contract_staff");
+    const confirmedSignedSettlements =
+      canReadSignedSettlements &&
+      typeof (this.prisma as unknown as {
+        signedContractSettlement?: { findMany?: unknown };
+      }).signedContractSettlement?.findMany === "function"
+        ? await this.prisma.signedContractSettlement.findMany({
+            where: { contractId: contract.id, state: "confirmed" },
+            orderBy: [{ reviewedAt: "asc" }, { createdAt: "asc" }],
+            select: {
+              id: true,
+              number: true,
+              amountYuan: true,
+              confirmationNo: true,
+              reviewedAt: true,
+              createdAt: true,
+              updatedAt: true
+            }
+          })
+        : [];
     const draftLifecycle = lifecycleByVersion.get(version.id) ??
       (await this.contractDraftLifecycleByVersion([version], this.prisma, inconsistentDirectEndings)).get(version.id);
     if (!draftLifecycle) {
@@ -2232,7 +2255,11 @@ export class ContractReadService {
         ? "合同资料已结束并保留，财务余额不适用。"
         : "合同草稿尚未生效，财务余额不适用；请进入合同草稿工作台查看并保存精确金额。"
     } : this.settlementPayment(version.amountCents, settlements, settlementArchiveFiles,
-      paymentRequests, executionVoucherViews, projectProxyPayments, historicalBalance, effectiveAmount, convertedTempAdvances);
+      paymentRequests, executionVoucherViews, projectProxyPayments, historicalBalance, effectiveAmount, convertedTempAdvances, {
+        projectId: contract.projectId,
+        contractCode,
+        signedSettlements: confirmedSignedSettlements
+      });
     if (!precisionDraft && !directEnded && actorUserId && (!hasSensitiveLedgerReadRole("settlement", roleKeys) || !hasSensitiveLedgerReadRole("payment_request", roleKeys))) {
       financialReadModel.summary = [];
       financialReadModel.calculationNote = "仅展示本人发起或参与的结算及付款记录；因资料权限范围有限，不展示汇总余额，请由有权岗位核对。";
@@ -2548,7 +2575,20 @@ export class ContractReadService {
     }>,
     historicalBalance?: HistoricalContractPaymentBalance,
     effectiveAmount?: Prisma.Decimal | null,
-    convertedTempAdvances: readonly ConvertedTemporaryAdvanceContractRecord[] = []
+    convertedTempAdvances: readonly ConvertedTemporaryAdvanceContractRecord[] = [],
+    detailContext?: {
+      projectId?: string;
+      contractCode?: string;
+      signedSettlements?: ReadonlyArray<{
+        id: string;
+        number: string | null;
+        amountYuan: Prisma.Decimal | null;
+        confirmationNo: bigint | null;
+        reviewedAt: Date | null;
+        createdAt: Date;
+        updatedAt: Date;
+      }>;
+    }
   ): ContractSettlementPaymentReadModel {
     const historicalSettledCents = this.toBigIntCents(historicalBalance?.settledCents ?? 0n);
     const historicalApprovalPendingCents = this.toBigIntCents(
@@ -2607,26 +2647,57 @@ export class ContractReadService {
 
     let cumulativeEffectiveSettlementCents = 0n;
     let cumulativeEffectivePayableCents = 0n;
+    let cumulativeSignedSettlementCents = 0n;
+    let runningCumulativeSettlementCents = 0n;
     const systemSettlements = settlements.filter(
       (settlement) =>
         settlement.sourceType !== "historical_takeover" &&
         !settlement.sourceTakeoverId
     );
-    const settlementRows = systemSettlements.map((settlement) => {
-      const archiveFile = archiveFileBySettlementId.get(settlement.id);
-      const before = cumulativeEffectiveSettlementCents;
-      if (this.isEffectiveSettlementStatus(settlement.status)) {
-        cumulativeEffectiveSettlementCents += dbMoneyToBigInt(
-          settlement.amountCents,
-          "结算金额"
-        );
-        cumulativeEffectivePayableCents += dbMoneyToBigInt(
-          settlement.payableAmountCents,
-          "结算应付金额"
-        );
-      }
+    const settlementRows: ContractSettlementPaymentReadModel["settlementRows"] = [];
+    const seenSettlementCodes = new Set<string>();
+    const historicalTakeoverPath =
+      detailContext?.projectId && historicalBalance?.takeoverId
+        ? `/历史合同接管?projectId=${encodeURIComponent(detailContext.projectId)}&takeoverId=${encodeURIComponent(historicalBalance.takeoverId)}`
+        : undefined;
 
-      return {
+    if (historicalSettledCents > 0n) {
+      const before = runningCumulativeSettlementCents;
+      runningCumulativeSettlementCents += historicalSettledCents;
+      const openingNo = detailContext?.contractCode
+        ? `${detailContext.contractCode} · 历史期初`
+        : "历史接管期初";
+      settlementRows.push({
+        id: historicalBalance?.takeoverId
+          ? `historical-opening-${historicalBalance.takeoverId}`
+          : "historical-opening-settlement",
+        settlementNo: openingNo,
+        period: "历史接管期初",
+        settlementDate: historicalBalance?.balanceConfirmedAt
+          ? this.date(historicalBalance.balanceConfirmedAt)
+          : "-",
+        settlementMethod: "历史接管期初",
+        currentAmount: this.formatMoney(historicalSettledCents),
+        cumulativeBeforeAmount: this.formatMoney(before),
+        cumulativeAfterAmount: this.formatMoney(runningCumulativeSettlementCents),
+        approvalStatus: "历史接管已确认",
+        archiveStatus: "已归档确认",
+        ...(historicalTakeoverPath ? { detailPath: historicalTakeoverPath } : {})
+      });
+    }
+
+    for (const settlement of systemSettlements) {
+      const archiveFile = archiveFileBySettlementId.get(settlement.id);
+      const before = runningCumulativeSettlementCents;
+      if (this.isEffectiveSettlementStatus(settlement.status)) {
+        const amount = dbMoneyToBigInt(settlement.amountCents, "结算金额");
+        const payable = dbMoneyToBigInt(settlement.payableAmountCents, "结算应付金额");
+        cumulativeEffectiveSettlementCents += amount;
+        cumulativeEffectivePayableCents += payable;
+        runningCumulativeSettlementCents += amount;
+      }
+      seenSettlementCodes.add(settlement.code);
+      settlementRows.push({
         id: settlement.code,
         settlementNo: settlement.code,
         period: settlement.periodLabel,
@@ -2634,13 +2705,44 @@ export class ContractReadService {
         settlementMethod: "待补充",
         currentAmount: this.formatMoney(settlement.amountCents),
         cumulativeBeforeAmount: this.formatMoney(before),
-        cumulativeAfterAmount: this.formatMoney(cumulativeEffectiveSettlementCents),
+        cumulativeAfterAmount: this.formatMoney(runningCumulativeSettlementCents),
         approvalStatus: this.settlementApprovalStatusLabel(settlement.status),
         archiveStatus: archiveFile
           ? this.settlementArchiveFileStatusLabel(archiveFile)
-          : this.settlementArchiveStatusLabel(settlement.status)
-      };
-    });
+          : this.settlementArchiveStatusLabel(settlement.status),
+        detailPath: `/结算管理/${encodeURIComponent(settlement.code)}`
+      });
+    }
+
+    for (const signed of detailContext?.signedSettlements ?? []) {
+      const code =
+        signed.number?.trim() ||
+        `YSJS-${signed.confirmationNo?.toString() ?? signed.id.slice(0, 6)}`;
+      if (seenSettlementCodes.has(code)) continue;
+      seenSettlementCodes.add(code);
+      const signedCents = this.decimalYuanToCents(signed.amountYuan);
+      const before = runningCumulativeSettlementCents;
+      cumulativeSignedSettlementCents += signedCents;
+      runningCumulativeSettlementCents += signedCents;
+      const refDate = signed.reviewedAt ?? signed.updatedAt ?? signed.createdAt;
+      settlementRows.push({
+        id: signed.id,
+        settlementNo: code,
+        period: "已签结算登记",
+        settlementDate: this.date(refDate),
+        settlementMethod: "已签结算登记",
+        currentAmount: signed.amountYuan === null ? "待确定" : this.formatMoney(signedCents),
+        cumulativeBeforeAmount: this.formatMoney(before),
+        cumulativeAfterAmount: this.formatMoney(runningCumulativeSettlementCents),
+        approvalStatus: "主管已复核",
+        archiveStatus: "已签原件归档",
+        ...(detailContext?.projectId
+          ? {
+              detailPath: `/结算工作台/已签登记?projectId=${encodeURIComponent(detailContext.projectId)}&settlementId=${encodeURIComponent(signed.id)}`
+            }
+          : {})
+      });
+    }
     const settlementNoById = new Map(settlements.map((settlement) => [settlement.id, settlement.code]));
     const proxyPaidBySettlementId = new Map<string, bigint>();
     for (const proxyPayment of projectProxyPayments) {
@@ -2693,9 +2795,38 @@ export class ContractReadService {
         paymentDate: execution?.paidAt ? this.date(execution.paidAt) : "-",
         approvalStatus: this.paymentApprovalStatusLabel(payment.status),
         paymentStatus: this.paymentExecutionStatusLabel(payment.status, paidCents, approvedCents),
-        voucherStatus: execution?.hasVoucher ? "已上传" : paidCents > 0n ? "待上传" : "未上传"
+        voucherStatus: execution?.hasVoucher ? "已上传" : paidCents > 0n ? "待上传" : "未上传",
+        detailPath: `/付款管理/${encodeURIComponent(payment.code)}`
       };
     });
+    const historicalDisplayedPaidCents =
+      historicalPaidCents +
+      (historicalBalance?.takeoverLevel === "NONE" ? 0n : historicalAdvancePaidCents) +
+      historicalProxyPaidCents;
+    if (historicalDisplayedPaidCents > 0n) {
+      paymentRows.unshift({
+        id: historicalBalance?.takeoverId
+          ? `historical-opening-paid-${historicalBalance.takeoverId}`
+          : "historical-opening-paid",
+        paymentNo: detailContext?.contractCode
+          ? `${detailContext.contractCode} · 历史期初已付`
+          : "历史接管期初已付",
+        settlementNo:
+          historicalSettledCents > 0n
+            ? (detailContext?.contractCode ? `${detailContext.contractCode} · 历史期初` : "历史接管期初")
+            : "合同期初直接实付",
+        requestedAmount: this.formatMoney(historicalDisplayedPaidCents),
+        approvedAmount: this.formatMoney(historicalDisplayedPaidCents),
+        paidAmount: this.formatMoney(historicalDisplayedPaidCents),
+        paymentDate: historicalBalance?.balanceConfirmedAt
+          ? this.date(historicalBalance.balanceConfirmedAt)
+          : "-",
+        approvalStatus: "历史接管已确认",
+        paymentStatus: "已付款",
+        voucherStatus: "历史接管归档",
+        ...(historicalTakeoverPath ? { detailPath: historicalTakeoverPath } : {})
+      });
+    }
     for (const converted of convertedTempAdvances) {
       actualPaidCents += converted.amountCents;
       paymentRows.push({
@@ -2714,15 +2845,21 @@ export class ContractReadService {
     for (const proxyAmountCents of proxyPaidBySettlementId.values()) {
       proxyPaidCents += proxyAmountCents;
     }
+    const systemAndSignedEffectiveSettlementCents =
+      cumulativeEffectiveSettlementCents + cumulativeSignedSettlementCents;
     const totalEffectiveSettlementCents =
-      cumulativeEffectiveSettlementCents + historicalSettledCents;
+      systemAndSignedEffectiveSettlementCents + historicalSettledCents;
+    const totalEffectivePayableCents =
+      cumulativeEffectivePayableCents +
+      cumulativeSignedSettlementCents +
+      historicalSettledCents;
     const totalApprovalPendingCents = approvalPendingCents + historicalApprovalPendingCents;
     const totalApprovedPendingCents = approvedPendingCents + historicalApprovedPendingCents;
     const totalActualPaidCents = actualPaidCents + historicalPaidCents;
     const totalProxyPaidCents = proxyPaidCents + historicalProxyPaidCents;
     const cumulativePaidCents = totalActualPaidCents + totalProxyPaidCents;
     const conservativeAvailableCents =
-      cumulativeEffectivePayableCents -
+      totalEffectivePayableCents -
       cumulativePaidCents -
       totalApprovalPendingCents -
       totalApprovedPendingCents -
@@ -2735,7 +2872,7 @@ export class ContractReadService {
         ? [
             {
               label: "系统内累计生效结算",
-              value: this.formatMoney(cumulativeEffectiveSettlementCents),
+              value: this.formatMoney(systemAndSignedEffectiveSettlementCents),
               tone: "default" as const
             },
             {
@@ -2843,6 +2980,17 @@ export class ContractReadService {
       calculationNote:
         "合同详情为金额摘要，系统内金额与历史接管余额分列；精确可申请额以付款申请预览的到账期、预付款扣回、总包代付和历史余额硬扣减口径为准。"
     };
+  }
+
+  private decimalYuanToCents(value: Prisma.Decimal | null | undefined): bigint {
+    if (value === null || value === undefined) return 0n;
+    const raw = value.toFixed(4);
+    const negative = raw.startsWith("-");
+    const unsigned = negative ? raw.slice(1) : raw;
+    const [yuanPart = "0", fracPart = "0000"] = unsigned.split(".");
+    const tenThousandths = BigInt(yuanPart) * 10_000n + BigInt(fracPart.padEnd(4, "0").slice(0, 4));
+    const roundedCents = (tenThousandths + 50n) / 100n;
+    return negative ? -roundedCents : roundedCents;
   }
 
   private async contractReadRolesByProject(actorId: string, projectIds: string[]): Promise<Map<string, RoleKey[]>> {

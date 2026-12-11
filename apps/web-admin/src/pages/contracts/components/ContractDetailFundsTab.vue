@@ -78,7 +78,7 @@
       >
         <template #operation="{ row }">
           <JgBusinessRecordLink
-            :to="`/结算管理/${encodeURIComponent(row.settlementNo)}`"
+            :to="row.detailPath || `/结算管理/${encodeURIComponent(row.settlementNo)}`"
             label="查看"
           />
         </template>
@@ -107,7 +107,7 @@
       >
         <template #operation="{ row }">
           <JgBusinessRecordLink
-            :to="`/付款管理/${encodeURIComponent(row.paymentNo)}`"
+            :to="row.detailPath || `/付款管理/${encodeURIComponent(row.paymentNo)}`"
             label="查看"
           />
         </template>
