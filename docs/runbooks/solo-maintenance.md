@@ -22,6 +22,10 @@
 - **03:00 每日数据库异机备份 + 每月 1 日 03:30 月备**：由 `/etc/cron.d/jiangkong-offsite-db-backup` 执行，导出全库并上传至成都 COS 备份桶。
 - **每 15 分钟备份核验**：`jiangkong-db-backup-monitor.timer` 自动核验当日异机备份有效。
 - **每 5 分钟健康检查**：`jiangkong-healthcheck.timer` 调用 `/usr/local/bin/jiangkong-healthcheck`（对应仓库 `scripts/ops/check-runtime-health.sh`），核验 API 健康接口、systemd 状态、磁盘占用（< 85%）与近 15 分钟告警日志；支持**故障指纹冷却去重（默认 1 小时防邮件轰炸）**、**故障消除自动发恢复通知**，且 SMTP 口令通过临时 `0600` `--config` 传入不落进程命令行。
+- **每日 07:30 只读对账与运行健康主动巡检（Layer 5 运行时护栏）**：`jiangkong-daily-reconciliation.timer` 调用 `/usr/local/bin/jiangkong-daily-reconciliation --execute`（对应仓库 `scripts/ops/daily-reconciliation-watchdog.sh` 与后端 `services/api/src/scripts/daily-operating-reconciliation.ts`）。全程在 PostgreSQL `SET TRANSACTION READ ONLY` 下对所有已启用经营账的活跃项目逐一执行 `OperatingSourceReplayService.compareProject` 与 5 项全局资金红线检查，同时联动检查 `/health`、`/health/readiness`、服务状态与磁盘容量：
+  - 汇总回执原子写入 `/var/lib/jiangkong/status/daily-reconciliation.json`；配置 `SYSTEM_HEALTH_RECONCILIATION_RECEIPT_FILE` 后，老板可在 `/系统配置 → 系统健康` 页面直接看到每日对账绿灯/红灯卡片（超 36 小时未更新自动黄灯提示）。
+  - 默认**静默平安、异常必报**：任一项目出现对账差异、红线异常或健康探针失败即通过 Webhook / SMTP 邮件主动发送通俗中文告警（含项目编号、差异数与明细摘要，支持 12 小时同指纹去重冷却，新差异立即穿透告警，清零恢复后自动发恢复通知）；直接手工运行默认 `--dry-run`（绝不误发通知）。
+  - 模板位于 `scripts/ops/systemd/jiangkong-daily-reconciliation.{service,timer}`（需经所有者确认后部署至 `jgzg-prod`；停用仅需 `sudo systemctl disable --now jiangkong-daily-reconciliation.timer`，零业务影响）。
 - **站外免费合成拨测**：按 [站外免费合成拨测接入手册](./external-uptime-probe.md) 配置腾讯云免费云拨测或 UptimeRobot，每 5 分钟从站外探测 `https://jgzg.site/api/health/readiness` 与 HTTPS 证书到期（提前 14 天），补齐整机宕机盲区。
 - **COS 防公开与防勒索 WORM**：应用上传默认开启 `AES256` 加密与 `Content-MD5` 校验；腾讯云控制台 Bucket Policy 与备份桶 WORM 不可变锁按 [COS 防公开与 WORM 操作手册](./cos-worm-and-bucket-policy.md) 经所有者确认后配置。
 - **发布快照自动留存清理与外网金丝雀**：`scripts/ops/deploy-production-server.sh` 在切流后自动验收外网首页入口脚本 `200`、`/api/health/readiness` 就绪以及受保护接口未鉴权 `401`（任一失败自动秒级回滚），发布成功后自动调用 `deploy/ops/prune-old-releases.sh` 仅保留最近 3 份历史快照（手工排查可先运行 `bash deploy/ops/prune-old-releases.sh --dry-run` 只读预览）。

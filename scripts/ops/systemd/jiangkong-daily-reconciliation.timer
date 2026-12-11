@@ -1,0 +1,11 @@
+[Unit]
+Description=Run JiangKong Daily Read-Only Operating Reconciliation Watchdog at 07:30
+
+[Timer]
+OnCalendar=*-*-* 07:30:00
+AccuracySec=2min
+Persistent=true
+Unit=jiangkong-daily-reconciliation.service
+
+[Install]
+WantedBy=timers.target

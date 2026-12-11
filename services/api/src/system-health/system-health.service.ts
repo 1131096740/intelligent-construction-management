@@ -253,6 +253,11 @@ export class SystemHealthService {
       });
     }
 
+    const dailyReconciliationIndicator = this.readDailyReconciliationIndicator(env, checkedAt);
+    if (dailyReconciliationIndicator) {
+      indicators.push(dailyReconciliationIndicator);
+    }
+
     const worstRank = indicators.reduce((max, item) => Math.max(max, statusRank(item.status)), 1);
     const overallStatus = worstRank >= 3 ? "critical" : worstRank === 2 ? "warning" : "healthy";
 
@@ -432,6 +437,81 @@ export class SystemHealthService {
       certDaysRemaining,
       diskUsedPercent,
       summary: parts.join("；") || "已读取本机备份与演练回执"
+    };
+  }
+
+  private readDailyReconciliationIndicator(
+    env: NodeJS.ProcessEnv,
+    now: Date
+  ): SystemHealthIndicator | null {
+    const receipt = readSafeJsonObjectFile(env.SYSTEM_HEALTH_RECONCILIATION_RECEIPT_FILE);
+    if (!receipt) return null;
+
+    const executedAt = optionalSafeString(receipt, ["executedAt", "checkedAt"]);
+    const rawOverall = (optionalSafeString(receipt, ["overallStatus", "status"]) ?? "").toLowerCase();
+    const rawRuntimeHealth = (optionalSafeString(receipt, ["runtimeHealthStatus"]) ?? "").toLowerCase();
+    const rawSummary = optionalSafeString(receipt, ["summary"]);
+
+    const totalsObj =
+      receipt.totals && typeof receipt.totals === "object" && !Array.isArray(receipt.totals)
+        ? (receipt.totals as Record<string, unknown>)
+        : receipt;
+    const projectsScanned = optionalFiniteNumber(totalsObj, ["projectsScanned"]) ?? 0;
+    const projectsConsistent = optionalFiniteNumber(totalsObj, ["projectsConsistent"]) ?? 0;
+    const totalDifferenceCount = optionalFiniteNumber(totalsObj, ["totalDifferenceCount"]) ?? 0;
+    const projectsWithErrors = optionalFiniteNumber(totalsObj, ["projectsWithErrors"]) ?? 0;
+    const totalFacts = optionalFiniteNumber(totalsObj, ["totalFacts"]) ?? 0;
+    const criticalSqlViolations = optionalFiniteNumber(totalsObj, ["criticalSqlViolations"]) ?? 0;
+    const warningSqlViolations = optionalFiniteNumber(totalsObj, ["warningSqlViolations"]) ?? 0;
+
+    const executedMs = executedAt ? Date.parse(executedAt) : Number.NaN;
+    const stale =
+      Number.isFinite(executedMs) && now.getTime() - executedMs > 36 * 60 * 60 * 1000;
+
+    const isError =
+      rawOverall === "critical" ||
+      rawOverall === "failed" ||
+      rawOverall === "error" ||
+      rawRuntimeHealth === "failed" ||
+      totalDifferenceCount > 0 ||
+      projectsWithErrors > 0 ||
+      criticalSqlViolations > 0;
+    const isWarning = !isError && (rawOverall === "warning" || warningSqlViolations > 0 || stale);
+
+    const status: HealthIndicatorStatus = isError ? "error" : isWarning ? "warning" : "ok";
+    const statusLabel = isError
+      ? "发现差异"
+      : stale
+        ? "回执过期"
+        : isWarning
+          ? "需关注"
+          : "0 差异";
+
+    const value = isError
+      ? totalDifferenceCount > 0
+        ? `发现 ${totalDifferenceCount} 处对账差异`
+        : projectsWithErrors > 0
+          ? `${projectsWithErrors} 个项目核账异常`
+          : "红线或健康巡检异常"
+      : `${projectsConsistent}/${projectsScanned} 项目 0 差异`;
+
+    const timeNote = executedAt ? `最近巡检：${executedAt.slice(0, 16).replace("T", " ")} UTC` : "";
+    const detailParts: string[] = [];
+    if (stale) detailParts.push("超过 36 小时未更新回执，请检查每日定时任务");
+    if (rawSummary) {
+      detailParts.push(rawSummary);
+    } else if (!isError) {
+      detailParts.push(`累计核验 ${totalFacts} 条经营事实，账实完全一致`);
+    }
+    if (timeNote) detailParts.push(timeNote);
+
+    return {
+      key: "daily_reconciliation",
+      label: "每日只读对账巡检",
+      status,
+      statusLabel,
+      value,
+      detail: detailParts.join("；")
     };
   }
 

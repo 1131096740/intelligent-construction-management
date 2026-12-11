@@ -206,5 +206,117 @@ describe("SystemHealthController & SystemHealthService", () => {
       expect(overview.outbox.status).toBe("warning");
       expect(JSON.stringify(overview)).not.toContain("local-db-marker");
     });
+
+    it("surfaces daily_reconciliation indicator when configured and escalates overallStatus on differences", async () => {
+      const memSpy = jest.spyOn(process, "memoryUsage").mockReturnValue({
+        rss: 180 * 1024 * 1024,
+        heapTotal: 128 * 1024 * 1024,
+        heapUsed: 92 * 1024 * 1024,
+        external: 12 * 1024 * 1024,
+        arrayBuffers: 4 * 1024 * 1024
+      });
+      try {
+        const okReceipt = join(tempDir, "daily-reconciliation-ok.json");
+        writeFileSync(
+          okReceipt,
+          JSON.stringify({
+            executedAt: new Date().toISOString(),
+            overallStatus: "healthy",
+            runtimeHealthStatus: "ok",
+            summary: "每日只读对账通过：6/6 个项目 0 差异",
+            totals: {
+              projectsScanned: 6,
+              projectsConsistent: 6,
+              totalDifferenceCount: 0,
+              projectsWithErrors: 0,
+              totalFacts: 29,
+              criticalSqlViolations: 0,
+              warningSqlViolations: 0
+            },
+            secretLeak: "should-never-appear"
+          })
+        );
+
+        const makePrisma = () => ({
+          $queryRaw: jest
+            .fn()
+            .mockResolvedValueOnce([{ ready: 1 }])
+            .mockResolvedValueOnce([{ appliedCount: 387, latestMigration: "20261211_latest" }]),
+          dutyNotificationOutbox: {
+            count: jest.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(0)
+          },
+          auditLog: {
+            count: jest.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(0)
+          }
+        });
+
+        const serviceOk = new SystemHealthService(makePrisma() as never);
+        const overviewOk = await serviceOk.getOverview({
+          SYSTEM_HEALTH_RECONCILIATION_RECEIPT_FILE: okReceipt
+        });
+        const recOk = overviewOk.indicators.find((i) => i.key === "daily_reconciliation");
+        expect(recOk).toBeDefined();
+        expect(recOk?.status).toBe("ok");
+        expect(recOk?.statusLabel).toBe("0 差异");
+        expect(recOk?.value).toBe("6/6 项目 0 差异");
+        expect(overviewOk.overallStatus).toBe("healthy");
+        expect(JSON.stringify(overviewOk)).not.toContain("should-never-appear");
+        expect(JSON.stringify(overviewOk)).not.toContain(okReceipt);
+
+        const diffReceipt = join(tempDir, "daily-reconciliation-diff.json");
+        writeFileSync(
+          diffReceipt,
+          JSON.stringify({
+            executedAt: new Date().toISOString(),
+            overallStatus: "critical",
+            runtimeHealthStatus: "ok",
+            summary: "发现 1 个项目存在经营账差异（共 2 处：JGXM-001(2处)）",
+            totals: {
+              projectsScanned: 6,
+              projectsConsistent: 5,
+              totalDifferenceCount: 2,
+              projectsWithErrors: 0,
+              totalFacts: 29,
+              criticalSqlViolations: 0,
+              warningSqlViolations: 0
+            }
+          })
+        );
+        const serviceDiff = new SystemHealthService(makePrisma() as never);
+        const overviewDiff = await serviceDiff.getOverview({
+          SYSTEM_HEALTH_RECONCILIATION_RECEIPT_FILE: diffReceipt
+        });
+        const recDiff = overviewDiff.indicators.find((i) => i.key === "daily_reconciliation");
+        expect(recDiff?.status).toBe("error");
+        expect(recDiff?.statusLabel).toBe("发现差异");
+        expect(recDiff?.value).toBe("发现 2 处对账差异");
+        expect(overviewDiff.overallStatus).toBe("critical");
+
+        const staleReceipt = join(tempDir, "daily-reconciliation-stale.json");
+        writeFileSync(
+          staleReceipt,
+          JSON.stringify({
+            executedAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
+            overallStatus: "healthy",
+            runtimeHealthStatus: "ok",
+            totals: {
+              projectsScanned: 6,
+              projectsConsistent: 6,
+              totalDifferenceCount: 0
+            }
+          })
+        );
+        const serviceStale = new SystemHealthService(makePrisma() as never);
+        const overviewStale = await serviceStale.getOverview({
+          SYSTEM_HEALTH_RECONCILIATION_RECEIPT_FILE: staleReceipt
+        });
+        const recStale = overviewStale.indicators.find((i) => i.key === "daily_reconciliation");
+        expect(recStale?.status).toBe("warning");
+        expect(recStale?.statusLabel).toBe("回执过期");
+        expect(overviewStale.overallStatus).toBe("warning");
+      } finally {
+        memSpy.mockRestore();
+      }
+    });
   });
 });
