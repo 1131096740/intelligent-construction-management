@@ -22,8 +22,8 @@
     "authTransportExceptionCount": 8
   },
   "evidence": {
-    "productionModuleCount": 494,
-    "reachableProductionModuleCount": 485
+    "productionModuleCount": 503,
+    "reachableProductionModuleCount": 494
   },
   "wrappers": [
     {
@@ -18207,12 +18207,14 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/components/ContractRelationshipLedger.vue",
+        "apps/web-admin/src/pages/approval-center/ApprovalDocumentsPage.vue",
         "apps/web-admin/src/pages/archives/ArchiveListPage.vue",
         "apps/web-admin/src/pages/clearing/ClearingWorkbenchPage.vue",
         "apps/web-admin/src/pages/contracts/ContractListPage.vue",
         "apps/web-admin/src/pages/contracts/components/FullContractLedgerPanel.vue",
         "apps/web-admin/src/pages/expense-claims/ExpenseClaimWorkbenchPage.vue",
         "apps/web-admin/src/pages/fund-flow/FundFlowPage.vue",
+        "apps/web-admin/src/pages/funds/FundsWorkbenchPage.vue",
         "apps/web-admin/src/pages/home/HomePage.vue",
         "apps/web-admin/src/pages/necessary-expense-reserves/NecessaryExpenseReserveWorkbenchPage.vue",
         "apps/web-admin/src/pages/payments/PaymentListPage.vue",
@@ -18226,8 +18228,8 @@
         "apps/web-admin/src/pages/settlements/SettlementListPage.vue",
         "apps/web-admin/src/pages/settlements/SignedContractSettlementPage.vue",
         "apps/web-admin/src/pages/settlements/components/FullSettlementLedgerPanel.vue",
-        "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentWorkbenchPage.vue",
-        "apps/web-admin/src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue"
+        "apps/web-admin/src/pages/spot-procurement/SpotProcurementWorkbenchPage.vue",
+        "apps/web-admin/src/pages/spot-procurement/components/SpotProcurementPaymentTabPanel.vue"
       ],
       "unreachableConsumers": []
     },
@@ -22865,7 +22867,7 @@
       ],
       "productionConsumers": [
         "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentDetailPage.vue",
-        "apps/web-admin/src/pages/spot-procurement/SpotProcurementPaymentWorkbenchPage.vue"
+        "apps/web-admin/src/pages/spot-procurement/components/SpotProcurementPaymentTabPanel.vue"
       ],
       "unreachableConsumers": []
     },
