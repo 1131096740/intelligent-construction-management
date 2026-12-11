@@ -97,6 +97,13 @@ test("weekly-consistency-and-boss-digest.mjs enforces read-only SQL, valid schem
   assert.match(fileCheck.sql, /"storageStatus" = 'active'/);
   assert.doesNotMatch(fileCheck.sql, /"storageKey"/);
 
+  const outboxCheck = CONSISTENCY_SQL_CHECKS.find((c) => c.key === "outbox_dead_letters");
+  assert.ok(outboxCheck);
+  assert.match(outboxCheck.sql, /"status" = 'dead'/);
+  assert.doesNotMatch(outboxCheck.sql, /"status" = 'failed'/);
+  assert.match(outboxCheck.sql, /"status" = 'pending' AND "nextAttemptAt" < NOW\(\) - INTERVAL '1 hour'/);
+  assert.doesNotMatch(outboxCheck.sql, /"createdAt" < NOW\(\)/);
+
   const scriptSource = readFileSync(WATCHDOG_SCRIPT, "utf8");
   assert.doesNotMatch(scriptSource, /execFileSync\("psql"/);
   assert.doesNotMatch(scriptSource, /node:child_process/);

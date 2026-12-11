@@ -85,6 +85,127 @@ describe("daily-operating-reconciliation (read-only)", () => {
     expect(() => assertReadOnlySqlOnly('SELECT 1; UPDATE "Project" SET name = \'x\';')).toThrow();
   });
 
+  it("queries DutyNotificationOutbox using dead status and nextAttemptAt overdue window (not failed/createdAt)", async () => {
+    const outboxDef = GLOBAL_READONLY_SQL_INVARIANTS.find(
+      (item) => item.key === "outbox_dead_letters"
+    );
+    expect(outboxDef).toBeDefined();
+    const sql = outboxDef!.sql;
+
+    expect(sql).toMatch(/"status"\s*=\s*'dead'/u);
+    expect(sql).not.toMatch(/"status"\s*=\s*'failed'/u);
+    expect(sql).toMatch(
+      /"status"\s*=\s*'pending'\s+AND\s+"nextAttemptAt"\s*<\s*NOW\(\)\s*-\s*INTERVAL\s*'1 hour'/u
+    );
+    expect(sql).not.toMatch(/"createdAt"\s*<\s*NOW\(\)/u);
+    expect(sql).toMatch(
+      /ORDER BY\s+CASE WHEN "status" = 'dead' THEN 0 ELSE 1 END ASC,\s*"nextAttemptAt" ASC,\s*"id" ASC/u
+    );
+
+    const statusMatch = /WHERE\s+"status"\s*=\s*'([^']+)'/u.exec(sql);
+    const overdueColMatch =
+      /\("status"\s*=\s*'pending'\s+AND\s+"([^"]+)"\s*<\s*NOW\(\)\s*-\s*INTERVAL\s*'1 hour'\)/u.exec(
+        sql
+      );
+    expect(statusMatch?.[1]).toBe("dead");
+    expect(overdueColMatch?.[1]).toBe("nextAttemptAt");
+
+    const now = new Date("2026-12-12T07:30:00.000Z");
+    const cutoffMs = now.getTime() - 60 * 60 * 1000;
+    const evaluateOutboxSql = (
+      rows: Array<{ id: string; status: string; createdAt: Date; nextAttemptAt: Date }>
+    ) => {
+      const deadLiteral = statusMatch![1];
+      const overdueColumn = overdueColMatch![1] as "createdAt" | "nextAttemptAt";
+      return rows
+        .filter(
+          (row) =>
+            row.status === deadLiteral ||
+            (row.status === "pending" && row[overdueColumn].getTime() < cutoffMs)
+        )
+        .sort((a, b) => {
+          const rankDiff = (a.status === "dead" ? 0 : 1) - (b.status === "dead" ? 0 : 1);
+          if (rankDiff !== 0) return rankDiff;
+          const timeDiff = a.nextAttemptAt.getTime() - b.nextAttemptAt.getTime();
+          if (timeDiff !== 0) return timeDiff;
+          return a.id.localeCompare(b.id);
+        })
+        .map((row) => ({ ref: row.id }));
+    };
+
+    // Legitimately deferred workday-digest pending rows (created >1h ago, nextAttemptAt in future)
+    // and invalid/unused 'failed' rows must NOT trigger warning.
+    const deferredOnlyRows = evaluateOutboxSql([
+      {
+        id: "ob-deferred-digest",
+        status: "pending",
+        createdAt: new Date("2026-12-11T07:48:35.000Z"),
+        nextAttemptAt: new Date("2026-12-14T01:30:00.000Z")
+      },
+      {
+        id: "ob-due-recently",
+        status: "pending",
+        createdAt: new Date("2026-12-12T04:00:00.000Z"),
+        nextAttemptAt: new Date("2026-12-12T07:05:00.000Z")
+      },
+      {
+        id: "ob-legacy-failed",
+        status: "failed",
+        createdAt: new Date("2026-12-10T01:00:00.000Z"),
+        nextAttemptAt: new Date("2026-12-10T01:00:00.000Z")
+      }
+    ]);
+    expect(deferredOnlyRows).toEqual([]);
+
+    // Dead rows and pending rows whose nextAttemptAt is >1h in the past MUST trigger warning,
+    // with 'dead' rows ordered first and oldest-overdue pending rows next.
+    const flaggedRows = evaluateOutboxSql([
+      {
+        id: "ob-deferred-digest",
+        status: "pending",
+        createdAt: new Date("2026-12-11T07:48:35.000Z"),
+        nextAttemptAt: new Date("2026-12-14T01:30:00.000Z")
+      },
+      {
+        id: "ob-overdue-newer",
+        status: "pending",
+        createdAt: new Date("2026-12-12T01:00:00.000Z"),
+        nextAttemptAt: new Date("2026-12-12T06:00:00.000Z")
+      },
+      {
+        id: "ob-overdue-older",
+        status: "pending",
+        createdAt: new Date("2026-12-11T08:00:00.000Z"),
+        nextAttemptAt: new Date("2026-12-12T04:00:00.000Z")
+      },
+      {
+        id: "ob-dead",
+        status: "dead",
+        createdAt: new Date("2026-12-12T07:20:00.000Z"),
+        nextAttemptAt: new Date("2026-12-12T08:20:00.000Z")
+      }
+    ]);
+    expect(flaggedRows).toEqual([
+      { ref: "ob-dead" },
+      { ref: "ob-overdue-older" },
+      { ref: "ob-overdue-newer" }
+    ]);
+
+    const { prisma } = buildMockPrisma({
+      projects: [],
+      sqlRowsByIndex: [[], [], [], [], flaggedRows]
+    });
+    const report = await runDailyOperatingReconciliation(
+      prisma,
+      { replayService: { compareProject: jest.fn() } },
+      { now: () => now }
+    );
+    expect(report.overallStatus).toBe("warning");
+    const outboxCheck = report.globalSqlChecks.find((c) => c.key === "outbox_dead_letters");
+    expect(outboxCheck?.count).toBe(3);
+    expect(outboxCheck?.sampleRefs).toEqual(["ob-dead", "ob-overdue-older", "ob-overdue-newer"]);
+  });
+
   it("reports healthy when all enabled projects have 0 compareProject diffs and 0 SQL violations", async () => {
     const { prisma, tx } = buildMockPrisma({
       projects: [

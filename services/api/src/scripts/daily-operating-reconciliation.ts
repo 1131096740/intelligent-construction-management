@@ -75,13 +75,13 @@ export const GLOBAL_READONLY_SQL_INVARIANTS: readonly GlobalSqlInvariantDefiniti
     },
     {
       key: "outbox_dead_letters",
-      title: "待办通知队列存在失败或超 1 小时积压",
+      title: "待办通知队列存在发送失败或超预定时间 1 小时积压",
       severity: "warning",
       sql: `SELECT "id" AS "ref"
             FROM "DutyNotificationOutbox"
-            WHERE "status" = 'failed'
-               OR ("status" = 'pending' AND "createdAt" < NOW() - INTERVAL '1 hour')
-            ORDER BY "createdAt" DESC
+            WHERE "status" = 'dead'
+               OR ("status" = 'pending' AND "nextAttemptAt" < NOW() - INTERVAL '1 hour')
+            ORDER BY CASE WHEN "status" = 'dead' THEN 0 ELSE 1 END ASC, "nextAttemptAt" ASC, "id" ASC
             LIMIT 20;`
     }
   ]);
